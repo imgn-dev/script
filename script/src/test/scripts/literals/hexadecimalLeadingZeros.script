@@ -1,0 +1,2 @@
+// Leading zeros do not count toward the 32 bits.
+print(0x0000000FF); // expect: 255

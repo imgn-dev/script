@@ -1,0 +1,2 @@
+print("say \"hi\""); // expect: say "hi"
+print("back\\slash"); // expect: back\slash

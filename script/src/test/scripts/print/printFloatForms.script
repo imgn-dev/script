@@ -1,0 +1,6 @@
+// f32 values print as the shortest decimal that rounds to them.
+print(1.0); // expect: 1.0
+print(1e10); // expect: 1.0E10
+print(0.001); // expect: 0.001
+print(1e-4); // expect: 1.0E-4
+print(123456789.0); // expect: 1.2345679E8

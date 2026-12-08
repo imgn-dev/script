@@ -1,0 +1,25 @@
+package be.imgn.script.internal.semantics;
+
+/// The built-in types of milestone 0 (LANGUAGE.md 4.1), plus the unit type of expressions that produce no value and
+/// the error type used for recovery.
+public enum BuiltinType implements ScriptType {
+    I32("i32"),
+    F32("f32"),
+    BOOL("bool"),
+    STRING("string"),
+    /// The type of an expression that produces no value, such as a call of `print`. Scripts cannot write it.
+    UNIT("unit"),
+    /// The type of an expression that already has an error; compatible with everything, never reported.
+    ERROR("<error>");
+
+    private final String displayName;
+
+    BuiltinType(String displayName) {
+        this.displayName = displayName;
+    }
+
+    @Override
+    public String displayName() {
+        return displayName;
+    }
+}

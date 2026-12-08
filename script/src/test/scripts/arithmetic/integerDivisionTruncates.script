@@ -1,0 +1,4 @@
+// Integer division truncates toward zero.
+print(7 / 2); // expect: 3
+print(-7 / 2); // expect: -3
+print(7 / -2); // expect: -3

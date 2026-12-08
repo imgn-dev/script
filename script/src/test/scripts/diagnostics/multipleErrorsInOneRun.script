@@ -1,0 +1,4 @@
+print(1 + true); // expect error E0202: operator '+' cannot be applied to 'i32' and 'bool'
+print(missing); // expect error E0201: unknown name 'missing'
+print(1 # 2); // expect error E0001: unexpected character '#'
+print(2 + ); // expect error E0101: expected an expression, found ')'

@@ -1,0 +1,1 @@
+print(1; // expect error E0102: expected ')', found ';'

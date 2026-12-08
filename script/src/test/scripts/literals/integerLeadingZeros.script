@@ -1,0 +1,2 @@
+// Leading zeros do not mean octal.
+print(007); // expect: 7

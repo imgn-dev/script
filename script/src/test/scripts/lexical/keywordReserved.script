@@ -1,0 +1,2 @@
+// Every keyword of the language is reserved, even before its feature exists.
+let speed = 1; // expect error E0101: expected an expression, found 'let'

@@ -1,0 +1,1 @@
+print(1 == 1.0); // expect error E0202: operator '==' cannot be applied to 'i32' and 'f32'

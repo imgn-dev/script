@@ -1,0 +1,1 @@
+print(!1); // expect error E0203: operator '!' cannot be applied to 'i32'

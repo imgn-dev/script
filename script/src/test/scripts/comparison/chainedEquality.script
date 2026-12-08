@@ -1,0 +1,1 @@
+print(1 == 1 != false); // expect error E0103: comparison operators cannot be chained; use '&&' to combine comparisons

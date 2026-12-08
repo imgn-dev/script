@@ -1,0 +1,2 @@
+print(1e); // expect error E0007: malformed number literal '1e'
+print(1e+); // expect error E0007: malformed number literal '1e+'

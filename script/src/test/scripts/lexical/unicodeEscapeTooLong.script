@@ -1,0 +1,1 @@
+print("\u{1234567}"); // expect error E0005: invalid unicode escape '\u{1234567}'

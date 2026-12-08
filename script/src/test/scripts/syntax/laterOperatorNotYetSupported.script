@@ -1,0 +1,2 @@
+// The bitwise operators arrive in milestone 1.
+print(1 & 2); // expect error E0102: expected ')', found '&'

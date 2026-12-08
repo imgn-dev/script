@@ -1,0 +1,2 @@
+// Strings compare by content, not by identity.
+print("ab" == "a" + "b"); // expect: true

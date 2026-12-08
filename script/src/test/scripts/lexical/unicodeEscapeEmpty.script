@@ -1,0 +1,1 @@
+print("\u{}"); // expect error E0005: invalid unicode escape '\u{}'

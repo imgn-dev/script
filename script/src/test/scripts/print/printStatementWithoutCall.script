@@ -1,0 +1,1 @@
+print; // expect error E0207: 'print' is a built-in function and must be called

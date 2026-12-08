@@ -1,0 +1,3 @@
+print("\u{000041}"); // expect: A
+print("\u{0}" == "\0"); // expect: true
+print("\u{10FFFF}" != ""); // expect: true

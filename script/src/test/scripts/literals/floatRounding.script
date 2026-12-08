@@ -1,0 +1,2 @@
+// 16777217 is not representable as an f32; the literal denotes the nearest one.
+print(16777217.0); // expect: 1.6777216E7

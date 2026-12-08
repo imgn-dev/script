@@ -1,0 +1,38 @@
+package be.imgn.script.internal.runtime;
+
+import static java.util.Objects.requireNonNull;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import org.junit.jupiter.api.Test;
+
+class CompilerRuntimeTest {
+
+    /// The allowlist names members by descriptor; this guards against a listed member that does not exist, or whose
+    /// kind does not match the real method.
+    @Test
+    void everyListedMemberExistsWithTheListedKind() {
+        for (var member : CompilerRuntime.members()) {
+            var ownerName = member.owner().packageName() + "." + member.owner().displayName();
+            var owner = requireNonNull(CompilerRuntime.loadableClasses().get(ownerName), ownerName);
+            var matching = Arrays.stream(owner.getMethods())
+                    .filter(method -> method.getName().equals(member.name()))
+                    .filter(method -> describe(method).equals(member.type().descriptorString()))
+                    .findFirst();
+            assertThat(matching).as(member.toString()).isPresent();
+            var isStatic = Modifier.isStatic(matching.orElseThrow().getModifiers());
+            assertThat(isStatic)
+                    .as(member.toString())
+                    .isEqualTo(member.kind() != CompilerRuntime.MemberKind.INSTANCE_METHOD);
+        }
+    }
+
+    private static String describe(Method method) {
+        var parameters = Arrays.stream(method.getParameterTypes())
+                .map(Class::descriptorString)
+                .reduce("", String::concat);
+        return "(" + parameters + ")" + method.getReturnType().descriptorString();
+    }
+}

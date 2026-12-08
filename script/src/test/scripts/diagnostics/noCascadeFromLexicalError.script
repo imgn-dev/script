@@ -1,0 +1,2 @@
+print(0x + 1); // expect error E0007: malformed number literal '0x'
+print(1 #); // expect error E0001: unexpected character '#'

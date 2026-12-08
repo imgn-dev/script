@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- child.project.url.inherit.append.path: the attribute is not inherited from
+     be.imgn.parent:parent once <url> is redefined here, so it is repeated;
+     otherwise Maven appends each module's artifactId to the script URL. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
+
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>be.imgn.parent</groupId>
+    <artifactId>parent</artifactId>
+    <version>2026-12-01</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>be.imgn.script</groupId>
+  <artifactId>parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>Script parent</name>
+  <description>Build configuration shared by the imgn script modules.</description>
+  <!-- The parent's url and scm do not append child paths, so without these
+       they would point at imgn-parent. -->
+  <url>https://github.com/imgn-dev/script</url>
+
+  <scm child.scm.connection.inherit.append.path="false"
+       child.scm.developerConnection.inherit.append.path="false"
+       child.scm.url.inherit.append.path="false">
+    <connection>scm:git:https://github.com/imgn-dev/script.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/imgn-dev/script.git</developerConnection>
+    <url>https://github.com/imgn-dev/script</url>
+    <tag>HEAD</tag>
+  </scm>
+
+  <modules>
+    <module>script</module>
+  </modules>
+
+  <properties>
+    <!-- Reproducible builds. A release sets it to the time of the commit it
+         releases (-Dproject.build.outputTimestamp, in release.yml); this value
+         only serves other builds. -->
+    <project.build.outputTimestamp>2026-12-08T00:00:00Z</project.build.outputTimestamp>
+  </properties>
+
+</project>

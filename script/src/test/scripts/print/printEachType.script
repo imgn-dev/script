@@ -1,0 +1,4 @@
+print(42); // expect: 42
+print(2.5); // expect: 2.5
+print(true); // expect: true
+print("text"); // expect: text

@@ -1,0 +1,3 @@
+print("preamble"); // expect: preamble
+// module: after
+print("after"); // expect: after

@@ -1,0 +1,5 @@
+// module: first
+print(1); // expect: 1
+// module: second
+
+print(2 / 0); // expect trap: integer division by zero

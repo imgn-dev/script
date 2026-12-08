@@ -1,0 +1,1 @@
+print(1, 2); // expect error E0204: 'print' expects 1 argument but got 2

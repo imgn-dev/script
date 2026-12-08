@@ -1,0 +1,131 @@
+package be.imgn.script;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class VmTest {
+
+    private final List<String> printed = new ArrayList<>();
+    private final Vm vm = Engine.create().newVm(printed::add);
+
+    @Test
+    void loadingAModuleRunsItsStatementsAndPrintsThroughTheSink() {
+        vm.load(Source.of("hello.script", "print(\"Hello\");\nprint(1 + 2);\nprint(0.5);\nprint(1 < 2);"));
+
+        assertThat(printed).containsExactly("Hello", "3", "0.5", "true");
+    }
+
+    @Test
+    void printingAStringWithLineBreaksIsOneCallOfTheSink() {
+        vm.load(Source.of("lines.script", "print(\"a\\nb\");"));
+
+        assertThat(printed).containsExactly("a\nb");
+    }
+
+    @Test
+    void eachVmPrintsToItsOwnSink() {
+        var engine = Engine.create();
+        var firstOutput = new ArrayList<String>();
+        var secondOutput = new ArrayList<String>();
+        var source = Source.of("shared.script", "print(\"ran\");");
+
+        engine.newVm(firstOutput::add).load(source);
+        engine.newVm(secondOutput::add).load(source);
+
+        assertThat(firstOutput).containsExactly("ran");
+        assertThat(secondOutput).containsExactly("ran");
+    }
+
+    @Test
+    void aCompilationExceptionCarriesEveryDiagnostic() {
+        var exception = catchThrowableOfType(
+                CompilationException.class,
+                () -> vm.load(Source.of("broken.script", "print(1 + true);\nprint(x);\nprint(1)")));
+
+        assertThat(exception.diagnostics()).extracting(Diagnostic::code).containsExactly("E0102", "E0202", "E0201");
+        assertThat(exception.getMessage()).isEqualTo("""
+                        compilation of 'broken.script' failed with 3 errors
+                        broken.script:3:9: error E0102: expected ';', found end of file
+                        broken.script:1:7: error E0202: operator '+' cannot be applied to 'i32' and 'bool'
+                        broken.script:2:7: error E0201: unknown name 'x'""");
+        assertThat(printed).isEmpty();
+    }
+
+    @Test
+    void aTrapNamesItsKindModuleAndLine() {
+        var trap = catchThrowableOfType(
+                ScriptTrap.class, () -> vm.load(Source.of("scripts/combat.script", "print(1);\nprint(10 / 0);")));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(trap.getMessage()).isEqualTo("integer division by zero");
+        assertThat(trap.moduleName()).isEqualTo("combat");
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(new ScriptStackFrame("combat", "scripts/combat.script", "<module initialiser>", 2));
+        assertThat(printed).containsExactly("1");
+    }
+
+    @Test
+    void theJavaStackTraceShowsTheScriptLine() {
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("stack.script", "print(1 % 0);")));
+
+        assertThat(trap.getStackTrace()).anySatisfy(element -> {
+            assertThat(element.getClassLoaderName()).isEqualTo("script:stack");
+            assertThat(element.getFileName()).isEqualTo("stack.script");
+            assertThat(element.getLineNumber()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void moduleNamesComeFromTheSourceName() {
+        vm.load(Source.of("scripts/combat.script", "print(1);"));
+
+        assertThatThrownBy(() -> vm.load(Source.of("other/combat.script", "print(2);")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("a module named 'combat' is already loaded");
+    }
+
+    @Test
+    void invalidModuleNamesAreRejected() {
+        for (var sourceName : List.of("2fast.script", "match.script", "a-b.script", "_.script", "")) {
+            assertThatThrownBy(() -> vm.load(Source.of(sourceName, "print(1);")))
+                    .as(sourceName)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("is not a valid module name");
+        }
+    }
+
+    @Test
+    void aModuleThatTrappedIsNotInstalledAndCanBeLoadedAgain() {
+        assertThatThrownBy(() -> vm.load(Source.of("retry.script", "print(1 / 0);")))
+                .isInstanceOf(ScriptTrap.class);
+
+        vm.load(Source.of("retry.script", "print(\"second attempt\");"));
+
+        assertThat(printed).containsExactly("second attempt");
+    }
+
+    @Test
+    void aModuleThatFailedToCompileCanBeLoadedAgain() {
+        assertThatThrownBy(() -> vm.load(Source.of("retry.script", "print(;")))
+                .isInstanceOf(CompilationException.class);
+
+        vm.load(Source.of("retry.script", "print(\"fixed\");"));
+
+        assertThat(printed).containsExactly("fixed");
+    }
+
+    // Passing null on purpose, to check that the public API rejects it.
+    @SuppressWarnings("NullAway")
+    @Test
+    void argumentsAreChecked() {
+        assertThatThrownBy(() -> vm.load(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Engine.create().newVm(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Source.of(null, "")).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Source.of("a", null)).isInstanceOf(NullPointerException.class);
+    }
+}

@@ -1,0 +1,2 @@
+print(1); // expect error E0003 at 2:1: unterminated block comment
+/* never closed

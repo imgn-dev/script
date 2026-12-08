@@ -1,0 +1,2 @@
+print(0x2A); // expect: 42
+print(0xff); // expect: 255

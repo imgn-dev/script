@@ -1,0 +1,2 @@
+// "a == b < c" means "a == (b < c)".
+print(true == 1 < 2); // expect: true

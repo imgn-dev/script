@@ -1,0 +1,2 @@
+print(10 - 3); // expect: 7
+print(3 - 10); // expect: -7

@@ -1,0 +1,3 @@
+print("a" == "a"); // expect: true
+print("a" == "b"); // expect: false
+print("a" != "b"); // expect: true

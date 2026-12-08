@@ -1,0 +1,3 @@
+print("before"); // expect: before
+print(1 % 0); // expect trap: integer division by zero
+print("after");

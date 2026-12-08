@@ -1,0 +1,6 @@
+// module: first
+print("loaded"); // expect: loaded
+// module: second
+print(missing); // expect error E0201: unknown name 'missing'
+// module: third
+print("never");

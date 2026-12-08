@@ -1,0 +1,4 @@
+print(1.5 + 2.25); // expect: 3.75
+print(1.0 - 0.75); // expect: 0.25
+print(2.5 * 4.0); // expect: 10.0
+print(1.0 / 4.0); // expect: 0.25

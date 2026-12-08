@@ -1,0 +1,3 @@
+print(1 +
+    10 / // expect trap: integer division by zero
+    0);

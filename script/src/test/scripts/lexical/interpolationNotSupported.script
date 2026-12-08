@@ -1,0 +1,1 @@
+print("hp: ${hp}"); // expect error E0006: string interpolation is not supported yet; write '\${' for a literal '${'

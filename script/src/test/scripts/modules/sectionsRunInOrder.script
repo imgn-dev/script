@@ -1,0 +1,4 @@
+// module: first
+print("first"); // expect: first
+// module: second
+print("second"); // expect: second

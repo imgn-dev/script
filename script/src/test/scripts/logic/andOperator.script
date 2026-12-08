@@ -1,0 +1,4 @@
+print(true && true); // expect: true
+print(true && false); // expect: false
+print(false && true); // expect: false
+print(false && false); // expect: false

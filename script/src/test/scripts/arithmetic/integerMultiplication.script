@@ -1,0 +1,2 @@
+print(6 * 7); // expect: 42
+print(-6 * 7); // expect: -42

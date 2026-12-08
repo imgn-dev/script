@@ -1,0 +1,1 @@
+print(3e38 * 10.0); // expect: Infinity

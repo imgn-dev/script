@@ -1,0 +1,3 @@
+print("a\tb"); // expect escaped: a\tb
+print("c\rd"); // expect escaped: c\rd
+print("nul\0"); // expect escaped: nul\0

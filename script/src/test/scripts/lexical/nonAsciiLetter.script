@@ -1,0 +1,2 @@
+// Identifiers are ASCII.
+print(é); // expect error E0001: unexpected character 'é'

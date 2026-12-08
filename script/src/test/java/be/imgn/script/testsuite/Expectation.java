@@ -1,0 +1,41 @@
+package be.imgn.script.testsuite;
+
+import be.imgn.script.Diagnostic;
+
+/// One expectation stated by a comment in a test file.
+sealed interface Expectation {
+
+    /// The 1-based line of the comment that states the expectation.
+    int commentLine();
+
+    /// `// expect: text` (or `// expect escaped: text`): the program prints this line.
+    record ExpectedOutput(int commentLine, String text) implements Expectation {}
+
+    /// `// expect error E0202: message` (or `warning`, optionally `at line:column`).
+    ///
+    /// @param line the line where the diagnostic's span must start
+    /// @param column the expected column, or [#ANY_COLUMN] when the directive gives none
+    record ExpectedDiagnostic(
+            int commentLine, Diagnostic.Severity severity, String code, String message, int line, int column)
+            implements Expectation {
+
+        static final int ANY_COLUMN = 0;
+
+        boolean matches(Diagnostic diagnostic) {
+            var location = diagnostic.location();
+            return diagnostic.severity() == severity
+                    && diagnostic.code().equals(code)
+                    && diagnostic.message().equals(message)
+                    && location.line() == line
+                    && (column == ANY_COLUMN || location.column() == column);
+        }
+
+        String describe() {
+            var position = column == ANY_COLUMN ? "line " + line : line + ":" + column;
+            return severity.label() + " at " + position + ": " + code + " " + message;
+        }
+    }
+
+    /// `// expect trap: description`: running the program traps here.
+    record ExpectedTrap(int commentLine, String description) implements Expectation {}
+}

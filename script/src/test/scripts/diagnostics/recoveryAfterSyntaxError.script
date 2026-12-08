@@ -1,0 +1,3 @@
+print(1 + ); // expect error E0101: expected an expression, found ')'
+print(2);
+print(true + 1); // expect error E0202: operator '+' cannot be applied to 'bool' and 'i32'

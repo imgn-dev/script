@@ -1,0 +1,1 @@
+print(score); // expect error E0201: unknown name 'score'

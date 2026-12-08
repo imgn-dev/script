@@ -1,0 +1,4 @@
+// The remainder has the sign of the dividend.
+print(7 % 3); // expect: 1
+print(-7 % 3); // expect: -1
+print(7 % -3); // expect: 1

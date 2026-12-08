@@ -1,0 +1,2 @@
+// The right operand would divide by zero; it is never evaluated.
+print(false && 1 / 0 == 0); // expect: false

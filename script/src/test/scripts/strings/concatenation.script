@@ -1,0 +1,2 @@
+print("con" + "cat"); // expect: concat
+print("a" + "b" + "c"); // expect: abc

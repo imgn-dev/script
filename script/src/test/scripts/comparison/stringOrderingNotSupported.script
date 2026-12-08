@@ -1,0 +1,1 @@
+print("a" < "b"); // expect error E0202: operator '<' cannot be applied to 'string' and 'string'

@@ -1,0 +1,845 @@
+# The imgn script language
+
+This is the language reference: lexical structure, grammar, types and typing rules, and the runtime semantics a
+script can observe. The architecture behind it is in [DESIGN.md](DESIGN.md).
+
+**Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
+design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
+milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
+change in its design document. Sections tagged *(M0)* describe what works today.
+
+## 1. Overview
+
+imgn script is a small, statically and strongly typed language for game logic, embedded in a Java host. It reads like
+a C-family language with Rust- or Swift-style declarations:
+
+```
+struct Particle {
+    position: vec2,
+    velocity: vec2,
+    life: f32,
+}
+
+var particles: List<Particle> = [];
+
+export fn update(dt: f32) {
+    for var particle in particles {
+        particle.position += particle.velocity * dt;
+        particle.life -= dt;
+    }
+    particles.removeWhere(fn(particle) => particle.life <= 0.0);
+}
+```
+
+Design principles:
+
+- **Every type is known at compile time.** No dynamic type, no implicit conversion that loses information, no null
+  outside Java values. Type errors are compile errors.
+- **Values, not objects.** Structs, sum types and vectors are values without identity: assignment copies, equality
+  compares fields. The compiler keeps them in JVM locals and primitive columns, so game arithmetic does not allocate.
+- **Faults are not exceptions.** Expected failures are `Option` and `Result` values handled with `match`; faults such as
+  division by zero are traps that end the call from the host. There is no `try`/`catch`.
+- **The host decides what scripts can reach.** Scripts see only the Java classes the host declares on the engine.
+
+## 2. Source files and modules *(M0, modules M6)*
+
+A script source is UTF-8 text. By convention script files use the extension `.script`. Each source is compiled as one
+**module**; the host gives the module its name when it loads the source (the file name has no meaning to the
+language). A module body is a sequence of declarations and statements:
+
+```
+module-body = { declaration | statement } ;
+```
+
+Top-level statements form the module's **initialiser**. It runs once, in source order, when the module is first
+installed into a VM, interleaved with the initialisers of top-level variables. Declarations (functions, types) are
+visible throughout the module regardless of order; top-level variables are visible after their declaration.
+
+The initialiser runs **only on first installation**. When a module is hot-reloaded (M7) or its state is restored from
+a save (M7), top-level statements do not run again; only the initialisers of module variables that did not exist
+before are evaluated, each on its own (DESIGN.md 5.13). Effects that must happen on every load belong in an exported
+function the host calls.
+
+**No read before initialisation** *(M2)*. A module variable may be used by a function declared anywhere, but the
+initialiser must not reach a variable before its declaration has run. The compiler checks this conservatively over the
+module's call graph: a top-level statement or variable initialiser that calls a function of the same module, or takes
+it as a value, counts as using every module variable that function uses directly or through further calls or values
+it takes. Using a variable declared later in the module is a compile error (`'score' is used before its initialiser
+runs`). Imported modules are always fully initialised first (section 11), so only the module's own variables matter.
+
+## 3. Lexical structure *(M0; additions M1+)*
+
+### 3.1 Whitespace and comments
+
+A line ends at a line feed, at a carriage return followed by a line feed, or at a lone carriage return; line numbers in
+diagnostics and stack traces count lines this way. Spaces, tabs, carriage returns and line feeds separate tokens and
+are otherwise ignored. Line comments start with `//`
+and run to the end of the line. Block comments are `/* ... */` and do not nest. An unterminated block comment is a
+compile error.
+
+### 3.2 Identifiers and keywords
+
+```
+identifier = letter , { letter | digit | "_" } | "_" , ( letter | digit | "_" ) , { letter | digit | "_" } ;
+letter     = "A".."Z" | "a".."z" ;
+digit      = "0".."9" ;
+```
+
+Identifiers are ASCII and case-sensitive. A lone `_` is not an identifier: it is the wildcard pattern. Reserved
+keywords (all reserved from M0 on, even those whose feature comes later):
+
+```
+as break continue coroutine else enum export false fn for from global if import in let match module
+new null on operator return self start struct true var wait while
+```
+
+The built-in type names `i32`, `f32`, `bool`, `string`,
+`vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`, `List`, `Map`, `Subscription` and `Coroutine` are not
+keywords but predeclared names that cannot be redefined.
+
+### 3.3 Literals
+
+```
+integer-literal = decimal-digits | "0x" , hex-digits | "0b" , binary-digits ;
+float-literal   = decimal-digits , "." , decimal-digits , [ exponent ]
+                | decimal-digits , exponent ;
+exponent        = ( "e" | "E" ) , [ "+" | "-" ] , decimal-digits ;
+decimal-digits  = digit , { digit | "_" } ;
+bool-literal    = "true" | "false" ;
+string-literal  = '"' , { string-character | escape | interpolation } , '"' ;
+```
+
+- An **integer literal** has type `i32`. Its value must fit in 32 bits: decimal literals must be at most
+  `2147483647`, except that `-2147483648` is accepted as the negation of a literal; hexadecimal and binary literals may
+  use all 32 bits (`0xFFFFFFFF` is `-1`, and negating it gives `1`). A literal out of range is a compile error.
+  Underscores separate digits: they may not start or end a digit group or follow each other (`1__0`, `1_`, `0x_FF` are
+  malformed). Leading zeros are allowed and do not mean octal (`007` is `7`). The prefixes are lower case (`0X1F` is
+  malformed).
+- A number immediately followed by a letter, a digit of another base or `_` is malformed (`1abc`, `0b102`, `1e`,
+  `1e+`). A `.` after digits starts a fraction only when a digit follows; `1..5` is an integer followed by `..`, and
+  `1.` alone is malformed.
+- A **float literal** has type `f32`. It needs a digit on each side of the decimal point (`1.0`, not `1.` or `.5`). Its
+  value is the decimal value rounded to the nearest `f32` (round half to even); a literal that rounds to infinity is a
+  compile error, while one that rounds to a subnormal value or to zero is allowed. Rounding a literal is not a
+  conversion: the literal denotes the nearest `f32`.
+- **Negative literals.** A prefix `-` whose operand is directly an integer literal (not parenthesised; whitespace
+  between them is allowed) forms one negative literal, so `-2147483648` and `- 2147483648` are `i32.min`, while
+  `-(2147483648)` and `x - 2147483648` are errors (the literal alone is out of range).
+- A **string literal** is delimited by double quotes and may not contain a raw line break; an unterminated string
+  ends at the end of its line. A `\u{X}` escape is invalid when it has no digits or more than 6, names a surrogate
+  (`\u{D800}`) or a value above `10FFFF`, or lacks its closing brace. Escapes: `\n`, `\r`, `\t`,
+  `\\`, `\"`, `\$`, `\0`, and `\u{X}` with 1 to 6 hexadecimal digits naming a Unicode scalar value. Any other escape
+  is a compile error. *(M1)* `${expression}` interpolates the value of an expression (see 6.9). Before M1 implements
+  interpolation, an unescaped `${` in a string literal is a compile error, so its meaning never changes silently.
+
+### 3.4 Operators and punctuation
+
+```
++  -  *  /  %  &  |  ^  ~  <<  >>  >>>  !  &&  ||
+== != <  <= >  >=  =  += -= *= /= %= &= |= ^= <<= >>= >>>=
+(  )  {  }  [  ]  ,  .  ..  ..=  :  ;  ->  =>  ?
+```
+
+## 4. Types
+
+### 4.1 Overview
+
+| Type                          | Values                                         | Milestone |
+|-------------------------------|------------------------------------------------|-----------|
+| `i32`                         | 32-bit two's complement integers               | M0        |
+| `f32`                         | IEEE 754 binary32 numbers                      | M0        |
+| `bool`                        | `true`, `false`                                | M0        |
+| `string`                      | immutable sequences of UTF-16 code units       | M0        |
+| `struct` types                | value records of named fields                  | M4        |
+| `enum` types                  | closed sum types (tagged unions)               | M4        |
+| `Option<T>`, `Result<T, E>`   | built-in sum types                             | M4        |
+| `vec2`, `vec3`, `vec4`, `quat` | built-in `f32` vector and quaternion structs  | M4        |
+| `Array<T>`                    | fixed-length sequences (struct arrays)         | M5        |
+| `List<T>`                     | growable sequences                             | M5        |
+| `Map<K, V>`                   | insertion-ordered maps                         | M5        |
+| `fn(A, B) -> R`               | function values                                | M6        |
+| `Subscription`, `Coroutine`   | handles to event subscriptions and coroutines  | M6, M10   |
+| declared Java classes         | references to host objects                     | M3        |
+| `T?` for a Java class `T`, and `string?` | a value from Java that may be `null` | M3        |
+
+`T?` arises only from Java: a nullable Java reference, or a nullable Java `String`. Script values are never null.
+
+There is no `void` type that can be written: a function that returns nothing omits `->`. Internally such a function
+returns the *unit* type, which has no values a script can store.
+
+### 4.2 Type equivalence
+
+Built-in types are equal by name and type arguments. Struct and enum types are **nominal**: two declarations with the
+same fields are different types. Function types are structural. A declared Java class type is equal only to itself;
+subtyping between Java classes follows the Java class hierarchy restricted to declared classes (see 10).
+
+### 4.3 No implicit conversions
+
+No value changes type implicitly, with these exceptions, none of which can lose information:
+
+- a value of a declared Java class converts to a declared supertype of that class (M3);
+- `T` converts to `T?` for Java class types (M3);
+- at a call to a Java method, `i32` converts to Java `long` and `double`, and `f32` to Java `double` (M3).
+
+Every other conversion is written explicitly (see 6.8).
+
+## 5. Declarations
+
+### 5.1 Variables *(local M1, global M2)*
+
+```
+variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
+```
+
+`let` declares an immutable binding, `var` a mutable one. The type is written or inferred from the initialiser; an
+initialiser is always required, so no variable is ever read before it has a value. A variable's type never changes.
+
+```
+let maxHealth = 100;          // i32
+var speed: f32 = 2.5;
+var name = "Ada";             // string
+```
+
+A local variable is visible from its declaration to the end of the enclosing block. A declaration may shadow a
+variable of an outer block, but not a variable of the same block (compile error). Shadowing produces a warning when
+the shadowed variable is a parameter.
+
+A top-level `let`/`var` declares a **module variable** (a global of the module). Its state lives in the VM and
+persists between calls. Module variables are private to the module unless exported (see 11).
+
+### 5.2 Constants *(M1)*
+
+```
+constant-declaration = "let" , identifier , [ ":" , type ] , "=" , constant-expression , ";" ;
+```
+
+A top-level `let` whose initialiser is a constant expression (literals, operators on constants, other constants) is a
+**compile-time constant**: it is folded at every use and has no storage. Because importers and snippets fold its value,
+the value is part of the constant's signature (DESIGN.md 5.9): redefining it with another value is a signature change,
+handled like a change of type.
+
+### 5.3 Functions *(M1)*
+
+```
+function-declaration = [ "export" ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
+parameters           = parameter , { "," , parameter } , [ "," ] ;
+parameter            = identifier , ":" , type ;
+```
+
+Parameters are immutable bindings. A function with a return type must return a value on every path; falling off the
+end is a compile error. Functions may be recursive and mutually recursive. Overloading by parameter types is not
+allowed within a module: one name, one function.
+
+An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. Any exported function
+can be called by the host (see DESIGN.md 5.5).
+
+### 5.4 Structs *(M4)*
+
+```
+struct-declaration = [ "export" ] , "struct" , identifier , "{" , struct-member , { struct-member } , "}" ;
+struct-member      = field , "," | method | operator-definition ;
+field              = identifier , ":" , type , [ "=" , constant-expression ] ;
+```
+
+A struct is a value type with named fields. Fields may have constant default values. Methods and operators are
+declared in the struct body:
+
+```
+struct Money {
+    cents: i32,
+
+    fn dollars(self) -> f32 {
+        return f32(self.cents) / 100.0;
+    }
+
+    operator +(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents };
+    }
+}
+```
+
+- **Construction:** `Money { cents: 250 }`. Every field without a default must be given; order is free.
+- **Value semantics:** assignment and argument passing copy. `==` and `!=` compare field by field, each field with its
+  own type's `==` (see 6.3); they are defined for a struct only if every field type has `==`. There is no reference
+  equality and no null struct.
+- **Field update:** a field of a `var` struct can be assigned: `money.cents += 5;`.
+- **Methods** take `self` by value and cannot modify it; they return new values. Methods are called with
+  `value.method(arguments)`.
+- A struct cannot contain itself, directly or through other structs or sum types (it would have infinite size); use a
+  `List` for recursive data.
+
+### 5.5 Sum types *(M4)*
+
+```
+enum-declaration = [ "export" ] , "enum" , identifier , "{" , variant , { "," , variant } , [ "," ] ,
+                   { method | operator-definition } , "}" ;
+variant          = identifier , [ "{" , fields , "}" | "(" , types , ")" ] ;
+```
+
+An `enum` is a closed set of variants, each with its own fields: named (`Hit { damage: i32 }`), positional
+(`Heal(i32)`), or none (`Miss`). Sum types are values with the same semantics as structs.
+
+```
+enum AttackOutcome {
+    Hit { damage: i32, critical: bool },
+    Heal(i32),
+    Miss,
+}
+
+let outcome = AttackOutcome.Hit { damage: 12, critical: false };
+```
+
+Variants are written qualified by the enum name in expressions. In patterns whose scrutinee has a known enum type,
+the variant name may be written unqualified.
+
+### 5.6 Option and Result *(M4)*
+
+The built-in sum types:
+
+```
+enum Option<T> { Some(T), None }
+enum Result<T, E> { Ok(T), Err(E) }
+```
+
+Their variants are predeclared unqualified: `Some(3)`, `None`, `Ok(value)`, `Err("not enough gold")`. `None` needs an
+expected type to infer `T`. These are the only generic types besides `Array`, `List` and `Map`; scripts cannot declare
+their own generic types or functions.
+
+### 5.7 Operator definitions *(M4)*
+
+```
+operator-definition = "operator" , overloadable-operator , "(" , operator-parameters , ")" , "->" , type , block ;
+overloadable-operator = "+" | "-" | "*" | "/" | "%" | "<" ;
+operator-parameters = operator-parameter , [ "," , operator-parameter ] ;
+operator-parameter  = "self" | parameter ;
+method              = "fn" , identifier , "(" , "self" , { "," , parameter } , ")" , [ "->" , type ] , block ;
+```
+
+`self` may stand in either position of an operator, so `operator *(self, scale: f32)` and
+`operator *(scale: f32, self)` are both valid.
+
+A struct or enum may define the binary arithmetic operators `+ - * / %`, unary `-` (one parameter), and `<`. Defining
+`<` also defines `>`, `<=` and `>=` in terms of it. `==` and `!=` are always field-wise and cannot be redefined.
+Assignment, logic, indexing, member access and calls cannot be overloaded, and no new operators can be invented.
+At least one parameter must be of the declaring type; the other may be any type, which allows `vector * scale` and
+`scale * vector` as two definitions. Compound assignment `a += b` is defined whenever `a + b` is and has type `a`.
+
+### 5.8 Event handlers and coroutines
+
+See sections 12 and 13.
+
+## 6. Expressions
+
+### 6.1 Precedence
+
+From lowest to highest; binary operators of the same level associate to the left:
+
+| Level | Operators                          | Notes                              |
+|-------|------------------------------------|------------------------------------|
+| 1     | `\|\|`                             | short-circuit                      |
+| 2     | `&&`                               | short-circuit                      |
+| 3     | `==` `!=`                          | not chainable                      |
+| 4     | `<` `<=` `>` `>=`                  | not chainable                      |
+| 5     | `..` `..=`                         | ranges, only in `for` and patterns |
+| 6     | `\|`                               | bitwise or                         |
+| 7     | `^`                                | bitwise xor                        |
+| 8     | `&`                                | bitwise and                        |
+| 9     | `<<` `>>` `>>>`                    | shifts                             |
+| 10    | `+` `-`                            |                                    |
+| 11    | `*` `/` `%`                        |                                    |
+| 12    | unary `-` `!` `~`                  | prefix                             |
+| 13    | `.` `()` `[]`                      | postfix                            |
+
+An expression may nest at most 256 levels deep: each parenthesised or argument expression, each prefix operator and
+each operator of a chain such as `a + b + c` is a level. Deeper expressions are a compile error (`E0105`); the limit
+keeps a hostile script from exhausting the compiler.
+
+Comparison operators do not chain: `a < b < c` is a compile error, as is `a == b == c`. Bitwise operators bind tighter
+than comparisons, unlike C, so `flags & mask == 0` means `(flags & mask) == 0`.
+
+### 6.2 Arithmetic *(M0)*
+
+`+ - * / %` take two operands of the same numeric type and return that type. Unary `-` negates.
+
+**`i32`:** two's complement, wrapping on overflow in every operation, including `-i32.min` and `i32.min / -1` (both
+`i32.min`). `/` truncates toward zero; `%` has the sign of the dividend. Division or remainder by zero **traps**
+with `integer division by zero`.
+
+**`f32`:** IEEE 754 binary32 with round-to-nearest-even, no fused multiply-add, and no extended precision, so every
+operation is bit-identical on every machine. Division by zero gives an infinity or NaN and does not trap. `%` is the
+truncating remainder (the sign of the dividend, like C `fmodf`).
+
+The bitwise operators `& | ^ ~` and the shifts `<< >> >>>` take `i32` *(M1)*. Shift counts are masked to their low 5
+bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
+
+### 6.3 Comparison and equality *(M0)*
+
+`== != < <= > >=` compare two operands of the same type and return `bool`.
+
+- `i32`: numeric order.
+- `f32`: IEEE 754 comparison. NaN is unordered: every comparison with NaN is `false`, except `!=`, which is `true`;
+  so `x == x` is `false` when `x` is NaN. `-0.0 == 0.0` is `true`.
+- `bool`, `string`: only `==` and `!=`. Strings compare by content (code unit by code unit).
+- *(M1)* Strings also order with `< <= > >=`, lexicographically by UTF-16 code unit; this order is the same on every
+  machine and does not depend on locale.
+- Structs and sum types: `==` and `!=` field-wise (M4); `<` and the others only if the type defines `<`.
+- Arrays, lists and maps (M5): `==` and `!=` element by element (maps: same keys with equal values, in any order),
+  defined when the element types have `==`.
+- Java references (M3): `==` and `!=` compare identity, as Java's `==` does; `x == null` is allowed only for `T?`.
+- Function values, subscriptions and coroutine handles have no `==`; neither do structs, sum types or collections
+  that contain them.
+
+For the places where a total order or an equivalence relation is needed, NaN is handled differently, as the
+**identity rule**: map keys (M5), `match` literal patterns (8.2) and sorting (M5) treat all NaN values as one value
+equal to itself, and distinguish `-0.0` from `0.0`; sorting puts `-0.0` before `0.0` and NaN after positive infinity.
+This is the order of Java's `Float.compare`.
+
+### 6.4 Logic *(M0)*
+
+`&&` and `||` take `bool` operands and short-circuit. `!` negates a `bool`. There is no truthiness: `if count` is a
+type error.
+
+### 6.5 Strings *(M0, more in M1)*
+
+`+` concatenates two strings. It is not defined between a string and any other type: write an explicit conversion or
+use interpolation. *(M1)* `length` (number of UTF-16 code units) and a small set of methods (substring, search,
+case mapping in the root locale) are defined in the standard library.
+
+### 6.6 Blocks as expressions *(M1)*
+
+A block `{ statements ; expression }` whose last element is an expression without a semicolon has the value of that
+expression. Blocks appear as values in `if` expressions and `match` arms:
+
+```
+let larger = if a > b { a } else { b };
+```
+
+An `if` used as a value must have an `else` branch, and both branches must have the same type.
+
+### 6.7 Calls and member access
+
+`function(arguments)`, `value.field`, `value.method(arguments)`, `Type.staticMember` (Java classes, M3), and
+`TypeName { field: value }` for struct and variant construction (M4). Arguments are evaluated left to right, and every
+operand is evaluated before the operation; the evaluation order of every expression is left to right.
+
+### 6.8 Conversions *(M1)*
+
+Conversions are written as calls of the target type:
+
+| Expression    | Meaning                                                                         |
+|---------------|---------------------------------------------------------------------------------|
+| `f32(i)`      | nearest `f32` to the `i32` value (round half to even)                           |
+| `i32(f)`      | truncates toward zero; NaN gives 0; out-of-range values saturate to `i32.min`/`i32.max` |
+| `string(x)`   | the text form of an `i32`, `f32` or `bool` (see 6.10)                           |
+
+These are the Java conversions `(float)`, `(int)` and the canonical text forms, so they are the same on every
+machine. `math.round`, `math.floor` and `math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
+
+### 6.9 String interpolation *(M1)*
+
+`"hp: ${hp}/${maxHp}"` evaluates each embedded expression, converts it with the rules of `string(...)`, and
+concatenates. Only `i32`, `f32`, `bool` and `string` can be interpolated, plus types that define a
+`fn toString(self) -> string` method (M4).
+
+### 6.10 Text form of values *(M0)*
+
+`print` and `string(...)` use one canonical text form:
+
+- `i32`: decimal, with a leading `-` for negative values.
+- `f32`: the shortest decimal that rounds to the value, as Java's `Float.toString` (JDK 19 and later) defines it:
+  `1.0`, `0.1`, `1.0E10`, `-0.0`, `NaN`, `Infinity`, `-Infinity`.
+- `bool`: `true` or `false`.
+- `string`: the string itself.
+
+### 6.11 Lambdas *(M6)*
+
+```
+lambda = "fn" , "(" , [ lambda-parameters ] , ")" , [ "->" , type ] , ( "=>" , expression | block ) ;
+```
+
+`fn(x: i32) -> i32 { return x * 2; }`, or with an expression body, `fn(x: i32) => x * 2`. Parameter types may be
+omitted when the expected function type gives them: `particles.removeWhere(fn(p) => p.life <= 0.0)`. A lambda
+captures the variables it uses **by value** at the moment it is created; it cannot assign to them. A lambda that does
+not outlive the expression that creates it (an argument to a built-in collection operation, or to a function that
+only calls it) does not allocate: the compiler inlines it or passes its captures as arguments (DESIGN.md 5.12).
+
+### 6.12 Java objects *(M3)*
+
+`new Type(arguments)` constructs a declared Java class. `value.method(...)`, `value.field`, `Type.method(...)` and
+`Type.FIELD` access its visible members. A value of a nullable type `T?` must be checked before use, with `match`
+(`null` pattern) or `if let`. See section 10.
+
+## 7. Statements *(M1, unless noted)*
+
+```
+statement = variable-declaration | expression-statement | assignment | if-statement | while-statement
+          | for-statement | "break" , ";" | "continue" , ";" | return-statement | block ;
+block     = "{" , { statement } , [ expression ] , "}" ;
+```
+
+- **Expression statement** *(M0)*: an expression followed by `;`. Only calls, `match`, `start` and blocks may be used as
+  statements; `1 + 2;` is a compile error ("expression result is unused").
+- **Assignment**: `place = expression;` and compound forms `place op= expression;`. A place is a `var` variable, a
+  field of a place, an element `list[index]`, or a writable Java field. Assignment is a statement, not an expression.
+- **if**: `if condition { ... } else if condition { ... } else { ... }`. No parentheses are needed around the
+  condition; braces are always required. `if let pattern = expression { ... } else { ... }` matches a refutable
+  pattern (M4).
+- **while**: `while condition { ... }`.
+- **for**: `for index in start..end { ... }` (exclusive end) and `start..=end` (inclusive end) over `i32`; the bounds
+  are evaluated once, and an empty range runs no iteration. `for element in collection { ... }` iterates a list in
+  order, or a map in insertion order with `for key, value in map` (M5). `for var element in list` iterates by
+  reference so the body can update the element in place (M5, see 9.5).
+- **break** and **continue** apply to the innermost loop.
+- **return**: `return expression;` or `return;`.
+
+## 8. Pattern matching *(M4)*
+
+### 8.1 The match expression
+
+```
+match-expression = "match" , expression , "{" , arm , { "," , arm } , [ "," ] , "}" ;
+arm              = pattern , [ "if" , expression ] , "=>" , ( expression | block ) ;
+```
+
+`match` evaluates its scrutinee once, then the arms in order; the first arm whose pattern matches and whose guard is
+`true` is chosen, and its value is the value of the `match`. All arms must have the same type when the `match` is used
+as a value.
+
+```
+let message = match outcome {
+    Hit { damage, critical: true } => "critical hit for ${damage}",
+    Hit { damage, .. } if damage > 50 => "massive hit",
+    Hit { .. } => "hit",
+    Heal(amount) => "healed ${amount}",
+    Miss => "missed",
+};
+```
+
+### 8.2 Patterns
+
+| Pattern                          | Matches                                                                    |
+|----------------------------------|----------------------------------------------------------------------------|
+| `_`                              | anything, binds nothing                                                    |
+| `name`                           | anything, binds it to an immutable variable `name`                         |
+| `42`, `-1`, `true`, `"north"`    | a literal (`==`; for `f32` the identity rule of 6.3)                       |
+| `f32.nan`                        | any NaN                                                                    |
+| `1..10`, `1..=10`, `0.0..1.0`, `"a"..="m"` | a range of `i32`, `f32` or `string`, tested with the IEEE comparisons of 6.3: `f32` ranges never match NaN, and `0.0..1.0` contains `-0.0` |
+| `Direction.NORTH`                | a constant of a declared Java enum (M3/M4)                                 |
+| `Point { x, y: 0.0 }`            | a struct, destructuring fields; `..` ignores the remaining fields          |
+| `Hit { damage, .. }`, `Heal(n)`, `Miss` | a variant of a sum type, destructuring its fields                   |
+| `Some(pattern)`, `None`, `Ok(p)`, `Err(p)` | the built-in sum types                                           |
+| `Monster monster`                | a declared Java class (type test and binding in one step) (M3/M4)          |
+| `null`                           | a `null` Java reference (only for nullable types `T?`)                     |
+| `pattern \| pattern`             | either alternative; both must bind the same names with the same types      |
+
+Patterns nest: `Some(Hit { damage: 1..=10, .. })`. A binding pattern in a nullable position narrows `T?` to `T`.
+
+### 8.3 Exhaustiveness and reachability
+
+A `match` must be exhaustive: for every value of the scrutinee type some arm matches. Guarded arms do not count toward
+exhaustiveness. A non-exhaustive `match` is a compile error that names an example of an uncovered value (for example
+`missing case: Hit { critical: false, .. }`). `bool`, sum types, `Option`, `Result`, nullable types, declared Java enums
+and declared sealed Java hierarchies can be covered exhaustively by listing their cases; `i32`, `f32` and `string` need
+a wildcard or binding arm, except that `i32` ranges covering `i32.min..=i32.max` are exhaustive (`f32` always needs a
+wildcard or binding arm, since infinities cannot be written as patterns). A declared sealed Java hierarchy is exhaustive
+only over its declared permitted subclasses: if any permitted subclass is not declared on the engine, it cannot be
+named, and the `match` needs a wildcard or a pattern on the sealed supertype. An arm that can never be chosen because
+earlier unguarded arms cover everything it matches is a compile **warning** (`unreachable pattern`).
+
+## 9. Collections *(M5)*
+
+### 9.1 Arrays
+
+`Array<T>` is a fixed-length sequence: its length is set when it is created and never changes. It is the language's
+**struct array**: an `Array` of a struct or sum type is stored as columns (DESIGN.md 4.2). Creation:
+`Array.filled(length, value)` and literals `Array.of(a, b, c)`. Operations: `array.length`, `array[index]` (read and
+write; traps with `index out of bounds` outside `0..length`), `array.get(index)` returning `Option<T>`, iteration with
+`for`.
+
+### 9.2 Lists
+
+`List<T>` is a growable sequence, also stored as columns when `T` is a struct or sum type. Literals: `[1, 2, 3]`, and
+`[]` when the type is known from context. Operations: `list.length`, `list[index]` (as for arrays), `list.add(v)`,
+`list.insert(index, v)`, `list.removeAt(index)`, `list.removeWhere(predicate)`, `list.clear()`, `list.get(index)`,
+iteration with `for`. Collection operations that take a function (`removeWhere`, and later sorting and searching) are
+compiled for the element layout, with the lambda inlined, so they neither box elements nor allocate a closure.
+
+### 9.3 Maps
+
+`Map<K, V>` maps keys to values and iterates in insertion order. Keys can be `i32`, `f32` (identity rule of 6.3),
+`bool`, `string`, and structs or sum types built only from those. Literals: `["sword": 10, "shield": 5]`, and `[:]` for
+an empty map. `map.get(key)` returns `Option<V>`; `map[key] = value` inserts or replaces; `map.remove(key)` returns
+`Option<V>`; `map.contains(key)`, `map.length`.
+
+### 9.4 Value semantics
+
+Arrays, lists and maps are **values**, like structs: assigning one to another variable, storing it in a field or
+another collection, or capturing it in a lambda gives an independent copy; changing the copy never changes the
+original. Passing one as an argument does not copy, because parameters are immutable. The implementation shares the
+storage and copies only when a shared collection is about to be modified (copy-on-write, DESIGN.md 4.2), so a
+collection held in one place and modified in place is never copied.
+
+### 9.5 Element access and stale handles
+
+A collection of structs is stored as columns, so there is no object to hold a reference to. The language therefore has
+**no element references that outlive a statement**, with one exception: the loop variable of `for var element in
+collection` is an alias of the current element for the body of the loop, and writes to its fields go straight to the
+columns. While such a loop runs, a list cannot change its length: `add`, `insert`, `remove...` and `clear` on the
+iterated list are compile errors when the list is named directly in the body, and trap (`collection modified during
+iteration`) at the modifying call when reached indirectly, before anything is changed. Elsewhere, elements are
+addressed by index (`list[i].hp -= 1`); an index is just an `i32`, which never "goes stale": it may only be out of
+bounds, which traps.
+
+### 9.6 Host-owned arrays
+
+A host can expose its own primitive arrays as an `Array` of a struct, bound to a global name (DESIGN.md 4.2). Scripts
+read and write its elements in place with the usual syntax; the host controls its length, and the binding itself cannot
+be assigned. Copying it into a script variable (`let snapshot = hostParticles;`) produces an ordinary script-owned
+array.
+
+## 10. Java integration *(M3)*
+
+- Only classes the host declared on the engine are visible, under the name the host chose (by default the simple
+  class name). Scripts cannot write a fully qualified Java name; there is no syntax for it.
+- Visible members: the public constructors, methods and fields the host exposed (all public members by default).
+  Members inherited from undeclared supertypes, and every member that leads to reflection, class loading or method
+  handles (`getClass`, `Class`, `ClassLoader`, `java.lang.invoke`, `java.lang.reflect`), are never visible.
+- **Type mapping:** Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`. A Java `long`
+  or `double` parameter accepts `i32`/`f32` implicitly (no information lost). The other cases use conversion forms
+  that are valid only in one position, since `long`, `double`, `short`, `byte` and `char` are not script types:
+  - *result forms*, whose argument must be directly a call of a Java method or a read of a Java field of that type:
+    `i32.fromLong(entity.getId())` (traps if the value does not fit), `i32.wrapLong(...)` (keeps the low 32 bits),
+    `f32.fromDouble(...)` (rounds to nearest), `i32.fromShort(...)`, `i32.fromByte(...)`, `i32.fromChar(...)`;
+  - *argument forms*, valid only directly as an argument of a Java call: `i32.toShort(x)`, `i32.toByte(x)`,
+    `i32.toChar(x)` (each traps if the value does not fit).
+- **Generics and arrays.** Java generics are seen after erasure: a type variable or a generic type whose class is not
+  declared appears as its nearest declared bound, or as opaque. Java arrays are never script types: a Java array
+  parameter or result is opaque (stored and passed back, never indexed). Hosts expose data through methods or
+  host-owned arrays (9.6).
+- A Java type that is not declared appears as its nearest declared supertype, or as an **opaque** value that can be
+  stored and passed back to Java but has no members.
+- **Overloads** are resolved at compile time by the Java rules, restricted to the visible members and the conversions
+  above; an ambiguous call is a compile error.
+- **Nullability:** a type from Java is non-null if it is annotated `@NonNull` or lies in a `@NullMarked` scope
+  (JSpecify), and nullable (`T?`) otherwise. The engine reads these annotations by name from the declared classes when
+  the host declares them, so JSpecify need not be present at run time; without annotations every Java reference type is
+  nullable. A host can override the nullness of a member when declaring it. Strings from Java follow the same rule: a
+  nullable `String` is `string?`. A value declared non-null that is nonetheless `null` when it comes back from Java
+  traps at that point (`java returned null`), never later inside script code.
+- **Records:** a struct mapped to a Java record converts at the call boundary in both directions (DESIGN.md 4.1).
+- **Exceptions:** an exception (a `java.lang.Exception`) thrown by a Java method traps, unless the host mapped that
+  exception type to a result for that method, in which case the script sees the method as returning `Result<T, E>`.
+  JVM errors are not caught, except `StackOverflowError`, which becomes the `call depth exceeded` trap.
+
+## 11. Modules and scopes *(M6; global scope M2)*
+
+```
+import-declaration = "import" , module-path , [ "as" , identifier ] , ";"
+                   | "from" , module-path , "import" , identifier , { "," , identifier } , ";" ;
+module-path        = identifier , { "." , identifier } ;
+export-modifier    = "export" , [ "global" ] ;
+```
+
+- A module's top-level names are private unless marked `export`. `import combat;` makes `combat.applyDamage(...)`
+  available; `from combat import applyDamage, Damage;` imports names directly.
+- Exported module variables are read-only to importers: only the owning module assigns them.
+- The VM has one **global scope** that holds host bindings and names modules publish with `export global` (which also
+  exports them). Snippets are evaluated in it by default. A module cannot replace a global name defined by someone
+  else unless the host allows it. Name lookup order inside a module: local scopes, then the module's own top-level
+  names, then imported names, then the global scope.
+- Imports must form an acyclic graph; a cycle is a load error naming the cycle. Modules are loaded in dependency order.
+
+## 12. Events *(M6)*
+
+The host declares event types on the engine, each with a payload type: a struct the host declares through the engine
+builder, or a struct mapped to a Java record. A module handles events with a declaration or dynamically:
+
+```
+on EntityHit(hit) {
+    if hit.damage > 10 { print("ouch"); }
+}
+
+var logging: Subscription = events.EntityHit.subscribe(fn(hit) => log(hit.damage));
+logging.cancel();
+```
+
+- An `on` declaration is part of the module's code, not of its state: it is registered when the module is installed,
+  and on hot reload or restore the module's declared handlers are replaced by those of the current code, in
+  declaration order.
+- `subscribe` returns a `Subscription`, a VM value that can be stored and is saved with the VM; the subscribed function
+  value is saved with it (DESIGN.md 5.12).
+- Handlers run in registration order, grouped by module load order; a handler added during dispatch first runs for
+  the next event, and a handler removed during dispatch does not run again, including for the current event if it has
+  not run yet. A trap in one handler does not stop the others unless the host asks for that.
+
+## 13. Coroutines *(M10)*
+
+```
+coroutine fn openingScene(hero: Npc) {
+    say(hero, "Where am I?");
+    wait 2.0;
+    say(hero, "I should find the village.");
+    wait until questFlags.villageFound;
+}
+
+let scene: Coroutine = start openingScene(currentHero);
+```
+
+A `coroutine fn` may suspend with `wait seconds;`, `wait until condition;` or `wait next;` (one host step). `start`
+launches a coroutine and returns a `Coroutine` handle (to query or cancel it); the coroutine then runs when the host
+advances the VM's coroutine scheduler. Suspended coroutines are part of the saved VM state. Only `coroutine fn` bodies
+may contain `wait`, and a coroutine can call ordinary functions but not wait inside them. A suspended coroutine whose
+code changed since it was saved or reloaded follows DESIGN.md 5.12.
+
+## 14. Standard library
+
+### 14.1 Printing *(M0)*
+
+`print(value)` writes the text form of an `i32`, `f32`, `bool` or `string` value (6.10) to the VM's print sink, which
+the host provides, as one call of the sink. The text may itself contain line breaks (`print("a\nb")`). From M4 `print`
+also accepts any type with a `toString` method.
+
+### 14.2 Numbers *(M1)*
+
+`i32.min`, `i32.max`, `f32.nan`, `f32.infinity`, `f32.epsilon` (the smallest positive normal), `f32.min`, `f32.max`.
+`x.isNaN()`, `x.isFinite()` on `f32`.
+
+### 14.3 Deterministic math *(M1)*
+
+The `math` namespace: `abs`, `min`, `max`, `clamp`, `sign`, `floor`, `ceil`, `round` (half away from zero),
+`trunc`, `sqrt`, `pow`, `exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `hypot`, `lerp`, `pi`,
+`tau`. Every function is defined on `f32` (and `abs`, `min`, `max`, `clamp`, `sign` also on `i32`) and returns the same
+bits on every machine. Their precision is documented per function in M1; the basis is `StrictMath` (fdlibm) evaluated
+in double precision and rounded once to `f32`, which gives results within 1 ulp of the exact value for the
+transcendental functions and correctly rounded results for `sqrt`, `floor`, `ceil`, `round`, `trunc`, `abs`, `min`,
+`max`.
+
+### 14.4 Vectors and quaternions *(M4)*
+
+`vec2`, `vec3`, `vec4` are built-in structs of `f32` fields `x`, `y`, `z`, `w`. Construction `vec3(1.0, 2.0, 3.0)`;
+component-wise `+ - * /`, scaling by `f32` on either side, unary `-`, `dot`, `cross` (`vec3`), `length`,
+`lengthSquared`, `normalized`, `distance`, `lerp`.
+
+**Quaternions are included, matrices are not.** `quat` (fields `x`, `y`, `z`, `w`) is a built-in struct with
+construction from an axis and angle, multiplication, `conjugate`, `normalized`, rotation of a `vec3`, and `slerp`:
+rotating and turning things toward targets is everyday gameplay logic, and a quaternion is four `f32` that scalarise
+as cheaply as a `vec4`. Matrices are left out: composing transforms is the host engine's work, a `mat4` would be
+sixteen scalars in every local, parameter and column, and a host that wants matrix operations in scripts can expose
+them as Java methods on its own matrix class.
+
+### 14.5 Randomness *(M2)*
+
+`random.nextI32(bound)`, `random.nextF32()`, `random.range(min, max)` draw from the VM's deterministic generator,
+whose state is part of the saved VM state.
+
+## 15. Runtime errors *(M0 for division; M3, M5, M8)*
+
+A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
+
+| Trap                                    | Cause                                                          | Milestone |
+|-----------------------------------------|----------------------------------------------------------------|-----------|
+| `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
+| `index out of bounds`                   | array or list index outside `0..length`                        | M5        |
+| `collection modified during iteration`  | length change of a list iterated with `for var` (9.5)          | M5        |
+| `conversion out of range`               | checked conversions such as `i32.fromLong`                     | M3        |
+| `java returned null`                    | a Java value declared non-null was `null`                      | M3        |
+| `java exception`                        | an exception thrown by a Java method (not mapped to a result)  | M3        |
+| `execution budget exceeded`             | the call ran too long                                          | M8        |
+| `call depth exceeded`                   | nesting deeper than the limit                                  | M8        |
+| `allocation budget exceeded`, `collection too large`, `string too large`, `vm size exceeded` | resource limits | M8 |
+
+The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
+the module at fault, and the Java cause if any.
+
+## 16. Grammar summary
+
+Draft grammar for the whole language (ISO EBNF). Milestones refine it; the parser is hand-written recursive descent
+with precedence climbing for binary operators.
+
+```
+module-body        = { import-declaration } , { top-level-item } ;
+top-level-item     = function-declaration | struct-declaration | enum-declaration | variable-declaration
+                   | handler-declaration | coroutine-declaration | statement ;
+handler-declaration   = "on" , identifier , "(" , identifier , ")" , block ;
+coroutine-declaration = [ export-modifier ] , "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;
+(function, struct, enum and variable declarations may start with an export-modifier at top level)
+
+type               = named-type , [ "?" ]
+                   | "fn" , "(" , [ type , { "," , type } ] , ")" , [ "->" , type ] ;
+named-type         = identifier , [ "<" , type , { "," , type } , ">" ] ;
+path               = identifier , { "." , identifier } ;
+
+statement          = variable-declaration | assignment | expression-statement | if-statement
+                   | while-statement | for-statement | break-statement | continue-statement
+                   | return-statement | wait-statement | block ;
+assignment         = place , assignment-operator , expression , ";" ;
+place              = identifier , { "." , identifier | "[" , expression , "]" } ;
+assignment-operator = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" ;
+expression-statement = expression , ";" ;
+if-statement       = "if" , condition , block , [ "else" , ( if-statement | block ) ] ;
+condition          = head-expression | "let" , pattern , "=" , head-expression ;
+while-statement    = "while" , head-expression , block ;
+for-statement      = "for" , [ "var" ] , identifier , [ "," , identifier ] , "in" , head-expression , block ;
+wait-statement     = "wait" , ( expression | "until" , expression | "next" ) , ";" ;
+
+expression         = or-expression ;
+head-expression    = expression ;                (with the construction restriction below)
+or-expression      = and-expression , { "||" , and-expression } ;
+and-expression     = equality , { "&&" , equality } ;
+equality           = comparison , [ ( "==" | "!=" ) , comparison ] ;
+comparison         = range , [ ( "<" | "<=" | ">" | ">=" ) , range ] ;
+range              = bit-or , [ ( ".." | "..=" ) , bit-or ] ;
+bit-or             = bit-xor , { "|" , bit-xor } ;
+bit-xor            = bit-and , { "^" , bit-and } ;
+bit-and            = shift , { "&" , shift } ;
+shift              = additive , { ( "<<" | ">>" | ">>>" ) , additive } ;
+additive           = multiplicative , { ( "+" | "-" ) , multiplicative } ;
+multiplicative     = unary , { ( "*" | "/" | "%" ) , unary } ;
+unary              = ( "-" | "!" | "~" ) , unary | postfix ;
+postfix            = primary , { "." , identifier | "(" , [ arguments ] , ")" | "[" , expression , "]" } ;
+primary            = literal | identifier | "(" , expression , ")" | block | if-expression
+                   | match-expression | lambda | list-literal | map-literal | construction
+                   | "new" , named-type , "(" , [ arguments ] , ")" | "start" , postfix ;
+if-expression      = "if" , condition , block , "else" , ( if-expression | block ) ;
+construction       = path , "{" , [ field-initialiser , { "," , field-initialiser } , [ "," ] ] , "}" ;
+field-initialiser  = identifier , ":" , expression | identifier ;      (shorthand: field = variable of that name)
+list-literal       = "[" , [ expression , { "," , expression } , [ "," ] ] , "]" ;
+map-literal        = "[" , ":" , "]" | "[" , expression , ":" , expression ,
+                     { "," , expression , ":" , expression } , [ "," ] , "]" ;
+arguments          = expression , { "," , expression } , [ "," ] ;
+
+pattern            = alternative-pattern ;
+alternative-pattern = single-pattern , { "|" , single-pattern } ;
+single-pattern     = "_" | identifier | literal-pattern | range-pattern | "null"
+                   | path                                               (enum variant, Java enum constant, `None`)
+                   | path , "(" , pattern , { "," , pattern } , ")"      (positional variant)
+                   | path , "{" , [ field-pattern , { "," , field-pattern } ] , [ "," , ".." | ".." ] , "}"
+                   | named-type , identifier ;                          (Java type pattern)
+field-pattern      = identifier , [ ":" , pattern ] ;
+literal-pattern    = [ "-" ] , ( integer-literal | float-literal ) | bool-literal | string-literal | "f32" , "." , "nan" ;
+range-pattern      = literal-pattern , ( ".." | "..=" ) , literal-pattern ;
+match-expression   = "match" , head-expression , "{" , arm , { "," , arm } , [ "," ] , "}" ;
+arm                = pattern , [ "if" , expression ] , "=>" , ( expression | block ) ;
+```
+
+`wait until` and `wait next` use contextual words (`until`, `next` are not reserved). **Construction restriction:** in
+a `head-expression` (the condition of `if` and `while`, the collection of `for`, the scrutinee of `match`), a
+construction `Name { ... }` is not allowed anywhere outside parentheses, brackets or a call's argument list, so that
+`while i < n { ... }` and `if flag { ... }` are unambiguous; write `if (point == Point { x: 0.0, y: 0.0 }) { ... }`.
+
+### 16.1 Milestone 0 subset
+
+Milestone 0 implements this subset, enough for the end-to-end path and the test suite:
+
+```
+module-body        = { statement } ;
+statement          = expression , ";" ;                    (only a call of print is allowed)
+expression         = or-expression ;                       (levels 1 to 4 and 10 to 12 of 6.1)
+unary              = ( "-" | "!" ) , unary | postfix ;
+postfix            = primary , { "(" , [ arguments ] , ")" } ;
+primary            = integer-literal | float-literal | bool-literal | string-literal (no interpolation)
+                   | identifier | "(" , expression , ")" ;
+```
+
+The only callable name is `print`. Comments, all literal forms, `+ - * / %`, comparisons, `&& || !` and string
+concatenation work as described above.

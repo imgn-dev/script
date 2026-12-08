@@ -1,0 +1,2 @@
+print(1_000_000); // expect: 1000000
+print(0xFF_FF); // expect: 65535

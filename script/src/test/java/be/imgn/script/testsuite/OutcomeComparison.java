@@ -1,0 +1,92 @@
+package be.imgn.script.testsuite;
+
+import be.imgn.script.Diagnostic;
+import be.imgn.script.ScriptTrap;
+import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
+import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import org.jspecify.annotations.Nullable;
+
+/// Compares what a test file expects with what happened, as a list of readable mismatches (empty when they agree).
+final class OutcomeComparison {
+
+    private OutcomeComparison() {}
+
+    static List<String> mismatches(TestScript script, Outcome outcome) {
+        var mismatches = new ArrayList<String>(outcome.classProblems());
+        compareOutput(script, outcome, mismatches);
+        compareDiagnostics(script.expectedDiagnostics(), outcome.diagnostics(), mismatches);
+        compareTrap(script.expectedTrap().orElse(null), outcome.trap(), mismatches);
+        return mismatches;
+    }
+
+    private static void compareOutput(TestScript script, Outcome outcome, List<String> mismatches) {
+        var expected = script.expectedOutput().stream()
+                .map(Expectation.ExpectedOutput::text)
+                .toList();
+        var actual = outcome.output();
+        var commonLength = Math.min(expected.size(), actual.size());
+        for (var index = 0; index < commonLength; index++) {
+            if (!expected.get(index).equals(actual.get(index))) {
+                mismatches.add(String.format(
+                        Locale.ROOT,
+                        "output line %d: expected \"%s\" but was \"%s\"",
+                        index + 1,
+                        expected.get(index),
+                        actual.get(index)));
+            }
+        }
+        for (var index = commonLength; index < expected.size(); index++) {
+            mismatches.add("output line " + (index + 1) + ": expected \"" + expected.get(index) + "\" but nothing "
+                    + "more was printed");
+        }
+        for (var index = commonLength; index < actual.size(); index++) {
+            mismatches.add("output line " + (index + 1) + ": unexpected \"" + actual.get(index) + "\"");
+        }
+    }
+
+    /// Diagnostics are compared as a multiset: each expected one consumes one matching actual diagnostic.
+    private static void compareDiagnostics(
+            List<ExpectedDiagnostic> expected, List<Diagnostic> actual, List<String> mismatches) {
+        var unmatched = new ArrayList<>(actual);
+        for (var expectation : expected) {
+            var match = unmatched.stream().filter(expectation::matches).findFirst();
+            if (match.isPresent()) {
+                unmatched.remove(match.get());
+            } else {
+                mismatches.add("missing " + expectation.describe());
+            }
+        }
+        for (var diagnostic : unmatched) {
+            var location = diagnostic.location();
+            mismatches.add("unexpected " + diagnostic.severity().label() + " at " + location.line() + ":"
+                    + location.column() + ": " + diagnostic.code() + " " + diagnostic.message());
+        }
+    }
+
+    private static void compareTrap(
+            @Nullable ExpectedTrap expectedTrap, @Nullable ScriptTrap actual, List<String> mismatches) {
+        if (expectedTrap == null) {
+            if (actual != null) {
+                mismatches.add("unexpected trap at line " + trapLine(actual) + ": " + actual.getMessage());
+            }
+            return;
+        }
+        if (actual == null) {
+            mismatches.add("expected trap at line " + expectedTrap.commentLine() + ": " + expectedTrap.description()
+                    + ", but the program did not trap");
+        } else if (!expectedTrap.description().equals(actual.getMessage())
+                || expectedTrap.commentLine() != trapLine(actual)) {
+            mismatches.add("expected trap at line " + expectedTrap.commentLine() + ": " + expectedTrap.description()
+                    + ", but it trapped at line " + trapLine(actual) + ": " + actual.getMessage());
+        }
+    }
+
+    private static int trapLine(ScriptTrap trap) {
+        return trap.scriptStackTrace().isEmpty()
+                ? 0
+                : trap.scriptStackTrace().getFirst().line();
+    }
+}

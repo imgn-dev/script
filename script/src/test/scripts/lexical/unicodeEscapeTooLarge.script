@@ -1,0 +1,1 @@
+print("\u{110000}"); // expect error E0005: invalid unicode escape '\u{110000}'

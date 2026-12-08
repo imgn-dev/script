@@ -1,0 +1,1 @@
+print(1_); // expect error E0007: malformed number literal '1_'

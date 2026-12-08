@@ -1,0 +1,3 @@
+// Float division by zero does not trap.
+print(1.0 / 0.0); // expect: Infinity
+print(-1.0 / 0.0); // expect: -Infinity

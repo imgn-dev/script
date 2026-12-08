@@ -1,0 +1,2 @@
+print(1abc); // expect error E0007: malformed number literal '1abc'
+print(0b102); // expect error E0007: malformed number literal '0b102'

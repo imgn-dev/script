@@ -1,0 +1,1 @@
+print(1e39); // expect error E0009: float literal '1e39' is out of range

@@ -1,0 +1,1 @@
+print("hp: " + 10); // expect error E0202: operator '+' cannot be applied to 'string' and 'i32'

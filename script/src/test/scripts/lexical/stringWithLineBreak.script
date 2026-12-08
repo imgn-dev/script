@@ -1,0 +1,4 @@
+print("first
+second");
+// expect error E0002 at 1:7: unterminated string literal
+// expect error E0002 at 2:7: unterminated string literal

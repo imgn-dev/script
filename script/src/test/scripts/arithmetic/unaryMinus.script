@@ -1,0 +1,4 @@
+print(-(3)); // expect: -3
+print(- -3); // expect: 3
+print(-1.5); // expect: -1.5
+print(-(2 * 3)); // expect: -6

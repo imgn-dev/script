@@ -1,0 +1,2 @@
+// ".5" is a dot followed by 5, not a number.
+print(.5); // expect error E0101: expected an expression, found '.'

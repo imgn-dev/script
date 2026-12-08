@@ -1,0 +1,1 @@
+print(3.4028236e38); // expect error E0009: float literal '3.4028236e38' is out of range

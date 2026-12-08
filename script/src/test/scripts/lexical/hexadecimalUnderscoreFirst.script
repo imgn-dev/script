@@ -1,0 +1,1 @@
+print(0x_FF); // expect error E0007: malformed number literal '0x_FF'
