@@ -831,7 +831,19 @@ Rules, in this order:
    `tableswitch` on the tag selecting the variant's comparisons).
 6. **Returns** of a struct or sum type become a store into hidden locals, the register writes, and the return of the
    first scalar.
-7. **Spilling**, last, over the whole lowered tree, so that every needy node runs on an empty stack (below).
+7. **Compound values of `if`, blocks and `match`.** A block, `if` or `match` used as a value whose type is a struct, a
+   sum type, `Option` or `Result` gets **result locals**: hidden scalar locals, one per scalar of the type's layout,
+   declared before the node with neutral values (`0`, `0.0f`, `null`) so that every path into a join assigns them.
+   Each branch, arm or block that completes normally ends with a whole-value assignment (rule 4) of its value into
+   the result locals; a branch, arm or block of type `never` (3.5) gets none. The node then becomes a statement, and
+   its value is the result locals, read like an immutable local's scalars: the whole is the value block
+   `{ let $r… = neutral; if c { …; $r = a } else { …; $r = b }; $r }`. Each assignment is the last statement of its
+   branch's own statement list, so it stays in that branch's evaluation point; the spilling algorithm below treats
+   the value block like any other, and the control node inside it is a statement on an empty stack, never wrapped in
+   `let $t = C'`. A `match` uses the same result locals on every path to every arm, so stack map frames agree at the
+   end label. A value of one scalar's type (`i32`, `f32`, `bool`, a reference) keeps M1's value-producing `if` and
+   block.
+8. **Spilling**, last, over the whole lowered tree, so that every needy node runs on an empty stack (below).
 
 **Spilling algorithm.** Spilled statements must run exactly when, and as often as, the expression they come from.
 So the algorithm places them by **evaluation point**: the statement list that runs once each time a sub-expression is
@@ -1628,12 +1640,15 @@ entry in the directory's `README.md` index changes with it.
   returning structs).
 - `14-standard-library.md`: 14.2 (numeric constants as patterns), 14.4 (exact definitions of 6.2, methods, the
   `length()` note).
+- `15-runtime-errors.md`: 15 (the `java exception` and `java returned null` rows gain record crossings).
 - `16-grammar-summary.md`: 16 and 16.1 (grammar of structs, enums, types, `()`, patterns, `match`).
 
 **Design (`docs/design/`):**
 
 - `02-public-api.md`: 2 (API table: `declareStruct`, `mapRecord`, record crossings at the host entry, struct global
   variables).
+- `03-01-pipeline-lexer-and-parser.md`: 3.1 (`>` splitting in types, the pattern grammar, constructions and
+  head expressions, the pass order of the checker and the lowering).
 - `03-03-binder-and-checker.md`: 3.3 (type declaration pass, expected types, usefulness and budgets).
 - `03-04-lowering.md`: 3.4 (lowering rules of 7.5, the spilling algorithm).
 - `03-05-emitter.md`: 3.5 (JVM mapping of structs and `Result`; the loop caveat lifted; bridges; size estimates).
@@ -1641,10 +1656,16 @@ entry in the directory's `README.md` index changes with it.
   inlining, the rule for wrappers on return paths of 7.4 and 17), 4.4 (the test table, binary type tests and
   disjointness of 7.7).
 - `05-02-generated-code-and-vm-state.md`: 5.2 (registers and per-scalar cells as linkage entries).
+- `05-03-class-loading.md`: 5.3 (struct records at the class level; one loader per struct-global bridge unit).
 - `05-04-compiler-runtime-allowlist.md`: 5.4 (allowlist rows of 10.2).
 - `05-05-calls.md`: 5.5 (host functions with records, bridges for `vm.call` and `vm.function`, primary records).
 - `05-06-traps.md`: 5.6 (record crossings; the host entry clears reference registers).
 - `05-09-redefinition.md`: 5.9 (struct global variables: signature with the record class, bridge units).
 - `05-10-snippets.md`: 5.10 (the record class in the expected result and the snippet key; bridge units unload like
   snippet units).
+- `05-11-threading-and-snapshots.md`: 5.11 (engine struct types as immutable snapshot inputs; registers per VM).
+- `05-14-determinism.md`: 5.14 (bit-exact vector and `quat` operations, 6.2).
 - `05-15-declared-java-classes.md`: 5.15 (struct records in the class model).
+- `06-testing.md`: 6 (`RegisterDiscipline`, the child-JVM allocation measurement, the new test directives).
+
+The root `README.md` status line is updated by the final check step of the plan when the milestone completes.
