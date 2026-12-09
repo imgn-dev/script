@@ -1,9 +1,19 @@
 package be.imgn.script.internal.semantics;
 
-/// A type of the script language: the built-in types, and the types of Java values (milestone 3 design 3.1). Later
-/// milestones add structs, sum types, collections and function types as further implementations.
+/// A type of the script language: the built-in types, the types of Java values (milestone 3 design 3.1), and the
+/// struct, sum, `Option` and `Result` types (milestone 4). Later milestones add collections and function types as
+/// further implementations.
 public sealed interface Type
-        permits BuiltinType, JavaClassType, NullableType, OpaqueType, JavaPrimitiveType, NullType, ResultType {
+        permits BuiltinType,
+                JavaClassType,
+                NullableType,
+                OpaqueType,
+                JavaPrimitiveType,
+                NullType,
+                ResultType,
+                StructType,
+                SumType,
+                OptionType {
 
     /// Returns the name diagnostics use for this type, as a script writes it (`i32`, `string`, `Monster?`), or as
     /// diagnostics describe a type scripts cannot write (`<opaque com.example.Handle>`, `long`, `null`).

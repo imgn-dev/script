@@ -17,6 +17,10 @@ public sealed interface LinkageRequest {
     /// The VM's random generator, used by the functions of `random` (design 8).
     record Random() implements LinkageRequest {}
 
+    /// The VM's return registers, through which script functions return the scalars of a compound value after the
+    /// first (milestone 4 design 7.4).
+    record ReturnRegisters() implements LinkageRequest {}
+
     /// The cell of a module variable, which installation creates for the module.
     ///
     /// @param name the variable's name

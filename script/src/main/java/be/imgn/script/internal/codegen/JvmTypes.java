@@ -7,7 +7,10 @@ import be.imgn.script.internal.semantics.JavaPrimitiveType;
 import be.imgn.script.internal.semantics.NullType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.ResultType;
+import be.imgn.script.internal.semantics.StructType;
+import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.classfile.TypeKind;
@@ -38,7 +41,7 @@ final class JvmTypes {
             case OpaqueType(var opaqueClass) -> describe(opaqueClass);
             case JavaPrimitiveType(var kind) -> describe(kind.javaClass());
             case NullType _ -> ConstantDescs.CD_Object;
-            case ResultType _ -> throw new IllegalStateException("a 'Result' is never a value: " + type.displayName());
+            case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };
     }
 
@@ -48,6 +51,12 @@ final class JvmTypes {
             throw new IllegalStateException("no JVM type for " + type.displayName());
         }
         return descriptor;
+    }
+
+    /// Returns the error for a compound type reaching code generation: lowering takes every value of a struct, sum,
+    /// `Option` or `Result` type apart into its scalars first (milestone 4 design 7.5).
+    private static IllegalStateException notLowered(Type type) {
+        return new IllegalStateException("not lowered: " + type.displayName());
     }
 
     private static ClassDesc describe(Class<?> type) {
@@ -77,7 +86,7 @@ final class JvmTypes {
             case BuiltinType _ -> TypeKind.INT;
             case JavaPrimitiveType(var kind) -> TypeKind.from(describe(kind.javaClass()));
             case JavaClassType _, NullableType _, OpaqueType _, NullType _ -> TypeKind.REFERENCE;
-            case ResultType _ -> throw new IllegalStateException("a 'Result' is never a value: " + type.displayName());
+            case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };
     }
 }

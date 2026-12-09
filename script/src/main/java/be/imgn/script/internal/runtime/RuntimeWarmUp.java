@@ -17,6 +17,7 @@ import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -362,6 +363,20 @@ final class RuntimeWarmUp {
         results.add(referenceCell.get() == null);
     }
 
+    /// Calls each accessor of the return registers, and clears their references as a host entry does on a trap.
+    private static void warmUpRegisters(List<Object> results) {
+        var registers = new ReturnRegisters();
+        registers.setInt(0, 1);
+        results.add(registers.getInt(0));
+        registers.setFloat(0, 1f / 2);
+        results.add(registers.getFloat(0));
+        registers.setReference(0, "a");
+        results.add(String.valueOf(registers.takeReference(0)));
+        registers.setReference(0, "a");
+        registers.clearReferences();
+        results.add(registers.takeReference(0) == null);
+    }
+
     /// Calls the methods of the boundary with Java classes on every path: a value checked, a `null` trapping, an
     /// exception turned into a `java exception` trap, a trap passing through, the error of a mapped exception with
     /// and without a message, and an exception mapping matching and not matching (milestone 3 design 6.2, 7.5).
@@ -511,6 +526,7 @@ final class RuntimeWarmUp {
         warmUpMath(results, results.size(), 1f / results.size());
         new VmServices(_ -> {}).print("");
         warmUpCells(results);
+        warmUpRegisters(results);
         warmUpRandom(results);
         results.add(runGeneratedCode(results));
         try {

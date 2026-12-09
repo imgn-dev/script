@@ -314,10 +314,12 @@ types yet; `LayoutTest` builds them from Java.
 - New package `internal.layout` (`@NullMarked`):
   - `ScalarKind { INT, FLOAT, REFERENCE }`.
   - `Scalar(String path, ScalarKind kind, ClassDesc jvmClass, Type type)`: `path` is the scalar's name relative to the
-    value (`x`, `position$x`, `tag`, `int0`, `ref0`, `position$tag`); `type` is the script type of the scalar (`i32`,
-    `bool`, `f32`, `string`, `string?`, a Java class type, or `i32` for a tag and for pool slots of `int` kind, `f32`
-    for `float` pool slots, and for a reference pool slot the nullable form of its class's type, since unused slots hold
-    `null`).
+    value (`x`, `position$x`, `tag`, `int0`, `ref0`, `position$tag`); pool slots are named `int0`, ..., `float0`, ...
+    and `ref0`, ..., the reference slots numbered across all reference pools in layout order; `jvmClass` is `int` for
+    an `i32`, a tag and an `int` pool slot, but `boolean` for a `bool` (kind `INT`), so that a `bool` parameter keeps
+    M3's `Z` descriptor (amendment 1); `type` is the script type of the scalar (`i32`, `bool`, `f32`, `string`,
+    `string?`, a Java class type, or `i32` for a tag and for pool slots of `int` kind, `f32` for `float` pool slots, and
+    for a reference pool slot the nullable form of its class's type, since unused slots hold `null`).
   - `VariantLayout(String name, int tag, List<Integer> slots)`: for each scalar of the variant's own fields, in their
     order, the index of its slot in the sum type's layout.
   - `Layout(Type type, List<Scalar> scalars, List<VariantLayout> variants)`: `variants` is empty except for sum types,
@@ -2451,3 +2453,12 @@ every value form.
 | 17 Later milestones | 38 (the register rule in `04-data-layout.md`) |
 | 18 Documentation | 37, 38, 39 (root `README.md`) |
 | Final check | 39 |
+
+## Amendments during implementation
+
+1. **Scalar details (step 1).** A `bool` scalar of a struct field (or of a scalar `bool` value) has `jvmClass`
+   `boolean` and kind `INT`, as a `bool` parameter is passed today; `int` pool slots of a sum type are `int` with type
+   `i32`, whatever the variants store in them. Pool slots are named `int0`, ..., `float0`, ..., and `ref0`, ...; the
+   reference slots are numbered across all reference pools in layout order, not per class. A reference pool slot's type
+   is the nullable form of the type that first used its class. In codegen, `JvmTypes` rejects `ResultType` with the
+   same `not lowered` error as the three new types, since a `Result` is now a script value that lowering takes apart.

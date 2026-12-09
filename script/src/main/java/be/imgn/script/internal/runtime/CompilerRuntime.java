@@ -26,6 +26,7 @@ import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -67,6 +68,7 @@ public final class CompilerRuntime {
     public static final ClassDesc JAVA_CONVERSIONS = describe(JavaConversions.class);
     public static final ClassDesc EXCEPTION = describe(Exception.class);
     public static final ClassDesc EXCEPTION_MAPPING = describe(ExceptionMapping.class);
+    public static final ClassDesc RETURN_REGISTERS = describe(ReturnRegisters.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -219,6 +221,30 @@ public final class CompilerRuntime {
             MethodTypeDesc.of(CD_float, CD_float, CD_float),
             MemberKind.INSTANCE_METHOD);
 
+    /// The accessors of the VM's return registers (milestone 4 design 7.4), called on the registers, a linkage
+    /// entry, with the register's index as a constant. Their `clearReferences` is not listed: only the host entries
+    /// call it.
+    public static final RuntimeMember RETURN_REGISTERS_SET_INT = new RuntimeMember(
+            RETURN_REGISTERS, "setInt", MethodTypeDesc.of(CD_void, CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_GET_INT = new RuntimeMember(
+            RETURN_REGISTERS, "getInt", MethodTypeDesc.of(CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_SET_FLOAT = new RuntimeMember(
+            RETURN_REGISTERS, "setFloat", MethodTypeDesc.of(CD_void, CD_int, CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_GET_FLOAT = new RuntimeMember(
+            RETURN_REGISTERS, "getFloat", MethodTypeDesc.of(CD_float, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_SET_REFERENCE = new RuntimeMember(
+            RETURN_REGISTERS,
+            "setReference",
+            MethodTypeDesc.of(CD_void, CD_int, CD_Object),
+            MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_TAKE_REFERENCE = new RuntimeMember(
+            RETURN_REGISTERS, "takeReference", MethodTypeDesc.of(CD_Object, CD_int), MemberKind.INSTANCE_METHOD);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -296,7 +322,13 @@ public final class CompilerRuntime {
                             RANDOM_NEXT_I32,
                             RANDOM_NEXT_F32,
                             RANDOM_RANGE_I32,
-                            RANDOM_RANGE_F32),
+                            RANDOM_RANGE_F32,
+                            RETURN_REGISTERS_SET_INT,
+                            RETURN_REGISTERS_GET_INT,
+                            RETURN_REGISTERS_SET_FLOAT,
+                            RETURN_REGISTERS_GET_FLOAT,
+                            RETURN_REGISTERS_SET_REFERENCE,
+                            RETURN_REGISTERS_TAKE_REFERENCE),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -319,7 +351,8 @@ public final class CompilerRuntime {
             ReferenceCell.class,
             JavaBoundary.class,
             JavaConversions.class,
-            ExceptionMapping.class);
+            ExceptionMapping.class,
+            ReturnRegisters.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =

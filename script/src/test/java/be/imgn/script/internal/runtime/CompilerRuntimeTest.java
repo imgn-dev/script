@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
@@ -42,5 +43,19 @@ class CompilerRuntimeTest {
     void everyOperandClassIsLoadable() {
         assertThat(CompilerRuntime.loadableClasses().values()).containsAll(CompilerRuntime.operandClasses());
         assertThat(CompilerRuntime.operandClasses()).contains(Object.class, String.class);
+    }
+
+    /// Generated code reads and writes the return registers through their accessors only (milestone 4 design 7.4);
+    /// clearing them is the host entries' job.
+    @Test
+    void theReturnRegistersAccessorsAreListedButNotTheirClearing() {
+        var registerMembers = CompilerRuntime.members().stream()
+                .filter(member -> member.owner().equals(CompilerRuntime.RETURN_REGISTERS))
+                .map(CompilerRuntime.RuntimeMember::name)
+                .toList();
+
+        assertThat(registerMembers)
+                .containsExactlyInAnyOrder("setInt", "getInt", "setFloat", "getFloat", "setReference", "takeReference");
+        assertThat(CompilerRuntime.operandClasses()).contains(ReturnRegisters.class);
     }
 }

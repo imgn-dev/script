@@ -9,6 +9,7 @@ import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.VmRuntime.UnitDefiner;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.vm.EngineState;
@@ -16,6 +17,7 @@ import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
@@ -124,6 +126,43 @@ class VmRuntimeTest {
 
         assertThat(runtime.unitLoaders()).isEmpty();
         runtime.requireNameIsFree("trapping");
+    }
+
+    /// Each VM has return registers of its own, which the linkage entry of a unit installed in it resolves to
+    /// (milestone 4 design 7.4).
+    @Test
+    void theReturnRegistersEntryResolvesToTheVmsOwnRegisters() {
+        var compiled = compile("registers", "print(1);");
+        var linkage = new ArrayList<>(compiled.linkage());
+        linkage.add(new LinkageRequest.ReturnRegisters());
+        var withRegisters = new CompilationResult(
+                compiled.moduleName(),
+                compiled.sourceName(),
+                compiled.diagnostics(),
+                compiled.classes(),
+                linkage,
+                compiled.dependencies(),
+                compiled.exportedFunctions());
+        var firstTable = new ArrayList<Object>();
+        var secondTable = new ArrayList<Object>();
+        var first = runtimeRecordingLinkage(firstTable);
+        var second = runtimeRecordingLinkage(secondTable);
+
+        first.install(withRegisters);
+        second.install(withRegisters);
+
+        assertThat(firstTable.getLast()).isSameAs(first.registers());
+        assertThat(secondTable.getLast()).isSameAs(second.registers());
+        assertThat(first.registers()).isNotSameAs(second.registers());
+    }
+
+    /// Returns a runtime that defines units as a VM does, after adding their resolved linkage table to `table`.
+    private static VmRuntime runtimeRecordingLinkage(List<Object> table) {
+        UnitDefiner unitDefiner = (compiled, linkageTable) -> {
+            table.addAll(linkageTable);
+            return ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses());
+        };
+        return new VmRuntime(new EngineState(1), _ -> {}, unitDefiner, GlobalState::addDependant);
     }
 
     private static WeakReference<ScriptClassLoader> loadModuleAndForgetTheVm() {

@@ -1,0 +1,77 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/// A struct type's declaration (milestone 4 design 1.1). Compared by identity: two declarations are two types, even
+/// with the same name and fields (design 9).
+///
+/// Its fields are defined once, after the symbol is created, so that every type of a module can exist before the
+/// types of fields that refer to one another are resolved.
+public final class StructSymbol {
+
+    private final String name;
+    private final TypeOrigin origin;
+    private final SourceSpan span;
+    private @Nullable List<FieldSymbol> fields;
+
+    /// Creates a struct whose fields are not defined yet.
+    ///
+    /// @param name the struct's name
+    /// @param origin where it is declared
+    /// @param span the span of its declaration's name
+    public StructSymbol(String name, TypeOrigin origin, SourceSpan span) {
+        this.name = name;
+        this.origin = origin;
+        this.span = span;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public TypeOrigin origin() {
+        return origin;
+    }
+
+    public SourceSpan span() {
+        return span;
+    }
+
+    /// Returns the fields in declaration order.
+    ///
+    /// @throws IllegalStateException if they are not defined yet
+    public List<FieldSymbol> fields() {
+        var defined = fields;
+        if (defined == null) {
+            throw new IllegalStateException("the fields of '" + name + "' are not defined yet");
+        }
+        return defined;
+    }
+
+    /// Defines the fields, in declaration order.
+    ///
+    /// @throws IllegalStateException if they are already defined
+    public void defineFields(List<FieldSymbol> definedFields) {
+        if (fields != null) {
+            throw new IllegalStateException("the fields of '" + name + "' are already defined");
+        }
+        fields = List.copyOf(definedFields);
+    }
+
+    /// Returns the field named `fieldName`, or `null` if there is none.
+    public @Nullable FieldSymbol field(String fieldName) {
+        for (var field : fields()) {
+            if (field.name().equals(fieldName)) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public String toString() {
+        return "struct " + name;
+    }
+}

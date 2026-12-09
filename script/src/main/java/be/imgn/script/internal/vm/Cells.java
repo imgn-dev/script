@@ -13,7 +13,10 @@ import be.imgn.script.internal.semantics.JavaPrimitiveType;
 import be.imgn.script.internal.semantics.NullType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.ResultType;
+import be.imgn.script.internal.semantics.StructType;
+import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +37,8 @@ public final class Cells {
             case JavaClassType _, NullableType _, OpaqueType _ -> new ReferenceCell();
             case BuiltinType.UNIT, BuiltinType.ERROR -> throw noCellFor(type);
             case JavaPrimitiveType _, NullType _, ResultType _ -> throw noCellFor(type);
+            // A variable of a compound type has one cell per scalar of its layout (milestone 4 design 7.6).
+            case StructType _, SumType _, OptionType _ -> throw noCellFor(type);
         };
     }
 

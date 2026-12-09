@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
@@ -85,12 +86,18 @@ public final class HostCalls {
     }
 
     /// Returns an instance of the host interface `functionalInterface`, whose method is `method`, that calls the
-    /// exported function `call` of the module `moduleName` (design 5.1). Its reference arguments of a non-null type
-    /// are checked for `null` before the call enters script code.
+    /// exported function `call` of the module `moduleName` through a host entry into the VM whose return
+    /// registers are `registers` (design 5.1). Its reference arguments of a non-null type are checked for `null`
+    /// before the call enters script code.
     ///
     /// @throws IllegalArgumentException if the method's parameter types are not exactly the function's, or its
     ///     return type is neither the function's nor `void`
-    static <F> F typedEntryPoint(String moduleName, ExportedCall call, Class<F> functionalInterface, Method method) {
+    static <F> F typedEntryPoint(
+            String moduleName,
+            ExportedCall call,
+            Class<F> functionalInterface,
+            Method method,
+            ReturnRegisters registers) {
         var functionName = call.function().name();
         var functionType = call.callSite().type();
         var methodType = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
@@ -106,21 +113,23 @@ public final class HostCalls {
                     + ": its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
         }
         var entry =
-                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker()));
+                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker(), registers));
         if (discardsResult) {
             entry = MethodHandles.dropReturn(entry);
         }
         return MethodHandleProxies.asInterfaceInstance(functionalInterface, entry);
     }
 
-    /// Calls the exported function `call` of the module `moduleName` with `arguments`, boxed (design 5.1); returns
-    /// its result boxed, or `null` for a function without a value.
+    /// Calls the exported function `call` of the module `moduleName` with `arguments`, boxed, through a host entry
+    /// into the VM whose return registers are `registers` (design 5.1); returns its result boxed, or `null` for a
+    /// function without a value.
     ///
     /// @throws NullPointerException if an argument is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if the number of arguments differs from the function's, or an argument is
     ///     not a value of its parameter's type: of the exact boxed class of a built-in type, or an instance of a
     ///     declared class
-    static @Nullable Object call(String moduleName, ExportedCall call, @Nullable Object[] arguments) {
+    static @Nullable Object call(
+            String moduleName, ExportedCall call, @Nullable Object[] arguments, ReturnRegisters registers) {
         var function = call.function();
         var arity = function.parameterTypes().size();
         if (arguments.length != arity) {
@@ -138,7 +147,7 @@ public final class HostCalls {
                     argument + " of function '" + function.name() + "'");
         }
         // asType boxes the result, and turns no value into null.
-        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker())
+        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker(), registers)
                 .asSpreader(Object[].class, arity)
                 .asType(BOXED_CALL_TYPE)
                 .bindTo(arguments);

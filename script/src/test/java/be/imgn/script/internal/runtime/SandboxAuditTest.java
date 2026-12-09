@@ -99,6 +99,14 @@ class SandboxAuditTest {
                 .pop());
     }
 
+    /// Only the host entries clear the return registers (milestone 4 design 7.4): generated code that did could drop
+    /// a function's result between its write and its caller's read.
+    @Test
+    void rejectsClearingTheReturnRegisters() {
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(CompilerRuntime.RETURN_REGISTERS, "clearReferences", MethodTypeDesc.of(CD_void)));
+    }
+
     @Test
     void rejectsInterfaceMethodReferences() {
         assertRejected(code -> code.ldc("x")
