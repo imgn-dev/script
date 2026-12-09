@@ -56,10 +56,6 @@ public enum DiagnosticCode {
     RETURN_WITH_VALUE("E0221", "function '%s' does not return a value, so 'return' cannot have one"),
     MISSING_RETURN("E0222", "function '%s' must return a value of type '%s' on every path"),
     TRAILING_EXPRESSION_INSTEAD_OF_RETURN("E0223", "use 'return' to return a value from a function"),
-    MODULE_VARIABLE_NOT_SUPPORTED(
-            "E0224",
-            "module variables are not supported yet; use 'const' for a constant, or declare '%s' inside a block or"
-                    + " function"),
     USED_BEFORE_DECLARATION("E0225", "'%s' is used before its declaration"),
     NOT_CONSTANT("E0226", "the initialiser of constant '%s' is not a constant expression"),
     RANGE_OUTSIDE_FOR("E0227", "a range can only be used in a 'for' loop"),
@@ -74,6 +70,10 @@ public enum DiagnosticCode {
     TOO_MANY_ERRORS("E0236", "too many errors; stopping after %d"),
     NOT_SUPPORTED_YET("E0237", "'%s' is a built-in name that is not supported yet"),
     NO_MATCHING_FORM("E0238", "no form of '%s' accepts (%s)"),
+    USED_BEFORE_INITIALISATION("E0239", "'%s' is used before its initialiser runs (through the call of '%s')"),
+    READ_ONLY_ASSIGNED("E0240", "cannot assign to '%s' because it is read-only"),
+    SNIPPET_RESULT_TYPE_MISMATCH("E0241", "the snippet must produce a value of type '%s' but produces '%s'"),
+    SNIPPET_WITHOUT_VALUE("E0242", "the snippet must produce a value of type '%s' but produces no value"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d");

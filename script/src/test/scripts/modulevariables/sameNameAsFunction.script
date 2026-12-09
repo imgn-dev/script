@@ -1,0 +1,5 @@
+// A module variable and a function cannot have the same name.
+fn score() -> i32 {
+    return 1;
+}
+var score = 2; // expect error E0214: 'score' is already defined in this scope

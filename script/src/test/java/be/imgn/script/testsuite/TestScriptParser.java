@@ -1,37 +1,55 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.Diagnostic;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
 import be.imgn.script.testsuite.TestScript.ModuleSection;
+import be.imgn.script.testsuite.TestScript.Section;
+import be.imgn.script.testsuite.TestScript.SnippetSection;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
-/// Reads a test file: its expectations and its module sections, following `src/test/scripts/README.md`.
+/// Reads a test file: its expectations, its module and snippet sections and its setup steps, following
+/// `src/test/scripts/README.md`.
 ///
-/// Any comment that starts with the word `expect`, `setup` or `module` followed by a space or a colon is a directive;
-/// a directive that does not parse fails the test, so that a typo cannot silently drop an expectation.
+/// Any comment that starts with the word `expect`, `setup`, `module` or `snippet` followed by a space or a colon is a
+/// directive; a directive that does not parse fails the test, so that a typo cannot silently drop an expectation.
 final class TestScriptParser {
 
-    private static final Pattern DIRECTIVE_START = Pattern.compile("^(expect|setup|module)[ :].*");
+    private static final Pattern DIRECTIVE_START = Pattern.compile("^(expect|setup|module|snippet)[ :].*");
     private static final Pattern OUTPUT = Pattern.compile("^expect:(.*)$");
     private static final Pattern ESCAPED_OUTPUT = Pattern.compile("^expect escaped:(.*)$");
     private static final Pattern DIAGNOSTIC =
             Pattern.compile("^expect (error|warning) ([EW]\\d{4})(?: at (\\d+):(\\d+))?: (.+)$");
     private static final Pattern TRAP = Pattern.compile("^expect trap: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
+    private static final Pattern SNIPPET = Pattern.compile("^snippet: (i32|f32|bool|string|void|any)$");
     private static final String SCRIPT_EXTENSION = ".script";
+
+    private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
+            "i32", ExpectedResult.of(BuiltinType.I32),
+            "f32", ExpectedResult.of(BuiltinType.F32),
+            "bool", ExpectedResult.of(BuiltinType.BOOL),
+            "string", ExpectedResult.of(BuiltinType.STRING),
+            "void", ExpectedResult.of(BuiltinType.UNIT),
+            "any", ExpectedResult.ANY);
 
     private final String sourceName;
     private final List<Expectation> expectations = new ArrayList<>();
-    private final List<ModuleStart> moduleStarts = new ArrayList<>();
+    private final List<SectionStart> sectionStarts = new ArrayList<>();
+    private final List<SetupStep> setupSteps = new ArrayList<>();
 
     private TestScriptParser(String sourceName) {
         this.sourceName = sourceName;
@@ -69,8 +87,10 @@ final class TestScriptParser {
         }
         if (comment.startsWith("module")) {
             parseModuleDirective(line, comment, lineNumber);
+        } else if (comment.startsWith("snippet")) {
+            parseSnippetDirective(line, comment, lineNumber);
         } else if (comment.startsWith("setup")) {
-            throw new TestScriptException("line " + lineNumber + ": no setup directive exists yet: // " + comment);
+            parseSetupDirective(line, comment, lineNumber);
         } else {
             expectations.add(parseExpectation(comment, lineNumber));
         }
@@ -82,7 +102,16 @@ final class TestScriptParser {
             throw new TestScriptException("line " + lineNumber + ": a module directive is '// module: name', alone on "
                     + "its line: // " + comment);
         }
-        moduleStarts.add(new ModuleStart(lineNumber, module.group(1)));
+        sectionStarts.add(new ModuleStart(lineNumber, module.group(1)));
+    }
+
+    private void parseSnippetDirective(String line, String comment, int lineNumber) {
+        var snippet = SNIPPET.matcher(comment);
+        if (!snippet.matches() || !line.strip().startsWith("//")) {
+            throw new TestScriptException("line " + lineNumber + ": a snippet directive is '// snippet: TYPE', TYPE "
+                    + "one of i32, f32, bool, string, void and any, alone on its line: // " + comment);
+        }
+        sectionStarts.add(new SnippetStart(lineNumber, requireNonNull(SNIPPET_RESULTS.get(snippet.group(1)))));
     }
 
     private static Expectation parseExpectation(String comment, int lineNumber) {
@@ -127,34 +156,106 @@ final class TestScriptParser {
         return new ExpectedDiagnostic(lineNumber, severity, code, message, line, column);
     }
 
-    private List<ModuleSection> splitSections(String[] lines) {
-        if (moduleStarts.isEmpty()) {
-            return List.of(new ModuleSection(defaultModuleName(sourceName), String.join("\n", lines)));
+    private void parseSetupDirective(String line, String comment, int lineNumber) {
+        if (!line.strip().startsWith("//")) {
+            throw new TestScriptException(
+                    "line " + lineNumber + ": a setup directive must be alone on its line: // " + comment);
         }
-        var sections = new ArrayList<ModuleSection>();
-        var firstStart = moduleStarts.getFirst().line();
-        if (hasCode(lines, 1, firstStart - 1)) {
-            sections.add(new ModuleSection(defaultModuleName(sourceName), keepLines(lines, 1, firstStart - 1)));
+        setupSteps.add(SetupDirectiveParser.parse(comment, lineNumber));
+    }
+
+    /// Splits the file into its module and snippet sections, and gives each the setup steps performed before it
+    /// (README, "Setup directives").
+    private List<Section> splitSections(String[] lines) {
+        var regions = regions(lines);
+        var setupByRegion = new ArrayList<List<SetupStep>>();
+        regions.forEach(_ -> setupByRegion.add(new ArrayList<>()));
+        for (var step : setupSteps) {
+            setupByRegion.get(regionOfSetup(step, regions, lines)).add(step);
         }
+        var sections = new ArrayList<Section>();
         var names = new HashSet<String>();
-        for (var index = 0; index < moduleStarts.size(); index++) {
-            var start = moduleStarts.get(index);
-            var lastLine = index + 1 < moduleStarts.size()
-                    ? moduleStarts.get(index + 1).line() - 1
-                    : lines.length;
-            checkSectionName(start, names);
-            sections.add(new ModuleSection(start.moduleName(), keepLines(lines, start.line() + 1, lastLine)));
+        for (var index = 0; index < regions.size(); index++) {
+            var region = regions.get(index);
+            var text = keepLines(lines, region.first(), region.last());
+            var setup = setupByRegion.get(index);
+            switch (region.start()) {
+                case null -> {
+                    // Lines before the first section that hold no code.
+                }
+                case ModuleStart module -> {
+                    if (module.line() > 0) {
+                        checkSectionName(module.line(), module.moduleName(), names);
+                    }
+                    sections.add(new ModuleSection(module.moduleName(), text, setup));
+                }
+                case SnippetStart snippet -> sections.add(new SnippetSection(snippet.expected(), text, setup));
+            }
         }
         return sections;
     }
 
-    private static void checkSectionName(ModuleStart start, Set<String> names) {
-        if (!ModuleNames.isValid(start.moduleName())) {
-            throw new TestScriptException(
-                    "line " + start.line() + ": '" + start.moduleName() + "' is not a valid module name");
+    /// Returns the parts of the file: one per `// module:` or `// snippet:` line, holding the lines after it up to
+    /// the next one, and before them the lines before the first, a module named after the file if they hold code.
+    /// A file without section lines is one part, a module named after the file.
+    private List<Region> regions(String[] lines) {
+        var fileModule = new ModuleStart(0, defaultModuleName(sourceName));
+        if (sectionStarts.isEmpty()) {
+            return List.of(new Region(fileModule, 1, lines.length));
         }
-        if (!names.add(start.moduleName())) {
-            throw new TestScriptException("line " + start.line() + ": duplicate module '" + start.moduleName() + "'");
+        var regions = new ArrayList<Region>();
+        var firstStart = sectionStarts.getFirst().line();
+        var preamble = hasCode(lines, 1, firstStart - 1) ? fileModule : null;
+        regions.add(new Region(preamble, 1, firstStart - 1));
+        for (var index = 0; index < sectionStarts.size(); index++) {
+            var start = sectionStarts.get(index);
+            var lastLine = index + 1 < sectionStarts.size()
+                    ? sectionStarts.get(index + 1).line() - 1
+                    : lines.length;
+            regions.add(new Region(start, start.line() + 1, lastLine));
+        }
+        return regions;
+    }
+
+    /// Returns the index of the region whose section `step` is performed before: the section of its own region if
+    /// no code of that region comes before it, or else the next section, when no code of its region comes after it
+    /// (plan amendment 27).
+    private static int regionOfSetup(SetupStep step, List<Region> regions, String[] lines) {
+        var index = regions.size() - 1;
+        while (regions.get(index).first() > step.line()) {
+            index--;
+        }
+        var region = regions.get(index);
+        var codeBefore = hasCode(lines, region.first(), step.line() - 1);
+        var codeAfter = hasCode(lines, step.line() + 1, region.last());
+        if (codeBefore && codeAfter) {
+            throw new TestScriptException("line " + step.line() + ": a setup directive cannot be inside the code of "
+                    + describe(region.start()) + "; put it before the section's code or between sections");
+        }
+        var target = codeAfter ? index : index + 1;
+        while (target < regions.size() && regions.get(target).start() == null) {
+            target++;
+        }
+        if (target == regions.size()) {
+            throw new TestScriptException("line " + step.line() + ": no module follows the setup directive");
+        }
+        return target;
+    }
+
+    private static String describe(@Nullable SectionStart start) {
+        return switch (start) {
+            case ModuleStart module -> "module '" + module.moduleName() + "'";
+            case SnippetStart snippet -> "the snippet of line " + snippet.line();
+            case null -> "the file";
+        };
+    }
+
+    private static void checkSectionName(int line, String moduleName, Set<String> names) {
+        if (!ModuleNames.isValid(moduleName)) {
+            throw new TestScriptException("line " + line + ": '" + moduleName + "' is not a valid module name");
+        }
+        if (!names.add(moduleName)) {
+            throw new TestScriptException("line " + line + ": duplicate module '" + moduleName + "'");
         }
     }
 
@@ -186,5 +287,21 @@ final class TestScriptParser {
         return commentStart < 0 ? null : line.substring(commentStart + 2).stripLeading();
     }
 
-    private record ModuleStart(int line, String moduleName) {}
+    /// The line that starts a section.
+    private sealed interface SectionStart {
+
+        /// Returns the line of the section's directive, or 0 for the module named after the file.
+        int line();
+    }
+
+    private record ModuleStart(int line, String moduleName) implements SectionStart {}
+
+    private record SnippetStart(int line, ExpectedResult expected) implements SectionStart {}
+
+    /// A part of the file: a section, or the lines before the first section line.
+    ///
+    /// @param start what starts the section, or `null` for lines before the first section line that hold no code
+    /// @param first its first line
+    /// @param last its last line
+    private record Region(@Nullable SectionStart start, int first, int last) {}
 }

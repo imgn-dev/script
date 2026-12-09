@@ -16,4 +16,8 @@ final class Traps {
     static ScriptTrap indexOutOfBounds() {
         return ApiAccess.factory().newScriptTrap(TrapKind.INDEX_OUT_OF_BOUNDS);
     }
+
+    static ScriptTrap invalidArgument() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.INVALID_ARGUMENT);
+    }
 }

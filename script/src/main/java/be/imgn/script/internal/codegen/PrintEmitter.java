@@ -18,7 +18,7 @@ final class PrintEmitter {
     void emitPrint(BoundExpression.Print print) {
         var code = context.code();
         // Stack: services.
-        RuntimeReferences.loadVmServices(code);
+        RuntimeReferences.loadVmServices(context);
         // Stack: services, value.
         expressions.emit(print.argument());
         // Stack: services, text.

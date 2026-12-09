@@ -21,4 +21,28 @@ class ScriptStacksTest {
                         new ScriptStackFrame("combat", "combat.script", "<module initialiser>", 3),
                         new ScriptStackFrame("combat", "combat.script", "update", 7));
     }
+
+    @Test
+    void initializerPartsAndVariableInitializersAreTheModuleInitializer() {
+        var stackTrace = new StackTraceElement[] {
+            new StackTraceElement("script:combat", null, null, "script.combat", "$init$score", "combat.script", 4),
+            new StackTraceElement(
+                    "script:combat", null, null, "script.combat", "$initialize$part2", "combat.script", 4),
+            new StackTraceElement("script:combat", null, null, "script.combat", "$initialize", "combat.script", 1)
+        };
+
+        assertThat(ScriptStacks.scriptFrames(stackTrace))
+                .extracting(ScriptStackFrame::functionName)
+                .containsExactly("<module initialiser>", "<module initialiser>", "<module initialiser>");
+    }
+
+    @Test
+    void aSnippetsFramesNameTheSnippetAsModuleAndFunction() {
+        var stackTrace = new StackTraceElement[] {
+            new StackTraceElement("script:<snippet>", null, null, "script.$snippet", "$snippet", "<snippet>", 2)
+        };
+
+        assertThat(ScriptStacks.scriptFrames(stackTrace))
+                .containsExactly(new ScriptStackFrame("<snippet>", "<snippet>", "<snippet>", 2));
+    }
 }

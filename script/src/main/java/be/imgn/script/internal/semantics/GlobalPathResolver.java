@@ -1,0 +1,154 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.syntax.Expression;
+import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.Signature.ConstantSignature;
+import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import org.jspecify.annotations.Nullable;
+
+/// Resolves the paths of the global scope (design 3.1): a name the module does not define, or a member access whose
+/// receiver is a global namespace, such as `character.current.MOD`, where `character` and `character.current` are
+/// namespaces and `MOD` a variable.
+///
+/// A global variable binds to a read of its cell, a global constant to the literal of its value, and the call of a
+/// host function to a call through its call site; a host function must be called (E0207), a namespace is not a value
+/// (E0231), and an unknown member of a namespace is reported with the namespace's path (E0230). Every definition
+/// resolved is recorded as a dependency of the module (design 4.2), except the engine's, which cannot change.
+final class GlobalPathResolver {
+
+    private static final String CONSTANT_DESCRIPTION = "a constant";
+
+    private final BindingContext context;
+    private final ExpressionBinder expressions;
+
+    GlobalPathResolver(BindingContext context, ExpressionBinder expressions) {
+        this.context = context;
+        this.expressions = expressions;
+    }
+
+    /// Returns whether `path` is a definition or a namespace of the global scope.
+    boolean names(String path) {
+        return context.isGlobalPath(path);
+    }
+
+    /// Returns the global namespace that `expression` names, as a path, or `null` if it names none: a name that
+    /// reaches the global scope followed by members, each a namespace. It walks the members with loops rather than
+    /// by recursion, so that a long chain of members costs no stack, and builds the path only when the first name
+    /// is a namespace.
+    @Nullable
+    String namespacePath(Expression expression) {
+        var root = ExpressionBinder.withoutParentheses(expression);
+        while (root instanceof Expression.MemberAccess access) {
+            root = ExpressionBinder.withoutParentheses(access.receiver());
+        }
+        if (!(root instanceof Expression.NameExpression name)
+                || !context.reachesGlobalScope(name.name())
+                || !context.isGlobalNamespace(name.name())) {
+            return null;
+        }
+        var members = new ArrayDeque<String>();
+        for (var current = ExpressionBinder.withoutParentheses(expression);
+                current instanceof Expression.MemberAccess access;
+                current = ExpressionBinder.withoutParentheses(access.receiver())) {
+            members.push(access.name());
+        }
+        var path = name.name();
+        for (var member : members) {
+            path = path + "." + member;
+            if (!context.isGlobalNamespace(path)) {
+                return null;
+            }
+        }
+        return path;
+    }
+
+    /// Binds the global definition or namespace `path`, which [#names(String)], used as a value.
+    BoundExpression bindPath(String path, SourceSpan span) {
+        var definition = context.resolveGlobal(path, span);
+        if (definition == null) {
+            context.report(DiagnosticCode.NOT_A_VALUE, span, path, NameKind.NAMESPACE.description());
+            return new BoundExpression.ErrorExpression(span);
+        }
+        return switch (definition.signature()) {
+            case VariableSignature variable -> new BoundExpression.GlobalVariableRead(path, variable, span);
+            case ConstantSignature constant -> ConstantFolder.literalOf(constant.value(), span);
+            case FunctionSignature _ -> {
+                context.report(DiagnosticCode.FUNCTION_NOT_CALLED, span, path);
+                yield new BoundExpression.ErrorExpression(span);
+            }
+        };
+    }
+
+    /// Binds `namespace.name` used as a value, where `namespace` is the receiver's path.
+    BoundExpression bindMember(String namespace, Expression.MemberAccess access) {
+        var path = namespace + "." + access.name();
+        if (!names(path)) {
+            context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), namespace, access.name());
+            return new BoundExpression.ErrorExpression(access.span());
+        }
+        return bindPath(path, access.span());
+    }
+
+    /// Binds the call of the global definition `path`, which `callee` names: the call of a host function, whose
+    /// arguments must have exactly its parameter types (design 3.3). Calling a variable, a constant or a namespace,
+    /// or an unknown member of a namespace, is reported as for any value that cannot be called.
+    BoundExpression bindCall(String path, Expression callee, Expression.CallExpression call) {
+        var definition = names(path) ? context.resolveGlobal(path, callee.span()) : null;
+        if (definition == null || !(definition.signature() instanceof FunctionSignature signature)) {
+            return expressions.bindCallOfValue(callee, call);
+        }
+        var arguments = new ArrayList<BoundExpression>();
+        for (var argument : call.arguments()) {
+            arguments.add(expressions.bindValue(argument));
+        }
+        var checked = expressions.checkArguments(path, signature.parameterTypes(), arguments, call.span());
+        return checked == null
+                ? new BoundExpression.ErrorExpression(call.span())
+                : new BoundExpression.HostFunctionCall(path, signature, checked, call.span());
+    }
+
+    /// Returns the global variable `path`, which [#names(String)], as the target of an assignment at `span`, or
+    /// `null` after reporting why it cannot be assigned (design 3.2, plan amendment 23).
+    @Nullable
+    GlobalPlace resolveTarget(String path, SourceSpan span) {
+        var definition = context.resolveGlobal(path, span);
+        if (definition == null) {
+            context.report(DiagnosticCode.NOT_A_VALUE, span, path, NameKind.NAMESPACE.description());
+            return null;
+        }
+        switch (definition.signature()) {
+            case VariableSignature variable
+            when !variable.readOnly() -> {
+                return new GlobalPlace(path, variable);
+            }
+            case VariableSignature _ -> context.report(DiagnosticCode.READ_ONLY_ASSIGNED, span, path);
+            case ConstantSignature _ -> context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, CONSTANT_DESCRIPTION);
+            case FunctionSignature _ ->
+                context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, NameKind.FUNCTION.description());
+        }
+        return null;
+    }
+
+    /// Returns the global variable `namespace.name` as the target of the assignment to `access`, or `null` after
+    /// reporting why it cannot be assigned.
+    @Nullable
+    GlobalPlace resolveMemberTarget(String namespace, Expression.MemberAccess access) {
+        var path = namespace + "." + access.name();
+        if (!names(path)) {
+            context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), namespace, access.name());
+            return null;
+        }
+        return resolveTarget(path, access.span());
+    }
+
+    /// A global variable that scripts may assign.
+    ///
+    /// @param path its path
+    /// @param signature its signature, not read-only
+    record GlobalPlace(String path, VariableSignature signature) {}
+}

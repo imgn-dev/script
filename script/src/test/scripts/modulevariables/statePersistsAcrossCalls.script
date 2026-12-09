@@ -1,0 +1,9 @@
+// A module variable keeps its value between calls: a counter counts.
+var calls = 0;
+fn count() -> i32 {
+    calls += 1;
+    return calls;
+}
+print(count()); // expect: 1
+print(count()); // expect: 2
+print(calls); // expect: 2

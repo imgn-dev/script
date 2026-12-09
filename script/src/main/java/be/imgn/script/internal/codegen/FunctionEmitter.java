@@ -1,13 +1,11 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BoundFunction;
-import be.imgn.script.internal.syntax.SourceText;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.attribute.MethodParameterInfo;
 import java.lang.classfile.attribute.MethodParametersAttribute;
-import java.lang.constant.ClassDesc;
 import java.util.Optional;
 
 /// Generates the static method of a function (design 4): named after the function, `public` if exported and `private`
@@ -18,7 +16,7 @@ final class FunctionEmitter {
 
     private FunctionEmitter() {}
 
-    static void emit(ClassBuilder classBuilder, SourceText source, ClassDesc moduleClass, BoundFunction function) {
+    static void emit(ClassBuilder classBuilder, ClassContext classContext, BoundFunction function) {
         var symbol = function.symbol();
         var access = symbol.exported() ? ClassFile.ACC_PUBLIC : ClassFile.ACC_PRIVATE;
         var parameterInfos = function.parameters().stream()
@@ -29,11 +27,11 @@ final class FunctionEmitter {
                 JvmTypes.methodTypeOf(symbol),
                 access | ClassFile.ACC_STATIC,
                 method -> method.with(MethodParametersAttribute.of(parameterInfos))
-                        .withCode(code -> emitBody(code, source, moduleClass, function)));
+                        .withCode(code -> emitBody(code, classContext, function)));
     }
 
-    private static void emitBody(CodeBuilder code, SourceText source, ClassDesc moduleClass, BoundFunction function) {
-        var context = new EmissionContext(code, source, moduleClass, 0);
+    private static void emitBody(CodeBuilder code, ClassContext classContext, BoundFunction function) {
+        var context = classContext.newMethodContext(code);
         var slots = context.slots();
         slots.enterBlock();
         for (var parameter : function.parameters()) {

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -7,6 +8,11 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.Dependency;
+import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.GlobalState;
+import be.imgn.script.internal.vm.Signature.ConstantSignature;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -175,8 +181,7 @@ class CheckerTest {
                 "print(if true { 1 } else { \"a\" }); ~ 'if' branches have different types: 'i32' and 'string'",
                 "{ let v = 1 + { print(1); }; } ~ this expression produces no value",
                 "{ 1 } ~ expression result is unused",
-                "let x = 1; ~ module variables are not supported yet; use 'const' for a constant, or declare 'x'"
-                        + " inside a block or function",
+                "let x = 1; x = 2; ~ cannot assign to 'x' because it is a 'let' variable",
                 "print(i32); ~ 'i32' is a type, not a value",
                 "print(None); ~ 'None' is a built-in name that is not supported yet",
                 "Some(1); ~ 'Some' is a built-in name that is not supported yet"
@@ -189,9 +194,9 @@ class CheckerTest {
 
     @Test
     void anErroneousVariableSilencesItsUses() {
-        check("{ let x = unknown; print(x + 1); var y = x; y = 2; }\nlet z = 1;\nprint(z);");
+        check("{ let x = unknown; print(x + 1); var y = x; y = 2; }\nlet z = unknown;\nprint(z + 1);\nz = 2;");
 
-        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0201", "E0224");
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0201", "E0201");
     }
 
     @Test
@@ -293,11 +298,124 @@ class CheckerTest {
         });
     }
 
+    @Test
+    void functionsSeeEveryModuleVariableWithTheTypeItsDeclarationFixes() {
+        var module = check("fn half() -> f32 { return speed / 2.0; }\nvar speed = 3.0;\nprint(half());");
+
+        assertThat(diagnostics).isEmpty();
+        var returned = (BoundStatement.Return)
+                module.functions().getFirst().body().statements().getFirst();
+        var division = (BoundExpression.Binary) requireNonNull(returned.value());
+        assertThat(division.left()).isInstanceOfSatisfying(BoundExpression.ModuleVariableRead.class, read -> {
+            assertThat(read.variable().name()).isEqualTo("speed");
+            assertThat(read.type()).isEqualTo(BuiltinType.F32);
+        });
+        var declaration =
+                (BoundStatement.ModuleVariableDeclaration) module.statements().getFirst();
+        assertThat(declaration.variable()).isSameAs(((BoundExpression.ModuleVariableRead) division.left()).variable());
+    }
+
+    @Test
+    void aBlockAtTheTopLevelDeclaresLocalsNotModuleVariables() {
+        var module = check("{ let local = 1; print(local); }");
+
+        assertThat(diagnostics).isEmpty();
+        var block = (BoundStatement.BlockStatement) module.statements().getFirst();
+        assertThat(block.block().statements().getFirst()).isInstanceOf(BoundStatement.VariableDeclaration.class);
+    }
+
+    @Test
+    void aCompoundAssignmentOfAModuleVariableIsBoundForLowering() {
+        var module = check("var total = 1;\nfn add() { total += 2; }");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions().getFirst().body().statements().getFirst())
+                .isInstanceOf(BoundStatement.ModuleVariableCompoundAssignment.class);
+    }
+
+    /// Mutually recursive functions form one component of the call graph: a call of any of them uses every variable
+    /// any of them uses, through however many calls.
+    @Test
+    void aCallIntoACycleOfFunctionsUsesEveryVariableTheCycleUses() {
+        check("""
+                fn first(n: i32) -> i32 { if n == 0 { return 0; } return second(n - 1); }
+                fn second(n: i32) -> i32 { return third(n) + level; }
+                fn third(n: i32) -> i32 { if n > 5 { print(name); } return first(n); }
+                fn outside() -> i32 { return first(1); }
+                print(outside());
+                var name = "Ada";
+                print(second(2));
+                var level = 3;
+                print(third(3));
+                """);
+
+        assertThat(diagnostics)
+                .extracting(diagnostic -> diagnostic.location().line() + ": " + diagnostic.message())
+                .containsExactly(
+                        "5: 'name' is used before its initialiser runs (through the call of 'outside')",
+                        "5: 'level' is used before its initialiser runs (through the call of 'outside')",
+                        "7: 'level' is used before its initialiser runs (through the call of 'second')");
+    }
+
+    /// The call graph is searched with an explicit stack: a chain of calls far longer than the nesting limit does not
+    /// overflow the compiler's stack.
+    @Test
+    void aLongChainOfCallsIsFollowedToTheVariableAtItsEnd() {
+        var source = new StringBuilder();
+        var chainLength = 20_000;
+        for (var index = 0; index < chainLength; index++) {
+            source.append("fn step")
+                    .append(index)
+                    .append("() { step")
+                    .append(index + 1)
+                    .append("(); }\n");
+        }
+        source.append("fn step").append(chainLength).append("() { print(score); }\n");
+        source.append("step0();\nvar score = 1;\n");
+
+        check(source.toString());
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("'score' is used before its initialiser runs (through the call of 'step0')");
+    }
+
+    /// The dependencies are the global definitions the module resolved, each once, in the order of their first use,
+    /// with the signature the checker saw (design 4.2); a name that resolves to the module's own declaration, or a
+    /// namespace on the way to a definition, is not one.
+    @Test
+    void theDependenciesAreTheResolvedGlobalsInOrderOfFirstUse() {
+        var globals = new GlobalState();
+        globals.defineVariable("gold", BuiltinType.I32, false, 1);
+        globals.defineVariable("character.current.level", BuiltinType.I32, true, 1);
+        globals.defineConstant("bonus", BuiltinType.F32, 0.5f);
+        globals.defineConstant("unused", BuiltinType.BOOL, true);
+        globals.defineVariable("hidden", BuiltinType.STRING, false, "");
+
+        var module = check("""
+                fn f() -> f32 { return bonus * 2.0; }
+                var hidden = character.current.level;
+                gold += hidden + character.current.level;
+                print(f() + bonus);
+                """, globals.scope());
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.dependencies())
+                .containsExactly(
+                        new Dependency("bonus", new ConstantSignature(BuiltinType.F32, 0.5f)),
+                        new Dependency("character.current.level", new VariableSignature(BuiltinType.I32, true)),
+                        new Dependency("gold", new VariableSignature(BuiltinType.I32, false)));
+    }
+
     private BoundModule check(String text) {
+        return check(text, GlobalScope.EMPTY);
+    }
+
+    private BoundModule check(String text, GlobalScope globals) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
         var syntax = Parser.parse(source, Lexer.tokenize(source, bag), bag);
-        var module = Checker.check(syntax, "test", bag);
+        var module = Checker.check(syntax, "test", globals, bag);
         diagnostics = bag.diagnostics();
         return module;
     }

@@ -1,0 +1,3 @@
+// A snippet of type string ends with a trailing expression of type string.
+// snippet: string
+"a" + "b" // expect: ab

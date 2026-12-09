@@ -18,6 +18,10 @@ final class StatementEmitter {
         this.controlFlow = new ControlFlowEmitter(context, this, expressions);
     }
 
+    ExpressionEmitter expressions() {
+        return expressions;
+    }
+
     ControlFlowEmitter controlFlow() {
         return controlFlow;
     }
@@ -33,6 +37,10 @@ final class StatementEmitter {
                 }
             }
             case BoundStatement.Store store -> emitStore(store);
+            case BoundStatement.ModuleVariableStore store ->
+                expressions.variables().emitStore(store);
+            case BoundStatement.GlobalVariableStore store ->
+                expressions.variables().emitStore(store);
             case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
             case BoundStatement.Looping looping -> emitLooping(looping);

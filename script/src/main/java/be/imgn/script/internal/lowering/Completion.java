@@ -6,7 +6,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.ScriptType;
+import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,7 +56,7 @@ final class Completion {
     /// block, marked as one that never completes, would complete.
     ///
     /// @throws IllegalStateException if every operand can complete normally
-    static BoundExpression sequence(List<BoundExpression> operands, ScriptType type, SourceSpan span) {
+    static BoundExpression sequence(List<BoundExpression> operands, Type type, SourceSpan span) {
         var statements = new ArrayList<BoundStatement>();
         for (var operand : operands) {
             statements.add(asStatement(operand, operand.span()));

@@ -11,7 +11,7 @@ public final class ConstantSymbol implements Symbol {
 
     private final String name;
     private final SourceSpan declarationSpan;
-    private ScriptType type = BuiltinType.ERROR;
+    private Type type = BuiltinType.ERROR;
     private @Nullable Object value;
 
     ConstantSymbol(String name, SourceSpan declarationSpan) {
@@ -29,7 +29,7 @@ public final class ConstantSymbol implements Symbol {
         return declarationSpan;
     }
 
-    public ScriptType type() {
+    public Type type() {
         return type;
     }
 
@@ -38,7 +38,7 @@ public final class ConstantSymbol implements Symbol {
         return value;
     }
 
-    void resolve(ScriptType resolvedType, @Nullable Object resolvedValue) {
+    void resolve(Type resolvedType, @Nullable Object resolvedValue) {
         this.type = resolvedValue == null ? BuiltinType.ERROR : resolvedType;
         this.value = resolvedValue;
     }

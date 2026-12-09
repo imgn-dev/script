@@ -1,0 +1,4 @@
+// An unknown member of a namespace is reported with the namespace's path.
+// setup: variable character.current.MOD: i32 = 3
+print(character.level); // expect error E0230: 'character' has no member 'level'
+print(character.current.level); // expect error E0230: 'character.current' has no member 'level'

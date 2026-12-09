@@ -1,0 +1,6 @@
+// After the host seeds the generator, the sequence is the seed's, on every machine.
+// setup: seed 42
+print(random.nextI32(1000)); // expect: 761
+print(random.nextI32(1000)); // expect: 418
+print(random.nextI32(1000)); // expect: 448
+print(random.nextI32(1000)); // expect: 266

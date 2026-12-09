@@ -1,0 +1,35 @@
+package be.imgn.script.testsuite;
+
+import be.imgn.script.ScriptType;
+
+/// A host setup step stated by a `// setup:` directive (milestone 2 design 12.1), which the standard test host performs
+/// through the public `Vm` API before the module section that follows it.
+sealed interface SetupStep {
+
+    /// The 1-based line of the directive.
+    int line();
+
+    /// `// setup: variable PATH: TYPE = VALUE` (`vm.defineVariable`), or `// setup: readonly PATH: TYPE = VALUE`
+    /// (`vm.defineReadOnlyVariable`) when `readOnly`.
+    ///
+    /// @param value the boxed value of the literal
+    record DefineVariable(int line, String path, ScriptType type, Object value, boolean readOnly)
+            implements SetupStep {}
+
+    /// `// setup: constant PATH: TYPE = VALUE` (`vm.defineConstant`).
+    ///
+    /// @param value the boxed value of the literal
+    record DefineConstant(int line, String path, ScriptType type, Object value) implements SetupStep {}
+
+    /// `// setup: function FIXTURE [as PATH]` (`vm.defineFunction`): one of the test engine's fixture functions,
+    /// under its own name or `PATH`.
+    ///
+    /// @param fixture the fixture's name
+    /// @param path the path it is defined under
+    record DefineFunction(int line, String fixture, String path) implements SetupStep {}
+
+    /// `// setup: seed N` (`vm.random().seed(N)`).
+    ///
+    /// @param seed the seed, any `long`
+    record Seed(int line, long seed) implements SetupStep {}
+}

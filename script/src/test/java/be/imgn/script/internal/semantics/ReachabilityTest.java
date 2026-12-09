@@ -7,6 +7,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -113,7 +114,7 @@ class ReachabilityTest {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
         var syntax = Parser.parse(source, Lexer.tokenize(source, bag), bag);
-        var module = Checker.check(syntax, "test", bag);
+        var module = Checker.check(syntax, "test", GlobalScope.EMPTY, bag);
         diagnostics = bag.diagnostics();
         return module;
     }

@@ -1,0 +1,6 @@
+// Module variables cannot be exported yet.
+export var score = 1; // expect error E0108: only functions can be exported
+
+fn f() -> i32 {
+    return score;
+}

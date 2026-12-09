@@ -1,0 +1,6 @@
+// A call of `random` with an invalid argument traps at the line of the call.
+fn roll(sides: i32) -> i32 {
+    return random.range(1, sides); // expect trap: invalid argument
+}
+roll(6);
+roll(0);

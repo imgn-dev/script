@@ -23,8 +23,8 @@
 
     <jmh.version>1.37</jmh.version>
 
-    <!-- The arguments of the JMH runner:
-         ./mvnw -pl script-benchmarks -am package exec:exec -DskipTests -Djmh.args="SpringBenchmark -prof gc" -->
+    <!-- The arguments of the JMH runner for exec:exec. With -am, exec:exec also runs on the reactor's parent POM, which
+         has no executable, and fails: docs/milestones/02-vm/benchmarks.md runs the built jars with java -cp instead. -->
     <jmh.args>.*</jmh.args>
   </properties>
 
@@ -90,8 +90,7 @@
         <configuration>
           <skip>false</skip>
           <executable>java</executable>
-          <!-- On the class path, the script module's internal packages are reachable: the benchmarks load scripts
-               through the runtime directly, as the test suite does. -->
+          <!-- The benchmarks run on the class path, in the unnamed module, and use only the public API. -->
           <commandlineArgs>-cp %classpath org.openjdk.jmh.Main ${jmh.args}</commandlineArgs>
         </configuration>
       </plugin>

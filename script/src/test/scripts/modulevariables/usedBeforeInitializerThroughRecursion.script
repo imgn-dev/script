@@ -1,0 +1,11 @@
+// Mutually recursive functions use the variables either of them uses.
+fn isEven(n: i32) -> bool {
+    if n == 0 { return true; }
+    return isOdd(n - 1);
+}
+fn isOdd(n: i32) -> bool {
+    if n == 0 { return parity; }
+    return isEven(n - 1);
+}
+print(isEven(4)); // expect error E0239: 'parity' is used before its initialiser runs (through the call of 'isEven')
+var parity = false;

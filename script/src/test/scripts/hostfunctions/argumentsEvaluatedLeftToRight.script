@@ -1,0 +1,9 @@
+// The arguments of a host function are evaluated left to right, as for a script function.
+// setup: function add
+var counter = 0;
+fn next() -> i32 {
+    counter += 1;
+    return counter * 10;
+}
+print(add(next(), next() + 1)); // expect: 31
+print(counter); // expect: 2

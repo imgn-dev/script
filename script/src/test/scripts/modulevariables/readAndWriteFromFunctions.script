@@ -1,0 +1,11 @@
+// Functions read and assign the module's variables.
+var score = 10;
+fn add(points: i32) {
+    score = score + points;
+}
+fn current() -> i32 {
+    return score;
+}
+add(5);
+print(current()); // expect: 15
+print(score); // expect: 15

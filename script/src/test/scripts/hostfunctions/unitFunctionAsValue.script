@@ -1,0 +1,3 @@
+// A host function without a return type produces no value.
+// setup: function log
+let x = log("a"); // expect error E0213: this expression produces no value

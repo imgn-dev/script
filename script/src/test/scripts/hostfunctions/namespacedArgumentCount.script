@@ -1,0 +1,3 @@
+// The arity error of a namespaced host function names its path.
+// setup: function greet as people.greet
+print(people.greet()); // expect error E0204: 'people.greet' expects 1 argument but got 0

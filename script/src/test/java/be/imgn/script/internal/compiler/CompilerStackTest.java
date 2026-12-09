@@ -3,6 +3,7 @@ package be.imgn.script.internal.compiler;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Source;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -116,7 +117,7 @@ class CompilerStackTest {
     }
 
     private static boolean compiles(String text) {
-        return Compiler.compile(Source.of("deep.script", text), "deep")
+        return Compiler.compile(Source.of("deep.script", text), "deep", GlobalScope.EMPTY)
                 .diagnostics()
                 .isEmpty();
     }

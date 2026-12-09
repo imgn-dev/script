@@ -10,8 +10,8 @@ import java.util.List;
 public final class FunctionSymbol implements Symbol {
 
     private final String name;
-    private final List<ScriptType> parameterTypes;
-    private final ScriptType returnType;
+    private final List<Type> parameterTypes;
+    private final Type returnType;
     private final boolean exported;
     private final boolean signatureKnown;
     private final SourceSpan nameSpan;
@@ -19,8 +19,8 @@ public final class FunctionSymbol implements Symbol {
     /// Creates a function symbol; `returnType` is [BuiltinType#UNIT] for a function that returns no value.
     public FunctionSymbol(
             String name,
-            List<ScriptType> parameterTypes,
-            ScriptType returnType,
+            List<Type> parameterTypes,
+            Type returnType,
             boolean exported,
             boolean signatureKnown,
             SourceSpan nameSpan) {
@@ -37,11 +37,11 @@ public final class FunctionSymbol implements Symbol {
         return name;
     }
 
-    public List<ScriptType> parameterTypes() {
+    public List<Type> parameterTypes() {
         return parameterTypes;
     }
 
-    public ScriptType returnType() {
+    public Type returnType() {
         return returnType;
     }
 

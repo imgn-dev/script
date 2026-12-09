@@ -1,0 +1,6 @@
+// A compound assignment to a module variable traps at its operator's line.
+var total = 10;
+fn divideBy(divisor: i32) {
+    total /= divisor; // expect trap: integer division by zero
+}
+divideBy(0);

@@ -1,0 +1,3 @@
+// `random.nextI32(bound)` traps unless the bound is positive.
+print(random.nextI32(1)); // expect: 0
+print(random.nextI32(0)); // expect trap: invalid argument

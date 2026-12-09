@@ -2,6 +2,8 @@ package be.imgn.script.internal.codegen;
 
 import static java.lang.constant.ConstantDescs.CD_void;
 
+import be.imgn.script.internal.compiler.GeneratedClass;
+import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
@@ -12,10 +14,13 @@ import java.lang.classfile.attribute.SourceFileAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
+import java.util.function.Consumer;
 
 /// Generates the class of a module (DESIGN.md 3.5): a public final class `script.<module>` with no fields and no
-/// constructor, whose static method `$initialize` runs the module's top-level statements, and with one static method
-/// per function ([FunctionEmitter]). State lives in the VM, never in the class.
+/// constructor, whose static method `$initialize` runs the module's top-level statements, with one static method
+/// per function ([FunctionEmitter]), and one private static method `$init$<name>` per module variable that computes
+/// its initial value (design 2.4). State lives in the VM, never in the class: the code reaches the VM's objects
+/// through the unit's linkage list, built while the class is generated.
 public final class ModuleClassEmitter {
 
     /// The package of every generated class.
@@ -23,6 +28,7 @@ public final class ModuleClassEmitter {
 
     private static final MethodTypeDesc INITIALIZER_TYPE = MethodTypeDesc.of(CD_void);
     private static final int PUBLIC_STATIC = ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC;
+    private static final int PRIVATE_STATIC = ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC;
 
     /// Part of the message of the Class-File API when it cannot compute a stack map frame for dead code.
     private static final String DEAD_CODE = "dead code";
@@ -34,21 +40,33 @@ public final class ModuleClassEmitter {
         return SCRIPT_PACKAGE + "." + moduleName;
     }
 
-    /// Returns the class file of `module`.
+    /// Returns the class of `module` and its linkage list.
     ///
     /// @throws IllegalStateException if the code of `module` has dead code, which lowering should have removed
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
-    public static byte[] emit(BoundModule module) {
-        var classDescriptor = ClassDesc.of(classNameOf(module.moduleName()));
+    public static EmittedModule emit(BoundModule module) {
+        var className = classNameOf(module.moduleName());
+        var linkage = new LinkageTable();
+        var classBytes = build(
+                className,
+                "module '" + module.moduleName() + "'",
+                classBuilder -> emitClass(classBuilder, module, linkage));
+        return new EmittedModule(new GeneratedClass(className, classBytes), linkage.requests());
+    }
+
+    /// Builds the class `className` of a unit, which `unit` describes in messages, with `classBody`.
+    ///
+    /// @throws IllegalStateException if the code has dead code, which lowering should have removed
+    /// @throws IllegalArgumentException if the class exceeds a JVM limit
+    static byte[] build(String className, String unit, Consumer<ClassBuilder> classBody) {
         try {
-            return classFileApi().build(classDescriptor, classBuilder -> emitClass(classBuilder, module));
+            return classFileApi().build(ClassDesc.of(className), classBody);
         } catch (IllegalArgumentException exception) {
             // The Class-File API reports dead code and JVM limits with the same exception type; only its message
             // tells them apart. Dead code is a compiler bug, which must not pass for a module that is too large.
             var message = exception.getMessage();
             if (message != null && message.contains(DEAD_CODE)) {
-                throw new IllegalStateException(
-                        "lowering left dead code in module '" + module.moduleName() + "'", exception);
+                throw new IllegalStateException("lowering left dead code in " + unit, exception);
             }
             throw exception;
         }
@@ -66,39 +84,62 @@ public final class ModuleClassEmitter {
                 ClassFile.DeadCodeOption.KEEP_DEAD_CODE);
     }
 
-    private static void emitClass(ClassBuilder classBuilder, BoundModule module) {
+    private static void emitClass(ClassBuilder classBuilder, BoundModule module, LinkageTable linkage) {
         classBuilder
                 .withVersion(ClassFile.JAVA_25_VERSION, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(module.source().name()));
         var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
+        var classContext = new ClassContext(module.source(), moduleClass, linkage);
         for (var function : module.functions()) {
-            FunctionEmitter.emit(classBuilder, module.source(), moduleClass, function);
+            FunctionEmitter.emit(classBuilder, classContext, function);
+        }
+        for (var statement : module.statements()) {
+            if (statement instanceof BoundStatement.ModuleVariableDeclaration declaration) {
+                emitVariableInitializer(classBuilder, classContext, declaration);
+            }
         }
         var statementGroups = ModuleSizeCheck.splitIntoMethods(module.statements());
         if (statementGroups.size() == 1) {
-            emitInitializerPart(classBuilder, module, ScriptStacks.INITIALIZER_METHOD_NAME, statementGroups.getFirst());
+            emitInitializerPart(
+                    classBuilder, classContext, ScriptStacks.INITIALIZER_METHOD_NAME, statementGroups.getFirst());
             return;
         }
         // A large initialiser is split into parts, each small enough for one method, which the initialiser method calls
         // in order.
-        var classDescriptor = ClassDesc.of(classNameOf(module.moduleName()));
         for (var partIndex = 0; partIndex < statementGroups.size(); partIndex++) {
-            emitInitializerPart(classBuilder, module, partName(partIndex), statementGroups.get(partIndex));
+            emitInitializerPart(classBuilder, classContext, partName(partIndex), statementGroups.get(partIndex));
         }
         classBuilder.withMethodBody(ScriptStacks.INITIALIZER_METHOD_NAME, INITIALIZER_TYPE, PUBLIC_STATIC, code -> {
             for (var partIndex = 0; partIndex < statementGroups.size(); partIndex++) {
-                code.invokestatic(classDescriptor, partName(partIndex), INITIALIZER_TYPE);
+                code.invokestatic(moduleClass, partName(partIndex), INITIALIZER_TYPE);
             }
             code.return_();
         });
     }
 
+    /// Emits the method `$init$<name>` of a module variable: it evaluates the initialiser and returns its value. The
+    /// module initialiser calls it at the declaration's place (design 2.4).
+    private static void emitVariableInitializer(
+            ClassBuilder classBuilder,
+            ClassContext classContext,
+            BoundStatement.ModuleVariableDeclaration declaration) {
+        var variable = declaration.variable();
+        var methodName = VariableEmitter.initializerName(variable);
+        var methodType = VariableEmitter.initializerType(variable);
+        classBuilder.withMethodBody(methodName, methodType, PRIVATE_STATIC, code -> {
+            var context = classContext.newMethodContext(code);
+            var initializer = declaration.initializer();
+            context.markLine(initializer.span());
+            new StatementEmitter(context).expressions().emit(initializer);
+            code.return_(JvmTypes.typeKindOf(variable.type()));
+        });
+    }
+
     private static void emitInitializerPart(
-            ClassBuilder classBuilder, BoundModule module, String methodName, List<BoundStatement> statements) {
+            ClassBuilder classBuilder, ClassContext classContext, String methodName, List<BoundStatement> statements) {
         classBuilder.withMethodBody(methodName, INITIALIZER_TYPE, PUBLIC_STATIC, code -> {
-            var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
-            var statementEmitter = new StatementEmitter(new EmissionContext(code, module.source(), moduleClass, 0));
+            var statementEmitter = new StatementEmitter(classContext.newMethodContext(code));
             statements.forEach(statementEmitter::emit);
             // After a statement that cannot complete, such as `while true { }`, a return could never run.
             if (statements.stream().allMatch(BoundStatement::completesNormally)) {
@@ -111,5 +152,16 @@ public final class ModuleClassEmitter {
     /// initialiser.
     private static String partName(int partIndex) {
         return ScriptStacks.INITIALIZER_METHOD_NAME + "$part" + (partIndex + 1);
+    }
+
+    /// The generated class of a module and its linkage list.
+    ///
+    /// @param moduleClass the class
+    /// @param linkage the VM objects its code uses, in the order of the indices its linkage constants hold
+    public record EmittedModule(GeneratedClass moduleClass, List<LinkageRequest> linkage) {
+
+        public EmittedModule {
+            linkage = List.copyOf(linkage);
+        }
     }
 }

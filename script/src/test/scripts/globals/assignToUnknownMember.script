@@ -1,0 +1,5 @@
+// Assigning an unknown member is reported like reading it.
+// setup: variable character.current.gold: i32 = 10
+character.current.level = 2; // expect error E0230: 'character.current' has no member 'level'
+math.e = 2.7; // expect error E0230: 'math' has no member 'e'
+nobody.gold = 1; // expect error E0201: unknown name 'nobody'

@@ -9,8 +9,8 @@ import java.lang.constant.ClassDesc;
 import java.util.HashMap;
 import java.util.Map;
 
-/// What every emitter of one method shares: the code builder, the local slots, the labels of the enclosing loops,
-/// and the source line the code being emitted belongs to.
+/// What every emitter of one method shares: the code builder, the local slots, the unit's linkage list, the labels of
+/// the enclosing loops, and the source line the code being emitted belongs to.
 final class EmissionContext {
 
     private static final int NO_LINE = -1;
@@ -19,14 +19,17 @@ final class EmissionContext {
     private final SourceText source;
     private final ClassDesc moduleClass;
     private final LocalSlots slots;
+    private final LinkageTable linkage;
     private final Map<LoopTarget, LoopLabels> loopLabels = new HashMap<>();
     private int currentLine = NO_LINE;
 
-    EmissionContext(CodeBuilder code, SourceText source, ClassDesc moduleClass, int firstFreeSlot) {
+    EmissionContext(
+            CodeBuilder code, SourceText source, ClassDesc moduleClass, LinkageTable linkage, int firstFreeSlot) {
         this.code = code;
         this.source = source;
         this.moduleClass = moduleClass;
         this.slots = new LocalSlots(code, firstFreeSlot);
+        this.linkage = linkage;
     }
 
     CodeBuilder code() {
@@ -36,6 +39,11 @@ final class EmissionContext {
     /// Returns the class being generated, which declares the module's functions.
     ClassDesc moduleClass() {
         return moduleClass;
+    }
+
+    /// Returns the linkage list of the unit being generated, shared by all its methods.
+    LinkageTable linkage() {
+        return linkage;
     }
 
     LocalSlots slots() {

@@ -1,0 +1,4 @@
+// A namespace cannot be assigned, whether a global one or a built-in one.
+// setup: variable character.current.gold: i32 = 10
+character.current = 1; // expect error E0231: 'character.current' is a namespace, not a value
+math = 1; // expect error E0231: 'math' is a namespace, not a value

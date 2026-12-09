@@ -1,0 +1,3 @@
+// A namespaced host function is not a value either; the error names its path.
+// setup: function add as dice.add
+let f = dice.add; // expect error E0207: 'dice.add' is a function and must be called

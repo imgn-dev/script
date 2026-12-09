@@ -2,7 +2,7 @@ package be.imgn.script.internal.semantics;
 
 /// The built-in types of milestone 0 (LANGUAGE.md 4.1), plus the unit type of expressions that produce no value and
 /// the error type used for recovery.
-public enum BuiltinType implements ScriptType {
+public enum BuiltinType implements Type {
     I32("i32"),
     F32("f32"),
     BOOL("bool"),

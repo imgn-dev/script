@@ -1,0 +1,5 @@
+// A host function defined under a dotted path is called through its namespaces.
+// setup: function add as dice.add
+// setup: function isEven as dice.rules.isEven
+print(dice.add(1, 2)); // expect: 3
+print(dice.rules.isEven(dice.add(1, 1))); // expect: true

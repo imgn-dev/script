@@ -1,0 +1,6 @@
+// A module variable may state its type; the initialiser must then have it.
+var count: i32 = 1;
+var ratio: f32 = 0.5;
+let ready: bool = true;
+let name: string = "Ada";
+print("${count} ${ratio} ${ready} ${name}"); // expect: 1 0.5 true Ada

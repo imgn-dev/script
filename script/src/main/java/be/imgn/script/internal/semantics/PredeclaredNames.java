@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 /// The names the language predeclares (design 2): built-in types, functions, namespaces and variants. A script cannot
 /// declare any of them, even those whose feature comes in a later milestone, so that no later milestone changes what
 /// a script's name means.
-final class PredeclaredNames {
+public final class PredeclaredNames {
 
     private static final Map<String, PredeclaredName> NAMES = Map.ofEntries(
             available("i32", NameKind.TYPE),
@@ -26,7 +26,7 @@ final class PredeclaredNames {
             later("Subscription", NameKind.TYPE),
             later("Coroutine", NameKind.TYPE),
             available("math", NameKind.NAMESPACE),
-            later("random", NameKind.NAMESPACE),
+            available("random", NameKind.NAMESPACE),
             later("events", NameKind.NAMESPACE),
             later("Some", NameKind.VARIANT),
             later("None", NameKind.VARIANT),
@@ -38,6 +38,12 @@ final class PredeclaredNames {
     /// Returns the predeclared name `name`, or `null` if the language does not predeclare it.
     static @Nullable PredeclaredName lookup(String name) {
         return NAMES.get(name);
+    }
+
+    /// Returns whether the language predeclares `name`, which then cannot be the first segment of a global path either
+    /// (design 3.1).
+    public static boolean isPredeclared(String name) {
+        return NAMES.containsKey(name);
     }
 
     private static Map.Entry<String, PredeclaredName> available(String name, NameKind kind) {

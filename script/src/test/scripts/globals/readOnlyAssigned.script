@@ -1,0 +1,3 @@
+// Scripts cannot assign a read-only global variable.
+// setup: readonly level: i32 = 7
+level = 8; // expect error E0240: cannot assign to 'level' because it is read-only

@@ -1,0 +1,33 @@
+package be.imgn.script.internal.runtime;
+
+import java.lang.invoke.MutableCallSite;
+import java.util.Map;
+
+/// A module in a VM's module table (design 2.5): its name is taken from the moment it is reserved, while its
+/// initialiser runs, and its functions are reachable once it is installed.
+///
+/// @param name the module's name
+/// @param loader the class loader of its unit
+/// @param exportedFunctions the VM's call site of each exported function, by name, targeting the function's method
+///     (design 5.1): the host calls through them, never through the module class directly
+/// @param state whether its initialiser has returned
+record InstalledModule(
+        String name, ScriptClassLoader loader, Map<String, MutableCallSite> exportedFunctions, State state) {
+
+    InstalledModule {
+        exportedFunctions = Map.copyOf(exportedFunctions);
+    }
+
+    /// Returns this module in the state `newState`.
+    InstalledModule withState(State newState) {
+        return new InstalledModule(name, loader, exportedFunctions, newState);
+    }
+
+    /// The installation state of a module.
+    enum State {
+        /// The name is reserved and the initialiser runs.
+        INSTALLING,
+        /// The initialiser has returned: the module is part of the VM.
+        INSTALLED
+    }
+}

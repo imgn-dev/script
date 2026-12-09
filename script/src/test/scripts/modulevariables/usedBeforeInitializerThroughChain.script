@@ -1,0 +1,10 @@
+// The check follows calls: a function that calls a function that uses the variable uses it too.
+fn report() {
+    print(describe());
+}
+fn describe() -> string {
+    return "score ${score}";
+}
+report(); // expect error E0239: 'score' is used before its initialiser runs (through the call of 'report')
+var score = 1;
+report();

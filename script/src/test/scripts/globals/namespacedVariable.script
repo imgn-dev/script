@@ -1,0 +1,5 @@
+// A global with a dotted path is reached through its namespaces.
+// setup: readonly character.current.MOD: i32 = 3
+// setup: variable character.current.name: string = "Aria"
+print(character.current.MOD + 10); // expect: 13
+print(character.current.name.length); // expect: 4

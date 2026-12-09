@@ -13,6 +13,7 @@ import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -78,7 +79,8 @@ class LoweringInvariantTest {
     private static BoundModule lower(String text) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
-        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", bag);
+        var module =
+                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
         // Every case has unreachable code, a warning.
         assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
         return Lowerer.lower(module);
@@ -118,8 +120,13 @@ class LoweringInvariantTest {
         private void statement(BoundStatement statement) {
             switch (statement) {
                 case BoundStatement.ExpressionStatement expression -> top(expression.expression());
-                case BoundStatement.CompoundAssignment _ -> violations.add("not lowered: " + statement);
+                case BoundStatement.CompoundAssignment _,
+                        BoundStatement.ModuleVariableCompoundAssignment _,
+                        BoundStatement.GlobalVariableCompoundAssignment _ ->
+                    violations.add("not lowered: " + statement);
                 case BoundStatement.Store store -> top(store.value());
+                case BoundStatement.ModuleVariableStore store -> top(store.value());
+                case BoundStatement.GlobalVariableStore store -> top(store.value());
                 case BoundStatement.Return returned -> optionalTop(returned.value());
                 case BoundStatement.BlockStatement block -> block(block.block());
                 case BoundStatement.If ifStatement -> arms(ifStatement.arms(), ifStatement.elseBlock());
@@ -184,11 +191,16 @@ class LoweringInvariantTest {
                 case BoundExpression.Conversion conversion -> operand(conversion.operand());
                 case BoundExpression.Call call -> call.arguments().forEach(this::operand);
                 case BoundExpression.BuiltinCall call -> call.arguments().forEach(this::operand);
+                case BoundExpression.HostFunctionCall call -> call.arguments().forEach(this::operand);
                 case BoundExpression.Print print -> operand(print.argument());
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
                 case BoundExpression.Interpolation _ -> violations.add("not lowered: " + expression);
-                case BoundExpression.Literal _, BoundExpression.LocalRead _, BoundExpression.ErrorExpression _ -> {
+                case BoundExpression.Literal _,
+                        BoundExpression.LocalRead _,
+                        BoundExpression.ModuleVariableRead _,
+                        BoundExpression.GlobalVariableRead _,
+                        BoundExpression.ErrorExpression _ -> {
                     // A leaf.
                 }
             }

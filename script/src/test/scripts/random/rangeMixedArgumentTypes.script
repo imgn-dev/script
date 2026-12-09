@@ -1,0 +1,4 @@
+// The arguments of `random.range` are never converted: an `i32` and an `f32` match neither form.
+{
+    let roll = random.range(1, 6.0); // expect error E0238: no form of 'random.range' accepts ('i32', 'f32')
+}

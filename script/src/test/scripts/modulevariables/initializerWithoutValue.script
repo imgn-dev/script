@@ -1,0 +1,2 @@
+// A module variable needs an initialiser that produces a value.
+var nothing = print(1); // expect error E0213: this expression produces no value

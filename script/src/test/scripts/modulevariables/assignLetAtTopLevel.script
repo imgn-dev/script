@@ -1,0 +1,3 @@
+// A `let` module variable cannot be assigned by top-level code either.
+let lives = 3;
+lives = 4; // expect error E0216: cannot assign to 'lives' because it is a 'let' variable

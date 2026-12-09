@@ -1,0 +1,3 @@
+// A read-only global variable can be read like any other.
+// setup: readonly level: i32 = 7
+print(level + 1); // expect: 8

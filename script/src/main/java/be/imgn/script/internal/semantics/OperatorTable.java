@@ -22,11 +22,11 @@ final class OperatorTable {
 
     private OperatorTable() {}
 
-    static @Nullable BinaryResolution resolveBinary(BinaryOperator operator, ScriptType left, ScriptType right) {
+    static @Nullable BinaryResolution resolveBinary(BinaryOperator operator, Type left, Type right) {
         return BINARY_OPERATORS.get(new BinarySignature(operator, left, right));
     }
 
-    static @Nullable UnaryResolution resolveUnary(UnaryOperator operator, ScriptType operand) {
+    static @Nullable UnaryResolution resolveUnary(UnaryOperator operator, Type operand) {
         return UNARY_OPERATORS.get(new UnarySignature(operator, operand));
     }
 
@@ -94,9 +94,9 @@ final class OperatorTable {
     private static void add(
             Map<BinarySignature, BinaryResolution> table,
             BinaryOperator operator,
-            ScriptType operandType,
+            Type operandType,
             BoundBinaryOperator boundOperator,
-            ScriptType resultType) {
+            Type resultType) {
         table.put(
                 new BinarySignature(operator, operandType, operandType),
                 new BinaryResolution(boundOperator, resultType));
@@ -111,11 +111,11 @@ final class OperatorTable {
                         new UnaryResolution(BoundUnaryOperator.I32_BIT_NOT, I32));
     }
 
-    record BinarySignature(BinaryOperator operator, ScriptType left, ScriptType right) {}
+    record BinarySignature(BinaryOperator operator, Type left, Type right) {}
 
-    record BinaryResolution(BoundBinaryOperator operator, ScriptType resultType) {}
+    record BinaryResolution(BoundBinaryOperator operator, Type resultType) {}
 
-    record UnarySignature(UnaryOperator operator, ScriptType operand) {}
+    record UnarySignature(UnaryOperator operator, Type operand) {}
 
-    record UnaryResolution(BoundUnaryOperator operator, ScriptType resultType) {}
+    record UnaryResolution(BoundUnaryOperator operator, Type resultType) {}
 }

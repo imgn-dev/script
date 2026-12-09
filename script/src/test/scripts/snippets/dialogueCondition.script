@@ -1,0 +1,9 @@
+// The dialogue condition of the brief, with a host function rolling a die and a read-only global for the character.
+// The rolls of seed 0 are 19, then 10.
+// setup: seed 0
+// setup: function rollDie as roll
+// setup: readonly character.current.MOD: i32 = -3
+// snippet: bool
+roll(20) + character.current.MOD >= 12 // expect: true
+// snippet: bool
+roll(20) + character.current.MOD >= 12 // expect: false

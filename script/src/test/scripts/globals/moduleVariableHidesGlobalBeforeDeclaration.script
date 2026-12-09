@@ -1,0 +1,5 @@
+// A module variable hides a global of the same name even before its declaration: a forward use in top-level code
+// is a use of the module variable before its declaration, not a use of the global.
+// setup: variable score: i32 = 1
+print(score); // expect error E0225: 'score' is used before its declaration
+var score = 2;

@@ -1,21 +1,23 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
+import be.imgn.script.Vm;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
-import java.lang.invoke.MethodHandleProxies;
-import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntBinaryOperator;
+import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /// Runs in a JVM of its own, started by [StackOverflowRecoveryTest]: recursion overflows the stack while the
-/// innermost frames use every runtime helper, then the same VM and a new VM must still run every helper and trap
-/// normally (design 4). Reports through its exit code, since a JVM whose classes an overflow broke may not even be
-/// able to print.
+/// innermost frames use every runtime helper, a module variable and a host function, then the same VM and a new VM
+/// must still run them all and trap normally (design 4). Reports through its exit code, since a JVM whose classes an
+/// overflow broke may not even be able to print.
 public final class OverflowProbe {
 
     static final int SUCCESS = 0;
@@ -23,6 +25,10 @@ public final class OverflowProbe {
     static final int UNEXPECTED_OUTCOME = 4;
     static final int HELPERS_BROKEN = 5;
 
+    /// The module variable the helpers use; each module that runs them declares it.
+    private static final String MODULE_VARIABLES = "var counter = 0;\n";
+
+    /// Every runtime helper, a module variable, and a call of the VM's host function `helper.twice`.
     private static final String HELPERS = """
             print(1);
             print(0.1);
@@ -48,6 +54,9 @@ public final class OverflowProbe {
             print(math.sin(100000000.0));
             print(math.atan2(1.0, 1.0));
             print(math.round(2.5));
+            counter += 1;
+            print(counter);
+            print(helper.twice(21));
             """;
 
     private static final List<String> HELPERS_OUTPUT = List.of(
@@ -74,12 +83,15 @@ public final class OverflowProbe {
             "1024.0",
             "0.931639",
             "0.7853982",
-            "3.0");
+            "3.0",
+            "1",
+            "42");
 
     /// At the bottom of the recursion, the probe returns at once when `helpers` is 0; otherwise it runs every
     /// helper, then divides by zero. Both kinds of call recurse through the same frames, so the edge found by calls
     /// that skip the helpers is also the edge of the calls that run them.
-    private static final String PROBE = "export fn probe(depth: i32, helpers: i32) -> i32 {\n"
+    private static final String PROBE = MODULE_VARIABLES
+            + "export fn probe(depth: i32, helpers: i32) -> i32 {\n"
             + "    if depth > 0 {\n"
             + "        return probe(depth - 1, helpers) + 1;\n"
             + "    }\n"
@@ -109,10 +121,10 @@ public final class OverflowProbe {
 
     private static int run() {
         var printed = new ArrayList<String>();
-        var runtime = new VmRuntime(printed::add);
-        runtime.install(compile("probe", PROBE));
-        var handle = runtime.exportedFunction("probe", "probe", MethodType.methodType(int.class, int.class, int.class));
-        var probe = MethodHandleProxies.asInterfaceInstance(IntBinaryOperator.class, handle);
+        var vm = newVm(printed);
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        runtime.install(compile(runtime, "probe", PROBE));
+        var probe = vm.function("probe", "probe", IntBinaryOperator.class);
         var outcome = overflowAtTheEdge(probe);
         if (outcome != SUCCESS) {
             return outcome;
@@ -120,8 +132,15 @@ public final class OverflowProbe {
         printed.clear();
         var freshPrinted = new ArrayList<String>();
         var helpersWork = helpersWork(runtime, printed, "same")
-                && helpersWork(new VmRuntime(freshPrinted::add), freshPrinted, "fresh");
+                && helpersWork(ApiAccess.factory().runtimeOf(newVm(freshPrinted)), freshPrinted, "fresh");
         return helpersWork ? SUCCESS : HELPERS_BROKEN;
+    }
+
+    /// Returns a new VM that prints to `printed`, with the host function the helpers call.
+    private static Vm newVm(List<String> printed) {
+        var vm = Engine.create().newVm(printed::add);
+        vm.defineFunction("helper.twice", IntUnaryOperator.class, value -> value * 2);
+        return vm;
     }
 
     /// Finds the edge of the stack with calls that skip the helpers, then calls the probe with the helpers from just
@@ -183,16 +202,19 @@ public final class OverflowProbe {
     }
 
     private static boolean helpersWork(VmRuntime runtime, List<String> printed, String moduleName) {
-        runtime.install(compile(moduleName, HELPERS));
+        runtime.install(compile(runtime, moduleName, MODULE_VARIABLES + HELPERS));
         try {
-            runtime.install(compile(moduleName + "Trap", "print(1 / 0);"));
+            runtime.install(compile(runtime, moduleName + "Trap", "print(1 / 0);"));
             return false;
         } catch (ScriptTrap trap) {
             return trap.kind() == TrapKind.INTEGER_DIVISION_BY_ZERO && printed.equals(HELPERS_OUTPUT);
         }
     }
 
-    private static CompilationResult compile(String moduleName, String text) {
-        return Compiler.compile(Source.of(moduleName + ".script", text), moduleName);
+    private static CompilationResult compile(VmRuntime runtime, String moduleName, String text) {
+        return Compiler.compile(
+                Source.of(moduleName + ".script", text),
+                moduleName,
+                runtime.globals().scope());
     }
 }

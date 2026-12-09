@@ -1,0 +1,3 @@
+// A constant cannot be initialised from a module variable declared after it either.
+const limit = base + 1; // expect error E0226: the initialiser of constant 'limit' is not a constant expression
+let base = 10;

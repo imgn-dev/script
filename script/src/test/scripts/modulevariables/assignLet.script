@@ -1,0 +1,5 @@
+// A `let` module variable cannot be assigned, not even by a function.
+let lives = 3;
+fn lose() {
+    lives = lives - 1; // expect error E0216: cannot assign to 'lives' because it is a 'let' variable
+}

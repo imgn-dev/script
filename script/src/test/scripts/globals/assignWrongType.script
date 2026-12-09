@@ -1,0 +1,3 @@
+// The value assigned to a global variable must have its type.
+// setup: variable gold: i32 = 10
+gold = "ten"; // expect error E0210: expected a value of type 'i32', found 'string'

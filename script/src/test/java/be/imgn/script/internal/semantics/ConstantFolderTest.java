@@ -8,6 +8,7 @@ import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -199,7 +200,7 @@ class ConstantFolderTest {
     }
 
     private static BoundExpression binary(
-            BoundBinaryOperator operator, BoundExpression left, BoundExpression right, ScriptType type) {
+            BoundBinaryOperator operator, BoundExpression left, BoundExpression right, Type type) {
         return new BoundExpression.Binary(operator, left, right, type, SPAN, SPAN);
     }
 
@@ -220,7 +221,7 @@ class ConstantFolderTest {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
         var syntax = Parser.parse(source, Lexer.tokenize(source, bag), bag);
-        var context = new BindingContext(bag);
+        var context = new BindingContext(bag, GlobalScope.EMPTY);
         var module = Checker.check(syntax, "test", context);
         diagnostics = bag.diagnostics();
         operations = context.folder().operations();

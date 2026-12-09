@@ -1,0 +1,9 @@
+// Global variables of each type hold the host's initial value; the literal is read as in a script.
+// setup: variable count: i32 = -2147483648
+// setup: variable ratio: f32 = -0.5
+// setup: variable ready: bool = true
+// setup: variable name: string = "tab\there \u{1F600}"
+print(count); // expect: -2147483648
+print(ratio); // expect: -0.5
+print(ready); // expect: true
+print(name); // expect escaped: tab\there \u{1F600}

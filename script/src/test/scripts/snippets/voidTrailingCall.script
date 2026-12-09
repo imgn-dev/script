@@ -1,0 +1,6 @@
+// In a snippet of type void, a trailing call follows the rules of a block used as a statement: its value is dropped.
+// setup: function greet
+// snippet: void
+greet("you")
+// snippet: i32
+1 // expect: 1

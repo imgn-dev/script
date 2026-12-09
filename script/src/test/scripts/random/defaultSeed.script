@@ -1,0 +1,5 @@
+// A new VM's generator is seeded with 0: these are the first rolls of seed 0.
+print(random.range(1, 6)); // expect: 6
+print(random.range(1, 6)); // expect: 3
+print(random.range(1, 6)); // expect: 4
+print(random.range(1, 6)); // expect: 5

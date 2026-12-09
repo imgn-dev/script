@@ -3,9 +3,12 @@ package be.imgn.script.internal.compiler;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.Engine;
 import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
-import be.imgn.script.internal.runtime.VmRuntime;
+import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -58,7 +61,7 @@ class CompilerLimitsTest {
     void anOverlongStringLiteralGetsADiagnostic() {
         var source = "print(\"" + "x".repeat(70_000) + "\");";
 
-        var result = Compiler.compile(Source.of("long.script", source), "long");
+        var result = Compiler.compile(Source.of("long.script", source), "long", GlobalScope.EMPTY);
 
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
@@ -80,7 +83,7 @@ class CompilerLimitsTest {
             term = "(" + term + " + " + term + ")";
         }
 
-        var result = Compiler.compile(Source.of("huge.script", "print(" + term + ");"), "huge");
+        var result = Compiler.compile(Source.of("huge.script", "print(" + term + ");"), "huge", GlobalScope.EMPTY);
 
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
@@ -94,11 +97,31 @@ class CompilerLimitsTest {
             term = "(" + term + " + " + term + ")";
         }
 
-        var result = Compiler.compile(Source.of("huge.script", "fn huge() -> i32 { return " + term + "; }"), "huge");
+        var result = Compiler.compile(
+                Source.of("huge.script", "fn huge() -> i32 { return " + term + "; }"), "huge", GlobalScope.EMPTY);
 
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
                 .containsExactly("module is too large to compile: function 'huge' generates too much code");
+    }
+
+    @Test
+    void aSnippetTooLargeForOneMethodGetsADiagnosticAtItsStart() {
+        var term = "1";
+        for (var level = 0; level < 14; level++) {
+            term = "(" + term + " + " + term + ")";
+        }
+
+        var result = Compiler.compileSnippet(
+                Source.of("<snippet>", "\n  let unused = 0;\n" + term), ExpectedResult.ANY, GlobalScope.EMPTY);
+
+        assertThat(result.diagnostics()).singleElement().satisfies(diagnostic -> {
+            assertThat(diagnostic.code()).isEqualTo("E0209");
+            assertThat(diagnostic.message())
+                    .isEqualTo("module is too large to compile: the snippet generates too much code");
+            assertThat(diagnostic.location().line()).isEqualTo(2);
+            assertThat(diagnostic.location().column()).isEqualTo(3);
+        });
     }
 
     @Test
@@ -125,7 +148,7 @@ class CompilerLimitsTest {
             source.append("const same").append(index).append(" = a11 == a11;\n");
         }
 
-        var result = Compiler.compile(Source.of("compare.script", source.toString()), "compare");
+        var result = Compiler.compile(Source.of("compare.script", source.toString()), "compare", GlobalScope.EMPTY);
 
         assertThat(result.diagnostics()).singleElement().satisfies(diagnostic -> {
             assertThat(diagnostic.message())
@@ -141,7 +164,7 @@ class CompilerLimitsTest {
             source.append("print(\"").append(index).append("x".repeat(65_000)).append("\");\n");
         }
 
-        var result = Compiler.compile(Source.of("strings.script", source.toString()), "strings");
+        var result = Compiler.compile(Source.of("strings.script", source.toString()), "strings", GlobalScope.EMPTY);
 
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
@@ -185,11 +208,11 @@ class CompilerLimitsTest {
         }
         var printed = new ArrayList<String>();
 
-        var result = Compiler.compile(Source.of("many.script", source.toString()), "many");
+        var result = Compiler.compile(Source.of("many.script", source.toString()), "many", GlobalScope.EMPTY);
         assertThat(result.diagnostics()).isEmpty();
         var bytes = result.classes().getFirst().classBytes();
         assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
-        new VmRuntime(printed::add).install(result);
+        ApiAccess.factory().runtimeOf(Engine.create().newVm(printed::add)).install(result);
 
         assertThat(printed).hasSize(20_000);
         assertThat(printed.getFirst()).isEqualTo("0");
@@ -201,7 +224,7 @@ class CompilerLimitsTest {
     }
 
     private static List<String> codesOf(String source) {
-        return Compiler.compile(Source.of("limits.script", source), "limits").diagnostics().stream()
+        return Compiler.compile(Source.of("limits.script", source), "limits", GlobalScope.EMPTY).diagnostics().stream()
                 .map(Diagnostic::code)
                 .toList();
     }

@@ -23,7 +23,30 @@ public enum TrapKind {
     /// it is not the same on every machine.
     ///
     /// @since 0.1.0
-    CALL_DEPTH_EXCEEDED("call depth exceeded");
+    CALL_DEPTH_EXCEEDED("call depth exceeded"),
+
+    /// A host function threw an exception. The trap's cause is the exception; its script stack trace is that of
+    /// the script call of the host function, whatever the exception's own stack trace (which can be empty).
+    ///
+    /// A [ScriptTrap] thrown by a host function, such as one raised by script code the host function called, is not
+    /// wrapped: it passes through unchanged.
+    ///
+    /// @since 0.1.0
+    JAVA_EXCEPTION("java exception"),
+
+    /// A host function declared to return a `String` returned `null`, which no script value can be. The trap is
+    /// raised right after the call, at the script call of the host function.
+    ///
+    /// @since 0.1.0
+    JAVA_RETURNED_NULL("java returned null"),
+
+    /// A function of `random` was called with an argument outside its domain: `random.nextI32(bound)` with
+    /// `bound <= 0`, the `i32` form of `random.range(min, max)` with `min > max`, or its `f32` form unless
+    /// `min <= max` and `max - min` is finite (so never with a NaN). The host's [VmRandom] throws an
+    /// [IllegalArgumentException] instead.
+    ///
+    /// @since 0.1.0
+    INVALID_ARGUMENT("invalid argument");
 
     private final String description;
 

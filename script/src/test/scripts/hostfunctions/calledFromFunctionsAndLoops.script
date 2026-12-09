@@ -1,0 +1,10 @@
+// Script functions and loops call host functions like any function.
+// setup: function add
+fn sum(n: i32) -> i32 {
+    var total = 0;
+    for i in 1..=n {
+        total = add(total, i);
+    }
+    return total;
+}
+print(sum(10)); // expect: 55

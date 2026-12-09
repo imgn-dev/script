@@ -4,8 +4,39 @@ A statically and strongly typed scripting language for games written in Java. Ga
 gameplay logic in scripts; the host game compiles them at run time to JVM bytecode (with the JDK's Class-File API) and
 runs them against a persistent, serializable VM.
 
-**Status:** under construction, milestone by milestone; milestone 1, the core language, is implemented. See
+**Status:** under construction, milestone by milestone; milestones 1 (the core language) and 2 (the VM: module
+variables, global definitions, host functions, snippets, the random generator) are implemented. See
 [docs/MILESTONES.md](docs/MILESTONES.md) for where the project stands. Not released yet.
+
+## Embedding
+
+```java
+var engine = Engine.create();
+var vm = engine.newVm(System.out::println);
+
+// Global definitions every module and snippet of the VM sees.
+var gold = vm.defineVariable("party.gold", ScriptType.I32, 100);
+vm.defineReadOnlyVariable("character.current.MOD", ScriptType.I32, 2);
+vm.defineFunction("roll", IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
+
+// A module: its variables live in the VM, and the host calls its exported functions.
+vm.load(Source.of("shop.script", """
+        var sales = 0;
+        export fn buy(price: i32) {
+            party.gold -= price;
+            sales += 1;
+            print("sold ${sales}, ${party.gold} gold left");
+        }
+        """));
+vm.function("shop", "buy", IntConsumer.class).accept(30); // prints: sold 1, 70 gold left
+
+// A snippet: a condition compiled once, evaluated whenever the dialogue needs it.
+BooleanSupplier persuaded = vm.snippet("roll(20) + character.current.MOD >= 12", BooleanSupplier.class);
+System.out.println(persuaded.getAsBoolean()); // true: a new VM's generator, seeded with 0, rolls 19
+System.out.println(gold.getInt()); // 70
+```
+
+The [examples](script-examples) show a complete host.
 
 ## Documents
 

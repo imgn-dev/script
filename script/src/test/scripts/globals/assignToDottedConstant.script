@@ -1,0 +1,3 @@
+// A global constant reached through a namespace cannot be assigned.
+// setup: constant rules.maxPartySize: i32 = 4
+rules.maxPartySize = 5; // expect error E0216: cannot assign to 'rules.maxPartySize' because it is a constant

@@ -1,0 +1,3 @@
+// Each argument of a host function must have its parameter's exact type.
+// setup: function add
+print(add(1, 2.0)); // expect error E0210: expected a value of type 'i32', found 'f32'

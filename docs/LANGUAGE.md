@@ -6,7 +6,7 @@ script can observe. The architecture behind it is in [DESIGN.md](DESIGN.md).
 **Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
 design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
 milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
-change in its design document. Sections tagged *(M0)* or *(M1)* describe what works today.
+change in its design document. Sections tagged *(M0)*, *(M1)* or *(M2)* describe what works today.
 
 ## 1. Overview
 
@@ -57,24 +57,26 @@ visible throughout the module regardless of order. Top-level variables and const
 and in top-level code (top-level statements and the initialisers of top-level variables and constants) only after
 their declaration: using one earlier is a compile error (`'limit' is used before its declaration`).
 
-*(M1)* A module body holds functions (5.3), constants (5.2) and statements. Module variables arrive in M2: until then a
-top-level `let` or `var` is a compile error, and top-level code keeps its variables inside a block or a function:
+*(M1, M2)* A module body holds functions (5.3), constants (5.2), module variables (5.1) and statements:
 
 ```
 const rounds = 3;
+var total = 0;
 
 fn square(x: i32) -> i32 {
     return x * x;
 }
 
-{
-    var total = 0;
-    for i in 0..rounds {
-        total += square(i);
-    }
-    print(total);
+for i in 0..rounds {
+    total += square(i);
 }
+print(total);
 ```
+
+*(M2)* Installation is all or nothing. If the initialiser traps, the module is not installed: its variables are
+dropped, its functions were never callable, and the host can load it again, with fresh variables. What the
+initialiser did to state outside the module, such as assigning a global variable (11.1) or calling a host function,
+is not undone.
 
 The initialiser runs **only on first installation**. When a module is hot-reloaded (M7) or its state is restored from
 a save (M7), top-level statements do not run again; only the initialisers of module variables that did not exist
@@ -83,10 +85,23 @@ function the host calls.
 
 **No read before initialisation** *(M2)*. A module variable may be used by a function declared anywhere, but the
 initialiser must not reach a variable before its declaration has run. The compiler checks this conservatively over the
-module's call graph: a top-level statement or variable initialiser that calls a function of the same module, or takes
-it as a value, counts as using every module variable that function uses directly or through further calls or values
-it takes. Using a variable declared later in the module is a compile error (`'score' is used before its initialiser
-runs`). Imported modules are always fully initialised first (section 11), so only the module's own variables matter.
+module's call graph: a top-level statement or variable initialiser that calls a function of the same module counts as
+using (reading or assigning) every module variable that function uses, directly or through the functions it calls.
+If one of those variables is declared later in the module, or is the one whose initialiser makes the call, the call
+is a compile error:
+
+```
+fn total() -> i32 {
+    return score * 2;
+}
+
+print(total());   // error: 'score' is used before its initialiser runs (through the call of 'total')
+var score = 1;
+```
+
+A call on a path that never runs (inside `if false { ... }`) still counts. When functions become values (M6), taking
+a function as a value counts as calling it. Imported modules are always fully initialised first (11.3), so only the
+module's own variables matter.
 
 ## 3. Lexical structure *(M0; additions M1+)*
 
@@ -210,7 +225,7 @@ Every other conversion is written explicitly (see 6.8).
 
 ## 5. Declarations
 
-### 5.1 Variables *(local M1, global M2)*
+### 5.1 Variables *(local M1, module M2)*
 
 ```
 variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
@@ -225,7 +240,7 @@ var speed: f32 = 2.5;
 var name = "Ada";             // string
 ```
 
-With a type annotation, the initialiser must have exactly that type; in M1 the types that can be written are `i32`,
+With a type annotation, the initialiser must have exactly that type; until M3 the types that can be written are `i32`,
 `f32`, `bool` and `string`. An initialiser that produces no value (a call of a function without a return type) is a
 compile error. Only a `var` can be assigned (7).
 
@@ -234,9 +249,31 @@ enclosing block. A declaration may shadow a variable of an outer block, a parame
 a variable of the same block (compile error). Shadowing produces a warning when the shadowed variable is a parameter,
 at any block depth of the function.
 
-A top-level `let`/`var` declares a **module variable** (a global of the module) *(M2)*. Its state lives in the VM and
-persists between calls. Module variables are private to the module unless exported (see 11). Until M2, a top-level
-`let` or `var` is a compile error that suggests `const` or a variable inside a block or function.
+*(M2)* A top-level `let`/`var` declares a **module variable**. Its state lives in the VM and persists between calls
+for the life of the VM:
+
+```
+var visits = 0;
+
+export fn visit() -> i32 {
+    visits += 1;
+    return visits;
+}
+```
+
+A module variable follows the rules of a local variable, except for its scope:
+
+- It is visible in every function of the module, wherever it is declared, and in top-level code only after its
+  declaration (section 2). So its own initialiser cannot read it: `var score = score + 1;` at the top level is a compile
+  error, even when a global `score` exists (11.1), whereas a local declared that way reads an outer `score`.
+- It shares the module's top-level names with functions and constants: one name, one definition. A local may shadow
+  it.
+- A `var` module variable can be assigned by any code of the module; a `let` one only by its declaration.
+- The initialiser of a top-level variable runs once, as part of the module's initialiser (section 2), which the
+  compiler checks never reaches a variable before its declaration has run.
+
+Module variables are private to their module: `export var` is a compile error until M6, which adds exported variables,
+read-only to importers (11.3).
 
 ### 5.2 Constants *(M1)*
 
@@ -247,9 +284,10 @@ constant-declaration = "const" , identifier , [ ":" , type ] , "=" , constant-ex
 `const` declares a **compile-time constant**, at the top level or in a block. Its value is computed when the module is
 compiled, and every use compiles to that value: a constant has no storage. The initialiser must be a **constant
 expression**, or the declaration is a compile error: literals, interpolated strings whose parts are constant,
-constants visible at that point, `i32.min`, `i32.max`, the `f32` constants (14.2), `math.pi`, `math.tau`, parentheses,
+constants visible at that point (global constants the host defines included, 11.1), `i32.min`, `i32.max`, the `f32` constants (14.2), `math.pi`, `math.tau`, parentheses,
 every prefix and binary operator applied to constant operands, and the conversions `i32(...)`, `f32(...)` and
-`string(...)` of a constant. Later milestones may add forms.
+`string(...)` of a constant. Variables (module or global) and calls (host functions and `random` included) are not
+constant. Later milestones may add forms.
 
 ```
 const maxHealth = 100;
@@ -267,8 +305,8 @@ constant cannot be assigned. Folding is bounded, because compilation runs inside
 65535 bytes in modified UTF-8, the limit of a class-file constant, is a compile error, and so is more than 1 MiB of
 string work (strings built and compared) by all the constant expressions of one module.
 
-Because importers and snippets fold its value, the value is part of the constant's signature (DESIGN.md 5.9):
-redefining it with another value is a signature change, handled like a change of type.
+Because the code that uses a constant folds its value, the value is part of the constant's signature (DESIGN.md 5.9):
+redefining a global constant with another value is a signature change, handled like a change of type (11.1).
 
 ### 5.3 Functions *(M1)*
 
@@ -297,8 +335,10 @@ that cannot complete (`let v = { return 1; 0 };`), or an expression that always 
 with an expression without `;` does not return it: that is a compile error that says to use `return`. A function
 without a return type returns with `return;` or by reaching the end of its body.
 
-An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. Any exported function
-can be called by the host (see DESIGN.md 5.5) *(M2)*; `export` before anything but `fn` is a compile error in M1.
+An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. *(M2)* The host can
+call any exported function of an installed module, and only those (DESIGN.md 5.5); a module's functions become
+callable once its initialiser has returned (section 2). `export` before anything but `fn` is a compile error until
+the milestones that export variables (M6) and types (M4).
 
 ### 5.4 Structs *(M4)*
 
@@ -516,8 +556,9 @@ block is used as a value, and is discarded otherwise. So `let v = { let t = f();
 `TypeName { field: value }` for struct and variant construction (M4). Arguments are evaluated left to right, and every
 operand is evaluated before the operation; the evaluation order of every expression is left to right.
 
-*(M1)* The callable names are the module's functions, `print`, the conversions (6.8) and the functions of `math`
-(14.3); the members are those of strings (6.5) and numbers (14.2). A `.` directly after the digits of an integer
+*(M1, M2)* The callable names are the module's functions, `print`, the conversions (6.8), the functions of `math`
+(14.3) and `random` (14.5), and the host functions of the global scope (11.1); the members are those of strings (6.5)
+and numbers (14.2), and those of the namespaces `math`, `random` and the global scope's. A `.` directly after the digits of an integer
 literal is read as a decimal point, so `1.isNaN()` is a malformed number literal: a member of an integer literal needs
 parentheses, as in `(1).member`.
 
@@ -588,10 +629,12 @@ block     = "{" , { statement } , [ expression ] , "}" ;
   (including the bodies of `if`, loops and functions) follows the same rule as an expression statement, so
   `if ready { print("go") }` needs no `;`.
 - **Assignment**: `place = expression;` and compound forms `place op= expression;` for every operator of 3.4
-  (`+= -= *= /= %= &= |= ^= <<= >>= >>>=`). A place is a `var` variable, a field of a place (M4), an element
-  `list[index]` (M5), or a writable Java field (M3); in M1 it is a `var` variable, and assigning to a `let` variable,
-  a parameter, a `for` loop variable, a constant or a function is a compile error. The value must have the place's
-  type. `x op= e` is defined when `x op e` is, has the type of `x` and evaluates `x` once. Assignment is a statement,
+  (`+= -= *= /= %= &= |= ^= <<= >>= >>>=`). A place is a `var` variable, a global variable, a field of a place (M4),
+  an element `list[index]` (M5), or a writable Java field (M3). *(M2)* It is a `var` local or module variable, or a
+  global variable that is not read-only, named by its path (`questFlags.villageFound = true;`, 11.1). Assigning to a
+  `let` variable, a parameter, a `for` loop variable, a constant (a script's, a global one, or a built-in one such as
+  `math.pi`), a function, a namespace or a member of a value (`title.length`) is a compile error, and so is
+  assigning a read-only global variable. The value must have the place's type. `x op= e` is defined when `x op e` is, has the type of `x` and evaluates `x` once. Assignment is a statement,
   not an expression, so `a = b = c;` is a compile error.
 - **if**: `if condition { ... } else if condition { ... } else { ... }`. No parentheses are needed around the
   condition; braces are always required. The condition is a `bool`. Since a `{` after the condition opens the body, a
@@ -607,7 +650,8 @@ block     = "{" , { statement } , [ expression ] , "}" ;
   reference so the body can update the element in place (M5, see 9.5).
 - **break** and **continue** apply to the innermost loop and are compile errors outside a loop. `continue` in a `for`
   loop goes on with the next value of the range. Neither may leave a block or `if` used as a value (6.6).
-- **return**: `return expression;` or `return;`, only inside a function (5.3); top-level code cannot `return`.
+- **return**: `return expression;` or `return;`, only inside a function (5.3); top-level code and snippets (11.2)
+  cannot `return`.
 - **Unreachable code**: a statement after one that cannot complete normally (5.3), or a block's final value after it,
   gets a warning (`unreachable code`, once per block). It is still checked for errors, but never runs.
 
@@ -750,7 +794,115 @@ array.
   exception type to a result for that method, in which case the script sees the method as returning `Result<T, E>`.
   JVM errors are not caught, except `StackOverflowError`, which becomes the `call depth exceeded` trap.
 
-## 11. Modules and scopes *(M6; global scope M2)*
+## 11. Scopes, snippets and modules *(M2; modules M6)*
+
+### 11.1 The global scope *(M2)*
+
+Each VM has one **global scope**: the definitions the host makes from Java, which every module and snippet of the VM
+sees. There are four kinds:
+
+| Definition            | Defined with                                  | Scripts can                                      |
+|-----------------------|-----------------------------------------------|--------------------------------------------------|
+| variable              | `vm.defineVariable`                           | read and assign it                               |
+| read-only variable    | `vm.defineReadOnlyVariable`                   | read it (the host sets it, every frame if it likes) |
+| constant              | `vm.defineConstant`, `Engine.Builder`         | use its value, as a `const` of their own         |
+| host function         | `vm.defineFunction`, `Engine.Builder`         | call it                                          |
+
+Definitions made on the engine are shared by every VM of the engine, and a VM cannot redefine them. The types of
+variables and constants, and the parameter and return types of host functions, are `i32`, `f32`, `bool` and `string`
+(M3 adds declared Java classes).
+
+**Paths and namespaces.** A definition's name is a **path**: one or more identifiers separated by `.`, such as `gold`,
+`character.current.MOD` or `dice.roll`. No segment may be a keyword or `_`, and the first may not be a predeclared name
+(3.2), so `math.foo` cannot extend the built-in namespace. Every proper prefix of a defined path (`character`,
+`character.current`) is a **namespace**: a name that has members but no value. A path is either a definition or a
+namespace, never both. Scripts reach a definition through member access, segment by segment:
+
+```
+if character.current.MOD > 2 {
+    questFlags.villageFound = true;
+}
+```
+
+A namespace used as a value or assigned is a compile error (`'character' is a namespace, not a value`), and so is an
+unknown member, named with the namespace's path (`'character.current' has no member 'level'`); a first segment that
+names nothing is an unknown name. Namespaces cannot be passed or stored.
+
+**Name lookup.** A name is looked up in the local scopes, from the innermost out, then among the module's own top-level
+names (functions, constants, module variables), then in the global scope. Imports (M6) will come between the module and
+the global scope. So a local or a module's own top-level name hides a global of the same name, silently, since globals
+may be defined after the module was written; a module variable hides it even in top-level code before its declaration,
+where using the name is an error (section 2). Predeclared names (3.2) cannot be defined anywhere, so no definition
+hides them. A snippet (11.2) has no module scope: it sees its own locals, then the global scope.
+
+**Variables.** A global variable is read and assigned like a module variable, with its path as the place
+(`character.current.gold += 5;`). Assigning a read-only one is a compile error (`cannot assign to
+'character.current.level' because it is read-only`). A global variable's value is VM state: every module and snippet
+sees the same variable, and a value one assigns is what the next one reads.
+
+**Constants.** Each use of a global constant compiles to its value, as for a script's `const`, so it may appear in a
+constant expression (5.2) and costs nothing at run time. An `f32` constant is compared by its bits (every NaN is one
+value, and `-0.0` differs from `0.0`) when the host redefines it.
+
+**Host functions.** A host function is called like a script function: one argument of exactly the parameter's type per
+parameter, evaluated left to right, and a function without a return type is used as a statement. It is not a value
+(`let f = dice.roll;` is a compile error), and a call of it is not a constant expression. A host function may call
+back into the VM, for example to call a script function; a trap in that nested call passes through the host function
+unchanged. An exception it throws traps with `java exception` at the line of the script call, and a `null` it returns
+for a `string` traps with `java returned null` there, so no `null` reaches script code (section 15).
+
+**Redefinition.** The host may define a path again while scripts run. With the same kind and signature (a variable's
+type and read-only flag, a constant's type and value, a function's parameter and return types), the definition is
+kept: a variable gets the new value, and a function's calls, from code installed before or after, go to the new
+implementation from the next call. Any other redefinition is rejected while an installed module uses the path, so
+installed code never sees a definition change type. When no module uses it, the old definition is retired and the
+new one replaces it; snippets that used it are compiled again at their next evaluation (11.2).
+
+### 11.2 Snippets *(M2)*
+
+A **snippet** is a piece of script text the host evaluates against a VM, such as a dialogue condition or a line typed
+into a console. Its text is the contents of a block: statements, then an optional trailing expression.
+
+```
+snippet = { statement } , [ expression ] ;
+```
+
+```
+roll("1d20") + character.current.MOD >= 12
+```
+
+A snippet is compiled in the global scope (11.1): it sees the global definitions, the predeclared names (`print`,
+`math`, `random`...) and its own locals, but no module's top-level names (a snippet in a module's scope comes with the
+console, M9). Its `let`, `var` and `const` declare locals of the snippet, which end with it. Every rule of a block
+applies unchanged: `fn` is a compile error, and so are `return` (a snippet is not a function) and `break` or `continue`
+outside a loop.
+
+As in a block, every statement of a snippet ends with `;`, the last one included; only the trailing expression goes
+without. An assignment is a statement, not an expression, so a console line that only adds gold needs its `;`:
+
+```
+gold += 100;    // a snippet without a value
+gold += 100     // error: expected ';', found end of file
+```
+
+**Result.** The host states the type of result it expects:
+
+- `i32`, `f32`, `bool` or `string`: the snippet must end with a trailing expression of exactly that type, which gives
+  its result. Another type is a compile error at the trailing expression (`the snippet must produce a value of type
+  'bool' but produces 'i32'`), and a snippet without a trailing expression, or whose trailing expression has no value
+  (a call of `print`), is one at the end of its text (`... but produces no value`).
+- no value (`void`): the snippet is a block used as a statement, so its trailing expression must be a call, a block or
+  an `if`, and its value is discarded (6.6, 7).
+- no stated type: a trailing expression with a value gives the result, whatever its type; otherwise, and for a trailing
+  `if` without `else`, the snippet has no value. A console evaluates `gold += 100; gold` this way.
+
+A snippet is evaluated as often as the host likes; it is compiled against the VM's definitions as they are when it is
+first evaluated. After the host retires a definition it uses (11.1), its next evaluation compiles it again, so a
+snippet always means what its text means against the current definitions, and fails to compile once a name it uses is
+gone or changed type. Diagnostics of a snippet give lines and columns within its text. In a trap's stack trace, the
+frame of a snippet names `<snippet>` as its module and function.
+
+### 11.3 Modules and imports *(M6)*
 
 ```
 import-declaration = "import" , module-path , [ "as" , identifier ] , ";"
@@ -762,10 +914,9 @@ export-modifier    = "export" , [ "global" ] ;
 - A module's top-level names are private unless marked `export`. `import combat;` makes `combat.applyDamage(...)`
   available; `from combat import applyDamage, Damage;` imports names directly.
 - Exported module variables are read-only to importers: only the owning module assigns them.
-- The VM has one **global scope** that holds host bindings and names modules publish with `export global` (which also
-  exports them). Snippets are evaluated in it by default. A module cannot replace a global name defined by someone
-  else unless the host allows it. Name lookup order inside a module: local scopes, then the module's own top-level
-  names, then imported names, then the global scope.
+- Modules can publish names into the global scope with `export global` (which also exports them). A module cannot
+  replace a global name defined by someone else unless the host allows it. Name lookup order inside a module: local
+  scopes, then the module's own top-level names, then imported names, then the global scope.
 - Imports must form an acyclic graph; a cycle is a load error naming the cycle. Modules are loaded in dependency order.
 
 ## 12. Events *(M6)*
@@ -873,10 +1024,25 @@ them as Java methods on its own matrix class.
 
 ### 14.5 Randomness *(M2)*
 
-`random.nextI32(bound)`, `random.nextF32()`, `random.range(min, max)` draw from the VM's deterministic generator,
-whose state is part of the saved VM state.
+The `random` namespace draws from the VM's deterministic generator:
 
-## 15. Runtime errors *(M0 for division, M1; M3, M5, M8)*
+| Function                 | Result | Meaning                                                                          |
+|--------------------------|--------|----------------------------------------------------------------------------------|
+| `random.nextI32(bound)`  | `i32`  | uniform in `0..bound` (`bound` excluded); traps with `invalid argument` if `bound <= 0` |
+| `random.nextF32()`       | `f32`  | uniform in `[0, 1)`, a multiple of 2⁻²⁴                                          |
+| `random.range(min, max)` | `i32`  | uniform in `min..=max` (both included: `random.range(1, 6)` rolls a die); traps with `invalid argument` if `min > max` |
+| `random.range(min, max)` | `f32`  | `min + (max - min) * random.nextF32()` in `f32` arithmetic, but at most `max`, so in `[min, max]`; traps with `invalid argument` unless `min <= max` and `max - min` is finite (so if either is NaN) |
+
+The form of `range` is chosen by the argument types, as for `math`; mixing `i32` and `f32` is a compile error. `random`
+is not a value, and its functions are not function values (M6).
+
+The generator is **PCG32** (PCG-XSH-RR with a 64-bit state, on PCG's default stream), with Lemire's method for the
+bounded draws (DESIGN.md 5.14): its results are a function of its seed and of the draws made, in order, the same on
+every machine and every Java release. Each VM has one generator, which scripts and the host share: a host function
+such as a dice roller draws from the same sequence. A new VM's generator is seeded with `0`; only the host seeds it
+(`vm.random().seed(...)`), so a script cannot. Its state is part of the saved VM state (M7).
+
+## 15. Runtime errors *(M0 for division, M1, M2; M3, M5, M8)*
 
 A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
 
@@ -884,24 +1050,28 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 |-----------------------------------------|----------------------------------------------------------------|-----------|
 | `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
 | `index out of bounds`                   | `substring` outside the string (M1); array or list index outside `0..length` (M5) | M1, M5    |
+| `java exception`                        | an exception thrown by a host function (M2) or a Java method not mapped to a result (M3) | M2, M3 |
+| `java returned null`                    | `null` returned by a host function for a `string` (M2), or a Java value declared non-null that was `null` (M3) | M2, M3 |
+| `invalid argument`                      | a function of `random` called outside its domain (14.5)        | M2        |
 | `collection modified during iteration`  | length change of a list iterated with `for var` (9.5)          | M5        |
 | `conversion out of range`               | checked conversions such as `i32.fromLong`                     | M3        |
-| `java returned null`                    | a Java value declared non-null was `null`                      | M3        |
-| `java exception`                        | an exception thrown by a Java method (not mapped to a result)  | M3        |
 | `execution budget exceeded`             | the call ran too long                                          | M8        |
 | `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack | M1, M8 |
 | `allocation budget exceeded`, `collection too large`, `string too large`, `vm size exceeded` | resource limits | M8 |
 
 The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
-the module at fault, and the Java cause if any.
+the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function
+(`java exception`, `java returned null`) has as its innermost frame the script call of the function, and as its cause
+the exception, if any. When a host function calls back into the VM and that nested call traps, the trap passes through
+the host function unchanged, unless the host function catches it, and ends the script call that called it too.
 
 **Call depth before M8.** Until M8 counts call depth, `call depth exceeded` is raised when script code overflows the
 JVM's thread stack, so runaway recursion still reaches the host as a trap. The depth at which it happens depends on
 the thread's stack size and on whether the JVM interpreted or compiled the frames, so it is not the same on every
 machine; scripts that stay within the stack behave identically everywhere. The overflow can also strike inside host
-code a script calls (in M1, the print sink), leaving that code's state half-updated. The trap's script stack trace
-comes from the JVM's, which keeps at most 1024 frames by default, so the outermost frames of a deep recursion may be
-missing.
+code a script calls (the print sink, a host function), leaving that code's state half-updated. The trap's script stack
+trace comes from the JVM's, which keeps at most 1024 frames by default, so the outermost frames of a deep recursion may
+be missing.
 
 ## 16. Grammar summary
 
@@ -910,6 +1080,7 @@ with precedence climbing for binary operators.
 
 ```
 module-body        = { import-declaration } , { top-level-item } ;
+snippet            = { statement } , [ expression ] ;
 top-level-item     = function-declaration | struct-declaration | enum-declaration | variable-declaration
                    | constant-declaration | handler-declaration | coroutine-declaration | statement ;
 handler-declaration   = "on" , identifier , "(" , identifier , ")" , block ;
@@ -981,13 +1152,14 @@ construction `Name { ... }` is not allowed anywhere outside parentheses, bracket
 For the same reason a block is not allowed in a `head-expression` outside parentheses, a call's argument list, an
 interpolation or another block: write `if ({ ... }) { ... }`.
 
-### 16.1 Milestone 1 subset
+### 16.1 Implemented subset
 
-Milestones 0 and 1 implement this subset:
+Milestones 0 to 2 implement this subset:
 
 ```
 module-body          = { top-level-item } ;
-top-level-item       = function-declaration | statement ;      (a top-level let or var is an error until M2)
+snippet              = { statement } , [ expression ] ;
+top-level-item       = function-declaration | statement ;      (a top-level let or var declares a module variable)
 function-declaration = [ "export" ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;
@@ -998,7 +1170,8 @@ statement            = constant-declaration | variable-declaration | assignment 
                      | "return" , [ expression ] , ";" | block | expression , ";" ;
 constant-declaration = "const" , identifier , [ ":" , type ] , "=" , expression , ";" ;
 variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
-assignment           = identifier , assignment-operator , expression , ";" ;
+assignment           = path , assignment-operator , expression , ";" ;
+path                 = identifier , { "." , identifier } ;
 assignment-operator  = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" ;
 if-statement         = "if" , head-expression , block , [ "else" , ( if-statement | block ) ] ;
 while-statement      = "while" , head-expression , block ;
@@ -1028,6 +1201,6 @@ arguments            = expression , { "," , expression } , [ "," ] ;
 
 A statement that starts with `{` or `if` is a block or `if` statement, never the start of an expression statement;
 when it ends its enclosing block without a `;`, it is that block's trailing expression (6.6), as is an expression
-before the closing `}` without a `;`. `fn` inside a block and `export` before anything but `fn` are errors. A string
-literal may contain interpolations (3.3). Comments, all literal forms, every operator of 6.1 except `[]`, and the
-statements of section 7 work as described above, with the M1 restrictions stated there.
+before the closing `}` without a `;`. `fn` inside a block or a snippet and `export` before anything but `fn` are
+errors. A string literal may contain interpolations (3.3). Comments, all literal forms, every operator of 6.1 except
+`[]`, and the statements of section 7 work as described above, with the restrictions stated there for M1 and M2.

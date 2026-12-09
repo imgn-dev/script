@@ -1,0 +1,4 @@
+// A host function can take and return 'string' values.
+// setup: function greet
+print(greet("Aria")); // expect: Hello, Aria!
+print(greet(greet("x")).length); // expect: 17

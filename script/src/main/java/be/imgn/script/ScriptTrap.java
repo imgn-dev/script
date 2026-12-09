@@ -9,7 +9,9 @@ import org.jspecify.annotations.Nullable;
 /// into the VM; scripts cannot catch it. The VM stays usable afterwards.
 ///
 /// Every trap names its kind, the module at fault (the module of the innermost script frame), and the script stack
-/// trace. Its Java stack trace also contains the script frames, with script source names and lines.
+/// trace. Its Java stack trace also contains the script frames, with script source names and lines. The frames of a
+/// snippet name `<snippet>` as their module and function, and those of a module's top-level statements name the
+/// function `<module initialiser>`.
 ///
 /// @since 0.1.0
 public final class ScriptTrap extends RuntimeException {
@@ -32,11 +34,19 @@ public final class ScriptTrap extends RuntimeException {
     /// Creates a trap caused by `cause`, a JVM error raised where the fault happened, such as a stack overflow: the
     /// trap takes the cause's stack trace, and its script frames come from it.
     ScriptTrap(TrapKind kind, @Nullable Throwable cause) {
+        this(kind, cause, cause == null);
+    }
+
+    /// Creates a trap caused by `cause`. With `ownStackTrace`, the trap keeps the stack trace captured where it is
+    /// created, and its script frames come from it: for a fault raised while the script frames that caused it are
+    /// still on the stack, such as an exception of a host function, whose own trace may be empty or belong to
+    /// another thread (milestone 2 design 9). Otherwise it takes the cause's stack trace.
+    ScriptTrap(TrapKind kind, @Nullable Throwable cause, boolean ownStackTrace) {
         super(kind.description(), cause);
         this.kind = kind;
         // The Java stack trace was captured by the superclass constructor; the script frames are computed now, while
         // the trap is created, so that the fields can be final.
-        if (cause != null) {
+        if (cause != null && !ownStackTrace) {
             // The fault happened where the cause was raised, deeper than where the trap is created.
             setStackTrace(cause.getStackTrace());
         }

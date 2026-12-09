@@ -1,0 +1,3 @@
+// A snippet of type bool ends with a trailing expression of type bool.
+// snippet: bool
+3 > 2 && 1 == 1 // expect: true

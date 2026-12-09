@@ -1,0 +1,5 @@
+// `random.nextF32()` is uniform in [0, 1), a multiple of 2^-24.
+// setup: seed 1
+print(random.nextF32()); // expect: 0.3289364
+print(random.nextF32()); // expect: 0.41702282
+print(random.nextF32()); // expect: 0.028943837

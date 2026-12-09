@@ -1,0 +1,18 @@
+[Brom talks to the elder]
+Elder: Wolves raid our flock every night. Will you hunt them?
+> We will.
+Quest accepted: hunt the 3 wolves in the hills.
+Brom kills a wolf. Wolves left: 2.
+Aria kills a wolf. Wolves left: 1.
+[Aria talks to the elder]
+Elder: I can still hear them howling in the hills.
+Aria kills a wolf. Wolves left: 0.
+[Brom talks to the elder]
+Elder: The hills are quiet at last. Here is your bounty.
+> Surely a safe flock is worth more than that?
+(Brom rolls 1d20: 16)
+Elder: You drive a hard bargain. Half as much again, then.
+The party receives 45 gold.
+[Aria talks to the elder]
+Elder: Millbrook will not forget what you did.
+The party's purse holds 45 gold.

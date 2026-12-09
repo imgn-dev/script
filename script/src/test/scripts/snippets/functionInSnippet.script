@@ -1,0 +1,3 @@
+// A snippet cannot declare functions, as no block can.
+// snippet: void
+fn helper() { } // expect error E0106: functions can only be declared at the top level of a module

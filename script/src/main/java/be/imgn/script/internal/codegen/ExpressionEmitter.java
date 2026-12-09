@@ -1,10 +1,11 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.ScriptType;
+import be.imgn.script.internal.semantics.Type;
 import java.lang.constant.ConstantDescs;
 import java.util.List;
 
@@ -18,6 +19,7 @@ final class ExpressionEmitter {
     private final ComparisonEmitter comparisonEmitter;
     private final LogicEmitter logicEmitter;
     private final PrintEmitter printEmitter;
+    private final VariableEmitter variableEmitter;
 
     ExpressionEmitter(EmissionContext context, StatementEmitter statements) {
         this.context = context;
@@ -26,6 +28,11 @@ final class ExpressionEmitter {
         this.comparisonEmitter = new ComparisonEmitter(context, this);
         this.logicEmitter = new LogicEmitter(context, this);
         this.printEmitter = new PrintEmitter(context, this);
+        this.variableEmitter = new VariableEmitter(context, this);
+    }
+
+    VariableEmitter variables() {
+        return variableEmitter;
     }
 
     void emit(BoundExpression expression) {
@@ -39,6 +46,8 @@ final class ExpressionEmitter {
                         .loadLocal(
                                 JvmTypes.typeKindOf(read.type()),
                                 context.slots().slotOf(read.variable()));
+            case BoundExpression.ModuleVariableRead read -> variableEmitter.emitRead(read);
+            case BoundExpression.GlobalVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.ErrorExpression error ->
                 throw new IllegalStateException("code generation reached an erroneous expression at " + error.span());
         }
@@ -59,7 +68,21 @@ final class ExpressionEmitter {
             case BoundExpression.Print print -> printEmitter.emitPrint(print);
             case BoundExpression.Call call -> emitCall(call);
             case BoundExpression.BuiltinCall call -> emitBuiltinCall(call);
+            case BoundExpression.HostFunctionCall call -> emitHostFunctionCall(call);
         }
+    }
+
+    /// Emits a call of a host function: the arguments, left to right, then an `invokedynamic` through the function's
+    /// call site, attributed to the line of the call so that a trap raised by the function reports it. The
+    /// instruction is named after the function's path, with each `.` replaced by `$` (plan amendment 1).
+    private void emitHostFunctionCall(BoundExpression.HostFunctionCall call) {
+        for (var argument : call.arguments()) {
+            emit(argument);
+        }
+        context.markLine(call.span());
+        var request = new LinkageRequest.GlobalFunction(call.path(), call.signature());
+        RuntimeReferences.invokeHostFunction(
+                context, request, VariableEmitter.constantNameOf(call.path()), JvmTypes.methodTypeOf(call.signature()));
     }
 
     /// Emits a call of a function of the module: the arguments, left to right, then a static call of its method,
@@ -74,11 +97,15 @@ final class ExpressionEmitter {
     }
 
     /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,
-    /// attributed to the line of the call so that a trap in a helper reports it.
+    /// attributed to the line of the call so that a trap in a helper reports it. A function of `random` has the
+    /// VM's generator as its receiver, pushed first.
     private void emitBuiltinCall(BoundExpression.BuiltinCall call) {
         if (call.function().compilation() instanceof BuiltinFunction.ArrayHelper(var member)) {
             emitStringArray(call.arguments());
         } else {
+            if (call.function().compilation() instanceof BuiltinFunction.GeneratorMethod) {
+                RuntimeReferences.loadRandomGenerator(context);
+            }
             for (var argument : call.arguments()) {
                 emit(argument);
             }
@@ -93,6 +120,8 @@ final class ExpressionEmitter {
                 }
             }
             case BuiltinFunction.ArrayHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
+            // Stack: the generator, then the arguments.
+            case BuiltinFunction.GeneratorMethod(var member) -> RuntimeReferences.invokeVirtual(context.code(), member);
             // `x != x` for NaN: `fcmpl` of x with itself gives -1 for NaN and 0 otherwise, which `ineg` makes 1 or 0.
             case BuiltinFunction.Inline.IS_NAN -> context.code().dup().fcmpl().ineg();
         }
@@ -124,7 +153,7 @@ final class ExpressionEmitter {
         }
     }
 
-    private static CompilerRuntime.RuntimeMember textFormOf(ScriptType type) {
+    private static CompilerRuntime.RuntimeMember textFormOf(Type type) {
         if (type == BuiltinType.I32) {
             return CompilerRuntime.TEXT_FORM_OF_I32;
         }

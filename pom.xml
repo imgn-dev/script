@@ -39,6 +39,7 @@
   <modules>
     <module>script</module>
     <module>script-benchmarks</module>
+    <module>script-examples</module>
   </modules>
 
   <properties>

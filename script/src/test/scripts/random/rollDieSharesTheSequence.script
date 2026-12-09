@@ -1,0 +1,15 @@
+// A host function that draws from the VM's generator shares its sequence with scripts: interleaved, they give the
+// rolls of one sequence.
+// setup: function rollDie
+// setup: seed 7
+// module: interleaved
+print(rollDie(6)); // expect: 2
+print(random.range(1, 6)); // expect: 6
+print(rollDie(6)); // expect: 3
+print(random.range(1, 6)); // expect: 6
+// setup: seed 7
+// module: scriptAlone
+print(random.range(1, 6)); // expect: 2
+print(random.range(1, 6)); // expect: 6
+print(random.range(1, 6)); // expect: 3
+print(random.range(1, 6)); // expect: 6

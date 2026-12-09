@@ -1,0 +1,5 @@
+// A snippet with no stated type gives the value of its trailing expression, whatever its type.
+// snippet: any
+"value: " + "${2 * 21}" // expect: value: 42
+// snippet: any
+2.5 // expect: 2.5

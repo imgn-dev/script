@@ -1,0 +1,7 @@
+// A host function without a return type is called as a statement.
+// setup: function log
+log("hello"); // expect: log: hello
+fn report(n: i32) {
+    log("n = ${n}");
+}
+report(3); // expect: log: n = 3

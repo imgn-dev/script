@@ -1,0 +1,4 @@
+// A draw whose result is unused still advances the sequence.
+// setup: seed 0
+random.range(1, 6);
+print(random.range(1, 6)); // expect: 3

@@ -1,0 +1,13 @@
+// A local may shadow a module variable; the module variable is unchanged.
+var score = 1;
+fn local() -> i32 {
+    let score = 100;
+    return score;
+}
+print(local()); // expect: 100
+{
+    var score = 7;
+    score += 1;
+    print(score); // expect: 8
+}
+print(score); // expect: 1

@@ -1,0 +1,3 @@
+// A global variable reached through a namespace is a value, which cannot be called.
+// setup: variable dice.sides: i32 = 6
+print(dice.sides()); // expect error E0208: a value of type 'i32' cannot be called

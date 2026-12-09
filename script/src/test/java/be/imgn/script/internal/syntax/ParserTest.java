@@ -263,7 +263,10 @@ class ParserTest {
         var module = parse("export let x = 1;\nprint(2);");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
-        assertThat(module.items()).hasSize(1);
+        assertThat(module.items()).hasSize(2);
+        // The variable stays declared, so that its uses report nothing more.
+        assertThat(((Statement.VariableDeclaration) module.items().getFirst()).name())
+                .isEqualTo("x");
     }
 
     @Test
@@ -304,6 +307,28 @@ class ParserTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly("only a variable can be assigned", "only a variable can be assigned");
+    }
+
+    @Test
+    void aPathOfNamesCanBeAssigned() {
+        var module = parse("{ character.current.gold += 1; flags.found = true; }");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst()))
+                .isEqualTo("{character.current.gold += 1; flags.found = true;}");
+    }
+
+    @Test
+    void aMemberOfAnythingButAPathCannotBeAssigned() {
+        parse("{ (a).b = 1; a.b().c = 2; f().x += 3; (a.b) = 4; }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "only a variable can be assigned",
+                        "only a variable can be assigned",
+                        "only a variable can be assigned",
+                        "only a variable can be assigned");
     }
 
     @Test
@@ -393,6 +418,48 @@ class ParserTest {
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
         assertThat(module.items()).hasSize(1);
+    }
+
+    @Test
+    void aSnippetEndsWithATrailingExpressionWithoutSemicolon() {
+        var snippet = parseSnippet("let x = 1;\nx + 1");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(snippet.body().statements()).hasSize(1);
+        assertThat(snippet.body().trailingExpression())
+                .isNotNull()
+                .satisfies(trailing -> assertThat(SyntaxPrinter.print(trailing)).isEqualTo("(x + 1)"));
+        assertThat(snippet.body().span()).isEqualTo(new SourceSpan(0, 16));
+    }
+
+    @Test
+    void aSnippetEndingWithASemicolonOrABlockStatementHasNoTrailingExpressionOrABlockOne() {
+        assertThat(parseSnippet("print(1);").body().trailingExpression()).isNull();
+        assertThat(parseSnippet("if a { 1 } else { 2 }").body().trailingExpression())
+                .isInstanceOf(Expression.IfExpression.class);
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void aSnippetSpanRunsFromItsFirstTokenToItsLastAndIsEmptyWithoutTokens() {
+        assertThat(parseSnippet("  // note\n  1; // done\n  ").body().span()).isEqualTo(new SourceSpan(12, 14));
+        assertThat(parseSnippet("  // only a comment").body().span()).isEqualTo(SourceSpan.emptyAt(0));
+    }
+
+    @Test
+    void aSnippetsStatementsRecoverFromErrorsAsABlocksDo() {
+        var snippet = parseSnippet("let = 1;\nprint(2)");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102");
+        assertThat(snippet.body().trailingExpression()).isNotNull();
+    }
+
+    private SnippetSyntax parseSnippet(String text) {
+        var source = new SourceText("<snippet>", text);
+        var bag = new DiagnosticBag(source);
+        var snippet = Parser.parseSnippet(source, Lexer.tokenize(source, bag), bag);
+        diagnostics = bag.diagnostics();
+        return snippet;
     }
 
     private Expression parseExpression(String expressionSource) {

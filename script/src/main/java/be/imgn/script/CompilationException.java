@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import be.imgn.script.internal.compiler.DiagnosticOrder;
 import java.io.Serial;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -13,16 +14,22 @@ public final class CompilationException extends RuntimeException {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /// The diagnostics. Records are not serializable, so the field is transient, and `null` in a deserialized
-    /// exception.
+    /// The diagnostics, in source order. Records are not serializable, so the field is transient, and `null` in a
+    /// deserialized exception.
     private final transient @Nullable List<Diagnostic> diagnostics;
 
-    CompilationException(String sourceName, List<Diagnostic> diagnostics) {
-        super(describe(sourceName, diagnostics));
-        this.diagnostics = List.copyOf(diagnostics);
+    private CompilationException(String sourceName, List<Diagnostic> sortedDiagnostics) {
+        super(describe(sourceName, sortedDiagnostics));
+        this.diagnostics = sortedDiagnostics;
     }
 
-    /// Returns every diagnostic reported for the source, errors and warnings, in the order they were reported.
+    /// Creates the exception for the diagnostics of `sourceName`, given in any order.
+    static CompilationException of(String sourceName, List<Diagnostic> diagnostics) {
+        return new CompilationException(sourceName, DiagnosticOrder.sorted(diagnostics));
+    }
+
+    /// Returns every diagnostic reported for the source, errors and warnings, in source order: by start, then in the
+    /// order they were reported.
     ///
     /// @return the diagnostics; empty only for an exception that went through Java serialization, which does not
     ///     keep them (its message still lists them)

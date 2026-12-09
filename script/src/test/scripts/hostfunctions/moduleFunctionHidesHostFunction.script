@@ -1,0 +1,6 @@
+// A function of the module hides a host function of the same name.
+// setup: function add
+fn add(a: i32, b: i32) -> i32 {
+    return a * b;
+}
+print(add(2, 3)); // expect: 6

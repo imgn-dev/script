@@ -1,0 +1,8 @@
+// The check is conservative: a call that never runs still counts.
+fn total() -> i32 {
+    return score * 2;
+}
+if false {
+    print(total()); // expect error E0239: 'score' is used before its initialiser runs (through the call of 'total')
+}
+var score = 1;

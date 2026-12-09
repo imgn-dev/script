@@ -1,0 +1,7 @@
+// A top-level `let` declares a module variable, not a local: functions see it.
+let speed = 2;
+fn doubled() -> i32 {
+    return speed * 2;
+}
+print(speed); // expect: 2
+print(doubled()); // expect: 4

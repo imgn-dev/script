@@ -8,7 +8,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 |----|--------------------------------------------|-------------|--------|--------------|
 | 0  | Foundations                                | complete    |        |              |
 | 1  | Core language                              | complete    |        |              |
-| 2  | The VM                                     | not started |        |              |
+| 2  | The VM                                     | complete    |        |              |
 | 3  | Java integration                           | not started |        |              |
 | 4  | Data types                                 | not started |        |              |
 | 5  | Collections and data layout                | not started |        |              |
@@ -44,3 +44,11 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
   addressed, see reviews.md); round 2 next.
 - Milestone 1: implementation review round 2 done (0 blockers, 3 should fix, 7 minor; all addressed except the
   deferred follow-on diagnostics). Milestone 1 complete (969 tests, 419 script files).
+- Milestone 2: design phase started.
+- Milestone 2: design review round 1 done (1 blocker, 4 should fix, 4 minor; all addressed); round 2 next.
+- Milestone 2: design review round 2 done (0 blockers, 3 should fix, 4 minor; all addressed). Design approved; plan phase started.
+- Milestone 2: plan review round 1 done (0 blockers, 9 should fix, 8 minor; all addressed); round 2 next.
+- Milestone 2: plan review round 2 done (0 blockers, 2 should fix, 9 minor; all addressed). Plan approved; implementation phase started.
+- Milestone 2: implementation done (11 plan steps, 41 amendments; 1299 tests green). Implementation review round 1 started.
+- Milestone 2: implementation review round 1 done (0 blockers, 1 should fix, 2 minor; all addressed); round 2 next.
+- Milestone 2: implementation review round 2 done (0 blockers, 0 should fix, 2 minor; addressed). Milestone 2 complete (1302 tests green).

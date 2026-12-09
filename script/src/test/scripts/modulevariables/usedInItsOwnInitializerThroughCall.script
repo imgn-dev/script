@@ -1,0 +1,5 @@
+// A variable's initialiser runs before the variable is declared, so it cannot call a function that uses it.
+fn initialLevel() -> i32 {
+    return level + 1;
+}
+var level = initialLevel(); // expect error E0239: 'level' is used before its initialiser runs (through the call of 'initialLevel')

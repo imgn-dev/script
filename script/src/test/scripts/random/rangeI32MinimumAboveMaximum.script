@@ -1,0 +1,2 @@
+// The `i32` form of `random.range(min, max)` traps if `min > max`.
+print(random.range(6, 1)); // expect trap: invalid argument

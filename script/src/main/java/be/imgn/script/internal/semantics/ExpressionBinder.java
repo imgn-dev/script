@@ -7,6 +7,7 @@ import be.imgn.script.internal.syntax.Expression.ControlExpression;
 import be.imgn.script.internal.syntax.Expression.Literal;
 import be.imgn.script.internal.syntax.Expression.Operation;
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.TypeSyntax;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +23,7 @@ final class ExpressionBinder {
     /// The name of the built-in `print` function.
     private static final String PRINT_FUNCTION_NAME = "print";
 
-    private static final Set<ScriptType> PRINTABLE_TYPES =
+    private static final Set<Type> PRINTABLE_TYPES =
             Set.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
 
     /// The types whose name converts a value when called (design 6.2).
@@ -32,15 +33,25 @@ final class ExpressionBinder {
     private final BindingContext context;
     private final StatementBinder statements;
     private final MemberResolver members;
+    private final GlobalPathResolver globalPaths;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
+        this.globalPaths = new GlobalPathResolver(context, this);
         this.statements = new StatementBinder(context, this);
         this.members = new MemberResolver(context, this);
     }
 
     StatementBinder statements() {
         return statements;
+    }
+
+    GlobalPathResolver globalPaths() {
+        return globalPaths;
+    }
+
+    MemberResolver members() {
+        return members;
     }
 
     BoundExpression bind(Expression expression) {
@@ -140,7 +151,7 @@ final class ExpressionBinder {
 
     /// Returns the type every branch has, the error type if a branch has an error, or `null` after reporting branches
     /// of different types.
-    private @Nullable ScriptType commonType(List<BoundBlock> branches) {
+    private @Nullable Type commonType(List<BoundBlock> branches) {
         var firstType = valueType(branches.getFirst());
         if (branches.stream().anyMatch(branch -> valueType(branch).isError())) {
             return BuiltinType.ERROR;
@@ -159,25 +170,47 @@ final class ExpressionBinder {
     }
 
     /// Returns the type of a value block: its value's type, or unit without one.
-    static ScriptType valueType(BoundBlock block) {
+    static Type valueType(BoundBlock block) {
         var value = block.value();
         return value == null ? BuiltinType.UNIT : value.type();
     }
 
-    /// Binds a name used as a value: a local variable, a constant, or a predeclared name, which is not a value in this
-    /// milestone.
+    /// Binds a name used as a value (design 3.1): a local variable, a constant, a module variable, a global definition
+    /// or namespace, or a predeclared name, which is not a value in this milestone.
     private BoundExpression bindNameAsValue(Expression.NameExpression name) {
         var symbol = context.scope().lookup(name.name());
-        if (symbol instanceof LocalVariable variable) {
-            return new BoundExpression.LocalRead(variable, name.span());
+        if (symbol != null) {
+            return bindSymbolAsValue(symbol, name);
         }
-        if (symbol instanceof ConstantSymbol constant) {
-            return bindConstantUse(constant, name);
+        if (context.noteUndeclaredModuleVariable(name.name())) {
+            // A top-level constant's initialiser names a module variable: its binder reports the constant as not
+            // constant.
+            return new BoundExpression.ErrorExpression(name.span());
         }
+        if (globalPaths.names(name.name())) {
+            return globalPaths.bindPath(name.name(), name.span());
+        }
+        reportPredeclaredOrUnknown(name);
+        return new BoundExpression.ErrorExpression(name.span());
+    }
+
+    private BoundExpression bindSymbolAsValue(Symbol symbol, Expression.NameExpression name) {
+        return switch (symbol) {
+            case LocalVariable variable -> new BoundExpression.LocalRead(variable, name.span());
+            case ConstantSymbol constant -> bindConstantUse(constant, name);
+            case ModuleVariableSymbol variable -> bindModuleVariableUse(variable, name);
+            case FunctionSymbol _ -> {
+                context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
+                yield new BoundExpression.ErrorExpression(name.span());
+            }
+        };
+    }
+
+    /// Reports a name that is neither declared by the script nor global: a predeclared name, which is not a value in
+    /// this milestone, or an unknown one.
+    private void reportPredeclaredOrUnknown(Expression.NameExpression name) {
         var predeclared = PredeclaredNames.lookup(name.name());
-        if (symbol instanceof FunctionSymbol) {
-            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
-        } else if (predeclared == null) {
+        if (predeclared == null) {
             context.report(DiagnosticCode.UNKNOWN_NAME, name.span(), name.name());
         } else if (!predeclared.available()) {
             context.report(DiagnosticCode.NOT_SUPPORTED_YET, name.span(), name.name());
@@ -190,15 +223,13 @@ final class ExpressionBinder {
                     name.name(),
                     predeclared.kind().description());
         }
-        return new BoundExpression.ErrorExpression(name.span());
     }
 
     /// A use of a constant is the literal of its value. Top-level code (other constants' initialisers and top-level
     /// statements) may use a top-level constant only after its declaration; functions may use it anywhere
     /// (design 2).
     private BoundExpression bindConstantUse(ConstantSymbol constant, Expression.NameExpression name) {
-        if (context.currentFunction() == null
-                && name.span().start() < constant.declarationSpan().end()) {
+        if (context.isUsedBeforeDeclaration(name.span(), constant.declarationSpan())) {
             context.report(DiagnosticCode.USED_BEFORE_DECLARATION, name.span(), name.name());
             return new BoundExpression.ErrorExpression(name.span());
         }
@@ -207,6 +238,28 @@ final class ExpressionBinder {
             return new BoundExpression.ErrorExpression(name.span());
         }
         return ConstantFolder.literalOf(value, name.span());
+    }
+
+    /// A use of a module variable reads its cell. Like a constant, top-level code may use it only after its
+    /// declaration, which also keeps a variable's initialiser from reading the variable itself; a use reached
+    /// through a call is checked by [InitialisationOrder].
+    private BoundExpression bindModuleVariableUse(ModuleVariableSymbol variable, Expression.NameExpression name) {
+        if (context.isUsedBeforeDeclaration(name.span(), variable.declarationSpan())) {
+            context.report(DiagnosticCode.USED_BEFORE_DECLARATION, name.span(), name.name());
+            return new BoundExpression.ErrorExpression(name.span());
+        }
+        return new BoundExpression.ModuleVariableRead(variable, name.span());
+    }
+
+    /// Binds the initialiser of a variable declaration and gives the variable's type: the annotation's when there is
+    /// one, which the initialiser must then have, and the initialiser's otherwise.
+    TypedInitializer bindInitializer(Expression initializer, @Nullable TypeSyntax annotation) {
+        var value = bindValue(initializer);
+        if (annotation == null) {
+            return new TypedInitializer(value.type(), value);
+        }
+        var type = context.resolveType(annotation);
+        return new TypedInitializer(type, context.requireType(value, type));
     }
 
     private BoundExpression bindUnary(Expression.UnaryExpression unary) {
@@ -256,12 +309,15 @@ final class ExpressionBinder {
         };
     }
 
-    /// Binds a call of a name: a function of the module, `print`, or a conversion (design 6.2), unless a local or a
-    /// constant shadows the name.
+    /// Binds a call of a name: a function of the module, a host function of the global scope, `print`, or a
+    /// conversion (design 6.2), unless a local or a constant shadows the name.
     private BoundExpression bindCallOfName(Expression.NameExpression name, Expression.CallExpression call) {
         var symbol = context.scope().lookup(name.name());
         if (symbol instanceof FunctionSymbol function) {
             return bindFunctionCall(function, call);
+        }
+        if (context.reachesGlobalScope(name.name()) && globalPaths.names(name.name())) {
+            return globalPaths.bindCall(name.name(), name, call);
         }
         if (symbol == null && name.name().equals(PRINT_FUNCTION_NAME)) {
             return bindPrint(call);
@@ -348,7 +404,7 @@ final class ExpressionBinder {
     /// `null` after reporting a wrong count.
     @Nullable
     List<BoundExpression> checkArguments(
-            String name, List<ScriptType> parameterTypes, List<BoundExpression> arguments, SourceSpan span) {
+            String name, List<Type> parameterTypes, List<BoundExpression> arguments, SourceSpan span) {
         if (arguments.size() != parameterTypes.size()) {
             reportArgumentCount(name, parameterTypes.size(), arguments.size(), span);
             return null;
@@ -380,4 +436,10 @@ final class ExpressionBinder {
         }
         return current;
     }
+
+    /// The bound initialiser of a variable declaration, and the variable's type.
+    ///
+    /// @param type the declared or inferred type; the error type when it cannot be computed
+    /// @param value the initialiser, of that type or erroneous
+    record TypedInitializer(Type type, BoundExpression value) {}
 }

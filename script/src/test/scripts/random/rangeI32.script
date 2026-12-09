@@ -1,0 +1,6 @@
+// The `i32` form of `random.range(min, max)` includes both ends, and may cover every `i32`.
+// setup: seed 3
+print(random.range(-10, 10)); // expect: 4
+print(random.range(5, 5)); // expect: 5
+print(random.range(i32.min, i32.max)); // expect: -674170770
+print(random.range(i32.min, i32.min + 1)); // expect: -2147483648

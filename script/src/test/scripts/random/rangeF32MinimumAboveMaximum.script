@@ -1,0 +1,2 @@
+// The `f32` form of `random.range(min, max)` traps if `min > max`.
+print(random.range(1.0, -1.0)); // expect trap: invalid argument

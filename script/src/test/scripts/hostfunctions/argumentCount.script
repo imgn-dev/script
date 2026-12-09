@@ -1,0 +1,3 @@
+// A host function must get exactly as many arguments as it has parameters.
+// setup: function add
+print(add(1)); // expect error E0204: 'add' expects 2 arguments but got 1

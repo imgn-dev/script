@@ -1,0 +1,4 @@
+// A trap in a module variable's initialiser reports the line of the operation, in the module initialiser.
+var divisor = 0;
+var ratio =
+    10 / divisor; // expect trap: integer division by zero

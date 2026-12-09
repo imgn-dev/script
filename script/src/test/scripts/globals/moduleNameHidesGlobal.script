@@ -1,0 +1,10 @@
+// A module's own top-level names hide globals of the same name, silently.
+// setup: variable gold: i32 = 100
+// setup: constant limit: i32 = 5
+// setup: variable shop.open: bool = false
+var gold = 1;
+fn limit() -> i32 { return 50; }
+const shop = "local";
+print(gold); // expect: 1
+print(limit()); // expect: 50
+print(shop.length); // expect: 5

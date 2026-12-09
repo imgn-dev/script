@@ -1,0 +1,8 @@
+// One call is reported once for each variable used too early, in declaration order.
+fn summary() -> string {
+    return "${name}: ${level}";
+}
+print(summary()); // expect error E0239: 'level' is used before its initialiser runs (through the call of 'summary')
+// expect error E0239 at 5:7: 'name' is used before its initialiser runs (through the call of 'summary')
+var level = 3;
+var name = "Ada";

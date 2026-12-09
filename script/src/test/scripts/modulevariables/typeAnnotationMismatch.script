@@ -1,0 +1,5 @@
+// The initialiser must have the stated type; the variable keeps it, so its uses report nothing more.
+var count: i32 = "many"; // expect error E0210: expected a value of type 'i32', found 'string'
+fn next() -> i32 {
+    return count + 1;
+}

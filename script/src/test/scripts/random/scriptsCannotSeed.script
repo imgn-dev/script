@@ -1,0 +1,2 @@
+// Seeding is the host's: `random` has no member to seed the generator.
+random.seed(1); // expect error E0230: 'random' has no member 'seed'

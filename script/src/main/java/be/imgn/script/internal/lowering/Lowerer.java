@@ -13,6 +13,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundModule;
+import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinTable;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -27,7 +28,7 @@ import java.util.List;
 ///
 /// - a `while` becomes a [BoundStatement.Loop], without a condition when the condition is a constant `true`;
 /// - a `for` becomes a block that declares its variables and runs a [BoundStatement.Loop];
-/// - a compound assignment `x op= e` becomes the assignment `x = x op e`;
+/// - a compound assignment `x op= e`, of a local or a module variable, becomes the assignment `x = x op e`;
 /// - statements that cannot be reached, and the value of a block whose end cannot be reached, are dropped: the
 ///   checker has checked them, and the JVM has no use for them;
 /// - an expression that cannot complete normally (it always evaluates a block or an `if` that cannot) becomes a block
@@ -49,7 +50,18 @@ public final class Lowerer {
         for (var function : module.functions()) {
             functions.add(new BoundFunction(function.symbol(), function.parameters(), lowerBlock(function.body())));
         }
-        return new BoundModule(module.moduleName(), module.source(), functions, lowerStatements(module.statements()));
+        return new BoundModule(
+                module.moduleName(),
+                module.source(),
+                functions,
+                lowerStatements(module.statements()),
+                module.dependencies());
+    }
+
+    /// Lowers a checked snippet: its body like a block's.
+    public static BoundSnippet lower(BoundSnippet snippet) {
+        return new BoundSnippet(
+                snippet.source(), lowerBlock(snippet.body()), snippet.resultType(), snippet.dependencies());
     }
 
     private static List<BoundStatement> lowerStatements(List<BoundStatement> statements) {
@@ -68,6 +80,8 @@ public final class Lowerer {
             case BoundStatement.ExpressionStatement expressionStatement ->
                 asStatement(lowerExpression(expressionStatement.expression()), expressionStatement.span());
             case BoundStatement.Store store -> lowerStore(store);
+            case BoundStatement.ModuleVariableStore store -> lowerModuleVariableStore(store);
+            case BoundStatement.GlobalVariableStore store -> lowerGlobalVariableStore(store);
             case BoundStatement.If ifStatement -> lowerIf(ifStatement);
             case BoundStatement.BlockStatement block -> new BoundStatement.BlockStatement(lowerBlock(block.block()));
             case BoundStatement.Looping loop -> lowerLoop(loop);
@@ -107,6 +121,66 @@ public final class Lowerer {
             }
             case BoundStatement.CompoundAssignment compound -> lowerCompoundAssignment(compound);
         };
+    }
+
+    /// A store in a module variable lowers like a local's: one whose value cannot complete normally is never made, and
+    /// `x op= e` becomes `x = x op e`. A declaration whose initialiser cannot complete keeps only its initialiser,
+    /// inline in the module initialiser, where nothing follows it: the variable then gets no initialiser method.
+    private static BoundStatement lowerModuleVariableStore(BoundStatement.ModuleVariableStore store) {
+        return switch (store) {
+            case BoundStatement.ModuleVariableDeclaration declaration -> {
+                var initializer = lowerExpression(declaration.initializer());
+                yield completes(initializer)
+                        ? new BoundStatement.ModuleVariableDeclaration(
+                                declaration.variable(), initializer, declaration.span())
+                        : asStatement(initializer, declaration.span());
+            }
+            case BoundStatement.ModuleVariableAssignment assignment -> {
+                var value = lowerExpression(assignment.value());
+                yield completes(value)
+                        ? new BoundStatement.ModuleVariableAssignment(assignment.variable(), value, assignment.span())
+                        : asStatement(value, assignment.span());
+            }
+            case BoundStatement.ModuleVariableCompoundAssignment compound -> {
+                var variable = compound.variable();
+                var read = new BoundExpression.ModuleVariableRead(variable, compound.span());
+                var value = lowerExpression(compound.value());
+                var operation = orNever(
+                        new BoundExpression.Binary(
+                                compound.operator(),
+                                read,
+                                value,
+                                variable.type(),
+                                compound.operatorSpan(),
+                                compound.span()),
+                        List.of(read, value));
+                yield completes(operation)
+                        ? new BoundStatement.ModuleVariableAssignment(variable, operation, compound.span())
+                        : asStatement(operation, compound.span());
+            }
+        };
+    }
+
+    /// A store in a global variable lowers like a module variable's.
+    private static BoundStatement lowerGlobalVariableStore(BoundStatement.GlobalVariableStore store) {
+        var path = store.path();
+        var signature = store.signature();
+        var value = lowerExpression(store.value());
+        if (store instanceof BoundStatement.GlobalVariableCompoundAssignment compound) {
+            var read = new BoundExpression.GlobalVariableRead(path, signature, compound.span());
+            value = orNever(
+                    new BoundExpression.Binary(
+                            compound.operator(),
+                            read,
+                            value,
+                            signature.type(),
+                            compound.operatorSpan(),
+                            compound.span()),
+                    List.of(read, value));
+        }
+        return completes(value)
+                ? new BoundStatement.GlobalVariableAssignment(path, signature, value, store.span())
+                : asStatement(value, store.span());
     }
 
     /// `x op= e` is `x = x op e`; the operation keeps the operator's span, so that a trap reports its line.
@@ -246,8 +320,11 @@ public final class Lowerer {
             case BoundExpression.Operation operation -> lowerOperation(operation);
             case BoundExpression.Invocation invocation -> lowerInvocation(invocation);
             case BoundExpression.ControlValue control -> lowerControlValue(control);
-            case BoundExpression.Literal _, BoundExpression.LocalRead _, BoundExpression.ErrorExpression _ ->
-                expression;
+            case BoundExpression.Literal _,
+                    BoundExpression.LocalRead _,
+                    BoundExpression.ModuleVariableRead _,
+                    BoundExpression.GlobalVariableRead _,
+                    BoundExpression.ErrorExpression _ -> expression;
         };
     }
 
@@ -291,6 +368,12 @@ public final class Lowerer {
             case BoundExpression.BuiltinCall call -> {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.BuiltinCall(call.function(), arguments, call.span()), arguments);
+            }
+            case BoundExpression.HostFunctionCall call -> {
+                var arguments = lowerAll(call.arguments());
+                yield orNever(
+                        new BoundExpression.HostFunctionCall(call.path(), call.signature(), arguments, call.span()),
+                        arguments);
             }
         };
     }

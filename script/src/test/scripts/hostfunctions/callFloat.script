@@ -1,0 +1,4 @@
+// A host function can take and return 'f32' values.
+// setup: function half
+print(half(3.0)); // expect: 1.5
+print(half(-1.0)); // expect: -0.5

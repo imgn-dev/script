@@ -43,7 +43,7 @@ public final class BuiltinTable {
 
     /// The functions of each namespace, by its name and the function name: every form of each function.
     private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS =
-            Map.of("math", formsByName(CompilerRuntime.MATH_FUNCTIONS));
+            Map.of("math", formsByName(CompilerRuntime.MATH_FUNCTIONS), "random", randomFunctions());
 
     /// The helpers that join two, three and four strings without an array.
     private static final List<CompilerRuntime.RuntimeMember> INTERPOLATE_BY_ARITY = List.of(
@@ -104,14 +104,14 @@ public final class BuiltinTable {
     }
 
     /// Returns the method or property `name` of values of type `receiverType`, or `null` if they have none.
-    static @Nullable BuiltinFunction member(ScriptType receiverType, String name) {
+    static @Nullable BuiltinFunction member(Type receiverType, String name) {
         return MEMBERS.get(new MemberKey(receiverType, name));
     }
 
     private static BuiltinFunction stringMember(
             String name,
-            List<ScriptType> parameterTypes,
-            ScriptType resultType,
+            List<Type> parameterTypes,
+            Type resultType,
             boolean property,
             CompilerRuntime.RuntimeMember member) {
         return new BuiltinFunction(
@@ -129,7 +129,7 @@ public final class BuiltinTable {
     private static Map<String, List<BuiltinFunction>> formsByName(List<CompilerRuntime.RuntimeMember> helpers) {
         var byName = new HashMap<String, List<BuiltinFunction>>();
         for (var helper : helpers) {
-            var parameterTypes = new ArrayList<ScriptType>();
+            var parameterTypes = new ArrayList<Type>();
             for (var parameter : helper.type().parameterList()) {
                 parameterTypes.add(scriptTypeOf(parameter));
             }
@@ -147,7 +147,37 @@ public final class BuiltinTable {
         return Map.copyOf(copy);
     }
 
-    private static ScriptType scriptTypeOf(ClassDesc type) {
+    /// Returns the functions of `random` (milestone 2 design 8.1) by name: `range` has an `i32` and an `f32` form,
+    /// chosen by the argument types as for `math`.
+    private static Map<String, List<BuiltinFunction>> randomFunctions() {
+        return Map.of(
+                "nextI32",
+                List.of(generatorFunction("nextI32", CompilerRuntime.RANDOM_NEXT_I32)),
+                "nextF32",
+                List.of(generatorFunction("nextF32", CompilerRuntime.RANDOM_NEXT_F32)),
+                "range",
+                List.of(
+                        generatorFunction("range", CompilerRuntime.RANDOM_RANGE_I32),
+                        generatorFunction("range", CompilerRuntime.RANDOM_RANGE_F32)));
+    }
+
+    /// Returns the function `name` of `random`, a call of the generator's method `method`, whose parameters and
+    /// result are `int` (`i32`) or `float` (`f32`).
+    private static BuiltinFunction generatorFunction(String name, CompilerRuntime.RuntimeMember method) {
+        var parameterTypes = new ArrayList<Type>();
+        for (var parameter : method.type().parameterList()) {
+            parameterTypes.add(scriptTypeOf(parameter));
+        }
+        return new BuiltinFunction(
+                name,
+                null,
+                parameterTypes,
+                scriptTypeOf(method.type().returnType()),
+                false,
+                new BuiltinFunction.GeneratorMethod(method));
+    }
+
+    private static Type scriptTypeOf(ClassDesc type) {
         return type.equals(ConstantDescs.CD_int) ? BuiltinType.I32 : BuiltinType.F32;
     }
 
@@ -159,5 +189,5 @@ public final class BuiltinTable {
         return Map.copyOf(byKey);
     }
 
-    private record MemberKey(ScriptType receiverType, String name) {}
+    private record MemberKey(Type receiverType, String name) {}
 }

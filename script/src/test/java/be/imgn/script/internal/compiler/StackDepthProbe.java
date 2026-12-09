@@ -1,6 +1,7 @@
 package be.imgn.script.internal.compiler;
 
 import be.imgn.script.Source;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,8 +43,8 @@ public final class StackDepthProbe {
 
     private static int compile(String text) {
         try {
-            var diagnostics =
-                    Compiler.compile(Source.of("probe.script", text), "probe").diagnostics();
+            var diagnostics = Compiler.compile(Source.of("probe.script", text), "probe", GlobalScope.EMPTY)
+                    .diagnostics();
             if (diagnostics.isEmpty()) {
                 return COMPILED;
             }

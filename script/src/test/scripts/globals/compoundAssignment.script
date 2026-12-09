@@ -1,0 +1,10 @@
+// Compound assignment to a global variable reads, operates and stores, for every type.
+// setup: variable gold: i32 = 10
+// setup: variable speed: f32 = 1.5
+// setup: variable title: string = "Sir"
+gold *= 3;
+speed -= 0.25;
+title += " Knight";
+print(gold); // expect: 30
+print(speed); // expect: 1.25
+print(title); // expect: Sir Knight

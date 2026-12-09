@@ -1,0 +1,8 @@
+// A snippet can assign a global variable; later sections see the new value.
+// setup: variable gold: i32 = 100
+// snippet: void
+gold += 50;
+// snippet: i32
+gold // expect: 150
+// module: shop
+print(gold); // expect: 150

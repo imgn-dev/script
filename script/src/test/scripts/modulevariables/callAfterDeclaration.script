@@ -1,0 +1,6 @@
+// A function may use a variable declared after it, as long as top-level code calls it after the declaration.
+fn total() -> i32 {
+    return score * 2;
+}
+var score = 21;
+print(total()); // expect: 42

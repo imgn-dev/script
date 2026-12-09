@@ -1,0 +1,280 @@
+package be.imgn.script;
+
+import static java.util.Objects.requireNonNull;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntBinaryOperator;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+import java.util.function.IntUnaryOperator;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.Test;
+
+/// Host calls into scripts (milestone 2 design 5): typed entry points through `vm.function`, boxed calls through
+/// `vm.call`, what is callable, and the host entry around each call.
+class HostCallsTest {
+
+    private final List<String> printed = new ArrayList<>();
+    private final Vm vm = Engine.create().newVm(printed::add);
+
+    @Test
+    void anExportedFunctionCanBeCalled() {
+        load("export fn add(a: i32, b: i32) -> i32 { return a + b; }");
+
+        var add = vm.function("game", "add", IntBinaryOperator.class);
+
+        assertThat(add.applyAsInt(2, 3)).isEqualTo(5);
+    }
+
+    @Test
+    void everyScriptTypeIsPassedAndReturnedUnboxed() {
+        load("""
+                export fn describe(n: i32, x: f32, flag: bool, text: string) -> string {
+                    return "${n} ${x} ${flag} ${text}";
+                }
+                export fn half(x: f32) -> f32 { return x / 2.0; }
+                export fn isEven(n: i32) -> bool { return n % 2 == 0; }
+                """);
+
+        assertThat(vm.function("game", "describe", Describe.class).describe(1, 0.5f, true, "x"))
+                .isEqualTo("1 0.5 true x");
+        assertThat(vm.function("game", "half", Half.class).half(3f)).isEqualTo(1.5f);
+        assertThat(vm.function("game", "isEven", IsEven.class).isEven(4)).isTrue();
+    }
+
+    @Test
+    void aVoidMethodDiscardsTheResult() {
+        load("export fn record(n: i32) -> i32 { print(n); return n * 2; }");
+
+        vm.function("game", "record", IntConsumer.class).accept(7);
+
+        assertThat(printed).containsExactly("7");
+    }
+
+    @Test
+    void onlyExportedFunctionsOfInstalledModulesAreFound() {
+        load("fn hidden() { }\nexport fn shown(x: f32) -> f32 { hidden(); return x; }");
+
+        assertThatThrownBy(() -> vm.function("game", "hidden", Runnable.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("module 'game' has no exported function 'hidden'");
+        assertThatThrownBy(() -> vm.function("game", "missing", Runnable.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("module 'game' has no exported function 'missing'");
+        assertThatThrownBy(() -> vm.function("other", "shown", Half.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no module named 'other' is installed");
+        assertThatThrownBy(() -> vm.call("game", "hidden"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("module 'game' has no exported function 'hidden'");
+        assertThatThrownBy(() -> vm.call("other", "shown", 1f))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no module named 'other' is installed");
+    }
+
+    /// The module class's generated methods (the initialiser, its parts and the variables' initialisers) have names
+    /// that are not identifiers: they are rejected before any lookup, so even for a module that does not exist.
+    @Test
+    void namesThatAreNotIdentifiersAreRejectedBeforeAnyLookup() {
+        load("var score = 1;\nexport fn current() -> i32 { return score; }");
+
+        for (var name : List.of("$initialize", "$initialize$part1", "$init$score", "fn", "_", "", "a.b")) {
+            var message = "'" + name + "' is not the name of a script function: it must be an identifier and not a "
+                    + "keyword";
+            assertThatThrownBy(() -> vm.function("game", name, Runnable.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> vm.function("missing", name, Runnable.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> vm.call("game", name))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> vm.call("missing", name))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+        }
+    }
+
+    @Test
+    void aSignatureMismatchShowsBothSignatures() {
+        load("export fn shown(x: f32) -> f32 { return x; }\nexport fn tick() { }\n"
+                + "export fn add(a: i32, b: i32) -> i32 { return a + b; }");
+
+        assertThatThrownBy(() -> vm.function("game", "shown", IntUnaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot call function 'shown' of module 'game', fn(f32) -> f32, through "
+                        + "java.util.function.IntUnaryOperator: its method applyAsInt is (int)int, and it must be "
+                        + "(float)float or (float)void");
+        assertThatThrownBy(() -> vm.function("game", "tick", IntSupplier.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot call function 'tick' of module 'game', fn(), through "
+                        + "java.util.function.IntSupplier: its method getAsInt is ()int, and it must be ()void");
+        assertThatThrownBy(() -> vm.function("game", "add", IntUnaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageEndingWith(
+                        "its method applyAsInt is (int)int, and it must be (int,int)int or (int,int)void");
+        assertThatThrownBy(() -> vm.function("game", "shown", Supplier.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageEndingWith("its method get is ()Object, and it must be (float)float or (float)void");
+    }
+
+    @Test
+    void interfacesThatAreNotHostInterfacesAreRejected() {
+        load("export fn tick() { }");
+
+        assertThatThrownBy(() -> vm.function("game", "tick", Hidden.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot use " + Hidden.class.getName() + " as a host interface: it is not public");
+        assertThatThrownBy(() -> vm.function("game", "tick", String.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot use java.lang.String as a host interface: it is not an interface");
+    }
+
+    /// A module is callable once its top-level statements have run (design 5.2): a host function they call cannot
+    /// reach the module's functions yet.
+    @Test
+    void aModuleIsNotCallableWhileItsTopLevelStatementsRun() {
+        var failures = new ArrayList<String>();
+        vm.defineFunction("tryCalls", Runnable.class, () -> {
+            failures.add(catchThrowableOfType(
+                            IllegalArgumentException.class, () -> vm.function("game", "answer", IntSupplier.class))
+                    .getMessage());
+            failures.add(catchThrowableOfType(IllegalArgumentException.class, () -> vm.call("game", "answer"))
+                    .getMessage());
+        });
+
+        load("export fn answer() -> i32 { return 42; }\ntryCalls();");
+
+        var message = "module 'game' is being installed: its functions can be called once its top-level statements "
+                + "have run";
+        assertThat(failures).containsExactly(message, message);
+        assertThat(vm.function("game", "answer", IntSupplier.class).getAsInt()).isEqualTo(42);
+        assertThat(vm.call("game", "answer")).isEqualTo(42);
+    }
+
+    /// A host function called by a script may call back into the VM's script functions (design 3.3).
+    @Test
+    void aHostFunctionCanCallScriptFunctions() {
+        load("export fn twice(n: i32) -> i32 { return n * 2; }");
+        vm.defineFunction("viaCall", IntUnaryOperator.class, n -> (int) requireNonNull(vm.call("game", "twice", n)));
+        var twice = vm.function("game", "twice", IntUnaryOperator.class);
+        vm.defineFunction("viaEntryPoint", IntUnaryOperator.class, twice);
+
+        vm.load(Source.of("caller.script", "print(viaCall(3) + viaEntryPoint(4));"));
+
+        assertThat(printed).containsExactly("14");
+    }
+
+    @Test
+    void aStackOverflowInACallBecomesATrap() {
+        load("export fn down(n: i32) -> i32 { return down(n + 1) + 1; }");
+        var down = vm.function("game", "down", IntUnaryOperator.class);
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> down.applyAsInt(0));
+        var boxedTrap = catchThrowableOfType(ScriptTrap.class, () -> vm.call("game", "down", 0));
+
+        for (var each : List.of(trap, boxedTrap)) {
+            assertThat(each.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
+            assertThat(each.getCause()).isInstanceOf(StackOverflowError.class);
+            assertThat(each.scriptStackTrace())
+                    .isNotEmpty()
+                    .allSatisfy(frame -> assertThat(frame.functionName()).isEqualTo("down"));
+        }
+    }
+
+    @Test
+    void aTrapInACallPassesThrough() {
+        load("export fn divide(a: i32, b: i32) -> i32 { return a / b; }");
+
+        var trap = catchThrowableOfType(
+                ScriptTrap.class,
+                () -> vm.function("game", "divide", IntBinaryOperator.class).applyAsInt(1, 0));
+        var boxedTrap = catchThrowableOfType(ScriptTrap.class, () -> vm.call("game", "divide", 1, 0));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(boxedTrap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+    }
+
+    @Test
+    void callBoxesArgumentsAndResults() {
+        load("""
+                export fn describe(n: i32, x: f32, flag: bool, text: string) -> string {
+                    return "${n} ${x} ${flag} ${text}";
+                }
+                export fn half(x: f32) -> f32 { return x / 2.0; }
+                export fn isEven(n: i32) -> bool { return n % 2 == 0; }
+                export fn add(a: i32, b: i32) -> i32 { return a + b; }
+                export fn log(text: string) { print(text); }
+                """);
+
+        assertThat(vm.call("game", "describe", 1, 0.5f, true, "x")).isEqualTo("1 0.5 true x");
+        assertThat(vm.call("game", "half", 3f)).isEqualTo(1.5f);
+        assertThat(vm.call("game", "isEven", 4)).isEqualTo(true);
+        assertThat(vm.call("game", "add", 2, 3)).isEqualTo(5);
+        assertThat(vm.call("game", "log", "hello")).isNull();
+        assertThat(printed).containsExactly("hello");
+    }
+
+    @Test
+    void callChecksItsArguments() {
+        load("export fn half(x: f32) -> f32 { return x / 2.0; }\nexport fn tick() { }");
+
+        assertThatThrownBy(() -> vm.call("game", "half"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'half' of module 'game', fn(f32) -> f32, takes 1 argument, not 0");
+        assertThatThrownBy(() -> vm.call("game", "tick", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'tick' of module 'game', fn(), takes 0 arguments, not 2");
+        assertThatThrownBy(() -> vm.call("game", "half", 1))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("argument 1 of function 'half' must be a Float for type 'f32', not an java.lang.Integer");
+        assertThatThrownBy(() -> vm.call("game", "half", 1.0))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageEndingWith("not a java.lang.Double");
+    }
+
+    @SuppressWarnings("NullAway")
+    @Test
+    void nullArgumentsAreRejected() {
+        load("export fn half(x: f32) -> f32 { return x / 2.0; }");
+
+        assertThatThrownBy(() -> vm.function(null, "half", Half.class)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> vm.function("game", null, Half.class)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> vm.function("game", "half", null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> vm.call(null, "half", 1f)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> vm.call("game", null, 1f)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> vm.call("game", "half", (Object[]) null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> vm.call("game", "half", (Object) null))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("argument 1");
+    }
+
+    private void load(String text) {
+        vm.load(Source.of("game.script", text));
+    }
+
+    /// A host interface with each script type as a parameter, and a `string` result.
+    public interface Describe {
+        String describe(int n, float x, boolean flag, String text);
+    }
+
+    /// A host interface with an `f32` parameter and result, which no JDK functional interface has.
+    public interface Half {
+        float half(float x);
+    }
+
+    /// A host interface with a `bool` result and an `i32` parameter.
+    public interface IsEven {
+        boolean isEven(int n);
+    }
+
+    /// Not a host interface: it is not public.
+    interface Hidden {
+        void run();
+    }
+}

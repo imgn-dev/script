@@ -3,11 +3,13 @@ package be.imgn.script.testsuite;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
 import be.imgn.script.SourceLocation;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
-import be.imgn.script.internal.runtime.VmRuntime;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -120,9 +122,9 @@ class OutcomeComparisonTest {
     /// Raises a real trap from a script whose division by zero is on `line`.
     private static ScriptTrap trapAtLine(int line) {
         var source = "\n".repeat(line - 1) + "print(1 / 0);";
-        var compiled = Compiler.compile(Source.of("area/sample.script", source), "sample");
+        var compiled = Compiler.compile(Source.of("area/sample.script", source), "sample", GlobalScope.EMPTY);
         try {
-            new VmRuntime(text -> {}).install(compiled);
+            ApiAccess.factory().runtimeOf(Engine.create().newVm(text -> {})).install(compiled);
         } catch (ScriptTrap trap) {
             return trap;
         }

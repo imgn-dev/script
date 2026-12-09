@@ -5,6 +5,7 @@ import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
 import static java.lang.constant.ConstantDescs.CD_int;
+import static java.lang.constant.ConstantDescs.CD_long;
 import static java.lang.constant.ConstantDescs.CD_void;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -72,6 +73,15 @@ class SandboxAuditTest {
                         "<init>",
                         MethodTypeDesc.of(CD_void, ClassDesc.of("be.imgn.script.PrintSink")))
                 .pop());
+        // Scripts cannot seed the VM's generator, nor create one of their own.
+        assertRejected(code -> code.aconst_null()
+                .lconst_0()
+                .invokevirtual(CompilerRuntime.DETERMINISTIC_RANDOM, "seed", MethodTypeDesc.of(CD_void, CD_long)));
+        assertRejected(code -> code.new_(CompilerRuntime.DETERMINISTIC_RANDOM)
+                .dup()
+                .lconst_0()
+                .invokespecial(CompilerRuntime.DETERMINISTIC_RANDOM, "<init>", MethodTypeDesc.of(CD_void, CD_long))
+                .pop());
     }
 
     @Test
@@ -137,6 +147,19 @@ class SandboxAuditTest {
     }
 
     @Test
+    void rejectsInvokingTheCallSiteBootstrapDirectly() {
+        assertRejected(code -> code.aconst_null()
+                .aconst_null()
+                .aconst_null()
+                .iconst_0()
+                .invokestatic(
+                        CompilerRuntime.LINKAGE,
+                        CompilerRuntime.LINKAGE_CALL_SITE.name(),
+                        CompilerRuntime.LINKAGE_CALL_SITE.type())
+                .pop());
+    }
+
+    @Test
     void rejectsLoadingClassObjects() {
         assertRejected(code -> code.ldc(PROBE).pop());
         assertRejected(code -> code.ldc(CD_String).pop());
@@ -190,6 +213,19 @@ class SandboxAuditTest {
     @Test
     void acceptsADynamicConstantLoadedThroughTheLinkageBootstrap() {
         assertAccepted(code -> code.ldc(linkageConstant()).pop());
+    }
+
+    /// A host function call (design 4.1): an `invokedynamic` through `Linkage.callSite`, with a linkage index.
+    @Test
+    void acceptsADynamicCallSiteLinkedThroughTheCallSiteBootstrap() {
+        var bootstrap = MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.STATIC,
+                CompilerRuntime.LINKAGE,
+                CompilerRuntime.LINKAGE_CALL_SITE.name(),
+                CompilerRuntime.LINKAGE_CALL_SITE.type());
+        var callSite = DynamicCallSiteDesc.of(bootstrap, "dice$roll", MethodTypeDesc.of(CD_int, CD_String), 0);
+
+        assertAccepted(code -> code.ldc("d6").invokedynamic(callSite).pop());
     }
 
     @Test

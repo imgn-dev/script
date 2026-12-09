@@ -1,0 +1,4 @@
+// A host function can return a 'bool', usable as a condition.
+// setup: function isEven
+print(isEven(4)); // expect: true
+if isEven(7) { print("even"); } else { print("odd"); } // expect: odd

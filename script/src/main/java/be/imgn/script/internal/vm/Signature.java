@@ -1,0 +1,94 @@
+package be.imgn.script.internal.vm;
+
+import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.Type;
+import java.lang.invoke.MethodType;
+import java.util.List;
+import java.util.StringJoiner;
+
+/// What a compiled unit relies on when it uses a global definition (design 4.1): its kind and its types, and a
+/// constant's value. Two definitions with equal signatures are interchangeable for compiled code, so a redefinition
+/// with an equal signature is compatible, and an installation is valid when each dependency's signature is still
+/// the current one (design 7.3).
+public sealed interface Signature {
+
+    /// Returns how messages show the signature: `i32`, `read-only i32`, `const i32 = 5`.
+    String describe();
+
+    /// The signature of a global variable.
+    ///
+    /// @param type the variable's type; never the unit or error type
+    /// @param readOnly whether scripts may only read it
+    record VariableSignature(Type type, boolean readOnly) implements Signature {
+
+        @Override
+        public String describe() {
+            return readOnly ? "read-only " + type.displayName() : type.displayName();
+        }
+    }
+
+    /// The signature of a global constant: its type and value, since code that uses a constant compiles to its
+    /// value.
+    ///
+    /// Values compare with [Object#equals(Object)], which for a `Float` compares the bits
+    /// [Float#floatToIntBits(float)] gives: every NaN is one value, and `-0.0` differs from `0.0` (design 3.4).
+    ///
+    /// @param type the constant's type; never the unit or error type
+    /// @param value its value: an `Integer`, `Float`, `Boolean` or `String` of the type
+    record ConstantSignature(Type type, Object value) implements Signature {
+
+        @Override
+        public String describe() {
+            return "const " + type.displayName() + " = " + valueText();
+        }
+
+        private String valueText() {
+            return switch (value) {
+                case String string when type == BuiltinType.STRING -> '"' + string + '"';
+                case Float floatingPoint -> TextForms.of(floatingPoint);
+                default -> value.toString();
+            };
+        }
+    }
+
+    /// The signature of a host function (design 3.3): its parameter types and its return type, since code that calls
+    /// it passes and receives values of exactly those types.
+    ///
+    /// @param parameterTypes the types of its parameters, each with a value
+    /// @param returnType its return type; the unit type for a function without a value
+    record FunctionSignature(List<Type> parameterTypes, Type returnType) implements Signature {
+
+        public FunctionSignature {
+            parameterTypes = List.copyOf(parameterTypes);
+        }
+
+        @Override
+        public String describe() {
+            var parameters = new StringJoiner(", ", "fn(", ")");
+            parameterTypes.forEach(type -> parameters.add(type.displayName()));
+            return returnType == BuiltinType.UNIT
+                    ? parameters.toString()
+                    : parameters + " -> " + returnType.displayName();
+        }
+
+        /// Returns the JVM type of a function of this signature (design 1.2): the type of its call sites and of its
+        /// adapted implementation.
+        public MethodType methodType() {
+            var parameterClasses =
+                    parameterTypes.stream().map(FunctionSignature::jvmClassOf).toList();
+            return MethodType.methodType(jvmClassOf(returnType), parameterClasses);
+        }
+
+        private static Class<?> jvmClassOf(Type type) {
+            return switch (type) {
+                case BuiltinType.I32 -> int.class;
+                case BuiltinType.F32 -> float.class;
+                case BuiltinType.BOOL -> boolean.class;
+                case BuiltinType.STRING -> String.class;
+                case BuiltinType.UNIT -> void.class;
+                case BuiltinType.ERROR -> throw new IllegalStateException("no JVM type for the error type");
+            };
+        }
+    }
+}

@@ -18,6 +18,7 @@ final class StatementBinder {
     private final ExpressionBinder expressions;
     private final AssignmentBinder assignments;
     private final ConstantBinder constants;
+    private final ModuleVariableBinder moduleVariables;
 
     /// While the body of a function that returns a value is bound: the expressions at the end of the body that
     /// would be reported as unused. They are reported only if the end of the body cannot be reached; otherwise
@@ -33,6 +34,11 @@ final class StatementBinder {
         this.expressions = expressions;
         this.assignments = new AssignmentBinder(context, expressions);
         this.constants = new ConstantBinder(context, expressions);
+        this.moduleVariables = new ModuleVariableBinder(context, expressions);
+    }
+
+    ModuleVariableBinder moduleVariables() {
+        return moduleVariables;
     }
 
     ConstantBinder constants() {
@@ -143,25 +149,19 @@ final class StatementBinder {
         }
     }
 
+    /// Binds `let` or `var`: at the top level of a module, the declaration of a module variable; elsewhere, a local
+    /// variable, declared after its initialiser is bound, so that `let x = x + 1;` reads an outer `x`.
     private BoundStatement bindVariableDeclaration(Statement.VariableDeclaration declaration) {
-        // The initialiser is bound before the variable is declared: `let x = x + 1;` reads an outer `x`.
-        var initializer = expressions.bindValue(declaration.initializer());
-        var typeSyntax = declaration.type();
-        var type = initializer.type();
-        if (typeSyntax != null) {
-            type = context.resolveType(typeSyntax);
-            initializer = context.requireType(initializer, type);
-        }
-        var kind = declaration.mutable() ? LocalKind.VAR : LocalKind.LET;
         if (context.isAtTopLevel()) {
-            context.report(DiagnosticCode.MODULE_VARIABLE_NOT_SUPPORTED, declaration.nameSpan(), declaration.name());
-            type = BuiltinType.ERROR;
+            return moduleVariables.bind(declaration);
         }
-        var variable = new LocalVariable(declaration.name(), type, kind, declaration.nameSpan());
+        var initializer = expressions.bindInitializer(declaration.initializer(), declaration.type());
+        var kind = declaration.mutable() ? LocalKind.VAR : LocalKind.LET;
+        var variable = new LocalVariable(declaration.name(), initializer.type(), kind, declaration.nameSpan());
         if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
             context.scope().declare(variable);
         }
-        return new BoundStatement.VariableDeclaration(variable, initializer, declaration.span());
+        return new BoundStatement.VariableDeclaration(variable, initializer.value(), declaration.span());
     }
 
     /// Binds an `if` statement. The blocks after a condition that cannot complete normally are unreachable, so that a

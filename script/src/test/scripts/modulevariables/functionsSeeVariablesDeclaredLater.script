@@ -1,0 +1,6 @@
+// A function declared before a variable sees it with its inferred type.
+fn half() -> f32 {
+    return speed / 2.0;
+}
+var speed = 3.0;
+print(half()); // expect: 1.5

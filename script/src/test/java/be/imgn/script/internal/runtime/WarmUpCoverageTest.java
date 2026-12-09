@@ -11,13 +11,15 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/// The warm-up initialises every class a support method can initialise, whatever its arguments (design 4): a class a
-/// script initialises first near the end of the stack can be left unusable for the whole process. The test JVM's
-/// classes are already initialised, so the check runs in a fresh JVM: [ClassInitialisationProbe].
+/// The warm-up initialises every class a support method can initialise, whatever its arguments, and every class the
+/// paths between script code and the host initialise (design 4, milestone 2 design 10.2): a class a script initialises
+/// first near the end of the stack can be left unusable for the whole process. The test JVM's classes are already
+/// initialised, so the check runs in a fresh JVM: [ClassInitialisationProbe], which also fails if a path did not run
+/// as it should.
 class WarmUpCoverageTest {
 
     @Test
-    void noSupportMethodInitialisesAClassAfterTheWarmUp() throws IOException, InterruptedException, URISyntaxException {
+    void noPathInitialisesAClassAfterTheWarmUp() throws IOException, InterruptedException, URISyntaxException {
         var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         var process = new ProcessBuilder(
                         java,

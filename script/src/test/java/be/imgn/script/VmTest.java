@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -12,7 +14,8 @@ import org.junit.jupiter.api.Test;
 class VmTest {
 
     private final List<String> printed = new ArrayList<>();
-    private final Vm vm = Engine.create().newVm(printed::add);
+    private final Engine engine = Engine.create();
+    private final Vm vm = engine.newVm(printed::add);
 
     @Test
     void loadingAModuleRunsItsStatementsAndPrintsThroughTheSink() {
@@ -30,7 +33,6 @@ class VmTest {
 
     @Test
     void eachVmPrintsToItsOwnSink() {
-        var engine = Engine.create();
         var firstOutput = new ArrayList<String>();
         var secondOutput = new ArrayList<String>();
         var source = Source.of("shared.script", "print(\"ran\");");
@@ -43,18 +45,76 @@ class VmTest {
     }
 
     @Test
-    void aCompilationExceptionCarriesEveryDiagnostic() {
+    void aCompilationExceptionCarriesEveryDiagnosticInSourceOrder() {
         var exception = catchThrowableOfType(
                 CompilationException.class,
                 () -> vm.load(Source.of("broken.script", "print(1 + true);\nprint(x);\nprint(1)")));
 
-        assertThat(exception.diagnostics()).extracting(Diagnostic::code).containsExactly("E0102", "E0202", "E0201");
+        assertThat(exception.diagnostics()).extracting(Diagnostic::code).containsExactly("E0202", "E0201", "E0102");
         assertThat(exception.getMessage()).isEqualTo("""
                         compilation of 'broken.script' failed with 3 errors
-                        broken.script:3:9: error E0102: expected ';', found end of file
                         broken.script:1:7: error E0202: operator '+' cannot be applied to 'i32' and 'bool'
-                        broken.script:2:7: error E0201: unknown name 'x'""");
+                        broken.script:2:7: error E0201: unknown name 'x'
+                        broken.script:3:9: error E0102: expected ';', found end of file""");
         assertThat(printed).isEmpty();
+    }
+
+    @Test
+    void loadingReturnsTheCompiledModuleWithItsWarningsInSourceOrder() {
+        // The checker binds the block before declaring the variable, so it reports W0002 (line 4) before W0001
+        // (line 2).
+        var text = """
+                fn f(x: i32) {
+                    let x = {
+                        while true { }
+                        1
+                    };
+                }
+                print("loaded");
+                """;
+        var reported = Compiler.compile(Source.of("warnings.script", text), "warnings", GlobalScope.EMPTY)
+                .diagnostics();
+        assertThat(reported).extracting(Diagnostic::code).containsExactly("W0002", "W0001");
+
+        var module = vm.load(Source.of("scripts/warnings.script", text));
+
+        assertThat(module.moduleName()).isEqualTo("warnings");
+        assertThat(module.sourceName()).isEqualTo("scripts/warnings.script");
+        assertThat(module.warnings()).extracting(Diagnostic::code).containsExactly("W0001", "W0002");
+        assertThat(module.warnings())
+                .extracting(diagnostic -> diagnostic.location().line())
+                .containsExactly(2, 4);
+        assertThatThrownBy(() -> module.warnings().clear()).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(printed).containsExactly("loaded");
+    }
+
+    @Test
+    void aModuleWithoutWarningsHasNone() {
+        assertThat(vm.load(Source.of("clean.script", "print(1);")).warnings()).isEmpty();
+    }
+
+    @Test
+    void installingRunsACompiledModule() {
+        var module = engine.compile(Source.of("compiled.script", "print(\"installed\");"), vm.definitions());
+        assertThat(printed).isEmpty();
+
+        vm.install(module);
+
+        assertThat(printed).containsExactly("installed");
+    }
+
+    @Test
+    void aModuleNameCannotBeInstalledTwice() {
+        var module = engine.compile(Source.of("twice.script", "print(1);"), vm.definitions());
+        vm.install(module);
+
+        assertThatThrownBy(() -> vm.install(module))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("a module named 'twice' is already loaded");
+        assertThatThrownBy(() -> vm.load(Source.of("twice.script", "print(2);")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("a module named 'twice' is already loaded");
+        assertThat(printed).containsExactly("1");
     }
 
     @Test
@@ -148,6 +208,50 @@ class VmTest {
         vm.load(Source.of("retry.script", "print(\"second attempt\");"));
 
         assertThat(printed).containsExactly("second attempt");
+    }
+
+    @Test
+    void aTrapInAModuleVariablesInitializerIsInTheModuleInitializer() {
+        var trap = catchThrowableOfType(
+                ScriptTrap.class,
+                () -> vm.load(Source.of("ratio.script", "var divisor = 0;\nvar ratio =\n    10 / divisor;")));
+
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("ratio", "ratio.script", "<module initialiser>", 3),
+                        new ScriptStackFrame("ratio", "ratio.script", "<module initialiser>", 2));
+    }
+
+    /// Each installation creates the module's cells: after a trap in its initialiser, loading the module again starts
+    /// from the initial values, not from what the failed initialiser stored.
+    @Test
+    void aModuleThatTrappedInItsInitializerLeavesNoStateBehind() {
+        var source = Source.of("counter.script", """
+                var count = 0;
+                fn next() -> i32 { count += 1; return count; }
+                print(next());
+                print(10 / (next() - 2));
+                """);
+
+        assertThatThrownBy(() -> vm.load(source)).isInstanceOf(ScriptTrap.class);
+        assertThatThrownBy(() -> vm.load(source)).isInstanceOf(ScriptTrap.class);
+        vm.load(Source.of("counter.script", "var count = 5;\nprint(count);"));
+
+        assertThat(printed).containsExactly("1", "1", "5");
+    }
+
+    @Test
+    void aModuleInstalledInTwoVmsHasCellsInEach() {
+        var module = engine.compile(
+                Source.of("shared.script", "var runs = 0;\nfn run() { runs += 1; print(runs); }\nrun();\nrun();"),
+                vm.definitions());
+        var otherOutput = new ArrayList<String>();
+
+        vm.install(module);
+        engine.newVm(otherOutput::add).install(module);
+
+        assertThat(printed).containsExactly("1", "2");
+        assertThat(otherOutput).containsExactly("1", "2");
     }
 
     @Test

@@ -1,0 +1,8 @@
+// A function can read and assign a global variable; the state persists between calls.
+// setup: variable visits: i32 = 0
+fn visit() {
+    visits += 1;
+}
+visit();
+visit();
+print(visits); // expect: 2

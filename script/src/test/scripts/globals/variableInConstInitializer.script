@@ -1,0 +1,3 @@
+// A global variable is not a constant expression.
+// setup: variable gold: i32 = 1
+const doubled = gold * 2; // expect error E0226: the initialiser of constant 'doubled' is not a constant expression

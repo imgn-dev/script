@@ -1,0 +1,5 @@
+// A host function that returns null for a 'string' traps right after the call, so no null reaches the script.
+// setup: function nullString
+let text =
+    nullString(); // expect trap: java returned null
+print(text);

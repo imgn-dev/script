@@ -5,11 +5,16 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
 import be.imgn.script.internal.semantics.BoundModule;
+import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -41,8 +46,17 @@ public final class ModuleSizeCheck {
     /// Pool entries of one initialiser part: its name, its name-and-type and its method reference.
     private static final int ENTRIES_PER_METHOD = 3;
 
-    /// Pool entries of a function's method: its name, its descriptor, its name-and-type and its method reference.
+    /// Pool entries of a function's method, or of a module variable's initialiser method: its name, its descriptor, its
+    /// name-and-type and its method reference.
     private static final int ENTRIES_PER_FUNCTION = 4;
+
+    /// Pool entries of a linkage constant (design 2.4): the dynamic constant, its name-and-type, its name and the
+    /// integer of its index. Its type and bootstrap method are shared by every constant of the same kind.
+    private static final int ENTRIES_PER_LINKAGE_CONSTANT = 4;
+
+    /// Pool entries of the calls of one host function (design 3.3): the `invokedynamic` entry, its name-and-type, its
+    /// name, its descriptor and the integer of its linkage index. Every host function shares its bootstrap method.
+    private static final int ENTRIES_PER_HOST_FUNCTION = 5;
 
     /// Pool entries of a named local or parameter: its name and its descriptor in the `LocalVariableTable`, which a
     /// parameter's `MethodParameters` entry shares.
@@ -75,17 +89,36 @@ public final class ModuleSizeCheck {
                 fits = false;
             }
         }
-        if (fits && stringBytes(module) > MAXIMUM_STRING_BYTES) {
+        return fits
+                && checkConstants(
+                        rootsOf(module), estimateConstantPoolEntries(module), SourceSpan.emptyAt(0), diagnostics);
+    }
+
+    /// Reports a snippet that cannot fit in a class file (milestone 2 design 6.2, plan amendment 26): its one method
+    /// is estimated like a function's, and the diagnostics are at the snippet's start; returns whether it fits.
+    public static boolean check(BoundSnippet snippet, DiagnosticBag diagnostics) {
+        var body = bodyOf(snippet);
+        var start = SourceSpan.emptyAt(snippet.body().span().start());
+        if (estimateBytes(body) > METHOD_CODE_BUDGET) {
+            diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, "the snippet generates too much code");
+            return false;
+        }
+        return checkConstants(List.of(body), estimateConstantPoolEntries(snippet), start, diagnostics);
+    }
+
+    /// Reports, at `span`, a unit whose code, `roots`, has too much constant text, or too many constant-pool entries.
+    private static boolean checkConstants(
+            List<BoundStatement> roots, int constantPoolEntries, SourceSpan span, DiagnosticBag diagnostics) {
+        if (stringBytes(roots) > MAXIMUM_STRING_BYTES) {
             var reason = "its string constants exceed " + MAXIMUM_STRING_BYTES + " bytes";
-            diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, SourceSpan.emptyAt(0), reason);
-            fits = false;
+            diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, span, reason);
+            return false;
         }
-        if (fits && estimateConstantPoolEntries(module) > CONSTANT_POOL_BUDGET) {
-            diagnostics.report(
-                    DiagnosticCode.MODULE_TOO_LARGE, SourceSpan.emptyAt(0), "it has too many distinct constants");
-            fits = false;
+        if (constantPoolEntries > CONSTANT_POOL_BUDGET) {
+            diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, span, "it has too many distinct constants");
+            return false;
         }
-        return fits;
+        return true;
     }
 
     /// Splits the statements into groups that each fit in one method.
@@ -116,45 +149,82 @@ public final class ModuleSizeCheck {
         return BYTES_PER_NODE * nodes[0];
     }
 
-    private static int estimateConstantPoolEntries(BoundModule module) {
+    /// Returns the estimated number of constant-pool entries of the class of `module`, never less than the real number.
+    static int estimateConstantPoolEntries(BoundModule module) {
+        var parameterCount = 0;
+        for (var function : module.functions()) {
+            parameterCount += function.parameters().size();
+        }
+        var methodEntries = (long) ENTRIES_PER_METHOD
+                        * splitIntoMethods(module.statements()).size()
+                + (long) ENTRIES_PER_FUNCTION * module.functions().size();
+        return estimateConstantPoolEntries(rootsOf(module), methodEntries, parameterCount);
+    }
+
+    /// Returns the estimated number of constant-pool entries of the class of `snippet`, never less than the real
+    /// number: its one method counts like a function's.
+    static int estimateConstantPoolEntries(BoundSnippet snippet) {
+        return estimateConstantPoolEntries(List.of(bodyOf(snippet)), ENTRIES_PER_FUNCTION, 0);
+    }
+
+    /// Returns the estimated number of constant-pool entries of a class whose code is `roots`, with `methodEntries`
+    /// entries for its methods besides the module variables' initialisers, and `parameterCount` parameters.
+    private static int estimateConstantPoolEntries(List<BoundStatement> roots, long methodEntries, int parameterCount) {
         var constants = new HashSet<Object>();
-        var localCount = new int[1];
+        var localCount = new int[] {parameterCount};
+        var initializerMethodCount = new int[1];
+        // Each module or global variable the code uses has one linkage constant, however often it is used.
+        var linkedVariables = Collections.newSetFromMap(new IdentityHashMap<ModuleVariableSymbol, Boolean>());
+        var linkedGlobals = new HashSet<String>();
+        var calledHostFunctions = new HashSet<String>();
         var collector = new BoundTreeWalker(
                 statement -> {
-                    if (statement instanceof BoundStatement.VariableDeclaration) {
-                        localCount[0]++;
+                    switch (statement) {
+                        case BoundStatement.VariableDeclaration _ -> localCount[0]++;
+                        case BoundStatement.ModuleVariableDeclaration declaration -> {
+                            initializerMethodCount[0]++;
+                            linkedVariables.add(declaration.variable());
+                        }
+                        case BoundStatement.ModuleVariableStore store -> linkedVariables.add(store.variable());
+                        case BoundStatement.GlobalVariableStore store -> linkedGlobals.add(store.path());
+                        default -> {
+                            // Other statements add no entries of their own.
+                        }
                     }
                 },
-                expression -> collectConstant(expression, constants));
-        module.statements().forEach(collector::walk);
-        for (var function : module.functions()) {
-            collector.walk(bodyOf(function));
-            localCount[0] += function.parameters().size();
-        }
+                expression -> {
+                    if (expression instanceof BoundExpression.ModuleVariableRead read) {
+                        linkedVariables.add(read.variable());
+                    } else if (expression instanceof BoundExpression.GlobalVariableRead read) {
+                        linkedGlobals.add(read.path());
+                    } else if (expression instanceof BoundExpression.HostFunctionCall call) {
+                        calledHostFunctions.add(call.path());
+                    }
+                    collectConstant(expression, constants);
+                });
+        roots.forEach(collector::walk);
         var stringCount = constants.stream().filter(String.class::isInstance).count();
         var otherCount = constants.size() - stringCount;
-        var methodCount = splitIntoMethods(module.statements()).size();
         return Math.toIntExact(FIXED_CONSTANT_ENTRIES
                 + ENTRIES_PER_STRING * stringCount
                 + otherCount
-                + (long) ENTRIES_PER_METHOD * methodCount
-                + (long) ENTRIES_PER_FUNCTION * module.functions().size()
+                + methodEntries
+                + (long) ENTRIES_PER_FUNCTION * initializerMethodCount[0]
+                + (long) ENTRIES_PER_LINKAGE_CONSTANT * (linkedVariables.size() + linkedGlobals.size())
+                + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
                 + (long) ENTRIES_PER_LOCAL * localCount[0]);
     }
 
-    /// Returns the modified UTF-8 bytes of the distinct string constants of the module: its literals and the values of
-    /// the constants it uses.
-    private static long stringBytes(BoundModule module) {
+    /// Returns the modified UTF-8 bytes of the distinct string constants of the code `roots`: its literals and the
+    /// values of the constants it uses.
+    private static long stringBytes(List<BoundStatement> roots) {
         var strings = new HashSet<String>();
         var collector = new BoundTreeWalker(_ -> {}, expression -> {
             if (expression instanceof BoundExpression.StringLiteral literal) {
                 strings.add(literal.value());
             }
         });
-        module.statements().forEach(collector::walk);
-        for (var function : module.functions()) {
-            collector.walk(bodyOf(function));
-        }
+        roots.forEach(collector::walk);
         var bytes = 0L;
         for (var string : strings) {
             bytes += ModifiedUtf8.length(string);
@@ -162,8 +232,21 @@ public final class ModuleSizeCheck {
         return bytes;
     }
 
+    /// Returns the code of `module`: its top-level statements, then its functions' bodies.
+    private static List<BoundStatement> rootsOf(BoundModule module) {
+        var roots = new ArrayList<>(module.statements());
+        for (var function : module.functions()) {
+            roots.add(bodyOf(function));
+        }
+        return roots;
+    }
+
     private static BoundStatement bodyOf(BoundFunction function) {
         return new BoundStatement.BlockStatement(function.body());
+    }
+
+    private static BoundStatement bodyOf(BoundSnippet snippet) {
+        return new BoundStatement.BlockStatement(snippet.body());
     }
 
     private static void collectConstant(BoundExpression expression, Set<Object> constants) {

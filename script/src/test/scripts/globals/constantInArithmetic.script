@@ -1,0 +1,5 @@
+// A global constant is used like a script constant.
+// setup: constant maxLevel: i32 = 20
+// setup: constant gravity: f32 = 9.8
+print(maxLevel * 2); // expect: 40
+print(gravity / 2.0); // expect: 4.9

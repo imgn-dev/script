@@ -1,0 +1,14 @@
+// Compound assignment reads, combines and stores a module variable.
+var total = 10;
+var ratio = 1.5;
+var text = "a";
+fn update() {
+    total *= 3;
+    ratio -= 0.5;
+    text += "b";
+}
+update();
+total += 2;
+print(total); // expect: 32
+print(ratio); // expect: 1.0
+print(text); // expect: ab

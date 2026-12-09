@@ -1,0 +1,6 @@
+// A snippet draws from the VM's generator, on the same sequence as modules.
+// setup: seed 0
+// snippet: i32
+random.range(1, 6) // expect: 6
+// module: rolls
+print(random.range(1, 6)); // expect: 3

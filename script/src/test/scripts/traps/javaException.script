@@ -1,0 +1,9 @@
+// An exception thrown by a host function becomes a trap at the line of the script call.
+// setup: function fail
+fn check(ready: bool) {
+    if !ready {
+        fail(); // expect trap: java exception
+    }
+}
+check(true);
+check(false);

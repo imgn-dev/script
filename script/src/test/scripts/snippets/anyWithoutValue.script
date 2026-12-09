@@ -1,0 +1,7 @@
+// A snippet with no stated type and no trailing value has no result: the runner prints nothing for it.
+// snippet: any
+print("first"); // expect: first
+// snippet: any
+print("second") // expect: second
+// snippet: any
+if true { print("third"); } // expect: third

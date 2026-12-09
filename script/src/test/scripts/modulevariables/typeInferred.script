@@ -1,0 +1,12 @@
+// A module variable without a type annotation takes the type of its initialiser.
+var count = 1;
+var ratio = 0.5;
+var ready = true;
+var name = "Ada";
+fn show() {
+    print(count + 1); // expect: 2
+    print(ratio * 2.0); // expect: 1.0
+    print(!ready); // expect: false
+    print(name.length); // expect: 3
+}
+show();

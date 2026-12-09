@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -9,17 +10,50 @@ import org.jspecify.annotations.Nullable;
 /// Each statement knows whether it completes normally (design 4): whether running it can reach the next statement.
 /// The code generator relies on it to emit no jump that could never run and no label that nothing reaches.
 ///
-/// The nodes are grouped in families ([Store], [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
+/// The nodes are grouped in families ([Store], [ModuleVariableStore], [GlobalVariableStore], [Looping], [Jump]) so that
+/// a stage can dispatch on a handful of cases.
 public sealed interface BoundStatement {
 
     SourceSpan span();
 
     boolean completesNormally();
 
-    /// A statement that stores a value in a variable.
+    /// A statement that stores a value in a local variable.
     sealed interface Store extends BoundStatement {
 
         LocalVariable variable();
+
+        /// The value stored; the statement completes normally when it does.
+        BoundExpression value();
+
+        @Override
+        default boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value());
+        }
+    }
+
+    /// A statement that stores a value in the cell of a module variable.
+    sealed interface ModuleVariableStore extends BoundStatement {
+
+        ModuleVariableSymbol variable();
+
+        /// The value stored; the statement completes normally when it does.
+        BoundExpression value();
+
+        @Override
+        default boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value());
+        }
+    }
+
+    /// A statement that stores a value in the cell of a global variable (design 3.2).
+    sealed interface GlobalVariableStore extends BoundStatement {
+
+        /// The variable's path.
+        String path();
+
+        /// The variable's signature when the module was compiled.
+        VariableSignature signature();
 
         /// The value stored; the statement completes normally when it does.
         BoundExpression value();
@@ -76,6 +110,50 @@ public sealed interface BoundStatement {
             SourceSpan operatorSpan,
             SourceSpan span)
             implements Store {}
+
+    /// A top-level `let` or `var`: stores the initial value of a module variable, at the declaration's place in the
+    /// module initialiser. The code generator compiles the initialiser to a method of its own (design 2.4).
+    record ModuleVariableDeclaration(ModuleVariableSymbol variable, BoundExpression initializer, SourceSpan span)
+            implements ModuleVariableStore {
+
+        @Override
+        public BoundExpression value() {
+            return initializer;
+        }
+    }
+
+    /// `variable = value;` for a module variable.
+    record ModuleVariableAssignment(ModuleVariableSymbol variable, BoundExpression value, SourceSpan span)
+            implements ModuleVariableStore {}
+
+    /// `variable op= value;` for a module variable, which lowering turns into a [ModuleVariableAssignment] of a
+    /// [BoundExpression.Binary].
+    ///
+    /// @param operatorSpan the span of the operator token, where a trap of the operation is reported
+    record ModuleVariableCompoundAssignment(
+            ModuleVariableSymbol variable,
+            BoundBinaryOperator operator,
+            BoundExpression value,
+            SourceSpan operatorSpan,
+            SourceSpan span)
+            implements ModuleVariableStore {}
+
+    /// `path = value;` for a global variable.
+    record GlobalVariableAssignment(String path, VariableSignature signature, BoundExpression value, SourceSpan span)
+            implements GlobalVariableStore {}
+
+    /// `path op= value;` for a global variable, which lowering turns into a [GlobalVariableAssignment] of a
+    /// [BoundExpression.Binary].
+    ///
+    /// @param operatorSpan the span of the operator token, where a trap of the operation is reported
+    record GlobalVariableCompoundAssignment(
+            String path,
+            VariableSignature signature,
+            BoundBinaryOperator operator,
+            BoundExpression value,
+            SourceSpan operatorSpan,
+            SourceSpan span)
+            implements GlobalVariableStore {}
 
     /// An `if` used as a statement; its blocks are statement blocks, and it may have no `else`.
     record If(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock, boolean completesNormally, SourceSpan span)

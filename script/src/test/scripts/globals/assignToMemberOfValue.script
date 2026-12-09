@@ -1,0 +1,4 @@
+// A member of a value is not a variable: a property cannot be assigned, and an unknown member is reported.
+// setup: variable title: string = "Sir"
+title.length = 2; // expect error E0107: only a variable can be assigned
+title.size = 2; // expect error E0230: 'string' has no member 'size'

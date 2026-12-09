@@ -1,0 +1,8 @@
+// Redefining a global variable with the same type keeps it, and sets its value: the next module sees the new value.
+// setup: variable gold: i32 = 1
+// module: spender
+gold = 50;
+print(gold); // expect: 50
+// setup: variable gold: i32 = 7
+// module: reader
+print(gold); // expect: 7

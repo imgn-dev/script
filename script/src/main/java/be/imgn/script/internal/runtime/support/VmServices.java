@@ -2,7 +2,8 @@ package be.imgn.script.internal.runtime.support;
 
 import be.imgn.script.PrintSink;
 
-/// The services a VM offers to the code running in it. Each VM has one; it is entry 0 of every linkage table.
+/// The services a VM offers to the code running in it. Each VM has one; it is the linkage entry of every unit that
+/// prints.
 public final class VmServices {
 
     private final PrintSink printSink;

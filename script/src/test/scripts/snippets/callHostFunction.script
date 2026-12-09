@@ -1,0 +1,4 @@
+// A snippet can call a host function.
+// setup: function add as dice.add
+// snippet: i32
+dice.add(2, 3) // expect: 5

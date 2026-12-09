@@ -1,0 +1,3 @@
+// A snippet of type void is a statement block: it produces no value, so the runner prints nothing for it.
+// snippet: void
+print("ran"); // expect: ran

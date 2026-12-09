@@ -1,0 +1,3 @@
+// In a snippet of type void, a trailing expression that is not a call, block or `if` is unused.
+// snippet: void
+1 + 2 // expect error E0206: expression result is unused

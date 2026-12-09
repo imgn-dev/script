@@ -1,0 +1,2 @@
+// The `f32` form of `random.range(min, max)` traps if `max - min` overflows to infinity.
+print(random.range(f32.min, f32.max)); // expect trap: invalid argument

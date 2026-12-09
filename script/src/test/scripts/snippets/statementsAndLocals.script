@@ -1,0 +1,9 @@
+// A snippet may hold statements before its trailing expression; its `let`, `var` and `const` declare locals.
+// snippet: i32
+const base = 10;
+var total = base;
+for i in 1..=3 {
+    total += i;
+}
+let doubled = total * 2;
+doubled // expect: 32

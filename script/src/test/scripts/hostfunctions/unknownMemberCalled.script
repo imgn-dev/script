@@ -1,0 +1,3 @@
+// Calling an unknown member of a namespace reports the namespace's path.
+// setup: function add as dice.add
+dice.roll(6); // expect error E0230: 'dice' has no member 'roll'

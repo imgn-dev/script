@@ -1,0 +1,6 @@
+// Every module of a VM shares its global variables: what one module assigns, another reads.
+// setup: variable gold: i32 = 10
+// module: shop
+gold = gold - 3;
+// module: bank
+print(gold); // expect: 7

@@ -1,0 +1,5 @@
+// Top-level code may assign a module variable only after its declaration, even in a block.
+{
+    score = 2; // expect error E0225: 'score' is used before its declaration
+}
+var score = 1;

@@ -15,9 +15,9 @@ import org.jspecify.annotations.Nullable;
 /// @param compilation how the code generator compiles a call of it
 public record BuiltinFunction(
         String name,
-        @Nullable ScriptType receiverType,
-        List<ScriptType> parameterTypes,
-        ScriptType resultType,
+        @Nullable Type receiverType,
+        List<Type> parameterTypes,
+        Type resultType,
         boolean property,
         Compilation compilation) {
 
@@ -26,10 +26,14 @@ public record BuiltinFunction(
     }
 
     /// How a call of a built-in compiles: the receiver, if any, and the arguments are on the stack first.
-    public sealed interface Compilation permits Helper, ArrayHelper, Inline {}
+    public sealed interface Compilation permits Helper, ArrayHelper, GeneratorMethod, Inline {}
 
     /// A call of an allowlisted method: a static helper, or an instance method of the receiver.
     public record Helper(RuntimeMember member) implements Compilation {}
+
+    /// A call of an allowlisted instance method of the VM's random generator (`random.nextI32(bound)`): the
+    /// generator, a linkage entry of the unit, is pushed before the arguments, as the method's receiver.
+    public record GeneratorMethod(RuntimeMember member) implements Compilation {}
 
     /// A call of a static helper that takes the arguments, all strings, as one `String[]`.
     public record ArrayHelper(RuntimeMember member) implements Compilation {}

@@ -1,0 +1,7 @@
+// A snippet means what its text means against the definitions when it is evaluated.
+// setup: constant bonus: i32 = 1
+// snippet: i32
+bonus + 1 // expect: 2
+// setup: constant bonus: i32 = 5
+// snippet: i32
+bonus + 1 // expect: 6

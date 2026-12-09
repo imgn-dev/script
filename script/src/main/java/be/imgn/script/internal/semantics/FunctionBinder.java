@@ -24,12 +24,12 @@ final class FunctionBinder {
     /// Creates the symbol of a function and declares it in the module scope, unless its name cannot be declared there;
     /// the symbol is returned either way, so that its body is still checked.
     FunctionSymbol declare(FunctionDeclaration declaration) {
-        var parameterTypes = new ArrayList<ScriptType>();
+        var parameterTypes = new ArrayList<Type>();
         for (var parameter : declaration.parameters()) {
             parameterTypes.add(context.resolveType(parameter.type()));
         }
         var returnTypeSyntax = declaration.returnType();
-        ScriptType returnType = returnTypeSyntax == null ? BuiltinType.UNIT : context.resolveType(returnTypeSyntax);
+        Type returnType = returnTypeSyntax == null ? BuiltinType.UNIT : context.resolveType(returnTypeSyntax);
         if (declaration.broken()) {
             returnType = BuiltinType.ERROR;
         }

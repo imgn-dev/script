@@ -1,0 +1,8 @@
+// Every statement of a snippet ends with ';', even the last one: only a trailing expression goes without.
+// setup: variable gold: i32 = 100
+// snippet: any
+gold += 100;
+// snippet: i32
+gold // expect: 200
+// snippet: any
+gold += 100 // expect error E0102: expected ';', found end of file

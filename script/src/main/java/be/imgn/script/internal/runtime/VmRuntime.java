@@ -1,99 +1,231 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.PrintSink;
-import be.imgn.script.ScriptTrap;
-import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
+import be.imgn.script.internal.compiler.LinkageRequest;
+import be.imgn.script.internal.runtime.InstalledModule.State;
+import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.VmServices;
+import be.imgn.script.internal.vm.Cells;
+import be.imgn.script.internal.vm.Dependency;
+import be.imgn.script.internal.vm.EngineState;
+import be.imgn.script.internal.vm.GlobalState;
+import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
+import java.lang.invoke.MutableCallSite;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
-/// The internal state of one VM: its services, and the modules installed in it with their class loaders.
+/// The internal state of one VM: its engine's shared state, its services, its random generator, its global
+/// definitions, the modules installed in it with their class loaders, and its snippets.
 ///
-/// `be.imgn.script.Vm` delegates to it; the script test runner uses it directly, so that tests install modules
-/// through exactly the code a host uses.
+/// `be.imgn.script.Vm` checks the host's arguments and delegates to it; the script test runner uses it directly
+/// (through `ApiAccess.Factory.runtimeOf`), so that tests install modules through exactly the code a host uses.
 ///
-/// Before the first VM is created, the runtime is warmed up ([RuntimeWarmUp]), so that no class is first initialised
+/// Before the first VM is created, the runtime is warmed up ([WarmUp]), so that no class is first initialised
 /// deep in a script's recursion (design 4).
 public final class VmRuntime {
 
-    private static final MethodHandle CALL_DEPTH_TRAP;
+    /// The seed of a new VM's generator (design 8.2).
+    private static final long DEFAULT_SEED = 0;
 
-    static {
-        RuntimeWarmUp.run();
-        try {
-            CALL_DEPTH_TRAP = MethodHandles.lookup()
-                    .findStatic(
-                            CallDepth.class, "trap", MethodType.methodType(ScriptTrap.class, StackOverflowError.class));
-        } catch (ReflectiveOperationException exception) {
-            throw new ExceptionInInitializerError(exception);
+    private final EngineState engineState;
+    private final VmServices services;
+    private final DeterministicRandom random;
+    private final UnitDefiner unitDefiner;
+    private final DependantRegistrar dependantRegistrar;
+    private final Map<String, InstalledModule> modulesByName = new LinkedHashMap<>();
+    private final GlobalState globals;
+    private final VmSnippets snippets;
+
+    public VmRuntime(EngineState engineState, PrintSink printSink) {
+        this(engineState, printSink, ModuleInstaller::defineUnit, GlobalState::addDependant);
+    }
+
+    /// Creates a runtime that defines units with `unitDefiner` and registers modules as dependants with
+    /// `dependantRegistrar`; tests pass ones that fail.
+    VmRuntime(
+            EngineState engineState,
+            PrintSink printSink,
+            UnitDefiner unitDefiner,
+            DependantRegistrar dependantRegistrar) {
+        WarmUp.ensureDone();
+        this.engineState = engineState;
+        this.services = new VmServices(printSink);
+        this.random = new DeterministicRandom(DEFAULT_SEED);
+        this.unitDefiner = unitDefiner;
+        this.dependantRegistrar = dependantRegistrar;
+        this.globals = new GlobalState(engineState.definitions());
+        this.snippets = new VmSnippets(engineState, globals, this::defineUnit);
+    }
+
+    /// Returns the state this VM shares with the other VMs of its engine.
+    public EngineState engineState() {
+        return engineState;
+    }
+
+    /// Returns the VM's global definitions and their state: the live scope compilations on the VM's thread resolve
+    /// names against, snapshots, and the definitions the host makes.
+    public GlobalState globals() {
+        return globals;
+    }
+
+    /// Returns the VM's snippets: its snippet cache, and the handles and evaluations of snippets (design 6).
+    public VmSnippets snippets() {
+        return snippets;
+    }
+
+    /// Returns the VM's random generator, which scripts and the host's `VmRandom` share (design 8.3).
+    public DeterministicRandom random() {
+        return random;
+    }
+
+    /// Defines a host function of signature `signature`, which the caller computed from `implementation`'s type with
+    /// [HostFunctions#signatureOf], or redefines one (design 3.3, 4.1).
+    ///
+    /// @throws IllegalStateException if the redefinition is not allowed
+    public void defineFunction(String path, FunctionSignature signature, MethodHandle implementation) {
+        globals.defineFunction(path, signature, HostFunctions.prepare(implementation));
+    }
+
+    /// Checks that no module named `moduleName` is installed or being installed.
+    ///
+    /// @throws IllegalStateException if the name is taken
+    public void requireNameIsFree(String moduleName) {
+        var module = modulesByName.get(moduleName);
+        if (module != null) {
+            var reason = module.state() == State.INSTALLED ? " is already loaded" : " is being installed";
+            throw new IllegalStateException("a module named '" + moduleName + "'" + reason);
         }
     }
 
-    private final VmServices services;
-    private final Map<String, ScriptClassLoader> loadersByModuleName = new LinkedHashMap<>();
-
-    public VmRuntime(PrintSink printSink) {
-        this.services = new VmServices(printSink);
-    }
-
-    public boolean isInstalled(String moduleName) {
-        return loadersByModuleName.containsKey(moduleName);
-    }
-
-    /// Installs a compiled module and runs its initialiser. Installation is all or nothing (DESIGN.md 5.2):
-    /// the module counts as installed only once its initialiser has returned, so after a trap the same name
-    /// can be loaded again.
+    /// Installs a compiled module and runs its initialiser (design 2.5). Installation is all or nothing (DESIGN.md
+    /// 5.2): the module counts as installed only once its initialiser has returned, so after a trap, or any other
+    /// throwable, the same name can be installed again.
     ///
+    /// @throws IllegalStateException if a module of the same name is installed or being installed
+    /// @throws be.imgn.script.DefinitionsChangedException if a global definition the module depends on
+    ///     changed since it was compiled (design 7.3)
     /// @throws be.imgn.script.ScriptTrap if the initialiser traps
     public void install(CompilationResult compiled) {
         if (compiled.hasErrors()) {
             throw new IllegalArgumentException("cannot install a module that has errors: " + compiled.moduleName());
         }
-        var loader = ModuleInstaller.defineUnit(compiled, List.of(services));
-        ModuleInstaller.runInitializer(loader, compiled.moduleName());
-        loadersByModuleName.put(compiled.moduleName(), loader);
+        var moduleName = compiled.moduleName();
+        requireNameIsFree(moduleName);
+        var dependencies = compiled.dependencies();
+        globals.validate(dependencies, "module");
+        // Creating the cells, defining the unit and creating the call sites of its exported functions run no script or
+        // host code and change no VM state, so if they fail (a JVM error, such as a stack overflow when a host function
+        // loads a module deep in a recursion), there is nothing to undo.
+        var loader = defineUnit(compiled);
+        var module = new InstalledModule(
+                moduleName, loader, HostCalls.exportedCallSites(loader, moduleName), State.INSTALLING);
+        // Reserving the name and registering as a dependant before the initialiser runs keep code it calls from
+        // installing a module of that name, and from redefining a global the module uses incompatibly. They run inside
+        // the `try`, since a stack overflow can hit them too; the name was free and no code has run since, so any
+        // entry of that name, and any registration of the module, is this installation's to undo.
+        var installed = false;
+        try {
+            modulesByName.put(moduleName, module);
+            dependantRegistrar.register(globals, moduleName, dependencies);
+            HostEntry.runInitializer(loader, moduleName);
+            modulesByName.put(moduleName, module.withState(State.INSTALLED));
+            installed = true;
+        } finally {
+            if (!installed) {
+                globals.removeDependant(moduleName, dependencies);
+                modulesByName.remove(moduleName);
+            }
+        }
     }
 
-    /// Returns a handle on an exported function of an installed module, for Java tests and the benchmark (design 10);
-    /// milestone 2 builds the host's typed entry points on it. A stack overflow in the call becomes a
-    /// [be.imgn.script.TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    /// Returns an instance of the host interface `functionalInterface` whose method calls the exported function
+    /// `functionName`, already validated, of the installed module `moduleName` (design 5.1).
     ///
-    /// @param type the function's JVM type: `int`, `float`, `boolean` and `String` for `i32`, `f32`, `bool` and
-    ///     `string`, and `void` for a function without a return type
-    /// @throws IllegalArgumentException if the module is not installed, or has no exported function of that
-    ///     name and type
-    public MethodHandle exportedFunction(String moduleName, String functionName, MethodType type) {
-        var loader = loadersByModuleName.get(moduleName);
-        if (loader == null) {
+    /// @throws IllegalArgumentException if `functionalInterface` is not a host interface, the module is not
+    ///     installed, it has no exported function of that name, or the interface's method does not match the
+    ///     function's signature
+    public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
+        var method = HostInterfaces.functionalMethod(functionalInterface);
+        var callSite = exportedCallSite(moduleName, functionName);
+        return HostCalls.typedEntryPoint(moduleName, functionName, callSite, functionalInterface, method);
+    }
+
+    /// Calls the exported function `functionName`, already validated, of the installed module `moduleName` with
+    /// `arguments`, boxed; returns its result boxed, or `null` for a function without a value (design 5.1).
+    ///
+    /// @throws IllegalArgumentException if the module is not installed, it has no exported function of that name,
+    ///     or the arguments do not match the function's parameters
+    /// @throws be.imgn.script.ScriptTrap if the call traps
+    public @Nullable Object call(String moduleName, String functionName, Object[] arguments) {
+        var callSite = exportedCallSite(moduleName, functionName);
+        return HostCalls.call(moduleName, functionName, callSite, arguments);
+    }
+
+    /// Returns the call site of the exported function `functionName` of the installed module `moduleName`: only
+    /// installed modules are callable, not one whose initialiser runs (design 5.2).
+    private MutableCallSite exportedCallSite(String moduleName, String functionName) {
+        var module = modulesByName.get(moduleName);
+        if (module == null) {
             throw new IllegalArgumentException("no module named '" + moduleName + "' is installed");
         }
-        if (functionName.startsWith(ScriptStacks.INITIALIZER_METHOD_NAME)) {
-            throw new IllegalArgumentException("the module initialiser is not a function");
+        if (module.state() != State.INSTALLED) {
+            throw new IllegalArgumentException("module '" + moduleName
+                    + "' is being installed: its functions can be called once its top-level statements have run");
         }
-        MethodHandle function;
-        try {
-            var moduleClass = loader.loadClass(ModuleClassEmitter.classNameOf(moduleName));
-            // A public lookup finds only public methods: those of exported functions, and the initialiser, excluded
-            // above.
-            function = MethodHandles.publicLookup().findStatic(moduleClass, functionName, type);
-        } catch (ReflectiveOperationException exception) {
+        var callSite = module.exportedFunctions().get(functionName);
+        if (callSite == null) {
             throw new IllegalArgumentException(
-                    "module '" + moduleName + "' has no exported function '" + functionName + "' of type " + type,
-                    exception);
+                    "module '" + moduleName + "' has no exported function '" + functionName + "'");
         }
-        var trap = MethodHandles.filterReturnValue(
-                CALL_DEPTH_TRAP, MethodHandles.throwException(type.returnType(), ScriptTrap.class));
-        var handler = MethodHandles.dropArguments(trap, 1, type.parameterList());
-        return MethodHandles.catchException(function, StackOverflowError.class, handler);
+        return callSite;
+    }
+
+    /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, a new cell for
+    /// each module variable, so that a module installed in two VMs, or installed again after its initialiser
+    /// failed, has cells of its own, the VM's cell of each global variable, and the call site of each host
+    /// function.
+    private List<Object> resolveLinkage(List<LinkageRequest> requests) {
+        var entries = new ArrayList<Object>();
+        for (var request : requests) {
+            entries.add(
+                    switch (request) {
+                        case LinkageRequest.Services _ -> services;
+                        case LinkageRequest.Random _ -> random;
+                        case LinkageRequest.ModuleVariable variable -> Cells.newCell(variable.type());
+                        case LinkageRequest.GlobalVariable variable ->
+                            globals.cellOf(variable.path(), variable.signature());
+                        case LinkageRequest.GlobalFunction function ->
+                            globals.callSiteOf(function.path(), function.signature());
+                    });
+        }
+        return entries;
+    }
+
+    /// Defines a compiled unit, validated against the current definitions, in a new class loader whose linkage table
+    /// is resolved in this VM.
+    private ScriptClassLoader defineUnit(CompilationResult compiled) {
+        return unitDefiner.define(compiled, resolveLinkage(compiled.linkage()));
     }
 
     /// Returns the class loaders of the installed units; for tests.
     List<ScriptClassLoader> unitLoaders() {
-        return List.copyOf(loadersByModuleName.values());
+        return modulesByName.values().stream().map(InstalledModule::loader).toList();
+    }
+
+    /// Defines a compiled unit in a new class loader whose linkage table is `linkageTable`.
+    @FunctionalInterface
+    interface UnitDefiner {
+        ScriptClassLoader define(CompilationResult compiled, List<Object> linkageTable);
+    }
+
+    /// Registers `moduleName` in `globals` as a dependant of each of its `dependencies`.
+    @FunctionalInterface
+    interface DependantRegistrar {
+        void register(GlobalState globals, String moduleName, List<Dependency> dependencies);
     }
 }

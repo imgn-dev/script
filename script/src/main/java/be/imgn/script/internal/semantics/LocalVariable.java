@@ -7,11 +7,11 @@ import be.imgn.script.internal.syntax.SourceSpan;
 public final class LocalVariable implements Symbol {
 
     private final String name;
-    private final ScriptType type;
+    private final Type type;
     private final LocalKind kind;
     private final SourceSpan declarationSpan;
 
-    public LocalVariable(String name, ScriptType type, LocalKind kind, SourceSpan declarationSpan) {
+    public LocalVariable(String name, Type type, LocalKind kind, SourceSpan declarationSpan) {
         this.name = name;
         this.type = type;
         this.kind = kind;
@@ -23,7 +23,7 @@ public final class LocalVariable implements Symbol {
         return name;
     }
 
-    public ScriptType type() {
+    public Type type() {
         return type;
     }
 

@@ -54,11 +54,17 @@ public final class Parser {
         return new Parser(source, tokens, diagnostics).parseModule();
     }
 
+    /// Parses `tokens` as a snippet (milestone 2 design 6.1): the contents of a block up to the end of the text, where
+    /// a final expression without `;` is the trailing expression. `tokens` must end with [TokenKind#END_OF_FILE].
+    public static SnippetSyntax parseSnippet(SourceText source, List<Token> tokens, DiagnosticBag diagnostics) {
+        return new Parser(source, tokens, diagnostics).parseSnippetBody();
+    }
+
     private ModuleSyntax parseModule() {
         var items = new ArrayList<TopLevelItem>();
         while (!tokens.at(TokenKind.END_OF_FILE)) {
             var itemStart = tokens.position();
-            var item = startsFunction() ? parseFunction() : parseStatementWithRecovery(false);
+            var item = startsFunction() ? parseFunction() : parseStatementWithRecovery(null);
             if (tokens.abandoned()) {
                 tokens.skipAbandonedItem(itemStart);
                 // A function stays declared, so that its calls report nothing more.
@@ -70,6 +76,37 @@ public final class Parser {
             }
         }
         return new ModuleSyntax(source, items);
+    }
+
+    /// Parses the statements of a snippet like those of a block, with the end of the text in place of the `}`.
+    private SnippetSyntax parseSnippetBody() {
+        var start = tokens.current().span().start();
+        var statements = new ArrayList<Statement>();
+        Expression trailingExpression = null;
+        while (!tokens.at(TokenKind.END_OF_FILE)) {
+            var itemStart = tokens.position();
+            var itemSpan = tokens.current().span();
+            var statement = parseStatementWithRecovery(TokenKind.END_OF_FILE);
+            if (tokens.abandoned()) {
+                tokens.skipAbandonedItem(itemStart);
+                continue;
+            }
+            var atEnd = tokens.at(TokenKind.END_OF_FILE);
+            if (statement == null) {
+                if (atEnd) {
+                    // As in a block: the last item had an error, so the value is erroneous too, which silences it.
+                    trailingExpression = new ErrorExpression(itemSpan);
+                }
+            } else if (atEnd && endsBlockWithValue(statement)) {
+                trailingExpression = toTrailingExpression(statement);
+            } else {
+                statements.add(statement);
+            }
+        }
+        var span = tokens.position() == 0
+                ? SourceSpan.emptyAt(0)
+                : new SourceSpan(start, tokens.previous().span().end());
+        return new SnippetSyntax(source, new Block(statements, trailingExpression, span));
     }
 
     /// Returns whether the current token starts a function declaration: `fn`, or `export fn`.
@@ -151,13 +188,14 @@ public final class Parser {
 
     /// Parses a statement with its own error state; returns `null` for a statement dropped because of a syntax error.
     ///
-    /// @param inBlock whether the statement is in a block, where an expression before the closing `}` is the
-    ///     block's trailing expression rather than a statement missing its `;`
-    private @Nullable Statement parseStatementWithRecovery(boolean inBlock) {
+    /// @param blockEnd the token that ends the enclosing block (`}`, or the end of the text in a snippet), before
+    ///     which an expression without `;` is the block's trailing expression rather than a statement missing its
+    ///     `;`; `null` at the top level of a module
+    private @Nullable Statement parseStatementWithRecovery(@Nullable TokenKind blockEnd) {
         var enclosingState = tokens.beginStatement();
         try {
             var start = tokens.position();
-            var statement = parseStatement(inBlock);
+            var statement = parseStatement(blockEnd);
             var hasError = tokens.statementHasError();
             if (hasError && !tokens.abandoned() && !endedStatement(start)) {
                 tokens.skipToStatementEnd();
@@ -183,7 +221,7 @@ public final class Parser {
         return tokens.position() > start && (last == TokenKind.SEMICOLON || last == TokenKind.RIGHT_BRACE);
     }
 
-    private Statement parseStatement(boolean inBlock) {
+    private Statement parseStatement(@Nullable TokenKind blockEnd) {
         return switch (tokens.currentKind()) {
             case CONST_KEYWORD, LET_KEYWORD, VAR_KEYWORD -> parseDeclaration();
             case IF_KEYWORD -> new IfStatement(parseIf());
@@ -194,7 +232,7 @@ public final class Parser {
             case RETURN_KEYWORD -> parseReturn();
             case FN_KEYWORD, EXPORT_KEYWORD -> parseMisplacedDeclaration();
             case LEFT_BRACE -> new BlockStatement(parseBlock());
-            default -> parseExpressionOrAssignment(inBlock);
+            default -> parseExpressionOrAssignment(blockEnd);
         };
     }
 
@@ -259,12 +297,17 @@ public final class Parser {
     }
 
     /// Reports `fn` inside a block, or `export` before anything but a top-level `fn`, and skips the declaration: a
-    /// function by matching its braces, anything else as an erroneous statement.
+    /// function by matching its braces, `let` or `var` as a declaration without the `export`, anything else as an
+    /// erroneous statement.
     private Statement parseMisplacedDeclaration() {
         var first = tokens.current();
         if (!startsFunction()) {
             tokens.report(DiagnosticCode.ONLY_FUNCTIONS_EXPORTED, first.span());
             tokens.advance();
+            if (tokens.at(TokenKind.LET_KEYWORD) || tokens.at(TokenKind.VAR_KEYWORD)) {
+                // The variable stays declared, so that its uses report nothing more.
+                return parseDeclaration();
+            }
             return erroneousStatement(first.span());
         }
         tokens.report(DiagnosticCode.FUNCTION_NOT_AT_TOP_LEVEL, first.span());
@@ -356,7 +399,7 @@ public final class Parser {
                 && !tokens.abandoned()
                 && !tokens.atDeclarationInFirstColumn()) {
             var itemStart = tokens.current().span();
-            var statement = parseStatementWithRecovery(true);
+            var statement = parseStatementWithRecovery(TokenKind.RIGHT_BRACE);
             var atEnd = tokens.at(TokenKind.RIGHT_BRACE);
             if (statement == null) {
                 if (atEnd) {
@@ -392,21 +435,23 @@ public final class Parser {
         };
     }
 
-    private Statement parseExpressionOrAssignment(boolean inBlock) {
+    private Statement parseExpressionOrAssignment(@Nullable TokenKind blockEnd) {
         var expression = expressions.parseExpression();
         var assignmentOperator = ASSIGNMENT_OPERATORS_BY_TOKEN.get(tokens.currentKind());
         if (assignmentOperator != null) {
             return parseAssignment(expression, assignmentOperator);
         }
-        if (inBlock && tokens.at(TokenKind.RIGHT_BRACE)) {
+        if (blockEnd != null && tokens.at(blockEnd)) {
             return new ExpressionStatement(expression, expression.span());
         }
         var end = expectStatementEnd();
         return new ExpressionStatement(expression, expression.span().to(end));
     }
 
+    /// Parses the rest of an assignment to `target`, which must be a place: a name, or names separated by `.`
+    /// (design 3.2). Whether the place can be assigned is the checker's concern.
     private Statement parseAssignment(Expression target, AssignmentOperator operator) {
-        if (!(target instanceof NameExpression)) {
+        if (!isPath(target)) {
             tokens.report(DiagnosticCode.ONLY_VARIABLE_ASSIGNABLE, target.span());
         }
         var operatorToken = tokens.advance();
@@ -414,6 +459,15 @@ public final class Parser {
         var end = expectStatementEnd();
         return new Assignment(
                 target, operator, operatorToken.span(), value, target.span().to(end));
+    }
+
+    /// Returns whether `expression` is a path: a name followed by any number of `.name`, without parentheses.
+    private static boolean isPath(Expression expression) {
+        var current = expression;
+        while (current instanceof Expression.MemberAccess access) {
+            current = access.receiver();
+        }
+        return current instanceof NameExpression;
     }
 
     /// Consumes the `;` that ends a statement and returns its span. A missing `;` is reported at the end of the

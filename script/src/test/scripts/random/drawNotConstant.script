@@ -1,0 +1,2 @@
+// A draw is not a constant expression.
+const roll = random.nextI32(6); // expect error E0226: the initialiser of constant 'roll' is not a constant expression

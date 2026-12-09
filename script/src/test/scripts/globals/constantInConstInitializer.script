@@ -1,0 +1,7 @@
+// A global constant is a constant expression: it may appear in the initialiser of a `const`.
+// setup: constant base: i32 = 5
+// setup: constant greeting: string = "hello"
+const doubled = base * 2;
+const message = "${greeting}, world";
+print(doubled); // expect: 10
+print(message); // expect: hello, world

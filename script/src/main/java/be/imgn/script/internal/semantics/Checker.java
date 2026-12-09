@@ -5,18 +5,26 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.syntax.FunctionDeclaration;
 import be.imgn.script.internal.syntax.ModuleSyntax;
+import be.imgn.script.internal.syntax.SnippetSyntax;
 import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.Statement.ConstantDeclaration;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 
 /// Resolves names and checks types, turning the syntax tree of a module into its bound tree. The work is split by
 /// concern: [FunctionBinder] declares functions and binds their bodies, [StatementBinder] binds statements and blocks,
-/// [ExpressionBinder] expressions, and [AssignmentBinder] assignments; [BindingContext] holds what they share.
+/// [ExpressionBinder] expressions, [AssignmentBinder] assignments, [ModuleVariableBinder] module variables and
+/// [InitialisationOrder] checks that no call reads a module variable before its initialiser runs; [BindingContext]
+/// holds what they share.
 ///
-/// Every function is declared first, then every top-level constant is declared and folded in source order (design
-/// 3.2), then functions and top-level statements are bound in source order. Diagnostics come in that order: those of
-/// function headers, then those of constants, then the others.
+/// The module is checked in five passes (design 2.1): every function is declared; every top-level constant is
+/// declared and folded in source order (design 3.2); every module variable is declared; top-level statements and
+/// variable declarations are bound in source order, which fixes each variable's type; then function bodies are bound,
+/// so that they see every module variable with its type. Diagnostics are reported in that order; the API sorts them
+/// by position.
 ///
 /// One mistake gives one diagnostic: an expression with an error has the error type, and no diagnostic is ever
 /// reported about an expression of the error type.
@@ -24,9 +32,11 @@ public final class Checker {
 
     private Checker() {}
 
-    /// Checks `module` and returns its bound tree; problems are reported to `diagnostics`.
-    public static BoundModule check(ModuleSyntax module, String moduleName, DiagnosticBag diagnostics) {
-        return check(module, moduleName, new BindingContext(diagnostics));
+    /// Checks `module` against the global definitions of `globals` and returns its bound tree; problems are reported to
+    /// `diagnostics`.
+    public static BoundModule check(
+            ModuleSyntax module, String moduleName, GlobalScope globals, DiagnosticBag diagnostics) {
+        return check(module, moduleName, new BindingContext(diagnostics, globals));
     }
 
     /// Checks `module` with `context`, which tests can inspect afterwards.
@@ -39,38 +49,66 @@ public final class Checker {
                 symbols.put(declaration, functionBinder.declare(declaration));
             }
         }
-        bindTopLevelConstants(module, statements.constants());
+        bindTopLevelConstants(module, statements.constants(), context);
+        var moduleVariables = statements.moduleVariables();
+        for (var item : module.items()) {
+            if (item instanceof Statement.VariableDeclaration declaration) {
+                moduleVariables.declare(declaration);
+            }
+        }
+        var boundStatements = bindTopLevelStatements(module, statements, context);
         var functions = new ArrayList<BoundFunction>();
+        for (var item : module.items()) {
+            if (item instanceof FunctionDeclaration declaration) {
+                functions.add(functionBinder.bind(declaration, requireNonNull(symbols.get(declaration))));
+            }
+        }
+        InitialisationOrder.check(functions, boundStatements, moduleVariables.variables(), context);
+        return new BoundModule(moduleName, module.source(), functions, boundStatements, context.dependencies());
+    }
+
+    /// Checks `snippet` against the global definitions of `globals` and the result the host expects (milestone 2
+    /// design 6.1), and returns its bound tree; problems are reported to `diagnostics`.
+    public static BoundSnippet checkSnippet(
+            SnippetSyntax snippet, ExpectedResult expected, GlobalScope globals, DiagnosticBag diagnostics) {
+        return new SnippetBinder(new BindingContext(diagnostics, globals)).bind(snippet, expected);
+    }
+
+    /// Binds the top-level statements, variable declarations included, in source order.
+    private static List<BoundStatement> bindTopLevelStatements(
+            ModuleSyntax module, StatementBinder statements, BindingContext context) {
         var boundStatements = new ArrayList<BoundStatement>();
         var unreachableWarning = new UnreachableWarning(context);
         for (var item : module.items()) {
-            switch (item) {
-                case FunctionDeclaration declaration ->
-                    functions.add(functionBinder.bind(declaration, requireNonNull(symbols.get(declaration))));
-                case Statement statement -> {
-                    unreachableWarning.check(!context.reachable(), statement.span());
-                    var bound = statements.bind(statement);
-                    boundStatements.add(bound);
-                    context.setReachable(context.reachable() && bound.completesNormally());
-                }
+            if (item instanceof Statement statement) {
+                unreachableWarning.check(!context.reachable(), statement.span());
+                var bound = statements.bind(statement);
+                boundStatements.add(bound);
+                context.setReachable(context.reachable() && bound.completesNormally());
             }
         }
-        return new BoundModule(moduleName, module.source(), functions, boundStatements);
+        return boundStatements;
     }
 
     /// Declares every top-level constant, then folds them in source order, so that a constant's initialiser sees the
-    /// constants declared before it, and every function sees all of them.
-    private static void bindTopLevelConstants(ModuleSyntax module, ConstantBinder constants) {
+    /// constants declared before it, and every function sees all of them. The module variables are declared later,
+    /// but their names are known, so that a constant's initialiser naming one is reported as not constant.
+    private static void bindTopLevelConstants(ModuleSyntax module, ConstantBinder constants, BindingContext context) {
         var declarations = new ArrayList<ConstantDeclaration>();
         var symbols = new ArrayList<ConstantSymbol>();
+        var variableNames = new HashSet<String>();
         for (var item : module.items()) {
             if (item instanceof ConstantDeclaration declaration) {
                 declarations.add(declaration);
                 symbols.add(constants.declareTopLevel(declaration));
+            } else if (item instanceof Statement.VariableDeclaration declaration) {
+                variableNames.add(declaration.name());
             }
         }
+        context.startFoldingConstants(variableNames);
         for (var index = 0; index < declarations.size(); index++) {
             constants.bindInitializer(declarations.get(index), symbols.get(index));
         }
+        context.endFoldingConstants();
     }
 }

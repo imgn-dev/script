@@ -1,0 +1,5 @@
+// The `f32` form of `random.range(min, max)` is chosen by the argument types.
+// setup: seed 3
+print(random.range(-1.0, 1.0)); // expect: 0.42179918
+print(random.range(2.5, 2.5)); // expect: 2.5
+print(random.range(0.0, 100.0)); // expect: 84.30324

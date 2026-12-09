@@ -38,6 +38,13 @@ final class ConstantBinder {
             type = context.resolveType(typeSyntax);
             initializer = context.requireType(initializer, type);
         }
+        // Constants are folded before module variables are declared, so naming one reports nothing and gives the
+        // error type: the constant reports it instead.
+        if (context.takeUndeclaredModuleVariableUse()) {
+            context.report(
+                    DiagnosticCode.NOT_CONSTANT, declaration.initializer().span(), declaration.name());
+            return;
+        }
         if (type.isError() || initializer.type().isError()) {
             return;
         }

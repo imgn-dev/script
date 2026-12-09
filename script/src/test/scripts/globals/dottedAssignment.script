@@ -1,0 +1,7 @@
+// An assignment's place may be a path to a global variable.
+// setup: variable questFlags.villageFound: bool = false
+// setup: variable character.current.gold: i32 = 10
+questFlags.villageFound = true;
+character.current.gold += 5;
+print(questFlags.villageFound); // expect: true
+print(character.current.gold); // expect: 15

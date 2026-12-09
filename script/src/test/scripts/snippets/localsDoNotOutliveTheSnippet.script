@@ -1,0 +1,5 @@
+// A snippet's locals are its own: a later snippet does not see them.
+// snippet: void
+let hidden = 1;
+// snippet: i32
+hidden // expect error E0201: unknown name 'hidden'

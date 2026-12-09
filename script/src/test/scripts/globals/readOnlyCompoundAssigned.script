@@ -1,0 +1,5 @@
+// Compound assignment to a read-only global variable is reported like an assignment.
+// setup: readonly character.current.level: i32 = 7
+fn levelUp() {
+    character.current.level += 1; // expect error E0240: cannot assign to 'character.current.level' because it is read-only
+}

@@ -2,19 +2,26 @@ package be.imgn.script.internal.compiler;
 
 import be.imgn.script.Source;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
+import be.imgn.script.internal.codegen.ModuleClassEmitter.EmittedModule;
 import be.imgn.script.internal.codegen.ModuleSizeCheck;
+import be.imgn.script.internal.codegen.SnippetClassEmitter;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.lowering.Lowerer;
+import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.Checker;
+import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.Dependency;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.List;
+import java.util.function.Supplier;
 
-/// Runs the compiler stages on one module: lexer, parser, checker and, when there is no error, lowering and code
-/// generation.
+/// Runs the compiler stages on one module or snippet: lexer, parser, checker and, when there is no error, lowering
+/// and code generation.
 ///
 /// The checker runs even after syntax errors (on the statements that parsed), so that one run reports as many
 /// problems as possible.
@@ -22,29 +29,80 @@ public final class Compiler {
 
     private Compiler() {}
 
-    public static CompilationResult compile(Source source, String moduleName) {
+    /// Compiles `source` as the module `moduleName`, resolving global names against `globals`: a VM's live definitions
+    /// on its own thread, or a snapshot of them on any thread (design 7).
+    public static CompilationResult compile(Source source, String moduleName, GlobalScope globals) {
         var sourceText = new SourceText(source.name(), source.text());
         var diagnostics = new DiagnosticBag(sourceText);
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parse(sourceText, tokens, diagnostics);
-        var boundModule = Checker.check(syntax, moduleName, diagnostics);
+        var boundModule = Checker.check(syntax, moduleName, globals, diagnostics);
         if (diagnostics.hasErrors()) {
-            return new CompilationResult(moduleName, source.name(), diagnostics.diagnostics(), List.of());
+            return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
         var loweredModule = Lowerer.lower(boundModule);
         if (!ModuleSizeCheck.check(loweredModule, diagnostics)) {
-            return new CompilationResult(moduleName, source.name(), diagnostics.diagnostics(), List.of());
+            return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
+        return generate(
+                moduleName,
+                source.name(),
+                diagnostics,
+                () -> ModuleClassEmitter.emit(loweredModule),
+                boundModule.dependencies(),
+                0);
+    }
+
+    /// Compiles `source` as a snippet (milestone 2 design 6) that must produce `expected`, resolving global names
+    /// against `globals`, as [#compile(Source, String, GlobalScope)] does. The result's unit is named
+    /// [ScriptStacks#SNIPPET_NAME], and its one class is [SnippetClassEmitter#CLASS_NAME].
+    public static CompilationResult compileSnippet(Source source, ExpectedResult expected, GlobalScope globals) {
+        var unitName = ScriptStacks.SNIPPET_NAME;
+        var sourceText = new SourceText(source.name(), source.text());
+        var diagnostics = new DiagnosticBag(sourceText);
+        var tokens = Lexer.tokenize(sourceText, diagnostics);
+        var syntax = Parser.parseSnippet(sourceText, tokens, diagnostics);
+        var boundSnippet = Checker.checkSnippet(syntax, expected, globals, diagnostics);
+        if (diagnostics.hasErrors()) {
+            return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
+        }
+        var loweredSnippet = Lowerer.lower(boundSnippet);
+        if (!ModuleSizeCheck.check(loweredSnippet, diagnostics)) {
+            return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
+        }
+        return generate(
+                unitName,
+                source.name(),
+                diagnostics,
+                () -> SnippetClassEmitter.emit(loweredSnippet),
+                boundSnippet.dependencies(),
+                syntax.body().span().start());
+    }
+
+    /// Generates the class of a checked unit with `emitter`. A class that exceeds a JVM limit gets a diagnostic at
+    /// `limitOffset`.
+    private static CompilationResult generate(
+            String unitName,
+            String sourceName,
+            DiagnosticBag diagnostics,
+            Supplier<EmittedModule> emitter,
+            List<Dependency> dependencies,
+            int limitOffset) {
         try {
-            var moduleClass = new GeneratedClass(
-                    ModuleClassEmitter.classNameOf(moduleName), ModuleClassEmitter.emit(loweredModule));
-            return new CompilationResult(moduleName, source.name(), diagnostics.diagnostics(), List.of(moduleClass));
+            var emitted = emitter.get();
+            return new CompilationResult(
+                    unitName,
+                    sourceName,
+                    diagnostics.diagnostics(),
+                    List.of(emitted.moduleClass()),
+                    emitted.linkage(),
+                    dependencies);
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with
             // this exception, and a script must get a diagnostic, never a JVM error.
             var reason = "the class file exceeds a JVM limit (" + classFileLimitExceeded.getMessage() + ")";
-            diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, SourceSpan.emptyAt(0), reason);
-            return new CompilationResult(moduleName, source.name(), diagnostics.diagnostics(), List.of());
+            diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, SourceSpan.emptyAt(limitOffset), reason);
+            return CompilationResult.failed(unitName, sourceName, diagnostics.diagnostics());
         }
     }
 }

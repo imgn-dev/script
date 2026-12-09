@@ -2,49 +2,440 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
-import be.imgn.script.internal.compiler.Compiler;
-import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.runtime.HostCalls;
+import be.imgn.script.internal.runtime.HostTypes;
+import be.imgn.script.internal.runtime.SnippetInterfaces;
 import be.imgn.script.internal.runtime.VmRuntime;
+import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.vm.GlobalPaths;
+import java.lang.invoke.MethodHandle;
+import org.jspecify.annotations.Nullable;
 
 /// A VM: the long-lived state scripts run against. A VM is confined to one thread at a time and is not thread-safe.
+///
+/// Besides the modules installed in it, a VM holds **global definitions** that the host makes and every module and
+/// snippet of the VM sees: variables, read-only variables, constants and host functions, each under a path of
+/// identifiers separated by `.` (`gold`, `character.current.level`, `dice.roll`). A VM starts with the constants
+/// and host functions of its engine ([Engine.Builder]), which it cannot redefine. Every proper prefix of a defined
+/// path, such as `character` and `character.current`, is a **namespace**: scripts reach its members with `.`, but it
+/// is not a value. A path is either a definition or a namespace, never both.
+///
+/// ```java
+/// var gold = vm.defineVariable("gold", ScriptType.I32, 100);
+/// vm.defineReadOnlyVariable("character.current.level", ScriptType.I32, 3);
+/// vm.defineConstant("maxLevel", ScriptType.I32, 20);
+/// vm.load(Source.of("shop.script", "gold -= 10; print(\"${character.current.level} / ${maxLevel}\");"));
+/// gold.getInt(); // 90
+/// ```
+///
+/// A path can be defined again. With the same kind and signature (the same type and read-only flag for a variable,
+/// the same type and value for a constant, the same parameter and return types for a function), the definition is
+/// kept: a variable gets the new initial value and its handles stay valid, and a function's calls go to the new
+/// implementation. Otherwise the old definition is **retired** and the new one replaces it, unless a module
+/// that is installed or being installed uses the path, in which case the redefinition is rejected, so that
+/// installed code never sees a definition change type.
 ///
 /// @since 0.1.0
 public final class Vm {
 
+    private final Engine engine;
     private final VmRuntime runtime;
+    private final VmRandom random;
 
-    Vm(PrintSink printSink) {
-        this.runtime = new VmRuntime(printSink);
+    Vm(Engine engine, PrintSink printSink) {
+        this.engine = engine;
+        this.runtime = new VmRuntime(engine.state(), printSink);
+        this.random = new VmRandom(runtime.random());
     }
 
-    /// Compiles `source` as a module, installs it, and runs its top-level statements.
+    /// Compiles `source` as a module against this VM's current definitions, installs it, and runs its top-level
+    /// statements: the same as `install(engine.compile(source, definitions()))`.
     ///
     /// The module is named after the source (see [Source]). Installation is all or nothing: if compilation
     /// fails or the top-level statements trap, the module is not installed, and a module of the same name can
     /// be loaded later.
     ///
     /// @param source the module's source
+    /// @return the compiled module, with its warnings
     /// @throws NullPointerException if `source` is `null`
     /// @throws IllegalArgumentException if the module name derived from the source name is not an identifier,
     ///     or is a keyword
-    /// @throws IllegalStateException if a module of that name is already loaded in this VM
+    /// @throws IllegalStateException if a module of that name is installed or being installed in this VM
     /// @throws CompilationException if the source has compile errors; it carries every diagnostic
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
-    public void load(Source source) {
+    public CompiledModule load(Source source) {
         requireNonNull(source, "source");
-        var moduleName = ModuleNames.fromSourceName(source.name());
-        if (!ModuleNames.isValid(moduleName)) {
-            throw new IllegalArgumentException("'" + moduleName + "' (from source '" + source.name()
-                    + "') is not a valid module name: it must be an identifier and not a keyword");
+        var moduleName = Engine.moduleNameOf(source);
+        runtime.requireNameIsFree(moduleName);
+        var module = engine.compileModule(source, moduleName, runtime.globals().scope());
+        runtime.install(module.compilationResult());
+        return module;
+    }
+
+    /// Returns a snapshot of this VM's definitions, against which [Engine#compile(Source, VmDefinitions)] compiles
+    /// modules on any thread. The snapshot is immutable: later definitions do not change it.
+    ///
+    /// @return a snapshot of the current definitions
+    /// @since 0.1.0
+    public VmDefinitions definitions() {
+        return new VmDefinitions(engine, runtime.globals().snapshot());
+    }
+
+    /// Installs a module compiled by this VM's engine, and runs its top-level statements.
+    ///
+    /// The global definitions the module uses must still have the signatures they had in the snapshot it was
+    /// compiled against; definitions added since do not matter. Installation is all or nothing: if the top-level
+    /// statements trap, the module is not installed, and a module of the same name can be installed later.
+    ///
+    /// @param module the compiled module
+    /// @throws NullPointerException if `module` is `null`
+    /// @throws IllegalArgumentException if `module` was compiled by another engine
+    /// @throws IllegalStateException if a module of that name is installed or being installed in this VM
+    /// @throws DefinitionsChangedException if a global definition the module uses changed, or is not defined in
+    ///     this VM; it names the first such definition, in the order the module first uses them
+    /// @throws ScriptTrap if the module's top-level statements trap
+    /// @since 0.1.0
+    public void install(CompiledModule module) {
+        requireNonNull(module, "module");
+        if (module.engine() != engine) {
+            throw new IllegalArgumentException(
+                    "module '" + module.moduleName() + "' was compiled by another engine than this VM's");
         }
-        if (runtime.isInstalled(moduleName)) {
-            throw new IllegalStateException("a module named '" + moduleName + "' is already loaded");
+        runtime.install(module.compilationResult());
+    }
+
+    /// Defines a global variable that scripts can read and assign, or redefines one (see the class description).
+    ///
+    /// @param name the variable's path, such as `gold` or `character.current.level`
+    /// @param type the variable's type; not [ScriptType#VOID]
+    /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
+    ///     for `bool`, a `String` for `string`
+    /// @return the handle of the variable
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], or
+    ///     `initialValue` is not of the exact class of `type`
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
+    ///     changes the definition while an installed module uses it
+    /// @since 0.1.0
+    public GlobalVariable defineVariable(String name, ScriptType type, Object initialValue) {
+        return define(name, type, initialValue, false);
+    }
+
+    /// Defines a global variable that scripts can read but not assign, or redefines one (see the class
+    /// description). The host can still set it, for example every frame, through the returned handle.
+    ///
+    /// @param name the variable's path, such as `character.current.level`
+    /// @param type the variable's type; not [ScriptType#VOID]
+    /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
+    ///     for `bool`, a `String` for `string`
+    /// @return the handle of the variable
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], or
+    ///     `initialValue` is not of the exact class of `type`
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
+    ///     changes the definition while an installed module uses it
+    /// @since 0.1.0
+    public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, Object initialValue) {
+        return define(name, type, initialValue, true);
+    }
+
+    /// Defines a global constant, or redefines one (see the class description). Scripts use a constant like one
+    /// they declare with `const`: each use compiles to its value, and it may appear in the initialiser of a
+    /// `const`.
+    ///
+    /// A `float` value compares by its bits: every NaN is the same value, and `-0.0f` differs from `0.0f`.
+    ///
+    /// @param name the constant's path, such as `maxLevel`
+    /// @param type the constant's type; not [ScriptType#VOID]
+    /// @param value the constant's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for
+    ///     `bool`, a `String` for `string`
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], `value` is not
+    ///     of the exact class of `type`, or a string longer than 65535 bytes in the class file's modified UTF-8
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
+    ///     changes the definition while an installed module uses it
+    /// @since 0.1.0
+    public void defineConstant(String name, ScriptType type, Object value) {
+        DefinitionChecks.checkConstant(name, type, value);
+        runtime.globals().defineConstant(name, HostTypes.toType(type), value);
+    }
+
+    /// Defines a host function that scripts call by its path, or redefines one (see the class description).
+    ///
+    /// The handle's type gives the function's signature: each parameter is an `int` (`i32`), `float` (`f32`),
+    /// `boolean` (`bool`) or `String` (`string`), and the return type one of those, or `void` for a function
+    /// without a value. Scripts call it with exactly those types; the arguments and the result are never boxed.
+    ///
+    /// ```java
+    /// var type = MethodType.methodType(int.class, int.class, int.class);
+    /// vm.defineFunction("arithmetic.add", MethodHandles.lookup().findStatic(Math.class, "addExact", type));
+    /// ```
+    ///
+    /// An exception the function throws becomes a [TrapKind#JAVA_EXCEPTION] trap at the script call, and a `null`
+    /// returned for a `String` a [TrapKind#JAVA_RETURNED_NULL] trap; a [ScriptTrap] it throws passes through. A
+    /// host function may call back into this VM: call script code, use globals, even define globals or load
+    /// modules. Loading a module compiles it at the script's current stack depth, so a host function should not do
+    /// that deep in a script's recursion.
+    ///
+    /// Redefining the function with the same signature makes every call, from code installed before or after, use
+    /// the new implementation from its next call.
+    ///
+    /// @param name the function's path, such as `roll` or `dice.roll`
+    /// @param implementation the function's implementation
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `name` is not a valid path, or a parameter or the return type of
+    ///     `implementation` has no script type
+    /// @throws IllegalStateException if the path is a namespace, extends a definition, or is defined by the engine,
+    ///     or if the redefinition changes the definition while an installed module uses it
+    /// @since 0.1.0
+    public void defineFunction(String name, MethodHandle implementation) {
+        var signature = DefinitionChecks.functionSignature(name, implementation);
+        runtime.defineFunction(name, signature, implementation);
+    }
+
+    /// Defines a host function implemented by an instance of a host functional interface, or redefines one: the
+    /// convenient form for lambdas.
+    ///
+    /// ```java
+    /// public interface Roll { int roll(String dice); }
+    /// vm.defineFunction("roll", Roll.class, dice -> Dice.roll(dice));
+    /// ```
+    ///
+    /// The interface must be public, not sealed, in a package its module exports to everyone (any package on the
+    /// class path), and have exactly one abstract method, not counting those that match a public method of
+    /// [Object], such as a redeclared `equals`. That method's parameter and return types give the function's
+    /// signature, as for [#defineFunction(String, MethodHandle)]. A generic interface's erased types do not map:
+    /// `Supplier<String>` returns an `Object`, so a `string` result needs an interface of its own.
+    ///
+    /// @param <F> the interface's type
+    /// @param name the function's path, such as `roll` or `dice.roll`
+    /// @param functionalInterface the host interface
+    /// @param implementation the function's implementation
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `name` is not a valid path, `functionalInterface` is not a host
+    ///     interface, `implementation` does not implement it, or a parameter or the return type of its method has
+    ///     no script type
+    /// @throws IllegalStateException if the path is a namespace, extends a definition, or is defined by the engine,
+    ///     or if the redefinition changes the definition while an installed module uses it
+    /// @since 0.1.0
+    public <F> void defineFunction(String name, Class<F> functionalInterface, F implementation) {
+        defineFunction(name, DefinitionChecks.boundImplementation(name, functionalInterface, implementation));
+    }
+
+    /// Returns a handle on the global variable `name`.
+    ///
+    /// @param name the variable's path
+    /// @return a handle of the variable
+    /// @throws NullPointerException if `name` is `null`
+    /// @throws IllegalArgumentException if `name` is not a valid path, is not defined, or names a namespace, a
+    ///     constant or a function
+    /// @since 0.1.0
+    public GlobalVariable variable(String name) {
+        requireNonNull(name, "name");
+        GlobalPaths.validate(name);
+        return new GlobalVariable(runtime.globals().variable(name));
+    }
+
+    /// Returns an entry point into an exported function of an installed module: an instance of a host functional
+    /// interface whose method calls the function. Arguments and results are passed unboxed.
+    ///
+    /// ```java
+    /// public interface Update { void update(float dt); }
+    /// Update update = vm.function("game", "update", Update.class);
+    /// update.update(0.016f); // calls `export fn update(dt: f32)` of the module `game`
+    /// ```
+    ///
+    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
+    /// the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
+    /// `string`), and return the function's type, or `void` to discard the result. JDK interfaces fit where
+    /// their types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its
+    /// own, since the JDK has no `float` functional interfaces.
+    ///
+    /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. Its first call may
+    /// make the JVM generate classes for its method type at the depth of that call; so, as for loading a module, a
+    /// host function should not create an entry point, nor call a new one for the first time, deep in a script's
+    /// recursion.
+    ///
+    /// @param <F> the interface's type
+    /// @param moduleName the name of the installed module
+    /// @param functionName the name of the exported function
+    /// @param functionalInterface the host interface
+    /// @return an implementation of `functionalInterface` that calls the function
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a host
+    ///     interface, no module of that name is installed (a module whose top-level statements are running is not
+    ///     installed yet), the module exports no function of that name, or the interface's method does not match
+    ///     the function's signature; the message then shows both
+    /// @since 0.1.0
+    public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
+        requireNonNull(moduleName, "moduleName");
+        requireNonNull(functionName, "functionName");
+        requireNonNull(functionalInterface, "functionalInterface");
+        HostCalls.validateFunctionName(functionName);
+        return runtime.function(moduleName, functionName, functionalInterface);
+    }
+
+    /// Calls an exported function of an installed module with boxed arguments: the convenient form of
+    /// [#function(String, String, Class)] for occasional calls.
+    ///
+    /// ```java
+    /// var total = (Integer) vm.call("game", "add", 2, 3); // calls `export fn add(a: i32, b: i32) -> i32`
+    /// ```
+    ///
+    /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    ///
+    /// @param moduleName the name of the installed module
+    /// @param functionName the name of the exported function
+    /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
+    ///     `Boolean` for `bool`, a `String` for `string`
+    /// @return the result, boxed the same way, or `null` for a function without a return type
+    /// @throws NullPointerException if an argument, or an element of `arguments`, is `null`
+    /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
+    ///     installed (a module whose top-level statements are running is not installed yet), the module exports
+    ///     no function of that name, `arguments` has not one element per parameter, or an argument is not of the
+    ///     exact class of its parameter's type
+    /// @throws ScriptTrap if the call traps
+    /// @since 0.1.0
+    public @Nullable Object call(String moduleName, String functionName, Object... arguments) {
+        requireNonNull(moduleName, "moduleName");
+        requireNonNull(functionName, "functionName");
+        requireNonNull(arguments, "arguments");
+        for (var index = 0; index < arguments.length; index++) {
+            requireNonNull(arguments[index], "argument " + (index + 1));
         }
-        var compiled = Compiler.compile(source, moduleName);
-        if (compiled.hasErrors()) {
-            throw new CompilationException(source.name(), compiled.diagnostics());
+        HostCalls.validateFunctionName(functionName);
+        return runtime.call(moduleName, functionName, arguments);
+    }
+
+    /// Returns a handle on the snippet `text`: an instance of a host functional interface whose method evaluates the
+    /// snippet on each call and returns its result. Results are passed unboxed.
+    ///
+    /// ```java
+    /// var check = "roll(\"1d20\") + character.current.MOD >= 12";
+    /// BooleanSupplier condition = vm.snippet(check, BooleanSupplier.class);
+    /// if (condition.getAsBoolean()) { ... }
+    /// ```
+    ///
+    /// A snippet is the contents of a block: statements, each ending with `;` (the last one too), then an optional
+    /// trailing expression. It sees this VM's global definitions and the predeclared names, such as `print` and
+    /// `random`; its `let`, `var` and `const` declare locals. The interface follows the rules of
+    /// [#defineFunction(String, Class, Object)]; its method takes no parameters, and its return type states the
+    /// snippet's result: `int` (`i32`), `float` (`f32`), `boolean` (`bool`) or `String` (`string`) for a snippet
+    /// that must end with a trailing expression of exactly that type, or `void` for a statement block (`Runnable`).
+    /// The snippet is compiled now, unless this VM or its engine has it in its snippet cache already.
+    ///
+    /// The handle stays valid for the life of the VM, whatever happens to the definitions it uses. After a
+    /// redefinition that retired one of them, its next call compiles the snippet again (or finds it in a cache), so
+    /// **a call of the handle may compile**, and throws a [CompilationException] if the snippet no longer compiles;
+    /// a later call tries again. A host that calls handles from host functions deep in a script's recursion should
+    /// precompile them with [Engine#compileSnippet(String, ScriptType, VmDefinitions)] after changing definitions,
+    /// so that their next call only installs the compiled snippet. A trap in a call is thrown as a
+    /// [ScriptTrap], and a stack overflow becomes a [TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    ///
+    /// @param <F> the interface's type
+    /// @param text the snippet's text
+    /// @param functionalInterface the host interface
+    /// @return an implementation of `functionalInterface` that evaluates the snippet
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `functionalInterface` is not a host interface, or its method takes
+    ///     parameters or returns a type with no script type
+    /// @throws CompilationException if the snippet has compile errors, among them a result that is not of the
+    ///     interface's return type; it carries every diagnostic
+    /// @since 0.1.0
+    public <F> F snippet(String text, Class<F> functionalInterface) {
+        requireNonNull(text, "text");
+        requireNonNull(functionalInterface, "functionalInterface");
+        var resultType = SnippetInterfaces.resultTypeOf(functionalInterface);
+        return runtime.snippets().handle(text, ExpectedResult.of(HostTypes.toType(resultType)), functionalInterface);
+    }
+
+    /// Installs a snippet compiled by this VM's engine, and returns a handle on it: the same as
+    /// [#snippet(String, Class)], for a snippet compiled in the background with
+    /// [Engine#compileSnippet(String, ScriptType, VmDefinitions)]. A snippet compiled with no stated result
+    /// type, by [Engine#compileSnippet(String, VmDefinitions)], has no handle: it only fills the engine's cache for
+    /// [#evaluate(String)].
+    ///
+    /// The global definitions the snippet uses must still have the signatures they had in the snapshot it was
+    /// compiled against; definitions added since do not matter. The interface's method must return the type the
+    /// snippet was compiled for. Like any handle, the returned one may compile the snippet's text again at a call
+    /// after a redefinition retired a definition it uses.
+    ///
+    /// @param <F> the interface's type
+    /// @param snippet the compiled snippet
+    /// @param functionalInterface the host interface
+    /// @return an implementation of `functionalInterface` that evaluates the snippet
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `snippet` was compiled by another engine or with no stated result
+    ///     type, `functionalInterface` is not a host interface, its method takes parameters, or its return type is
+    ///     not the snippet's result type
+    /// @throws DefinitionsChangedException if a global definition the snippet uses changed, or is not defined in
+    ///     this VM; it names the first such definition, in the order the snippet first uses them
+    /// @since 0.1.0
+    public <F> F snippet(CompiledSnippet snippet, Class<F> functionalInterface) {
+        requireNonNull(snippet, "snippet");
+        requireNonNull(functionalInterface, "functionalInterface");
+        if (snippet.engine() != engine) {
+            throw new IllegalArgumentException("the snippet was compiled by another engine than this VM's");
         }
-        runtime.install(compiled);
+        var compiledType = snippet.resultType()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "the snippet was compiled with no stated result type, so it cannot be given a typed handle; "
+                                + "compile it with a result type"));
+        var interfaceType = SnippetInterfaces.resultTypeOf(functionalInterface);
+        if (!interfaceType.equals(compiledType)) {
+            throw new IllegalArgumentException("the snippet was compiled for the result type '" + compiledType
+                    + "', but the method of " + functionalInterface.getName() + " returns '" + interfaceType + "'");
+        }
+        return runtime.snippets().handle(snippet.key(), snippet.compilationResult(), functionalInterface);
+    }
+
+    /// Evaluates the snippet `text` with no stated result type, and returns its result: the convenient form for a
+    /// console or a one-off condition.
+    ///
+    /// ```java
+    /// vm.evaluate("gold += 100; gold"); // 200, an Integer
+    /// ```
+    ///
+    /// The snippet's trailing expression, if it has a value, gives the result, whatever its type; otherwise the
+    /// snippet has no value. A statement ends with `;`, the last one too: `gold += 100` is a compile error, and
+    /// `gold += 100;` a snippet without a value. It is compiled, unless this VM or its engine has it in its snippet
+    /// cache already (see [#snippet(String, Class)] for what a snippet sees); a host fills the engine's cache ahead
+    /// of time with [Engine#compileSnippet(String, VmDefinitions)]. A stack overflow becomes a
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    ///
+    /// @param text the snippet's text
+    /// @return the result, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for `bool`, a `String`
+    ///     for `string`; `null` without a value
+    /// @throws NullPointerException if `text` is `null`
+    /// @throws CompilationException if the snippet has compile errors; it carries every diagnostic
+    /// @throws ScriptTrap if the snippet traps
+    /// @since 0.1.0
+    public @Nullable Object evaluate(String text) {
+        requireNonNull(text, "text");
+        return runtime.snippets().evaluate(text);
+    }
+
+    /// Returns this VM's random generator: the one scripts draw from with `random`, so that host functions, such as
+    /// a dice roller, draw from the same deterministic sequence. A new VM's generator is seeded with `0`; the host
+    /// seeds it with [VmRandom#seed(long)].
+    ///
+    /// @return the generator of this VM, always the same object
+    /// @since 0.1.0
+    public VmRandom random() {
+        return random;
+    }
+
+    VmRuntime runtime() {
+        return runtime;
+    }
+
+    private GlobalVariable define(String name, ScriptType type, Object initialValue, boolean readOnly) {
+        DefinitionChecks.checkValueDefinition(
+                name, type, initialValue, "initialValue", "the initial value of '" + name + "'");
+        return new GlobalVariable(
+                runtime.globals().defineVariable(name, HostTypes.toType(type), readOnly, initialValue));
     }
 }

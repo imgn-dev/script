@@ -5,18 +5,33 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.runtime.SandboxAudit;
+import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.GlobalState;
+import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.constantpool.ConstantDynamicEntry;
+import java.lang.classfile.constantpool.IntegerEntry;
+import java.lang.classfile.constantpool.LoadableConstantEntry;
 import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LineNumber;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.List;
@@ -203,7 +218,8 @@ class EmitterTest {
     void deadCodeIsAnInternalError() {
         var source = new SourceText("test.script", "fn f() -> i32 { return 1; print(2); }");
         var bag = new DiagnosticBag(source);
-        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", bag);
+        var module =
+                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
         assertThat(bag.hasErrors()).isFalse();
 
         assertThatThrownBy(() -> ModuleClassEmitter.emit(module))
@@ -220,12 +236,216 @@ class EmitterTest {
         assertThat(lineNumbers(model)).containsExactly(2, 4, 5);
     }
 
+    @Test
+    void aModuleVariableReadLoadsItsCellAndCallsGet() {
+        var model = compile("var score = 1;\nfn current() -> i32 { return score; }");
+
+        var instructions = method(model, "current")
+                .code()
+                .orElseThrow()
+                .elementStream()
+                .filter(element -> element instanceof Instruction)
+                .map(element -> ((Instruction) element).opcode())
+                .toList();
+        assertThat(instructions).containsExactly(Opcode.LDC, Opcode.INVOKEVIRTUAL, Opcode.IRETURN);
+        var cell =
+                (ConstantDynamicEntry) constantLoads(method(model, "current")).getFirst();
+        assertThat(cell.name().stringValue()).isEqualTo("score");
+        assertThat(cell.typeSymbol().descriptorString()).isEqualTo("Lbe/imgn/script/internal/runtime/support/I32Cell;");
+    }
+
+    @Test
+    void eachModuleVariableHasAPrivateInitializerMethodReturningItsValue() {
+        var model = compile("var count = 1;\nlet ratio = 0.5;\nvar ready = true;\nlet name = \"a\";\nprint(count);");
+
+        var initializers = model.methods().stream()
+                .filter(method -> method.methodName().stringValue().startsWith("$init$"))
+                .toList();
+        assertThat(initializers)
+                .extracting(method ->
+                        method.methodName().stringValue() + method.methodType().stringValue())
+                .containsExactly(
+                        "$init$count()I", "$init$ratio()F", "$init$ready()Z", "$init$name()Ljava/lang/String;");
+        assertThat(initializers)
+                .allSatisfy(method -> assertThat(method.flags().flags())
+                        .containsExactlyInAnyOrder(AccessFlag.PRIVATE, AccessFlag.STATIC));
+    }
+
+    @Test
+    void moduleVariablesAreNotLocalVariables() {
+        var model = compile("var score = 1;\n{ let local = score; print(local); }");
+
+        assertThat(localVariablesOf(method(model, "$initialize"))).containsExactly("local:I");
+    }
+
+    @Test
+    void codeUsingModuleVariablesVerifiesAndPassesTheSandboxAudit() {
+        var bytes = compiledBytes("""
+                var count = 1;
+                var ratio = 0.5;
+                var ready = false;
+                var name = "a";
+                fn update() { count += 1; ratio *= 2.0; ready = !ready; name += "b"; }
+                update();
+                print("${count} ${ratio} ${ready} ${name}");
+                var late = { while true { } 1 };
+                """);
+
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(SandboxAudit.violations(bytes)).isEmpty();
+    }
+
+    /// Linkage entries are numbered in the order the generated code first uses them, so the same source gives the
+    /// same bytes; the VM services are an entry only for a module that prints.
+    @Test
+    void linkageEntriesAreNumberedInOrderOfFirstUse() {
+        var withoutPrint =
+                Compiler.compile(Source.of("test.script", "var a = 1;\nvar b = 2;\nb = a;"), "test", GlobalScope.EMPTY);
+        var withPrint = Compiler.compile(
+                Source.of("test.script", "var a = 1;\nfn show() { print(a); }\nvar b = a;\nshow();"),
+                "test",
+                GlobalScope.EMPTY);
+
+        assertThat(withoutPrint.linkage())
+                .containsExactly(
+                        new LinkageRequest.ModuleVariable("a", BuiltinType.I32),
+                        new LinkageRequest.ModuleVariable("b", BuiltinType.I32));
+        assertThat(withPrint.linkage())
+                .containsExactly(
+                        new LinkageRequest.Services(),
+                        new LinkageRequest.ModuleVariable("a", BuiltinType.I32),
+                        new LinkageRequest.ModuleVariable("b", BuiltinType.I32));
+        var model = ClassFile.of().parse(withPrint.classes().getFirst().classBytes());
+        assertThat(constantLoads(method(model, "show")))
+                .extracting(constant -> ((ConstantDynamicEntry) constant).name().stringValue())
+                .containsExactly("services", "a");
+    }
+
+    /// A global variable is reached like a module variable, through a linkage entry named after its path with each
+    /// `.` replaced by `$`, since a class file's member names cannot contain `.` (plan amendment 1).
+    @Test
+    void aDottedGlobalVariableIsALinkageEntryNamedWithDollars() {
+        var globals = new GlobalState();
+        globals.defineVariable("character.current.MOD", BuiltinType.I32, false, 3);
+        globals.defineConstant("rules.bonus", BuiltinType.I32, 2);
+        var result = Compiler.compile(Source.of("test.script", """
+                        fn current() -> i32 { return character.current.MOD; }
+                        fn raise() { character.current.MOD += rules.bonus; }
+                        raise();
+                        print(current());
+                        """), "test", globals.scope());
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var bytes = result.classes().getFirst().classBytes();
+        var model = ClassFile.of().parse(bytes);
+
+        assertThat(result.linkage())
+                .contains(new LinkageRequest.GlobalVariable(
+                        "character.current.MOD", new VariableSignature(BuiltinType.I32, false)));
+        assertThat(opcodes(method(model, "current"))).containsExactly(Opcode.LDC, Opcode.INVOKEVIRTUAL, Opcode.IRETURN);
+        var cell =
+                (ConstantDynamicEntry) constantLoads(method(model, "current")).getFirst();
+        assertThat(cell.name().stringValue()).isEqualTo("character$current$MOD");
+        assertThat(cell.typeSymbol().descriptorString()).isEqualTo("Lbe/imgn/script/internal/runtime/support/I32Cell;");
+        assertThat(constantLoads(method(model, "raise")))
+                .filteredOn(ConstantDynamicEntry.class::isInstance)
+                .extracting(constant -> ((ConstantDynamicEntry) constant).name().stringValue())
+                .containsExactly("character$current$MOD", "character$current$MOD");
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(SandboxAudit.violations(bytes)).isEmpty();
+    }
+
+    /// A host function call is an `invokedynamic` named after the function's path with each `.` replaced by `$`
+    /// (plan amendment 1), whose type is the function's JVM type and whose bootstrap method is `Linkage.callSite`
+    /// with the index of the function's linkage entry (design 4.1).
+    @Test
+    void aDottedHostFunctionCallIsAnInvokedynamicNamedWithDollars() {
+        var globals = new GlobalState();
+        var signature = new FunctionSignature(List.of(BuiltinType.I32, BuiltinType.STRING), BuiltinType.I32);
+        globals.defineFunction(
+                "dice.roll",
+                signature,
+                MethodHandles.dropArguments(MethodHandles.constant(int.class, 4), 0, int.class, String.class));
+        var result = Compiler.compile(Source.of("test.script", """
+                        fn twice() -> i32 { return dice.roll(1, "d6") + dice.roll(2, "d8"); }
+                        print(twice());
+                        """), "test", globals.scope());
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var bytes = result.classes().getFirst().classBytes();
+        var model = ClassFile.of().parse(bytes);
+
+        assertThat(result.linkage())
+                .containsExactly(
+                        new LinkageRequest.GlobalFunction("dice.roll", signature), new LinkageRequest.Services());
+        var callSites = method(model, "twice")
+                .code()
+                .orElseThrow()
+                .elementStream()
+                .filter(InvokeDynamicInstruction.class::isInstance)
+                .map(element -> ((InvokeDynamicInstruction) element).invokedynamic())
+                .toList();
+        assertThat(callSites).hasSize(2);
+        for (var callSite : callSites) {
+            assertThat(callSite.name().stringValue()).isEqualTo("dice$roll");
+            assertThat(callSite.typeSymbol().descriptorString()).isEqualTo("(ILjava/lang/String;)I");
+            var bootstrap = callSite.bootstrap();
+            assertThat(bootstrap.bootstrapMethod().asSymbol().methodName())
+                    .isEqualTo(CompilerRuntime.LINKAGE_CALL_SITE.name());
+            assertThat(bootstrap.arguments())
+                    .singleElement()
+                    .satisfies(argument ->
+                            assertThat(((IntegerEntry) argument).intValue()).isZero());
+        }
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(SandboxAudit.violations(bytes)).isEmpty();
+    }
+
+    /// A function of `random` loads the VM's generator, a linkage entry named `random`, then its arguments, and calls
+    /// the generator's method (design 8.1).
+    @Test
+    void aRandomCallLoadsTheGeneratorAndCallsItsMethod() {
+        var result = Compiler.compile(Source.of("test.script", """
+                        fn roll(sides: i32) -> i32 { return random.nextI32(sides); }
+                        fn spread() -> f32 { return random.range(-1.0, 1.0); }
+                        print(roll(6) + random.range(1, 6));
+                        print(spread() + random.nextF32());
+                        """), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var bytes = result.classes().getFirst().classBytes();
+        var model = ClassFile.of().parse(bytes);
+
+        assertThat(result.linkage()).containsOnlyOnce(new LinkageRequest.Random());
+        assertThat(opcodes(method(model, "roll")))
+                .containsExactly(Opcode.LDC, Opcode.ILOAD_0, Opcode.INVOKEVIRTUAL, Opcode.IRETURN);
+        var generator =
+                (ConstantDynamicEntry) constantLoads(method(model, "roll")).getFirst();
+        assertThat(generator.name().stringValue()).isEqualTo("random");
+        assertThat(generator.typeSymbol()).isEqualTo(CompilerRuntime.DETERMINISTIC_RANDOM);
+        var calls = method(model, "spread")
+                .code()
+                .orElseThrow()
+                .elementStream()
+                .filter(InvokeInstruction.class::isInstance)
+                .map(element -> ((InvokeInstruction) element).name().stringValue()
+                        + ((InvokeInstruction) element).typeSymbol().descriptorString())
+                .toList();
+        assertThat(calls).containsExactly("rangeF32(FF)F");
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(SandboxAudit.violations(bytes)).isEmpty();
+    }
+
+    @Test
+    void aRandomCallIsAttributedToItsLine() {
+        var model = compile("print(1 +\n    random.nextI32(\n    0));");
+
+        assertThat(lineNumbersBeforeCallsOf(model, "nextI32")).containsExactly(2);
+    }
+
     private static ClassModel compile(String text) {
         return ClassFile.of().parse(compiledBytes(text));
     }
 
     private static byte[] compiledBytes(String text) {
-        var result = Compiler.compile(Source.of("test.script", text), "test");
+        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY);
         // Some cases have unreachable code on purpose, which is only a warning.
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         return result.classes().getFirst().classBytes();
@@ -254,6 +474,26 @@ class EmitterTest {
                 .filter(method -> method.methodName().equalsString(name))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private static List<Opcode> opcodes(MethodModel method) {
+        return method.code()
+                .orElseThrow()
+                .elementStream()
+                .filter(element -> element instanceof Instruction)
+                .map(element -> ((Instruction) element).opcode())
+                .toList();
+    }
+
+    /// Returns the constants `method` loads with `ldc`, in code order.
+    private static List<LoadableConstantEntry> constantLoads(MethodModel method) {
+        var constants = new ArrayList<LoadableConstantEntry>();
+        for (var element : method.code().orElseThrow()) {
+            if (element instanceof ConstantInstruction.LoadConstantInstruction load) {
+                constants.add(load.constantEntry());
+            }
+        }
+        return constants;
     }
 
     private static List<String> localVariablesOf(MethodModel method) {

@@ -2,9 +2,10 @@
 /// Class-File API and run against a persistent VM.
 ///
 /// JSpecify is required statically only: its annotations document the exported API's nullness and are not needed at
-/// run time.
+/// run time. The requirement is transitive, so that a host compiled against the API reads the annotations its
+/// signatures carry.
 module be.imgn.script {
-    requires static org.jspecify;
+    requires static transitive org.jspecify;
 
     exports be.imgn.script;
 }

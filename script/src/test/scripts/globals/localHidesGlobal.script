@@ -1,0 +1,9 @@
+// A local variable hides a global of the same name; the global is unchanged.
+// setup: variable gold: i32 = 100
+fn spend() {
+    var gold = 1;
+    gold += 1;
+    print(gold);
+}
+spend(); // expect: 2
+print(gold); // expect: 100

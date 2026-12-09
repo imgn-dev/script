@@ -1,0 +1,8 @@
+// A string variable holds its initialiser's value from the start: functions called afterwards see it.
+var greeting = "hello";
+fn shout() -> string {
+    return greeting + "!";
+}
+print(shout()); // expect: hello!
+greeting = "bye";
+print(shout()); // expect: bye!

@@ -1,0 +1,4 @@
+// A global constant with a dotted path folds like any constant.
+// setup: constant rules.maxPartySize: i32 = 4
+const seats = rules.maxPartySize + 1;
+print(seats); // expect: 5

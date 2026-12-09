@@ -1,0 +1,3 @@
+// A module variable and a constant cannot have the same name.
+const limit = 10;
+var limit = 20; // expect error E0214: 'limit' is already defined in this scope

@@ -1,0 +1,4 @@
+// A host function is called like a script function, with exactly typed arguments.
+// setup: function add
+print(add(2, 3)); // expect: 5
+print(add(-7, add(1, 1))); // expect: -5

@@ -1,35 +1,76 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
 import java.lang.classfile.CodeBuilder;
+import java.lang.constant.ClassDesc;
 import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodHandleDesc;
+import java.lang.constant.MethodTypeDesc;
 
 /// Emits references to the compiler runtime, always through the members [CompilerRuntime] lists, so that generated
 /// code cannot reference anything else by accident.
 final class RuntimeReferences {
 
-    /// The index of the VM services object in every linkage table (DESIGN.md 5.2).
-    private static final int VM_SERVICES_LINKAGE_INDEX = 0;
+    /// The bootstrap of every linkage constant: `Linkage.entry`, which returns an entry of the unit's linkage list.
+    private static final DirectMethodHandleDesc LINKAGE_ENTRY_BOOTSTRAP = MethodHandleDesc.ofMethod(
+            DirectMethodHandleDesc.Kind.STATIC,
+            CompilerRuntime.LINKAGE_ENTRY.owner(),
+            CompilerRuntime.LINKAGE_ENTRY.name(),
+            CompilerRuntime.LINKAGE_ENTRY.type());
 
-    private static final DynamicConstantDesc<Object> VM_SERVICES_CONSTANT = DynamicConstantDesc.ofNamed(
-            MethodHandleDesc.ofMethod(
-                    DirectMethodHandleDesc.Kind.STATIC,
-                    CompilerRuntime.LINKAGE_ENTRY.owner(),
-                    CompilerRuntime.LINKAGE_ENTRY.name(),
-                    CompilerRuntime.LINKAGE_ENTRY.type()),
-            "vmServices",
-            CompilerRuntime.VM_SERVICES,
-            VM_SERVICES_LINKAGE_INDEX);
+    /// The bootstrap of every call of a host function: `Linkage.callSite`, which returns the call site that is an entry
+    /// of the unit's linkage list.
+    private static final DirectMethodHandleDesc LINKAGE_CALL_SITE_BOOTSTRAP = MethodHandleDesc.ofMethod(
+            DirectMethodHandleDesc.Kind.STATIC,
+            CompilerRuntime.LINKAGE_CALL_SITE.owner(),
+            CompilerRuntime.LINKAGE_CALL_SITE.name(),
+            CompilerRuntime.LINKAGE_CALL_SITE.type());
+
+    /// The name of the dynamic constant of the VM services; the name only documents a constant in the class file.
+    private static final String SERVICES_CONSTANT_NAME = "services";
+
+    /// The name of the dynamic constant of the VM's random generator: the namespace's name (plan amendment 1).
+    private static final String RANDOM_CONSTANT_NAME = "random";
 
     private RuntimeReferences() {}
 
-    /// Pushes the VM's services object. It is a dynamic constant, so after the first execution the JIT treats it as a
-    /// constant.
-    static void loadVmServices(CodeBuilder code) {
-        code.ldc(VM_SERVICES_CONSTANT);
+    /// Pushes the VM's services object.
+    static void loadVmServices(EmissionContext context) {
+        loadLinkageEntry(context, new LinkageRequest.Services(), SERVICES_CONSTANT_NAME, CompilerRuntime.VM_SERVICES);
+    }
+
+    /// Pushes the VM's random generator.
+    static void loadRandomGenerator(EmissionContext context) {
+        loadLinkageEntry(
+                context, new LinkageRequest.Random(), RANDOM_CONSTANT_NAME, CompilerRuntime.DETERMINISTIC_RANDOM);
+    }
+
+    /// Pushes the cell of the variable `request`, an object of class `cellClass`, through a linkage constant named
+    /// `constantName`, which must be a valid name in a class file.
+    static void loadCell(EmissionContext context, LinkageRequest request, String constantName, ClassDesc cellClass) {
+        loadLinkageEntry(context, request, constantName, cellClass);
+    }
+
+    /// Pushes the linkage entry of `request`, numbered at its first use in the unit. It is a dynamic constant, so after
+    /// the first execution the JIT treats it as a constant.
+    private static void loadLinkageEntry(
+            EmissionContext context, LinkageRequest request, String constantName, ClassDesc type) {
+        var index = context.linkage().indexOf(request);
+        context.code().ldc(DynamicConstantDesc.ofNamed(LINKAGE_ENTRY_BOOTSTRAP, constantName, type, index));
+    }
+
+    /// Calls the host function `request` with the arguments on the stack, through an `invokedynamic` named
+    /// `callName`, which must be a valid name in a class file, whose call site is the function's linkage entry
+    /// (design 3.3). The bootstrap runs once per instruction; afterwards the call goes straight to the call site's
+    /// target.
+    static void invokeHostFunction(
+            EmissionContext context, LinkageRequest.GlobalFunction request, String callName, MethodTypeDesc type) {
+        var index = context.linkage().indexOf(request);
+        context.code().invokedynamic(DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
     }
 
     static void invokeStatic(CodeBuilder code, RuntimeMember member) {

@@ -1,0 +1,4 @@
+// A typed snippet without a trailing expression produces no value; the error is at the end of its last token.
+// snippet: i32
+let x = 1;
+// expect error E0242 at 3:11: the snippet must produce a value of type 'i32' but produces no value

@@ -1,0 +1,3 @@
+// A global variable the host defines is visible to the module, with its value.
+// setup: variable gold: i32 = 120
+print(gold); // expect: 120

@@ -1,45 +1,127 @@
 package be.imgn.script.internal.runtime;
 
+import static java.util.Objects.requireNonNull;
+import static java.util.Objects.requireNonNullElse;
+
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
-import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.TrapKind;
+import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
+import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
-import java.lang.invoke.MethodHandleProxies;
+import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntBinaryOperator;
+import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
+import org.jspecify.annotations.Nullable;
 
-/// Runs in a JVM of its own, started by [WarmUpCoverageTest] with class initialisation logged: it runs the warm-up,
-/// compiles and installs a module, initialises [Start], calls every support method with extreme arguments and runs
-/// the module's generated code (prints, calls, traps, a stack overflow), then initialises [End]. A class initialised
-/// between the two markers is one the warm-up missed, which a script could initialise first at the edge of the stack
-/// (design 4).
+/// Runs in a JVM of its own, started by [WarmUpCoverageTest] with class initialisation logged: it runs the
+/// warm-up, defines globals and host functions, compiles and installs a module, creates snippet handles,
+/// initialises [Start], calls every support method with extreme arguments and runs the module's generated code
+/// (prints, calls, module and global variables, host functions, `random`, traps, a stack overflow), deep in a
+/// recursion the paths by which the host and scripts call each other (host functions of the warm-up's shapes and
+/// of new ones, calls back into the module, snippet handles of each result shape across an invalidation,
+/// evaluations), then initialises [End]. A class initialised between the two markers is one the warm-up missed,
+/// which a script could initialise first at the edge of the stack (design 4, milestone 2 design 10.2).
+///
+/// It exits with a failure if a path did not end as it should, so that the check cannot pass by skipping one.
 public final class ClassInitialisationProbe {
 
-    /// Mode 0 returns at once. It runs before [Start], so that the host's first call of the exported function, which
-    /// links the handle and the proxy on the host's side, stays out of the check. Other modes run generated code.
+    /// Mode 0 of `run`, and path 0 of `deep`, return at once. They run before [Start], so that the host's first
+    /// call of each typed entry point, which links the handle and the proxy on the host's side, stays out of the
+    /// check. Other modes and paths run generated code.
+    ///
+    /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
+    /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
+    /// they were defined), and host functions that call back into the module and run snippets; paths 2 to 5 end
+    /// with the traps of host functions, from the warm-up's shapes and from the new ones.
     private static final String MODULE = """
+            var total = 0;
+            var ratio = 0.5;
+            var ready = false;
+            var label = "x";
             fn twice(n: i32) -> i32 { return n * 2; }
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
             export fn run(mode: i32) -> i32 {
                 if mode == 0 { return 0; }
                 print(twice(mode));
+                total += mode;
+                ratio *= 2.0;
+                ready = !ready;
+                label += "y";
+                print("${total} ${ratio} ${ready} ${label}");
                 print(0.5 * f32(mode));
                 print(mode > 1);
                 print("a${mode}b${0.25}c");
                 print("abc".substring(1, 2));
+                print(random.nextI32(mode) + random.range(-mode, mode) + random.range(i32.min, i32.max));
+                print(random.nextF32() + random.range(-1.0, f32(mode)));
                 if mode == 2 { return 1 / (mode - 2); }
                 if mode == 3 { print("abc".substring(mode, 1)); }
                 if mode == 4 { return forever(mode); }
+                if mode == 5 { return random.nextI32(mode - 5); }
                 return mode;
+            }
+            export fn identity(n: i32) -> i32 { return n; }
+            export fn deep(depth: i32, path: i32) -> i32 {
+                if depth > 0 { return deep(depth - 1, path) + 1; }
+                if path == 1 {
+                    game.level += 1;
+                    print(game.level);
+                    print(host.twice(3));
+                    host.retarget();
+                    print(host.twice(3));
+                    print(host.describe(0.5, 2.0, " m", true));
+                    print(shared.scale("ab", 2.0, 0.5, true));
+                    print(host.reenter(5));
+                    host.snippets();
+                }
+                if path == 2 { host.fail(); }
+                if path == 3 { print(host.nothing()); }
+                if path == 4 { print(host.describe(0.5, 2.0, "", false)); }
+                if path == 5 { print(shared.scale("", -1.0, 0.0, false)); }
+                return 0;
             }
             """;
 
-    private static final int LAST_MODE = 4;
+    private static final int LAST_MODE = 5;
+
+    private static final int LAST_PATH = 5;
+
+    /// How deep `deep` recurses before it runs a path.
+    private static final int DEPTH = 256;
+
+    /// The snippets of the handles, one of each result shape, and of the evaluations.
+    private static final String I32_SNIPPET = "host.bonus + game.level";
+
+    private static final String F32_SNIPPET = "f32(host.bonus) * 0.5";
+    private static final String BOOL_SNIPPET = "host.bonus > 0";
+    private static final String STRING_SNIPPET = "\"${host.bonus}\"";
+    private static final String VOID_SNIPPET = "game.level += host.bonus;";
+    private static final List<String> SNIPPETS =
+            List.of(I32_SNIPPET, F32_SNIPPET, BOOL_SNIPPET, STRING_SNIPPET, VOID_SNIPPET);
+
+    /// What the snippets return, from the handles and from the evaluations, before and after the invalidation.
+    private static final int SNIPPET_RESULTS = 4 + 4 + SNIPPETS.size();
+
+    /// What path 1 prints, in order, before the snippets run: the global variable (defined as 1, which the first
+    /// evaluation of the `void` snippet and path 1 each increment), `host.twice` before and after its redefinition,
+    /// the two new shapes, and the calls back into the module.
+    private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10");
+
+    /// The trap of each of the paths 2 to 5.
+    private static final List<TrapKind> PATH_TRAPS = List.of(
+            TrapKind.JAVA_EXCEPTION, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_EXCEPTION);
 
     private static final float[] FLOATS = {
         Float.NaN,
@@ -68,25 +150,50 @@ public final class ClassInitialisationProbe {
 
     public static void main(String[] arguments) {
         var printed = new ArrayList<String>();
-        var runtime = new VmRuntime(printed::add);
-        runtime.install(Compiler.compile(Source.of("probe.script", MODULE), "probe"));
-        var handle = runtime.exportedFunction("probe", "run", MethodType.methodType(int.class, int.class));
-        var module = MethodHandleProxies.asInterfaceInstance(IntUnaryOperator.class, handle);
+        var engine = Engine.builder()
+                .defineFunction("shared.scale", Scale.class, ClassInitialisationProbe::scale)
+                .build();
+        var vm = engine.newVm(printed::add);
+        var callbacks = new Callbacks(vm);
+        defineGlobals(vm, callbacks);
+        vm.load(Source.of("probe.script", MODULE));
+        callbacks.identity = vm.function("probe", "identity", IntUnaryOperator.class);
+        callbacks.handles = new SnippetHandles(
+                vm.snippet(I32_SNIPPET, IntSupplier.class),
+                vm.snippet(F32_SNIPPET, FloatSnippet.class),
+                vm.snippet(BOOL_SNIPPET, BooleanSupplier.class),
+                vm.snippet(STRING_SNIPPET, StringSnippet.class),
+                vm.snippet(VOID_SNIPPET, Runnable.class));
+        // Evaluating a text for the first time compiles it; the evaluations deep in the recursion find it cached.
+        for (var text : SNIPPETS) {
+            var _ = vm.evaluate(text);
+        }
+        var module = vm.function("probe", "run", IntUnaryOperator.class);
+        var deep = vm.function("probe", "deep", IntBinaryOperator.class);
         var results = new ArrayList<Object>();
         results.add(module.applyAsInt(0));
+        results.add(deep.applyAsInt(0, 0));
+        // Scripts cannot create a generator; they use the VM's, created with the VM.
+        var random = new DeterministicRandom(0);
         var _ = Start.mark();
         for (var mode = 1; mode <= LAST_MODE; mode++) {
             generatedCode(results, module, mode);
+        }
+        var outcomes = new ArrayList<Object>();
+        for (var path = 1; path <= LAST_PATH; path++) {
+            deepPath(results, outcomes, deep, path);
         }
         for (var x : FLOATS) {
             unaryFloats(results, x);
             for (var y : FLOATS) {
                 binaryFloats(results, x, y);
+                randomFloats(results, random, x, y);
             }
         }
         for (var i : INTEGERS) {
             for (var j : INTEGERS) {
                 integers(results, i, j);
+                randomIntegers(results, random, i, j);
             }
         }
         for (var s : STRINGS) {
@@ -95,6 +202,81 @@ public final class ClassInitialisationProbe {
             }
         }
         var _ = End.mark(results.size() + printed.size());
+        checkPaths(printed, outcomes, callbacks.snippetResults);
+    }
+
+    private static void defineGlobals(Vm vm, Callbacks callbacks) {
+        vm.defineVariable("game.level", ScriptType.I32, 1);
+        vm.defineConstant("host.bonus", ScriptType.I32, 1);
+        vm.defineConstant("host.unused", ScriptType.I32, 1);
+        vm.defineFunction("host.twice", IntUnaryOperator.class, ClassInitialisationProbe::twice);
+        vm.defineFunction("host.retarget", Runnable.class, callbacks::retarget);
+        vm.defineFunction("host.describe", Describe.class, ClassInitialisationProbe::describe);
+        vm.defineFunction("host.reenter", IntUnaryOperator.class, callbacks::reenter);
+        vm.defineFunction("host.snippets", Runnable.class, callbacks::snippets);
+        vm.defineFunction("host.fail", Runnable.class, ClassInitialisationProbe::fail);
+        vm.defineFunction("host.nothing", MethodHandles.empty(MethodType.methodType(String.class)));
+    }
+
+    /// Runs the path `path` of `deep` at the bottom of the recursion; adds its result or its trap's kind to
+    /// `outcomes`.
+    private static void deepPath(List<Object> results, List<Object> outcomes, IntBinaryOperator deep, int path) {
+        try {
+            outcomes.add(deep.applyAsInt(DEPTH, path));
+        } catch (ScriptTrap trap) {
+            outcomes.add(trap.kind());
+            results.add(trap.moduleName());
+            results.add(trap.scriptStackTrace());
+        }
+    }
+
+    /// Checks, once [End] is initialised, that each path of `deep` ended as it should.
+    private static void checkPaths(List<String> printed, List<Object> outcomes, List<Object> snippetResults) {
+        var expectedOutcomes = new ArrayList<Object>();
+        // Path 1 returns, and each level of the recursion adds one.
+        expectedOutcomes.add(DEPTH);
+        expectedOutcomes.addAll(PATH_TRAPS);
+        if (!outcomes.equals(expectedOutcomes)) {
+            throw new IllegalStateException("the paths ended with " + outcomes + ", not " + expectedOutcomes);
+        }
+        if (Collections.indexOfSubList(printed, PATH_1_OUTPUT) < 0) {
+            throw new IllegalStateException("path 1 printed " + printed + ", without " + PATH_1_OUTPUT);
+        }
+        if (snippetResults.size() != SNIPPET_RESULTS) {
+            throw new IllegalStateException("the snippets returned " + snippetResults);
+        }
+    }
+
+    // The host functions below are package-private, not private, because only their method references use them.
+
+    /// The host function `host.twice`, until `host.retarget` redefines it as [#negated(int)].
+    static int twice(int value) {
+        return value * 2;
+    }
+
+    static int negated(int value) {
+        return -value;
+    }
+
+    /// The host function `host.describe`, of a shape the warm-up does not use; returns `null` when `known` is
+    /// `false`.
+    static @Nullable String describe(float value, float factor, String unit, boolean known) {
+        // String.concat, not +: a string concatenation links an invokedynamic at its first run.
+        return known ? Float.toString(value * factor).concat(unit) : null;
+    }
+
+    /// The engine's host function `shared.scale`, of another such shape; throws for a negative factor.
+    static float scale(String text, float factor, float offset, boolean twice) {
+        if (factor < 0) {
+            throw new IllegalArgumentException("the factor is negative");
+        }
+        var scaled = text.length() * factor + offset;
+        return twice ? scaled * 2 : scaled;
+    }
+
+    /// The host function `host.fail`.
+    static void fail() {
+        throw new IllegalStateException("the probe's failing host function");
     }
 
     private static void generatedCode(List<Object> results, IntUnaryOperator module, int mode) {
@@ -141,6 +323,28 @@ public final class ClassInitialisationProbe {
         results.add(DeterministicMath.lerp(x, y, 0.5f));
     }
 
+    private static void randomFloats(List<Object> results, DeterministicRandom random, float x, float y) {
+        try {
+            results.add(random.rangeF32(x, y));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
+    private static void randomIntegers(List<Object> results, DeterministicRandom random, int i, int j) {
+        results.add(random.nextF32());
+        try {
+            results.add(random.nextI32(i));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(random.rangeI32(i, j));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
     private static void integers(List<Object> results, int i, int j) {
         results.add(TextForms.of(i));
         results.add(TextForms.of(i < j));
@@ -175,6 +379,82 @@ public final class ClassInitialisationProbe {
                 results.add(Strings.substring(s, start, s.length()));
             } catch (ScriptTrap trap) {
                 results.add(trap.kind());
+            }
+        }
+    }
+
+    /// A host interface with `f32`, `f32`, `string` and `bool` parameters, and a `string` result.
+    public interface Describe {
+        @Nullable
+        String describe(float value, float factor, String unit, boolean known);
+    }
+
+    /// A host interface with `string`, `f32`, `f32` and `bool` parameters, and an `f32` result.
+    public interface Scale {
+        float scale(String text, float factor, float offset, boolean twice);
+    }
+
+    /// A snippet handle's interface with an `f32` result.
+    public interface FloatSnippet {
+        float get();
+    }
+
+    /// A snippet handle's interface with a `string` result.
+    public interface StringSnippet {
+        String get();
+    }
+
+    /// A handle of each result shape.
+    private record SnippetHandles(
+            IntSupplier i32, FloatSnippet f32, BooleanSupplier bool, StringSnippet string, Runnable none) {
+
+        void callEach(List<Object> results) {
+            results.add(i32.getAsInt());
+            results.add(f32.get());
+            results.add(bool.getAsBoolean());
+            results.add(string.get());
+            none.run();
+        }
+    }
+
+    /// The host functions that call back into the VM. They use the module's entry point and the snippet handles,
+    /// which exist only once the module that calls them is installed. Every object they use is created before
+    /// [Start], so that no lambda is linked while they run.
+    private static final class Callbacks {
+
+        private final Vm vm;
+        private final IntUnaryOperator negated = ClassInitialisationProbe::negated;
+        private final List<Object> snippetResults = new ArrayList<>();
+        private @Nullable IntUnaryOperator identity;
+        private @Nullable SnippetHandles handles;
+
+        Callbacks(Vm vm) {
+            this.vm = vm;
+        }
+
+        /// The host function `host.retarget`: redefines `host.twice` with the same signature, which retargets its
+        /// call site while the module calls it.
+        void retarget() {
+            vm.defineFunction("host.twice", IntUnaryOperator.class, negated);
+        }
+
+        /// The host function `host.reenter`: calls the module's exported function `identity` through a typed entry
+        /// point, then through a boxed call, each a nested host entry.
+        int reenter(int value) {
+            var boxed = (Integer) requireNonNull(vm.call("probe", "identity", value));
+            return requireNonNull(identity).applyAsInt(value) + boxed;
+        }
+
+        /// The host function `host.snippets`: calls a handle of each result shape, invalidates the redefinition
+        /// switch point with a redefinition no snippet uses, calls each handle again, which relinks it to the
+        /// same snippet, and evaluates each snippet, found in the VM's cache.
+        void snippets() {
+            var each = requireNonNull(handles);
+            each.callEach(snippetResults);
+            vm.defineConstant("host.unused", ScriptType.I32, 2);
+            each.callEach(snippetResults);
+            for (var text : SNIPPETS) {
+                snippetResults.add(requireNonNullElse(vm.evaluate(text), "no value"));
             }
         }
     }

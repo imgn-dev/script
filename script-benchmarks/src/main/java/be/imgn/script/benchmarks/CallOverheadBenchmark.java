@@ -15,14 +15,14 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
-/// The cost of calling a tiny script function from Java: through `VmRuntime.exportedFunction`, against a direct
+/// The cost of calling a tiny script function from Java: through an entry point of `Vm.function`, against a direct
 /// call of a Java static method and a call of that method through the same kind of method-handle proxy.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 @Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(3)
 public class CallOverheadBenchmark {
 
     private static final String SCRIPT = """

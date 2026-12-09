@@ -1,0 +1,76 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.syntax.Expression;
+import be.imgn.script.internal.syntax.SnippetSyntax;
+import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.ArrayList;
+
+/// Binds a snippet (milestone 2 design 6.1) as a block in the global scope, and checks its result against the
+/// expected one.
+///
+/// The block is bound in a scope of its own under the empty module scope, so that its `let`, `var` and `const`
+/// declare locals and block constants, never module variables; no function encloses it, so `return` is an error.
+final class SnippetBinder {
+
+    private final BindingContext context;
+    private final StatementBinder statements;
+
+    SnippetBinder(BindingContext context) {
+        this.context = context;
+        this.statements = new ExpressionBinder(context).statements();
+    }
+
+    BoundSnippet bind(SnippetSyntax snippet, ExpectedResult expected) {
+        var result = switch (expected) {
+            case ExpectedResult.Exactly(var type)
+            when type == BuiltinType.UNIT ->
+                new Result(statements.bindStatementBlock(snippet.body()), BuiltinType.UNIT);
+            case ExpectedResult.Exactly(var type) -> bindTyped(snippet, type);
+            case ExpectedResult.Any _ -> bindUntyped(snippet);
+        };
+        return new BoundSnippet(snippet.source(), result.body(), result.type(), context.dependencies());
+    }
+
+    /// Binds a snippet that must end with a trailing expression of exactly `type`, as a block used as a value.
+    private Result bindTyped(SnippetSyntax snippet, Type type) {
+        var body = statements.bindValueBlock(snippet.body());
+        var value = body.value();
+        var trailing = snippet.body().trailingExpression();
+        if (value == null || trailing == null || value.type() == BuiltinType.UNIT) {
+            var end = SourceSpan.emptyAt(snippet.body().span().end());
+            context.report(DiagnosticCode.SNIPPET_WITHOUT_VALUE, end, type.displayName());
+        } else if (!value.type().isError() && value.type() != type) {
+            context.report(
+                    DiagnosticCode.SNIPPET_RESULT_TYPE_MISMATCH,
+                    trailing.span(),
+                    type.displayName(),
+                    value.type().displayName());
+        }
+        return new Result(body, type);
+    }
+
+    /// Binds a snippet with no stated type: a trailing expression with a value gives the result, whatever its type.
+    /// An `if` without `else` has no value, so it is bound as a statement, as in a block used as a statement.
+    private Result bindUntyped(SnippetSyntax snippet) {
+        var trailing = snippet.body().trailingExpression();
+        var hasNoValue = trailing == null
+                || (ExpressionBinder.withoutParentheses(trailing) instanceof Expression.IfExpression ifExpression
+                        && ifExpression.elseBlock() == null);
+        if (hasNoValue) {
+            return new Result(statements.bindStatementBlock(snippet.body()), BuiltinType.UNIT);
+        }
+        var body = statements.bindValueBlock(snippet.body());
+        var value = body.value();
+        if (value == null || value.type() != BuiltinType.UNIT) {
+            return new Result(body, ExpressionBinder.valueType(body));
+        }
+        // A trailing call without a value, or a block or `if` without one, runs as the snippet's last statement.
+        var bodyStatements = new ArrayList<>(body.statements());
+        bodyStatements.add(new BoundStatement.ExpressionStatement(value, value.span()));
+        var statementBlock = new BoundBlock(bodyStatements, null, body.completesNormally(), body.span());
+        return new Result(statementBlock, BuiltinType.UNIT);
+    }
+
+    private record Result(BoundBlock body, Type type) {}
+}

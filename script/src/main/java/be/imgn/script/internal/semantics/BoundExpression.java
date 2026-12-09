@@ -1,6 +1,8 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
 
 /// An expression of the bound tree: names are resolved, operators are resolved for their operand types, and every
@@ -10,7 +12,7 @@ import java.util.List;
 /// dispatch on a handful of cases and leave each family to a method of its own.
 public sealed interface BoundExpression {
 
-    ScriptType type();
+    Type type();
 
     SourceSpan span();
 
@@ -29,7 +31,7 @@ public sealed interface BoundExpression {
     record IntegerLiteral(int value, SourceSpan span) implements Literal {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return BuiltinType.I32;
         }
     }
@@ -37,7 +39,7 @@ public sealed interface BoundExpression {
     record FloatLiteral(float value, SourceSpan span) implements Literal {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return BuiltinType.F32;
         }
     }
@@ -45,7 +47,7 @@ public sealed interface BoundExpression {
     record BooleanLiteral(boolean value, SourceSpan span) implements Literal {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return BuiltinType.BOOL;
         }
     }
@@ -53,7 +55,7 @@ public sealed interface BoundExpression {
     record StringLiteral(String value, SourceSpan span) implements Literal {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return BuiltinType.STRING;
         }
     }
@@ -62,11 +64,7 @@ public sealed interface BoundExpression {
     ///
     /// @param operatorSpan the span of the operator token, for the line of code generated for the operator
     record Unary(
-            BoundUnaryOperator operator,
-            BoundExpression operand,
-            ScriptType type,
-            SourceSpan operatorSpan,
-            SourceSpan span)
+            BoundUnaryOperator operator, BoundExpression operand, Type type, SourceSpan operatorSpan, SourceSpan span)
             implements Operation {}
 
     /// A binary operator applied to its operands.
@@ -76,7 +74,7 @@ public sealed interface BoundExpression {
             BoundBinaryOperator operator,
             BoundExpression left,
             BoundExpression right,
-            ScriptType type,
+            Type type,
             SourceSpan operatorSpan,
             SourceSpan span)
             implements Operation {}
@@ -85,7 +83,7 @@ public sealed interface BoundExpression {
     record Conversion(BuiltinType target, BoundExpression operand, SourceSpan span) implements Operation {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return target;
         }
     }
@@ -98,7 +96,7 @@ public sealed interface BoundExpression {
         }
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return function.returnType();
         }
     }
@@ -112,7 +110,7 @@ public sealed interface BoundExpression {
         }
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return function.resultType();
         }
     }
@@ -128,8 +126,25 @@ public sealed interface BoundExpression {
         }
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return BuiltinType.STRING;
+        }
+    }
+
+    /// A call of a host function (design 3.3); its type is the function's return type.
+    ///
+    /// @param path the function's path, such as `dice.roll`
+    /// @param signature its signature when the module was compiled, which gives the types of the call
+    record HostFunctionCall(String path, FunctionSignature signature, List<BoundExpression> arguments, SourceSpan span)
+            implements Invocation {
+
+        public HostFunctionCall {
+            arguments = List.copyOf(arguments);
+        }
+
+        @Override
+        public Type type() {
+            return signature.returnType();
         }
     }
 
@@ -137,13 +152,13 @@ public sealed interface BoundExpression {
     record Print(BoundExpression argument, SourceSpan span) implements Invocation {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return BuiltinType.UNIT;
         }
     }
 
     /// A block used as a value: its statements run, then its trailing value is the block's value.
-    record BlockValue(BoundBlock block, ScriptType type) implements ControlValue {
+    record BlockValue(BoundBlock block, Type type) implements ControlValue {
 
         @Override
         public SourceSpan span() {
@@ -152,8 +167,7 @@ public sealed interface BoundExpression {
     }
 
     /// An `if` used as a value: every arm and the `else` block have a value of the `if`'s type.
-    record IfValue(List<BoundIfArm> arms, BoundBlock elseBlock, ScriptType type, SourceSpan span)
-            implements ControlValue {
+    record IfValue(List<BoundIfArm> arms, BoundBlock elseBlock, Type type, SourceSpan span) implements ControlValue {
 
         public IfValue {
             arms = List.copyOf(arms);
@@ -164,8 +178,29 @@ public sealed interface BoundExpression {
     record LocalRead(LocalVariable variable, SourceSpan span) implements BoundExpression {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return variable.type();
+        }
+    }
+
+    /// Reads a module variable from its cell.
+    record ModuleVariableRead(ModuleVariableSymbol variable, SourceSpan span) implements BoundExpression {
+
+        @Override
+        public Type type() {
+            return variable.type();
+        }
+    }
+
+    /// Reads a global variable from its cell (design 3.2).
+    ///
+    /// @param path the variable's path, such as `character.current.MOD`
+    /// @param signature its signature when the module was compiled, which gives its type
+    record GlobalVariableRead(String path, VariableSignature signature, SourceSpan span) implements BoundExpression {
+
+        @Override
+        public Type type() {
+            return signature.type();
         }
     }
 
@@ -173,7 +208,7 @@ public sealed interface BoundExpression {
     record ErrorExpression(SourceSpan span) implements BoundExpression {
 
         @Override
-        public ScriptType type() {
+        public Type type() {
             return BuiltinType.ERROR;
         }
     }

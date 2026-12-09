@@ -17,8 +17,20 @@ public final class ScriptStacks {
     /// The name of the generated method holding a module's top-level statements.
     public static final String INITIALIZER_METHOD_NAME = "$initialize";
 
+    /// The prefix of the name of the generated method that computes the initial value of a module variable; the
+    /// variable's name follows it.
+    public static final String VARIABLE_INITIALIZER_PREFIX = "$init$";
+
     /// How a stack frame names the module initialiser.
     public static final String INITIALIZER_FUNCTION_NAME = "<module initialiser>";
+
+    /// The name of the generated method that runs a snippet, and of its class in the package `script` (milestone 2
+    /// design 6.2).
+    public static final String SNIPPET_METHOD_NAME = "$snippet";
+
+    /// How a stack frame names a snippet, as its module and as its function, and the name of a snippet's unit and
+    /// source. It is not an identifier, so no module can have it.
+    public static final String SNIPPET_NAME = "<snippet>";
 
     private ScriptStacks() {}
 
@@ -41,8 +53,23 @@ public final class ScriptStacks {
         var fileName = element.getFileName();
         var sourceName = fileName == null ? moduleName : fileName;
         var methodName = element.getMethodName();
-        // The initialiser may be split into parts named $initialize$part1, $initialize$part2...
-        var functionName = methodName.startsWith(INITIALIZER_METHOD_NAME) ? INITIALIZER_FUNCTION_NAME : methodName;
+        var functionName = functionNameOf(methodName);
         return new ScriptStackFrame(moduleName, sourceName, functionName, element.getLineNumber());
+    }
+
+    /// Returns how a frame names the function of the method `methodName`: the module initialiser for its methods, a
+    /// snippet for its method, and otherwise the function the method compiles.
+    private static String functionNameOf(String methodName) {
+        if (isInitializerMethod(methodName)) {
+            return INITIALIZER_FUNCTION_NAME;
+        }
+        return methodName.equals(SNIPPET_METHOD_NAME) ? SNIPPET_NAME : methodName;
+    }
+
+    /// Returns whether `methodName` names a method of the module initialiser: `$initialize`, the parts
+    /// a large initialiser is split into (`$initialize$part1`...), or a module variable's initialiser
+    /// (`$init$score`). Script names never contain `$`, so no function's method can match.
+    static boolean isInitializerMethod(String methodName) {
+        return methodName.startsWith(INITIALIZER_METHOD_NAME) || methodName.startsWith(VARIABLE_INITIALIZER_PREFIX);
     }
 }

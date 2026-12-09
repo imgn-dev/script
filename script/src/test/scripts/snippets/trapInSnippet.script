@@ -1,0 +1,4 @@
+// A trap in a snippet is thrown from its evaluation, with the snippet's line.
+// setup: variable zero: i32 = 0
+// snippet: i32
+10 / zero // expect trap: integer division by zero

@@ -1,0 +1,3 @@
+// A typed snippet must end with a trailing expression of exactly its type.
+// snippet: bool
+1 + 2 // expect error E0241: the snippet must produce a value of type 'bool' but produces 'i32'

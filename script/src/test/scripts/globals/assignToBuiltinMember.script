@@ -1,0 +1,4 @@
+// The constants and functions of the built-in types and namespaces cannot be assigned.
+math.pi = 3.0; // expect error E0216: cannot assign to 'math.pi' because it is a constant
+i32.max = 0; // expect error E0216: cannot assign to 'i32.max' because it is a constant
+math.sqrt = 1.0; // expect error E0216: cannot assign to 'math.sqrt' because it is a function

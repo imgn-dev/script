@@ -1,5 +1,5 @@
 // The members of a later namespace are not looked up: the namespace itself is reported.
 {
-    let roll = random.nextI32(6); // expect error E0237: 'random' is a built-in name that is not supported yet
+    let s = events.subscribe(1); // expect error E0237: 'events' is a built-in name that is not supported yet
     let x = events.anything; // expect error E0237: 'events' is a built-in name that is not supported yet
 }

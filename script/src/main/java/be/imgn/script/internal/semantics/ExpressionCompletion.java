@@ -14,11 +14,16 @@ public final class ExpressionCompletion {
     /// may not be evaluated.
     public static boolean completesNormally(BoundExpression expression) {
         return switch (expression) {
-            case BoundExpression.Literal _, BoundExpression.LocalRead _, BoundExpression.ErrorExpression _ -> true;
+            case BoundExpression.Literal _,
+                    BoundExpression.LocalRead _,
+                    BoundExpression.ModuleVariableRead _,
+                    BoundExpression.GlobalVariableRead _,
+                    BoundExpression.ErrorExpression _ -> true;
             case BoundExpression.Operation operation -> operationCompletesNormally(operation);
             case BoundExpression.Print print -> completesNormally(print.argument());
             case BoundExpression.Call call -> allCompleteNormally(call.arguments());
             case BoundExpression.BuiltinCall call -> allCompleteNormally(call.arguments());
+            case BoundExpression.HostFunctionCall call -> allCompleteNormally(call.arguments());
             case BoundExpression.BlockValue block -> block.block().completesNormally();
             case BoundExpression.IfValue ifValue -> ifCompletesNormally(ifValue.arms(), ifValue.elseBlock());
         };

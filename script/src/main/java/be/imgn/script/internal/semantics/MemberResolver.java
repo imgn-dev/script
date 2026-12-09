@@ -12,9 +12,10 @@ import java.util.StringJoiner;
 import org.jspecify.annotations.Nullable;
 
 /// Resolves member accesses (design 6.3, 6.4, 7): by receiver, the constants of the built-in types and namespaces
-/// (`i32.max`, `math.pi`), the functions of namespaces (`math.sqrt(x)`), and the methods and properties of values
-/// (`x.isNaN()`, `s.length`). A reserved name of a later milestone as the receiver is reported as
-/// such, before any member is looked up.
+/// (`i32.max`, `math.pi`), the functions of namespaces (`math.sqrt(x)`), the members of global namespaces
+/// (`character.current.MOD`, through [GlobalPathResolver]), and the methods and properties of values (`x.isNaN()`,
+/// `s.length`). A reserved name of a later milestone as the receiver is reported as such, before any member is looked
+/// up.
 final class MemberResolver {
 
     private final BindingContext context;
@@ -25,26 +26,30 @@ final class MemberResolver {
         this.expressions = expressions;
     }
 
-    /// Binds `receiver.name` used as a value: a constant of a built-in type, or a property of a value.
+    /// Binds `receiver.name` used as a value: a constant of a built-in type, a member of a global namespace, or a
+    /// property of a value.
     BoundExpression bindValue(Expression.MemberAccess access) {
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
             return bindPredeclaredMember(predeclared, access);
         }
+        var namespace = expressions.globalPaths().namespacePath(access.receiver());
+        if (namespace != null) {
+            return expressions.globalPaths().bindMember(namespace, access);
+        }
         var receiver = expressions.bindValue(access.receiver());
         var member = resolve(receiver, access);
-        if (member == null) {
-            return new BoundExpression.ErrorExpression(access.span());
-        }
-        if (!member.property()) {
+        if (member != null && !member.property()) {
             context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), access.name());
-            return new BoundExpression.ErrorExpression(access.span());
+            member = null;
         }
-        return new BoundExpression.BuiltinCall(member, List.of(receiver), access.span());
+        return member == null
+                ? new BoundExpression.ErrorExpression(access.span())
+                : new BoundExpression.BuiltinCall(member, List.of(receiver), access.span());
     }
 
-    /// Binds `receiver.name(arguments)`: a call of a method of a value. Calling anything else is reported as the call
-    /// of a value that cannot be called.
+    /// Binds `receiver.name(arguments)`: a call of a function of a namespace, built-in or global, or of a method of a
+    /// value. Calling anything else is reported as the call of a value that cannot be called.
     BoundExpression bindCall(Expression.MemberAccess access, Expression.CallExpression call) {
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
@@ -53,21 +58,64 @@ final class MemberResolver {
                     : List.<BuiltinFunction>of();
             return forms.isEmpty() ? expressions.bindCallOfValue(access, call) : bindNamespaceCall(forms, access, call);
         }
+        var namespace = expressions.globalPaths().namespacePath(access.receiver());
+        if (namespace != null) {
+            return expressions.globalPaths().bindCall(namespace + "." + access.name(), access, call);
+        }
         var receiver = expressions.bindValue(access.receiver());
         var arguments = new ArrayList<BoundExpression>();
         for (var argument : call.arguments()) {
             arguments.add(expressions.bindValue(argument));
         }
         var member = resolveMethod(receiver, access);
-        if (member == null) {
-            return new BoundExpression.ErrorExpression(call.span());
-        }
-        var checked = expressions.checkArguments(member.name(), member.parameterTypes(), arguments, call.span());
+        var checked = member == null
+                ? null
+                : expressions.checkArguments(member.name(), member.parameterTypes(), arguments, call.span());
         if (checked == null) {
             return new BoundExpression.ErrorExpression(call.span());
         }
         checked.addFirst(receiver);
-        return new BoundExpression.BuiltinCall(member, checked, call.span());
+        return new BoundExpression.BuiltinCall(requireNonNull(member), checked, call.span());
+    }
+
+    /// Reports why `receiver.name`, which is not a member of a global namespace, cannot be assigned (plan amendment
+    /// 23): it is a constant or a function of a built-in type or namespace, a member of a value, or nothing.
+    void reportNotAssignable(Expression.MemberAccess access) {
+        var predeclared = predeclaredReceiver(access);
+        if (predeclared != null) {
+            reportPredeclaredMemberAssigned(predeclared, access);
+            return;
+        }
+        var receiver = expressions.bindValue(access.receiver());
+        if (receiver.type().isError()) {
+            return;
+        }
+        if (BuiltinTable.member(receiver.type(), access.name()) == null) {
+            context.report(
+                    DiagnosticCode.MEMBER_NOT_FOUND,
+                    access.nameSpan(),
+                    receiver.type().displayName(),
+                    access.name());
+        } else {
+            context.report(DiagnosticCode.ONLY_VARIABLE_ASSIGNABLE, access.span());
+        }
+    }
+
+    private void reportPredeclaredMemberAssigned(PredeclaredName receiver, Expression.MemberAccess access) {
+        if (!receiver.available()) {
+            context.report(DiagnosticCode.NOT_SUPPORTED_YET, access.receiver().span(), receiver.name());
+        } else if (BuiltinTable.constant(receiver.name(), access.name()) != null) {
+            context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), qualifiedName(access), "a constant");
+        } else if (!BuiltinTable.namespaceFunction(receiver.name(), access.name())
+                .isEmpty()) {
+            context.report(
+                    DiagnosticCode.NOT_ASSIGNABLE,
+                    access.span(),
+                    qualifiedName(access),
+                    PredeclaredNames.NameKind.FUNCTION.description());
+        } else {
+            context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), receiver.name(), access.name());
+        }
     }
 
     /// Returns the method `access` names on `receiver`, or `null` after reporting that there is none or that it is a
@@ -158,7 +206,7 @@ final class MemberResolver {
         if (forms.size() == 1 || arguments.size() != first.parameterTypes().size()) {
             return first;
         }
-        var argumentTypes = new ArrayList<ScriptType>();
+        var argumentTypes = new ArrayList<Type>();
         for (var argument : arguments) {
             if (argument.type().isError()) {
                 return null;

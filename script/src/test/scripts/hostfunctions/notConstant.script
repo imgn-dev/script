@@ -1,0 +1,3 @@
+// A call of a host function is not a constant expression.
+// setup: function add
+const sum = add(1, 2); // expect error E0226: the initialiser of constant 'sum' is not a constant expression

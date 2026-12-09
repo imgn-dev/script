@@ -1,7 +1,9 @@
 package be.imgn.script.internal.runtime;
 
+import static java.lang.constant.ConstantDescs.CD_CallSite;
 import static java.lang.constant.ConstantDescs.CD_Class;
 import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
+import static java.lang.constant.ConstantDescs.CD_MethodType;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
 import static java.lang.constant.ConstantDescs.CD_boolean;
@@ -9,16 +11,23 @@ import static java.lang.constant.ConstantDescs.CD_float;
 import static java.lang.constant.ConstantDescs.CD_int;
 import static java.lang.constant.ConstantDescs.CD_void;
 
+import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
+import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.F32Cell;
+import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Linkage;
+import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.runtime.support.VmServices;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,12 +49,24 @@ public final class CompilerRuntime {
     public static final ClassDesc INTEGER_ARITHMETIC = describe(IntegerArithmetic.class);
     public static final ClassDesc STRINGS = describe(Strings.class);
     public static final ClassDesc DETERMINISTIC_MATH = describe(DeterministicMath.class);
+    public static final ClassDesc DETERMINISTIC_RANDOM = describe(DeterministicRandom.class);
+    public static final ClassDesc I32_CELL = describe(I32Cell.class);
+    public static final ClassDesc F32_CELL = describe(F32Cell.class);
+    public static final ClassDesc BOOL_CELL = describe(BoolCell.class);
+    public static final ClassDesc STRING_CELL = describe(StringCell.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
             LINKAGE,
             "entry",
             MethodTypeDesc.of(CD_Object, CD_MethodHandles_Lookup, CD_String, CD_Class, CD_int),
+            MemberKind.BOOTSTRAP_METHOD);
+
+    /// The bootstrap of the `invokedynamic` instructions that call host functions; only valid as a bootstrap method.
+    public static final RuntimeMember LINKAGE_CALL_SITE = new RuntimeMember(
+            LINKAGE,
+            "callSite",
+            MethodTypeDesc.of(CD_CallSite, CD_MethodHandles_Lookup, CD_String, CD_MethodType, CD_int),
             MemberKind.BOOTSTRAP_METHOD);
 
     public static final RuntimeMember VM_SERVICES_PRINT =
@@ -115,6 +136,40 @@ public final class CompilerRuntime {
     public static final RuntimeMember MATH_IS_FINITE = new RuntimeMember(
             DETERMINISTIC_MATH, "isFinite", MethodTypeDesc.of(CD_boolean, CD_float), MemberKind.STATIC_METHOD);
 
+    /// The accessors of the cells of module variables (design 2.3), one pair per cell class.
+    public static final RuntimeMember I32_CELL_GET = cellGet(I32_CELL, CD_int);
+
+    public static final RuntimeMember I32_CELL_SET = cellSet(I32_CELL, CD_int);
+
+    public static final RuntimeMember F32_CELL_GET = cellGet(F32_CELL, CD_float);
+
+    public static final RuntimeMember F32_CELL_SET = cellSet(F32_CELL, CD_float);
+
+    public static final RuntimeMember BOOL_CELL_GET = cellGet(BOOL_CELL, CD_boolean);
+
+    public static final RuntimeMember BOOL_CELL_SET = cellSet(BOOL_CELL, CD_boolean);
+
+    public static final RuntimeMember STRING_CELL_GET = cellGet(STRING_CELL, CD_String);
+
+    public static final RuntimeMember STRING_CELL_SET = cellSet(STRING_CELL, CD_String);
+
+    /// The methods of the VM's random generator behind the namespace `random` (milestone 2 design 8.1), called on
+    /// the generator, a linkage entry. Its `seed` method is not listed: scripts cannot seed the generator.
+    public static final RuntimeMember RANDOM_NEXT_I32 = new RuntimeMember(
+            DETERMINISTIC_RANDOM, "nextI32", MethodTypeDesc.of(CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RANDOM_NEXT_F32 =
+            new RuntimeMember(DETERMINISTIC_RANDOM, "nextF32", MethodTypeDesc.of(CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RANDOM_RANGE_I32 = new RuntimeMember(
+            DETERMINISTIC_RANDOM, "rangeI32", MethodTypeDesc.of(CD_int, CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RANDOM_RANGE_F32 = new RuntimeMember(
+            DETERMINISTIC_RANDOM,
+            "rangeF32",
+            MethodTypeDesc.of(CD_float, CD_float, CD_float),
+            MemberKind.INSTANCE_METHOD);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -149,6 +204,7 @@ public final class CompilerRuntime {
     private static final List<RuntimeMember> MEMBERS = Stream.concat(
                     Stream.of(
                             LINKAGE_ENTRY,
+                            LINKAGE_CALL_SITE,
                             VM_SERVICES_PRINT,
                             TEXT_FORM_OF_I32,
                             TEXT_FORM_OF_F32,
@@ -168,7 +224,19 @@ public final class CompilerRuntime {
                             STRINGS_INTERPOLATE_3,
                             STRINGS_INTERPOLATE_4,
                             STRINGS_INTERPOLATE_ARRAY,
-                            MATH_IS_FINITE),
+                            MATH_IS_FINITE,
+                            I32_CELL_GET,
+                            I32_CELL_SET,
+                            F32_CELL_GET,
+                            F32_CELL_SET,
+                            BOOL_CELL_GET,
+                            BOOL_CELL_SET,
+                            STRING_CELL_GET,
+                            STRING_CELL_SET,
+                            RANDOM_NEXT_I32,
+                            RANDOM_NEXT_F32,
+                            RANDOM_RANGE_I32,
+                            RANDOM_RANGE_F32),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -181,10 +249,16 @@ public final class CompilerRuntime {
             TextForms.class,
             IntegerArithmetic.class,
             Strings.class,
-            DeterministicMath.class);
+            DeterministicMath.class,
+            DeterministicRandom.class,
+            I32Cell.class,
+            F32Cell.class,
+            BoolCell.class,
+            StringCell.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
-    private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES = List.of(MethodHandles.Lookup.class, Class.class);
+    private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
+            List.of(MethodHandles.Lookup.class, Class.class, MethodType.class, CallSite.class);
 
     private static final Set<ClassDesc> OPERAND_TYPES =
             OPERAND_CLASSES.stream().map(CompilerRuntime::describe).collect(Collectors.toUnmodifiableSet());
@@ -199,6 +273,16 @@ public final class CompilerRuntime {
     private static RuntimeMember math(String name, ClassDesc result, ClassDesc... parameters) {
         return new RuntimeMember(
                 DETERMINISTIC_MATH, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the `get` method of the cell class `cell`, whose value has the JVM type `valueType`.
+    private static RuntimeMember cellGet(ClassDesc cell, ClassDesc valueType) {
+        return new RuntimeMember(cell, "get", MethodTypeDesc.of(valueType), MemberKind.INSTANCE_METHOD);
+    }
+
+    /// Returns the `set` method of the cell class `cell`, whose value has the JVM type `valueType`.
+    private static RuntimeMember cellSet(ClassDesc cell, ClassDesc valueType) {
+        return new RuntimeMember(cell, "set", MethodTypeDesc.of(CD_void, valueType), MemberKind.INSTANCE_METHOD);
     }
 
     /// Returns every listed member.

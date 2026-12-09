@@ -1,0 +1,37 @@
+// The wolf hunt: the elder of Millbrook asks the party to hunt the wolves that raid the village's flock.
+//
+// The quest's progress lives in module variables, which the VM keeps between calls. The dialogue's conditions are
+// snippets, and snippets see only the global scope, so the quest also publishes its stage in the global variable
+// `wolfHunt.stage`, which the host defined for it: "offered", "hunting", "done" (the wolves are dead) or "rewarded".
+
+const wolfCount = 3;
+const bountyPerWolf = 10;
+
+var wolvesLeft = wolfCount;
+
+// The party accepted the elder's request.
+export fn accept() {
+    wolfHunt.stage = "hunting";
+    print("Quest accepted: hunt the ${wolfCount} wolves in the hills.");
+}
+
+// The current character killed a wolf.
+export fn wolfKilled() {
+    if wolfHunt.stage != "hunting" {
+        return;
+    }
+    wolvesLeft -= 1;
+    print("${character.current.name} kills a wolf. Wolves left: ${wolvesLeft}.");
+    if wolvesLeft == 0 {
+        wolfHunt.stage = "done";
+    }
+}
+
+// The elder pays the bounty, raised by `bonusPercent` percent, into the party's purse.
+export fn payBounty(bonusPercent: i32) {
+    let bounty = wolfCount * bountyPerWolf;
+    let paid = bounty + bounty * bonusPercent / 100;
+    party.gold += paid;
+    wolfHunt.stage = "rewarded";
+    print("The party receives ${paid} gold.");
+}

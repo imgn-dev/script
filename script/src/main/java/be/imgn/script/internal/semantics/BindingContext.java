@@ -5,32 +5,90 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
+import be.imgn.script.internal.vm.DefinitionRecord;
+import be.imgn.script.internal.vm.Dependency;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// The state the statement and expression binders share while they check one module: the diagnostics, the current
-/// scope, whether the code being bound can be reached, the enclosing loops, and the constant folder.
+/// scope, whether the code being bound can be reached, the enclosing loops, the constant folder, and the global scope
+/// with the definitions resolved in it.
 final class BindingContext {
 
     private static final Map<String, BuiltinType> TYPES_BY_NAME = Map.of(
             "i32", BuiltinType.I32, "f32", BuiltinType.F32, "bool", BuiltinType.BOOL, "string", BuiltinType.STRING);
 
     private final DiagnosticBag diagnostics;
+    private final GlobalScope globals;
+
+    /// The global definitions resolved so far, by path, with the start of their first use in the source. The binders
+    /// do not visit the source in order (constants first, function bodies last), so the order of the dependencies,
+    /// source order (design 4.2), comes from the positions.
+    private final Map<String, FirstUse> dependencies = new HashMap<>();
+
     private final ConstantFolder folder = new ConstantFolder();
     private final Deque<EnclosingLoop> loops = new ArrayDeque<>();
     private Scope scope;
     private boolean reachable = true;
     private @Nullable FunctionSymbol currentFunction;
 
+    /// While top-level constants are folded: the names of the module variables, which are declared afterwards.
+    private Set<String> undeclaredModuleVariables = Set.of();
+
+    /// Whether a constant's initialiser named one of [#undeclaredModuleVariables] since it was last checked.
+    private boolean undeclaredModuleVariableNamed;
+
     /// How many blocks and `if`s used as values enclose the code being bound; a `break` or `continue` may not leave
     /// one (design 5.4).
     private int valueDepth;
 
-    BindingContext(DiagnosticBag diagnostics) {
+    BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
         this.diagnostics = diagnostics;
+        this.globals = globals;
         this.scope = new Scope(null);
+    }
+
+    /// Returns the global definition of `path`, used at `span`, recording it as a dependency of the module unless the
+    /// engine defines it (design 4.2: an engine's definitions cannot change), or `null` if there is none.
+    @Nullable
+    DefinitionRecord resolveGlobal(String path, SourceSpan span) {
+        var definition = globals.lookup(path);
+        if (definition != null && !definition.engineLevel()) {
+            var use = new FirstUse(new Dependency(path, definition.signature()), span.start());
+            dependencies.merge(path, use, (first, second) -> first.start() <= second.start() ? first : second);
+        }
+        return definition;
+    }
+
+    /// Returns whether `path` is a definition or a namespace of the global scope, without recording a dependency.
+    boolean isGlobalPath(String path) {
+        return globals.lookup(path) != null || globals.isNamespace(path);
+    }
+
+    /// Returns whether `path` is a namespace of the global scope.
+    boolean isGlobalNamespace(String path) {
+        return globals.isNamespace(path);
+    }
+
+    /// Returns whether `name` is looked up in the global scope: no local, constant, function or module variable of
+    /// the module has that name (design 3.1), even one not declared yet.
+    boolean reachesGlobalScope(String name) {
+        return scope.lookup(name) == null && !undeclaredModuleVariables.contains(name);
+    }
+
+    /// Returns the global definitions resolved so far, in the order of their first use in the source.
+    List<Dependency> dependencies() {
+        return dependencies.values().stream()
+                .sorted(Comparator.comparingInt(FirstUse::start))
+                .map(FirstUse::dependency)
+                .toList();
     }
 
     void report(DiagnosticCode code, SourceSpan span, Object... arguments) {
@@ -89,6 +147,40 @@ final class BindingContext {
         reachable = topLevelReachable;
     }
 
+    /// Starts folding the top-level constants of a module whose variables have these names. The variables are
+    /// declared afterwards, so a constant's initialiser naming one is not constant (E0226) rather than unknown.
+    void startFoldingConstants(Set<String> moduleVariableNames) {
+        undeclaredModuleVariables = Set.copyOf(moduleVariableNames);
+    }
+
+    /// Ends folding the top-level constants: the module variables are about to be declared.
+    void endFoldingConstants() {
+        undeclaredModuleVariables = Set.of();
+        undeclaredModuleVariableNamed = false;
+    }
+
+    /// Returns whether `name` is a module variable that is not declared yet, which only a top-level constant's
+    /// initialiser can name; if so, notes it for [#takeUndeclaredModuleVariableUse()].
+    boolean noteUndeclaredModuleVariable(String name) {
+        var isUndeclaredVariable = undeclaredModuleVariables.contains(name);
+        undeclaredModuleVariableNamed |= isUndeclaredVariable;
+        return isUndeclaredVariable;
+    }
+
+    /// Returns whether an undeclared module variable was named since the last call, and forgets it.
+    boolean takeUndeclaredModuleVariableUse() {
+        var named = undeclaredModuleVariableNamed;
+        undeclaredModuleVariableNamed = false;
+        return named;
+    }
+
+    /// Returns whether a use at `use` of a top-level name declared at `declaration` comes before its declaration
+    /// in top-level code, which may use a top-level constant or module variable only after its declaration;
+    /// functions may use it anywhere (design 2).
+    boolean isUsedBeforeDeclaration(SourceSpan use, SourceSpan declaration) {
+        return currentFunction == null && use.start() < declaration.end();
+    }
+
     void enterValue() {
         valueDepth++;
     }
@@ -117,7 +209,7 @@ final class BindingContext {
     }
 
     /// Resolves a type annotation; reports and returns the error type for a name that is not a type of this milestone.
-    ScriptType resolveType(TypeSyntax type) {
+    Type resolveType(TypeSyntax type) {
         var builtin = TYPES_BY_NAME.get(type.name());
         if (builtin != null) {
             return builtin;
@@ -160,7 +252,7 @@ final class BindingContext {
 
     /// Returns `expression`, or an erroneous expression after reporting that it does not have the `expected` type.
     /// An expression of the error type passes silently.
-    BoundExpression requireType(BoundExpression expression, ScriptType expected) {
+    BoundExpression requireType(BoundExpression expression, Type expected) {
         var value = requireValue(expression);
         var type = value.type();
         if (type.isError() || expected.isError() || type == expected) {
@@ -175,4 +267,6 @@ final class BindingContext {
     /// @param target the loop's target
     /// @param valueDepth the value depth at the loop
     record EnclosingLoop(LoopTarget target, int valueDepth) {}
+
+    private record FirstUse(Dependency dependency, int start) {}
 }

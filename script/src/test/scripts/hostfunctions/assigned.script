@@ -1,0 +1,3 @@
+// A host function cannot be assigned.
+// setup: function add
+add = 1; // expect error E0216: cannot assign to 'add' because it is a function

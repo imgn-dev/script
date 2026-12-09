@@ -2,7 +2,8 @@ package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FunctionSymbol;
-import be.imgn.script.internal.semantics.ScriptType;
+import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -13,7 +14,7 @@ import java.util.Map;
 /// unit is `void` as a return type.
 final class JvmTypes {
 
-    private static final Map<ScriptType, ClassDesc> DESCRIPTORS = Map.of(
+    private static final Map<Type, ClassDesc> DESCRIPTORS = Map.of(
             BuiltinType.I32, ConstantDescs.CD_int,
             BuiltinType.F32, ConstantDescs.CD_float,
             BuiltinType.BOOL, ConstantDescs.CD_boolean,
@@ -22,7 +23,7 @@ final class JvmTypes {
 
     private JvmTypes() {}
 
-    static ClassDesc descriptorOf(ScriptType type) {
+    static ClassDesc descriptorOf(Type type) {
         var descriptor = DESCRIPTORS.get(type);
         if (descriptor == null) {
             throw new IllegalStateException("no JVM type for " + type.displayName());
@@ -37,8 +38,15 @@ final class JvmTypes {
         return MethodTypeDesc.of(descriptorOf(function.returnType()), parameters);
     }
 
+    /// Returns the descriptor of a call of a host function of `signature`.
+    static MethodTypeDesc methodTypeOf(FunctionSignature signature) {
+        var parameters =
+                signature.parameterTypes().stream().map(JvmTypes::descriptorOf).toList();
+        return MethodTypeDesc.of(descriptorOf(signature.returnType()), parameters);
+    }
+
     /// Returns how the JVM loads, stores and returns a value of `type`.
-    static TypeKind typeKindOf(ScriptType type) {
+    static TypeKind typeKindOf(Type type) {
         if (type == BuiltinType.F32) {
             return TypeKind.FLOAT;
         }

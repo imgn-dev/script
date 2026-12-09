@@ -1,0 +1,6 @@
+// A function called from top-level code before a variable's declaration cannot use the variable.
+fn total() -> i32 {
+    return score * 2;
+}
+print(total()); // expect error E0239: 'score' is used before its initialiser runs (through the call of 'total')
+var score = 1;
