@@ -10,8 +10,8 @@ import java.util.List;
 /// bound, so that calls may precede the declaration and functions may call each other.
 final class FunctionBinder {
 
-    /// The JVM's limit on parameter slots; every type of this milestone takes one.
-    private static final int MAXIMUM_PARAMETERS = 255;
+    /// The JVM's limit on parameter slots. A parameter takes one slot per scalar of its type (milestone 4 design 1.7).
+    private static final int MAXIMUM_PARAMETER_SLOTS = 255;
 
     private final BindingContext context;
     private final StatementBinder statements;
@@ -33,12 +33,9 @@ final class FunctionBinder {
         if (declaration.broken()) {
             returnType = BuiltinType.ERROR;
         }
-        if (parameterTypes.size() > MAXIMUM_PARAMETERS) {
-            context.report(
-                    DiagnosticCode.TOO_MANY_PARAMETERS,
-                    declaration.nameSpan(),
-                    declaration.name(),
-                    parameterTypes.size());
+        var slots = parameterSlots(parameterTypes);
+        if (slots > MAXIMUM_PARAMETER_SLOTS) {
+            context.report(DiagnosticCode.TOO_MANY_PARAMETER_SLOTS, declaration.nameSpan(), declaration.name(), slots);
         }
         var symbol = new FunctionSymbol(
                 declaration.name(),
@@ -51,6 +48,16 @@ final class FunctionBinder {
             context.scope().declare(symbol);
         }
         return symbol;
+    }
+
+    /// Returns how many parameter slots parameters of `types` take: the scalars of each type's layout, and one for a
+    /// type with an error, which has no layout.
+    private int parameterSlots(List<Type> types) {
+        var slots = 0;
+        for (var type : types) {
+            slots += type.isError() ? 1 : context.layouts().layoutOf(type).scalarCount();
+        }
+        return slots;
     }
 
     /// Binds the body of a declared function. A function that returns a value must not reach the end of its body: if

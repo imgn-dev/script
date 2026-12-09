@@ -31,6 +31,8 @@ public enum DiagnosticCode {
     ONLY_VARIABLE_ASSIGNABLE("E0107", "only a variable can be assigned"),
     ONLY_FUNCTIONS_EXPORTED("E0108", "only functions can be exported"),
     RANGES_CHAINED("E0109", "ranges cannot be chained"),
+    TYPE_NOT_AT_TOP_LEVEL("E0110", "types can only be declared at the top level of a module"),
+    TYPE_WITHOUT_MEMBERS("E0114", "'%s' needs at least one %s"),
 
     // Semantic errors: E02xx.
     UNKNOWN_NAME("E0201", "unknown name '%s'"),
@@ -65,7 +67,7 @@ public enum DiagnosticCode {
     NOT_A_VALUE("E0231", "'%s' is %s, not a value"),
     INVALID_CONVERSION("E0232", "cannot convert '%s' to '%s'"),
     CONSTANT_DIVISION_BY_ZERO("E0233", "division by zero in a constant expression"),
-    TOO_MANY_PARAMETERS("E0234", "function '%s' has too many parameters: %d, the limit is 255"),
+    TOO_MANY_PARAMETER_SLOTS("E0234", "function '%s' needs %d parameter slots, the limit is 255"),
     CONSTANTS_TOO_LARGE("E0235", "constant expressions are too large in total; the limit is %d bytes"),
     TOO_MANY_ERRORS("E0236", "too many errors; stopping after %d"),
     NOT_SUPPORTED_YET("E0237", "'%s' is a built-in name that is not supported yet"),
@@ -94,6 +96,11 @@ public enum DiagnosticCode {
     RESULT_FORM_MISUSED(
             "E0255", "'%s' is a result form and needs a Java call or field read of type '%s' as its argument"),
     OK_OF_VOID("E0256", "'%s' returns no value, so 'Ok' can only match '_'"),
+    TYPE_CONTAINS_ITSELF("E0257", "'%s' contains itself through %s; a struct or sum type cannot contain itself"),
+    TYPE_TOO_LARGE("E0258", "'%s' has too many %s: %d, the limit is %d"),
+    TYPE_NESTED_TOO_DEEPLY("E0259", "'%s' nests types too deeply: %d levels, the limit is %d"),
+    TYPE_ARGUMENT_COUNT("E0277", "'%s' takes %s, found %d"),
+    EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d");

@@ -1,0 +1,2 @@
+// A function without a value has no return type, rather than '()'.
+fn f() -> () { } // expect error E0280: '()' can only be a type argument

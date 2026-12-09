@@ -1,0 +1,5 @@
+// Types are declared at the top level of a module only.
+{
+    struct Point { x: i32 } // expect error E0110: types can only be declared at the top level of a module
+    print(1);
+}

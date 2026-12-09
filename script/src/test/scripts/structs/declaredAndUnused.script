@@ -1,0 +1,5 @@
+// A module may declare structs and name a struct declared later in the module.
+struct Segment { head: Point, tail: Point, label: string? }
+struct Point { x: f32, y: f32 }
+
+print("ok"); // expect: ok

@@ -4,7 +4,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
-import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.DefinitionRecord;
@@ -26,9 +26,6 @@ import org.jspecify.annotations.Nullable;
 /// with the definitions resolved in it.
 final class BindingContext {
 
-    private static final Map<String, BuiltinType> TYPES_BY_NAME = Map.of(
-            "i32", BuiltinType.I32, "f32", BuiltinType.F32, "bool", BuiltinType.BOOL, "string", BuiltinType.STRING);
-
     private final DiagnosticBag diagnostics;
     private final GlobalScope globals;
 
@@ -36,6 +33,11 @@ final class BindingContext {
     /// do not visit the source in order (constants first, function bodies last), so the order of the dependencies,
     /// source order (design 4.2), comes from the positions.
     private final Map<String, FirstUse> dependencies = new HashMap<>();
+
+    private final TypeResolver types;
+
+    /// The layouts of the types of this compilation (milestone 4 design 7.1).
+    private final Layouts layouts = new Layouts();
 
     private final ConstantFolder folder = new ConstantFolder();
     private final Deque<EnclosingLoop> loops = new ArrayDeque<>();
@@ -63,6 +65,7 @@ final class BindingContext {
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
         this.diagnostics = diagnostics;
         this.globals = globals;
+        this.types = new TypeResolver(diagnostics, globals);
         this.scope = new Scope(null);
     }
 
@@ -254,48 +257,30 @@ final class BindingContext {
         return valueDepth > loop.valueDepth();
     }
 
-    /// Resolves a type annotation; reports and returns the error type for a name that is not a type of this milestone,
-    /// and for `?` after a type that cannot be nullable (milestone 3 design 3.1).
+    /// Resolves a type as written; reports and returns the error type for one that cannot be written there.
     Type resolveType(TypeSyntax type) {
-        var named = resolveTypeName(type);
-        if (!type.nullable() || named.isError()) {
-            return named;
-        }
-        if (!NullableType.canBeNullable(named)) {
-            report(DiagnosticCode.NOT_NULLABLE_TYPE, type.span());
-            return BuiltinType.ERROR;
-        }
-        return new NullableType(named);
+        return types.resolve(type);
     }
 
-    /// Resolves the name of a type annotation: a built-in type, then a Java class the engine declares, which is a
-    /// definition of the global scope (milestone 3 design 1.4). Local names never hide a type.
-    private Type resolveTypeName(TypeSyntax type) {
-        var builtin = TYPES_BY_NAME.get(type.name());
-        if (builtin != null) {
-            return builtin;
-        }
-        var definition = globals.lookup(type.name());
-        if (definition != null && definition.signature() instanceof ClassSignature(var declaredClass)) {
-            return new JavaClassType(declaredClass);
-        }
-        var predeclared = PredeclaredNames.lookup(type.name());
-        if (predeclared != null && !predeclared.available() && predeclared.kind() == NameKind.TYPE) {
-            report(DiagnosticCode.NOT_SUPPORTED_YET, type.span(), type.name());
-        } else {
-            report(DiagnosticCode.UNKNOWN_TYPE, type.span(), type.name());
-        }
-        return BuiltinType.ERROR;
+    /// Returns the resolver of the types written in the module, in which the module declares its types.
+    TypeResolver types() {
+        return types;
     }
 
-    /// Checks that a name can be declared in the current scope: not predeclared, and not already declared in this same
-    /// scope. Returns whether it can. Shadowing a parameter is allowed, with a warning (design 2).
+    /// Returns the layouts of the types of this compilation.
+    Layouts layouts() {
+        return layouts;
+    }
+
+    /// Checks that a name can be declared in the current scope: not predeclared, not already declared in this same
+    /// scope, and not the name of a type of the module, which no local may hide (milestone 4 design 1.1). Returns
+    /// whether it can. Shadowing a parameter is allowed, with a warning (design 2).
     boolean checkDeclarable(String name, SourceSpan nameSpan) {
         if (PredeclaredNames.lookup(name) != null) {
             report(DiagnosticCode.BUILT_IN_NAME_REDEFINED, nameSpan, name);
             return false;
         }
-        if (scope.lookupHere(name) != null) {
+        if (scope.lookupHere(name) != null || scope.lookup(name) instanceof StructSymbol) {
             report(DiagnosticCode.ALREADY_DEFINED, nameSpan, name);
             return false;
         }

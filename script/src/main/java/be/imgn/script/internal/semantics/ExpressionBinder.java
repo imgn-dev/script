@@ -21,6 +21,9 @@ import org.jspecify.annotations.Nullable;
 /// reported about an expression of the error type (as an operand, a printed value, a callee or an initialiser).
 final class ExpressionBinder {
 
+    /// How diagnostics describe the name of a struct: `'Point' is a struct, not a value`.
+    static final String STRUCT_DESCRIPTION = "a struct";
+
     /// The name of the built-in `print` function.
     private static final String PRINT_FUNCTION_NAME = "print";
 
@@ -277,6 +280,10 @@ final class ExpressionBinder {
             case ModuleVariableSymbol variable -> bindModuleVariableUse(variable, name);
             case FunctionSymbol _ -> {
                 context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
+                yield new BoundExpression.ErrorExpression(name.span());
+            }
+            case StructSymbol _ -> {
+                context.report(DiagnosticCode.NOT_A_VALUE, name.span(), name.name(), STRUCT_DESCRIPTION);
                 yield new BoundExpression.ErrorExpression(name.span());
             }
         };

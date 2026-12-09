@@ -1,5 +1,6 @@
 package be.imgn.script.internal.syntax;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -267,6 +268,138 @@ class ParserTest {
         assertThat(module.items())
                 .singleElement()
                 .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "struct Point { x: f32, y: f32 } ~ struct Point {x: f32, y: f32}",
+                "struct Point { x: f32, y: f32, } ~ struct Point {x: f32, y: f32}",
+                "struct Hero { hp: i32 = 10 + 1, name: string? = null, home: Point } ~ "
+                        + "struct Hero {hp: i32 = (10 + 1), name: string? = null, home: Point}",
+                "struct Slot { item: Option<Option<i32>> } ~ struct Slot {item: Option<Option<i32>>}",
+                "struct Slot { item: Result<(), Option<Monster?>>? } ~ "
+                        + "struct Slot {item: Result<(), Option<Monster?>>?}"
+            })
+    void structsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    /// A type argument list closes on the first `>` of any token that begins with one, which is split.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "let x: Option<i32> = y; ~ let x: Option<i32> = y;",
+                "let x: Option<i32>= y; ~ let x: Option<i32> = y;",
+                "let x: A<B<i32>> = y; ~ let x: A<B<i32>> = y;",
+                "let x: A<B<i32>>= y; ~ let x: A<B<i32>> = y;",
+                "let x: A<B<C<i32>>> = y; ~ let x: A<B<C<i32>>> = y;",
+                "let x: A<B<C<i32>>>= y; ~ let x: A<B<C<i32>>> = y;",
+                "let x: A<B<C<D<i32>>>>= y; ~ let x: A<B<C<D<i32>>>> = y;",
+                "let x: Result<i32, string>? = y >> 1; ~ let x: Result<i32, string>? = (y >> 1);",
+                "let x: () = y; ~ let x: () = y;"
+            })
+    void typeArgumentsCloseOnTheFirstGreaterSign(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
+    }
+
+    @Test
+    void aSplitTokenKeepsTheSpansOfItsPieces() {
+        var module = parse("let x: A<B<i32>>= y;");
+
+        var declaration = (Statement.VariableDeclaration) module.items().getFirst();
+        var outer = (TypeSyntax.Named) requireNonNull(declaration.type());
+        var inner = (TypeSyntax.Named) outer.arguments().getFirst();
+        assertThat(inner.span()).isEqualTo(new SourceSpan(9, 15));
+        assertThat(outer.span()).isEqualTo(new SourceSpan(7, 16));
+    }
+
+    @Test
+    void aFunctionMayReturnATypeWithArguments() {
+        var module = parse("fn f(a: Option<i32>) -> Result<(), string> { }");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst()))
+                .isEqualTo("fn f(a: Option<i32>) -> Result<(), string> {}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "{ struct P { x: i32 } print(1); } ~ {print(1);}",
+                "fn f() { struct P { x: i32 } print(1); } ~ fn f() {print(1);}",
+                "{ export struct P { x: i32 } print(1); } ~ {print(1);}"
+            })
+    void aStructInsideABlockIsReportedAndSkipped(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).hasSize(1);
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void aStructInsideABlockIsReportedAsATypeNotAtTheTopLevel() {
+        parse("{ struct P { x: i32 } }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("types can only be declared at the top level of a module");
+    }
+
+    @Test
+    void aStructInASnippetIsReportedAndSkipped() {
+        var snippet = parseSnippet("struct P { x: i32 }\n1");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("types can only be declared at the top level of a module");
+        assertThat(snippet.body().trailingExpression()).isNotNull();
+    }
+
+    @Test
+    void aStructWithoutFieldsIsReportedAndKept() {
+        var module = parse("struct Empty { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("'Empty' needs at least one field");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct Empty {}");
+    }
+
+    @Test
+    void aStructWithASyntaxErrorIsKeptBrokenWithTheFieldsBeforeTheError() {
+        var module = parse("struct P { a: i32, b i32, c: { } }\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ':', found identifier 'i32'");
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct P {a: i32} <broken>");
+    }
+
+    @Test
+    void aStructMissingItsClosingBraceEndsBeforeTheNextDeclaration() {
+        var module = parse("struct P { a: i32\nfn f() { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '}', found 'fn'");
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void anExportedStructIsReportedAndKept() {
+        var module = parse("export struct P { a: i32 }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct P {a: i32}");
     }
 
     @Test

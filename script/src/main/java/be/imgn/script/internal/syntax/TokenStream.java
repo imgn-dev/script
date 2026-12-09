@@ -2,8 +2,10 @@ package be.imgn.script.internal.syntax;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /// The parser's position in the tokens, with the state of error recovery and nesting that the statement and
@@ -21,20 +23,22 @@ final class TokenStream {
     /// hand-written code.
     static final int MAXIMUM_NESTING_DEPTH = 256;
 
-    /// The keywords that start a statement or declaration; recovery stops before one that begins a line.
     /// The keywords that start a top-level declaration, where recovery from a broken function header stops.
     private static final Set<TokenKind> DECLARATION_KEYWORDS = EnumSet.of(
             TokenKind.FN_KEYWORD,
+            TokenKind.STRUCT_KEYWORD,
             TokenKind.EXPORT_KEYWORD,
             TokenKind.CONST_KEYWORD,
             TokenKind.LET_KEYWORD,
             TokenKind.VAR_KEYWORD);
 
+    /// The keywords that start a statement or declaration; recovery stops before one that begins a line.
     private static final Set<TokenKind> STATEMENT_KEYWORDS = EnumSet.of(
             TokenKind.CONST_KEYWORD,
             TokenKind.LET_KEYWORD,
             TokenKind.VAR_KEYWORD,
             TokenKind.FN_KEYWORD,
+            TokenKind.STRUCT_KEYWORD,
             TokenKind.EXPORT_KEYWORD,
             TokenKind.IF_KEYWORD,
             TokenKind.WHILE_KEYWORD,
@@ -43,10 +47,27 @@ final class TokenStream {
             TokenKind.BREAK_KEYWORD,
             TokenKind.CONTINUE_KEYWORD);
 
+    /// The tokens that begin with `>`, each with the kind of what follows its first `>`: in a type, such a token is
+    /// split so that its `>` closes a type argument list (milestone 4 design 1.1).
+    private static final Map<TokenKind, TokenKind> REST_AFTER_GREATER = Map.of(
+            TokenKind.GREATER_GREATER, TokenKind.GREATER,
+            TokenKind.GREATER_GREATER_GREATER, TokenKind.GREATER_GREATER,
+            TokenKind.GREATER_EQUAL, TokenKind.EQUAL,
+            TokenKind.GREATER_GREATER_EQUAL, TokenKind.GREATER_EQUAL,
+            TokenKind.GREATER_GREATER_GREATER_EQUAL, TokenKind.GREATER_GREATER_EQUAL);
+
     private final SourceText source;
     private final List<Token> tokens;
     private final DiagnosticBag diagnostics;
     private int position;
+
+    /// The pieces of split tokens (see [#splitGreater()]) not consumed yet, which come before the token at
+    /// [#position]. A split replaces a token by two pieces in place, without copying the token list.
+    private final List<Token> splitPieces = new ArrayList<>();
+
+    /// The token consumed last, which may be a piece of a split token.
+    private Token previousToken;
+
     private boolean statementHasError;
     private int nestingDepth;
 
@@ -70,6 +91,7 @@ final class TokenStream {
         this.source = source;
         this.tokens = tokens;
         this.diagnostics = diagnostics;
+        this.previousToken = tokens.getFirst();
     }
 
     int position() {
@@ -89,12 +111,16 @@ final class TokenStream {
     }
 
     Token peek(int distance) {
-        var index = Math.min(position + distance, tokens.size() - 1);
+        if (distance < splitPieces.size()) {
+            return splitPieces.get(distance);
+        }
+        var index = Math.min(position + distance - splitPieces.size(), tokens.size() - 1);
         return tokens.get(index);
     }
 
+    /// Returns the token consumed last, or the first token when none was.
     Token previous() {
-        return tokens.get(Math.max(position - 1, 0));
+        return previousToken;
     }
 
     /// Consumes the current token and returns it. A bad token marks the statement as erroneous without a diagnostic,
@@ -104,8 +130,12 @@ final class TokenStream {
         if (token.kind() == TokenKind.BAD_TOKEN) {
             noteBadToken(token);
         }
-        if (token.kind() != TokenKind.END_OF_FILE) {
+        if (!splitPieces.isEmpty()) {
+            splitPieces.removeFirst();
+            previousToken = token;
+        } else if (token.kind() != TokenKind.END_OF_FILE) {
             position++;
+            previousToken = token;
         }
         return token;
     }
@@ -117,6 +147,31 @@ final class TokenStream {
         }
         reportExpected(kind);
         return current();
+    }
+
+    /// When the current token begins with `>` but is longer (`>>`, `>>>`, `>=`, `>>=`, `>>>=`), replaces it by a `>`
+    /// followed by the rest, so that the `>` can close a type argument list: `Option<Option<i32>>` and
+    /// `let x: Option<i32>= None;` (milestone 4 design 1.1). Returns the current token, which is then the `>`.
+    Token splitGreater() {
+        var token = current();
+        var restKind = REST_AFTER_GREATER.get(token.kind());
+        if (restKind == null) {
+            return token;
+        }
+        var start = token.span().start();
+        var greaterEnd = start + 1;
+        var greater = new Token(TokenKind.GREATER, new SourceSpan(start, greaterEnd), ">", null);
+        var restSpan = new SourceSpan(greaterEnd, token.span().end());
+        var rest = new Token(restKind, restSpan, token.text().substring(1), null);
+        if (splitPieces.isEmpty()) {
+            // The token at the position is replaced by its pieces.
+            position++;
+        } else {
+            splitPieces.removeFirst();
+        }
+        splitPieces.addFirst(rest);
+        splitPieces.addFirst(greater);
+        return greater;
     }
 
     /// Reports a missing token at the end of the previous token, so that the diagnostic is on the line where the token
@@ -253,13 +308,15 @@ final class TokenStream {
         return current();
     }
 
-    /// Returns whether the current token is `fn` or `export` in the first column of a line. A block missing its `}`
-    /// ends there, so that the declaration is parsed as the next top-level item (design 8.2); an indented `fn` is a
-    /// function declared inside a block.
+    /// Returns whether the current token is `fn`, `struct` or `export` in the first column of a line. A block
+    /// missing its `}` ends there, so that the declaration is parsed as the next top-level item (design 8.2); an
+    /// indented `fn` is a function declared inside a block.
     boolean atDeclarationInFirstColumn() {
         var token = current();
-        return (token.kind() == TokenKind.FN_KEYWORD || token.kind() == TokenKind.EXPORT_KEYWORD)
-                && source.columnOf(token.span().start()) == 1;
+        var startsDeclaration = token.kind() == TokenKind.FN_KEYWORD
+                || token.kind() == TokenKind.STRUCT_KEYWORD
+                || token.kind() == TokenKind.EXPORT_KEYWORD;
+        return startsDeclaration && source.columnOf(token.span().start()) == 1;
     }
 
     /// After a syntax error in a function header: skips to the body's `{`, or to the start of a line that starts a
@@ -274,13 +331,26 @@ final class TokenStream {
         return DECLARATION_KEYWORDS.contains(currentKind()) && currentStartsLine();
     }
 
-    /// Skips a function declared where none is allowed: its header, then its body by matching braces.
+    /// Skips a function or type declared where none is allowed: its header, then its body by matching braces.
     void skipBracedDeclaration() {
         while (!at(TokenKind.END_OF_FILE) && !at(TokenKind.LEFT_BRACE) && !at(TokenKind.RIGHT_BRACE)) {
             advance();
         }
         var depth = 0;
         while (at(TokenKind.LEFT_BRACE) || (depth > 0 && !at(TokenKind.END_OF_FILE))) {
+            depth += braceChange(advance().kind());
+            if (depth == 0) {
+                return;
+            }
+        }
+    }
+
+    /// After a syntax error inside the body of a declaration, after its `{`: skips to after the `}` that closes the
+    /// body by matching braces, or to before a declaration in the first column of a line (see
+    /// [#atDeclarationInFirstColumn()]).
+    void skipRestOfBody() {
+        var depth = 1;
+        while (!at(TokenKind.END_OF_FILE) && !atDeclarationInFirstColumn()) {
             depth += braceChange(advance().kind());
             if (depth == 0) {
                 return;

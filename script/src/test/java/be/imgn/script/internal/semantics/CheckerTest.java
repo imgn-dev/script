@@ -2,6 +2,7 @@ package be.imgn.script.internal.semantics;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
@@ -9,11 +10,13 @@ import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.vm.Dependency;
+import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
+import java.util.StringJoiner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -378,6 +381,98 @@ class CheckerTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly("'score' is used before its initialiser runs (through the call of 'step0')");
+    }
+
+    /// Types are declared before anything else, so a type may be named before its declaration, by a function or by
+    /// another type's field.
+    @Test
+    void fieldTypesAreResolvedAndTypesAreInScopeBeforeTheirDeclaration() {
+        var module = check("""
+                fn draw(line: Line) { }
+                struct Line { head: Point, tail: Point, label: string?, visible: bool }
+                struct Point { x: f32, y: f32 }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var line = (StructType)
+                module.functions().getFirst().symbol().parameterTypes().getFirst();
+        assertThat(line.symbol().fields())
+                .extracting(FieldSymbol::name, field -> field.type().displayName())
+                .containsExactly(
+                        tuple("head", "Point"),
+                        tuple("tail", "Point"),
+                        tuple("label", "string?"),
+                        tuple("visible", "bool"));
+        var point = (StructType) requireNonNull(line.symbol().field("head")).type();
+        assertThat(point).isEqualTo(requireNonNull(line.symbol().field("tail")).type());
+        assertThat(point.symbol().fields())
+                .extracting(FieldSymbol::type)
+                .containsExactly(BuiltinType.F32, BuiltinType.F32);
+        assertThat(point.symbol().origin()).isEqualTo(new TypeOrigin.ModuleOrigin("test"));
+    }
+
+    @Test
+    void aModuleTypeHidesADeclaredClassOfTheSameName() {
+        var definitions = new EngineDefinitions.Builder();
+        definitions.declareClass(TypeFixtures.HERO);
+        var globals = new GlobalState(definitions.build()).scope();
+
+        var module = check("struct Hero { name: string }\nfn greet(hero: Hero) { }", globals);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions().getFirst().symbol().parameterTypes().getFirst())
+                .isInstanceOfSatisfying(
+                        StructType.class, type -> assertThat(type.displayName()).isEqualTo("Hero"));
+    }
+
+    /// A type that cannot have a layout resolves to the error type, so that its uses report nothing more.
+    @Test
+    void theUsesOfAnErroneousTypeReportNothingMore() {
+        var module = check("""
+                struct Node { next: Node }
+                struct Holder { node: Node }
+                fn f(holder: Holder) { let x: i32 = holder; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "'Node' contains itself through 'next' (Node); a struct or sum type cannot contain itself");
+        assertThat(module.functions().getFirst().symbol().parameterTypes()).containsExactly(BuiltinType.ERROR);
+    }
+
+    /// Each cycle is reported once, on the struct declared first among those of the cycle, with its path from that
+    /// struct; a struct that only leads into a cycle is not reported.
+    @Test
+    void eachCycleIsReportedOnceOnItsFirstDeclaredStruct() {
+        check("""
+                struct Entry { a: A }
+                struct B { a: A, again: A }
+                struct A { b: B, inner: A }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "'B' contains itself through 'a' (A), then 'b' (B); a struct or sum type cannot contain itself",
+                        "'A' contains itself through 'inner' (A); a struct or sum type cannot contain itself");
+    }
+
+    @Test
+    void aParameterTakesOneSlotPerScalarOfItsType() {
+        var parameters = new StringJoiner(", ");
+        for (var index = 0; index < 85; index++) {
+            parameters.add("p" + index + ": Triple");
+        }
+        var declaration = "struct Triple { a: i32, b: f32, c: string? }\n";
+
+        check(declaration + "fn atLimit(" + parameters + ") { }");
+        assertThat(diagnostics).isEmpty();
+
+        check(declaration + "fn overLimit(" + parameters + ", last: bool) { }");
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("function 'overLimit' needs 256 parameter slots, the limit is 255");
     }
 
     /// The dependencies are the global definitions the module resolved, each once, in the order of their first use,

@@ -1,0 +1,3 @@
+// Two types of a module cannot have the same name.
+struct Point { x: i32 }
+struct Point { y: i32 } // expect error E0214: 'Point' is already defined in this scope

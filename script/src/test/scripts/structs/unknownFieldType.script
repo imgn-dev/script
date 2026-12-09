@@ -1,0 +1,2 @@
+// A field's type must be a type.
+struct Point { x: float } // expect error E0229: unknown type 'float'

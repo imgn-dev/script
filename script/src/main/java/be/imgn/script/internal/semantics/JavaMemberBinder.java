@@ -46,7 +46,7 @@ final class JavaMemberBinder {
     /// Binds `new Type(arguments)`: a call of a visible constructor of the declared class `Type`.
     BoundExpression bindNew(Expression.NewExpression expression) {
         var arguments = bindArguments(expression.arguments());
-        var type = context.resolveType(new TypeSyntax(expression.typeName(), false, expression.typeSpan()));
+        var type = context.resolveType(TypeSyntax.Named.of(expression.typeName(), expression.typeSpan()));
         if (type.isError()) {
             return new BoundExpression.ErrorExpression(expression.span());
         }

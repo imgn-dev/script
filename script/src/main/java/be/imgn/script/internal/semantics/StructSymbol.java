@@ -8,8 +8,8 @@ import org.jspecify.annotations.Nullable;
 /// with the same name and fields (design 9).
 ///
 /// Its fields are defined once, after the symbol is created, so that every type of a module can exist before the
-/// types of fields that refer to one another are resolved.
-public final class StructSymbol {
+/// types of fields that refer to one another are resolved. Its name is a top-level name of its module (design 1.1).
+public final class StructSymbol implements Symbol {
 
     private final String name;
     private final TypeOrigin origin;
@@ -27,6 +27,7 @@ public final class StructSymbol {
         this.span = span;
     }
 
+    @Override
     public String name() {
         return name;
     }

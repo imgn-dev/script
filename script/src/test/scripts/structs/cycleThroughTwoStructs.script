@@ -1,0 +1,3 @@
+// A cycle through several structs is reported once, on the struct declared first, with the whole path.
+struct Room { exit: Door } // expect error E0257: 'Room' contains itself through 'exit' (Door), then 'room' (Room); a struct or sum type cannot contain itself
+struct Door { room: Room }

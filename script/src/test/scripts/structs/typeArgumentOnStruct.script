@@ -1,0 +1,3 @@
+// Only Option and Result take type arguments.
+struct Point { x: i32 }
+fn f(p: Point<i32>) { } // expect error E0277: 'Point' takes no type arguments, found 1

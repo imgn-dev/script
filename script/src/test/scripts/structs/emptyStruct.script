@@ -1,0 +1,2 @@
+// A struct needs at least one field.
+struct Nothing { } // expect error E0114: 'Nothing' needs at least one field

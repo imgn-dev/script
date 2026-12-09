@@ -66,7 +66,7 @@ public final class Parser {
         var items = new ArrayList<TopLevelItem>();
         while (!tokens.at(TokenKind.END_OF_FILE)) {
             var itemStart = tokens.position();
-            var item = startsFunction() ? parseFunction() : parseStatementWithRecovery(null);
+            var item = parseTopLevelItem();
             if (tokens.abandoned()) {
                 tokens.skipAbandonedItem(itemStart);
                 // A function stays declared, so that its calls report nothing more.
@@ -109,6 +109,107 @@ public final class Parser {
                 ? SourceSpan.emptyAt(0)
                 : new SourceSpan(start, tokens.previous().span().end());
         return new SnippetSyntax(source, new Block(statements, trailingExpression, span));
+    }
+
+    /// Parses a function or struct declaration, or a statement; returns `null` for an item dropped because of a
+    /// syntax error.
+    private @Nullable TopLevelItem parseTopLevelItem() {
+        if (startsFunction()) {
+            return parseFunction();
+        }
+        if (startsStruct()) {
+            return parseStruct();
+        }
+        return parseStatementWithRecovery(null);
+    }
+
+    /// Returns whether the current token starts a struct declaration: `struct`, or `export struct`.
+    private boolean startsStruct() {
+        return tokens.at(TokenKind.STRUCT_KEYWORD)
+                || (tokens.at(TokenKind.EXPORT_KEYWORD) && tokens.peek(1).kind() == TokenKind.STRUCT_KEYWORD);
+    }
+
+    /// Parses a struct declaration at the top level (milestone 4 design 1.1), with its own error state. `export`
+    /// before it is reported and ignored. A declaration whose body has a syntax error is kept, marked as
+    /// broken, with the fields parsed before the error; a declaration without a name is skipped and dropped.
+    private @Nullable StructDeclaration parseStruct() {
+        var enclosingState = tokens.beginStatement();
+        try {
+            if (tokens.at(TokenKind.EXPORT_KEYWORD)) {
+                tokens.report(
+                        DiagnosticCode.ONLY_FUNCTIONS_EXPORTED, tokens.advance().span());
+                // Only the 'export' is wrong: the rest of the declaration reports its own errors.
+                tokens.clearStatementError();
+            }
+            var keyword = tokens.advance();
+            var name = tokens.expect(TokenKind.IDENTIFIER);
+            if (name.kind() != TokenKind.IDENTIFIER) {
+                tokens.skipBracedDeclaration();
+                return null;
+            }
+            var fields = new ArrayList<FieldDeclaration>();
+            var end = parseStructBody(fields);
+            var broken = tokens.statementHasError();
+            if (!broken && fields.isEmpty()) {
+                tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "field");
+            }
+            return new StructDeclaration(
+                    name.text(), name.span(), fields, broken, keyword.span().to(end));
+        } finally {
+            tokens.endStatement(enclosingState);
+        }
+    }
+
+    /// Parses `{ field: type = default, ... }`, fields separated by `,` with an optional trailing comma, adding
+    /// each field to `fields`, and returns the span of the body's last token. After a syntax error, which the
+    /// caller sees in the statement state, the rest of the body is skipped.
+    private SourceSpan parseStructBody(List<FieldDeclaration> fields) {
+        if (!tokens.at(TokenKind.LEFT_BRACE)) {
+            tokens.reportExpected(TokenKind.LEFT_BRACE);
+            tokens.skipBracedDeclaration();
+            return tokens.previous().span();
+        }
+        tokens.advance();
+        while (!tokens.at(TokenKind.RIGHT_BRACE) && !tokens.at(TokenKind.END_OF_FILE) && !tokens.abandoned()) {
+            var field = parseField();
+            if (field == null) {
+                break;
+            }
+            fields.add(field);
+            if (!tokens.at(TokenKind.COMMA)) {
+                break;
+            }
+            tokens.advance();
+        }
+        if (!tokens.statementHasError() && tokens.at(TokenKind.RIGHT_BRACE)) {
+            return tokens.advance().span();
+        }
+        if (tokens.abandoned()) {
+            // The parser skips the whole item.
+            return tokens.previous().span();
+        }
+        tokens.reportExpected(TokenKind.RIGHT_BRACE);
+        tokens.skipRestOfBody();
+        return tokens.previous().span();
+    }
+
+    /// Parses `name: type`, optionally followed by `= default`; returns `null` after a syntax error.
+    private @Nullable FieldDeclaration parseField() {
+        var name = tokens.expect(TokenKind.IDENTIFIER);
+        if (name.kind() != TokenKind.IDENTIFIER) {
+            return null;
+        }
+        tokens.expect(TokenKind.COLON);
+        var type = tokens.statementHasError() ? null : parseType();
+        if (type == null) {
+            return null;
+        }
+        Expression defaultValue = null;
+        if (tokens.at(TokenKind.EQUAL)) {
+            tokens.advance();
+            defaultValue = expressions.parseExpression();
+        }
+        return tokens.statementHasError() ? null : new FieldDeclaration(name.text(), name.span(), type, defaultValue);
     }
 
     /// Returns whether the current token starts a function declaration: `fn`, or `export fn`.
@@ -233,6 +334,7 @@ public final class Parser {
             case CONTINUE_KEYWORD -> new ContinueStatement(parseJump());
             case RETURN_KEYWORD -> parseReturn();
             case FN_KEYWORD, EXPORT_KEYWORD -> parseMisplacedDeclaration();
+            case STRUCT_KEYWORD -> parseMisplacedType();
             case LEFT_BRACE -> new BlockStatement(parseBlock());
             default -> parseExpressionOrAssignment(blockEnd);
         };
@@ -264,17 +366,64 @@ public final class Parser {
         return new VariableDeclaration(mutable, name.text(), name.span(), type, initializer, span);
     }
 
-    /// Parses a type: a name, optionally followed by `?`.
+    /// Parses a type (milestone 4 design 1.1): `()`, or a name with optional type arguments between `<` and `>`,
+    /// optionally followed by `?`. Returns `null` after a syntax error. Type arguments nest at most as deeply as
+    /// the nesting limit allows.
     private @Nullable TypeSyntax parseType() {
+        if (tokens.at(TokenKind.LEFT_PARENTHESIS)) {
+            var opening = tokens.advance();
+            var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
+            return closing.kind() == TokenKind.RIGHT_PARENTHESIS
+                    ? new TypeSyntax.Empty(opening.span().to(closing.span()))
+                    : null;
+        }
         var name = tokens.expect(TokenKind.IDENTIFIER);
         if (name.kind() != TokenKind.IDENTIFIER) {
             return null;
         }
-        if (!tokens.at(TokenKind.QUESTION)) {
-            return new TypeSyntax(name.text(), false, name.span());
+        var arguments = new ArrayList<TypeSyntax>();
+        var end = name.span();
+        if (tokens.at(TokenKind.LESS)) {
+            var closing = parseTypeArguments(arguments);
+            if (closing == null) {
+                return null;
+            }
+            end = closing;
         }
-        var question = tokens.advance();
-        return new TypeSyntax(name.text(), true, name.span().to(question.span()));
+        var nullable = tokens.at(TokenKind.QUESTION);
+        if (nullable) {
+            end = tokens.advance().span();
+        }
+        return new TypeSyntax.Named(
+                name.text(), arguments, nullable, name.span().to(end));
+    }
+
+    /// Parses `<type, ...>` into `arguments` and returns the span of its `>`, or `null` after a syntax error. A token
+    /// that begins with `>` closes the list with its first character (see [TokenStream#splitGreater()]).
+    private @Nullable SourceSpan parseTypeArguments(List<TypeSyntax> arguments) {
+        tokens.advance();
+        if (!tokens.enterNesting()) {
+            tokens.reportNestedTooDeeply();
+            return null;
+        }
+        try {
+            while (true) {
+                var argument = parseType();
+                if (argument == null) {
+                    return null;
+                }
+                arguments.add(argument);
+                if (!tokens.at(TokenKind.COMMA)) {
+                    break;
+                }
+                tokens.advance();
+            }
+            tokens.splitGreater();
+            var closing = tokens.expect(TokenKind.GREATER);
+            return closing.kind() == TokenKind.GREATER ? closing.span() : null;
+        } finally {
+            tokens.exitNesting();
+        }
     }
 
     /// Parses `for name in iterable { body }`. The iterable is parsed as a condition, since a `{` after it opens the
@@ -306,9 +455,9 @@ public final class Parser {
         return new ReturnStatement(value, keyword.span().to(expectStatementEnd()));
     }
 
-    /// Reports `fn` inside a block, or `export` before anything but a top-level `fn`, and skips the declaration: a
-    /// function by matching its braces, `let` or `var` as a declaration without the `export`, anything else as an
-    /// erroneous statement.
+    /// Reports `fn` inside a block, or `export` before anything but a top-level `fn` or `struct`, and skips the
+    /// declaration: a function or struct by matching its braces, `let` or `var` as a declaration without the
+    /// `export`, anything else as an erroneous statement.
     private Statement parseMisplacedDeclaration() {
         var first = tokens.current();
         if (!startsFunction()) {
@@ -318,11 +467,23 @@ public final class Parser {
                 // The variable stays declared, so that its uses report nothing more.
                 return parseDeclaration();
             }
+            if (tokens.at(TokenKind.STRUCT_KEYWORD)) {
+                tokens.skipBracedDeclaration();
+            }
             return erroneousStatement(first.span());
         }
         tokens.report(DiagnosticCode.FUNCTION_NOT_AT_TOP_LEVEL, first.span());
         tokens.skipBracedDeclaration();
         return erroneousStatement(first.span());
+    }
+
+    /// Reports `struct` inside a block or a snippet (milestone 4 design 1.1) and skips the declaration by matching its
+    /// braces.
+    private Statement parseMisplacedType() {
+        var keyword = tokens.current();
+        tokens.report(DiagnosticCode.TYPE_NOT_AT_TOP_LEVEL, keyword.span());
+        tokens.skipBracedDeclaration();
+        return erroneousStatement(keyword.span());
     }
 
     /// Parses `break;` or `continue;` and returns its span.

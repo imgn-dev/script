@@ -50,6 +50,7 @@ final class SyntaxPrinter {
         return switch (item) {
             case Statement statement -> print(statement);
             case FunctionDeclaration function -> printFunction(function);
+            case StructDeclaration struct -> printStruct(struct);
         };
     }
 
@@ -168,7 +169,28 @@ final class SyntaxPrinter {
     }
 
     private static String printType(TypeSyntax type) {
-        return type.nullable() ? type.name() + "?" : type.name();
+        return switch (type) {
+            case TypeSyntax.Empty _ -> "()";
+            case TypeSyntax.Named named -> printNamedType(named);
+        };
+    }
+
+    private static String printNamedType(TypeSyntax.Named type) {
+        var arguments = type.arguments().isEmpty()
+                ? ""
+                : type.arguments().stream().map(SyntaxPrinter::printType).collect(Collectors.joining(", ", "<", ">"));
+        return type.name() + arguments + (type.nullable() ? "?" : "");
+    }
+
+    private static String printStruct(StructDeclaration struct) {
+        var fields = struct.fields().stream().map(SyntaxPrinter::printField).collect(Collectors.joining(", "));
+        return "struct " + struct.name() + " {" + fields + "}" + (struct.broken() ? " <broken>" : "");
+    }
+
+    private static String printField(FieldDeclaration field) {
+        var defaultValue = field.defaultValue();
+        return field.name() + ": " + printType(field.type())
+                + (defaultValue == null ? "" : " = " + print(defaultValue));
     }
 
     private static String printInterpolated(InterpolatedString interpolated) {

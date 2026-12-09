@@ -1,0 +1,34 @@
+// Types nest at most 32 levels deep: here 33 structs each hold the next.
+struct Level1 { next: Level2 } // expect error E0259: 'Level1' nests types too deeply: 33 levels, the limit is 32
+struct Level2 { next: Level3 }
+struct Level3 { next: Level4 }
+struct Level4 { next: Level5 }
+struct Level5 { next: Level6 }
+struct Level6 { next: Level7 }
+struct Level7 { next: Level8 }
+struct Level8 { next: Level9 }
+struct Level9 { next: Level10 }
+struct Level10 { next: Level11 }
+struct Level11 { next: Level12 }
+struct Level12 { next: Level13 }
+struct Level13 { next: Level14 }
+struct Level14 { next: Level15 }
+struct Level15 { next: Level16 }
+struct Level16 { next: Level17 }
+struct Level17 { next: Level18 }
+struct Level18 { next: Level19 }
+struct Level19 { next: Level20 }
+struct Level20 { next: Level21 }
+struct Level21 { next: Level22 }
+struct Level22 { next: Level23 }
+struct Level23 { next: Level24 }
+struct Level24 { next: Level25 }
+struct Level25 { next: Level26 }
+struct Level26 { next: Level27 }
+struct Level27 { next: Level28 }
+struct Level28 { next: Level29 }
+struct Level29 { next: Level30 }
+struct Level30 { next: Level31 }
+struct Level31 { next: Level32 }
+struct Level32 { next: Level33 }
+struct Level33 { value: i32 }

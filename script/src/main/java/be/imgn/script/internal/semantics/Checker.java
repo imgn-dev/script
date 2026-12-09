@@ -20,11 +20,11 @@ import java.util.List;
 /// [InitialisationOrder] checks that no call reads a module variable before its initialiser runs; [BindingContext]
 /// holds what they share.
 ///
-/// The module is checked in five passes (design 2.1): every function is declared; every top-level constant is
-/// declared and folded in source order (design 3.2); every module variable is declared; top-level statements and
-/// variable declarations are bound in source order, which fixes each variable's type; then function bodies are bound,
-/// so that they see every module variable with its type. Diagnostics are reported in that order; the API sorts them
-/// by position.
+/// The module is checked in six passes (design 2.1): every type is declared, with its fields ([TypeDeclarationBinder],
+/// milestone 4 design 1.1); every function is declared; every top-level constant is declared and folded in source
+/// order (design 3.2); every module variable is declared; top-level statements and variable declarations are bound in
+/// source order, which fixes each variable's type; then function bodies are bound, so that they see every module
+/// variable with its type. Diagnostics are reported in that order; the API sorts them by position.
 ///
 /// One mistake gives one diagnostic: an expression with an error has the error type, and no diagnostic is ever
 /// reported about an expression of the error type.
@@ -41,6 +41,7 @@ public final class Checker {
 
     /// Checks `module` with `context`, which tests can inspect afterwards.
     static BoundModule check(ModuleSyntax module, String moduleName, BindingContext context) {
+        new TypeDeclarationBinder(context, moduleName).declare(module);
         var statements = new ExpressionBinder(context).statements();
         var functionBinder = new FunctionBinder(context, statements);
         var symbols = new IdentityHashMap<FunctionDeclaration, FunctionSymbol>();

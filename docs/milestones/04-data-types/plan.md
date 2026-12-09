@@ -394,7 +394,8 @@ this step's tests are diagnostics, checker tests and modules that declare struct
     and the rest (`>`, `>>`, `=`, `>=`, `>>=`) with adjusted spans, and returns the `>`. The type parser calls it to
     close a type argument list, so `Option<Option<i32>>` and `let x: Option<i32>= None;` parse (the second is
     syntax only; its binding needs step 9).
-  - `StructDeclaration(String name, SourceSpan nameSpan, List<FieldDeclaration> fields, SourceSpan span)` and
+  - `StructDeclaration(String name, SourceSpan nameSpan, List<FieldDeclaration> fields, boolean broken, SourceSpan
+    span)` (`broken` after a syntax error in its body, amendment 2) and
     `FieldDeclaration(String name, SourceSpan nameSpan, TypeSyntax type, @Nullable Expression defaultValue)`; a new
     `TopLevelItem` case. Fields are separated by `,` with an optional trailing comma.
   - `Parser`: `struct` at the top level parses a declaration; `struct` anywhere else (a block, a function body, a
@@ -407,6 +408,8 @@ this step's tests are diagnostics, checker tests and modules that declare struct
     variables and constants), resolves every field type (step 2 types: scalars, `string?`, declared Java classes and
     their nullable forms, other structs of the module; E0229 for an unknown name, E0253 for `S?` of a struct), then
     checks cycles, limits and nesting in declaration order.
+  - `TypeContainment` (new, amendment 2): the cycle walk and the limit measures, without recursion and without
+    `Layouts`; an erroneous struct resolves to the error type afterwards.
   - `TypeResolver` (new, extracted from where type syntax is resolved today): resolves a `TypeSyntax` for fields,
     parameters, returns, `let` types and module variables. `Named` with arguments on any type is E0277 (`'Point' takes
     no type arguments, found 1`; `Option` and `Result` stay E0237 until step 8); `Empty` anywhere is E0280 (step 8
@@ -426,7 +429,8 @@ this step's tests are diagnostics, checker tests and modules that declare struct
 - **Limits (E0258, E0259).** For each acyclic type in declaration order: nesting depth (a scalar is 0, a struct 1 +
   the deepest field) above 32 is E0259 with the depth; otherwise more than 127 scalars is E0258 (`'Wide' has too many
   values: 128, the limit is 127`). Depth is checked first so that `Layouts` never recurses past 32.
-- **Names.** `struct Point` and `fn Point()` in one module: E0214 on the second. A struct named `print` or `vec2`:
+- **Names.** `struct Point` and `fn Point()` in one module: E0214 on the function, which is declared after the types
+  (amendment 2). A struct named `print` or `vec2`:
   E0215.
 - **Interim.** Using a struct type as a value is E0231 (`'Point' is a struct, not a value`). A field default is parsed
   and bound in step 3; in this step defaults are parsed only.
@@ -2462,3 +2466,28 @@ every value form.
    reference slots are numbered across all reference pools in layout order, not per class. A reference pool slot's type
    is the nullable form of the type that first used its class. In codegen, `JvmTypes` rejects `ResultType` with the
    same `not lowered` error as the three new types, since a `Result` is now a script value that lowering takes apart.
+2. **Struct declarations (step 2).**
+   - `StructDeclaration` has a `broken` flag: a declaration with a syntax error in its body is kept, with the fields
+     parsed before the error, so that its name stays declared. `export struct` at the top level is E0108 and the
+     struct is kept. `struct` joins the keywords where error recovery stops, and a block missing its `}` ends before a
+     `struct` in the first column, as before a `fn`. `TokenStream.splitGreater()` returns the current token after the
+     split; the parser then expects `>`.
+   - **Erroneous structs.** A struct that is broken, has no field, has a field whose type has an error, lies on a
+     reported cycle, exceeds a limit, or contains an erroneous struct is erroneous: after the type pass its name
+     resolves to the error type in `TypeResolver` (so its uses as a type report nothing more), while it stays a
+     `StructSymbol` of the module scope (E0231 as a value, E0214 for a local of its name). Only valid structs ever
+     get a layout.
+   - **Limits without `Layouts`.** `TypeContainment` measures each struct's depth and scalar count in the depth-first
+     walk's finish order, with explicit stacks and no recursion, and never asks `Layouts`: a valid-depth type can have
+     exponentially many scalars (32 levels of two-field structs, declared outermost first), which `Layouts` would
+     build before E0258 could be reported. Steps 7 and 8 extend `TypeContainment.containedStruct` (the edges of the
+     walk) and `measure` (sizes of sum types, `Option` and `Result`).
+   - **Cycles.** The walk is a coloured depth-first search from each struct in declaration order; each back edge is a
+     cycle, reported once per member set. A struct of a cyclic group that lies on no reported cycle is erroneous
+     silently, since it contains an erroneous struct.
+   - **Name clashes.** Types are declared before functions, constants and module variables, so a function, constant
+     or module variable named like a type gets E0214 whatever the source order (as a constant named like a function
+     already does).
+   - E0234's constant is `TOO_MANY_PARAMETER_SLOTS`; a parameter whose type has an error counts one slot. The
+     compilation's `Layouts` instance is `BindingContext.layouts()`. E0259's template takes the limit as an argument
+     (`Limits.MAX_NESTING`); the message is unchanged.

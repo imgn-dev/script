@@ -127,6 +127,25 @@ f() = 2;
 
 `ranges cannot be chained`: `0..1..2`. A range has one start and one end.
 
+### E0110
+
+`types can only be declared at the top level of a module`: `struct` inside a block, a function or a snippet. The
+declaration is skipped.
+
+```
+fn f() {
+    struct Point { x: i32 }
+}
+```
+
+### E0114
+
+`'Point' needs at least one field`: a struct declares at least one field.
+
+```
+struct Point { }
+```
+
 ## Semantic errors
 
 ### E0201
@@ -221,7 +240,9 @@ let x = print("hi");
 ### E0214
 
 `'x' is already defined in this scope`: a name declared twice in the same block, or by two top-level declarations of a
-module (functions, constants and module variables share one namespace). An inner block may shadow it.
+module (types, functions, constants and module variables share one namespace), or two fields of a struct with the
+same name. An inner block may shadow a name, but not the name of a type of the module: no local or parameter may be
+named like one.
 
 ### E0215
 
@@ -233,8 +254,8 @@ and variants, including those of later milestones) cannot be declared by a scrip
 `cannot assign to 'x' because it is a 'let' variable`: only `var` variables, global variables that are not
 read-only and writable fields of declared Java classes can be assigned. The message says what the name is: a `let`
 variable, a parameter, a loop variable, a constant (a script's, a global one, or a built-in one such as `math.pi`), a
-function, a declared Java class, or a method of one; for a `final` Java field, it says so, naming the field with
-the type of its receiver: `cannot assign to 'Counter.LIMIT' because it is final`.
+function, a struct, a declared Java class, or a method of one; for a `final` Java field, it says so, naming the field
+with the type of its receiver: `cannot assign to 'Counter.LIMIT' because it is final`.
 The variable an `if let` pattern binds is immutable, and is named as a `let` variable.
 
 ### E0217
@@ -299,8 +320,8 @@ let r = 0..10;
 ### E0229
 
 `unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `f32`, `bool`,
-`string`, and the Java classes the engine declares, by their script names. `new` names a type too: `new Monstr()` is
-this error.
+`string`, the structs of the module, and the Java classes the engine declares, by their script names; a struct of the
+module hides a Java class of the same name. `new` names a type too: `new Monstr()` is this error.
 
 ### E0230
 
@@ -323,7 +344,7 @@ too.
 
 `'i32' is a type, not a value`: a type or a namespace used where a value is expected, or assigned. A global namespace
 is named by its path: `'character.current' is a namespace, not a value`. A declared Java class is not a value either:
-`'Monster' is a class, not a value`.
+`'Monster' is a class, not a value`. Nor is a struct of the module: `'Point' is a struct, not a value`.
 
 ### E0232
 
@@ -341,7 +362,8 @@ may divide by zero.
 
 ### E0234
 
-`function 'wide' has too many parameters: 256, the limit is 255`: the JVM's limit on a method's parameters.
+`function 'wide' needs 256 parameter slots, the limit is 255`: the JVM's limit on a method's parameters. A parameter
+takes one slot per value of its type: one for `i32` or a Java class, and one per value a struct holds.
 
 ### E0235
 
@@ -586,6 +608,45 @@ value for `Ok` to bind. Match its success with `Ok(_)`.
 
 ```
 if let Ok(nothing) = quests.launch(1) { }
+```
+
+### E0257
+
+`'Node' contains itself through 'next' (Node); a struct or sum type cannot contain itself`: a struct holds its
+fields by value, so a struct that contains itself, directly or through a chain of fields, would have infinite size.
+Each cycle is reported once, on the struct declared first among those of the cycle, with the path from it back to
+itself: `'Room' contains itself through 'exit' (Door), then 'room' (Room)`. A struct that contains such a struct is
+not reported again.
+
+```
+struct Node { value: i32, next: Node }
+```
+
+### E0258
+
+`'Wide' has too many values: 128, the limit is 127`: a struct holds at most 127 values, counting the values of the
+structs it contains (a `Segment` of two `Point`s of two `f32` holds four).
+
+### E0259
+
+`'Level1' nests types too deeply: 33 levels, the limit is 32`: a struct of scalar fields is one level deep, and a
+struct holding another struct is one level deeper than it. Types nest at most 32 levels deep.
+
+### E0277
+
+`'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`.
+
+```
+fn f(p: Point<i32>) { }
+```
+
+### E0280
+
+`'()' can only be a type argument`: the empty type `()` is written only as a type argument, as in `Result<(), string>`.
+A function without a value has no return type.
+
+```
+fn f() -> () { }
 ```
 
 ## Warnings

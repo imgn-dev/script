@@ -1,0 +1,3 @@
+// '>>=' after a type argument list closes the inner list, the outer list and starts the initialiser: only the
+// outer 'Option' is reported, without looking at its type arguments.
+let x: Option<Option<i32>>= 1; // expect error E0237: 'Option' is a built-in name that is not supported yet
