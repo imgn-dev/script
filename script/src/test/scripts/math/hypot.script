@@ -1,0 +1,7 @@
+// `math.hypot(x, y)` is the length of the vector (x, y), without overflowing in between.
+{
+    let three = 3.0;
+    print(math.hypot(three, 4.0)); // expect: 5.0
+    print(math.hypot(3.0e38, 3.0e38)); // expect: Infinity
+    print(math.hypot(1.0e-30, 1.0e-30)); // expect: 1.4142136E-30
+}

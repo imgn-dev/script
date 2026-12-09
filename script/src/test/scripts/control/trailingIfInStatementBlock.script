@@ -1,0 +1,5 @@
+// In a block used as a statement, a trailing if is a statement too: no ';' is needed.
+{
+    let ready = true;
+    if ready { print("go") } // expect: go
+}

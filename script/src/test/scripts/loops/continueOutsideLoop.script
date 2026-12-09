@@ -1,0 +1,2 @@
+// continue needs a loop.
+continue; // expect error E0217: 'continue' can only be used inside a loop

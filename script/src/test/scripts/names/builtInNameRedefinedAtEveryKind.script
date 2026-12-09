@@ -1,0 +1,7 @@
+// A function, a constant or a parameter cannot take a predeclared name either.
+fn print() { // expect error E0215: 'print' is a built-in name and cannot be redefined
+}
+const random = 1; // expect error E0215: 'random' is a built-in name and cannot be redefined
+fn scale(math: i32) -> i32 { // expect error E0215: 'math' is a built-in name and cannot be redefined
+    return 1;
+}

@@ -9,6 +9,20 @@ and run against a persistent, serializable VM.
 2. Follow its section "How a run works": read `docs/MILESTONES.md`, `docs/DESIGN.md`, `docs/LANGUAGE.md` and the
    folder of the most recent milestone under `docs/milestones/`, then resume or start the milestone the tracker
    points to.
+3. Delegate the implementation phase to implementation agents (model `opus`), one step of `plan.md` at a time, or
+   a few small consecutive steps together. The same goes for the code changes that address review findings. The
+   main session orchestrates and checks; it does not write production code or tests itself.
+   - **Brief each agent** with the worktree path and branch, the step's text, every plan amendment that touches it,
+     and the documents to read: the brief, `design.md`, `plan.md`, `DESIGN.md`, `LANGUAGE.md` and
+     `script/src/test/scripts/README.md`. Point it to the code it builds on. Remind it of the Java conventions,
+     tests first for a bug, and that a deviation from the plan is recorded as an amendment in `plan.md`, never made
+     silently.
+   - **The agent's own definition of done:** `./mvnw -B verify` and `./mvnw -B -Pfast javadoc:javadoc` pass, every
+     new behaviour has a Java test or a script test, and one commit on the worktree branch, with a message following
+     the git rules.
+   - **Before the next step,** read the agent's diff, rerun `./mvnw -B verify`, and check the step against the plan.
+     Send fixes back to the same agent with `SendMessage`, rather than fixing them in the main session.
+   - **Run agents one at a time:** each step builds on the last, and they share one worktree.
 
 Never edit `docs/PROJECT_BRIEF.md` unless the user asks for a change to the requirements.
 

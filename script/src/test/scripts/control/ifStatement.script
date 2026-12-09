@@ -1,0 +1,7 @@
+// An if statement runs its block when the condition holds.
+if 1 < 2 {
+    print("yes"); // expect: yes
+}
+if 2 < 1 {
+    print("no");
+}

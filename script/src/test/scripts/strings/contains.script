@@ -1,0 +1,8 @@
+// `s.contains(t)` tells whether `t` occurs in `s`; every string contains the empty string.
+{
+    let s = "game over";
+    print(s.contains("me o")); // expect: true
+    print(s.contains("Game")); // expect: false
+    print(s.contains("")); // expect: true
+    print("".contains("a")); // expect: false
+}

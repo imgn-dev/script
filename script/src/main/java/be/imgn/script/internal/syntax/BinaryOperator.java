@@ -13,6 +13,12 @@ public enum BinaryOperator {
     LESS_OR_EQUAL(TokenKind.LESS_EQUAL, Precedence.COMPARISON, false),
     GREATER(TokenKind.GREATER, Precedence.COMPARISON, false),
     GREATER_OR_EQUAL(TokenKind.GREATER_EQUAL, Precedence.COMPARISON, false),
+    BIT_OR(TokenKind.PIPE, Precedence.BIT_OR, true),
+    BIT_XOR(TokenKind.CARET, Precedence.BIT_XOR, true),
+    BIT_AND(TokenKind.AMPERSAND, Precedence.BIT_AND, true),
+    SHIFT_LEFT(TokenKind.LESS_LESS, Precedence.SHIFT, true),
+    SHIFT_RIGHT(TokenKind.GREATER_GREATER, Precedence.SHIFT, true),
+    SHIFT_RIGHT_UNSIGNED(TokenKind.GREATER_GREATER_GREATER, Precedence.SHIFT, true),
     ADD(TokenKind.PLUS, Precedence.ADDITIVE, true),
     SUBTRACT(TokenKind.MINUS, Precedence.ADDITIVE, true),
     MULTIPLY(TokenKind.STAR, Precedence.MULTIPLICATIVE, true),
@@ -48,12 +54,16 @@ public enum BinaryOperator {
         return text == null ? name() : text;
     }
 
-    /// The precedence levels of LANGUAGE.md 6.1 that milestone 0 implements.
+    /// The precedence levels of LANGUAGE.md 6.1; level 5 is the range operators, which the parser handles itself.
     private static final class Precedence {
         static final int OR = 1;
         static final int AND = 2;
         static final int EQUALITY = 3;
         static final int COMPARISON = 4;
+        static final int BIT_OR = 6;
+        static final int BIT_XOR = 7;
+        static final int BIT_AND = 8;
+        static final int SHIFT = 9;
         static final int ADDITIVE = 10;
         static final int MULTIPLICATIVE = 11;
 

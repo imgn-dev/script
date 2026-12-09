@@ -1,0 +1,4 @@
+// A block without a trailing expression has no value.
+{
+    let n = { print("side effect"); }; // expect error E0213: this expression produces no value
+}

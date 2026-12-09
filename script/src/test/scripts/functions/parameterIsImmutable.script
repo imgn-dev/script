@@ -1,0 +1,4 @@
+// Parameters cannot be assigned.
+fn grow(size: i32) {
+    size = size + 1; // expect error E0216: cannot assign to 'size' because it is a parameter
+}

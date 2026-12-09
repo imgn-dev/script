@@ -1,0 +1,6 @@
+// The trap of a string method is reported on the line where the call starts, inside the function.
+fn middle(s: string) -> string {
+    let n = s.length;
+    return s.substring(1, n + 1); // expect trap: index out of bounds
+}
+print(middle("abc"));

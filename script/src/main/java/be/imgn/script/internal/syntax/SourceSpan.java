@@ -17,8 +17,9 @@ public record SourceSpan(int start, int end) {
         return new SourceSpan(offset, offset);
     }
 
-    /// Returns the span from the start of this span to the end of `other`.
+    /// Returns the span from the start of this span to the end of `other`, or an empty span at this span's start if
+    /// `other` ends before it starts, as it can when recovery leaves a statement without its last tokens.
     public SourceSpan to(SourceSpan other) {
-        return new SourceSpan(start, other.end);
+        return new SourceSpan(start, Math.max(start, other.end));
     }
 }

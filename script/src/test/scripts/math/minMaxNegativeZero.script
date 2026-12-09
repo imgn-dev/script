@@ -1,0 +1,6 @@
+// `-0.0` is less than `0.0` for `math.min` and `math.max`, though `-0.0 == 0.0`.
+{
+    let zero = 0.0;
+    print(math.min(zero, -zero)); // expect: -0.0
+    print(math.max(-zero, zero)); // expect: 0.0
+}

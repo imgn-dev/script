@@ -1,0 +1,4 @@
+// `i32.min` and `i32.max` are the limits of the type, and arithmetic wraps past them.
+print(i32.min); // expect: -2147483648
+print(i32.max); // expect: 2147483647
+print(i32.max + 1 == i32.min); // expect: true

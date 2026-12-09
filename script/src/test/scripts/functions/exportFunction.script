@@ -1,0 +1,5 @@
+// An exported function is an entry point for the host; scripts call it like any function.
+export fn update(delta: f32) -> f32 {
+    return delta * 2.0;
+}
+print(update(0.25)); // expect: 0.5

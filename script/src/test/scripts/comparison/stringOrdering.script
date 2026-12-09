@@ -1,0 +1,6 @@
+// Strings are ordered lexicographically.
+print("apple" < "banana"); // expect: true
+print("apple" <= "apple"); // expect: true
+print("pear" > "peach"); // expect: true
+print("b" >= "abc"); // expect: true
+print("abc" < "ab"); // expect: false

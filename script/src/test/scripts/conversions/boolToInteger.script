@@ -1,0 +1,4 @@
+// Only numbers convert to numbers.
+{
+    let n = i32(true); // expect error E0232: cannot convert 'bool' to 'i32'
+}

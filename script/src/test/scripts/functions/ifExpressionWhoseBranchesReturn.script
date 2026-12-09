@@ -1,0 +1,13 @@
+// An if value whose branches all return leaves the rest of its statement, and the statements after it, unreachable.
+fn pick(c: bool) -> i32 {
+    print(if c {
+        return 1;
+        0 // expect warning W0002: unreachable code
+    } else {
+        return 2;
+        0 // expect warning W0002: unreachable code
+    });
+    return 3; // expect warning W0002: unreachable code
+}
+print(pick(true)); // expect: 1
+print(pick(false)); // expect: 2

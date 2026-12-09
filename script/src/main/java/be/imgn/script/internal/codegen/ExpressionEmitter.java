@@ -1,19 +1,27 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BuiltinFunction;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.ScriptType;
+import java.lang.constant.ConstantDescs;
+import java.util.List;
 
 /// Emits the code of an expression, which leaves the expression's value on the operand stack (nothing for a unit
 /// expression). Dispatches by node family to the emitters of each kind of construct.
 final class ExpressionEmitter {
 
     private final EmissionContext context;
+    private final StatementEmitter statements;
     private final ArithmeticEmitter arithmeticEmitter;
     private final ComparisonEmitter comparisonEmitter;
     private final LogicEmitter logicEmitter;
     private final PrintEmitter printEmitter;
 
-    ExpressionEmitter(EmissionContext context) {
+    ExpressionEmitter(EmissionContext context, StatementEmitter statements) {
         this.context = context;
+        this.statements = statements;
         this.arithmeticEmitter = new ArithmeticEmitter(context, this);
         this.comparisonEmitter = new ComparisonEmitter(context, this);
         this.logicEmitter = new LogicEmitter(context, this);
@@ -22,15 +30,112 @@ final class ExpressionEmitter {
 
     void emit(BoundExpression expression) {
         switch (expression) {
-            case BoundExpression.IntegerLiteral literal -> LiteralEmitter.emitInteger(context, literal);
-            case BoundExpression.FloatLiteral literal -> LiteralEmitter.emitFloat(context, literal);
-            case BoundExpression.BooleanLiteral literal -> LiteralEmitter.emitBoolean(context, literal);
-            case BoundExpression.StringLiteral literal -> LiteralEmitter.emitString(context, literal);
-            case BoundExpression.Unary unary -> emitUnary(unary);
-            case BoundExpression.Binary binary -> emitBinary(binary);
-            case BoundExpression.Print print -> printEmitter.emitPrint(print);
+            case BoundExpression.Literal literal -> LiteralEmitter.emit(context, literal);
+            case BoundExpression.Operation operation -> emitOperation(operation);
+            case BoundExpression.Invocation invocation -> emitInvocation(invocation);
+            case BoundExpression.ControlValue control -> emitControlValue(control);
+            case BoundExpression.LocalRead read ->
+                context.code()
+                        .loadLocal(
+                                JvmTypes.typeKindOf(read.type()),
+                                context.slots().slotOf(read.variable()));
             case BoundExpression.ErrorExpression error ->
                 throw new IllegalStateException("code generation reached an erroneous expression at " + error.span());
+        }
+    }
+
+    private void emitOperation(BoundExpression.Operation operation) {
+        switch (operation) {
+            case BoundExpression.Unary unary -> emitUnary(unary);
+            case BoundExpression.Binary binary -> emitBinary(binary);
+            case BoundExpression.Conversion conversion -> emitConversion(conversion);
+            case BoundExpression.Interpolation interpolation ->
+                throw new IllegalStateException("an interpolation is lowered before emission: " + interpolation);
+        }
+    }
+
+    private void emitInvocation(BoundExpression.Invocation invocation) {
+        switch (invocation) {
+            case BoundExpression.Print print -> printEmitter.emitPrint(print);
+            case BoundExpression.Call call -> emitCall(call);
+            case BoundExpression.BuiltinCall call -> emitBuiltinCall(call);
+        }
+    }
+
+    /// Emits a call of a function of the module: the arguments, left to right, then a static call of its method,
+    /// attributed to the line of the call.
+    private void emitCall(BoundExpression.Call call) {
+        for (var argument : call.arguments()) {
+            emit(argument);
+        }
+        context.markLine(call.span());
+        var function = call.function();
+        context.code().invokestatic(context.moduleClass(), function.name(), JvmTypes.methodTypeOf(function));
+    }
+
+    /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,
+    /// attributed to the line of the call so that a trap in a helper reports it.
+    private void emitBuiltinCall(BoundExpression.BuiltinCall call) {
+        if (call.function().compilation() instanceof BuiltinFunction.ArrayHelper(var member)) {
+            emitStringArray(call.arguments());
+        } else {
+            for (var argument : call.arguments()) {
+                emit(argument);
+            }
+        }
+        context.markLine(call.span());
+        switch (call.function().compilation()) {
+            case BuiltinFunction.Helper(var member) -> {
+                if (member.kind() == CompilerRuntime.MemberKind.INSTANCE_METHOD) {
+                    RuntimeReferences.invokeVirtual(context.code(), member);
+                } else {
+                    RuntimeReferences.invokeStatic(context.code(), member);
+                }
+            }
+            case BuiltinFunction.ArrayHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
+            // `x != x` for NaN: `fcmpl` of x with itself gives -1 for NaN and 0 otherwise, which `ineg` makes 1 or 0.
+            case BuiltinFunction.Inline.IS_NAN -> context.code().dup().fcmpl().ineg();
+        }
+    }
+
+    /// Emits a new `String[]` holding the values of `elements`, evaluated left to right.
+    private void emitStringArray(List<BoundExpression> elements) {
+        var code = context.code();
+        code.loadConstant(elements.size());
+        code.anewarray(ConstantDescs.CD_String);
+        for (var index = 0; index < elements.size(); index++) {
+            code.dup();
+            code.loadConstant(index);
+            emit(elements.get(index));
+            code.aastore();
+        }
+    }
+
+    /// Emits `i32(x)`, `f32(x)` and `string(x)`; a conversion to the operand's own type was lowered away.
+    private void emitConversion(BoundExpression.Conversion conversion) {
+        var operand = conversion.operand();
+        emit(operand);
+        var code = context.code();
+        switch (conversion.target()) {
+            case F32 -> code.i2f();
+            case I32 -> code.f2i();
+            case STRING -> RuntimeReferences.invokeStatic(code, textFormOf(operand.type()));
+            default -> throw new IllegalArgumentException("not a conversion target: " + conversion.target());
+        }
+    }
+
+    private static CompilerRuntime.RuntimeMember textFormOf(ScriptType type) {
+        if (type == BuiltinType.I32) {
+            return CompilerRuntime.TEXT_FORM_OF_I32;
+        }
+        return type == BuiltinType.F32 ? CompilerRuntime.TEXT_FORM_OF_F32 : CompilerRuntime.TEXT_FORM_OF_BOOL;
+    }
+
+    private void emitControlValue(BoundExpression.ControlValue control) {
+        var controlFlow = statements.controlFlow();
+        switch (control) {
+            case BoundExpression.BlockValue block -> controlFlow.emitBlock(block.block());
+            case BoundExpression.IfValue ifValue -> controlFlow.emitIf(ifValue.arms(), ifValue.elseBlock());
         }
     }
 
@@ -38,7 +143,7 @@ final class ExpressionEmitter {
         if (LogicEmitter.handles(unary.operator())) {
             logicEmitter.emitNot(unary);
         } else {
-            arithmeticEmitter.emitNegation(unary);
+            arithmeticEmitter.emitPrefix(unary);
         }
     }
 

@@ -1,0 +1,10 @@
+// break leaves the innermost loop at once.
+for i in 0..10 {
+    if i == 2 {
+        break;
+    }
+    print(i);
+}
+// expect: 0
+// expect: 1
+print("after"); // expect: after

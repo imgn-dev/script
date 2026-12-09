@@ -1,0 +1,7 @@
+// A constant may be computed from constants declared before it.
+const width = 40;
+const height = 30;
+const area = width * height;
+const big = area > 1000;
+print(area); // expect: 1200
+print(big); // expect: true

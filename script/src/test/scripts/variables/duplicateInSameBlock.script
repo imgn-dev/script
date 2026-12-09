@@ -1,0 +1,5 @@
+// A name can be declared once per block.
+{
+    let x = 1;
+    let x = 2; // expect error E0214: 'x' is already defined in this scope
+}

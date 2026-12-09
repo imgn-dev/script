@@ -1,0 +1,4 @@
+// A jump cannot leave a block used as a value: the value being computed would be abandoned half-way.
+while true {
+    let v = { break; 1 }; // expect error E0218: 'break' cannot leave a block that is used as a value
+}

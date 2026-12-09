@@ -1,0 +1,4 @@
+// An evaluated division by zero in a constant is an error: a constant has no run time at which to trap.
+const zero = 0;
+const ratio = 10 / zero; // expect error E0233: division by zero in a constant expression
+const rest = 10 % (zero * 2); // expect error E0233: division by zero in a constant expression

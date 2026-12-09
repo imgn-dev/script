@@ -1,0 +1,8 @@
+// The constants of `f32`.
+print(f32.nan); // expect: NaN
+print(f32.infinity); // expect: Infinity
+print(-f32.infinity); // expect: -Infinity
+print(f32.max); // expect: 3.4028235E38
+print(f32.min); // expect: -3.4028235E38
+print(f32.minPositive); // expect: 1.1754944E-38
+print(f32.epsilon); // expect: 1.1920929E-7

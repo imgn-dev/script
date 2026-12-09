@@ -1,0 +1,13 @@
+// When the left operand of && or || cannot complete normally, neither can the operation.
+fn and(c: bool) -> i32 {
+    let b = { return 1; true } && c; // expect warning W0002: unreachable code
+    print(b); // expect warning W0002: unreachable code
+    return 0;
+}
+fn or(c: bool) -> i32 {
+    let b = { return 2; true } || c; // expect warning W0002: unreachable code
+    print(b); // expect warning W0002: unreachable code
+    return 0;
+}
+print(and(true)); // expect: 1
+print(or(false)); // expect: 2

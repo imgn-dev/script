@@ -1,0 +1,11 @@
+// `math.exp` and `math.log` are the natural exponential and logarithm.
+{
+    let one = 1.0;
+    print(math.exp(one)); // expect: 2.7182817
+    print(math.exp(0.0)); // expect: 1.0
+    print(math.log(one)); // expect: 0.0
+    print(math.log(math.exp(one))); // expect: 0.99999994
+    print(math.log(10.0)); // expect: 2.3025851
+    print(math.log(0.0)); // expect: -Infinity
+    print(math.log(-one)); // expect: NaN
+}

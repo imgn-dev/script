@@ -1,0 +1,329 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.syntax.ModifiedUtf8;
+import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.IdentityHashMap;
+
+/// Folds constant expressions of the bound tree to their values (design 3.2), with exactly the run-time semantics:
+/// wrapping `i32` arithmetic, IEEE `f32` arithmetic in Java `float`, and short-circuit `&&` and `||`, whose right
+/// operand is checked for constness but not evaluated when the left one decides.
+///
+/// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and operators.
+/// All string work is charged to one [FoldingBudget] per compilation, shared by every fold.
+final class ConstantFolder {
+
+    private final FoldingBudget budget = new FoldingBudget();
+
+    /// The modified UTF-8 length of each string the folder has seen, so that measuring a string costs its length once:
+    /// strings are values of literals and of folded constants, and each use of a constant shares its string.
+    private final IdentityHashMap<String, Long> lengths = new IdentityHashMap<>();
+
+    private int operations;
+
+    /// Folds `expression`: returns its value, or why it has none.
+    Result fold(BoundExpression expression) {
+        try {
+            return new Value(evaluate(expression));
+        } catch (FoldingFailure failure) {
+            return failure.failure;
+        }
+    }
+
+    FoldingBudget budget() {
+        return budget;
+    }
+
+    /// Returns how many nodes have been evaluated or checked; tests use it to check that each constant is folded once.
+    int operations() {
+        return operations;
+    }
+
+    /// Returns the literal node of a folded value, for a use of a constant at `span`.
+    static BoundExpression.Literal literalOf(Object value, SourceSpan span) {
+        return switch (value) {
+            case Integer integer -> new BoundExpression.IntegerLiteral(integer, span);
+            case Float floatingPoint -> new BoundExpression.FloatLiteral(floatingPoint, span);
+            case Boolean bool -> new BoundExpression.BooleanLiteral(bool, span);
+            case String string -> new BoundExpression.StringLiteral(string, span);
+            default -> throw new IllegalArgumentException("not a constant value: " + value);
+        };
+    }
+
+    private Object evaluate(BoundExpression expression) {
+        operations++;
+        return switch (expression) {
+            case BoundExpression.IntegerLiteral literal -> literal.value();
+            case BoundExpression.FloatLiteral literal -> literal.value();
+            case BoundExpression.BooleanLiteral literal -> literal.value();
+            case BoundExpression.StringLiteral literal -> literal.value();
+            case BoundExpression.Unary unary -> evaluateUnary(unary);
+            case BoundExpression.Binary binary -> evaluateBinary(binary);
+            case BoundExpression.Conversion conversion -> evaluateConversion(conversion);
+            case BoundExpression.Interpolation interpolation -> evaluateInterpolation(interpolation);
+            default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
+        };
+    }
+
+    /// Checks that `expression` is a constant expression without evaluating it.
+    private void requireConstant(BoundExpression expression) {
+        operations++;
+        switch (expression) {
+            case BoundExpression.Literal _ -> {
+                // A literal is constant.
+            }
+            case BoundExpression.Unary unary -> requireConstant(unary.operand());
+            case BoundExpression.Conversion conversion -> requireConstant(conversion.operand());
+            case BoundExpression.Interpolation interpolation -> {
+                for (var part : interpolation.parts()) {
+                    requireConstant(part);
+                }
+            }
+            case BoundExpression.Binary binary -> {
+                requireConstant(binary.left());
+                requireConstant(binary.right());
+            }
+            default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
+        }
+    }
+
+    private Object evaluateUnary(BoundExpression.Unary unary) {
+        var operand = evaluate(unary.operand());
+        return switch (unary.operator()) {
+            case I32_NEGATE -> -(int) operand;
+            case F32_NEGATE -> -(float) operand;
+            case BOOL_NOT -> !(boolean) operand;
+            case I32_BIT_NOT -> ~(int) operand;
+        };
+    }
+
+    /// Converts with the run-time semantics: `i2f` and `f2i` are Java's casts, and `string(...)` is the text form,
+    /// charged to the budget like any string the folder builds.
+    private Object evaluateConversion(BoundExpression.Conversion conversion) {
+        var operand = evaluate(conversion.operand());
+        return switch (conversion.target()) {
+            case I32 -> operand instanceof Float value ? (int) (float) value : operand;
+            case F32 -> operand instanceof Integer value ? (float) (int) value : operand;
+            case STRING -> textForm(conversion, operand);
+            default -> throw new IllegalStateException("not a conversion target: " + conversion.target());
+        };
+    }
+
+    /// Builds the text of a constant interpolation, charged to the budget by its length like a concatenation.
+    private String evaluateInterpolation(BoundExpression.Interpolation interpolation) {
+        var text = new StringBuilder(interpolation.pieces().getFirst());
+        for (var index = 0; index < interpolation.parts().size(); index++) {
+            text.append(textOf(evaluate(interpolation.parts().get(index))));
+            text.append(interpolation.pieces().get(index + 1));
+        }
+        var result = text.toString();
+        var length = lengthOf(result);
+        if (length > ModifiedUtf8.MAXIMUM_CONSTANT_BYTES) {
+            throw new FoldingFailure(Reason.TOO_LONG, interpolation.span(), length);
+        }
+        if (!budget.charge(length)) {
+            throw new FoldingFailure(Reason.BUDGET_EXHAUSTED, interpolation.span(), 0);
+        }
+        return result;
+    }
+
+    private String textForm(BoundExpression.Conversion conversion, Object operand) {
+        var text = textOf(operand);
+        var length = lengthOf(text);
+        if (!budget.charge(length)) {
+            throw new FoldingFailure(Reason.BUDGET_EXHAUSTED, conversion.span(), 0);
+        }
+        return text;
+    }
+
+    /// Returns the text form of a value, as `string(...)` and interpolation give it at run time.
+    private static String textOf(Object value) {
+        return switch (value) {
+            case Integer integer -> TextForms.of(integer);
+            case Float floatingPoint -> TextForms.of(floatingPoint);
+            case Boolean bool -> TextForms.of(bool);
+            default -> (String) value;
+        };
+    }
+
+    private Object evaluateBinary(BoundExpression.Binary binary) {
+        return switch (binary.operator()) {
+            case BOOL_AND, BOOL_OR -> evaluateLogical(binary);
+            default -> evaluateBothOperands(binary);
+        };
+    }
+
+    /// Folds an operator that evaluates both operands, left first.
+    private Object evaluateBothOperands(BoundExpression.Binary binary) {
+        var operator = binary.operator();
+        var left = evaluate(binary.left());
+        var right = evaluate(binary.right());
+        return switch (operator) {
+            case I32_ADD, I32_SUBTRACT, I32_MULTIPLY, I32_DIVIDE, I32_REMAINDER ->
+                integerArithmetic(binary, (int) left, (int) right);
+            case I32_BIT_AND, I32_BIT_OR, I32_BIT_XOR, I32_SHIFT_LEFT, I32_SHIFT_RIGHT, I32_SHIFT_RIGHT_UNSIGNED ->
+                integerBitwise(operator, (int) left, (int) right);
+            case F32_ADD, F32_SUBTRACT, F32_MULTIPLY, F32_DIVIDE, F32_REMAINDER ->
+                floatArithmetic(operator, (float) left, (float) right);
+            case I32_LESS, I32_LESS_OR_EQUAL, I32_GREATER, I32_GREATER_OR_EQUAL, I32_EQUAL, I32_NOT_EQUAL ->
+                integerComparison(operator, (int) left, (int) right);
+            case F32_LESS, F32_LESS_OR_EQUAL, F32_GREATER, F32_GREATER_OR_EQUAL, F32_EQUAL, F32_NOT_EQUAL ->
+                floatComparison(operator, (float) left, (float) right);
+            case BOOL_EQUAL -> (boolean) left == (boolean) right;
+            case BOOL_NOT_EQUAL -> (boolean) left != (boolean) right;
+            case STRING_EQUAL, STRING_NOT_EQUAL -> stringEquality(binary, (String) left, (String) right);
+            case STRING_LESS, STRING_LESS_OR_EQUAL, STRING_GREATER, STRING_GREATER_OR_EQUAL ->
+                stringOrdering(binary, (String) left, (String) right);
+            case STRING_CONCATENATE -> concatenate(binary, (String) left, (String) right);
+            case BOOL_AND, BOOL_OR -> throw new IllegalStateException("folded by evaluateLogical: " + operator);
+        };
+    }
+
+    /// `&&` and `||`: when the left operand decides, the right one is only checked for constness.
+    private boolean evaluateLogical(BoundExpression.Binary binary) {
+        var left = (boolean) evaluate(binary.left());
+        var leftDecides = binary.operator() == BoundBinaryOperator.BOOL_AND ? !left : left;
+        if (leftDecides) {
+            requireConstant(binary.right());
+            return left;
+        }
+        return (boolean) evaluate(binary.right());
+    }
+
+    private static int integerArithmetic(BoundExpression.Binary binary, int left, int right) {
+        var operator = binary.operator();
+        var dividing = operator == BoundBinaryOperator.I32_DIVIDE || operator == BoundBinaryOperator.I32_REMAINDER;
+        if (dividing && right == 0) {
+            throw new FoldingFailure(Reason.DIVISION_BY_ZERO, binary.operatorSpan(), 0);
+        }
+        return switch (operator) {
+            case I32_ADD -> left + right;
+            case I32_SUBTRACT -> left - right;
+            case I32_MULTIPLY -> left * right;
+            case I32_DIVIDE -> left / right;
+            default -> left % right;
+        };
+    }
+
+    /// The JVM's shifts use only the low five bits of the count, as Java's do.
+    private static int integerBitwise(BoundBinaryOperator operator, int left, int right) {
+        return switch (operator) {
+            case I32_BIT_AND -> left & right;
+            case I32_BIT_OR -> left | right;
+            case I32_BIT_XOR -> left ^ right;
+            case I32_SHIFT_LEFT -> left << right;
+            case I32_SHIFT_RIGHT -> left >> right;
+            default -> left >>> right;
+        };
+    }
+
+    private static float floatArithmetic(BoundBinaryOperator operator, float left, float right) {
+        return switch (operator) {
+            case F32_ADD -> left + right;
+            case F32_SUBTRACT -> left - right;
+            case F32_MULTIPLY -> left * right;
+            case F32_DIVIDE -> left / right;
+            default -> left % right;
+        };
+    }
+
+    private static boolean integerComparison(BoundBinaryOperator operator, int left, int right) {
+        return switch (operator) {
+            case I32_LESS -> left < right;
+            case I32_LESS_OR_EQUAL -> left <= right;
+            case I32_GREATER -> left > right;
+            case I32_GREATER_OR_EQUAL -> left >= right;
+            case I32_EQUAL -> left == right;
+            default -> left != right;
+        };
+    }
+
+    /// Compares with the JVM's `fcmpl`/`fcmpg` semantics, as the generated code does: any comparison with NaN is false
+    /// except `!=`, and `-0.0` equals `0.0`.
+    private static boolean floatComparison(BoundBinaryOperator operator, float left, float right) {
+        return switch (operator) {
+            case F32_LESS -> left < right;
+            case F32_LESS_OR_EQUAL -> left <= right;
+            case F32_GREATER -> left > right;
+            case F32_GREATER_OR_EQUAL -> left >= right;
+            case F32_EQUAL -> left == right;
+            default -> left != right;
+        };
+    }
+
+    private boolean stringEquality(BoundExpression.Binary binary, String left, String right) {
+        charge(binary, lengthOf(left) + lengthOf(right));
+        var equal = left.equals(right);
+        return binary.operator() == BoundBinaryOperator.STRING_EQUAL ? equal : !equal;
+    }
+
+    /// Orders strings by UTF-16 code unit, as `String.compareTo` does at run time; charged like an equality.
+    private boolean stringOrdering(BoundExpression.Binary binary, String left, String right) {
+        charge(binary, lengthOf(left) + lengthOf(right));
+        var order = left.compareTo(right);
+        return switch (binary.operator()) {
+            case STRING_LESS -> order < 0;
+            case STRING_LESS_OR_EQUAL -> order <= 0;
+            case STRING_GREATER -> order > 0;
+            default -> order >= 0;
+        };
+    }
+
+    private String concatenate(BoundExpression.Binary binary, String left, String right) {
+        var length = lengthOf(left) + lengthOf(right);
+        if (length > ModifiedUtf8.MAXIMUM_CONSTANT_BYTES) {
+            throw new FoldingFailure(Reason.TOO_LONG, binary.span(), length);
+        }
+        charge(binary, length);
+        var result = left.concat(right);
+        lengths.put(result, length);
+        return result;
+    }
+
+    private void charge(BoundExpression.Binary binary, long bytes) {
+        if (!budget.charge(bytes)) {
+            throw new FoldingFailure(Reason.BUDGET_EXHAUSTED, binary.span(), 0);
+        }
+    }
+
+    private long lengthOf(String string) {
+        return lengths.computeIfAbsent(string, ModifiedUtf8::length);
+    }
+
+    /// Why an expression has no constant value.
+    enum Reason {
+        /// It is not a constant expression.
+        NOT_CONSTANT,
+        /// It divides an `i32` by zero.
+        DIVISION_BY_ZERO,
+        /// It builds a string too long for a class-file constant.
+        TOO_LONG,
+        /// Its string work exceeds the folding budget.
+        BUDGET_EXHAUSTED
+    }
+
+    /// The result of folding an expression.
+    sealed interface Result permits Value, Failure {}
+
+    /// A folded value: an `Integer`, `Float`, `Boolean` or `String`.
+    record Value(Object value) implements Result {}
+
+    /// A failed fold.
+    ///
+    /// @param span where the problem is: the operator of a division by zero, otherwise the operation at fault
+    /// @param length for [Reason#TOO_LONG], the length of the string in modified UTF-8 bytes; otherwise 0
+    record Failure(Reason reason, SourceSpan span, long length) implements Result {}
+
+    /// Ends a fold from any depth; it has no stack trace, since it is not an error of the compiler.
+    private static final class FoldingFailure extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient Failure failure;
+
+        FoldingFailure(Reason reason, SourceSpan span, long length) {
+            super(null, null, false, false);
+            this.failure = new Failure(reason, span, length);
+        }
+    }
+}

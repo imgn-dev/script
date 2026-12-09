@@ -1,0 +1,4 @@
+// A function without a return type cannot return a value.
+fn show() {
+    return 1; // expect error E0221: function 'show' does not return a value, so 'return' cannot have one
+}

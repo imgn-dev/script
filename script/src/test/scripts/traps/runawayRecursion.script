@@ -1,0 +1,4 @@
+// Recursion that never ends traps once the stack is exhausted. The function is on one line, so the innermost frame's
+// line is the same whether the JVM interpreted or compiled it.
+fn down(n: i32) -> i32 { return down(n + 1) + 1; } // expect trap: call depth exceeded
+print(down(0));

@@ -1,0 +1,7 @@
+// Code after a break never runs: a warning says so, once per block, and the module still runs.
+for i in 0..3 {
+    print(i); // expect: 0
+    break;
+    print("never"); // expect warning W0002: unreachable code
+    print("never");
+}

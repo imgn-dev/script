@@ -3,13 +3,12 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundExpression;
-import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.util.EnumMap;
 import java.util.Map;
 
-/// Emits arithmetic (LANGUAGE.md 6.2) and string concatenation.
+/// Emits arithmetic (LANGUAGE.md 6.2), the bitwise operators (design 6.1) and string concatenation.
 ///
 /// Most operators map to one JVM instruction, whose semantics are the language's: `iadd` wraps, `fdiv` follows
 /// IEEE 754. `i32` division and remainder call runtime helpers that trap on a zero divisor; string concatenation calls
@@ -50,12 +49,14 @@ final class ArithmeticEmitter {
         }
     }
 
-    void emitNegation(BoundExpression.Unary negation) {
-        expressions.emit(negation.operand());
-        if (negation.operator() == BoundUnaryOperator.I32_NEGATE) {
-            context.code().ineg();
-        } else {
-            context.code().fneg();
+    /// Emits `-` and `~`; `~x` is `x ^ -1`.
+    void emitPrefix(BoundExpression.Unary unary) {
+        expressions.emit(unary.operand());
+        switch (unary.operator()) {
+            case I32_NEGATE -> context.code().ineg();
+            case F32_NEGATE -> context.code().fneg();
+            case I32_BIT_NOT -> context.code().iconst_m1().ixor();
+            default -> throw new IllegalArgumentException("not an arithmetic operator: " + unary.operator());
         }
     }
 
@@ -75,6 +76,13 @@ final class ArithmeticEmitter {
         operators.put(BoundBinaryOperator.F32_MULTIPLY, Opcode.FMUL);
         operators.put(BoundBinaryOperator.F32_DIVIDE, Opcode.FDIV);
         operators.put(BoundBinaryOperator.F32_REMAINDER, Opcode.FREM);
+        operators.put(BoundBinaryOperator.I32_BIT_AND, Opcode.IAND);
+        operators.put(BoundBinaryOperator.I32_BIT_OR, Opcode.IOR);
+        operators.put(BoundBinaryOperator.I32_BIT_XOR, Opcode.IXOR);
+        // The JVM's shifts use the low five bits of the count, which is the language's rule (design 6.1).
+        operators.put(BoundBinaryOperator.I32_SHIFT_LEFT, Opcode.ISHL);
+        operators.put(BoundBinaryOperator.I32_SHIFT_RIGHT, Opcode.ISHR);
+        operators.put(BoundBinaryOperator.I32_SHIFT_RIGHT_UNSIGNED, Opcode.IUSHR);
         return operators;
     }
 }

@@ -1,0 +1,5 @@
+// Only the low five bits of a shift count are used, so counts wrap at 32.
+print(1 << 32); // expect: 1
+print(1 << 33); // expect: 2
+print(8 >> -1); // expect: 0
+print(-1 >>> 36); // expect: 268435455

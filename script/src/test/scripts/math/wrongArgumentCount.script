@@ -1,0 +1,5 @@
+// Every form of a function takes the same number of arguments.
+{
+    let a = math.sqrt(1.0, 2.0); // expect error E0204: 'math.sqrt' expects 1 argument but got 2
+    let b = math.min(1); // expect error E0204: 'math.min' expects 2 arguments but got 1
+}

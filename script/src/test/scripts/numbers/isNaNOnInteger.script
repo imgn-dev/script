@@ -1,0 +1,5 @@
+// `isNaN` belongs to `f32` values: an `i32` has no NaN.
+{
+    let n = 1;
+    let b = n.isNaN(); // expect error E0230: 'i32' has no member 'isNaN'
+}

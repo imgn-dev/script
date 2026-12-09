@@ -1,0 +1,10 @@
+// A block used as a value runs its statements and has the value of its trailing expression.
+{
+    let area = {
+        let width = 3;
+        let height = 4;
+        width * height
+    };
+    print(area); // expect: 12
+    print({ 1 } + { 2 }); // expect: 3
+}

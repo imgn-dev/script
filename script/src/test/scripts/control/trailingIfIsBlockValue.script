@@ -1,0 +1,8 @@
+// An if at the end of a block, without a ';', is the block's value.
+{
+    let sign = {
+        let t = -5;
+        if t > 0 { 1 } else if t < 0 { -1 } else { 0 }
+    };
+    print(sign); // expect: -1
+}

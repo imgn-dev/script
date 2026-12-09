@@ -3,7 +3,8 @@ package be.imgn.script.internal.syntax;
 /// The prefix operators the parser knows (LANGUAGE.md 6.1, level 12).
 public enum UnaryOperator {
     NEGATE(TokenKind.MINUS),
-    NOT(TokenKind.BANG);
+    NOT(TokenKind.BANG),
+    BIT_NOT(TokenKind.TILDE);
 
     private final TokenKind tokenKind;
 

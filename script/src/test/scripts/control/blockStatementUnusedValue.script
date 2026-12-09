@@ -1,0 +1,5 @@
+// In a block used as a statement, a trailing expression must be a call, a block or an if.
+{
+    print("x");
+    1 + 1 // expect error E0206: expression result is unused
+}

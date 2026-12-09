@@ -1,0 +1,6 @@
+// The else block runs when the condition does not hold.
+if 2 < 1 {
+    print("then");
+} else {
+    print("else"); // expect: else
+}

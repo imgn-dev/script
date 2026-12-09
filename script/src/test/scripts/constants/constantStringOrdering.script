@@ -1,0 +1,5 @@
+// String ordering folds in constants.
+const first = "apple" < "banana";
+const upperFirst = "Z" < "a";
+print(first); // expect: true
+print(upperFirst); // expect: true

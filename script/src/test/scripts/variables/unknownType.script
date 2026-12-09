@@ -1,0 +1,4 @@
+// A type annotation must name a type.
+{
+    let speed: float = 2.5; // expect error E0229: unknown type 'float'
+}

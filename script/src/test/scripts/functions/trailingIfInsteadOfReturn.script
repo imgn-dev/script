@@ -1,0 +1,4 @@
+// The same holds for an if whose branches end with values: one error for the whole if.
+fn sign(x: i32) -> i32 {
+    if x > 0 { 1 } else { -1 } // expect error E0223: use 'return' to return a value from a function
+}

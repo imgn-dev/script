@@ -1,0 +1,9 @@
+// `math.asin`, `math.acos` and `math.atan` give radians; outside -1 to 1, `asin` and `acos` give NaN.
+{
+    let half = 0.5;
+    print(math.asin(half)); // expect: 0.5235988
+    print(math.acos(half)); // expect: 1.0471976
+    print(math.atan(1.0)); // expect: 0.7853982
+    print(math.asin(2.0)); // expect: NaN
+    print(math.acos(-1.0) == math.pi); // expect: true
+}

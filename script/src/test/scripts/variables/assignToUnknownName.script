@@ -1,0 +1,4 @@
+// Assigning to a name that is not declared is an error.
+{
+    mana = 5; // expect error E0201: unknown name 'mana'
+}

@@ -1,0 +1,11 @@
+// `math.round` rounds to the nearest integer; large values, infinities and NaN are returned as they are.
+{
+    let x = 2.4;
+    print(math.round(x)); // expect: 2.0
+    print(math.round(2.6)); // expect: 3.0
+    print(math.round(-2.6)); // expect: -3.0
+    print(math.round(1.0e20)); // expect: 1.0E20
+    print(math.round(1.0 / 0.0)); // expect: Infinity
+    print(math.round(0.0 / 0.0)); // expect: NaN
+    print(math.round(0.49999997)); // expect: 0.0
+}

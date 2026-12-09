@@ -1,0 +1,4 @@
+// After a syntax error, parsing resumes at the '}' that closes the enclosing block, so the next statement is checked.
+{
+    print(1 + } // expect error E0101: expected an expression, found '}'
+print(missing); // expect error E0201: unknown name 'missing'

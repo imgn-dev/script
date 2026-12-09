@@ -1,0 +1,4 @@
+// break needs a loop.
+if true {
+    break; // expect error E0217: 'break' can only be used inside a loop
+}

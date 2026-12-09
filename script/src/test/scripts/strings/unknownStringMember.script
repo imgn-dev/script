@@ -1,0 +1,6 @@
+// Strings have no case mapping, nor any other member than those listed.
+{
+    let s = "abc";
+    let t = s.toUpperCase(); // expect error E0230: 'string' has no member 'toUpperCase'
+    let i = s.indexOf("b"); // expect error E0230: 'string' has no member 'indexOf'
+}

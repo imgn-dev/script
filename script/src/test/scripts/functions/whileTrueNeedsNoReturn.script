@@ -1,0 +1,11 @@
+// A loop that never ends normally needs no return after it.
+fn firstAbove(n: i32) -> i32 {
+    var i = 0;
+    while true {
+        if i * i > n {
+            return i;
+        }
+        i += 1;
+    }
+}
+print(firstAbove(50)); // expect: 8

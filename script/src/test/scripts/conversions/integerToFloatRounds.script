@@ -1,0 +1,6 @@
+// An `i32` beyond 2^24 may not have an exact `f32`: it rounds to the nearest, ties to even.
+{
+    let n = 16777217;
+    print(f32(n)); // expect: 1.6777216E7
+    print(f32(n) == f32(n - 1)); // expect: true
+}

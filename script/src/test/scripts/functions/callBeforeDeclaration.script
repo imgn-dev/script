@@ -1,0 +1,5 @@
+// A function is visible in the whole module, before its declaration too.
+greet(); // expect: hi
+fn greet() {
+    print("hi");
+}

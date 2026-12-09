@@ -1,0 +1,27 @@
+// An if statement whose condition cannot complete normally ends there: the arms after it never run, and a function
+// ending with it needs no final return.
+fn first(c: bool) -> i32 {
+    if ({ return 1; c }) { // expect warning W0002: unreachable code
+        print("never");
+    }
+}
+fn later(c: bool) -> i32 {
+    if c {
+        return 0;
+    } else if ({ return 2; true }) { // expect warning W0002: unreachable code
+        print("never");
+    } else {
+        print("never");
+    }
+}
+fn laterWithoutElse(c: bool) -> i32 {
+    if c {
+        return 0;
+    } else if ({ return 3; true }) { // expect warning W0002: unreachable code
+        print("never");
+    }
+}
+print(first(true)); // expect: 1
+print(later(true)); // expect: 0
+print(later(false)); // expect: 2
+print(laterWithoutElse(false)); // expect: 3

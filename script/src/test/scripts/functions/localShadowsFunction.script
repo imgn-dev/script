@@ -1,0 +1,9 @@
+// A local may shadow a function; the name then means the local.
+fn speed() -> i32 {
+    return 3;
+}
+{
+    let speed = speed() * 2;
+    print(speed); // expect: 6
+}
+print(speed()); // expect: 3

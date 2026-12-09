@@ -1,0 +1,5 @@
+// The assigned value must have the variable's type.
+{
+    var health = 10;
+    health = "full"; // expect error E0210: expected a value of type 'i32', found 'string'
+}

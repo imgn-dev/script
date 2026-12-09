@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// Which operators apply to which operand types, and what they produce (LANGUAGE.md 6.2–6.5, milestone 0 subset).
+/// Which operators apply to which operand types, and what they produce (LANGUAGE.md 6.2–6.5; design 6.1).
 ///
 /// The table replaces a large `switch` in the checker: resolving an operator is one map lookup, and a missing entry
 /// means the operator does not apply to those types.
@@ -35,6 +35,7 @@ final class OperatorTable {
         addArithmetic(table);
         addComparisons(table);
         addEqualities(table);
+        addBitwise(table);
         add(table, BinaryOperator.ADD, STRING, BoundBinaryOperator.STRING_CONCATENATE, STRING);
         add(table, BinaryOperator.AND, BOOL, BoundBinaryOperator.BOOL_AND, BOOL);
         add(table, BinaryOperator.OR, BOOL, BoundBinaryOperator.BOOL_OR, BOOL);
@@ -63,6 +64,10 @@ final class OperatorTable {
         add(table, BinaryOperator.LESS_OR_EQUAL, F32, BoundBinaryOperator.F32_LESS_OR_EQUAL, BOOL);
         add(table, BinaryOperator.GREATER, F32, BoundBinaryOperator.F32_GREATER, BOOL);
         add(table, BinaryOperator.GREATER_OR_EQUAL, F32, BoundBinaryOperator.F32_GREATER_OR_EQUAL, BOOL);
+        add(table, BinaryOperator.LESS, STRING, BoundBinaryOperator.STRING_LESS, BOOL);
+        add(table, BinaryOperator.LESS_OR_EQUAL, STRING, BoundBinaryOperator.STRING_LESS_OR_EQUAL, BOOL);
+        add(table, BinaryOperator.GREATER, STRING, BoundBinaryOperator.STRING_GREATER, BOOL);
+        add(table, BinaryOperator.GREATER_OR_EQUAL, STRING, BoundBinaryOperator.STRING_GREATER_OR_EQUAL, BOOL);
     }
 
     private static void addEqualities(Map<BinarySignature, BinaryResolution> table) {
@@ -74,6 +79,15 @@ final class OperatorTable {
         add(table, BinaryOperator.NOT_EQUAL, BOOL, BoundBinaryOperator.BOOL_NOT_EQUAL, BOOL);
         add(table, BinaryOperator.EQUAL, STRING, BoundBinaryOperator.STRING_EQUAL, BOOL);
         add(table, BinaryOperator.NOT_EQUAL, STRING, BoundBinaryOperator.STRING_NOT_EQUAL, BOOL);
+    }
+
+    private static void addBitwise(Map<BinarySignature, BinaryResolution> table) {
+        add(table, BinaryOperator.BIT_AND, I32, BoundBinaryOperator.I32_BIT_AND, I32);
+        add(table, BinaryOperator.BIT_OR, I32, BoundBinaryOperator.I32_BIT_OR, I32);
+        add(table, BinaryOperator.BIT_XOR, I32, BoundBinaryOperator.I32_BIT_XOR, I32);
+        add(table, BinaryOperator.SHIFT_LEFT, I32, BoundBinaryOperator.I32_SHIFT_LEFT, I32);
+        add(table, BinaryOperator.SHIFT_RIGHT, I32, BoundBinaryOperator.I32_SHIFT_RIGHT, I32);
+        add(table, BinaryOperator.SHIFT_RIGHT_UNSIGNED, I32, BoundBinaryOperator.I32_SHIFT_RIGHT_UNSIGNED, I32);
     }
 
     /// Adds an operator whose two operands have the same type.
@@ -92,7 +106,9 @@ final class OperatorTable {
         return Map.of(
                 new UnarySignature(UnaryOperator.NEGATE, I32), new UnaryResolution(BoundUnaryOperator.I32_NEGATE, I32),
                 new UnarySignature(UnaryOperator.NEGATE, F32), new UnaryResolution(BoundUnaryOperator.F32_NEGATE, F32),
-                new UnarySignature(UnaryOperator.NOT, BOOL), new UnaryResolution(BoundUnaryOperator.BOOL_NOT, BOOL));
+                new UnarySignature(UnaryOperator.NOT, BOOL), new UnaryResolution(BoundUnaryOperator.BOOL_NOT, BOOL),
+                new UnarySignature(UnaryOperator.BIT_NOT, I32),
+                        new UnaryResolution(BoundUnaryOperator.I32_BIT_NOT, I32));
     }
 
     record BinarySignature(BinaryOperator operator, ScriptType left, ScriptType right) {}

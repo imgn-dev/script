@@ -47,5 +47,8 @@ public final class ApiAccess {
     public interface Factory {
 
         ScriptTrap newScriptTrap(TrapKind kind);
+
+        /// Creates a trap whose script frames come from `cause`, the error raised where the fault happened.
+        ScriptTrap newScriptTrap(TrapKind kind, Throwable cause);
     }
 }

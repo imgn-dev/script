@@ -1,0 +1,7 @@
+// if expressions nest, and their branches may hold statements.
+{
+    let a = 3;
+    let b = 8;
+    let largest = if a > b { a } else { if b > 5 { print("big"); b } else { 5 } }; // expect: big
+    print(largest); // expect: 8
+}

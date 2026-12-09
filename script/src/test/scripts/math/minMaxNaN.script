@@ -1,0 +1,6 @@
+// With an `f32` NaN on either side, `math.min` and `math.max` give NaN.
+{
+    let nan = 0.0 / 0.0;
+    print(math.min(nan, 1.0)); // expect: NaN
+    print(math.max(1.0, nan)); // expect: NaN
+}

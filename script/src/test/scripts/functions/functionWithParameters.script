@@ -1,0 +1,12 @@
+// Arguments are passed to the parameters in order.
+fn describe(name: string, level: i32, ratio: f32, alive: bool) {
+    print(name);
+    print(level);
+    print(ratio);
+    print(alive);
+}
+describe("slime", 3, 0.5, true);
+// expect: slime
+// expect: 3
+// expect: 0.5
+// expect: true

@@ -1,0 +1,5 @@
+// Top-level code may use a top-level constant only after its declaration.
+print(limit); // expect error E0225: 'limit' is used before its declaration
+const double = limit * 2; // expect error E0225: 'limit' is used before its declaration
+const limit = 10;
+const recursive = recursive + 1; // expect error E0225: 'recursive' is used before its declaration

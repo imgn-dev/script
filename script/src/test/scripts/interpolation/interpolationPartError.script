@@ -1,0 +1,6 @@
+// An error in a part is reported once, and the rest of the line is checked.
+{
+    let n = 1;
+    print("${n n}"); // expect error E0102: expected '}', found identifier 'n'
+    let s = "${n + true}"; // expect error E0202: operator '+' cannot be applied to 'i32' and 'bool'
+}

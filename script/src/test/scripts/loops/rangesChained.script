@@ -1,0 +1,3 @@
+// Ranges are not associative.
+for i in 0..1..2 { // expect error E0109: ranges cannot be chained
+}

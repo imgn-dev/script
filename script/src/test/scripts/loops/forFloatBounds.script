@@ -1,0 +1,4 @@
+// Range bounds are i32.
+for x in 0.0..1.0 { // expect error E0210: expected a value of type 'i32', found 'f32'
+}
+// expect error E0210 at 2:15: expected a value of type 'i32', found 'f32'

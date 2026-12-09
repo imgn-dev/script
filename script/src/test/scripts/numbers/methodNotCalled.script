@@ -1,0 +1,5 @@
+// A method must be called.
+{
+    let x = 1.5;
+    let nan = x.isNaN; // expect error E0207: 'isNaN' is a function and must be called
+}

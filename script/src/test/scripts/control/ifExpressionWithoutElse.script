@@ -1,0 +1,4 @@
+// An if used as a value needs an else branch, or it would have no value when the condition fails.
+{
+    let n = if true { 1 }; // expect error E0212: 'if' used as a value needs an 'else' branch
+}

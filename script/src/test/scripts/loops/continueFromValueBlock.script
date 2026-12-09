@@ -1,0 +1,4 @@
+// continue cannot leave a block used as a value either.
+for i in 0..3 {
+    let w = { continue; 1 }; // expect error E0218: 'continue' cannot leave a block that is used as a value
+}

@@ -1,0 +1,7 @@
+// An interpolation of constants is a constant.
+const NAME = "Ada";
+const LEVEL = 3;
+const TITLE = "${NAME} (level ${LEVEL}, ${LEVEL > 2}, ${0.5})";
+const SHOUT = "${TITLE}!";
+print(TITLE); // expect: Ada (level 3, true, 0.5)
+print(SHOUT); // expect: Ada (level 3, true, 0.5)!

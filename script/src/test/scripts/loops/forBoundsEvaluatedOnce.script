@@ -1,0 +1,11 @@
+// The bounds are evaluated once, before the first iteration: changing a variable they read has no effect.
+{
+    var limit = 3;
+    for i in 0..limit {
+        limit = 10;
+        print(i);
+    }
+}
+// expect: 0
+// expect: 1
+// expect: 2

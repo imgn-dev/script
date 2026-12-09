@@ -1,0 +1,4 @@
+// The returned value must have the return type.
+fn score() -> i32 {
+    return 1.5; // expect error E0210: expected a value of type 'i32', found 'f32'
+}

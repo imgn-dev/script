@@ -1,0 +1,5 @@
+// A constant may state its type.
+const ratio: f32 = 0.5;
+const name: string = "orc";
+print(ratio); // expect: 0.5
+print(name); // expect: orc

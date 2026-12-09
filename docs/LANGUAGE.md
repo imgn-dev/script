@@ -6,7 +6,7 @@ script can observe. The architecture behind it is in [DESIGN.md](DESIGN.md).
 **Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
 design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
 milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
-change in its design document. Sections tagged *(M0)* describe what works today.
+change in its design document. Sections tagged *(M0)* or *(M1)* describe what works today.
 
 ## 1. Overview
 
@@ -41,7 +41,7 @@ Design principles:
   division by zero are traps that end the call from the host. There is no `try`/`catch`.
 - **The host decides what scripts can reach.** Scripts see only the Java classes the host declares on the engine.
 
-## 2. Source files and modules *(M0, modules M6)*
+## 2. Source files and modules *(M0, M1; module variables M2, modules M6)*
 
 A script source is UTF-8 text. By convention script files use the extension `.script`. Each source is compiled as one
 **module**; the host gives the module its name when it loads the source (the file name has no meaning to the
@@ -53,7 +53,28 @@ module-body = { declaration | statement } ;
 
 Top-level statements form the module's **initialiser**. It runs once, in source order, when the module is first
 installed into a VM, interleaved with the initialisers of top-level variables. Declarations (functions, types) are
-visible throughout the module regardless of order; top-level variables are visible after their declaration.
+visible throughout the module regardless of order. Top-level variables and constants are visible in every function,
+and in top-level code (top-level statements and the initialisers of top-level variables and constants) only after
+their declaration: using one earlier is a compile error (`'limit' is used before its declaration`).
+
+*(M1)* A module body holds functions (5.3), constants (5.2) and statements. Module variables arrive in M2: until then a
+top-level `let` or `var` is a compile error, and top-level code keeps its variables inside a block or a function:
+
+```
+const rounds = 3;
+
+fn square(x: i32) -> i32 {
+    return x * x;
+}
+
+{
+    var total = 0;
+    for i in 0..rounds {
+        total += square(i);
+    }
+    print(total);
+}
+```
 
 The initialiser runs **only on first installation**. When a module is hot-reloaded (M7) or its state is restored from
 a save (M7), top-level statements do not run again; only the initialisers of module variables that did not exist
@@ -86,16 +107,19 @@ digit      = "0".."9" ;
 ```
 
 Identifiers are ASCII and case-sensitive. A lone `_` is not an identifier: it is the wildcard pattern. Reserved
-keywords (all reserved from M0 on, even those whose feature comes later):
+keywords (all reserved now, even those whose feature comes later):
 
 ```
-as break continue coroutine else enum export false fn for from global if import in let match module
+as break const continue coroutine else enum export false fn for from global if import in let match module
 new null on operator return self start struct true var wait while
 ```
 
 The built-in type names `i32`, `f32`, `bool`, `string`,
-`vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`, `List`, `Map`, `Subscription` and `Coroutine` are not
-keywords but predeclared names that cannot be redefined.
+`vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`, `List`, `Map`, `Subscription` and `Coroutine`, the
+built-in function `print`, the namespaces `math`, `random` and `events`, and the variants `Some`, `None`, `Ok` and
+`Err` are not keywords but **predeclared names**: no function, constant, variable or parameter may be declared with one
+of them. Every one is reserved now, also those whose feature comes in a later milestone; using one of those before its
+milestone is a compile error saying it is not supported yet.
 
 ### 3.3 Literals
 
@@ -129,8 +153,9 @@ string-literal  = '"' , { string-character | escape | interpolation } , '"' ;
   ends at the end of its line. A `\u{X}` escape is invalid when it has no digits or more than 6, names a surrogate
   (`\u{D800}`) or a value above `10FFFF`, or lacks its closing brace. Escapes: `\n`, `\r`, `\t`,
   `\\`, `\"`, `\$`, `\0`, and `\u{X}` with 1 to 6 hexadecimal digits naming a Unicode scalar value. Any other escape
-  is a compile error. *(M1)* `${expression}` interpolates the value of an expression (see 6.9). Before M1 implements
-  interpolation, an unescaped `${` in a string literal is a compile error, so its meaning never changes silently.
+  is a compile error. *(M1)* `${expression}` interpolates the value of an expression (see 6.9); `\$` writes a literal
+  `$`, and a `$` not followed by `{` is an ordinary character. A string literal lies on one line, its interpolations
+  included: a line that ends inside `${...}` is a compile error.
 
 ### 3.4 Operators and punctuation
 
@@ -200,23 +225,50 @@ var speed: f32 = 2.5;
 var name = "Ada";             // string
 ```
 
-A local variable is visible from its declaration to the end of the enclosing block. A declaration may shadow a
-variable of an outer block, but not a variable of the same block (compile error). Shadowing produces a warning when
-the shadowed variable is a parameter.
+With a type annotation, the initialiser must have exactly that type; in M1 the types that can be written are `i32`,
+`f32`, `bool` and `string`. An initialiser that produces no value (a call of a function without a return type) is a
+compile error. Only a `var` can be assigned (7).
 
-A top-level `let`/`var` declares a **module variable** (a global of the module). Its state lives in the VM and
-persists between calls. Module variables are private to the module unless exported (see 11).
+A local variable is visible from the end of its declaration (so `let x = x + 1;` reads an outer `x`) to the end of the
+enclosing block. A declaration may shadow a variable of an outer block, a parameter, a constant or a function, but not
+a variable of the same block (compile error). Shadowing produces a warning when the shadowed variable is a parameter,
+at any block depth of the function.
+
+A top-level `let`/`var` declares a **module variable** (a global of the module) *(M2)*. Its state lives in the VM and
+persists between calls. Module variables are private to the module unless exported (see 11). Until M2, a top-level
+`let` or `var` is a compile error that suggests `const` or a variable inside a block or function.
 
 ### 5.2 Constants *(M1)*
 
 ```
-constant-declaration = "let" , identifier , [ ":" , type ] , "=" , constant-expression , ";" ;
+constant-declaration = "const" , identifier , [ ":" , type ] , "=" , constant-expression , ";" ;
 ```
 
-A top-level `let` whose initialiser is a constant expression (literals, operators on constants, other constants) is a
-**compile-time constant**: it is folded at every use and has no storage. Because importers and snippets fold its value,
-the value is part of the constant's signature (DESIGN.md 5.9): redefining it with another value is a signature change,
-handled like a change of type.
+`const` declares a **compile-time constant**, at the top level or in a block. Its value is computed when the module is
+compiled, and every use compiles to that value: a constant has no storage. The initialiser must be a **constant
+expression**, or the declaration is a compile error: literals, interpolated strings whose parts are constant,
+constants visible at that point, `i32.min`, `i32.max`, the `f32` constants (14.2), `math.pi`, `math.tau`, parentheses,
+every prefix and binary operator applied to constant operands, and the conversions `i32(...)`, `f32(...)` and
+`string(...)` of a constant. Later milestones may add forms.
+
+```
+const maxHealth = 100;
+const title: string = "Level ${maxHealth / 10}";
+```
+
+A constant means exactly what its expression would mean at run time (wrapping `i32`, IEEE `f32`, the text forms of
+6.10). `&&` and `||` short-circuit: the right operand of `false && ...` is checked but not evaluated, so
+`false && 1 / 0 == 0` is the constant `false`. An `i32` division or remainder by zero that is evaluated is a compile
+error, since a constant has no run time at which to trap. Ordinary expressions are not folded: `print(1 / 0);` traps.
+
+A top-level constant is visible in every function, and in top-level code only after its declaration (section 2), so
+constants cannot depend on each other in a cycle; a constant in a block follows the rules of local variables. A
+constant cannot be assigned. Folding is bounded, because compilation runs inside the game: a folded string longer than
+65535 bytes in modified UTF-8, the limit of a class-file constant, is a compile error, and so is more than 1 MiB of
+string work (strings built and compared) by all the constant expressions of one module.
+
+Because importers and snippets fold its value, the value is part of the constant's signature (DESIGN.md 5.9):
+redefining it with another value is a signature change, handled like a change of type.
 
 ### 5.3 Functions *(M1)*
 
@@ -226,12 +278,27 @@ parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;
 ```
 
-Parameters are immutable bindings. A function with a return type must return a value on every path; falling off the
-end is a compile error. Functions may be recursive and mutually recursive. Overloading by parameter types is not
-allowed within a module: one name, one function.
+Functions are declared at the top level only (`fn` inside a block is a compile error) and are visible throughout the
+module. Parameters are immutable bindings; a function has at most 255 parameters. Functions may be recursive and
+mutually recursive. Overloading by parameter types is not allowed within a module: one name, one function. A function
+is not a value: it can only be called (function values are M6).
+
+A call passes one argument per parameter, each of exactly the parameter's type (no implicit conversion). The arguments
+are evaluated left to right, then the function runs.
+
+A function with a return type `-> T` returns with `return expression;`, whose value must be a `T`, and must return on
+every path: the end of its body must be unreachable, or it is a compile error. Reachability follows Java's rules:
+`return`, `break` and `continue` do not complete normally; a block does not if one of its statements does not; an `if`
+with an `else` does not when none of its branches does; a `while` whose condition is a constant expression with the
+value `true` does not, unless a reachable `break` leaves it; every other statement does, `for` included, unless an
+expression it always evaluates cannot complete normally. Such an expression is a block or an `if` used as a value
+that cannot complete (`let v = { return 1; 0 };`), or an expression that always evaluates one; the right operand of
+`&&` and `||` does not count, since it may not run. The statements after it are unreachable code. A body that ends
+with an expression without `;` does not return it: that is a compile error that says to use `return`. A function
+without a return type returns with `return;` or by reaching the end of its body.
 
 An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. Any exported function
-can be called by the host (see DESIGN.md 5.5).
+can be called by the host (see DESIGN.md 5.5) *(M2)*; `export` before anything but `fn` is a compile error in M1.
 
 ### 5.4 Structs *(M4)*
 
@@ -350,12 +417,13 @@ From lowest to highest; binary operators of the same level associate to the left
 | 12    | unary `-` `!` `~`                  | prefix                             |
 | 13    | `.` `()` `[]`                      | postfix                            |
 
-An expression may nest at most 256 levels deep: each parenthesised or argument expression, each prefix operator and
-each operator of a chain such as `a + b + c` is a level. Deeper expressions are a compile error (`E0105`); the limit
-keeps a hostile script from exhausting the compiler.
+Code may nest at most 256 levels deep: each block, each `if`, `while` and `for`, each parenthesised or argument
+expression, each prefix operator, each call and member access, and each operator of a chain such as `a + b + c` is a
+level; an `else if` chain counts once however long it is, and an interpolated expression is one level inside its
+string. Deeper code is a compile error (`E0105`); the limit keeps a hostile script from exhausting the compiler.
 
-Comparison operators do not chain: `a < b < c` is a compile error, as is `a == b == c`. Bitwise operators bind tighter
-than comparisons, unlike C, so `flags & mask == 0` means `(flags & mask) == 0`.
+Comparison operators do not chain: `a < b < c` is a compile error, as is `a == b == c`; neither do ranges (`0..1..2`).
+Bitwise operators bind tighter than comparisons, unlike C, so `flags & mask == 0` means `(flags & mask) == 0`.
 
 ### 6.2 Arithmetic *(M0)*
 
@@ -372,16 +440,17 @@ truncating remainder (the sign of the dividend, like C `fmodf`).
 The bitwise operators `& | ^ ~` and the shifts `<< >> >>>` take `i32` *(M1)*. Shift counts are masked to their low 5
 bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
 
-### 6.3 Comparison and equality *(M0)*
+### 6.3 Comparison and equality *(M0, string ordering M1)*
 
 `== != < <= > >=` compare two operands of the same type and return `bool`.
 
 - `i32`: numeric order.
 - `f32`: IEEE 754 comparison. NaN is unordered: every comparison with NaN is `false`, except `!=`, which is `true`;
   so `x == x` is `false` when `x` is NaN. `-0.0 == 0.0` is `true`.
-- `bool`, `string`: only `==` and `!=`. Strings compare by content (code unit by code unit).
-- *(M1)* Strings also order with `< <= > >=`, lexicographically by UTF-16 code unit; this order is the same on every
-  machine and does not depend on locale.
+- `bool`: only `==` and `!=`.
+- `string`: `==` and `!=` compare by content (code unit by code unit). *(M1)* `< <= > >=` order lexicographically by
+  UTF-16 code unit, as Java's `String.compareTo` does: a string comes before every longer string it is a prefix of, and
+  `""` before every other string. This order is the same on every machine and does not depend on locale.
 - Structs and sum types: `==` and `!=` field-wise (M4); `<` and the others only if the type defines `<`.
 - Arrays, lists and maps (M5): `==` and `!=` element by element (maps: same keys with equal values, in any order),
   defined when the element types have `==`.
@@ -399,11 +468,27 @@ This is the order of Java's `Float.compare`.
 `&&` and `||` take `bool` operands and short-circuit. `!` negates a `bool`. There is no truthiness: `if count` is a
 type error.
 
-### 6.5 Strings *(M0, more in M1)*
+### 6.5 Strings *(M0, members M1)*
 
 `+` concatenates two strings. It is not defined between a string and any other type: write an explicit conversion or
-use interpolation. *(M1)* `length` (number of UTF-16 code units) and a small set of methods (substring, search,
-case mapping in the root locale) are defined in the standard library.
+use interpolation. *(M1)* Strings have these members:
+
+| Member                     | Result   | Meaning                                                                    |
+|----------------------------|----------|----------------------------------------------------------------------------|
+| `s.length`                 | `i32`    | number of UTF-16 code units                                                |
+| `s.substring(start, end)`  | `string` | code units `start` (inclusive) to `end` (exclusive); traps with `index out of bounds` unless `0 <= start <= end <= s.length` |
+| `s.contains(t)`            | `bool`   | whether `t` occurs in `s`                                                  |
+| `s.startsWith(t)`, `s.endsWith(t)` | `bool` | whether `s` starts or ends with `t`                                |
+| `s.trim()`                 | `string` | `s` without its leading and trailing characters at or below U+0020         |
+
+`length` is a property, the others are methods: calling `length`, or using a method without calling it, is a compile
+error. Every member works on UTF-16 code units only, so its result is the same on every machine. Searching for a
+position (`indexOf`) comes with `Option` (M4), so that "not found" is a value rather than `-1`.
+
+**No case mapping.** The language has no `toUpperCase` or `toLowerCase`: the JDK's case mappings follow the Unicode
+version of the running Java release, which changes between releases, so they could differ between two players'
+machines, and an ASCII-only mapping would be wrong for most languages. A host that needs case mapping can expose its
+own Java method (M3).
 
 ### 6.6 Blocks as expressions *(M1)*
 
@@ -414,13 +499,27 @@ expression. Blocks appear as values in `if` expressions and `match` arms:
 let larger = if a > b { a } else { b };
 ```
 
-An `if` used as a value must have an `else` branch, and both branches must have the same type.
+An `if` used as a value must have an `else` branch, and all its branches must have the same type. A block without a
+trailing expression has no value, and using it as a value is a compile error. A `break` or `continue` inside a block or
+`if` used as a value cannot leave it for a loop outside: `let x = { break; 1 };` is a compile error; `return` can.
+A branch that returns still needs a value of the branch's type until a type for values that never exist arrives (M4):
+`if x < 0 { return -1; 0 } else { x }`, where the placeholder `0` is reported as unreachable code.
+
+A block or `if` that starts a statement is a statement, and needs no `;` (7). When it is the last item of its
+enclosing block and no `;` follows it, it is that block's trailing expression: its value is the block's value when the
+block is used as a value, and is discarded otherwise. So `let v = { let t = f(); if t > 0 { t } else { 0 } };` gives
+`v` the value of the `if`.
 
 ### 6.7 Calls and member access
 
 `function(arguments)`, `value.field`, `value.method(arguments)`, `Type.staticMember` (Java classes, M3), and
 `TypeName { field: value }` for struct and variant construction (M4). Arguments are evaluated left to right, and every
 operand is evaluated before the operation; the evaluation order of every expression is left to right.
+
+*(M1)* The callable names are the module's functions, `print`, the conversions (6.8) and the functions of `math`
+(14.3); the members are those of strings (6.5) and numbers (14.2). A `.` directly after the digits of an integer
+literal is read as a decimal point, so `1.isNaN()` is a malformed number literal: a member of an integer literal needs
+parentheses, as in `(1).member`.
 
 ### 6.8 Conversions *(M1)*
 
@@ -435,11 +534,16 @@ Conversions are written as calls of the target type:
 These are the Java conversions `(float)`, `(int)` and the canonical text forms, so they are the same on every
 machine. `math.round`, `math.floor` and `math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
 
+Converting a value to its own type is allowed and does nothing. Every other conversion (`i32(true)`, `f32("1.5")`) is a
+compile error: parsing a number from text arrives with `Option` (M4).
+
 ### 6.9 String interpolation *(M1)*
 
 `"hp: ${hp}/${maxHp}"` evaluates each embedded expression, converts it with the rules of `string(...)`, and
 concatenates. Only `i32`, `f32`, `bool` and `string` can be interpolated, plus types that define a
-`fn toString(self) -> string` method (M4).
+`fn toString(self) -> string` method (M4); an expression without a value is a compile error, and so is an empty
+`${}`. An embedded expression may be any expression, strings and interpolations included, so
+`"${ if ok { "yes" } else { "no" } }"` is valid. The whole literal lies on one line (3.3).
 
 ### 6.10 Text form of values *(M0)*
 
@@ -472,25 +576,40 @@ only calls it) does not allocate: the compiler inlines it or passes its captures
 ## 7. Statements *(M1, unless noted)*
 
 ```
-statement = variable-declaration | expression-statement | assignment | if-statement | while-statement
-          | for-statement | "break" , ";" | "continue" , ";" | return-statement | block ;
+statement = variable-declaration | constant-declaration | expression-statement | assignment | if-statement
+          | while-statement | for-statement | "break" , ";" | "continue" , ";" | return-statement | block ;
 block     = "{" , { statement } , [ expression ] , "}" ;
 ```
 
-- **Expression statement** *(M0)*: an expression followed by `;`. Only calls, `match`, `start` and blocks may be used as
-  statements; `1 + 2;` is a compile error ("expression result is unused").
-- **Assignment**: `place = expression;` and compound forms `place op= expression;`. A place is a `var` variable, a
-  field of a place, an element `list[index]`, or a writable Java field. Assignment is a statement, not an expression.
+- **Expression statement** *(M0)*: an expression followed by `;`. Only calls, blocks, `if`, `match` (M4) and `start`
+  (M10) may be used as statements; `1 + 2;` is a compile error ("expression result is unused"). The value of a call
+  used as a statement is discarded. A block or `if` that starts a statement needs no `;`, and is the trailing
+  expression of its enclosing block when it ends it (6.6). The trailing expression of a block used as a statement
+  (including the bodies of `if`, loops and functions) follows the same rule as an expression statement, so
+  `if ready { print("go") }` needs no `;`.
+- **Assignment**: `place = expression;` and compound forms `place op= expression;` for every operator of 3.4
+  (`+= -= *= /= %= &= |= ^= <<= >>= >>>=`). A place is a `var` variable, a field of a place (M4), an element
+  `list[index]` (M5), or a writable Java field (M3); in M1 it is a `var` variable, and assigning to a `let` variable,
+  a parameter, a `for` loop variable, a constant or a function is a compile error. The value must have the place's
+  type. `x op= e` is defined when `x op e` is, has the type of `x` and evaluates `x` once. Assignment is a statement,
+  not an expression, so `a = b = c;` is a compile error.
 - **if**: `if condition { ... } else if condition { ... } else { ... }`. No parentheses are needed around the
-  condition; braces are always required. `if let pattern = expression { ... } else { ... }` matches a refutable
-  pattern (M4).
-- **while**: `while condition { ... }`.
+  condition; braces are always required. The condition is a `bool`. Since a `{` after the condition opens the body, a
+  block in the condition needs parentheses: `if ({ ... }) { ... }`. As a statement, `else` is optional; as a value, see
+  6.6. `if let pattern = expression { ... } else { ... }` matches a refutable pattern (M4).
+- **while**: `while condition { ... }`, with a `bool` condition. The rule for blocks in the condition applies here and
+  to the range of a `for` too.
 - **for**: `for index in start..end { ... }` (exclusive end) and `start..=end` (inclusive end) over `i32`; the bounds
-  are evaluated once, and an empty range runs no iteration. `for element in collection { ... }` iterates a list in
+  are evaluated once, left to right, before the first iteration, and an empty range runs no iteration. The loop
+  variable is immutable and fresh in each iteration; an inclusive range ending at `i32.max` ends normally. A range is
+  allowed only there (and in patterns, M4), parenthesised or not. `for element in collection { ... }` iterates a list in
   order, or a map in insertion order with `for key, value in map` (M5). `for var element in list` iterates by
   reference so the body can update the element in place (M5, see 9.5).
-- **break** and **continue** apply to the innermost loop.
-- **return**: `return expression;` or `return;`.
+- **break** and **continue** apply to the innermost loop and are compile errors outside a loop. `continue` in a `for`
+  loop goes on with the next value of the range. Neither may leave a block or `if` used as a value (6.6).
+- **return**: `return expression;` or `return;`, only inside a function (5.3); top-level code cannot `return`.
+- **Unreachable code**: a statement after one that cannot complete normally (5.3), or a block's final value after it,
+  gets a warning (`unreachable code`, once per block). It is still checked for errors, but never runs.
 
 ## 8. Pattern matching *(M4)*
 
@@ -701,18 +820,43 @@ also accepts any type with a `toString` method.
 
 ### 14.2 Numbers *(M1)*
 
-`i32.min`, `i32.max`, `f32.nan`, `f32.infinity`, `f32.epsilon` (the smallest positive normal), `f32.min`, `f32.max`.
-`x.isNaN()`, `x.isFinite()` on `f32`.
+| Name                   | Value                                                                       |
+|------------------------|-----------------------------------------------------------------------------|
+| `i32.min`, `i32.max`   | −2147483648, 2147483647                                                     |
+| `f32.nan`              | NaN                                                                         |
+| `f32.infinity`         | positive infinity (`-f32.infinity` is negative infinity)                   |
+| `f32.max`              | the largest finite value, `3.4028235E38`                                    |
+| `f32.min`              | the most negative finite value, `-3.4028235E38`                             |
+| `f32.minPositive`      | the smallest positive normal value, `1.1754944E-38`                         |
+| `f32.epsilon`          | the difference between 1.0 and the next larger `f32`, 2⁻²³ (`1.1920929E-7`) |
+
+These are constants, not functions: `i32.max()` is a compile error. On an `f32` value, `x.isNaN()` returns whether `x`
+is NaN, and `x.isFinite()` whether it is neither infinite nor NaN.
+
+No operation exposes the sign or payload bits of a NaN: comparisons treat every NaN alike, `string(...)` gives `NaN`,
+and there is no bit-level conversion.
 
 ### 14.3 Deterministic math *(M1)*
 
-The `math` namespace: `abs`, `min`, `max`, `clamp`, `sign`, `floor`, `ceil`, `round` (half away from zero),
-`trunc`, `sqrt`, `pow`, `exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `hypot`, `lerp`, `pi`,
-`tau`. Every function is defined on `f32` (and `abs`, `min`, `max`, `clamp`, `sign` also on `i32`) and returns the same
-bits on every machine. Their precision is documented per function in M1; the basis is `StrictMath` (fdlibm) evaluated
-in double precision and rounded once to `f32`, which gives results within 1 ulp of the exact value for the
-transcendental functions and correctly rounded results for `sqrt`, `floor`, `ceil`, `round`, `trunc`, `abs`, `min`,
-`max`.
+The `math` namespace, called as `math.sqrt(x)`. `math` is not a value, and its functions are not function values
+(M6). Every function returns the same bits on every machine:
+
+| Function                        | Types                          | Definition and guaranteed precision                                    |
+|---------------------------------|--------------------------------|------------------------------------------------------------------------|
+| `abs(x)`                        | `i32`, `f32`                   | `i32`: `abs(i32.min)` is `i32.min` (wraps); `f32`: clears the sign bit. Exact |
+| `min(a, b)`, `max(a, b)`        | `i32`, `f32`                   | `f32`: NaN if either is NaN; `-0.0 < 0.0`. Exact                        |
+| `clamp(x, low, high)`           | `i32`, `f32`                   | `max(low, min(x, high))`, so `low` wins if `low > high`. Exact          |
+| `sign(x)`                       | `i32`, `f32`                   | −1, 0, 1 (`f32`: keeps the sign of zero, NaN gives NaN). Exact          |
+| `floor`, `ceil`, `trunc`        | `f32`                          | exact                                                                   |
+| `round(x)`                      | `f32`                          | to the nearest integer, halves away from zero, `-0.3` gives `-0.0`. Exact |
+| `sqrt(x)`                       | `f32`                          | correctly rounded                                                       |
+| `pow`, `exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `hypot(x, y)` | `f32` | faithfully rounded: less than 1 ulp from the exact result whenever that result is finite in `f32`; a result beyond `f32.max` gives infinity (`math.exp(89.0)`) |
+| `lerp(a, b, t)`                 | `f32`                          | exactly `a + (b - a) * t` in `f32` arithmetic (three roundings); `lerp(a, b, 1.0)` need not equal `b` |
+| `pi`, `tau`                     | `f32` constants                | the `f32` nearest to π and 2π                                           |
+
+The form of a function defined on both types is chosen by the argument types; mixing `i32` and `f32` arguments is a
+compile error (no implicit conversion). The basis is `StrictMath` (fdlibm, whose results the Java specification fixes
+bit for bit) evaluated in double precision and rounded once to `f32`.
 
 ### 14.4 Vectors and quaternions *(M4)*
 
@@ -732,24 +876,32 @@ them as Java methods on its own matrix class.
 `random.nextI32(bound)`, `random.nextF32()`, `random.range(min, max)` draw from the VM's deterministic generator,
 whose state is part of the saved VM state.
 
-## 15. Runtime errors *(M0 for division; M3, M5, M8)*
+## 15. Runtime errors *(M0 for division, M1; M3, M5, M8)*
 
 A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
 
 | Trap                                    | Cause                                                          | Milestone |
 |-----------------------------------------|----------------------------------------------------------------|-----------|
 | `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
-| `index out of bounds`                   | array or list index outside `0..length`                        | M5        |
+| `index out of bounds`                   | `substring` outside the string (M1); array or list index outside `0..length` (M5) | M1, M5    |
 | `collection modified during iteration`  | length change of a list iterated with `for var` (9.5)          | M5        |
 | `conversion out of range`               | checked conversions such as `i32.fromLong`                     | M3        |
 | `java returned null`                    | a Java value declared non-null was `null`                      | M3        |
 | `java exception`                        | an exception thrown by a Java method (not mapped to a result)  | M3        |
 | `execution budget exceeded`             | the call ran too long                                          | M8        |
-| `call depth exceeded`                   | nesting deeper than the limit                                  | M8        |
+| `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack | M1, M8 |
 | `allocation budget exceeded`, `collection too large`, `string too large`, `vm size exceeded` | resource limits | M8 |
 
 The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
 the module at fault, and the Java cause if any.
+
+**Call depth before M8.** Until M8 counts call depth, `call depth exceeded` is raised when script code overflows the
+JVM's thread stack, so runaway recursion still reaches the host as a trap. The depth at which it happens depends on
+the thread's stack size and on whether the JVM interpreted or compiled the frames, so it is not the same on every
+machine; scripts that stay within the stack behave identically everywhere. The overflow can also strike inside host
+code a script calls (in M1, the print sink), leaving that code's state half-updated. The trap's script stack trace
+comes from the JVM's, which keeps at most 1024 frames by default, so the outermost frames of a deep recursion may be
+missing.
 
 ## 16. Grammar summary
 
@@ -759,7 +911,7 @@ with precedence climbing for binary operators.
 ```
 module-body        = { import-declaration } , { top-level-item } ;
 top-level-item     = function-declaration | struct-declaration | enum-declaration | variable-declaration
-                   | handler-declaration | coroutine-declaration | statement ;
+                   | constant-declaration | handler-declaration | coroutine-declaration | statement ;
 handler-declaration   = "on" , identifier , "(" , identifier , ")" , block ;
 coroutine-declaration = [ export-modifier ] , "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;
 (function, struct, enum and variable declarations may start with an export-modifier at top level)
@@ -769,7 +921,7 @@ type               = named-type , [ "?" ]
 named-type         = identifier , [ "<" , type , { "," , type } , ">" ] ;
 path               = identifier , { "." , identifier } ;
 
-statement          = variable-declaration | assignment | expression-statement | if-statement
+statement          = variable-declaration | constant-declaration | assignment | expression-statement | if-statement
                    | while-statement | for-statement | break-statement | continue-statement
                    | return-statement | wait-statement | block ;
 assignment         = place , assignment-operator , expression , ";" ;
@@ -826,20 +978,56 @@ arm                = pattern , [ "if" , expression ] , "=>" , ( expression | blo
 a `head-expression` (the condition of `if` and `while`, the collection of `for`, the scrutinee of `match`), a
 construction `Name { ... }` is not allowed anywhere outside parentheses, brackets or a call's argument list, so that
 `while i < n { ... }` and `if flag { ... }` are unambiguous; write `if (point == Point { x: 0.0, y: 0.0 }) { ... }`.
+For the same reason a block is not allowed in a `head-expression` outside parentheses, a call's argument list, an
+interpolation or another block: write `if ({ ... }) { ... }`.
 
-### 16.1 Milestone 0 subset
+### 16.1 Milestone 1 subset
 
-Milestone 0 implements this subset, enough for the end-to-end path and the test suite:
+Milestones 0 and 1 implement this subset:
 
 ```
-module-body        = { statement } ;
-statement          = expression , ";" ;                    (only a call of print is allowed)
-expression         = or-expression ;                       (levels 1 to 4 and 10 to 12 of 6.1)
-unary              = ( "-" | "!" ) , unary | postfix ;
-postfix            = primary , { "(" , [ arguments ] , ")" } ;
-primary            = integer-literal | float-literal | bool-literal | string-literal (no interpolation)
-                   | identifier | "(" , expression , ")" ;
+module-body          = { top-level-item } ;
+top-level-item       = function-declaration | statement ;      (a top-level let or var is an error until M2)
+function-declaration = [ "export" ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
+parameters           = parameter , { "," , parameter } , [ "," ] ;
+parameter            = identifier , ":" , type ;
+type                 = identifier ;                            (i32, f32, bool or string)
+
+statement            = constant-declaration | variable-declaration | assignment | if-statement
+                     | while-statement | for-statement | "break" , ";" | "continue" , ";"
+                     | "return" , [ expression ] , ";" | block | expression , ";" ;
+constant-declaration = "const" , identifier , [ ":" , type ] , "=" , expression , ";" ;
+variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
+assignment           = identifier , assignment-operator , expression , ";" ;
+assignment-operator  = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" ;
+if-statement         = "if" , head-expression , block , [ "else" , ( if-statement | block ) ] ;
+while-statement      = "while" , head-expression , block ;
+for-statement        = "for" , identifier , "in" , head-expression , block ;     (its head-expression is a range)
+block                = "{" , { statement } , [ expression ] , "}" ;
+
+expression           = or-expression ;
+head-expression      = expression ;                (no block outside parentheses, arguments, interpolations, blocks)
+or-expression        = and-expression , { "||" , and-expression } ;
+and-expression       = equality , { "&&" , equality } ;
+equality             = comparison , [ ( "==" | "!=" ) , comparison ] ;
+comparison           = range , [ ( "<" | "<=" | ">" | ">=" ) , range ] ;
+range                = bit-or , [ ( ".." | "..=" ) , bit-or ] ;              (only as the range of a for)
+bit-or               = bit-xor , { "|" , bit-xor } ;
+bit-xor              = bit-and , { "^" , bit-and } ;
+bit-and              = shift , { "&" , shift } ;
+shift                = additive , { ( "<<" | ">>" | ">>>" ) , additive } ;
+additive             = multiplicative , { ( "+" | "-" ) , multiplicative } ;
+multiplicative       = unary , { ( "*" | "/" | "%" ) , unary } ;
+unary                = ( "-" | "!" | "~" ) , unary | postfix ;
+postfix              = primary , { "." , identifier | "(" , [ arguments ] , ")" } ;
+primary              = integer-literal | float-literal | bool-literal | string-literal
+                     | identifier | "(" , expression , ")" | block | if-expression ;
+if-expression        = "if" , head-expression , block , "else" , ( if-expression | block ) ;
+arguments            = expression , { "," , expression } , [ "," ] ;
 ```
 
-The only callable name is `print`. Comments, all literal forms, `+ - * / %`, comparisons, `&& || !` and string
-concatenation work as described above.
+A statement that starts with `{` or `if` is a block or `if` statement, never the start of an expression statement;
+when it ends its enclosing block without a `;`, it is that block's trailing expression (6.6), as is an expression
+before the closing `}` without a `;`. `fn` inside a block and `export` before anything but `fn` are errors. A string
+literal may contain interpolations (3.3). Comments, all literal forms, every operator of 6.1 except `[]`, and the
+statements of section 7 work as described above, with the M1 restrictions stated there.

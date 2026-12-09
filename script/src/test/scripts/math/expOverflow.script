@@ -1,0 +1,7 @@
+// A result beyond `f32.max` is infinity, and one below the smallest `f32` is zero.
+{
+    let big = 89.0;
+    print(math.exp(big)); // expect: Infinity
+    print(math.exp(88.0)); // expect: 1.6516363E38
+    print(math.exp(-big * 2.0)); // expect: 0.0
+}

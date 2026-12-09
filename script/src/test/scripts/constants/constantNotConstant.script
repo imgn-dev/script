@@ -1,0 +1,9 @@
+// A constant's initialiser must be a constant expression: no variables, no calls.
+fn seven() -> i32 {
+    return 7;
+}
+const fromCall = seven(); // expect error E0226: the initialiser of constant 'fromCall' is not a constant expression
+{
+    let x = 1;
+    const fromLocal = x + 1; // expect error E0226: the initialiser of constant 'fromLocal' is not a constant expression
+}

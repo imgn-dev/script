@@ -1,0 +1,5 @@
+// A variable is not visible after the end of its block.
+{
+    let x = 1;
+}
+print(x); // expect error E0201: unknown name 'x'

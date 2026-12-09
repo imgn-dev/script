@@ -1,0 +1,17 @@
+// A function with a return type returns a value with return.
+fn square(x: i32) -> i32 {
+    return x * x;
+}
+fn half(x: f32) -> f32 {
+    return x / 2.0;
+}
+fn isEven(x: i32) -> bool {
+    return x % 2 == 0;
+}
+fn label(x: i32) -> string {
+    return "n" + "!";
+}
+print(square(7)); // expect: 49
+print(half(3.0)); // expect: 1.5
+print(isEven(4)); // expect: true
+print(label(1)); // expect: n!

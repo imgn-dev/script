@@ -1,0 +1,8 @@
+// A trap's stack runs through the calls that led to it.
+fn inner(x: i32) -> i32 {
+    return 10 / x; // expect trap: integer division by zero
+}
+fn middle(x: i32) -> i32 {
+    return inner(x - 1);
+}
+print(middle(1));

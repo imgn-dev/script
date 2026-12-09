@@ -4,14 +4,22 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
 
 /// Emits statements. Each statement starts a new line-number entry, so stack traces and debuggers see script lines.
+///
+/// Statements reach this emitter lowered: a `while` or a compound assignment here is a bug in the lowering stage.
 final class StatementEmitter {
 
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
+    private final ControlFlowEmitter controlFlow;
 
     StatementEmitter(EmissionContext context) {
         this.context = context;
-        this.expressions = new ExpressionEmitter(context);
+        this.expressions = new ExpressionEmitter(context, this);
+        this.controlFlow = new ControlFlowEmitter(context, this, expressions);
+    }
+
+    ControlFlowEmitter controlFlow() {
+        return controlFlow;
     }
 
     void emit(BoundStatement statement) {
@@ -24,6 +32,40 @@ final class StatementEmitter {
                     context.code().pop();
                 }
             }
+            case BoundStatement.Store store -> emitStore(store);
+            case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
+            case BoundStatement.Looping looping -> emitLooping(looping);
+            case BoundStatement.Jump jump -> controlFlow.emitJump(jump);
         }
+    }
+
+    private void emitStore(BoundStatement.Store store) {
+        var slots = context.slots();
+        var typeKind = JvmTypes.typeKindOf(store.variable().type());
+        switch (store) {
+            case BoundStatement.VariableDeclaration declaration -> {
+                expressions.emit(declaration.initializer());
+                context.code().storeLocal(typeKind, slots.declare(declaration.variable()));
+                slots.startScope(declaration.variable());
+            }
+            case BoundStatement.Assignment assignment -> {
+                expressions.emit(assignment.value());
+                context.code().storeLocal(typeKind, slots.slotOf(assignment.variable()));
+            }
+            case BoundStatement.CompoundAssignment compound -> throw notLowered(compound);
+        }
+    }
+
+    private void emitLooping(BoundStatement.Looping looping) {
+        switch (looping) {
+            case BoundStatement.Loop loop -> controlFlow.emitLoop(loop);
+            case BoundStatement.While whileLoop -> throw notLowered(whileLoop);
+            case BoundStatement.For forLoop -> throw notLowered(forLoop);
+        }
+    }
+
+    private static IllegalStateException notLowered(BoundStatement statement) {
+        return new IllegalStateException("code generation reached a statement lowering removes: " + statement);
     }
 }

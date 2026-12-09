@@ -1,0 +1,2 @@
+// A `$` not followed by `{` is an ordinary character.
+print("costs $5, or $ 6, or $"); // expect: costs $5, or $ 6, or $

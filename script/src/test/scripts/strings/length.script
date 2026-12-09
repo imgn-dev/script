@@ -1,0 +1,7 @@
+// `s.length` is a property: the number of UTF-16 code units.
+{
+    let s = "hello";
+    print(s.length); // expect: 5
+    print("".length); // expect: 0
+    print((s + s).length); // expect: 10
+}

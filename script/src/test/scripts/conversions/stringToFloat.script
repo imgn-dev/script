@@ -1,0 +1,4 @@
+// Parsing text needs a way to fail, which arrives with `Option`.
+{
+    let x = f32("1.5"); // expect error E0232: cannot convert 'string' to 'f32'
+}

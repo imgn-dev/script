@@ -1,0 +1,4 @@
+// The initialiser must have exactly the annotated type; i32 does not convert to f32 implicitly.
+{
+    let speed: f32 = 2; // expect error E0210: expected a value of type 'f32', found 'i32'
+}

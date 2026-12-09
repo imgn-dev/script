@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -66,6 +67,46 @@ class VmTest {
         assertThat(trap.moduleName()).isEqualTo("combat");
         assertThat(trap.scriptStackTrace())
                 .containsExactly(new ScriptStackFrame("combat", "scripts/combat.script", "<module initialiser>", 2));
+        assertThat(printed).containsExactly("1");
+    }
+
+    @Test
+    void aTrapsScriptStackRunsThroughTheFunctionsThatLedToIt() {
+        var source = """
+                fn a(x: i32) -> i32 { return b(x) + 1; }
+                fn b(x: i32) -> i32 {
+                    return c(x - 1);
+                }
+                fn c(x: i32) -> i32 { return 10 / x; }
+                print(a(1));
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("calls.script", source)));
+
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("calls", "calls.script", "c", 5),
+                        new ScriptStackFrame("calls", "calls.script", "b", 3),
+                        new ScriptStackFrame("calls", "calls.script", "a", 1),
+                        new ScriptStackFrame("calls", "calls.script", "<module initialiser>", 6));
+    }
+
+    @Test
+    void runawayRecursionTrapsWithTheStackOverflowAsItsCause() {
+        var source = "fn down(n: i32) -> i32 { return down(n + 1) + 1; }\nprint(down(0));";
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("deep.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
+        assertThat(trap.getMessage()).isEqualTo("call depth exceeded");
+        assertThat(trap.getCause()).isInstanceOf(StackOverflowError.class);
+        assertThat(trap.moduleName()).isEqualTo("deep");
+        assertThat(trap.scriptStackTrace()).first().isEqualTo(new ScriptStackFrame("deep", "deep.script", "down", 1));
+        // Its Java stack trace is the overflow's, which holds the script frames.
+        assertThat(trap.getStackTrace())
+                .isEqualTo(requireNonNull(trap.getCause()).getStackTrace());
+        // The VM stays usable.
+        vm.load(Source.of("after.script", "print(1);"));
         assertThat(printed).containsExactly("1");
     }
 

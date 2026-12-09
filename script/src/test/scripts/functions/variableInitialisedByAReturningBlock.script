@@ -1,0 +1,42 @@
+// A variable whose initialiser always returns is never stored, and the code after it is unreachable; the function
+// still loads and runs.
+fn first() -> i32 {
+    let v = {
+        return 1;
+        2 // expect warning W0002: unreachable code
+    };
+    let w = v + 1; // expect warning W0002: unreachable code
+    return w;
+}
+fn second(c: bool) -> i32 {
+    let v = if c {
+        return 1;
+        0 // expect warning W0002: unreachable code
+    } else {
+        return 2;
+        0 // expect warning W0002: unreachable code
+    };
+    return v; // expect warning W0002: unreachable code
+}
+fn third() {
+    let v = 1 + {
+        return;
+        2 // expect warning W0002: unreachable code
+    };
+    let w = { let z = v; z }; // expect warning W0002: unreachable code
+    print(w);
+}
+fn fourth() {
+    var v = "";
+    v = string({
+        return;
+        1 // expect warning W0002: unreachable code
+    });
+    print(v); // expect warning W0002: unreachable code
+}
+print(first()); // expect: 1
+print(second(true)); // expect: 1
+print(second(false)); // expect: 2
+third();
+fourth();
+print("done"); // expect: done

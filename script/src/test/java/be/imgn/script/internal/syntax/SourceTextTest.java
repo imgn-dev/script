@@ -60,4 +60,29 @@ class SourceTextTest {
         assertThat(location.startOffset()).isEqualTo(2);
         assertThat(location.endOffset()).isEqualTo(7);
     }
+
+    @Test
+    void lineTextsExcludeEveryKindOfLineTerminator() {
+        var source = new SourceText("test.script", "ab\r\ncd\ref\n\ngh");
+
+        assertThat(source.lineText(1)).isEqualTo("ab");
+        assertThat(source.lineText(2)).isEqualTo("cd");
+        assertThat(source.lineText(3)).isEqualTo("ef");
+        assertThat(source.lineText(4)).isEmpty();
+        assertThat(source.lineText(5)).isEqualTo("gh");
+    }
+
+    @Test
+    void aLineTextIsCreatedOnceAndShared() {
+        var source = new SourceText("test.script", "print(x);\nprint(y);");
+
+        assertThat(source.lineText(2)).isSameAs(source.lineText(2));
+    }
+
+    @Test
+    void theLastLineAfterAFinalLineFeedIsEmpty() {
+        var source = new SourceText("test.script", "x\n");
+
+        assertThat(source.lineText(2)).isEmpty();
+    }
 }

@@ -1,0 +1,3 @@
+// Parameter names are distinct.
+fn move(x: i32, x: i32) { // expect error E0214: 'x' is already defined in this scope
+}

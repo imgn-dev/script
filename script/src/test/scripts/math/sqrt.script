@@ -1,0 +1,9 @@
+// `math.sqrt` is correctly rounded.
+{
+    let two = 2.0;
+    print(math.sqrt(two)); // expect: 1.4142135
+    print(math.sqrt(16.0)); // expect: 4.0
+    print(math.sqrt(0.0)); // expect: 0.0
+    print(math.sqrt(-0.0)); // expect: -0.0
+    print(math.sqrt(1.0 / 0.0)); // expect: Infinity
+}

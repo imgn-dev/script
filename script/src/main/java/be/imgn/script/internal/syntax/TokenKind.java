@@ -8,11 +8,20 @@ public enum TokenKind {
     INTEGER_LITERAL(TokenCategory.LITERAL, null, "integer literal"),
     FLOAT_LITERAL(TokenCategory.LITERAL, null, "float literal"),
     STRING_LITERAL(TokenCategory.LITERAL, null, "string literal"),
+    /// The text of an interpolated string before its first `${`.
+    STRING_START(TokenCategory.LITERAL, null, "string literal"),
+    /// The text of an interpolated string between a `}` that closes an interpolation and the next `${`. Diagnostics
+    /// name it by the `}` it starts with.
+    STRING_MIDDLE(TokenCategory.LITERAL, null, "'}'"),
+    /// The text of an interpolated string after its last interpolation, up to the closing quote. Named like
+    /// [#STRING_MIDDLE].
+    STRING_END(TokenCategory.LITERAL, null, "'}'"),
     IDENTIFIER(TokenCategory.IDENTIFIER, null, "identifier"),
     UNDERSCORE(TokenCategory.SYMBOL, "_", null),
 
     AS_KEYWORD(TokenCategory.KEYWORD, "as", null),
     BREAK_KEYWORD(TokenCategory.KEYWORD, "break", null),
+    CONST_KEYWORD(TokenCategory.KEYWORD, "const", null),
     CONTINUE_KEYWORD(TokenCategory.KEYWORD, "continue", null),
     COROUTINE_KEYWORD(TokenCategory.KEYWORD, "coroutine", null),
     ELSE_KEYWORD(TokenCategory.KEYWORD, "else", null),
@@ -120,5 +129,20 @@ public enum TokenKind {
             return "'" + fixedText + "'";
         }
         return description == null ? name() : description;
+    }
+
+    /// Returns how a diagnostic names an expected token of this kind: the quoted text for keywords and symbols
+    /// (`';'`), words otherwise (`an identifier`).
+    public String describeExpected() {
+        if (fixedText != null) {
+            return "'" + fixedText + "'";
+        }
+        return switch (this) {
+            case IDENTIFIER -> "an identifier";
+            case INTEGER_LITERAL, FLOAT_LITERAL -> "a number";
+            case STRING_LITERAL -> "a string";
+            case END_OF_FILE -> "the end of the file";
+            default -> describe();
+        };
     }
 }

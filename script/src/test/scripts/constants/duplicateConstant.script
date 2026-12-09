@@ -1,0 +1,3 @@
+// Two top-level constants cannot have the same name.
+const lives = 3;
+const lives = 4; // expect error E0214: 'lives' is already defined in this scope

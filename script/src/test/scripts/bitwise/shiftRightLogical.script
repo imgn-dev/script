@@ -1,0 +1,4 @@
+// `>>>` shifts right, filling with zeros.
+print(64 >>> 3); // expect: 8
+print(-1 >>> 28); // expect: 15
+print(-2147483648 >>> 31); // expect: 1

@@ -1,0 +1,7 @@
+// Functions are declared at the top level only.
+{
+    fn helper() { // expect error E0106: functions can only be declared at the top level of a module
+        print(1);
+    }
+    print(missing); // expect error E0201: unknown name 'missing'
+}

@@ -1,0 +1,3 @@
+// Every parameter has a type.
+fn f(x) { // expect error E0102: expected ':', found ')'
+}

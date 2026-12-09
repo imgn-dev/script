@@ -1,0 +1,6 @@
+// A function runs when it is called.
+fn greet() {
+    print("hello");
+}
+greet(); // expect: hello
+greet(); // expect: hello

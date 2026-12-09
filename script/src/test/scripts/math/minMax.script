@@ -1,0 +1,9 @@
+// `math.min` and `math.max` on `i32` and on `f32`.
+{
+    let a = 3;
+    let b = -4;
+    print(math.min(a, b)); // expect: -4
+    print(math.max(a, b)); // expect: 3
+    print(math.min(1.5, 2.5)); // expect: 1.5
+    print(math.max(1.5, 2.5)); // expect: 2.5
+}

@@ -1,0 +1,12 @@
+// A function whose last statement cannot complete normally, because its value never does, needs no final return.
+fn sign(x: i32) -> i32 {
+    let s = if x < 0 {
+        return -1;
+        0 // expect warning W0002: unreachable code
+    } else {
+        return 1;
+        0 // expect warning W0002: unreachable code
+    };
+}
+print(sign(-5)); // expect: -1
+print(sign(5)); // expect: 1

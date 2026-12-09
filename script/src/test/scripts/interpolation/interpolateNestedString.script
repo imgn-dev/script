@@ -1,0 +1,6 @@
+// Strings, interpolated or not, nest inside an interpolation.
+{
+    let who = "world";
+    print("${"hello " + who}!"); // expect: hello world!
+    print("<${"[${who}]"}>"); // expect: <[world]>
+}

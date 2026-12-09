@@ -1,0 +1,4 @@
+// A condition must be a bool; there is no truthiness.
+if 1 { // expect error E0210: expected a value of type 'bool', found 'i32'
+    print("x");
+}

@@ -1,0 +1,5 @@
+// A function cannot be assigned.
+fn speed() -> i32 {
+    return 1;
+}
+speed = 2; // expect error E0216: cannot assign to 'speed' because it is a function

@@ -5,6 +5,7 @@ import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.codegen.ModuleSizeCheck;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
@@ -12,7 +13,8 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import java.util.List;
 
-/// Runs the compiler stages on one module: lexer, parser, checker and, when there is no error, code generation.
+/// Runs the compiler stages on one module: lexer, parser, checker and, when there is no error, lowering and code
+/// generation.
 ///
 /// The checker runs even after syntax errors (on the statements that parsed), so that one run reports as many
 /// problems as possible.
@@ -26,12 +28,16 @@ public final class Compiler {
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parse(sourceText, tokens, diagnostics);
         var boundModule = Checker.check(syntax, moduleName, diagnostics);
-        if (diagnostics.hasErrors() || !ModuleSizeCheck.check(boundModule, diagnostics)) {
+        if (diagnostics.hasErrors()) {
+            return new CompilationResult(moduleName, source.name(), diagnostics.diagnostics(), List.of());
+        }
+        var loweredModule = Lowerer.lower(boundModule);
+        if (!ModuleSizeCheck.check(loweredModule, diagnostics)) {
             return new CompilationResult(moduleName, source.name(), diagnostics.diagnostics(), List.of());
         }
         try {
             var moduleClass = new GeneratedClass(
-                    ModuleClassEmitter.classNameOf(moduleName), ModuleClassEmitter.emit(boundModule));
+                    ModuleClassEmitter.classNameOf(moduleName), ModuleClassEmitter.emit(loweredModule));
             return new CompilationResult(moduleName, source.name(), diagnostics.diagnostics(), List.of(moduleClass));
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with

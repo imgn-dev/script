@@ -1,0 +1,4 @@
+// A range is not a value: it can only be iterated by a for loop.
+{
+    let r = 0..10; // expect error E0227: a range can only be used in a 'for' loop
+}

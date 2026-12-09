@@ -1,0 +1,9 @@
+// Every type with a value can be interpolated, with the text form `print` writes.
+{
+    let hp = 42;
+    let speed = 1.5;
+    let alive = true;
+    let name = "Ada";
+    print("${name}: ${hp} hp, speed ${speed}, alive: ${alive}"); // expect: Ada: 42 hp, speed 1.5, alive: true
+    print("${-0.0} ${1.0 / 0.0} ${0.0 / 0.0}"); // expect: -0.0 Infinity NaN
+}

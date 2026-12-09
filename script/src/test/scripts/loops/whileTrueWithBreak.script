@@ -1,0 +1,11 @@
+// A while true loop ends through a break, and the code after it runs.
+{
+    var n = 1;
+    while true {
+        n *= 2;
+        if n > 50 {
+            break;
+        }
+    }
+    print(n); // expect: 64
+}

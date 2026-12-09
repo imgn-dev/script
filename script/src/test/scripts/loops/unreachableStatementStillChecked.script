@@ -1,0 +1,5 @@
+// Unreachable code is still checked.
+while true {
+}
+print(missing); // expect warning W0002: unreachable code
+// expect error E0201 at 4:7: unknown name 'missing'

@@ -1,0 +1,4 @@
+// An initialiser must produce a value; a call of print produces none.
+{
+    let nothing = print("x"); // expect error E0213: this expression produces no value
+}

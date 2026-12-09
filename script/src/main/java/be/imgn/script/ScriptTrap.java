@@ -26,10 +26,20 @@ public final class ScriptTrap extends RuntimeException {
     private final String moduleName;
 
     ScriptTrap(TrapKind kind) {
-        super(kind.description());
+        this(kind, null);
+    }
+
+    /// Creates a trap caused by `cause`, a JVM error raised where the fault happened, such as a stack overflow: the
+    /// trap takes the cause's stack trace, and its script frames come from it.
+    ScriptTrap(TrapKind kind, @Nullable Throwable cause) {
+        super(kind.description(), cause);
         this.kind = kind;
         // The Java stack trace was captured by the superclass constructor; the script frames are computed now, while
         // the trap is created, so that the fields can be final.
+        if (cause != null) {
+            // The fault happened where the cause was raised, deeper than where the trap is created.
+            setStackTrace(cause.getStackTrace());
+        }
         var frames = ScriptStacks.scriptFrames(getStackTrace());
         this.scriptStackTrace = frames;
         this.moduleName = frames.isEmpty() ? "" : frames.getFirst().moduleName();

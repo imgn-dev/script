@@ -1,0 +1,10 @@
+// Compound assignment works for every type whose operator applies.
+{
+    var text = "ab";
+    text += "cd";
+    print(text); // expect: abcd
+    var x = 1.5;
+    x *= 2.0;
+    x -= 0.5;
+    print(x); // expect: 2.5
+}

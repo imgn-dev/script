@@ -41,9 +41,9 @@ public record Token(
         throw new IllegalStateException("not a string literal: " + this);
     }
 
-    /// Returns whether this is the bad token of a string literal that has no closing quote on its line.
+    /// Returns whether this is the bad token of a string literal, or of an interpolation, that has no end on its line.
     public boolean isUnterminatedString() {
-        return kind == TokenKind.BAD_TOKEN && value == LexicalProblem.UNTERMINATED_STRING;
+        return kind == TokenKind.BAD_TOKEN && value instanceof LexicalProblem;
     }
 
     /// Returns how diagnostics name this token: `'+'`, `identifier 'speed'`, `integer literal`, `end of file`.

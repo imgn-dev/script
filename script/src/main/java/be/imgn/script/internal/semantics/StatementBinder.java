@@ -1,0 +1,316 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.syntax.Block;
+import be.imgn.script.internal.syntax.Expression;
+import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/// Binds statements and blocks, declares local variables, and computes whether each statement completes normally
+/// (design 4).
+final class StatementBinder {
+
+    private final BindingContext context;
+    private final ExpressionBinder expressions;
+    private final AssignmentBinder assignments;
+    private final ConstantBinder constants;
+
+    /// While the body of a function that returns a value is bound: the expressions at the end of the body that
+    /// would be reported as unused. They are reported only if the end of the body cannot be reached; otherwise
+    /// the function gets the one error that says to use `return` (design 4).
+    private @Nullable List<SourceSpan> deferredUnused;
+
+    /// Whether the statement being bound ends the body of a function that returns a value: the body's trailing
+    /// expression, or, through blocks and `if`s used as statements, the trailing expression of one of their blocks.
+    private boolean inTrailingChain;
+
+    StatementBinder(BindingContext context, ExpressionBinder expressions) {
+        this.context = context;
+        this.expressions = expressions;
+        this.assignments = new AssignmentBinder(context, expressions);
+        this.constants = new ConstantBinder(context, expressions);
+    }
+
+    ConstantBinder constants() {
+        return constants;
+    }
+
+    BoundStatement bind(Statement statement) {
+        return switch (statement) {
+            case Statement.ExpressionStatement expressionStatement ->
+                bindExpressionStatement(expressionStatement.expression());
+            case Statement.VariableDeclaration declaration -> bindVariableDeclaration(declaration);
+            // A top-level constant was bound before any statement.
+            case Statement.ConstantDeclaration declaration ->
+                context.isAtTopLevel() ? ConstantBinder.noCode(declaration) : constants.bindInBlock(declaration);
+            case Statement.Assignment assignment -> assignments.bind(assignment);
+            case Statement.IfStatement ifStatement -> bindIfStatement(ifStatement.ifExpression());
+            case Statement.WhileStatement whileStatement -> bindWhile(whileStatement);
+            case Statement.ForStatement forStatement -> bindFor(forStatement);
+            case Statement.BreakStatement _, Statement.ContinueStatement _ -> bindJump(statement);
+            case Statement.BlockStatement block -> new BoundStatement.BlockStatement(bindStatementBlock(block.block()));
+            case Statement.ReturnStatement returnStatement -> bindReturn(returnStatement);
+        };
+    }
+
+    /// Binds an expression whose value, if any, is discarded: a call, or a block or `if` bound as a statement. Any
+    /// other expression is reported as unused (design 5.5).
+    BoundStatement bindExpressionStatement(Expression expression) {
+        var inner = ExpressionBinder.withoutParentheses(expression);
+        if (inner instanceof Expression.BlockExpression block) {
+            return new BoundStatement.BlockStatement(bindStatementBlock(block.block()));
+        }
+        if (inner instanceof Expression.IfExpression ifExpression) {
+            return bindIfStatement(ifExpression);
+        }
+        var bound = expressions.bind(expression);
+        var deferred = deferredUnused;
+        if (bound instanceof BoundExpression.Invocation || bound.type().isError()) {
+            return new BoundStatement.ExpressionStatement(bound, expression.span());
+        }
+        if (inTrailingChain && deferred != null) {
+            deferred.add(bound.span());
+        } else {
+            context.report(DiagnosticCode.UNUSED_EXPRESSION, bound.span());
+        }
+        return new BoundStatement.ExpressionStatement(bound, expression.span());
+    }
+
+    /// Binds a block used as a statement: its trailing expression, if any, is bound as an expression statement.
+    BoundBlock bindStatementBlock(Block block) {
+        return bindBlock(block, false);
+    }
+
+    /// Binds a block used as a value: its trailing expression, if any, is its value.
+    BoundBlock bindValueBlock(Block block) {
+        return bindBlock(block, true);
+    }
+
+    /// Binds the body of a function. For a function that returns a value, the expressions that end the body and would
+    /// be unused are returned rather than reported, for [FunctionBinder] to decide.
+    FunctionBody bindFunctionBody(Block body, boolean returnsValue) {
+        var deferred = new ArrayList<SourceSpan>();
+        deferredUnused = returnsValue ? deferred : null;
+        inTrailingChain = returnsValue;
+        try {
+            return new FunctionBody(bindStatementBlock(body), deferred);
+        } finally {
+            deferredUnused = null;
+            inTrailingChain = false;
+        }
+    }
+
+    private BoundBlock bindBlock(Block block, boolean asValue) {
+        context.enterScope();
+        var entryReachable = context.reachable();
+        var enclosingChain = inTrailingChain;
+        var trailingChain = inTrailingChain && !asValue;
+        inTrailingChain = false;
+        try {
+            var statements = new ArrayList<BoundStatement>();
+            var completesNormally = true;
+            var unreachableWarning = new UnreachableWarning(context);
+            for (var statement : block.statements()) {
+                unreachableWarning.check(entryReachable && !completesNormally, statement.span());
+                var bound = bind(statement);
+                statements.add(bound);
+                completesNormally &= bound.completesNormally();
+                context.setReachable(entryReachable && completesNormally);
+            }
+            BoundExpression value = null;
+            var trailing = block.trailingExpression();
+            if (trailing != null) {
+                unreachableWarning.check(entryReachable && !completesNormally, trailing.span());
+            }
+            if (trailing != null && asValue) {
+                value = expressions.bind(trailing);
+                completesNormally &= ExpressionCompletion.completesNormally(value);
+            } else if (trailing != null) {
+                inTrailingChain = trailingChain;
+                var bound = bindExpressionStatement(trailing);
+                statements.add(bound);
+                completesNormally &= bound.completesNormally();
+            }
+            return new BoundBlock(statements, value, completesNormally, block.span());
+        } finally {
+            inTrailingChain = enclosingChain;
+            context.setReachable(entryReachable);
+            context.exitScope();
+        }
+    }
+
+    private BoundStatement bindVariableDeclaration(Statement.VariableDeclaration declaration) {
+        // The initialiser is bound before the variable is declared: `let x = x + 1;` reads an outer `x`.
+        var initializer = expressions.bindValue(declaration.initializer());
+        var typeSyntax = declaration.type();
+        var type = initializer.type();
+        if (typeSyntax != null) {
+            type = context.resolveType(typeSyntax);
+            initializer = context.requireType(initializer, type);
+        }
+        var kind = declaration.mutable() ? LocalKind.VAR : LocalKind.LET;
+        if (context.isAtTopLevel()) {
+            context.report(DiagnosticCode.MODULE_VARIABLE_NOT_SUPPORTED, declaration.nameSpan(), declaration.name());
+            type = BuiltinType.ERROR;
+        }
+        var variable = new LocalVariable(declaration.name(), type, kind, declaration.nameSpan());
+        if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
+            context.scope().declare(variable);
+        }
+        return new BoundStatement.VariableDeclaration(variable, initializer, declaration.span());
+    }
+
+    /// Binds an `if` statement. The blocks after a condition that cannot complete normally are unreachable, so that a
+    /// `break` in them does not make its loop complete.
+    private BoundStatement bindIfStatement(Expression.IfExpression ifExpression) {
+        var reachable = context.reachable();
+        try {
+            var arms = new ArrayList<BoundIfArm>();
+            for (var arm : ifExpression.arms()) {
+                var condition = context.requireType(expressions.bindValue(arm.condition()), BuiltinType.BOOL);
+                if (!ExpressionCompletion.completesNormally(condition)) {
+                    context.setReachable(false);
+                }
+                arms.add(new BoundIfArm(condition, bindStatementBlock(arm.block())));
+            }
+            var elseSyntax = ifExpression.elseBlock();
+            var elseBlock = elseSyntax == null ? null : bindStatementBlock(elseSyntax);
+            var completesNormally = ExpressionCompletion.ifCompletesNormally(arms, elseBlock);
+            return new BoundStatement.If(arms, elseBlock, completesNormally, ifExpression.span());
+        } finally {
+            context.setReachable(reachable);
+        }
+    }
+
+    private BoundStatement bindWhile(Statement.WhileStatement whileStatement) {
+        var condition = context.requireType(expressions.bindValue(whileStatement.condition()), BuiltinType.BOOL);
+        // Folding a condition reports nothing: a condition that cannot be folded is simply not constant (design 3.2).
+        var constantTrue = context.folder().fold(condition) instanceof ConstantFolder.Value(Boolean value) && value;
+        var target = new LoopTarget();
+        var reachable = context.reachable();
+        var conditionCompletes = ExpressionCompletion.completesNormally(condition);
+        context.enterLoop(target);
+        context.setReachable(reachable && conditionCompletes);
+        try {
+            var body = bindStatementBlock(whileStatement.body());
+            var completesNormally = conditionCompletes && (!constantTrue || target.hasReachableBreak());
+            return new BoundStatement.While(
+                    target, condition, body, constantTrue, completesNormally, whileStatement.span());
+        } finally {
+            context.setReachable(reachable);
+            context.exitLoop();
+        }
+    }
+
+    private BoundStatement bindFor(Statement.ForStatement forStatement) {
+        var bounds = bindIterable(forStatement.iterable());
+        var name = forStatement.variableName();
+        var variable = new LocalVariable(name, BuiltinType.I32, LocalKind.LOOP_VARIABLE, forStatement.nameSpan());
+        var target = new LoopTarget();
+        var reachable = context.reachable();
+        context.enterScope();
+        context.enterLoop(target);
+        context.setReachable(reachable
+                && ExpressionCompletion.completesNormally(bounds.start())
+                && ExpressionCompletion.completesNormally(bounds.end()));
+        try {
+            if (context.checkDeclarable(name, forStatement.nameSpan())) {
+                context.scope().declare(variable);
+            }
+            var body = bindStatementBlock(forStatement.body());
+            return new BoundStatement.For(
+                    target, variable, bounds.start(), bounds.end(), bounds.inclusive(), body, forStatement.span());
+        } finally {
+            context.setReachable(reachable);
+            context.exitLoop();
+            context.exitScope();
+        }
+    }
+
+    /// Binds the iterable of a `for`: a range of `i32` bounds, possibly in parentheses (design 5.3).
+    private RangeBounds bindIterable(Expression iterable) {
+        if (ExpressionBinder.withoutParentheses(iterable) instanceof Expression.RangeExpression range) {
+            var start = context.requireType(expressions.bindValue(range.start()), BuiltinType.I32);
+            var end = context.requireType(expressions.bindValue(range.end()), BuiltinType.I32);
+            return new RangeBounds(start, end, range.inclusive());
+        }
+        var value = expressions.bindValue(iterable);
+        if (!value.type().isError()) {
+            context.report(
+                    DiagnosticCode.NOT_ITERABLE, value.span(), value.type().displayName());
+        }
+        var error = new BoundExpression.ErrorExpression(iterable.span());
+        return new RangeBounds(error, error, false);
+    }
+
+    /// Binds `break` or `continue`: it targets the innermost loop, which it may not reach by leaving a block or `if`
+    /// used as a value (design 5.4).
+    private BoundStatement bindJump(Statement jump) {
+        var isBreak = jump instanceof Statement.BreakStatement;
+        var keyword = isBreak ? "break" : "continue";
+        var loop = context.innermostLoop();
+        if (loop == null || context.jumpLeavesValue(loop)) {
+            var code = loop == null ? DiagnosticCode.NOT_IN_LOOP : DiagnosticCode.JUMP_LEAVES_VALUE;
+            context.report(code, jump.span(), keyword);
+            return new BoundStatement.ExpressionStatement(
+                    new BoundExpression.ErrorExpression(jump.span()), jump.span());
+        }
+        var target = loop.target();
+        if (isBreak) {
+            if (context.reachable()) {
+                target.noteReachableBreak();
+            }
+            return new BoundStatement.Break(target, jump.span());
+        }
+        if (context.reachable()) {
+            target.noteReachableContinue();
+        }
+        return new BoundStatement.Continue(target, jump.span());
+    }
+
+    /// Binds `return`: only inside a function, with a value exactly when the function returns one (design 4).
+    private BoundStatement bindReturn(Statement.ReturnStatement returnStatement) {
+        var valueSyntax = returnStatement.value();
+        var value = valueSyntax == null ? null : expressions.bindValue(valueSyntax);
+        var function = context.currentFunction();
+        if (function == null) {
+            context.report(DiagnosticCode.RETURN_OUTSIDE_FUNCTION, returnStatement.span());
+            return new BoundStatement.ExpressionStatement(
+                    new BoundExpression.ErrorExpression(returnStatement.span()), returnStatement.span());
+        }
+        return new BoundStatement.Return(checkReturnValue(function, value, returnStatement), returnStatement.span());
+    }
+
+    private @Nullable BoundExpression checkReturnValue(
+            FunctionSymbol function, @Nullable BoundExpression value, Statement.ReturnStatement returnStatement) {
+        var returnType = function.returnType();
+        if (returnType.isError()) {
+            return value;
+        }
+        if (returnType == BuiltinType.UNIT) {
+            if (value != null) {
+                context.report(DiagnosticCode.RETURN_WITH_VALUE, value.span(), function.name());
+            }
+            return null;
+        }
+        if (value == null) {
+            context.report(
+                    DiagnosticCode.RETURN_WITHOUT_VALUE,
+                    returnStatement.span(),
+                    function.name(),
+                    returnType.displayName());
+            return new BoundExpression.ErrorExpression(returnStatement.span());
+        }
+        return context.requireType(value, returnType);
+    }
+
+    /// The bound body of a function, and the expressions ending it that would be unused (see
+    /// [#bindFunctionBody(Block, boolean)]).
+    record FunctionBody(BoundBlock block, List<SourceSpan> unusedAtEnd) {}
+
+    private record RangeBounds(BoundExpression start, BoundExpression end, boolean inclusive) {}
+}

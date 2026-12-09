@@ -1,0 +1,4 @@
+// A function with a return type must return a value.
+fn score() -> i32 { // expect error E0222: function 'score' must return a value of type 'i32' on every path
+    print("no value");
+}

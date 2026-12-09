@@ -1,0 +1,6 @@
+// `math.abs(i32.min)` has no `i32` value: it wraps to `i32.min`, like `-i32.min`.
+{
+    let n = i32.min;
+    print(math.abs(n)); // expect: -2147483648
+    print(math.abs(n) == -n); // expect: true
+}

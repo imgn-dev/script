@@ -1,0 +1,6 @@
+// A value beyond the `i32` range converts to the nearest limit.
+{
+    let big = 1.0e10;
+    print(i32(big)); // expect: 2147483647
+    print(i32(-big)); // expect: -2147483648
+}

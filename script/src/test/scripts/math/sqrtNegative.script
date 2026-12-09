@@ -1,0 +1,6 @@
+// The square root of a negative number is NaN.
+{
+    let x = -1.0;
+    print(math.sqrt(x)); // expect: NaN
+    print(math.sqrt(x).isNaN()); // expect: true
+}

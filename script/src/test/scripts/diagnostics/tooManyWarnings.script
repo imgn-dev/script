@@ -1,0 +1,409 @@
+// After 100 warnings, one more warning says that the rest are not reported; the module still runs.
+for i in 0..1 {
+    print("ran"); // expect: ran
+    if true {
+        break;
+        print(1); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(2); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(3); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(4); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(5); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(6); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(7); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(8); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(9); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(10); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(11); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(12); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(13); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(14); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(15); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(16); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(17); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(18); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(19); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(20); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(21); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(22); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(23); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(24); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(25); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(26); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(27); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(28); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(29); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(30); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(31); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(32); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(33); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(34); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(35); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(36); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(37); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(38); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(39); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(40); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(41); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(42); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(43); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(44); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(45); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(46); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(47); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(48); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(49); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(50); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(51); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(52); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(53); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(54); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(55); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(56); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(57); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(58); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(59); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(60); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(61); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(62); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(63); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(64); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(65); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(66); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(67); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(68); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(69); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(70); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(71); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(72); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(73); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(74); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(75); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(76); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(77); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(78); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(79); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(80); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(81); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(82); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(83); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(84); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(85); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(86); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(87); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(88); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(89); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(90); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(91); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(92); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(93); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(94); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(95); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(96); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(97); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(98); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(99); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(100); // expect warning W0002: unreachable code
+    }
+    if true {
+        break;
+        print(101); // expect warning W0003: too many warnings; stopping after 100
+    }
+    if true { break; print(0); }
+}

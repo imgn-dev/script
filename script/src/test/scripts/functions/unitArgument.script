@@ -1,0 +1,6 @@
+// An argument must be a value.
+fn show() {
+}
+fn take(x: i32) {
+}
+take(show()); // expect error E0213: this expression produces no value

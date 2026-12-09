@@ -1,0 +1,5 @@
+// The form of an overloaded function is chosen by the argument types, which are never converted.
+{
+    let n = 1;
+    let m = math.min(n, 2.0); // expect error E0238: no form of 'math.min' accepts ('i32', 'f32')
+}

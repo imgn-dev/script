@@ -7,7 +7,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | #  | Milestone                                  | Status      | Phase  | Review round |
 |----|--------------------------------------------|-------------|--------|--------------|
 | 0  | Foundations                                | complete    |        |              |
-| 1  | Core language                              | not started |        |              |
+| 1  | Core language                              | complete    |        |              |
 | 2  | The VM                                     | not started |        |              |
 | 3  | Java integration                           | not started |        |              |
 | 4  | Data types                                 | not started |        |              |
@@ -28,3 +28,19 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 0: implementation done (steps 1–6, 336 tests including 149 script tests).
 - Milestone 0: implementation review round 1 done (0 blockers, 6 should fix, 10 minor; all addressed: 367 tests, 163 script
   files). Milestone 0 complete.
+- Milestone 1: design phase started.
+- Milestone 1: design review round 1 done (1 blocker, 6 should fix, 11 minor; all addressed); round 2 next.
+- Milestone 1: design review round 2 done (1 blocker, 3 should fix, 8 minor; all addressed in the design). The
+  blocker was found in round 2, so the phase waits for the owner (brief, "How reviews work").
+- Milestone 1: the owner asked for a third design review round (2026-12-08).
+- Milestone 1: design review round 3 done (0 blockers, 3 should fix, 11 minor; all addressed). Design approved;
+  plan phase started.
+- Milestone 1: plan review round 1 done (1 blocker, 9 should fix, 19 minor; all addressed); round 2 next.
+- Milestone 1: plan review round 2 done (0 blockers, 7 should fix, 13 minor; all addressed). Plan approved;
+  implementation phase started.
+- Milestone 1: implementation done (steps 1–10, 916 tests including 406 script files, 243 of them new; plan
+  amendments 13–20 record where it differs from the plan). Implementation review started.
+- Milestone 1: implementation review round 1 done (2 blockers, 4 should fix, 10 minor; blockers and should-fix
+  addressed, see reviews.md); round 2 next.
+- Milestone 1: implementation review round 2 done (0 blockers, 3 should fix, 7 minor; all addressed except the
+  deferred follow-on diagnostics). Milestone 1 complete (969 tests, 419 script files).

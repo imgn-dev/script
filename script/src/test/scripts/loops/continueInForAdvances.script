@@ -1,0 +1,9 @@
+// continue in a for loop goes on with the next value of the range, inclusive ones too.
+for i in 0..=4 {
+    if i < 3 {
+        continue;
+    }
+    print(i);
+}
+// expect: 3
+// expect: 4

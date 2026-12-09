@@ -1,0 +1,4 @@
+// A constant is declared with `const`; each use is its value.
+const lives = 3;
+print(lives); // expect: 3
+print(lives * 2); // expect: 6

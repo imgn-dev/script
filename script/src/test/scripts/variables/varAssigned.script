@@ -1,0 +1,8 @@
+// A var can be assigned a new value of its type.
+{
+    var health = 10;
+    health = health - 3;
+    print(health); // expect: 7
+    health = 0;
+    print(health); // expect: 0
+}

@@ -1,0 +1,8 @@
+// `math.lerp(a, b, t)` is `a + (b - a) * t`, computed in `f32`.
+{
+    let a = 10.0;
+    print(math.lerp(a, 20.0, 0.25)); // expect: 12.5
+    print(math.lerp(a, 20.0, 0.0)); // expect: 10.0
+    print(math.lerp(a, 20.0, 1.5)); // expect: 25.0
+    print(math.lerp(-1.0e8, 1.0, 1.0)); // expect: 0.0
+}

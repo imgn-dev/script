@@ -1,0 +1,7 @@
+// `s.trim()` removes leading and trailing characters at or below U+0020, and nothing else.
+{
+    let s = " \t padded \n ";
+    print("[" + s.trim() + "]"); // expect: [padded]
+    print(string("\u{a0}x\u{a0}".trim().length)); // expect: 3
+    print("[" + "   ".trim() + "]"); // expect: []
+}

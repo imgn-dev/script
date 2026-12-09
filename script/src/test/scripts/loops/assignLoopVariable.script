@@ -1,0 +1,4 @@
+// The loop variable cannot be assigned.
+for i in 0..3 {
+    i = 5; // expect error E0216: cannot assign to 'i' because it is a loop variable
+}

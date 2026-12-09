@@ -1,12 +1,20 @@
 package be.imgn.script.internal.codegen;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.semantics.Checker;
+import be.imgn.script.internal.syntax.Lexer;
+import be.imgn.script.internal.syntax.Parser;
+import be.imgn.script.internal.syntax.SourceText;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LineNumber;
 import java.lang.reflect.AccessFlag;
@@ -75,13 +83,151 @@ class EmitterTest {
         assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
     }
 
+    @Test
+    void localVariablesAreDescribedByNameAndTypeWithBoolAsZ() {
+        var model = compile("{ let count = 1; var ratio = 0.5; let ready = true; let name = \"n\"; print(count); }");
+
+        assertThat(localVariables(model))
+                .containsExactlyInAnyOrder("count:I", "ratio:F", "ready:Z", "name:Ljava/lang/String;");
+    }
+
+    @Test
+    void slotsAreReusedAfterABlockEnds() {
+        var model = compile("{ let a = 1; print(a); }\n{ let b = 2; print(b); }");
+
+        assertThat(localVariableSlots(model)).containsExactly(0, 0);
+    }
+
+    @Test
+    void aVariableInALoopThatNeverEndsStillHasABoundScope() {
+        var bytes = compiledBytes("while true { let x = 1; print(x); }");
+
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(localVariables(ClassFile.of().parse(bytes))).containsExactly("x:I");
+    }
+
+    @Test
+    void controlFlowAndValueBlocksVerify() {
+        var bytes = compiledBytes("""
+                {
+                    var n = 0;
+                    while n < 10 { n += 1; if n == 5 { print("five"); } else if n > 8 { print(n); } }
+                    let v = { let t = n * 2; if t > 4 { t } else { 0 } };
+                    print(1 + if v > 3 { v } else { { 7 } });
+                }
+                while true { }
+                """);
+
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+    }
+
+    @Test
+    void aForLoopVariableIsDescribedButNotTheHiddenEnd() {
+        var model = compile("for i in 0..3 { print(i); }");
+
+        assertThat(localVariables(model)).containsExactly("i:I");
+    }
+
+    @Test
+    void loopsWithJumpsVerify() {
+        var bytes = compiledBytes("""
+                for i in 0..=10 {
+                    if i == 2 { continue; }
+                    for j in 0..i { if j > 3 { break; } print(j); }
+                    if i == 7 { break; }
+                }
+                for k in 0..3 { break; }
+                for k in 0..=3 { continue; }
+                { var n = 0; while true { n += 1; if n > 3 { break; } } }
+                print(1 + { var m = 0; while true { m += 1; if m > 2 { break; } } m });
+                while true { continue; }
+                """);
+
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+    }
+
+    @Test
+    void aConstantHasNoStorageAndEachUseIsItsValue() {
+        var model = compile("const greeting = \"a\" + \"b\";\nconst big = 100000;\nprint(greeting);\nprint(big);");
+
+        assertThat(model.fields()).isEmpty();
+        var constants = new ArrayList<Object>();
+        for (var method : model.methods()) {
+            for (var element : method.code().orElseThrow()) {
+                if (element instanceof ConstantInstruction constant) {
+                    constants.add(constant.constantValue());
+                }
+            }
+        }
+        assertThat(constants).contains("ab", 100_000).doesNotContain("a", "b");
+    }
+
+    @Test
+    void aFunctionIsAStaticMethodWithItsParametersNamed() {
+        var model = compile(
+                "export fn update(delta: f32, count: i32) -> bool { return count > 0; }\nfn helper(s: string) { }");
+
+        var update = method(model, "update");
+        assertThat(update.flags().flags()).containsExactlyInAnyOrder(AccessFlag.PUBLIC, AccessFlag.STATIC);
+        assertThat(update.methodTypeSymbol().descriptorString()).isEqualTo("(FI)Z");
+        var parameters = update.findAttribute(Attributes.methodParameters()).orElseThrow();
+        assertThat(parameters.parameters())
+                .extracting(parameter -> parameter.name().orElseThrow().stringValue())
+                .containsExactly("delta", "count");
+        assertThat(localVariablesOf(update)).containsExactly("delta:F", "count:I");
+        var helper = method(model, "helper");
+        assertThat(helper.flags().flags()).containsExactlyInAnyOrder(AccessFlag.PRIVATE, AccessFlag.STATIC);
+        assertThat(helper.methodTypeSymbol().descriptorString()).isEqualTo("(Ljava/lang/String;)V");
+    }
+
+    @Test
+    void functionsWhoseEndCannotBeReachedVerify() {
+        var bytes = compiledBytes("""
+                fn pick(c: bool) -> i32 { if c { return 1; } else { return 2; } }
+                fn last(n: i32) -> i32 { { let t = n * 2; if t > 3 { return t; } } { let u = n; return u; } }
+                fn spin(n: i32) -> i32 { while true { if n > 0 { return n; } } }
+                fn dead(c: bool) -> i32 { print(if c { return 1; 0 } else { return 2; 0 }); return 3; }
+                fn early(c: bool) { if c { return; } print(1); }
+                print(pick(true) + last(1) + spin(1) + dead(false));
+                early(true);
+                """);
+
+        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(localVariablesOf(method(ClassFile.of().parse(bytes), "last")))
+                .containsExactlyInAnyOrder("n:I", "t:I", "u:I");
+    }
+
+    /// Without lowering, the unreachable `print` is emitted after the `return`: the emitter must reject the dead code
+    /// as a compiler bug, not patch it nor report it as a module too large.
+    @Test
+    void deadCodeIsAnInternalError() {
+        var source = new SourceText("test.script", "fn f() -> i32 { return 1; print(2); }");
+        var bag = new DiagnosticBag(source);
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", bag);
+        assertThat(bag.hasErrors()).isFalse();
+
+        assertThatThrownBy(() -> ModuleClassEmitter.emit(module))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("dead code");
+    }
+
+    @Test
+    void aConditionGetsTheLineOfTheCondition() {
+        var model = compile("{\n    var n = 0;\n    while\n        n < 3 {\n        n += 1;\n    }\n}");
+
+        // Entries at the same position keep the last line: the block and `var` start together, as do `while` and its
+        // condition.
+        assertThat(lineNumbers(model)).containsExactly(2, 4, 5);
+    }
+
     private static ClassModel compile(String text) {
         return ClassFile.of().parse(compiledBytes(text));
     }
 
     private static byte[] compiledBytes(String text) {
         var result = Compiler.compile(Source.of("test.script", text), "test");
-        assertThat(result.diagnostics()).isEmpty();
+        // Some cases have unreachable code on purpose, which is only a warning.
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         return result.classes().getFirst().classBytes();
     }
 
@@ -93,6 +239,37 @@ class EmitterTest {
             }
         }
         return lines;
+    }
+
+    private static List<String> localVariables(ClassModel model) {
+        var code = model.methods().getFirst().code().orElseThrow();
+        var table = code.findAttribute(Attributes.localVariableTable()).orElseThrow();
+        return table.localVariables().stream()
+                .map(local -> local.name().stringValue() + ":" + local.type().stringValue())
+                .toList();
+    }
+
+    private static MethodModel method(ClassModel model, String name) {
+        return model.methods().stream()
+                .filter(method -> method.methodName().equalsString(name))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static List<String> localVariablesOf(MethodModel method) {
+        var table = method.code()
+                .orElseThrow()
+                .findAttribute(Attributes.localVariableTable())
+                .orElseThrow();
+        return table.localVariables().stream()
+                .map(local -> local.name().stringValue() + ":" + local.type().stringValue())
+                .toList();
+    }
+
+    private static List<Integer> localVariableSlots(ClassModel model) {
+        var code = model.methods().getFirst().code().orElseThrow();
+        var table = code.findAttribute(Attributes.localVariableTable()).orElseThrow();
+        return table.localVariables().stream().map(local -> local.slot()).toList();
     }
 
     /// Returns, for each call of the runtime method `methodName`, the line in effect at the call.

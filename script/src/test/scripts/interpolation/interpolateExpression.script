@@ -1,0 +1,8 @@
+// An interpolation holds any expression.
+{
+    let hp = 7;
+    let max = 10;
+    print("hp: ${hp}/${max} (${hp * 100 / max}%)"); // expect: hp: 7/10 (70%)
+    print("${hp < max && max > 0}"); // expect: true
+    print("${"abc".substring(1, 2).length}"); // expect: 1
+}

@@ -1,0 +1,5 @@
+// A function whose header is broken is still declared, so its calls report nothing more.
+fn speed(-> i32 { // expect error E0102: expected an identifier, found '->'
+    return 1;
+}
+print(speed() + 1);

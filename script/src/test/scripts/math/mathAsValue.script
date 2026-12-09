@@ -1,0 +1,4 @@
+// A namespace is not a value.
+{
+    let m = math; // expect error E0231: 'math' is a namespace, not a value
+}

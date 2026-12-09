@@ -1,0 +1,4 @@
+// A `for` loop has one variable.
+for i, j in 0..3 { // expect error E0102: expected 'in', found ','
+    print(i);
+}

@@ -1,0 +1,8 @@
+// `string(x)` is the text form `print` writes.
+{
+    let n = -42;
+    let s = string(n) + "!";
+    print(s); // expect: -42!
+    print(string(true) + string(false)); // expect: truefalse
+    print(string("same")); // expect: same
+}

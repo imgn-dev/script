@@ -1,0 +1,6 @@
+// The infinities convert to the `i32` limits.
+{
+    let infinite = 1.0 / 0.0;
+    print(i32(infinite)); // expect: 2147483647
+    print(i32(-infinite)); // expect: -2147483648
+}

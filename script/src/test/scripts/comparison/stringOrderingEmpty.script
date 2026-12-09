@@ -1,0 +1,4 @@
+// The empty string comes before every other string.
+print("" < "a"); // expect: true
+print("" <= ""); // expect: true
+print("" > ""); // expect: false

@@ -1,0 +1,23 @@
+// A `while` whose condition is a constant expression with the value `true` ends only through a `break`: a function
+// that returns a value can end with one.
+const forever = true;
+fn firstAbove(limit: i32) -> i32 {
+    var n = 0;
+    while forever {
+        n += 7;
+        if n > limit {
+            return n;
+        }
+    }
+}
+print(firstAbove(20)); // expect: 21
+{
+    var count = 0;
+    while forever && !false {
+        count += 1;
+        if count == 3 {
+            break;
+        }
+    }
+    print(count); // expect: 3
+}

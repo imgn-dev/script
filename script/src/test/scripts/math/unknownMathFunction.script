@@ -1,0 +1,5 @@
+// `math` has only the functions and constants of the language.
+{
+    let a = math.cbrt(8.0); // expect error E0230: 'math' has no member 'cbrt'
+    let b = math.e; // expect error E0230: 'math' has no member 'e'
+}

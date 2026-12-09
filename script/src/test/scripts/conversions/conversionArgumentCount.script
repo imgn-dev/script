@@ -1,0 +1,5 @@
+// A conversion takes exactly one value.
+{
+    let a = i32(); // expect error E0204: 'i32' expects 1 argument but got 0
+    let b = string(1, 2); // expect error E0204: 'string' expects 1 argument but got 2
+}

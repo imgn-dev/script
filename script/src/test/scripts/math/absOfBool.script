@@ -1,0 +1,4 @@
+// No form of `math.abs` takes a `bool`.
+{
+    let b = math.abs(true); // expect error E0238: no form of 'math.abs' accepts ('bool')
+}

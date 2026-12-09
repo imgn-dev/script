@@ -1,0 +1,4 @@
+// A constant of a type is a value, which cannot be called.
+{
+    let m = i32.max(); // expect error E0208: a value of type 'i32' cannot be called
+}

@@ -10,25 +10,66 @@ import java.util.List;
 /// Collects the diagnostics of one compilation of one source, in the order they are reported.
 ///
 /// Compiler stages report problems here instead of throwing, so that one run reports as many problems as possible.
+/// At most [#MAXIMUM_ERRORS] errors and [#MAXIMUM_WARNINGS] warnings are kept: the next one of each severity is
+/// replaced by a final diagnostic of that severity saying that reporting stopped, and later ones are dropped, so that a
+/// hostile script cannot make diagnostics exhaust memory.
+///
+/// A report only records its code, span and arguments; messages are formatted when [#diagnostics()] is called. The
+/// parser and checker report from deep recursion, and formatting there could be the first use of JDK classes that a
+/// stack overflow during their initialisation would leave unusable for the rest of the process.
 public final class DiagnosticBag {
 
+    public static final int MAXIMUM_ERRORS = 100;
+
+    public static final int MAXIMUM_WARNINGS = 100;
+
     private final SourceText sourceText;
-    private final List<Diagnostic> diagnostics = new ArrayList<>();
+    private final List<Report> reports = new ArrayList<>();
+    private int errorCount;
+    private int warningCount;
 
     public DiagnosticBag(SourceText sourceText) {
         this.sourceText = sourceText;
     }
 
     public void report(DiagnosticCode code, SourceSpan span, Object... messageArguments) {
-        var location = sourceText.locationOf(span);
-        diagnostics.add(new Diagnostic(code.severity(), code.code(), code.message(messageArguments), location));
+        int count;
+        int maximum;
+        DiagnosticCode tooMany;
+        if (code.severity() == Severity.ERROR) {
+            count = ++errorCount;
+            maximum = MAXIMUM_ERRORS;
+            tooMany = DiagnosticCode.TOO_MANY_ERRORS;
+        } else {
+            count = ++warningCount;
+            maximum = MAXIMUM_WARNINGS;
+            tooMany = DiagnosticCode.TOO_MANY_WARNINGS;
+        }
+        if (count <= maximum) {
+            reports.add(new Report(code, span, List.of(messageArguments)));
+        } else if (count == maximum + 1) {
+            reports.add(new Report(tooMany, span, List.<Object>of(maximum)));
+        }
     }
 
     public boolean hasErrors() {
-        return diagnostics.stream().anyMatch(diagnostic -> diagnostic.severity() == Severity.ERROR);
+        return errorCount > 0;
     }
 
     public List<Diagnostic> diagnostics() {
-        return List.copyOf(diagnostics);
+        return reports.stream().map(this::toDiagnostic).toList();
     }
+
+    private Diagnostic toDiagnostic(Report report) {
+        var location = sourceText.locationOf(report.span());
+        var code = report.code();
+        return new Diagnostic(
+                code.severity(),
+                code.code(),
+                code.message(report.messageArguments().toArray()),
+                location,
+                sourceText.lineText(location.line()));
+    }
+
+    private record Report(DiagnosticCode code, SourceSpan span, List<Object> messageArguments) {}
 }

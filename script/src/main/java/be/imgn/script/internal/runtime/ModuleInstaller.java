@@ -32,12 +32,19 @@ final class ModuleInstaller {
         return loader;
     }
 
-    /// Runs the module initialiser of the unit defined by `loader`.
+    /// Runs the module initialiser of the unit defined by `loader`; a stack overflow in it becomes a trap.
+    ///
+    /// @throws be.imgn.script.ScriptTrap if the initialiser traps
     static void runInitializer(ScriptClassLoader loader, String moduleName) {
         var initializer = findInitializer(loader, moduleName);
         // A Runnable proxy lets the initialiser run without the engine's Java code catching Throwable, as invoking a
         // MethodHandle directly would require. A ScriptTrap propagates unchanged.
-        MethodHandleProxies.asInterfaceInstance(Runnable.class, initializer).run();
+        var runnable = MethodHandleProxies.asInterfaceInstance(Runnable.class, initializer);
+        try {
+            runnable.run();
+        } catch (StackOverflowError overflow) {
+            throw CallDepth.trap(overflow);
+        }
     }
 
     private static MethodHandle findInitializer(ScriptClassLoader loader, String moduleName) {

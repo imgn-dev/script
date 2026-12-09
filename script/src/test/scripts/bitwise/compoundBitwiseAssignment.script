@@ -1,0 +1,17 @@
+// Each bitwise operator has a compound assignment.
+{
+    var x = 12;
+    x &= 10;
+    print(x); // expect: 8
+    x |= 3;
+    print(x); // expect: 11
+    x ^= 1;
+    print(x); // expect: 10
+    x <<= 2;
+    print(x); // expect: 40
+    x >>= 1;
+    print(x); // expect: 20
+    x = -x;
+    x >>>= 28;
+    print(x); // expect: 15
+}

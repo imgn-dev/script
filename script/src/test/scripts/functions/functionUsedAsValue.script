@@ -1,0 +1,6 @@
+// A function must be called: function values come later.
+fn tick() {
+}
+{
+    let f = tick; // expect error E0207: 'tick' is a function and must be called
+}

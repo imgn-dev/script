@@ -1,0 +1,13 @@
+// The warning applies at any depth of the function's blocks, to loop variables too.
+fn count(n: i32) {
+    if n > 0 {
+        let n = 1; // expect warning W0001: 'n' shadows a parameter
+        print(n);
+    }
+    for n in 0..1 { // expect warning W0001: 'n' shadows a parameter
+        print(n);
+    }
+}
+count(5);
+// expect: 1
+// expect: 0

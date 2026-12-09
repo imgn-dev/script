@@ -1,0 +1,8 @@
+// A function can call itself.
+fn factorial(n: i32) -> i32 {
+    if n <= 1 {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+print(factorial(10)); // expect: 3628800

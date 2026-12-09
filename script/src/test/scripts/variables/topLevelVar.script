@@ -1,0 +1,3 @@
+// Module variables come in milestone 2, mutable ones too.
+var score = 0; // expect error E0224: module variables are not supported yet; use 'const' for a constant, or declare 'score' inside a block or function
+score = 1;

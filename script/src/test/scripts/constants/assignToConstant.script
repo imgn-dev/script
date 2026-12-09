@@ -1,0 +1,5 @@
+// A constant cannot be assigned.
+const lives = 3;
+{
+    lives = 4; // expect error E0216: cannot assign to 'lives' because it is a constant
+}

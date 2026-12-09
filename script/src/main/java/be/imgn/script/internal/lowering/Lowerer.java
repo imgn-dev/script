@@ -1,0 +1,367 @@
+package be.imgn.script.internal.lowering;
+
+import static be.imgn.script.internal.lowering.Completion.asStatement;
+import static be.imgn.script.internal.lowering.Completion.completes;
+import static be.imgn.script.internal.lowering.Completion.conditionAsElse;
+import static be.imgn.script.internal.lowering.Completion.firstConditionThatCannotComplete;
+import static be.imgn.script.internal.lowering.Completion.orNever;
+import static be.imgn.script.internal.lowering.Completion.sequence;
+
+import be.imgn.script.internal.semantics.BoundBinaryOperator;
+import be.imgn.script.internal.semantics.BoundBlock;
+import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundFunction;
+import be.imgn.script.internal.semantics.BoundIfArm;
+import be.imgn.script.internal.semantics.BoundModule;
+import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.BuiltinTable;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.ExpressionCompletion;
+import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.ArrayList;
+import java.util.List;
+
+/// Rewrites a checked module into the constructs the code generator emits (design 9.3):
+///
+/// - a `while` becomes a [BoundStatement.Loop], without a condition when the condition is a constant `true`;
+/// - a `for` becomes a block that declares its variables and runs a [BoundStatement.Loop];
+/// - a compound assignment `x op= e` becomes the assignment `x = x op e`;
+/// - statements that cannot be reached, and the value of a block whose end cannot be reached, are dropped: the
+///   checker has checked them, and the JVM has no use for them;
+/// - an expression that cannot complete normally (it always evaluates a block or an `if` that cannot) becomes a block
+///   of the operands evaluated up to that one, and a statement made of such an expression keeps only that block, so
+///   that no code follows what cannot complete: the emitter never emits dead code, which the Class-File API
+///   rejects.
+///
+/// The lowered tree uses the bound tree's types; the code generator rejects the nodes lowering removes.
+///
+/// Like every stage that walks the tree recursively, it uses plain loops rather than streams in the recursion: each
+/// stream adds several stack frames per nesting level, which the nesting limit's stack budget cannot afford (design
+/// 8.4).
+public final class Lowerer {
+
+    private Lowerer() {}
+
+    public static BoundModule lower(BoundModule module) {
+        var functions = new ArrayList<BoundFunction>();
+        for (var function : module.functions()) {
+            functions.add(new BoundFunction(function.symbol(), function.parameters(), lowerBlock(function.body())));
+        }
+        return new BoundModule(module.moduleName(), module.source(), functions, lowerStatements(module.statements()));
+    }
+
+    private static List<BoundStatement> lowerStatements(List<BoundStatement> statements) {
+        var lowered = new ArrayList<BoundStatement>();
+        for (var statement : statements) {
+            lowered.add(lowerStatement(statement));
+            if (!statement.completesNormally()) {
+                break;
+            }
+        }
+        return lowered;
+    }
+
+    private static BoundStatement lowerStatement(BoundStatement statement) {
+        return switch (statement) {
+            case BoundStatement.ExpressionStatement expressionStatement ->
+                asStatement(lowerExpression(expressionStatement.expression()), expressionStatement.span());
+            case BoundStatement.Store store -> lowerStore(store);
+            case BoundStatement.If ifStatement -> lowerIf(ifStatement);
+            case BoundStatement.BlockStatement block -> new BoundStatement.BlockStatement(lowerBlock(block.block()));
+            case BoundStatement.Looping loop -> lowerLoop(loop);
+            case BoundStatement.Jump jump -> lowerJump(jump);
+        };
+    }
+
+    private static BoundStatement lowerJump(BoundStatement.Jump jump) {
+        if (jump instanceof BoundStatement.Return returnStatement) {
+            var value = returnStatement.value();
+            if (value == null) {
+                return jump;
+            }
+            var lowered = lowerExpression(value);
+            return completes(lowered)
+                    ? new BoundStatement.Return(lowered, returnStatement.span())
+                    : asStatement(lowered, returnStatement.span());
+        }
+        return jump;
+    }
+
+    /// A store whose value cannot complete normally is never made: only its value remains.
+    private static BoundStatement lowerStore(BoundStatement.Store store) {
+        return switch (store) {
+            case BoundStatement.VariableDeclaration declaration -> {
+                var initializer = lowerExpression(declaration.initializer());
+                yield completes(initializer)
+                        ? new BoundStatement.VariableDeclaration(
+                                declaration.variable(), initializer, declaration.span())
+                        : asStatement(initializer, declaration.span());
+            }
+            case BoundStatement.Assignment assignment -> {
+                var value = lowerExpression(assignment.value());
+                yield completes(value)
+                        ? new BoundStatement.Assignment(assignment.variable(), value, assignment.span())
+                        : asStatement(value, assignment.span());
+            }
+            case BoundStatement.CompoundAssignment compound -> lowerCompoundAssignment(compound);
+        };
+    }
+
+    /// `x op= e` is `x = x op e`; the operation keeps the operator's span, so that a trap reports its line.
+    private static BoundStatement lowerCompoundAssignment(BoundStatement.CompoundAssignment compound) {
+        var variable = compound.variable();
+        var read = new BoundExpression.LocalRead(variable, compound.span());
+        var value = lowerExpression(compound.value());
+        var operation = orNever(
+                new BoundExpression.Binary(
+                        compound.operator(), read, value, variable.type(), compound.operatorSpan(), compound.span()),
+                List.of(read, value));
+        return completes(operation)
+                ? new BoundStatement.Assignment(variable, operation, compound.span())
+                : asStatement(operation, compound.span());
+    }
+
+    /// Lowers an `if` statement; a condition that cannot complete normally ends it (see [Completion#conditionAsElse]).
+    private static BoundStatement lowerIf(BoundStatement.If ifStatement) {
+        var arms = lowerArms(ifStatement.arms());
+        var elseSyntax = ifStatement.elseBlock();
+        var elseBlock = elseSyntax == null ? null : lowerBlock(elseSyntax);
+        var cut = firstConditionThatCannotComplete(arms);
+        if (cut == 0) {
+            return asStatement(arms.getFirst().condition(), ifStatement.span());
+        }
+        if (cut > 0) {
+            elseBlock = conditionAsElse(arms.get(cut));
+            arms = arms.subList(0, cut);
+        }
+        return new BoundStatement.If(arms, elseBlock, ifStatement.completesNormally(), ifStatement.span());
+    }
+
+    private static BoundStatement lowerLoop(BoundStatement.Looping loop) {
+        return switch (loop) {
+            case BoundStatement.While whileLoop -> {
+                var condition = whileLoop.constantTrue() ? null : lowerExpression(whileLoop.condition());
+                if (condition != null && !completes(condition)) {
+                    yield asStatement(condition, whileLoop.span());
+                }
+                yield new BoundStatement.Loop(
+                        whileLoop.target(),
+                        condition,
+                        lowerBlock(whileLoop.body()),
+                        List.of(),
+                        whileLoop.completesNormally(),
+                        whileLoop.span());
+            }
+            case BoundStatement.For forLoop -> lowerFor(forLoop);
+            case BoundStatement.Loop lowered -> lowered;
+        };
+    }
+
+    /// `for i in a..b` stores `a` in the loop variable and `b` in a hidden variable, both evaluated once, left to
+    /// right; then it loops while `i < end`, with the step `i = i + 1`. `for i in a..=b` tests `i <= end` once,
+    /// before a loop without condition whose step leaves the loop when `i == end`, before the increment, so that
+    /// `i` never passes `i32.max`. All this code has the span of the `for`: it is attributed to the header's line.
+    private static BoundStatement lowerFor(BoundStatement.For forLoop) {
+        var span = forLoop.span();
+        var variable = forLoop.variable();
+        var end = new LocalVariable("end", BuiltinType.I32, LocalKind.HIDDEN, span);
+        var target = forLoop.target();
+        var body = lowerBlock(forLoop.body());
+        var increment = new BoundStatement.Assignment(
+                variable,
+                operation(BoundBinaryOperator.I32_ADD, variable, new BoundExpression.IntegerLiteral(1, span), span),
+                span);
+        var start = lowerExpression(forLoop.start());
+        var endBound = lowerExpression(forLoop.end());
+        if (!completes(start) || !completes(endBound)) {
+            return asStatement(sequence(List.of(start, endBound), BuiltinType.I32, span), span);
+        }
+        var statements = new ArrayList<BoundStatement>();
+        statements.add(new BoundStatement.VariableDeclaration(variable, start, span));
+        statements.add(new BoundStatement.VariableDeclaration(end, endBound, span));
+        var endValue = new BoundExpression.LocalRead(end, span);
+        if (forLoop.inclusive()) {
+            var leaveAtEnd = new BoundStatement.If(
+                    List.of(new BoundIfArm(
+                            operation(BoundBinaryOperator.I32_EQUAL, variable, endValue, span),
+                            new BoundBlock(List.of(new BoundStatement.Break(target, span)), null, false, span))),
+                    null,
+                    true,
+                    span);
+            var loop = new BoundStatement.Loop(target, null, body, List.of(leaveAtEnd, increment), true, span);
+            statements.add(new BoundStatement.If(
+                    List.of(new BoundIfArm(
+                            operation(BoundBinaryOperator.I32_LESS_OR_EQUAL, variable, endValue, span),
+                            new BoundBlock(List.of(loop), null, true, span))),
+                    null,
+                    true,
+                    span));
+        } else {
+            var condition = operation(BoundBinaryOperator.I32_LESS, variable, endValue, span);
+            statements.add(new BoundStatement.Loop(target, condition, body, List.of(increment), true, span));
+        }
+        return new BoundStatement.BlockStatement(new BoundBlock(statements, null, true, span));
+    }
+
+    /// Returns `variable operator right`: an `i32` comparison of the `for` lowering, or its increment.
+    private static BoundExpression operation(
+            BoundBinaryOperator operator, LocalVariable variable, BoundExpression right, SourceSpan span) {
+        var type = operator == BoundBinaryOperator.I32_ADD ? BuiltinType.I32 : BuiltinType.BOOL;
+        return new BoundExpression.Binary(
+                operator, new BoundExpression.LocalRead(variable, span), right, type, span, span);
+    }
+
+    private static List<BoundIfArm> lowerArms(List<BoundIfArm> arms) {
+        var lowered = new ArrayList<BoundIfArm>();
+        for (var arm : arms) {
+            lowered.add(new BoundIfArm(lowerExpression(arm.condition()), lowerBlock(arm.block())));
+        }
+        return lowered;
+    }
+
+    /// Lowers a block; the value of a block whose statements cannot all complete is dropped, since it is never
+    /// computed, and a value that cannot complete normally becomes the block's last statement.
+    private static BoundBlock lowerBlock(BoundBlock block) {
+        var statements = new ArrayList<>(lowerStatements(block.statements()));
+        var allComplete = true;
+        for (var statement : block.statements()) {
+            allComplete &= statement.completesNormally();
+        }
+        var value = block.value();
+        BoundExpression loweredValue = null;
+        if (value != null && allComplete) {
+            loweredValue = lowerExpression(value);
+            if (!completes(loweredValue)) {
+                statements.add(asStatement(loweredValue, loweredValue.span()));
+                loweredValue = null;
+            }
+        }
+        return new BoundBlock(statements, loweredValue, block.completesNormally(), block.span());
+    }
+
+    private static BoundExpression lowerExpression(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.Operation operation -> lowerOperation(operation);
+            case BoundExpression.Invocation invocation -> lowerInvocation(invocation);
+            case BoundExpression.ControlValue control -> lowerControlValue(control);
+            case BoundExpression.Literal _, BoundExpression.LocalRead _, BoundExpression.ErrorExpression _ ->
+                expression;
+        };
+    }
+
+    private static BoundExpression lowerOperation(BoundExpression.Operation operation) {
+        return switch (operation) {
+            case BoundExpression.Unary unary -> {
+                var operand = lowerExpression(unary.operand());
+                yield orNever(
+                        new BoundExpression.Unary(
+                                unary.operator(), operand, unary.type(), unary.operatorSpan(), unary.span()),
+                        List.of(operand));
+            }
+            case BoundExpression.Binary binary -> lowerBinary(binary);
+            case BoundExpression.Conversion conversion -> lowerConversion(conversion);
+            case BoundExpression.Interpolation interpolation -> lowerInterpolation(interpolation);
+        };
+    }
+
+    private static BoundExpression lowerBinary(BoundExpression.Binary binary) {
+        var left = lowerExpression(binary.left());
+        var right = lowerExpression(binary.right());
+        if (ExpressionCompletion.isShortCircuit(binary)) {
+            return Completion.shortCircuit(binary, left, right);
+        }
+        return orNever(
+                new BoundExpression.Binary(
+                        binary.operator(), left, right, binary.type(), binary.operatorSpan(), binary.span()),
+                List.of(left, right));
+    }
+
+    private static BoundExpression lowerInvocation(BoundExpression.Invocation invocation) {
+        return switch (invocation) {
+            case BoundExpression.Print print -> {
+                var argument = lowerExpression(print.argument());
+                yield orNever(new BoundExpression.Print(argument, print.span()), List.of(argument));
+            }
+            case BoundExpression.Call call -> {
+                var arguments = lowerAll(call.arguments());
+                yield orNever(new BoundExpression.Call(call.function(), arguments, call.span()), arguments);
+            }
+            case BoundExpression.BuiltinCall call -> {
+                var arguments = lowerAll(call.arguments());
+                yield orNever(new BoundExpression.BuiltinCall(call.function(), arguments, call.span()), arguments);
+            }
+        };
+    }
+
+    /// A conversion of a value to its own type does nothing and disappears.
+    private static BoundExpression lowerConversion(BoundExpression.Conversion conversion) {
+        var operand = lowerExpression(conversion.operand());
+        return operand.type() == conversion.target()
+                ? operand
+                : orNever(
+                        new BoundExpression.Conversion(conversion.target(), operand, conversion.span()),
+                        List.of(operand));
+    }
+
+    /// An interpolation becomes the texts to join, its non-empty pieces and the text form of each part, joined by
+    /// `Strings.interpolate` when there are two or more (design 6.5).
+    private static BoundExpression lowerInterpolation(BoundExpression.Interpolation interpolation) {
+        var span = interpolation.span();
+        var texts = new ArrayList<BoundExpression>();
+        addPiece(texts, interpolation.pieces().getFirst(), span);
+        for (var index = 0; index < interpolation.parts().size(); index++) {
+            var part = lowerExpression(interpolation.parts().get(index));
+            if (!completes(part)) {
+                texts.add(part);
+                return sequence(texts, BuiltinType.STRING, span);
+            }
+            texts.add(
+                    part.type() == BuiltinType.STRING
+                            ? part
+                            : new BoundExpression.Conversion(BuiltinType.STRING, part, part.span()));
+            addPiece(texts, interpolation.pieces().get(index + 1), span);
+        }
+        return texts.size() == 1
+                ? texts.getFirst()
+                : new BoundExpression.BuiltinCall(BuiltinTable.interpolation(texts.size()), texts, span);
+    }
+
+    private static void addPiece(List<BoundExpression> texts, String piece, SourceSpan span) {
+        if (!piece.isEmpty()) {
+            texts.add(new BoundExpression.StringLiteral(piece, span));
+        }
+    }
+
+    private static List<BoundExpression> lowerAll(List<BoundExpression> expressions) {
+        var lowered = new ArrayList<BoundExpression>();
+        for (var expression : expressions) {
+            lowered.add(lowerExpression(expression));
+        }
+        return lowered;
+    }
+
+    private static BoundExpression lowerControlValue(BoundExpression.ControlValue control) {
+        return switch (control) {
+            case BoundExpression.BlockValue block ->
+                new BoundExpression.BlockValue(lowerBlock(block.block()), block.type());
+            case BoundExpression.IfValue ifValue -> lowerIfValue(ifValue);
+        };
+    }
+
+    /// Lowers an `if` value; a condition that cannot complete normally ends it, as in an `if` statement.
+    private static BoundExpression lowerIfValue(BoundExpression.IfValue ifValue) {
+        var arms = lowerArms(ifValue.arms());
+        var elseBlock = lowerBlock(ifValue.elseBlock());
+        var cut = firstConditionThatCannotComplete(arms);
+        if (cut == 0) {
+            return sequence(List.of(arms.getFirst().condition()), ifValue.type(), ifValue.span());
+        }
+        if (cut > 0) {
+            elseBlock = conditionAsElse(arms.get(cut));
+            arms = arms.subList(0, cut);
+        }
+        return new BoundExpression.IfValue(arms, elseBlock, ifValue.type(), ifValue.span());
+    }
+}

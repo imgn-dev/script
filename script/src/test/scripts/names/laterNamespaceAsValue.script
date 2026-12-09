@@ -1,0 +1,4 @@
+// The namespaces of later milestones are reserved names.
+{
+    let e = events; // expect error E0237: 'events' is a built-in name that is not supported yet
+}

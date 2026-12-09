@@ -1,0 +1,4 @@
+// `>>` shifts right, copying the sign bit.
+print(64 >> 3); // expect: 8
+print(-64 >> 3); // expect: -8
+print(-1 >> 31); // expect: -1

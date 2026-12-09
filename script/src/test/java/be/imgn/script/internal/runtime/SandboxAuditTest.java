@@ -59,6 +59,11 @@ class SandboxAuditTest {
         assertRejected(code -> code.aconst_null()
                 .invokestatic(CD_String, "valueOf", MethodTypeDesc.of(CD_String, CD_Object))
                 .pop());
+        // The bridge method `compareTo(Object)` is not the listed `compareTo(String)`.
+        assertRejected(code -> code.ldc("x")
+                .ldc("y")
+                .invokevirtual(CD_String, "compareTo", MethodTypeDesc.of(CD_int, CD_Object))
+                .pop());
         assertRejected(code -> code.new_(CompilerRuntime.VM_SERVICES)
                 .dup()
                 .aconst_null()

@@ -1,0 +1,76 @@
+package be.imgn.script.internal.semantics;
+
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/// The names the language predeclares (design 2): built-in types, functions, namespaces and variants. A script cannot
+/// declare any of them, even those whose feature comes in a later milestone, so that no later milestone changes what
+/// a script's name means.
+final class PredeclaredNames {
+
+    private static final Map<String, PredeclaredName> NAMES = Map.ofEntries(
+            available("i32", NameKind.TYPE),
+            available("f32", NameKind.TYPE),
+            available("bool", NameKind.TYPE),
+            available("string", NameKind.TYPE),
+            available("print", NameKind.FUNCTION),
+            later("vec2", NameKind.TYPE),
+            later("vec3", NameKind.TYPE),
+            later("vec4", NameKind.TYPE),
+            later("quat", NameKind.TYPE),
+            later("Option", NameKind.TYPE),
+            later("Result", NameKind.TYPE),
+            later("Array", NameKind.TYPE),
+            later("List", NameKind.TYPE),
+            later("Map", NameKind.TYPE),
+            later("Subscription", NameKind.TYPE),
+            later("Coroutine", NameKind.TYPE),
+            available("math", NameKind.NAMESPACE),
+            later("random", NameKind.NAMESPACE),
+            later("events", NameKind.NAMESPACE),
+            later("Some", NameKind.VARIANT),
+            later("None", NameKind.VARIANT),
+            later("Ok", NameKind.VARIANT),
+            later("Err", NameKind.VARIANT));
+
+    private PredeclaredNames() {}
+
+    /// Returns the predeclared name `name`, or `null` if the language does not predeclare it.
+    static @Nullable PredeclaredName lookup(String name) {
+        return NAMES.get(name);
+    }
+
+    private static Map.Entry<String, PredeclaredName> available(String name, NameKind kind) {
+        return Map.entry(name, new PredeclaredName(name, kind, true));
+    }
+
+    private static Map.Entry<String, PredeclaredName> later(String name, NameKind kind) {
+        return Map.entry(name, new PredeclaredName(name, kind, false));
+    }
+
+    /// What a predeclared name is.
+    enum NameKind {
+        TYPE("a type"),
+        FUNCTION("a function"),
+        NAMESPACE("a namespace"),
+        VARIANT("a variant");
+
+        private final String description;
+
+        NameKind(String description) {
+            this.description = description;
+        }
+
+        /// Returns how diagnostics describe a name of this kind: `a type`, `a namespace`.
+        String description() {
+            return description;
+        }
+    }
+
+    /// A predeclared name.
+    ///
+    /// @param name the name
+    /// @param kind what it is
+    /// @param available whether this milestone supports it; using a name whose feature comes later is an error
+    record PredeclaredName(String name, NameKind kind, boolean available) {}
+}

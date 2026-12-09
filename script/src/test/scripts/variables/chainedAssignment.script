@@ -1,0 +1,6 @@
+// Assignment is a statement, not an expression, so it cannot be chained.
+{
+    var a = 1;
+    var b = 2;
+    a = b = 3; // expect error E0102: expected ';', found '='
+}

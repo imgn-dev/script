@@ -1,0 +1,2 @@
+// An interpolated expression must have a value.
+print("${print(1)}"); // expect error E0213: this expression produces no value

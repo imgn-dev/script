@@ -43,12 +43,13 @@ class LexerTest {
 
     @Test
     void wordsAreIdentifiersKeywordsOrTheWildcard() {
-        assertThat(kinds("speed _ _hidden while print2"))
+        assertThat(kinds("speed _ _hidden while const print2"))
                 .containsExactly(
                         TokenKind.IDENTIFIER,
                         TokenKind.UNDERSCORE,
                         TokenKind.IDENTIFIER,
                         TokenKind.WHILE_KEYWORD,
+                        TokenKind.CONST_KEYWORD,
                         TokenKind.IDENTIFIER,
                         TokenKind.END_OF_FILE);
     }
@@ -154,8 +155,7 @@ class LexerTest {
                 "\"\\u{D800}\" | E0005 | invalid unicode escape '\\u{D800}'",
                 "\"\\u{110000}\" | E0005 | invalid unicode escape '\\u{110000}'",
                 "\"\\u{41\" | E0005 | invalid unicode escape '\\u{41'",
-                "\"\\u41\" | E0005 | invalid unicode escape '\\u'",
-                "\"${x}\" | E0006 | string interpolation is not supported yet; write '\\${' for a literal '${'"
+                "\"\\u41\" | E0005 | invalid unicode escape '\\u'"
             })
     void invalidStringContentIsReportedOnceAndTheStringStillEnds(String text, String code, String message) {
         var tokens = tokenize(text + " 1");
@@ -234,6 +234,109 @@ class LexerTest {
                         TokenKind.INTEGER_LITERAL,
                         TokenKind.END_OF_FILE);
         assertThat(codes()).containsExactly("E0001", "E0001");
+    }
+
+    @Test
+    void anInterpolatedStringIsSplitIntoPiecesAroundTheTokensOfItsParts() {
+        var tokens = tokenize("\"hp: ${hp}/${max}!\"");
+
+        assertThat(tokens)
+                .extracting(Token::kind)
+                .containsExactly(
+                        TokenKind.STRING_START,
+                        TokenKind.IDENTIFIER,
+                        TokenKind.STRING_MIDDLE,
+                        TokenKind.IDENTIFIER,
+                        TokenKind.STRING_END,
+                        TokenKind.END_OF_FILE);
+        assertThat(tokens.get(0).stringValue()).isEqualTo("hp: ");
+        assertThat(tokens.get(2).stringValue()).isEqualTo("/");
+        assertThat(tokens.get(4).stringValue()).isEqualTo("!");
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void interpolationsNestAndBracesInsideThemDoNotCloseThem() {
+        var tokens = tokenize("\"a${ \"b${ { 1 } }c\" }d\"");
+
+        assertThat(tokens)
+                .extracting(Token::kind)
+                .containsExactly(
+                        TokenKind.STRING_START,
+                        TokenKind.STRING_START,
+                        TokenKind.LEFT_BRACE,
+                        TokenKind.INTEGER_LITERAL,
+                        TokenKind.RIGHT_BRACE,
+                        TokenKind.STRING_END,
+                        TokenKind.STRING_END,
+                        TokenKind.END_OF_FILE);
+        assertThat(tokens)
+                .filteredOn(token -> token.value() instanceof String)
+                .extracting(Token::stringValue)
+                .containsExactly("a", "b", "c", "d");
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void anEscapedDollarOrADollarWithoutBraceIsText() {
+        var tokens = tokenize("\"\\${x} $x $\"");
+
+        assertThat(tokens).extracting(Token::kind).containsExactly(TokenKind.STRING_LITERAL, TokenKind.END_OF_FILE);
+        assertThat(tokens.getFirst().stringValue()).isEqualTo("${x} $x $");
+    }
+
+    @Test
+    void aLineEndingInsideAnInterpolationIsReportedAtItsStartAndTheNextLineIsLexedNormally() {
+        var tokens = tokenize("print(\"a ${ x + \nprint(\"}\");");
+
+        assertThat(codes()).containsExactly("E0011");
+        assertThat(diagnostics.getFirst().location().line()).isEqualTo(1);
+        assertThat(diagnostics.getFirst().location().column()).isEqualTo(10);
+        assertThat(tokens)
+                .extracting(Token::kind)
+                .containsExactly(
+                        TokenKind.IDENTIFIER,
+                        TokenKind.LEFT_PARENTHESIS,
+                        TokenKind.STRING_START,
+                        TokenKind.IDENTIFIER,
+                        TokenKind.PLUS,
+                        TokenKind.BAD_TOKEN,
+                        TokenKind.IDENTIFIER,
+                        TokenKind.LEFT_PARENTHESIS,
+                        TokenKind.STRING_LITERAL,
+                        TokenKind.RIGHT_PARENTHESIS,
+                        TokenKind.SEMICOLON,
+                        TokenKind.END_OF_FILE);
+    }
+
+    @Test
+    void anInterpolationOpenAtTheEndOfTheTextIsUnterminated() {
+        assertThat(kinds("\"${")).containsExactly(TokenKind.STRING_START, TokenKind.BAD_TOKEN, TokenKind.END_OF_FILE);
+        assertThat(codes()).containsExactly("E0011");
+    }
+
+    @Test
+    void anUnterminatedStringInsideAnInterpolationIsReportedOnce() {
+        var tokens = tokenize("\"${ \"abc }\n1");
+
+        assertThat(codes()).containsExactly("E0002");
+        assertThat(tokens)
+                .extracting(Token::kind)
+                .containsExactly(
+                        TokenKind.STRING_START, TokenKind.BAD_TOKEN, TokenKind.INTEGER_LITERAL, TokenKind.END_OF_FILE);
+    }
+
+    @Test
+    void eachPieceOfAnInterpolatedStringHasTheLengthLimitOfALiteral() {
+        var piece = "x".repeat(40_000);
+        assertThat(kinds("\"" + piece + "${1}" + piece + "\"")).contains(TokenKind.STRING_END);
+        assertThat(codes()).isEmpty();
+
+        var tokens = tokenize("\"" + piece + piece + "${1}\"");
+
+        assertThat(codes()).containsExactly("E0010");
+        assertThat(tokens.getFirst().kind()).isEqualTo(TokenKind.STRING_START);
+        assertThat(tokens.getFirst().value()).isNull();
     }
 
     private List<Token> tokenize(String text) {

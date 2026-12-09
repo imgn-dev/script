@@ -1,0 +1,4 @@
+// A `while` condition that cannot be folded is not constant: it compiles as written and traps when evaluated.
+while 1 / 0 == 0 { // expect trap: integer division by zero
+    print(1);
+}

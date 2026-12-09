@@ -50,7 +50,8 @@ class OutcomeComparisonTest {
                 Diagnostic.Severity.WARNING,
                 "W0001",
                 "a warning",
-                new SourceLocation("area/sample.script", 1, 3, 2, 2));
+                new SourceLocation("area/sample.script", 1, 3, 2, 2),
+                "print(1);");
 
         assertThat(compare(script, new Outcome(List.of("1"), List.of(warning), null, List.of())))
                 .containsExactly("unexpected warning at 1:3: W0001 a warning");
@@ -130,6 +131,10 @@ class OutcomeComparisonTest {
 
     private static Diagnostic error(int line, int column, String code, String message) {
         return new Diagnostic(
-                Diagnostic.Severity.ERROR, code, message, new SourceLocation("area/sample.script", line, column, 0, 0));
+                Diagnostic.Severity.ERROR,
+                code,
+                message,
+                new SourceLocation("area/sample.script", line, column, 0, 0),
+                "");
     }
 }

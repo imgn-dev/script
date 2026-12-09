@@ -1,0 +1,4 @@
+// The types of later milestones are reserved names.
+{
+    let v: vec2 = 1; // expect error E0237: 'vec2' is a built-in name that is not supported yet
+}

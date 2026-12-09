@@ -1,0 +1,7 @@
+// A function may use a top-level constant declared after it.
+fn damage() -> i32 {
+    return base * multiplier;
+}
+const base = 12;
+const multiplier = 3;
+print(damage()); // expect: 36

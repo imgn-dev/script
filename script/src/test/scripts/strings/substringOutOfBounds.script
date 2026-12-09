@@ -1,0 +1,5 @@
+// An end beyond the string traps.
+{
+    let s = "abc";
+    print(s.substring(1, 4)); // expect trap: index out of bounds
+}

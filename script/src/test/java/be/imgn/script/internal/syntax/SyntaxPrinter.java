@@ -1,39 +1,159 @@
 package be.imgn.script.internal.syntax;
 
 import be.imgn.script.internal.syntax.Expression.BinaryExpression;
+import be.imgn.script.internal.syntax.Expression.BlockExpression;
 import be.imgn.script.internal.syntax.Expression.BooleanLiteral;
 import be.imgn.script.internal.syntax.Expression.CallExpression;
+import be.imgn.script.internal.syntax.Expression.ControlExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
+import be.imgn.script.internal.syntax.Expression.IfExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
+import be.imgn.script.internal.syntax.Expression.InterpolatedString;
+import be.imgn.script.internal.syntax.Expression.Literal;
+import be.imgn.script.internal.syntax.Expression.MemberAccess;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
+import be.imgn.script.internal.syntax.Expression.Operation;
 import be.imgn.script.internal.syntax.Expression.ParenthesizedExpression;
+import be.imgn.script.internal.syntax.Expression.RangeExpression;
 import be.imgn.script.internal.syntax.Expression.StringLiteral;
 import be.imgn.script.internal.syntax.Expression.UnaryExpression;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
-/// Prints an expression fully parenthesised, so that tests can state the tree a parse must produce in one line.
+/// Prints syntax fully parenthesised, so that tests can state the tree a parse must produce in one line.
+///
+/// Blocks print as `{s1; s2; value}`, with the trailing expression last and without `;`; an `if` prints as
+/// `if c {..} elif c {..} else {..}`.
 final class SyntaxPrinter {
 
     private SyntaxPrinter() {}
 
     static String print(Expression expression) {
         return switch (expression) {
-            case IntegerLiteral literal -> Integer.toString(literal.value());
-            case FloatLiteral literal -> Float.toString(literal.value());
-            case BooleanLiteral literal -> Boolean.toString(literal.value());
-            case StringLiteral literal -> "\"" + literal.value() + "\"";
+            case Literal literal -> printLiteral(literal);
+            case Operation operation -> printOperation(operation);
+            case ControlExpression control -> printControl(control);
             case NameExpression name -> name.name();
             case ParenthesizedExpression parenthesized -> "[" + print(parenthesized.inner()) + "]";
-            case UnaryExpression unary -> "(" + unary.operator().text() + print(unary.operand()) + ")";
-            case BinaryExpression binary -> printBinary(binary);
             case CallExpression call -> printCall(call);
-            case ErrorExpression error -> "<error>";
+            case MemberAccess access -> print(access.receiver()) + "." + access.name();
+            case InterpolatedString interpolated -> printInterpolated(interpolated);
+            case ErrorExpression _ -> "<error>";
         };
     }
 
-    private static String printBinary(BinaryExpression binary) {
-        return "(" + print(binary.left()) + " " + binary.operator().text() + " " + print(binary.right()) + ")";
+    static String print(TopLevelItem item) {
+        return switch (item) {
+            case Statement statement -> print(statement);
+            case FunctionDeclaration function -> printFunction(function);
+        };
+    }
+
+    static String print(Statement statement) {
+        return switch (statement) {
+            case Statement.ExpressionStatement expressionStatement -> print(expressionStatement.expression()) + ";";
+            case Statement.VariableDeclaration declaration ->
+                printDeclaration(
+                        declaration.mutable() ? "var " : "let ",
+                        declaration.name(),
+                        declaration.type(),
+                        declaration.initializer());
+            case Statement.ConstantDeclaration declaration ->
+                printDeclaration("const ", declaration.name(), declaration.type(), declaration.initializer());
+            case Statement.Assignment assignment ->
+                print(assignment.target()) + " " + assignment.operator().text() + " " + print(assignment.value()) + ";";
+            case Statement.IfStatement ifStatement -> print(ifStatement.ifExpression());
+            case Statement.WhileStatement whileStatement ->
+                "while " + print(whileStatement.condition()) + " " + print(whileStatement.body());
+            case Statement.ForStatement forStatement ->
+                "for " + forStatement.variableName() + " in " + print(forStatement.iterable()) + " "
+                        + print(forStatement.body());
+            case Statement.BreakStatement _, Statement.ContinueStatement _, Statement.ReturnStatement _ ->
+                printJump(statement);
+            case Statement.BlockStatement block -> print(block.block());
+        };
+    }
+
+    static String print(Block block) {
+        var parts = block.statements().stream().map(SyntaxPrinter::print).collect(Collectors.toList());
+        var trailing = block.trailingExpression();
+        if (trailing != null) {
+            parts.add(print(trailing));
+        }
+        return "{" + String.join(" ", parts) + "}";
+    }
+
+    private static String printJump(Statement jump) {
+        return switch (jump) {
+            case Statement.BreakStatement _ -> "break;";
+            case Statement.ContinueStatement _ -> "continue;";
+            case Statement.ReturnStatement returnStatement -> {
+                var value = returnStatement.value();
+                yield value == null ? "return;" : "return " + print(value) + ";";
+            }
+            default -> throw new IllegalArgumentException("not a jump: " + jump);
+        };
+    }
+
+    private static String printFunction(FunctionDeclaration function) {
+        var parameters = function.parameters().stream()
+                .map(parameter -> parameter.name() + ": " + parameter.type().name())
+                .collect(Collectors.joining(", "));
+        var returnType = function.returnType();
+        return (function.exported() ? "export " : "")
+                + "fn " + function.name() + "(" + parameters + ")"
+                + (returnType == null ? "" : " -> " + returnType.name())
+                + (function.broken() ? " <broken>" : "")
+                + " " + print(function.body());
+    }
+
+    private static String printLiteral(Literal literal) {
+        return switch (literal) {
+            case IntegerLiteral integer -> Integer.toString(integer.value());
+            case FloatLiteral floatingPoint -> Float.toString(floatingPoint.value());
+            case BooleanLiteral bool -> Boolean.toString(bool.value());
+            case StringLiteral string -> "\"" + string.value() + "\"";
+        };
+    }
+
+    private static String printOperation(Operation operation) {
+        return switch (operation) {
+            case UnaryExpression unary -> "(" + unary.operator().text() + print(unary.operand()) + ")";
+            case BinaryExpression binary ->
+                "(" + print(binary.left()) + " " + binary.operator().text() + " " + print(binary.right()) + ")";
+            case RangeExpression range ->
+                "(" + print(range.start()) + (range.inclusive() ? " ..= " : " .. ") + print(range.end()) + ")";
+        };
+    }
+
+    private static String printControl(ControlExpression control) {
+        return switch (control) {
+            case BlockExpression block -> print(block.block());
+            case IfExpression ifExpression -> printIf(ifExpression);
+        };
+    }
+
+    private static String printIf(IfExpression ifExpression) {
+        var arms = ifExpression.arms().stream()
+                .map(arm -> print(arm.condition()) + " " + print(arm.block()))
+                .collect(Collectors.joining(" elif "));
+        var elseBlock = ifExpression.elseBlock();
+        return "if " + arms + (elseBlock == null ? "" : " else " + print(elseBlock));
+    }
+
+    private static String printDeclaration(
+            String keyword, String name, @Nullable TypeSyntax type, Expression initializer) {
+        return keyword + name + (type == null ? "" : ": " + type.name()) + " = " + print(initializer) + ";";
+    }
+
+    private static String printInterpolated(InterpolatedString interpolated) {
+        var text = new StringBuilder("\"").append(interpolated.pieces().getFirst());
+        for (var index = 0; index < interpolated.parts().size(); index++) {
+            text.append("${").append(print(interpolated.parts().get(index))).append("}");
+            text.append(interpolated.pieces().get(index + 1));
+        }
+        return text.append("\"").toString();
     }
 
     private static String printCall(CallExpression call) {

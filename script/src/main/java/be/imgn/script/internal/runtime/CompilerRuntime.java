@@ -9,6 +9,7 @@ import static java.lang.constant.ConstantDescs.CD_float;
 import static java.lang.constant.ConstantDescs.CD_int;
 import static java.lang.constant.ConstantDescs.CD_void;
 
+import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Linkage;
 import be.imgn.script.internal.runtime.support.Strings;
@@ -38,6 +39,7 @@ public final class CompilerRuntime {
     public static final ClassDesc TEXT_FORMS = describe(TextForms.class);
     public static final ClassDesc INTEGER_ARITHMETIC = describe(IntegerArithmetic.class);
     public static final ClassDesc STRINGS = describe(Strings.class);
+    public static final ClassDesc DETERMINISTIC_MATH = describe(DeterministicMath.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -70,16 +72,105 @@ public final class CompilerRuntime {
     public static final RuntimeMember STRING_EQUALS = new RuntimeMember(
             CD_String, "equals", MethodTypeDesc.of(CD_boolean, CD_Object), MemberKind.INSTANCE_METHOD);
 
-    private static final List<RuntimeMember> MEMBERS = List.of(
-            LINKAGE_ENTRY,
-            VM_SERVICES_PRINT,
-            TEXT_FORM_OF_I32,
-            TEXT_FORM_OF_F32,
-            TEXT_FORM_OF_BOOL,
-            INTEGER_DIVIDE,
-            INTEGER_REMAINDER,
-            STRINGS_CONCAT,
-            STRING_EQUALS);
+    /// Orders strings by UTF-16 code unit (design 6.1).
+    public static final RuntimeMember STRING_COMPARE_TO =
+            new RuntimeMember(CD_String, "compareTo", MethodTypeDesc.of(CD_int, CD_String), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember STRING_LENGTH =
+            new RuntimeMember(CD_String, "length", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember STRING_STARTS_WITH = new RuntimeMember(
+            CD_String, "startsWith", MethodTypeDesc.of(CD_boolean, CD_String), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember STRING_ENDS_WITH = new RuntimeMember(
+            CD_String, "endsWith", MethodTypeDesc.of(CD_boolean, CD_String), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember STRINGS_SUBSTRING = new RuntimeMember(
+            STRINGS, "substring", MethodTypeDesc.of(CD_String, CD_String, CD_int, CD_int), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember STRINGS_CONTAINS = new RuntimeMember(
+            STRINGS, "contains", MethodTypeDesc.of(CD_boolean, CD_String, CD_String), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember STRINGS_TRIM =
+            new RuntimeMember(STRINGS, "trim", MethodTypeDesc.of(CD_String, CD_String), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember STRINGS_INTERPOLATE_2 = new RuntimeMember(
+            STRINGS, "interpolate", MethodTypeDesc.of(CD_String, CD_String, CD_String), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember STRINGS_INTERPOLATE_3 = new RuntimeMember(
+            STRINGS,
+            "interpolate",
+            MethodTypeDesc.of(CD_String, CD_String, CD_String, CD_String),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember STRINGS_INTERPOLATE_4 = new RuntimeMember(
+            STRINGS,
+            "interpolate",
+            MethodTypeDesc.of(CD_String, CD_String, CD_String, CD_String, CD_String),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember STRINGS_INTERPOLATE_ARRAY = new RuntimeMember(
+            STRINGS, "interpolate", MethodTypeDesc.of(CD_String, CD_String.arrayType()), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember MATH_IS_FINITE = new RuntimeMember(
+            DETERMINISTIC_MATH, "isFinite", MethodTypeDesc.of(CD_boolean, CD_float), MemberKind.STATIC_METHOD);
+
+    /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
+    /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
+    public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
+            math("abs", CD_int, CD_int),
+            math("abs", CD_float, CD_float),
+            math("min", CD_int, CD_int, CD_int),
+            math("min", CD_float, CD_float, CD_float),
+            math("max", CD_int, CD_int, CD_int),
+            math("max", CD_float, CD_float, CD_float),
+            math("clamp", CD_int, CD_int, CD_int, CD_int),
+            math("clamp", CD_float, CD_float, CD_float, CD_float),
+            math("sign", CD_int, CD_int),
+            math("sign", CD_float, CD_float),
+            math("floor", CD_float, CD_float),
+            math("ceil", CD_float, CD_float),
+            math("trunc", CD_float, CD_float),
+            math("round", CD_float, CD_float),
+            math("sqrt", CD_float, CD_float),
+            math("pow", CD_float, CD_float, CD_float),
+            math("exp", CD_float, CD_float),
+            math("log", CD_float, CD_float),
+            math("sin", CD_float, CD_float),
+            math("cos", CD_float, CD_float),
+            math("tan", CD_float, CD_float),
+            math("asin", CD_float, CD_float),
+            math("acos", CD_float, CD_float),
+            math("atan", CD_float, CD_float),
+            math("atan2", CD_float, CD_float, CD_float),
+            math("hypot", CD_float, CD_float, CD_float),
+            math("lerp", CD_float, CD_float, CD_float, CD_float));
+
+    private static final List<RuntimeMember> MEMBERS = Stream.concat(
+                    Stream.of(
+                            LINKAGE_ENTRY,
+                            VM_SERVICES_PRINT,
+                            TEXT_FORM_OF_I32,
+                            TEXT_FORM_OF_F32,
+                            TEXT_FORM_OF_BOOL,
+                            INTEGER_DIVIDE,
+                            INTEGER_REMAINDER,
+                            STRINGS_CONCAT,
+                            STRING_EQUALS,
+                            STRING_COMPARE_TO,
+                            STRING_LENGTH,
+                            STRING_STARTS_WITH,
+                            STRING_ENDS_WITH,
+                            STRINGS_SUBSTRING,
+                            STRINGS_CONTAINS,
+                            STRINGS_TRIM,
+                            STRINGS_INTERPOLATE_2,
+                            STRINGS_INTERPOLATE_3,
+                            STRINGS_INTERPOLATE_4,
+                            STRINGS_INTERPOLATE_ARRAY,
+                            MATH_IS_FINITE),
+                    MATH_FUNCTIONS.stream())
+            .toList();
 
     /// Classes generated code may use as types: in class entries and in any descriptor.
     private static final List<Class<?>> OPERAND_CLASSES = List.of(
@@ -89,7 +180,8 @@ public final class CompilerRuntime {
             Linkage.class,
             TextForms.class,
             IntegerArithmetic.class,
-            Strings.class);
+            Strings.class,
+            DeterministicMath.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES = List.of(MethodHandles.Lookup.class, Class.class);
@@ -102,6 +194,12 @@ public final class CompilerRuntime {
             .collect(Collectors.toUnmodifiableMap(Class::getName, Function.identity()));
 
     private CompilerRuntime() {}
+
+    /// Returns the `DeterministicMath` method `name`, of this result and these parameter types.
+    private static RuntimeMember math(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(
+                DETERMINISTIC_MATH, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
+    }
 
     /// Returns every listed member.
     public static List<RuntimeMember> members() {

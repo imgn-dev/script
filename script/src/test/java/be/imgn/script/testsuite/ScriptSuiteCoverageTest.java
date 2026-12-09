@@ -20,9 +20,12 @@ class ScriptSuiteCoverageTest {
     private static final Pattern EXPECTED_TRAP = Pattern.compile("//\\s*expect trap: (.+)");
     private static final Pattern DOCUMENTED_CODE = Pattern.compile("^### ([EW]\\d{4})", Pattern.MULTILINE);
 
+    /// The section of `docs/DIAGNOSTICS.md` that lists the codes no longer reported, which need no script test.
+    private static final String RETIRED_CODES_HEADING = "\n## Retired codes\n";
+
     /// Diagnostics whose script would be tens of kilobytes or more (a string over 65535 bytes, a statement over 64 KiB
     /// of code). They are tested by `CompilerLimitsTest` with generated sources instead.
-    private static final Set<String> CODES_TESTED_FROM_JAVA = Set.of("E0010", "E0209");
+    private static final Set<String> CODES_TESTED_FROM_JAVA = Set.of("E0209");
 
     @Test
     void everyDirectoryOfTheSuiteHoldsTests() {
@@ -55,14 +58,15 @@ class ScriptSuiteCoverageTest {
 
     @Test
     void everyDiagnosticCodeIsDocumented() {
-        var documentation = SuiteFiles.read(SuiteFiles.docsRoot().resolve("DIAGNOSTICS.md"));
-        var documentedCodes = DOCUMENTED_CODE
-                .matcher(documentation)
-                .results()
-                .map(result -> result.group(1))
-                .collect(Collectors.toSet());
+        assertThat(documentedCodes(activeSection())).containsExactlyInAnyOrderElementsOf(allCodes());
+    }
 
-        assertThat(documentedCodes).containsExactlyInAnyOrderElementsOf(allCodes());
+    /// A retired code is listed in its own section of the page and is never reported again.
+    @Test
+    void retiredCodesAreNoLongerDefined() {
+        var retiredCodes = documentedCodes(retiredSection());
+
+        assertThat(retiredCodes).isNotEmpty().doesNotContainAnyElementsOf(allCodes());
     }
 
     @Test
@@ -78,6 +82,30 @@ class ScriptSuiteCoverageTest {
         var allTraps =
                 Arrays.stream(TrapKind.values()).map(TrapKind::description).collect(Collectors.toSet());
         assertThat(testedTraps).containsAll(allTraps);
+    }
+
+    private static Set<String> documentedCodes(String documentation) {
+        return DOCUMENTED_CODE
+                .matcher(documentation)
+                .results()
+                .map(result -> result.group(1))
+                .collect(Collectors.toSet());
+    }
+
+    private static String activeSection() {
+        var documentation = diagnosticsPage();
+        var retired = documentation.indexOf(RETIRED_CODES_HEADING);
+        return retired < 0 ? documentation : documentation.substring(0, retired);
+    }
+
+    private static String retiredSection() {
+        var documentation = diagnosticsPage();
+        var retired = documentation.indexOf(RETIRED_CODES_HEADING);
+        return retired < 0 ? "" : documentation.substring(retired);
+    }
+
+    private static String diagnosticsPage() {
+        return SuiteFiles.read(SuiteFiles.docsRoot().resolve("DIAGNOSTICS.md"));
     }
 
     private static Set<String> allCodes() {

@@ -1,0 +1,10 @@
+// A type annotation states the variable's type; the initialiser must have it.
+{
+    let speed: f32 = 2.5;
+    var lives: i32 = 3;
+    let alive: bool = lives > 0;
+    let label: string = "hero";
+    print(speed); // expect: 2.5
+    print(alive); // expect: true
+    print(label); // expect: hero
+}

@@ -1,0 +1,5 @@
+// A compound assignment needs the operator to apply to the variable and the value.
+{
+    var n = 10;
+    n += 0.5; // expect error E0202: operator '+=' cannot be applied to 'i32' and 'f32'
+}

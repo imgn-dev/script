@@ -1,0 +1,9 @@
+// `string` of an `f32` is its shortest text form, with the special values spelt out.
+{
+    let x = 0.1;
+    print(string(x) + ";"); // expect: 0.1;
+    print(string(-0.0) + ";"); // expect: -0.0;
+    print(string(1.0 / 0.0) + ";"); // expect: Infinity;
+    print(string(0.0 / 0.0) + ";"); // expect: NaN;
+    print(string(1.0e20) + ";"); // expect: 1.0E20;
+}

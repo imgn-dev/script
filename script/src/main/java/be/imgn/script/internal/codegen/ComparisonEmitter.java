@@ -9,7 +9,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// Emits comparisons and equality (LANGUAGE.md 6.3), leaving `1` or `0` on the stack.
+/// Emits comparisons and equality (LANGUAGE.md 6.3; string ordering, design 6.1), leaving `1` or `0` on the stack.
 ///
 /// `f32` comparisons need care with NaN. `fcmpl` pushes -1 and `fcmpg` pushes 1 when an operand is NaN, so `<` and
 /// `<=` use `fcmpg` (NaN then fails `< 0` and `<= 0`) and `>`, `>=`, `==`, `!=` use `fcmpl` (NaN fails `> 0`, `>= 0`
@@ -17,6 +17,14 @@ import org.jspecify.annotations.Nullable;
 final class ComparisonEmitter {
 
     private static final Map<BoundBinaryOperator, BranchingComparison> BRANCHING_COMPARISONS = branchingComparisons();
+
+    /// The branch on the result of `String.compareTo` for each string ordering: the order holds when the result is
+    /// below, at most, above or at least zero.
+    private static final Map<BoundBinaryOperator, Opcode> STRING_ORDERINGS = Map.of(
+            BoundBinaryOperator.STRING_LESS, Opcode.IFLT,
+            BoundBinaryOperator.STRING_LESS_OR_EQUAL, Opcode.IFLE,
+            BoundBinaryOperator.STRING_GREATER, Opcode.IFGT,
+            BoundBinaryOperator.STRING_GREATER_OR_EQUAL, Opcode.IFGE);
 
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
@@ -28,6 +36,7 @@ final class ComparisonEmitter {
 
     static boolean handles(BoundBinaryOperator operator) {
         return BRANCHING_COMPARISONS.containsKey(operator)
+                || STRING_ORDERINGS.containsKey(operator)
                 || operator == BoundBinaryOperator.STRING_EQUAL
                 || operator == BoundBinaryOperator.STRING_NOT_EQUAL;
     }
@@ -37,8 +46,13 @@ final class ComparisonEmitter {
         expressions.emit(comparison.left());
         expressions.emit(comparison.right());
         var branching = BRANCHING_COMPARISONS.get(comparison.operator());
+        var stringOrdering = STRING_ORDERINGS.get(comparison.operator());
         if (branching != null) {
             emitBranchingComparison(branching);
+        } else if (stringOrdering != null) {
+            // Stack: left, right -> their order by UTF-16 code unit, below, at or above zero.
+            RuntimeReferences.invokeVirtual(context.code(), CompilerRuntime.STRING_COMPARE_TO);
+            emitBranchingComparison(new BranchingComparison(null, stringOrdering));
         } else {
             emitStringEquality(comparison.operator() == BoundBinaryOperator.STRING_NOT_EQUAL);
         }

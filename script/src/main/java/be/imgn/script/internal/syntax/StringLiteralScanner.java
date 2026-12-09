@@ -6,20 +6,13 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 /// Scans string literals (LANGUAGE.md 3.3) and decodes their escapes.
 ///
 /// A string literal may not contain a raw line break: an unterminated string ends at the end of its line, so the next
-/// line is lexed normally. Errors inside a string (a bad escape, an unescaped `${`) are reported and scanning continues
-/// to the closing quote, so a single mistake produces a single diagnostic.
+/// line is lexed normally. Errors inside a string (a bad escape) are reported and scanning continues to the closing
+/// quote, so a single mistake produces a single diagnostic. A string with interpolations (design 6.5) is scanned in
+/// pieces: the [Lexer] lexes each interpolation's code between them.
 final class StringLiteralScanner {
 
     private static final int HEXADECIMAL_RADIX = 16;
     private static final int MAXIMUM_UNICODE_ESCAPE_DIGITS = 6;
-
-    /// The longest string constant a class file can hold, in modified UTF-8 bytes.
-    private static final int MAXIMUM_CONSTANT_BYTES = 65_535;
-
-    private static final char ONE_BYTE_MINIMUM = '\u0001';
-    private static final char ONE_BYTE_MAXIMUM = '\u007F';
-    private static final char TWO_BYTE_MAXIMUM = '\u07FF';
-    private static final int THREE_BYTES = 3;
 
     /// Marks a malformed unicode escape; not a valid code point.
     private static final int NOT_A_CODE_POINT = -1;
@@ -32,13 +25,29 @@ final class StringLiteralScanner {
         this.diagnostics = diagnostics;
     }
 
-    /// Scans the string starting at the current position, which is a `"`.
+    /// Scans the string starting at the current position, which is a `"`: the whole literal, or, if it interpolates,
+    /// its text up to the first `${` (a [TokenKind#STRING_START]).
     Token scan() {
         var start = cursor.position();
         cursor.advance();
+        return scanText(start, TokenKind.STRING_LITERAL, TokenKind.STRING_START);
+    }
+
+    /// Scans the text of a string after an interpolation, starting at the `}` that closes it: up to the closing quote
+    /// (a [TokenKind#STRING_END]) or to the next `${` (a [TokenKind#STRING_MIDDLE]).
+    Token scanAfterInterpolation() {
+        var start = cursor.position();
+        cursor.advance();
+        return scanText(start, TokenKind.STRING_END, TokenKind.STRING_MIDDLE);
+    }
+
+    /// Scans text up to the closing quote, giving a token of `closedKind`, or up to a `${`, giving a token of
+    /// `interpolatingKind`. The token's value is the decoded text, or `null` if the text has an error; a plain
+    /// literal with an error is a bad token instead.
+    private Token scanText(int start, TokenKind closedKind, TokenKind interpolatingKind) {
         var decoded = new StringBuilder();
         var isValid = true;
-        while (cursor.current() != '"') {
+        while (cursor.current() != '"' && !startsInterpolation()) {
             if (isAtLineEnd()) {
                 diagnostics.report(DiagnosticCode.UNTERMINATED_STRING, cursor.spanFrom(start));
                 return new Token(
@@ -49,42 +58,32 @@ final class StringLiteralScanner {
             }
             isValid &= scanCharacter(decoded);
         }
-        cursor.advance();
-        var text = cursor.textFrom(start);
-        if (isValid && !fitsInAClassFileConstant(decoded, start)) {
-            isValid = false;
+        var kind = cursor.current() == '"' ? closedKind : interpolatingKind;
+        cursor.advance(kind == closedKind ? 1 : 2);
+        isValid = isValid && fitsInAClassFileConstant(decoded, start);
+        if (!isValid && kind == TokenKind.STRING_LITERAL) {
+            kind = TokenKind.BAD_TOKEN;
         }
-        var kind = isValid ? TokenKind.STRING_LITERAL : TokenKind.BAD_TOKEN;
-        return new Token(kind, cursor.spanFrom(start), text, isValid ? decoded.toString() : null);
+        return new Token(kind, cursor.spanFrom(start), cursor.textFrom(start), isValid ? decoded.toString() : null);
+    }
+
+    private boolean startsInterpolation() {
+        return cursor.current() == '$' && cursor.peek(1) == '{';
     }
 
     /// A string constant is stored in the class file in modified UTF-8 with a 16-bit length, so longer literals are
     /// reported here rather than failing in code generation.
     private boolean fitsInAClassFileConstant(CharSequence decoded, int start) {
-        var encodedLength = modifiedUtf8Length(decoded);
-        if (encodedLength <= MAXIMUM_CONSTANT_BYTES) {
+        var encodedLength = ModifiedUtf8.length(decoded);
+        if (encodedLength <= ModifiedUtf8.MAXIMUM_CONSTANT_BYTES) {
             return true;
         }
         diagnostics.report(
-                DiagnosticCode.STRING_LITERAL_TOO_LONG, cursor.spanFrom(start), encodedLength, MAXIMUM_CONSTANT_BYTES);
+                DiagnosticCode.STRING_TOO_LONG,
+                cursor.spanFrom(start),
+                encodedLength,
+                ModifiedUtf8.MAXIMUM_CONSTANT_BYTES);
         return false;
-    }
-
-    /// Returns the length of `text` in the class file's modified UTF-8: one byte for U+0001 to U+007F, two for U+0000
-    /// and up to U+07FF, three for every other UTF-16 code unit (a surrogate pair takes six).
-    private static long modifiedUtf8Length(CharSequence text) {
-        var length = 0L;
-        for (var index = 0; index < text.length(); index++) {
-            var character = text.charAt(index);
-            if (character >= ONE_BYTE_MINIMUM && character <= ONE_BYTE_MAXIMUM) {
-                length += 1;
-            } else if (character <= TWO_BYTE_MAXIMUM) {
-                length += 2;
-            } else {
-                length += THREE_BYTES;
-            }
-        }
-        return length;
     }
 
     private boolean isAtLineEnd() {
@@ -95,12 +94,6 @@ final class StringLiteralScanner {
     private boolean scanCharacter(StringBuilder decoded) {
         if (cursor.current() == '\\') {
             return scanEscape(decoded);
-        }
-        if (cursor.current() == '$' && cursor.peek(1) == '{') {
-            var interpolationStart = cursor.position();
-            cursor.advance(2);
-            diagnostics.report(DiagnosticCode.INTERPOLATION_NOT_SUPPORTED, cursor.spanFrom(interpolationStart));
-            return false;
         }
         decoded.append(cursor.current());
         cursor.advance();

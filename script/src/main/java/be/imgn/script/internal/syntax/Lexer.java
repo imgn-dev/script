@@ -2,6 +2,7 @@ package be.imgn.script.internal.syntax;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -36,6 +37,9 @@ public final class Lexer {
     private final NumberLiteralScanner numberScanner;
     private final StringLiteralScanner stringScanner;
 
+    /// The interpolations open at the current position, innermost first (design 6.5).
+    private final ArrayDeque<Interpolation> interpolations = new ArrayDeque<>();
+
     private Lexer(SourceText source, DiagnosticBag diagnostics) {
         this.cursor = new LexerCursor(source.text());
         this.diagnostics = diagnostics;
@@ -57,8 +61,10 @@ public final class Lexer {
     private List<Token> scanAllTokens() {
         var tokens = new ArrayList<Token>();
         skipTrivia();
-        while (!cursor.atEnd()) {
-            tokens.add(scanToken());
+        while (!cursor.atEnd() || !interpolations.isEmpty()) {
+            var token = interpolationEndsWithLine() ? unterminatedInterpolation() : scanToken();
+            trackInterpolations(token);
+            tokens.add(token);
             skipTrivia();
         }
         tokens.add(new Token(TokenKind.END_OF_FILE, SourceSpan.emptyAt(cursor.position()), "", null));
@@ -73,11 +79,60 @@ public final class Lexer {
         if (LexerCursor.isAsciiLetter(current) || current == '_') {
             return scanWord();
         }
-        if (current == '"') {
-            return stringScanner.scan();
+        if (current == '"' || closesInterpolation(current)) {
+            return current == '"' ? stringScanner.scan() : stringScanner.scanAfterInterpolation();
         }
         var symbol = scanSymbol();
         return symbol != null ? symbol : scanUnexpectedCharacter();
+    }
+
+    /// A `}` closes the innermost interpolation unless it closes a brace opened inside it.
+    private boolean closesInterpolation(char current) {
+        var innermost = interpolations.peek();
+        return current == '}' && innermost != null && innermost.braceDepth() == 0;
+    }
+
+    private boolean interpolationEndsWithLine() {
+        return !interpolations.isEmpty() && (cursor.atEnd() || isLineBreak(cursor.current()));
+    }
+
+    /// Reports the interpolations still open at the end of a line, from the innermost one's `${`, and gives up on
+    /// them: lexing goes on normally on the next line.
+    private Token unterminatedInterpolation() {
+        var innermost = interpolations.element();
+        diagnostics.report(DiagnosticCode.UNTERMINATED_INTERPOLATION, cursor.spanFrom(innermost.start()));
+        interpolations.clear();
+        return new Token(
+                TokenKind.BAD_TOKEN,
+                SourceSpan.emptyAt(cursor.position()),
+                "",
+                LexicalProblem.UNTERMINATED_INTERPOLATION);
+    }
+
+    /// Opens, continues and closes interpolations as their string pieces go by, and counts the braces inside them.
+    private void trackInterpolations(Token token) {
+        switch (token.kind()) {
+            case STRING_START ->
+                interpolations.push(new Interpolation(token.span().end() - 2, 0));
+            case STRING_MIDDLE -> {
+                interpolations.pop();
+                interpolations.push(new Interpolation(token.span().end() - 2, 0));
+            }
+            case STRING_END -> interpolations.pop();
+            case LEFT_BRACE, RIGHT_BRACE -> {
+                var innermost = interpolations.poll();
+                if (innermost != null) {
+                    var change = token.kind() == TokenKind.LEFT_BRACE ? 1 : -1;
+                    interpolations.push(new Interpolation(innermost.start(), innermost.braceDepth() + change));
+                }
+            }
+            default -> {
+                if (token.isUnterminatedString()) {
+                    // The rest of the line, open interpolations included, is lost.
+                    interpolations.clear();
+                }
+            }
+        }
     }
 
     /// Scans an identifier, a keyword or the wildcard `_`.
@@ -122,7 +177,7 @@ public final class Lexer {
     /// Skips whitespace and comments. An unterminated block comment is reported and runs to the end of the text.
     private void skipTrivia() {
         while (true) {
-            if (isWhitespace(cursor.current())) {
+            if (isWhitespace(cursor.current()) && !interpolationEndsWithLine()) {
                 cursor.advance();
             } else if (cursor.startsWith("//")) {
                 skipLineComment();
@@ -157,6 +212,10 @@ public final class Lexer {
         return character == ' ' || character == '\t' || character == '\r' || character == '\n';
     }
 
+    private static boolean isLineBreak(char character) {
+        return character == '\n' || character == '\r';
+    }
+
     /// Describes a character for a diagnostic: quoted if it is visible, as its code point (`U+0007`) otherwise.
     private static String describeCharacter(int codePoint) {
         if (isVisible(codePoint)) {
@@ -182,4 +241,7 @@ public final class Lexer {
         }
         return text;
     }
+
+    /// An open interpolation: the position of its `${`, and the number of braces opened inside it and not yet closed.
+    private record Interpolation(int start, int braceDepth) {}
 }

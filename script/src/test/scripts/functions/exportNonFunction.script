@@ -1,0 +1,2 @@
+// Only functions can be exported in this milestone.
+export let speed = 1; // expect error E0108: only functions can be exported

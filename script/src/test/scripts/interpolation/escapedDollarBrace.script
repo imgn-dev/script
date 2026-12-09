@@ -1,0 +1,2 @@
+// `\$` writes a literal `$`, so `\${` is not an interpolation.
+print("\${hp} is written literally"); // expect: ${hp} is written literally

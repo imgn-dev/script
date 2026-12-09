@@ -32,6 +32,29 @@ class CompilerLimitsTest {
     }
 
     @Test
+    void deeplyNestedInterpolationsGetADiagnostic() {
+        assertThat(codesOf("print(" + "\"${".repeat(100_000) + "1" + "}\"".repeat(100_000) + ");"))
+                .containsExactly("E0105");
+    }
+
+    @Test
+    void aLongChainOfMemberAccessesGetsADiagnostic() {
+        assertThat(codesOf("print(x" + ".y".repeat(100_000) + ");")).containsExactly("E0105");
+    }
+
+    @Test
+    void deeplyNestedBlocksGetOneDiagnostic() {
+        assertThat(codesOf("{".repeat(10_000) + "print(1);" + "}".repeat(10_000)))
+                .containsExactly("E0105");
+    }
+
+    @Test
+    void aLongElseIfChainIsLimitedOnlyByTheSizeOfTheCode() {
+        assertThat(codesOf(elseIfChain(200))).isEmpty();
+        assertThat(codesOf(elseIfChain(5_000))).containsExactly("E0209");
+    }
+
+    @Test
     void anOverlongStringLiteralGetsADiagnostic() {
         var source = "print(\"" + "x".repeat(70_000) + "\");";
 
@@ -39,7 +62,7 @@ class CompilerLimitsTest {
 
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
-                .containsExactly("string literal is too long: 70000 bytes, the limit is 65535");
+                .containsExactly("string is too long for a constant: 70000 bytes, the limit is 65535");
     }
 
     @Test
@@ -65,6 +88,96 @@ class CompilerLimitsTest {
     }
 
     @Test
+    void aFunctionTooLargeForOneMethodGetsADiagnostic() {
+        var term = "1";
+        for (var level = 0; level < 14; level++) {
+            term = "(" + term + " + " + term + ")";
+        }
+
+        var result = Compiler.compile(Source.of("huge.script", "fn huge() -> i32 { return " + term + "; }"), "huge");
+
+        assertThat(result.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: function 'huge' generates too much code");
+    }
+
+    @Test
+    void aFunctionWhoseBodyIsNestedTooDeeplyIsStillDeclared() {
+        var source = "fn f() -> i32 { return " + "(".repeat(300) + "1" + ")".repeat(300) + "; }\nprint(f());";
+
+        assertThat(codesOf(source)).containsExactly("E0105");
+    }
+
+    @Test
+    void comparingLargeStringsInConstantsExhaustsTheFoldingBudget() {
+        var source = new StringBuilder("const a0 = \"0123456789abcdef\";\n");
+        for (var index = 1; index <= 11; index++) {
+            source.append("const a")
+                    .append(index)
+                    .append(" = a")
+                    .append(index - 1)
+                    .append(" + a")
+                    .append(index - 1)
+                    .append(";\n");
+        }
+        // Each comparison is charged both 32 KiB operands, so the budget is exhausted after fifteen.
+        for (var index = 0; index < 20; index++) {
+            source.append("const same").append(index).append(" = a11 == a11;\n");
+        }
+
+        var result = Compiler.compile(Source.of("compare.script", source.toString()), "compare");
+
+        assertThat(result.diagnostics()).singleElement().satisfies(diagnostic -> {
+            assertThat(diagnostic.message())
+                    .isEqualTo("constant expressions are too large in total; the limit is 1048576 bytes");
+            assertThat(diagnostic.location().line()).isEqualTo(13 + 15);
+        });
+    }
+
+    @Test
+    void moreThanEightMebibytesOfStringConstantsGetADiagnostic() {
+        var source = new StringBuilder();
+        for (var index = 0; index < 130; index++) {
+            source.append("print(\"").append(index).append("x".repeat(65_000)).append("\");\n");
+        }
+
+        var result = Compiler.compile(Source.of("strings.script", source.toString()), "strings");
+
+        assertThat(result.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: its string constants exceed 8388608 bytes");
+    }
+
+    @Test
+    void tooManyFunctionsForOneClassGetADiagnostic() {
+        var source = new StringBuilder();
+        for (var index = 0; index < 20_000; index++) {
+            source.append("fn g").append(index).append("() { }\n");
+        }
+
+        assertThat(codesOf(source.toString())).containsExactly("E0209");
+    }
+
+    @Test
+    void thousandsOfErrorsAndWarningsAreCapped() {
+        var source = new StringBuilder("{\n");
+        for (var index = 0; index < 5_000; index++) {
+            source.append("    print(missing").append(index).append(");\n");
+        }
+        for (var index = 0; index < 5_000; index++) {
+            source.append("    if true { break; print(").append(index).append("); }\n");
+        }
+        source.append("}");
+
+        var codes = codesOf("while true { " + source + " break; }");
+
+        assertThat(codes).hasSize(202);
+        assertThat(codes).filteredOn("E0201"::equals).hasSize(100);
+        assertThat(codes).filteredOn("W0002"::equals).hasSize(100);
+        assertThat(codes).contains("E0236", "W0003");
+    }
+
+    @Test
     void manyStatementsAreSplitAcrossInitializerMethodsAndRunInOrder() {
         var source = new StringBuilder();
         for (var index = 0; index < 20_000; index++) {
@@ -81,6 +194,10 @@ class CompilerLimitsTest {
         assertThat(printed).hasSize(20_000);
         assertThat(printed.getFirst()).isEqualTo("0");
         assertThat(printed.getLast()).isEqualTo("19999");
+    }
+
+    private static String elseIfChain(int arms) {
+        return "{ let n = 1; if n == 0 { print(0); }" + " else if n == 1 { print(1); }".repeat(arms) + " }";
     }
 
     private static List<String> codesOf(String source) {

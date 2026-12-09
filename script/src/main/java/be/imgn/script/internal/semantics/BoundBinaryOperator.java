@@ -8,6 +8,12 @@ public enum BoundBinaryOperator {
     I32_MULTIPLY,
     I32_DIVIDE,
     I32_REMAINDER,
+    I32_BIT_AND,
+    I32_BIT_OR,
+    I32_BIT_XOR,
+    I32_SHIFT_LEFT,
+    I32_SHIFT_RIGHT,
+    I32_SHIFT_RIGHT_UNSIGNED,
     F32_ADD,
     F32_SUBTRACT,
     F32_MULTIPLY,
@@ -30,6 +36,10 @@ public enum BoundBinaryOperator {
     BOOL_NOT_EQUAL,
     STRING_EQUAL,
     STRING_NOT_EQUAL,
+    STRING_LESS,
+    STRING_LESS_OR_EQUAL,
+    STRING_GREATER,
+    STRING_GREATER_OR_EQUAL,
     BOOL_AND,
     BOOL_OR
 }

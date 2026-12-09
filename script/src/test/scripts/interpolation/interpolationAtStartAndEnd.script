@@ -1,0 +1,9 @@
+// Interpolations may start or end the string, or be the whole of it.
+{
+    let n = 5;
+    print("${n} left"); // expect: 5 left
+    print("left: ${n}"); // expect: left: 5
+    print("${n}"); // expect: 5
+    print("${"only"}"); // expect: only
+    print("${n}${n}"); // expect: 55
+}

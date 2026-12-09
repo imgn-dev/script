@@ -1,0 +1,10 @@
+// An if whose branches all return ends the function.
+fn pick(c: bool) -> i32 {
+    if c {
+        return 1;
+    } else {
+        return 2;
+    }
+}
+print(pick(true)); // expect: 1
+print(pick(false)); // expect: 2

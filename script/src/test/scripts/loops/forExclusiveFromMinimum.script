@@ -1,0 +1,6 @@
+// A range can start at the smallest i32.
+for i in -2147483648..-2147483646 {
+    print(i);
+}
+// expect: -2147483648
+// expect: -2147483647

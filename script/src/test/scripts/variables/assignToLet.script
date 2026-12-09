@@ -1,0 +1,5 @@
+// A let variable cannot be assigned.
+{
+    let health = 10;
+    health = 5; // expect error E0216: cannot assign to 'health' because it is a 'let' variable
+}

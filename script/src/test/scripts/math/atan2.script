@@ -1,0 +1,9 @@
+// `math.atan2(y, x)` is the angle of the point (x, y), from -pi to pi.
+{
+    let one = 1.0;
+    print(math.atan2(one, one)); // expect: 0.7853982
+    print(math.atan2(one, -one)); // expect: 2.3561945
+    print(math.atan2(-one, -one)); // expect: -2.3561945
+    print(math.atan2(0.0, -one)); // expect: 3.1415927
+    print(math.atan2(-0.0, -one)); // expect: -3.1415927
+}

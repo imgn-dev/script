@@ -1,0 +1,7 @@
+// A character outside the Basic Multilingual Plane takes two code units.
+{
+    let accent = "\u{e9}";
+    let emoji = "\u{1F600}";
+    print(accent.length); // expect: 1
+    print(emoji.length); // expect: 2
+}

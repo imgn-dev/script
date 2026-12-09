@@ -1,0 +1,13 @@
+// The arms of an else-if chain are tried in order, and only the first that holds runs.
+{
+    let n = 7;
+    if n < 5 {
+        print("small");
+    } else if n < 10 {
+        print("medium"); // expect: medium
+    } else if n < 8 {
+        print("never");
+    } else {
+        print("large");
+    }
+}

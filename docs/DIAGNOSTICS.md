@@ -6,7 +6,8 @@ lexical errors, `E01xx` for syntax errors, `E02xx` for semantic errors. Each cod
 test suite (`script/src/test/scripts/`), and `ScriptSuiteCoverageTest` checks that this page and the suite list every
 code.
 
-A diagnostic is shown as `source:line:column: error CODE: message`.
+A diagnostic is shown on one line as `source:line:column: error CODE: message` (`Diagnostic.toString()`), or in a
+terminal with the source line and carets under the problem (`Diagnostic.render()`, DESIGN.md 3.6).
 
 ## Lexical errors
 
@@ -41,11 +42,6 @@ print("never closed);
 `invalid unicode escape '\u{D800}'`: a `\u{...}` escape without digits, with more than six, naming a surrogate or a
 value above `10FFFF`, or missing its braces.
 
-### E0006
-
-`string interpolation is not supported yet; write '\${' for a literal '${'`: an unescaped `${` in a string literal.
-Interpolation arrives in milestone 1; until then the error keeps the meaning of such strings from changing silently.
-
 ### E0007
 
 `malformed number literal '1.'`: a number with a stray point (`1.`), an exponent without digits (`1e`, `1e+`), a
@@ -63,9 +59,15 @@ with more than 32 bits.
 
 ### E0010
 
-`string literal is too long: 70000 bytes, the limit is 65535`: a class file stores a string constant in at most 65535
-bytes of modified UTF-8 (one byte for most ASCII characters, two or three for others). Tested from Java
-(`CompilerLimitsTest`), since its script would be over 64 KiB.
+`string is too long for a constant: 70000 bytes, the limit is 65535`: a class file stores a string constant in at most
+65535 bytes of modified UTF-8 (one byte for most ASCII characters, two or three for others). This applies to a string
+literal, to each piece of text of an interpolated string, and to the value of a `const` built by concatenation or
+interpolation, where it is reported at the initialiser and the constant gets no value.
+
+### E0011
+
+`unterminated string interpolation; close it with '}' on the same line`: a line ends inside a `${...}` of a string.
+A string, its interpolations included, lies on one line; the rest of the line is skipped.
 
 ## Syntax errors
 
@@ -80,7 +82,8 @@ print(1 + );
 ### E0102
 
 `expected ';', found identifier 'print'`: a required token is missing. The error is placed just after the previous
-token, on the line where the missing token was due.
+token, on the line where the missing token was due. Tokens without fixed text are named in words: `expected an
+identifier, found '='`.
 
 ### E0103
 
@@ -93,9 +96,31 @@ token, on the line where the missing token was due.
 
 ### E0105
 
-`expression is nested too deeply; the limit is 256 levels`: parentheses, prefix operators, calls and chains of binary
-operators (each operator of `1 + 1 + 1` counts as a level) nested more than 256 deep. The limit keeps a hostile script
-from overflowing the compiler's stack.
+`code is nested too deeply; the limit is 256 levels`: blocks, `if`, `while` and `for` statements, parentheses, prefix
+operators, calls, member accesses, string interpolations and chains of binary operators (each operator of `1 + 1 + 1`
+counts as a level) nested more than 256 deep. An `else if` chain counts as one level however long it is. The limit
+keeps a hostile script from overflowing the compiler's stack; the rest of the top-level statement is skipped, so the
+error is reported once.
+
+### E0106
+
+`functions can only be declared at the top level of a module`: `fn` inside a block. The declaration is skipped.
+
+### E0107
+
+`only a variable can be assigned`: the target of `=` or of a compound assignment is not a variable name.
+
+```
+f() = 2;
+```
+
+### E0108
+
+`only functions can be exported`: `export` before anything but `fn`.
+
+### E0109
+
+`ranges cannot be chained`: `0..1..2`. A range has one start and one end.
 
 ## Semantic errors
 
@@ -114,7 +139,8 @@ There are no implicit conversions.
 
 ### E0204
 
-`'print' expects 1 argument but got 2`.
+`'add' expects 2 arguments but got 1`: a call passes one argument per parameter, for `print` (one argument) as
+for the module's functions.
 
 ### E0205
 
@@ -122,11 +148,12 @@ There are no implicit conversions.
 
 ### E0206
 
-`expression result is unused`: an expression statement that is not a call, such as `1 + 2;`.
+`expression result is unused`: an expression statement that is not a call, a block or an `if`, such as `1 + 2;`.
 
 ### E0207
 
-`'print' is a built-in function and must be called`: `print` used as a value.
+`'tick' is a function and must be called`: a function, `print` included, used as a value. Function values come
+in a later milestone.
 
 ### E0208
 
@@ -134,6 +161,196 @@ There are no implicit conversions.
 
 ### E0209
 
-`module is too large to compile: this statement generates too much code`: a statement whose code cannot fit in one
-JVM method (64 KiB), or a module with too many distinct constants for one class file. Large modules are otherwise
-split across several methods. Tested from Java (`CompilerLimitsTest`), since its script would be megabytes.
+`module is too large to compile: this statement generates too much code`: a statement or a function whose code
+cannot fit in one JVM method (64 KiB; the reason then names the function), a module with too many distinct constants
+for one class file, or one whose distinct string constants take more than 8 MiB. Large modules are otherwise split
+across several methods. Tested from Java (`CompilerLimitsTest`), since its script would be megabytes.
+
+### E0210
+
+`expected a value of type 'f32', found 'i32'`: a value of the wrong type where one type is required: an
+initialiser with a type annotation, an assigned value, a condition (`bool`). There are no implicit conversions.
+
+```
+let speed: f32 = 2;
+```
+
+### E0211
+
+`'if' branches have different types: 'i32' and 'string'`: the branches of an `if` used as a value must all have the
+same type.
+
+### E0212
+
+`'if' used as a value needs an 'else' branch`: without one, the `if` would have no value when no condition holds.
+
+### E0213
+
+`this expression produces no value`: a value is needed, but the expression is a call of a function without a return
+type, or a block without a trailing expression.
+
+```
+let x = print("hi");
+```
+
+### E0214
+
+`'x' is already defined in this scope`: a name declared twice in the same block. An inner block may shadow it.
+
+### E0215
+
+`'math' is a built-in name and cannot be redefined`: the predeclared names (built-in types, functions, namespaces
+and variants, including those of later milestones) cannot be declared by a script.
+
+### E0216
+
+`cannot assign to 'x' because it is a 'let' variable`: only `var` variables can be assigned. The message says what
+the name is: a `let` variable, a parameter, a loop variable, a constant or a function.
+
+### E0217
+
+`'break' can only be used inside a loop`: `break` or `continue` outside any `while` or `for`.
+
+### E0218
+
+`'break' cannot leave a block that is used as a value`: `break` or `continue` inside a block or `if` used as a value,
+targeting a loop outside it: `let v = { break; 1 };`. The value being computed would be abandoned half-way. A loop
+written inside the block may use them.
+
+### E0219
+
+`'return' can only be used inside a function`: `return` in top-level code, which is not a function.
+
+### E0220
+
+`function 'score' returns a value of type 'i32', so 'return' needs one`: `return;` in a function with a return type.
+
+### E0221
+
+`function 'show' does not return a value, so 'return' cannot have one`: `return value;` in a function without a
+return type.
+
+### E0222
+
+`function 'score' must return a value of type 'i32' on every path`: the end of the body of a function with a
+return type can be reached. Reachability follows Java's rules: an `if` without `else` may skip its block, a `for`
+loop may run no iteration, and only a `while true` loop without a reachable `break` never ends.
+
+### E0223
+
+`use 'return' to return a value from a function`: the body of a function with a return type ends with an expression
+without `;`, which does not return it. Write `return x * 2;`.
+
+### E0224
+
+`module variables are not supported yet; use 'const' for a constant, or declare 'x' inside a block or function`:
+module variables (top-level `let` and `var`) come with the VM in milestone 2.
+
+### E0225
+
+`'limit' is used before its declaration`: top-level code (top-level statements and the initialisers of top-level
+constants) may use a top-level constant only after its declaration. Functions may use every top-level constant,
+wherever it is declared.
+
+### E0226
+
+`the initialiser of constant 'limit' is not a constant expression`: a `const` is initialised with literals, other
+constants, and operators applied to them; not with variables or calls.
+
+### E0227
+
+`a range can only be used in a 'for' loop`: `..` and `..=` make the range of a `for` loop and nothing else; a range
+is not a value.
+
+```
+let r = 0..10;
+```
+
+### E0228
+
+`cannot iterate over a value of type 'string'`: in this milestone a `for` loop iterates an `i32` range only.
+
+### E0229
+
+`unknown type 'float'`: a type annotation names no type. Milestone 1 types are `i32`, `f32`, `bool` and `string`.
+
+### E0230
+
+`'f32' has no member 'length'`: the type, the namespace, or the type of the value before the `.` has no member of
+that name. The members of milestone 1 are `i32.min`, `i32.max`, the constants of `f32` (`f32.nan`, `f32.infinity`,
+`f32.max`, `f32.min`, `f32.minPositive`, `f32.epsilon`), `isNaN()` and `isFinite()` on `f32` values, `length` and the
+string methods (`substring`, `contains`, `startsWith`, `endsWith`, `trim`) on `string` values, and the functions and
+constants of `math` (LANGUAGE.md 14.3).
+
+### E0231
+
+`'i32' is a type, not a value`: a type or a namespace used where a value is expected.
+
+### E0232
+
+`cannot convert 'bool' to 'i32'`: `i32(...)` and `f32(...)` convert between numbers, and `string(...)` converts an
+`i32`, `f32` or `bool` to its text form; converting a value to its own type does nothing. No other conversion exists:
+parsing a number from text arrives with `Option`.
+
+### E0233
+
+`division by zero in a constant expression`: a `const` initialiser divides an `i32` by zero, which has no value; at
+run time, the same division would trap. The right operand of `false && ...` or `true || ...` is not evaluated, so it
+may divide by zero.
+
+### E0234
+
+`function 'wide' has too many parameters: 256, the limit is 255`: the JVM's limit on a method's parameters.
+
+### E0235
+
+`constant expressions are too large in total; the limit is 1048576 bytes`: folding constants may build and compare at
+most 1 MiB of strings in one compilation, so that a script cannot make the compiler use unbounded memory or time. The
+error is reported once, at the constant whose folding exceeded the budget; that constant and later ones that need
+string work get no value, without further errors.
+
+### E0236
+
+`too many errors; stopping after 100`: the script has more than 100 errors. The compiler keeps the first 100, reports
+this error at the place of the 101st, and drops the rest, so a broken or hostile script cannot make the error list
+grow without bound. Fix the first errors and compile again.
+
+### E0237
+
+`'vec2' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
+(`vec2`, `Option`, `Some`, `None`, `random`, `events`...).
+
+### E0238
+
+`no form of 'math.min' accepts ('i32', 'f32')`: a function with an `i32` and an `f32` form (`math.abs`, `min`, `max`,
+`clamp`, `sign`) was called with arguments that match neither. Arguments are never converted implicitly: write
+`math.min(f32(n), 2.0)`.
+
+## Warnings
+
+A module with warnings but no errors compiles and runs.
+
+### W0001
+
+`'x' shadows a parameter`: a local, at any depth of a function's blocks, with the name of one of the function's
+parameters. The parameter is hidden until the end of the local's block.
+
+### W0002
+
+`unreachable code`: a statement or a block's final expression after one that never completes normally, such as
+`break`, `continue` or `while true { }` without a `break`. It is reported once per block, on the first unreachable
+statement. Unreachable code is still checked, but no code is generated for it.
+
+### W0003
+
+`too many warnings; stopping after 100`: the script has more than 100 warnings. The compiler keeps the first 100,
+reports this warning at the place of the 101st, and drops the rest.
+
+## Retired codes
+
+Codes that are no longer reported. They are never reused for another error.
+
+### E0006
+
+`string interpolation is not supported yet`: reported for `${` in a string literal until milestone 1 brought string
+interpolation.

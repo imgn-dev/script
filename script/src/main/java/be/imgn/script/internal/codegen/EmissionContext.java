@@ -1,30 +1,63 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.semantics.LoopTarget;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
+import java.lang.constant.ClassDesc;
+import java.util.HashMap;
+import java.util.Map;
 
-/// What every emitter of one method shares: the code builder, and the source line the code being emitted belongs to.
+/// What every emitter of one method shares: the code builder, the local slots, the labels of the enclosing loops,
+/// and the source line the code being emitted belongs to.
 final class EmissionContext {
 
     private static final int NO_LINE = -1;
 
     private final CodeBuilder code;
     private final SourceText source;
+    private final ClassDesc moduleClass;
+    private final LocalSlots slots;
+    private final Map<LoopTarget, LoopLabels> loopLabels = new HashMap<>();
     private int currentLine = NO_LINE;
 
-    EmissionContext(CodeBuilder code, SourceText source) {
+    EmissionContext(CodeBuilder code, SourceText source, ClassDesc moduleClass, int firstFreeSlot) {
         this.code = code;
         this.source = source;
+        this.moduleClass = moduleClass;
+        this.slots = new LocalSlots(code, firstFreeSlot);
     }
 
     CodeBuilder code() {
         return code;
     }
 
+    /// Returns the class being generated, which declares the module's functions.
+    ClassDesc moduleClass() {
+        return moduleClass;
+    }
+
+    LocalSlots slots() {
+        return slots;
+    }
+
+    void registerLoop(LoopTarget target, LoopLabels labels) {
+        loopLabels.put(target, labels);
+    }
+
+    LoopLabels labelsOf(LoopTarget target) {
+        var labels = loopLabels.get(target);
+        if (labels == null) {
+            throw new IllegalStateException("a jump to a loop that is not being emitted");
+        }
+        return labels;
+    }
+
     /// Attributes the code emitted from now on to the line where `span` starts, adding a `LineNumberTable` entry if
-    /// the line changes. Called at each statement, before each call and right before each operation that can trap,
-    /// so that a trap reports the line of the operator that caused it and a call the line it is written on.
+    /// the line changes. Called at each statement and condition, before each call and right before each operation
+    /// that can trap, so that a trap reports the line of the operator that caused it and a call the line it is
+    /// written on.
     void markLine(SourceSpan span) {
         var line = source.lineOf(span.start());
         if (line != currentLine) {
@@ -32,4 +65,10 @@ final class EmissionContext {
             currentLine = line;
         }
     }
+
+    /// The labels a `continue` and a `break` jump to.
+    ///
+    /// @param continueLabel where the next iteration starts: before the loop's step
+    /// @param exit the first instruction after the loop
+    record LoopLabels(Label continueLabel, Label exit) {}
 }

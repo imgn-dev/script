@@ -1,0 +1,6 @@
+// A compound division traps like the division it applies.
+{
+    var n = 10;
+    let zero = 0;
+    n /= zero; // expect trap: integer division by zero
+}

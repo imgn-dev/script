@@ -1,0 +1,2 @@
+// The variants of the built-in sum types come in milestone 4.
+print(None); // expect error E0237: 'None' is a built-in name that is not supported yet

@@ -1,0 +1,4 @@
+// `~` flips every bit of an `i32`: `~x` is `-x - 1`.
+print(~0); // expect: -1
+print(~5); // expect: -6
+print(~~7); // expect: 7

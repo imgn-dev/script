@@ -1,0 +1,8 @@
+// A block in a condition needs parentheses, since a '{' there opens the body.
+{
+    var n = 0;
+    while ({ let limit = 3; n < limit }) {
+        n += 1;
+    }
+    print(n); // expect: 3
+}

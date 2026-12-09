@@ -1,0 +1,8 @@
+// A call passes exactly one argument per parameter.
+fn add(a: i32, b: i32) -> i32 {
+    return a + b;
+}
+fn one(a: i32) {
+}
+print(add(1)); // expect error E0204: 'add' expects 2 arguments but got 1
+one(1, 2); // expect error E0204: 'one' expects 1 argument but got 2

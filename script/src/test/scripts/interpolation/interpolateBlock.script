@@ -1,0 +1,5 @@
+// Braces inside an interpolation do not close it.
+{
+    print("${ { let n = 2; n * 21 } }"); // expect: 42
+    print("${ {{ 1 }} }}"); // expect: 1}
+}

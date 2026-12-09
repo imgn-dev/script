@@ -1,0 +1,14 @@
+// Each compound assignment applies its operator to the variable and the value.
+{
+    var n = 10;
+    n += 5;
+    print(n); // expect: 15
+    n -= 3;
+    print(n); // expect: 12
+    n *= 2;
+    print(n); // expect: 24
+    n /= 5;
+    print(n); // expect: 4
+    n %= 3;
+    print(n); // expect: 1
+}

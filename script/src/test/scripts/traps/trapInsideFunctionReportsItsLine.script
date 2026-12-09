@@ -1,0 +1,5 @@
+// A trap inside a function reports the line of the faulting operator.
+fn divide(a: i32, b: i32) -> i32 {
+    return a / b; // expect trap: integer division by zero
+}
+print(divide(1, 0));

@@ -1,0 +1,80 @@
+package be.imgn.script.benchmarks;
+
+import java.lang.invoke.MethodHandleProxies;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.util.concurrent.TimeUnit;
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.BenchmarkMode;
+import org.openjdk.jmh.annotations.Fork;
+import org.openjdk.jmh.annotations.Measurement;
+import org.openjdk.jmh.annotations.Mode;
+import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.Setup;
+import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.Warmup;
+
+/// The cost of calling a tiny script function from Java: through `VmRuntime.exportedFunction`, against a direct
+/// call of a Java static method and a call of that method through the same kind of method-handle proxy.
+@State(Scope.Benchmark)
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.NANOSECONDS)
+@Warmup(iterations = 5, time = 1)
+@Measurement(iterations = 5, time = 1)
+@Fork(1)
+public class CallOverheadBenchmark {
+
+    private static final String SCRIPT = """
+            export fn add(a: i32, b: i32) -> i32 {
+                return a + b;
+            }
+            """;
+
+    private Addition script = (a, b) -> 0;
+
+    private Addition javaProxy = (a, b) -> 0;
+
+    private int left = 1;
+
+    private int right = 2;
+
+    /// Loads the script, and makes a proxy of the Java method like the one of the script function.
+    @Setup
+    public void setUp() throws ReflectiveOperationException {
+        script = Scripts.exportedFunction("calls", SCRIPT, "add", Addition.class);
+        var handle = MethodHandles.lookup()
+                .findStatic(CallOverheadBenchmark.class, "add", MethodType.methodType(int.class, int.class, int.class));
+        javaProxy = MethodHandleProxies.asInterfaceInstance(Addition.class, handle);
+        left = 1;
+        right = 2;
+    }
+
+    /// The script function.
+    @Benchmark
+    public int script() {
+        return script.add(left, right);
+    }
+
+    /// The Java method, called directly.
+    @Benchmark
+    public int javaDirect() {
+        return add(left, right);
+    }
+
+    /// The Java method, through a method-handle proxy.
+    @Benchmark
+    public int javaProxy() {
+        return javaProxy.add(left, right);
+    }
+
+    private static int add(int a, int b) {
+        return a + b;
+    }
+
+    /// The signature of the script function.
+    @FunctionalInterface
+    public interface Addition {
+        int add(int a, int b);
+    }
+}

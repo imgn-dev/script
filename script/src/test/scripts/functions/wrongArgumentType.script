@@ -1,0 +1,5 @@
+// Each argument must have its parameter's type; there are no implicit conversions.
+fn half(x: f32) -> f32 {
+    return x / 2.0;
+}
+print(half(3)); // expect error E0210: expected a value of type 'f32', found 'i32'

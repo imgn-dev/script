@@ -1,0 +1,5 @@
+// An `if` expression inside an interpolation.
+{
+    let ok = false;
+    print("status: ${if ok { "yes" } else { "no" }}"); // expect: status: no
+}

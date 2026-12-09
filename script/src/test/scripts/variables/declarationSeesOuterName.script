@@ -1,0 +1,8 @@
+// A variable is visible only after its declaration, so its initialiser reads the outer variable of that name.
+{
+    let x = 1;
+    {
+        let x = x + 10;
+        print(x); // expect: 11
+    }
+}

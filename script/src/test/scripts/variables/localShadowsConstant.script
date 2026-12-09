@@ -1,0 +1,7 @@
+// A local may shadow a constant; the constant is visible again after the block.
+const level = 1;
+{
+    let level = "two";
+    print(level); // expect: two
+}
+print(level); // expect: 1

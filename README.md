@@ -4,8 +4,8 @@ A statically and strongly typed scripting language for games written in Java. Ga
 gameplay logic in scripts; the host game compiles them at run time to JVM bytecode (with the JDK's Class-File API) and
 runs them against a persistent, serializable VM.
 
-**Status:** under construction, milestone by milestone. See [docs/MILESTONES.md](docs/MILESTONES.md) for where the
-project stands. Not released yet.
+**Status:** under construction, milestone by milestone; milestone 1, the core language, is implemented. See
+[docs/MILESTONES.md](docs/MILESTONES.md) for where the project stands. Not released yet.
 
 ## Documents
 

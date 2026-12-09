@@ -1,0 +1,2 @@
+// A type is not a value, even as an argument.
+print(f32); // expect error E0231: 'f32' is a type, not a value

@@ -41,6 +41,10 @@ their line), each starting a module of that name. Text before the first section 
 it holds anything besides blank lines and comments. Modules load into one VM in file order; line numbers in
 diagnostics and traps are those of the file, and the source name is the file's path relative to this directory.
 
+**Local variables at the top level.** Module variables arrive in milestone 2, so a top-level `let` or `var` is an
+error until then. A test that needs variables outside a function declares them inside a top-level block
+(`{ ... }`), as `numbers/isNaNOnInteger.script` does.
+
 ## Rules
 
 - A file must have at least one expectation.
@@ -55,8 +59,8 @@ diagnostics and traps are those of the file, and the source name is the file's p
 - Directives are found line by line: `//` inside a string literal followed by a directive word would be read as a
   directive. Do not write that.
 
-Two diagnostics are tested from Java instead of scripts, because their scripts would be tens of kilobytes or more:
-`E0010` (a string literal over 65535 bytes) and `E0209` (a module too large for a class file), in `CompilerLimitsTest`.
+One diagnostic is tested from Java instead of scripts, because its scripts would be megabytes: `E0209` (a module too
+large for a class file), in `CompilerLimitsTest`.
 
 Besides the expectations, every generated class is verified with `ClassFile.verify` and audited against the sandbox
 allowlist (DESIGN.md 5.4); a class that fails either fails the test.

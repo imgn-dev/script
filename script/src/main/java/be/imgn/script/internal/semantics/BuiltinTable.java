@@ -1,0 +1,163 @@
+package be.imgn.script.internal.semantics;
+
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.script.internal.runtime.CompilerRuntime;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/// The built-in members (design 6.3, 6.4): the constants of the built-in types, and the methods and properties of
+/// their values.
+public final class BuiltinTable {
+
+    /// The canonical NaN, `0x7fc00000`.
+    private static final float CANONICAL_NAN = Float.intBitsToFloat(0x7fc0_0000);
+
+    /// The constants of each built-in type and namespace, by its name and the member name: `Integer` and `Float`
+    /// values.
+    private static final Map<String, Map<String, Object>> CONSTANTS = Map.of(
+            "math",
+            Map.of("pi", (float) Math.PI, "tau", (float) (2 * Math.PI)),
+            "i32",
+            Map.of("min", Integer.MIN_VALUE, "max", Integer.MAX_VALUE),
+            "f32",
+            Map.of(
+                    "nan",
+                    CANONICAL_NAN,
+                    "infinity",
+                    Float.POSITIVE_INFINITY,
+                    "max",
+                    Float.MAX_VALUE,
+                    "min",
+                    -Float.MAX_VALUE,
+                    "minPositive",
+                    Float.MIN_NORMAL,
+                    "epsilon",
+                    Math.ulp(1.0f)));
+
+    /// The functions of each namespace, by its name and the function name: every form of each function.
+    private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS =
+            Map.of("math", formsByName(CompilerRuntime.MATH_FUNCTIONS));
+
+    /// The helpers that join two, three and four strings without an array.
+    private static final List<CompilerRuntime.RuntimeMember> INTERPOLATE_BY_ARITY = List.of(
+            CompilerRuntime.STRINGS_INTERPOLATE_2,
+            CompilerRuntime.STRINGS_INTERPOLATE_3,
+            CompilerRuntime.STRINGS_INTERPOLATE_4);
+
+    private static final Map<MemberKey, BuiltinFunction> MEMBERS = members(List.of(
+            new BuiltinFunction(
+                    "isNaN", BuiltinType.F32, List.of(), BuiltinType.BOOL, false, BuiltinFunction.Inline.IS_NAN),
+            new BuiltinFunction(
+                    "isFinite",
+                    BuiltinType.F32,
+                    List.of(),
+                    BuiltinType.BOOL,
+                    false,
+                    new BuiltinFunction.Helper(CompilerRuntime.MATH_IS_FINITE)),
+            stringMember("length", List.of(), BuiltinType.I32, true, CompilerRuntime.STRING_LENGTH),
+            stringMember(
+                    "substring",
+                    List.of(BuiltinType.I32, BuiltinType.I32),
+                    BuiltinType.STRING,
+                    false,
+                    CompilerRuntime.STRINGS_SUBSTRING),
+            stringMember(
+                    "contains", List.of(BuiltinType.STRING), BuiltinType.BOOL, false, CompilerRuntime.STRINGS_CONTAINS),
+            stringMember(
+                    "startsWith",
+                    List.of(BuiltinType.STRING),
+                    BuiltinType.BOOL,
+                    false,
+                    CompilerRuntime.STRING_STARTS_WITH),
+            stringMember(
+                    "endsWith", List.of(BuiltinType.STRING), BuiltinType.BOOL, false, CompilerRuntime.STRING_ENDS_WITH),
+            stringMember("trim", List.of(), BuiltinType.STRING, false, CompilerRuntime.STRINGS_TRIM)));
+
+    private BuiltinTable() {}
+
+    /// Returns the helper that joins `textCount` strings, at least two, for an interpolation (design 6.5).
+    public static BuiltinFunction interpolation(int textCount) {
+        var fixedArity = textCount - 2;
+        BuiltinFunction.Compilation compilation = fixedArity < INTERPOLATE_BY_ARITY.size()
+                ? new BuiltinFunction.Helper(INTERPOLATE_BY_ARITY.get(fixedArity))
+                : new BuiltinFunction.ArrayHelper(CompilerRuntime.STRINGS_INTERPOLATE_ARRAY);
+        return new BuiltinFunction(
+                "interpolate",
+                null,
+                Collections.nCopies(textCount, BuiltinType.STRING),
+                BuiltinType.STRING,
+                false,
+                compilation);
+    }
+
+    /// Returns the value of the constant `member` of the built-in type or namespace `owner`, or `null` if it has none.
+    static @Nullable Object constant(String owner, String member) {
+        var constants = CONSTANTS.get(owner);
+        return constants == null ? null : constants.get(member);
+    }
+
+    /// Returns the method or property `name` of values of type `receiverType`, or `null` if they have none.
+    static @Nullable BuiltinFunction member(ScriptType receiverType, String name) {
+        return MEMBERS.get(new MemberKey(receiverType, name));
+    }
+
+    private static BuiltinFunction stringMember(
+            String name,
+            List<ScriptType> parameterTypes,
+            ScriptType resultType,
+            boolean property,
+            CompilerRuntime.RuntimeMember member) {
+        return new BuiltinFunction(
+                name, BuiltinType.STRING, parameterTypes, resultType, property, new BuiltinFunction.Helper(member));
+    }
+
+    /// Returns every form of the function `name` of the namespace `namespace`, or an empty list if it has none.
+    static List<BuiltinFunction> namespaceFunction(String namespace, String name) {
+        var functions = NAMESPACE_FUNCTIONS.get(namespace);
+        var forms = functions == null ? null : functions.get(name);
+        return forms == null ? List.of() : forms;
+    }
+
+    /// Groups the forms of the functions of a namespace, static helpers on `int` and `float`, by name.
+    private static Map<String, List<BuiltinFunction>> formsByName(List<CompilerRuntime.RuntimeMember> helpers) {
+        var byName = new HashMap<String, List<BuiltinFunction>>();
+        for (var helper : helpers) {
+            var parameterTypes = new ArrayList<ScriptType>();
+            for (var parameter : helper.type().parameterList()) {
+                parameterTypes.add(scriptTypeOf(parameter));
+            }
+            var function = new BuiltinFunction(
+                    helper.name(),
+                    null,
+                    parameterTypes,
+                    scriptTypeOf(helper.type().returnType()),
+                    false,
+                    new BuiltinFunction.Helper(helper));
+            byName.computeIfAbsent(helper.name(), _ -> new ArrayList<>()).add(function);
+        }
+        var copy = new HashMap<String, List<BuiltinFunction>>();
+        byName.forEach((name, forms) -> copy.put(name, List.copyOf(forms)));
+        return Map.copyOf(copy);
+    }
+
+    private static ScriptType scriptTypeOf(ClassDesc type) {
+        return type.equals(ConstantDescs.CD_int) ? BuiltinType.I32 : BuiltinType.F32;
+    }
+
+    private static Map<MemberKey, BuiltinFunction> members(List<BuiltinFunction> functions) {
+        var byKey = new HashMap<MemberKey, BuiltinFunction>();
+        for (var function : functions) {
+            byKey.put(new MemberKey(requireNonNull(function.receiverType()), function.name()), function);
+        }
+        return Map.copyOf(byKey);
+    }
+
+    private record MemberKey(ScriptType receiverType, String name) {}
+}

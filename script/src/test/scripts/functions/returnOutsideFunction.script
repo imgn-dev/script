@@ -1,0 +1,2 @@
+// The module initialiser is not a function.
+return; // expect error E0219: 'return' can only be used inside a function

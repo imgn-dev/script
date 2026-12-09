@@ -1,0 +1,6 @@
+// Strings are ordered by UTF-16 code unit, not by locale: upper case before lower case, and a character outside the
+// basic plane (a surrogate pair, from U+D800) before U+FFFD.
+print("Z" < "a"); // expect: true
+print("é" > "z"); // expect: true
+print("\u{1F600}" < "\u{FFFD}"); // expect: true
+print("\u{1F600}" > "\u{E000}"); // expect: false

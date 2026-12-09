@@ -1,0 +1,7 @@
+// A substring may be empty, even at the end of the string.
+{
+    let s = "abc";
+    print(s.substring(1, 1).length); // expect: 0
+    print(s.substring(3, 3).length); // expect: 0
+    print("".substring(0, 0).length); // expect: 0
+}

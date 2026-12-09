@@ -1,0 +1,7 @@
+// Folded `f32` arithmetic is IEEE single precision.
+const third = 1.0 / 3.0;
+const negativeZero = -0.0;
+const infinite = 1.0 / 0.0;
+print(third); // expect: 0.33333334
+print(negativeZero); // expect: -0.0
+print(infinite); // expect: Infinity

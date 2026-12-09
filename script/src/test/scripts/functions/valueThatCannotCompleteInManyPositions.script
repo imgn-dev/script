@@ -1,0 +1,47 @@
+// A value that cannot complete normally may stand anywhere a value may; the code after it never runs.
+fn add(a: i32, b: i32) -> i32 {
+    return a + b;
+}
+fn inWhileCondition() -> i32 {
+    while ({ return 1; true }) { // expect warning W0002: unreachable code
+        print("never");
+    }
+}
+fn inForBound() -> i32 {
+    for i in 0..({ return 2; 3 }) { // expect warning W0002: unreachable code
+        print(i);
+    }
+    return 0; // expect warning W0002: unreachable code
+}
+fn inCompoundAssignment() -> i32 {
+    var n = 1;
+    n += { return 3; 1 }; // expect warning W0002: unreachable code
+    return n; // expect warning W0002: unreachable code
+}
+fn inInterpolation() -> i32 {
+    print("a${1}b${{ return 4; 2 }}c"); // expect warning W0002: unreachable code
+    return 0; // expect warning W0002: unreachable code
+}
+fn inOr(c: bool) -> i32 {
+    let r = c || { return 5; true }; // expect warning W0002: unreachable code
+    print(r);
+    return 6;
+}
+fn inArgument() -> i32 {
+    return add(1, { return 7; 2 }); // expect warning W0002: unreachable code
+}
+fn inLoopBeforeBreak() -> i32 {
+    while true {
+        let v = { return 8; 1 }; // expect warning W0002: unreachable code
+        break; // expect warning W0002: unreachable code
+    }
+}
+print(inWhileCondition()); // expect: 1
+print(inForBound()); // expect: 2
+print(inCompoundAssignment()); // expect: 3
+print(inInterpolation()); // expect: 4
+print(inOr(false)); // expect: 5
+print(inOr(true)); // expect: true
+// expect: 6
+print(inArgument()); // expect: 7
+print(inLoopBeforeBreak()); // expect: 8

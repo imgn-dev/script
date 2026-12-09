@@ -1,0 +1,2 @@
+// An interpolation needs an expression.
+print("value: ${}"); // expect error E0101: expected an expression, found '}'

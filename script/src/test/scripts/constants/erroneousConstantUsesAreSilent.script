@@ -1,0 +1,7 @@
+// A constant whose initialiser has an error gets the error type; its uses report nothing more.
+const broken = missing + 1; // expect error E0201: unknown name 'missing'
+const derived = broken * 2;
+print(derived + broken);
+fn use() -> i32 {
+    return broken;
+}

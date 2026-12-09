@@ -1,0 +1,4 @@
+// `<<` shifts left, filling with zeros; bits shifted out are lost.
+print(1 << 4); // expect: 16
+print(1 << 31); // expect: -2147483648
+print(3 << 31); // expect: -2147483648

@@ -1,0 +1,7 @@
+// A member that does not exist is reported with the type it was looked up on.
+{
+    let a = i32.size; // expect error E0230: 'i32' has no member 'size'
+    let b = 1.5;
+    let c = b.length; // expect error E0230: 'f32' has no member 'length'
+    let d = f32.isNaN; // expect error E0230: 'f32' has no member 'isNaN'
+}

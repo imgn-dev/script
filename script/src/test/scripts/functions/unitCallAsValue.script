@@ -1,0 +1,6 @@
+// A call of a function without a return type has no value.
+fn show() {
+}
+{
+    let v = show(); // expect error E0213: this expression produces no value
+}

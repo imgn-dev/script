@@ -19,7 +19,7 @@ public final class Linkage {
     public static Object entry(MethodHandles.Lookup lookup, String name, Class<?> type, int index) {
         if (!(lookup.lookupClass().getClassLoader() instanceof LinkageProvider provider)) {
             throw new IllegalStateException(
-                    "not a script class: " + lookup.lookupClass().getName());
+                    "not a script class: ".concat(lookup.lookupClass().getName()));
         }
         return type.cast(provider.linkageEntry(index));
     }

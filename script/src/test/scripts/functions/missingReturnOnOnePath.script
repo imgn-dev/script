@@ -1,0 +1,8 @@
+// Every path must return.
+fn sign(x: i32) -> i32 { // expect error E0222: function 'sign' must return a value of type 'i32' on every path
+    if x > 0 {
+        return 1;
+    } else if x < 0 {
+        return -1;
+    }
+}

@@ -1,0 +1,6 @@
+// A negative start traps.
+{
+    let s = "abc";
+    let first = -1;
+    print(s.substring(first, 2)); // expect trap: index out of bounds
+}

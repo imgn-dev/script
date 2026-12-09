@@ -1,0 +1,8 @@
+// Converting a value to its own type is allowed and does nothing.
+{
+    let n = 5;
+    let x = 2.5;
+    print(i32(n)); // expect: 5
+    print(f32(x)); // expect: 2.5
+    print(i32(i32(n)) + 1); // expect: 6
+}

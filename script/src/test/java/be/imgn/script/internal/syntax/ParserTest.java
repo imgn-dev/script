@@ -27,6 +27,13 @@ class ParserTest {
                 "(1 + 2) * 3 ~ ([(1 + 2)] * 3)",
                 "a || b && c ~ (a || (b && c))",
                 "a && b || c ~ ((a && b) || c)",
+                "flags & mask == 0 ~ ((flags & mask) == 0)",
+                "a | b ^ c & d ~ (a | (b ^ (c & d)))",
+                "a << 1 & b ~ ((a << 1) & b)",
+                "a + 1 >>> 2 ~ ((a + 1) >>> 2)",
+                "a >> b >> c ~ ((a >> b) >> c)",
+                "~a & -b ~ ((~a) & (-b))",
+                "a < b | c ~ (a < (b | c))",
                 "a == b && c != d ~ ((a == b) && (c != d))",
                 "1 < 2 == true ~ ((1 < 2) == true)",
                 "a == b < c ~ (a == (b < c))",
@@ -38,7 +45,16 @@ class ParserTest {
                 "print(1, 2) ~ print(1, 2)",
                 "print(1,) ~ print(1)",
                 "(print)(1) ~ [print](1)",
-                "f()() ~ f()()"
+                "f()() ~ f()()",
+                "a.b.c ~ a.b.c",
+                "-x.y ~ (-x.y)",
+                "x.y(1).z ~ x.y(1).z",
+                "(1.5).isNaN() ~ [1.5].isNaN()",
+                "a.b * c.d ~ (a.b * c.d)",
+                "\"x${a + 1 * b}y\" ~ \"x${(a + (1 * b))}y\"",
+                "\"${a}${\"b${c}\"}\" ~ \"${a}${\"b${c}\"}\"",
+                "\"${a}\" + b ~ (\"${a}\" + b)",
+                "\"${ {1} }\" ~ \"${{1}}\""
             })
     void expressionsFollowThePrecedenceTable(String source, String expectedTree) {
         assertThat(SyntaxPrinter.print(parseExpression(source))).isEqualTo(expectedTree);
@@ -119,7 +135,7 @@ class ParserTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly("expected ';', found identifier 'print'", "expected an expression, found ')'");
-        assertThat(module.statements()).hasSize(1);
+        assertThat(module.items()).hasSize(1);
     }
 
     @Test
@@ -127,7 +143,7 @@ class ParserTest {
         var module = parse("print(1 + );\nprint(2 3);\n;\nprint(4);");
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101", "E0102", "E0101");
-        assertThat(module.statements()).hasSize(1);
+        assertThat(module.items()).hasSize(1);
     }
 
     @Test
@@ -139,13 +155,13 @@ class ParserTest {
 
     @Test
     void laterOperatorsAndKeywordsAreSyntaxErrors() {
-        parse("print(1 & 2);\nlet x = 1;\nprint(_);");
+        parse("print(1?);\nmatch x;\nprint(_);");
 
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly(
-                        "expected ')', found '&'",
-                        "expected an expression, found 'let'",
+                        "expected ')', found '?'",
+                        "expected an expression, found 'match'",
                         "expected an expression, found '_'");
     }
 
@@ -158,10 +174,231 @@ class ParserTest {
                 .containsExactly("expected an expression, found end of file");
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "let x = 1; ~ let x = 1;",
+                "var speed: f32 = 2.0; ~ var speed: f32 = 2.0;",
+                "const limit = 1 + 2; ~ const limit = (1 + 2);",
+                "const ratio: f32 = 0.5; ~ const ratio: f32 = 0.5;",
+                "{ x = 1; } ~ {x = 1;}",
+                "{ x += 2; } ~ {x += 2;}",
+                "{ 1 } ~ {1}",
+                "{ print(1); 2 } ~ {print(1); 2}",
+                "{ print(1) } ~ {print(1)}",
+                "{ if a { 1 } else { 2 } } ~ {if a {1} else {2}}",
+                "{ { 1 } } ~ {{1}}",
+                "{ { 1 } print(2); } ~ {{1} print(2);}",
+                "if a { 1 } else if b { 2 } else { 3 } ~ if a {1} elif b {2} else {3}",
+                "if a == b { } ~ if (a == b) {}",
+                "while x < 3 { x += 1; } ~ while (x < 3) {x += 1;}",
+                "if f({ 1 }) { } ~ if f({1}) {}",
+                "if ({ true }) { } ~ if [{true}] {}",
+                "let v = if a { 1 } else { 2 }; ~ let v = if a {1} else {2};",
+                "let v = { let t = 1; t }; ~ let v = {let t = 1; t};",
+                "for i in 0..10 { print(i); } ~ for i in (0 .. 10) {print(i);}",
+                "for i in a + 1..=b * 2 { } ~ for i in ((a + 1) ..= (b * 2)) {}",
+                "for i in (0..n) { } ~ for i in [(0 .. n)] {}",
+                "while true { break; } ~ while true {break;}",
+                "while true { continue; } ~ while true {continue;}",
+                "let r = 0..1 < 2; ~ let r = ((0 .. 1) < 2);"
+            })
+    void statementsAndBlocksHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(1);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            quoteCharacter = '|',
+            value = {
+                "fn f() { } ~ fn f() {}",
+                "export fn update(delta: f32, n: i32) -> f32 { return delta; } ~ "
+                        + "export fn update(delta: f32, n: i32) -> f32 {return delta;}",
+                "fn f(a: i32,) { return; } ~ fn f(a: i32) {return;}"
+            })
+    void functionsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void aBrokenHeaderKeepsTheFunctionAndItsBody() {
+        var module = parse("fn f(x i32) { print(x); }\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ':', found identifier 'i32'");
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("fn f() <broken> {print(x);}");
+    }
+
+    @Test
+    void aBrokenHeaderWithoutBodyResumesAtTheNextDeclaration() {
+        var module = parse("fn f(x: \nfn g() { }");
+
+        assertThat(diagnostics).hasSize(1);
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void aFunctionInsideABlockIsReportedAndSkipped() {
+        var module = parse("{\n    fn g() { let x = ; }\n    print(1);\n}");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("functions can only be declared at the top level of a module");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("{print(1);}");
+    }
+
+    @Test
+    void onlyFunctionsCanBeExported() {
+        var module = parse("export let x = 1;\nprint(2);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
+        assertThat(module.items()).hasSize(1);
+    }
+
+    @Test
+    void aMissingBraceIsReportedOnceForAllTheBlocksItLeavesOpen() {
+        var module = parse("fn f() {\n    if true {\n        print(1);\nfn g() { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '}', found 'fn'");
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void rangesCannotBeChained() {
+        parse("for i in 0..1..2 { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("ranges cannot be chained");
+    }
+
+    @Test
+    void aForLoopVariableIsAName() {
+        parse("for var i in 0..2 { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an identifier, found 'var'");
+    }
+
+    @Test
+    void anElseIfChainIsOneNode() {
+        var module = parse("if a { } else if b { } else if c { } else { }");
+
+        var ifExpression = ((Statement.IfStatement) module.items().getFirst()).ifExpression();
+        assertThat(ifExpression.arms()).hasSize(3);
+        assertThat(ifExpression.elseBlock()).isNotNull();
+    }
+
+    @Test
+    void onlyAVariableCanBeAssigned() {
+        parse("{ f() = 2; (x) = 3; }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("only a variable can be assigned", "only a variable can be assigned");
+    }
+
+    @Test
+    void assignmentIsNotAnExpression() {
+        parse("{ a = b = 1; }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ';', found '='");
+    }
+
+    @Test
+    void aBlockInAConditionNeedsParentheses() {
+        parse("if { true } { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).first().isEqualTo("E0101");
+    }
+
+    @Test
+    void anErrorInsideABlockDoesNotSilenceTheRestOfTheBlock() {
+        var module = parse("{\n  print(1 +);\n  print(2 3);\n  print(4);\n}");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101", "E0102");
+        var block = ((Statement.BlockStatement) module.items().getFirst()).block();
+        assertThat(block.statements()).hasSize(1);
+    }
+
+    @Test
+    void recoveryStopsAtTheClosingBraceOfTheEnclosingBlock() {
+        var module = parse("{ print(1 + }\nprint(2);");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void recoveryStopsAtAKeywordThatStartsALine() {
+        var module = parse("{\n  print(1 + 2 3\n  let x = 1;\n  print(x);\n}");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102");
+        var block = ((Statement.BlockStatement) module.items().getFirst()).block();
+        assertThat(block.statements()).hasSize(2);
+    }
+
+    @Test
+    void aBrokenDeclarationKeepsItsNameWithAnErroneousInitialiser() {
+        var module = parse("{ let x = 1 +; print(x); }");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
+        var block = ((Statement.BlockStatement) module.items().getFirst()).block();
+        assertThat(block.statements()).hasSize(2);
+        var declaration = (Statement.VariableDeclaration) block.statements().getFirst();
+        assertThat(declaration.initializer()).isInstanceOf(Expression.ErrorExpression.class);
+    }
+
+    @Test
+    void aMissingClosingBraceIsReportedAtTheEndOfTheFile() {
+        parse("{\n  print(1);\n");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '}', found end of file");
+    }
+
+    @Test
+    void anExpectedIdentifierIsDescribedInWords() {
+        parse("let = 1;");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an identifier, found '='");
+    }
+
+    @Test
+    void blocksCountTowardTheNestingLimitAndGiveOneDiagnostic() {
+        parse("{".repeat(10_000) + "}".repeat(10_000) + "\nprint(1);");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("code is nested too deeply; the limit is 256 levels");
+    }
+
+    @Test
+    void aLongElseIfChainDoesNotCountAsNesting() {
+        parse("if a { }" + " else if a { }".repeat(5_000));
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void aStatementStartingWithAnUnexpectedTokenIsSkippedWhole() {
+        var module = parse("match 1 + 2;\nprint(3);");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
+        assertThat(module.items()).hasSize(1);
+    }
+
     private Expression parseExpression(String expressionSource) {
         var module = parse(expressionSource + ";");
-        assertThat(module.statements()).hasSize(1);
-        return ((ExpressionStatement) module.statements().getFirst()).expression();
+        assertThat(module.items()).hasSize(1);
+        return ((ExpressionStatement) module.items().getFirst()).expression();
     }
 
     private ModuleSyntax parse(String text) {

@@ -1,33 +1,73 @@
 package be.imgn.script.internal.syntax;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// An expression of the syntax tree. Every node keeps its source span; operator nodes also keep the span of the
 /// operator token, so that later stages can point at the operator (a trap's line, a type error's caret).
+///
+/// The nodes are grouped in families ([Literal], [Operation], [ControlExpression]) so that a stage can dispatch on a
+/// handful of cases and leave each family to a method of its own.
 public sealed interface Expression {
 
     SourceSpan span();
 
+    /// A literal: its value is in the source.
+    sealed interface Literal extends Expression {}
+
+    /// A prefix or binary operator applied to operands.
+    sealed interface Operation extends Expression {}
+
+    /// A block or an `if` used where an expression is expected.
+    sealed interface ControlExpression extends Expression {}
+
     /// An `i32` literal, already negated when a `-` was written directly before it (LANGUAGE.md 3.3).
-    record IntegerLiteral(int value, SourceSpan span) implements Expression {}
+    record IntegerLiteral(int value, SourceSpan span) implements Literal {}
 
-    record FloatLiteral(float value, SourceSpan span) implements Expression {}
+    record FloatLiteral(float value, SourceSpan span) implements Literal {}
 
-    record BooleanLiteral(boolean value, SourceSpan span) implements Expression {}
+    record BooleanLiteral(boolean value, SourceSpan span) implements Literal {}
 
     /// A string literal with its escapes decoded.
-    record StringLiteral(String value, SourceSpan span) implements Expression {}
+    record StringLiteral(String value, SourceSpan span) implements Literal {}
+
+    record UnaryExpression(UnaryOperator operator, SourceSpan operatorSpan, Expression operand, SourceSpan span)
+            implements Operation {}
+
+    record BinaryExpression(
+            Expression left, BinaryOperator operator, SourceSpan operatorSpan, Expression right, SourceSpan span)
+            implements Operation {}
+
+    /// `start..end`, or `start..=end` when `inclusive`. Ranges are not binary operations: they are only valid as the
+    /// iterable of a `for`.
+    record RangeExpression(
+            Expression start, boolean inclusive, Expression end, SourceSpan operatorSpan, SourceSpan span)
+            implements Operation {}
+
+    /// A block in an expression position: `{ statements [expression] }`.
+    record BlockExpression(Block block) implements ControlExpression {
+
+        @Override
+        public SourceSpan span() {
+            return block.span();
+        }
+    }
+
+    /// An `if` with its arms in order (`if`, then each `else if`) and its optional `else` block. A chain of `else if`
+    /// is one node, not a nesting, so that a long chain does not count as deep nesting.
+    record IfExpression(List<IfArm> arms, @Nullable Block elseBlock, SourceSpan span) implements ControlExpression {
+
+        public IfExpression {
+            arms = List.copyOf(arms);
+        }
+    }
+
+    /// One arm of an [IfExpression]: a condition and the block that runs when it holds.
+    record IfArm(Expression condition, Block block) {}
 
     record NameExpression(String name, SourceSpan span) implements Expression {}
 
     record ParenthesizedExpression(Expression inner, SourceSpan span) implements Expression {}
-
-    record UnaryExpression(UnaryOperator operator, SourceSpan operatorSpan, Expression operand, SourceSpan span)
-            implements Expression {}
-
-    record BinaryExpression(
-            Expression left, BinaryOperator operator, SourceSpan operatorSpan, Expression right, SourceSpan span)
-            implements Expression {}
 
     record CallExpression(Expression callee, List<Expression> arguments, SourceSpan span) implements Expression {
 
@@ -35,6 +75,19 @@ public sealed interface Expression {
             arguments = List.copyOf(arguments);
         }
     }
+
+    /// A string with interpolations, `"hp: ${hp}"` (design 6.5): `pieces` has one more element than `parts`, and the
+    /// value is the first piece, then each part followed by the next piece.
+    record InterpolatedString(List<String> pieces, List<Expression> parts, SourceSpan span) implements Expression {
+
+        public InterpolatedString {
+            pieces = List.copyOf(pieces);
+            parts = List.copyOf(parts);
+        }
+    }
+
+    /// `receiver.name`: a property, a method when called, or a member of a type or namespace (`i32.max`, design 6.3).
+    record MemberAccess(Expression receiver, String name, SourceSpan nameSpan, SourceSpan span) implements Expression {}
 
     /// Stands for an expression that could not be parsed. Its error has already been reported (or deliberately not
     /// reported, after a lexical error), so later stages report nothing more about it.

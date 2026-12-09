@@ -1,0 +1,10 @@
+// Each function is checked, whatever errors the others have.
+fn a() {
+    print(missing1); // expect error E0201: unknown name 'missing1'
+}
+fn b() {
+    print(1 + ); // expect error E0101: expected an expression, found ')'
+}
+fn c() -> i32 {
+    return true; // expect error E0210: expected a value of type 'i32', found 'bool'
+}

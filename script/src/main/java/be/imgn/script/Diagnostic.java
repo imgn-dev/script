@@ -11,8 +11,9 @@ import static java.util.Objects.requireNonNull;
 /// @param code the stable diagnostic code
 /// @param message the human-readable description
 /// @param location where in the source the problem is
+/// @param sourceLine the text of the source line where the problem starts, without its line terminator
 /// @since 0.1.0
-public record Diagnostic(Severity severity, String code, String message, SourceLocation location) {
+public record Diagnostic(Severity severity, String code, String message, SourceLocation location, String sourceLine) {
 
     /// Creates a diagnostic.
     ///
@@ -23,6 +24,7 @@ public record Diagnostic(Severity severity, String code, String message, SourceL
         requireNonNull(code, "code");
         requireNonNull(message, "message");
         requireNonNull(location, "location");
+        requireNonNull(sourceLine, "sourceLine");
     }
 
     /// Returns the diagnostic in the form `name:line:column: error E0202: message`.
@@ -33,6 +35,28 @@ public record Diagnostic(Severity severity, String code, String message, SourceL
     public String toString() {
         return location.sourceName() + ":" + location.line() + ":" + location.column() + ": " + severity.label() + " "
                 + code + ": " + message;
+    }
+
+    /// Returns the diagnostic in the multi-line form a terminal shows: a header with the severity, code and message,
+    /// the location, and the source line with the problem marked by carets.
+    ///
+    /// ```
+    /// error[E0202]: operator '+' cannot be applied to 'i32' and 'f32'
+    ///   --> combat.script:12:17
+    ///    |
+    /// 12 |     let total = base + bonus;
+    ///    |                 ^^^^^^^^^^^^
+    /// ```
+    ///
+    /// The carets cover the part of the problem on its first line, at least one character. A source line longer
+    /// than 120 characters is shown as a window around the problem, with `...` marking the cut ends. The caret line
+    /// copies the tabs of the source line, so the carets line up in a terminal, except after characters that the
+    /// terminal shows twice as wide, such as most CJK characters and emoji.
+    ///
+    /// @return this diagnostic as several lines of text, each ending with a line feed
+    /// @since 0.1.0
+    public String render() {
+        return DiagnosticRendering.render(this);
     }
 
     /// The severity of a [Diagnostic].

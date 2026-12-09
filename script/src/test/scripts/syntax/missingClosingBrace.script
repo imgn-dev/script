@@ -1,0 +1,4 @@
+// A block must be closed before the end of the file.
+{
+    print(1);
+// expect error E0102 at 3:14: expected '}', found end of file

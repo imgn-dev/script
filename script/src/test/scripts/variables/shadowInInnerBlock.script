@@ -1,0 +1,9 @@
+// A variable of an inner block may shadow one of an outer block; the outer one is back after the block.
+{
+    let x = 1;
+    {
+        let x = "inner";
+        print(x); // expect: inner
+    }
+    print(x); // expect: 1
+}

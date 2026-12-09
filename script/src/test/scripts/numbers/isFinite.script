@@ -1,0 +1,9 @@
+// `x.isFinite()` is false for the infinities and NaN.
+{
+    let one = 1.0;
+    print(one.isFinite()); // expect: true
+    print(f32.max.isFinite()); // expect: true
+    print((one / 0.0).isFinite()); // expect: false
+    print((-one / 0.0).isFinite()); // expect: false
+    print(f32.nan.isFinite()); // expect: false
+}

@@ -20,7 +20,7 @@ script/                      be.imgn.script:script, JPMS module be.imgn.script
   src/test/java/             JUnit tests, including the script test runner
   src/test/scripts/          the script test suite (one directory per language area)
 examples/                    realistic game scripts and a minimal Java host (from M2; see 1.4)
-benchmarks/                  JMH benchmarks (from M1; see 1.4)
+script-benchmarks/           be.imgn.script:script-benchmarks, JMH benchmarks, never published (see 1.4)
 docs/                        brief, language reference, design, milestone records
 .github/workflows/           ci.yml (push to main, pull requests), release.yml (manual)
 ```
@@ -68,9 +68,17 @@ scope. Nothing else.
 The brief's "two Maven artifacts" is read as the two *published* artifacts, as in the other imgn projects (json has
 `json-benchmarks`, inject has `inject-examples`). The benchmarks (JMH, which is a third-party library) and the examples
 host are separate Maven modules, `script-benchmarks` and `script-examples`, that are never published: they set
-`maven.deploy.skip`, `maven.install.skip` and `gpg.skip`, as json's benchmark module does, and the release workflow
-deploys only `parent` and `script`. They are added when they first have content: the benchmark module in M1 (hot
-function against Java), the examples in M2 (when a VM with state exists). JMH never becomes a dependency of `script`.
+`maven.deploy.skip`, `maven.install.skip` and `gpg.skip`, as json's benchmark module does, and leave their jar out of
+the Central bundle (`excludeArtifacts` of the `central-publishing-maven-plugin`), so that the release workflow, which
+deploys the whole reactor, publishes only `parent` and `script`. They are added when they first have content: the
+examples in M2 (when a VM with state exists). JMH never becomes a dependency of `script`.
+
+The benchmark module exists since M1. Its JMH benchmarks (`SpringBenchmark`, a hot script function against the same
+code in Java, and `CallOverheadBenchmark`, a call from Java into a script) run on the class path, where the `script`
+jar is part of the unnamed module, so that they can call exported script functions through the internal
+`VmRuntime.exportedFunction` until M2's public API exists. JMH's version is not managed by the parent and is set in
+the benchmark POM. `ci.yml` builds the module as part of `verify`; each milestone records its figures in its
+`benchmarks.md`.
 
 ## 2. Public API *(M0 subset; shape for all milestones)*
 
@@ -125,13 +133,16 @@ malformed or out-of-range literals become diagnostics plus an error token, and l
 ### 3.2 Parser *(M0)*
 
 Hand-written recursive descent with precedence climbing for binary operators. The syntax tree is a set of records
-implementing sealed interfaces (`Expression`, `Statement`, `Declaration`, later `Pattern` and `TypeSyntax`), each with a
-`SourceSpan`. On a syntax error the parser reports one diagnostic for the statement and resynchronises after the next
-`;` (M0; later milestones add `}` and declaration keywords as synchronisation points), so several syntax errors are
-reported per run. A missing `;` before a token on a new line is reported and parsing resumes at that token. No syntax
-error is reported in a statement that contains a token the lexer already rejected. After an unterminated string, which
-the lexer ends at the end of its line, parsing resumes on the next line. The syntax tree is the one the editor API
-exposes (M9), so it keeps every node's exact span.
+implementing sealed interfaces (`Expression`, `Statement`, `Declaration`, later `Pattern` and `TypeSyntax`), each with
+a `SourceSpan`. On a syntax error the parser reports one diagnostic for the statement and resynchronises after the
+next `;` at the same brace depth, before the `}` that closes the enclosing block, or before a line that starts with
+a statement or declaration keyword (M1), so several syntax errors are reported per run. A missing `}` is reported at
+the end of the file, or where a line starts with a top-level `fn` or `export`; a broken function header skips to its
+body or to the next declaration, and the function stays declared, so its calls report nothing more (M1). A missing `;`
+before a token on a new line is reported and parsing resumes at that token. No syntax error is reported in a statement
+that contains a token the lexer already rejected. After an unterminated string, which the lexer ends at the end of
+its line, parsing resumes on the next line. The syntax tree is the one the editor API exposes (M9), so it keeps every
+node's exact span.
 
 ### 3.3 Binder and checker *(M0, grows every milestone)*
 
@@ -144,19 +155,50 @@ suppresses follow-on diagnostics, so one mistake yields one error.
 
 ### 3.4 Lowering *(M1, central from M4)*
 
-Rewrites the bound tree into a form the emitter can translate one node at a time: `for` loops into `while` loops,
-compound assignment into plain assignment, short-circuit operators into conditional branches, struct and sum-type values
-into their scalar components (4.1), `match` into decision trees (4.4), closures into runtime capture storage (M6, 5.12),
-and coroutine bodies into state machines (M10). Milestone 0 has no construct that needs lowering, so it has no lowering
-stage; M1 introduces it with the first desugarings.
+Rewrites the bound tree into a form the emitter can translate one node at a time: loops into one loop form, compound
+assignment into plain assignment, struct and sum-type values into their scalar components (4.1), `match` into decision
+trees (4.4), closures into runtime capture storage (M6, 5.12), and coroutine bodies into state machines (M10).
 
-### 3.5 Emitter *(M0)*
+M1's stage is `internal.lowering.Lowerer`, between the checker and the emitter. It rewrites:
 
-Translates the bound (later lowered) tree with `java.lang.classfile`. The emitter is organised by script construct
+- `while c body` into a loop node with an optional condition, a body and a step, without a condition when `c` is a
+  constant expression with the value `true` (so the emitter emits no test and binds no unreachable exit label);
+- `for i in a..b` into a block that stores `a` in the loop variable and `b` in a hidden local (evaluated once, left to
+  right) and a loop with the condition `i < end` and the step `i = i + 1`; `for i in a..=b` into a guard `i <= end`
+  tested once and a loop without condition whose step leaves when `i == end` before incrementing, so `i32.max` is
+  never exceeded. The synthesised code carries the `for` header's span and line;
+- `x op= e` into `x = x op e`, keeping the operator's span so that a trap reports its line;
+- an interpolation into the text form of each non-string part (`TextForms.of`) joined by `Strings.interpolate`,
+  dropping empty pieces (a single remaining part is just its text);
+- a conversion to the value's own type into its operand;
+- statements after one that cannot complete normally, and the trailing value of a block whose end is unreachable,
+  into nothing (the checker has reported and checked them).
+
+The lowered tree uses the bound tree's record types (a lowered module is a `BoundModule` containing only the lowered
+subset), so later milestones add rules without a second tree hierarchy; the emitter rejects a node lowering removes
+with an internal error. Short-circuit `&&` and `||` and `if` expressions stay as nodes that the emitter translates
+directly into branches: they are already one-node-at-a-time translations. The emitter also uses each bound
+statement's "completes normally" flag, computed by the checker, to emit no `goto` after a branch that cannot complete
+and to bind no label past the last instruction. Lowering also leaves no code after an expression that cannot complete
+normally (a value block or `if` value that always returns, or an operation that evaluates one): such an expression
+becomes a block of the operands evaluated up to it, and its statement keeps only that block. The emitter thus never
+emits dead code. The Class-File API is set to keep dead code, so it rejects any it is given when it computes the stack
+maps, and the emitter reports that as an internal error: patching it instead would replace it with an `athrow` whose
+stack map names `Throwable`, a type the allowlist (5.4) does not have, and turn a compiler bug into a sandbox rejection.
+
+### 3.5 Emitter *(M0, functions and locals M1)*
+
+Translates the lowered tree with `java.lang.classfile`. The emitter is organised by script construct
 (`emitBinaryArithmetic`, `emitPrintCall`, `emitStringConcatenation`...), each method commenting the operand stack where
 it is not obvious. Stack map frames are generated by the Class-File API. Every class gets a `SourceFile` attribute
-(the source name), a `LineNumberTable`, and from M1 a `LocalVariableTable` with script variable names, so stack
-traces and Java debuggers show script lines and variables.
+(the source name), a `LineNumberTable`, and a `LocalVariableTable` with script variable names, so stack traces and
+Java debuggers show script lines and variables. Line entries mark each statement, each call, each trapping operator,
+each condition of `if` and `while`, each loop step and each `return`. Every script local, parameter and `for` loop
+variable has a `LocalVariableTable` entry with its script name, its JVM descriptor (`Z` for a `bool`, as javac emits)
+and the code range of its scope; locals the lowering introduces (the end bound of a `for`) are not listed. A local's
+scope-end label is always bound, even after code that cannot complete, since the Class-File API rejects an entry with
+an unbound label. Slots are allocated in stack order and reused after their block ends; every M1 value takes one
+slot.
 
 Mapping of the script types to the JVM:
 
@@ -173,7 +215,16 @@ Mapping of the script types to the JVM:
 
 Each module compiles to one class; its top-level functions become `static` methods, its initialiser a static method
 `$initialize` (from M2, each module variable's initialiser also gets its own method, see 5.13). Generated classes are
-never instantiated and have no static state (5.2).
+never instantiated and have no static state (5.2). A function's method is named after the function, has the JVM types
+of its parameters and its return type (`void` for unit), is `public` if the function is exported and `private`
+otherwise, and has a `MethodParameters` attribute with the parameter names. A call within the module is an
+`invokestatic` of that method (5.5).
+
+**Loops under pending operands.** HotSpot cannot compile a loop on-stack (OSR) while values sit on the operand stack
+beneath it, so a long loop inside a value block with a pending operand (`1 + { while ... { } 2 }`) runs interpreted
+until its method is compiled as a whole (about ten times slower for a loop in code that runs once). Hot functions are
+compiled whole and are not affected; module initialisers and, from M2, cold snippets are. Writing the loop as a
+statement before the expression avoids it; the operand spilling planned with `match` (M4) removes the cause.
 
 **Class hierarchy for stack maps.** Generating stack map frames needs the superclass chain of every reference type
 that meets at a branch merge. The emitter passes the Class-File API a `ClassHierarchyResolver` built from the `Class`
@@ -184,17 +235,30 @@ resource.
 **JVM limits.** A method has at most 255 parameter slots and 64 KiB of code, and a class at most 65535 constant-pool
 entries. The compiler reports a diagnostic, never a JVM error, when a script function's scalarised parameters exceed
 the slot limit; it splits large module initialisers into one method per statement group and large decision trees into
-helper methods, so that ordinary scripts never reach the code-size limit. Milestone 0 implements the parts that apply to
-it (`ModuleSizeCheck`): initialisers are split into methods of a bounded estimated size; a statement too large for one
-method, or a module with too many constants, is error `E0209`; a string literal over the 65535-byte constant limit is
-error `E0010`; and a safety net turns any limit the Class-File API still rejects into `E0209`. Expressions are limited
-to 256 levels of nesting (`E0105`, 3.2), which also bounds the recursion of every compiler stage.
+helper methods, so that ordinary scripts never reach the code-size limit. Milestones 0 and 1 implement the parts that
+apply to them in `ModuleSizeCheck`, which runs on the lowered tree. It estimates code generously, as 16 bytes per node
+(more than any node emits: the largest, a string ordering, emits eleven, which `ModuleSizeCheckTest` checks against
+real classes). Initialisers are split into methods of at most about 32,000 estimated bytes and 1,000 statements; each
+function is estimated separately, and a statement or function too large for one method is error `E0209`, naming the
+function. The constant-pool estimate (budget 60,000 entries) counts, besides a fixed allowance, each initialiser part,
+each function's name, descriptor and method reference, the name and descriptor of each `LocalVariableTable` entry
+(which `MethodParameters` shares) and each string constant; a module beyond it, which also covers a module with more
+functions than a class can hold, is `E0209`, as is a module whose distinct string constants (literals and folded
+constants) exceed 8 MiB of modified UTF-8. A function with more than 255 parameters is `E0234` (every M1 type takes one
+slot). A string literal or folded constant over the 65535-byte constant limit is error `E0010`; and a safety net turns
+any limit the Class-File API still rejects into `E0209`. Code is limited to 256 levels of nesting (`E0105`,
+LANGUAGE.md 6.1), which also bounds the recursion of every compiler stage; `CompilerStackTest` compiles the deepest
+accepted programs on a 512 KiB thread stack.
 
 ### 3.6 Diagnostics *(M0, rendering M1)*
 
-`Diagnostic` records severity, a stable code (`E` + number for errors, `W` + number for warnings), the message, and the
-`SourceSpan` with source name, line and column (1-based; columns count UTF-16 code units). `Diagnostic.render()`
-produces the human form with a source snippet and a caret line (M1):
+`Diagnostic` records severity, a stable code (`E` + number for errors, `W` + number for warnings), the message, the
+`SourceSpan` with source name, line and column (1-based; columns count UTF-16 code units), and the text of the source
+line where it starts (without its line terminator), so that a diagnostic is a small, self-contained value a host can
+log or send to an editor. Warnings never fail a load, and `Vm.load` does not report them yet: M2's `CompiledModule`
+exposes them (milestone 0 design, section 3). `toString()` gives the one-line form `name:line:column: error E0202:
+message`, which `CompilationException`'s message uses. `Diagnostic.render()` produces the human form with a source
+snippet and a caret line:
 
 ```
 error[E0202]: operator '+' cannot be applied to 'i32' and 'f32'
@@ -204,8 +268,23 @@ error[E0202]: operator '+' cannot be applied to 'i32' and 'f32'
    |                 ^^^^^^^^^^^^
 ```
 
+The gutter is as wide as the line number. The carets mark the span on its first line, one per code point, at least
+one (a missing `;` has an empty span). The caret line is padded with one space per code point before the column and
+copies the source line's tabs, so the carets line up in a terminal, except after characters a terminal shows double
+width (CJK, emoji). A source line longer than 120 code units is shown as a window around the column, with `...`
+marking the cut ends, so rendering a minified one-line script stays readable and proportional to the window.
+
+**Bounded memory.** A hostile script must not make diagnostics exhaust memory. `SourceText` creates each line's text
+at most once, and every diagnostic on that line shares it, so the line texts are never larger than the source.
+`DiagnosticBag` records at most 100 errors and, separately, at most 100 warnings: the 101st error is replaced by one
+final error `E0236` (`too many errors; stopping after 100`) and the 101st warning by one final warning `W0003`, each at
+the span of the diagnostic it replaces, and later ones are ignored. So the cap never turns a valid module with many
+warnings into a failure. The stages keep running (their work is bounded by the source size), but nothing more is
+stored. The bag stores each report's code, span and arguments and formats the message only when the diagnostics are
+read, so no JDK formatting class is first initialised deep in the compiler's recursion.
+
 Diagnostic codes and messages are listed in `docs/DIAGNOSTICS.md` from M0 on; every diagnostic has at least one script
-test.
+test, except `E0209`, which is tested from Java (its scripts would be megabytes).
 
 ## 4. Data layout *(M4, M5)*
 
@@ -414,6 +493,10 @@ descriptor:
 | Member                                          | Why                                                          | Milestone |
 |-------------------------------------------------|--------------------------------------------------------------|-----------|
 | `String.equals(Object)Z`, `String.length()I`, `String.hashCode()I` | string comparison, `length`, string `match` | M0, M1, M4 |
+| `String.compareTo(String)I`                     | string ordering (`< <= > >=`)                                | M1        |
+| `String.startsWith(String)Z`, `String.endsWith(String)Z` | string methods that allocate nothing                | M1        |
+| `Strings.substring`, `Strings.contains`, `Strings.trim`, `Strings.interpolate` (two, three and four `String` parameters, and `String[]`) | string methods and interpolation; those that create strings are M8's allocation points (5.7); `contains` wraps `String.contains`, whose `CharSequence` parameter would otherwise widen the type list | M1 |
+| `DeterministicMath`: every form of the `math` functions (`CompilerRuntime.MATH_FUNCTIONS`) and `isFinite(F)Z` | the math library (LANGUAGE.md 14.3); `x.isFinite()` through a helper rather than `Float.isFinite`, to keep JDK classes off the list (`x.isNaN()` is `x != x`, no call) | M1 |
 | `MethodHandle.invokeExact` (any descriptor)     | calling a function value's VM-owned target (signature-polymorphic) | M6  |
 | `Object.<init>()V`                              | constructors of generated adapter classes (5.5)              | M2        |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
@@ -421,10 +504,10 @@ descriptor:
 In milestone 0 the list holds exactly what M0's code uses: the types `Object`, `String`, `MethodHandles$Lookup` and
 `Class` (bootstrap descriptors only) and the support classes `Linkage`, `VmServices`, `TextForms`, `IntegerArithmetic`
 and `Strings`; the members `Linkage.entry` (bootstrap only), `VmServices.print`, the three `TextForms.of`,
-`IntegerArithmetic.divide` and `remainder`, `Strings.concat` and `String.equals`. The other rows above are added by the
-milestones that need them. Every addition to the list is a reviewed change to `CompilerRuntime` and to this table.
-Scripts can never obtain a `Class`, `Lookup` or `MethodHandle`, and can never name any class of this list unless the
-host also declared it.
+`IntegerArithmetic.divide` and `remainder`, `Strings.concat` and `String.equals`. Milestone 1 adds the support class
+`DeterministicMath` and the members of the M1 rows above. The other rows are added by the milestones that need them.
+Every addition to the list is a reviewed change to `CompilerRuntime` and to this table. Scripts can never obtain a
+`Class`, `Lookup` or `MethodHandle`, and can never name any class of this list unless the host also declared it.
 
 **Enforcement test:** the script test runner walks the constant pool of every class it compiles with the Class-File API:
 every class entry must be the class itself, a declared class, a boundary type or a listed type; every field, method and
@@ -450,7 +533,7 @@ loader's filter (5.3) is a second, class-level line of defence.
   type) in its own unit loader, which resolves the declared interface; it calls the script function through the VM's
   call site, never by naming the module's class, so a hot reload does not keep old module classes alive.
 
-### 5.6 Traps *(M0 minimal, M3, M8)*
+### 5.6 Traps *(M0 minimal, M1, M3, M8)*
 
 A trap is a `ScriptTrap` (a `RuntimeException`) with a `TrapKind`, a message, the module at fault, a script stack trace
 and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw
@@ -458,7 +541,39 @@ them. The script stack trace is computed from the Java stack trace by keeping th
 a unit loader (5.3) and mapping them to module, function and line through the `SourceFile` and `LineNumberTable`
 attributes. Integer division and remainder compile to calls of small runtime helpers (`IntegerArithmetic.divide(int,
 int)`) that test for zero and trap before dividing; the JIT inlines them, the trap is precise, and the JVM's own
-`ArithmeticException` never occurs.
+`ArithmeticException` never occurs. `Strings.substring` checks its bounds the same way and traps with
+`index out of bounds` (M1).
+
+**Call-depth fallback (M1).** Until M8 counts call depth (5.7), a `StackOverflowError` raised by script code is caught
+where the VM enters script code, after the stack has unwound, and becomes a `call depth exceeded` trap
+(`CallDepth.trap`) whose cause is the error. The entry points are the code that runs a module initialiser
+(`ModuleInstaller`) and the internal lookup of exported functions (`VmRuntime.exportedFunction`), whose handle is
+wrapped with `MethodHandles.catchException`. The trap copies its cause's Java stack trace, so its script stack trace
+is the overflow's; the JVM keeps at most 1024 frames of it by default, so the outermost frames of a deep recursion may
+be missing. The fallback has two weaknesses that M8's counted limit removes: the depth at which recursion traps
+depends on the thread's stack size and on whether frames are interpreted or compiled, so it differs between machines;
+and the overflow can strike inside host code a script calls (in M1, the `PrintSink`), leaving host state half-updated.
+M8's limit must therefore be on by default and leave enough stack for host code.
+
+**Runtime warm-up (M1).** A `StackOverflowError` thrown while the JVM runs a class's static initialiser marks that
+class as failed for the rest of the process. A hostile script could recurse to near the end of the stack and then make
+the first call that initialises a class (a trap class, or the JDK's float formatting behind `Float.toString`). So the
+runtime support classes have no static initialisers (a test reads their class files to check it), and `RuntimeWarmUp`
+runs once per process, from a static initialiser of `VmRuntime`, before any script runs: it calls every support method
+generated code can reach on every path (each `TextForms.of`, each `Strings` method on Latin-1 and UTF-16 strings, the
+`String` members of the allowlist, each `DeterministicMath` function, the trapping paths of the division helpers and
+`substring`, and `print` through a `VmServices`), and creates a trap of each kind, so that every class behind them, the
+JDK's included, is initialised and linked; `sin`, `cos` and `tan` also run on a large angle, whose reduction needs
+classes of its own. It then compiles a tiny module and runs it in a unit of its own, as a VM installs one; the module
+prints, calls a function and traps in it, which links what only generated code reaches: the dynamic constant of the
+VM's services (5.2), whose bootstrap links method handles, and script stack traces with frames.
+`RuntimeWarmUpTest` checks that every support method of the allowlist is called; `WarmUpCoverageTest` logs class
+initialisation in a child JVM and checks that, after the warm-up, calling every support method with extreme arguments
+(NaN, infinities, subnormals, huge angles, empty and UTF-16 strings, out-of-range indexes) and running an installed
+module that prints, calls functions, traps and overflows the stack initialises no class. A test in an interpreted-only
+child JVM finds the edge of the stack with calls that skip the helpers, then calls a script function that traps and
+calls every helper from just above the edge downward, one depth at a time, so that the first call to reach the
+helpers runs them at the edge; it then checks that the VM and a new VM still run every helper and trap normally.
 
 **Java boundary (M3).** Each call of a Java method is covered by an exception-table entry emitted in the generated
 code, catching `java.lang.Exception`: an exception the host mapped to a result for that method becomes an `Err` value
@@ -495,9 +610,13 @@ function entry and at loop back-edges and trapped at zero; call depth is increme
 with a default limit low enough (decided and measured in M8, in the order of a few hundred frames) to stay well inside a
 default thread stack, and `StackOverflowError` mapped to the same trap as a fallback (5.6). Allocation is charged at the
 runtime library's allocation points, which are the **only** places script code creates strings or collection storage:
-string concatenation and interpolation go through runtime helpers (`Strings.concat`, and an interpolation helper in M1)
-that check the result length against the cap before allocating, never through `String.concat` or `StringConcatFactory`
-emitted directly. The VM-size cap applies to the size of the state the VM holds, not to what was ever allocated: each
+`Strings` (concatenation, interpolation, `substring`, `trim`) and `TextForms` (the text forms of numbers and `bool`
+that `print`, `string(...)` and interpolation use). String concatenation and interpolation go through these helpers
+(`Strings.concat`, `Strings.interpolate`), which check the result length against the cap before allocating, never
+through `String.concat` or `StringConcatFactory` emitted directly. The math library is not allocation-free:
+`StrictMath.sin`, behind `math.sin`, allocates 32 bytes per call for its argument reduction (measured by M1's
+benchmarks), so M8 must count or avoid such allocations in `DeterministicMath`. The VM-size cap applies to the size
+of the state the VM holds, not to what was ever allocated: each
 cell and each collection's storage keeps the accounted size of its current content, and a write that replaces a value
 subtracts the old size and adds the new one, so the VM's total follows its live state. Shared copy-on-write storage is
 counted once per holder, so the total may overestimate, never underestimate, the size of a save. An engine setting
@@ -590,8 +709,15 @@ version.
 ### 5.14 Determinism
 
 - `f32` arithmetic is Java `float` arithmetic, which is strict IEEE 754 since Java 17.
-- Math functions use `StrictMath` (fdlibm), computed in `double` and rounded to `float`.
+- Math functions use `StrictMath` (fdlibm), computed in `double` and rounded to `float`; their precision is pinned by
+  a test against a high-precision `BigDecimal` reference and by a golden table of exact result bits.
 - Text forms use `Integer.toString` and `Float.toString`, both specified exactly.
+- String operations work on UTF-16 code units only (ordering is `String.compareTo`). There is no case mapping: the
+  JDK's case mappings follow the Unicode version of the running Java release, which changes between releases
+  (LANGUAGE.md 6.5).
+- NaN bits are never observable: comparisons treat every NaN alike, the text form is `NaN`, and no operation converts
+  a float to its bits. Different arithmetic paths may produce NaNs with different bits on different JVMs, so the save
+  format (M7) must write every NaN in one canonical form for saves to be byte-identical across machines.
 - No hash-ordered iteration is visible to scripts: maps iterate in insertion order; string hashing uses the specified
   `String.hashCode`.
 - The VM's random generator is a small, specified algorithm implemented in the runtime library (not

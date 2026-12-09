@@ -1,0 +1,3 @@
+// `^` is the bitwise exclusive or of two `i32`s.
+print(12 ^ 10); // expect: 6
+print(-1 ^ 0); // expect: -1

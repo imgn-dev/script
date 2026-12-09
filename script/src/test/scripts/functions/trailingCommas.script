@@ -1,0 +1,5 @@
+// A trailing comma is allowed after the last parameter and the last argument.
+fn add(a: i32, b: i32,) -> i32 {
+    return a + b;
+}
+print(add(1, 2,)); // expect: 3

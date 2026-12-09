@@ -1,0 +1,7 @@
+// `i32(x)` drops the fraction, towards zero.
+{
+    let x = 3.9;
+    print(i32(x)); // expect: 3
+    print(i32(-x)); // expect: -3
+    print(i32(0.5)); // expect: 0
+}

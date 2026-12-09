@@ -1,0 +1,5 @@
+// String constants concatenate at compile time.
+const greeting = "Hello, " + "world";
+const shout = greeting + "!";
+print(shout); // expect: Hello, world!
+print(shout == "Hello, world!"); // expect: true

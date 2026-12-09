@@ -1,0 +1,5 @@
+// A function and a constant cannot have the same name.
+fn speed() -> i32 {
+    return 1;
+}
+const speed = 2; // expect error E0214: 'speed' is already defined in this scope

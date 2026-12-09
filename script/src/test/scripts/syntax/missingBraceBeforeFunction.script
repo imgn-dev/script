@@ -1,0 +1,7 @@
+// A function missing its closing brace ends where the next declaration starts in the first column.
+fn first() {
+    print(1);
+fn second() {
+    print(missing); // expect error E0201: unknown name 'missing'
+}
+// expect error E0102 at 3:14: expected '}', found 'fn'

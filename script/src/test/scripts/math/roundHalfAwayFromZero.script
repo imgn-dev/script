@@ -1,0 +1,9 @@
+// Halves round away from zero.
+{
+    let half = 0.5;
+    print(math.round(half)); // expect: 1.0
+    print(math.round(-half)); // expect: -1.0
+    print(math.round(2.5)); // expect: 3.0
+    print(math.round(-2.5)); // expect: -3.0
+    print(math.round(8388607.5)); // expect: 8388608.0
+}

@@ -1,0 +1,6 @@
+// A function without a return type returns when its body ends.
+fn show(x: i32) {
+    print(x);
+}
+show(1); // expect: 1
+print("after"); // expect: after

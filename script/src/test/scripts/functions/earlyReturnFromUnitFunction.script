@@ -1,0 +1,10 @@
+// return; leaves a function without a return type early.
+fn check(x: i32) {
+    if x < 0 {
+        print("negative");
+        return;
+    }
+    print("ok");
+}
+check(-1); // expect: negative
+check(1); // expect: ok

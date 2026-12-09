@@ -1,0 +1,6 @@
+// A range in parentheses is still a range.
+for i in (0..2) {
+    print(i);
+}
+// expect: 0
+// expect: 1

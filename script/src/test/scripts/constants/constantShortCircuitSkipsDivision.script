@@ -1,0 +1,5 @@
+// The right operand of `&&` and `||` is not evaluated when the left one decides, so it may divide by zero.
+const no = false && 1 / 0 == 0;
+const yes = true || 1 % 0 == 0;
+print(no); // expect: false
+print(yes); // expect: true

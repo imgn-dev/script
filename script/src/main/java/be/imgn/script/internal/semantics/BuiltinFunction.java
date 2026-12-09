@@ -1,0 +1,43 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/// A built-in callable: a method or property of a built-in type (`x.isNaN()`, `s.length`), or a function of a
+/// namespace (`math.sqrt(x)`).
+///
+/// @param name its name in scripts
+/// @param receiverType the type of the value it is called on, or `null` for a function of a namespace
+/// @param parameterTypes the types of its arguments, after the receiver
+/// @param resultType the type of its result
+/// @param property whether it is used without parentheses (`s.length`) rather than called
+/// @param compilation how the code generator compiles a call of it
+public record BuiltinFunction(
+        String name,
+        @Nullable ScriptType receiverType,
+        List<ScriptType> parameterTypes,
+        ScriptType resultType,
+        boolean property,
+        Compilation compilation) {
+
+    public BuiltinFunction {
+        parameterTypes = List.copyOf(parameterTypes);
+    }
+
+    /// How a call of a built-in compiles: the receiver, if any, and the arguments are on the stack first.
+    public sealed interface Compilation permits Helper, ArrayHelper, Inline {}
+
+    /// A call of an allowlisted method: a static helper, or an instance method of the receiver.
+    public record Helper(RuntimeMember member) implements Compilation {}
+
+    /// A call of a static helper that takes the arguments, all strings, as one `String[]`.
+    public record ArrayHelper(RuntimeMember member) implements Compilation {}
+
+    /// A short instruction sequence emitted in place of a call.
+    public enum Inline implements Compilation {
+        /// `x.isNaN()`: `x != x`, computed as `fcmpl` of `x` with itself, which is -1 for NaN and 0 otherwise,
+        /// negated.
+        IS_NAN
+    }
+}

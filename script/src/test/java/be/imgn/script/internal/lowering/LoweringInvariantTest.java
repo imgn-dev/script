@@ -1,0 +1,197 @@
+package be.imgn.script.internal.lowering;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.semantics.BoundBlock;
+import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundIfArm;
+import be.imgn.script.internal.semantics.BoundModule;
+import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.Checker;
+import be.imgn.script.internal.semantics.ExpressionCompletion;
+import be.imgn.script.internal.syntax.Lexer;
+import be.imgn.script.internal.syntax.Parser;
+import be.imgn.script.internal.syntax.SourceText;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/// Walks lowered trees for the invariant stated by [Completion]: in a block, nothing follows a statement that cannot
+/// complete normally; and an expression that cannot complete normally is a block or an `if` at the top of an
+/// expression tree (a statement's expression, a stored or returned value, a block's value), never an operand, an
+/// argument or a condition. Completion is judged by the checker's full analysis ([ExpressionCompletion]), not by the
+/// shallow [Completion#completes] that relies on the invariant.
+class LoweringInvariantTest {
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "fn add(a: i32, b: i32) -> i32 { return a + b; } fn f() -> i32 { return add(1, { return 7; 2 }); }",
+                "fn f() -> i32 { return { return 1; 2 }; }",
+                "fn f() -> i32 { return -{ return 1; 2 } * 3; }",
+                "fn f(c: bool) -> bool { return !{ return c; true }; }",
+                "fn f() -> i32 { print(\"a${1}b${{ return 4; 2 }}c\"); return 0; }",
+                "fn f() -> i32 { print(f32({ return 1; 2 })); return 0; }",
+                "fn f() -> i32 { let s = \" a \"; print(s.substring(0, { return 1; 1 })); return 0; }",
+                "fn f(c: bool) -> i32 { let r = c && { return 5; true }; print(r); return 6; }",
+                "fn f(c: bool) -> i32 { let r = { return 5; true } || c; print(r); return 6; }",
+                "fn f(c: bool) -> i32 { let r = c || { return 5; true } && c; print(r); return 6; }",
+                "fn f() -> i32 { let x = 1 < { return 1; 2 } && true; print(x); return 0; }",
+                "fn f(c: bool) -> bool { return c == { return true; false }; }",
+                "fn f() -> i32 { while ({ return 1; true }) { print(1); } }",
+                "fn f() -> i32 { for i in 0..({ return 2; 3 }) { print(i); } return 0; }",
+                "fn f() -> i32 { for i in ({ return 2; 0 })..=3 { print(i); } return 0; }",
+                "fn f() -> i32 { var n = 1; n += { return 3; 1 }; return n; }",
+                "fn f(c: bool) -> i32 { if c { return 0; } else if ({ return 2; c }) { print(1); } else { } }",
+                "fn f(c: bool) -> i32 { if ({ return 1; c }) { print(1); } }",
+                "fn f(c: bool) -> i32 { print(if c { return 1; 0 } else { return 2; 0 }); return 3; }",
+                "fn f(c: bool) -> i32 { let v = if c { 1 } else if ({ return 2; c }) { 3 } else { 4 }; return v; }",
+                "fn f(c: bool) -> i32 { let v = if c { return 1; 0 } else { 2 }; return v; }",
+                "fn f() -> i32 { let v = { let w = { return 1; 2 }; w }; return v; }",
+                "fn f() -> i32 { while true { let v = { return 8; 1 }; break; } }",
+                "fn f() { var s = \"\"; s = string({ return; 1 }); print(s); }",
+                "fn f() { let v = 1 + { return; 2 }; let w = { let z = v; z }; print(w); }",
+                "fn f() -> i32 { print({ while true { } 1 } + 2); }",
+                "fn f() -> i32 { let v = { { return 1; } 2 }; return v; }",
+                "fn f() -> i32 { let v = { while true { if 1 > 2 { break; } } 1 }; return v + { while true { } 2 }; }",
+                "fn f(c: bool) -> i32 { let v = if c { 1 } else { while true { } 2 }; return v; }",
+                "print(1); print(1 + { while true { } 2 }); print(3);",
+                "if ({ while true { } true }) { print(1); } print(2);",
+                "{ let v = { while true { } \"a\" }.length; print(v); }"
+            })
+    void nothingFollowsWhatCannotCompleteNormally(String text) {
+        var walker = new InvariantWalker();
+        var module = lower(text);
+
+        for (var function : module.functions()) {
+            walker.block(function.body());
+        }
+        walker.statements(module.statements());
+
+        assertThat(walker.violations).isEmpty();
+        assertThat(walker.statementsThatCannotComplete).isPositive();
+    }
+
+    private static BoundModule lower(String text) {
+        var source = new SourceText("test.script", text);
+        var bag = new DiagnosticBag(source);
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", bag);
+        // Every case has unreachable code, a warning.
+        assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
+        return Lowerer.lower(module);
+    }
+
+    /// Collects the places where a lowered tree breaks the invariant.
+    private static final class InvariantWalker {
+
+        private final List<String> violations = new ArrayList<>();
+        private int statementsThatCannotComplete;
+
+        void block(BoundBlock block) {
+            statements(block.statements());
+            var value = block.value();
+            if (value == null) {
+                return;
+            }
+            if (!block.statements().stream().allMatch(BoundStatement::completesNormally)) {
+                violations.add("a value after a statement that cannot complete: " + value);
+            }
+            top(value);
+        }
+
+        void statements(List<BoundStatement> statements) {
+            for (var index = 0; index < statements.size(); index++) {
+                var statement = statements.get(index);
+                statement(statement);
+                if (!statement.completesNormally()) {
+                    statementsThatCannotComplete++;
+                    if (index < statements.size() - 1) {
+                        violations.add("a statement after one that cannot complete: " + statement);
+                    }
+                }
+            }
+        }
+
+        private void statement(BoundStatement statement) {
+            switch (statement) {
+                case BoundStatement.ExpressionStatement expression -> top(expression.expression());
+                case BoundStatement.CompoundAssignment _ -> violations.add("not lowered: " + statement);
+                case BoundStatement.Store store -> top(store.value());
+                case BoundStatement.Return returned -> optionalTop(returned.value());
+                case BoundStatement.BlockStatement block -> block(block.block());
+                case BoundStatement.If ifStatement -> arms(ifStatement.arms(), ifStatement.elseBlock());
+                case BoundStatement.Loop loop -> loop(loop);
+                case BoundStatement.Break _, BoundStatement.Continue _ -> {
+                    // No expression.
+                }
+                case BoundStatement.While _, BoundStatement.For _ -> violations.add("not lowered: " + statement);
+            }
+        }
+
+        private void loop(BoundStatement.Loop loop) {
+            var condition = loop.condition();
+            if (condition != null) {
+                operand(condition);
+            }
+            block(loop.body());
+            statements(loop.step());
+        }
+
+        private void arms(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {
+            for (var arm : arms) {
+                operand(arm.condition());
+                block(arm.block());
+            }
+            if (elseBlock != null) {
+                block(elseBlock);
+            }
+        }
+
+        private void optionalTop(@Nullable BoundExpression expression) {
+            if (expression != null) {
+                top(expression);
+            }
+        }
+
+        /// An expression at the top of an expression tree: it may not complete only if it is a block or an `if`.
+        private void top(BoundExpression expression) {
+            if (!ExpressionCompletion.completesNormally(expression)
+                    && !(expression instanceof BoundExpression.BlockValue)
+                    && !(expression instanceof BoundExpression.IfValue)) {
+                violations.add("an expression that cannot complete and is neither a block nor an if: " + expression);
+            }
+            children(expression);
+        }
+
+        /// An operand, an argument or a condition: it must complete.
+        private void operand(BoundExpression expression) {
+            if (!ExpressionCompletion.completesNormally(expression)) {
+                violations.add("an operand that cannot complete: " + expression);
+            }
+            children(expression);
+        }
+
+        private void children(BoundExpression expression) {
+            switch (expression) {
+                case BoundExpression.Unary unary -> operand(unary.operand());
+                case BoundExpression.Binary binary -> {
+                    operand(binary.left());
+                    operand(binary.right());
+                }
+                case BoundExpression.Conversion conversion -> operand(conversion.operand());
+                case BoundExpression.Call call -> call.arguments().forEach(this::operand);
+                case BoundExpression.BuiltinCall call -> call.arguments().forEach(this::operand);
+                case BoundExpression.Print print -> operand(print.argument());
+                case BoundExpression.BlockValue block -> block(block.block());
+                case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
+                case BoundExpression.Interpolation _ -> violations.add("not lowered: " + expression);
+                case BoundExpression.Literal _, BoundExpression.LocalRead _, BoundExpression.ErrorExpression _ -> {
+                    // A leaf.
+                }
+            }
+        }
+    }
+}

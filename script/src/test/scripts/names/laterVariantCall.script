@@ -1,0 +1,2 @@
+// Calling a variant of a later milestone is reported once.
+print(Some(1)); // expect error E0237: 'Some' is a built-in name that is not supported yet

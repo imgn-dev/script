@@ -1,0 +1,8 @@
+// Folded `i32` arithmetic wraps, as it does at run time.
+const max = 2147483647;
+const wrapped = max + 1;
+const minimum = -2147483647 - 1;
+print(wrapped); // expect: -2147483648
+const divided = minimum / -1;
+print(divided); // expect: -2147483648
+print(max * 2); // expect: -2

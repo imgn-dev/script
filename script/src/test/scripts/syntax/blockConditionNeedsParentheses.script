@@ -1,0 +1,5 @@
+// A block cannot start a condition without parentheses: its '{' would read as the start of the body.
+{
+    if { true } { // expect error E0101: expected an expression, found '{'
+    }
+}

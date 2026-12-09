@@ -1,0 +1,10 @@
+// `math.pow(x, y)` raises `x` to the power `y`.
+{
+    let two = 2.0;
+    print(math.pow(two, 10.0)); // expect: 1024.0
+    print(math.pow(two, 0.5)); // expect: 1.4142135
+    print(math.pow(two, -1.0)); // expect: 0.5
+    print(math.pow(-8.0, 1.0 / 3.0)); // expect: NaN
+    print(math.pow(0.0, 0.0)); // expect: 1.0
+    print(math.pow(10.0, 39.0)); // expect: Infinity
+}

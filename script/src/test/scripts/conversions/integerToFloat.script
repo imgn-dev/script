@@ -1,0 +1,6 @@
+// `f32(x)` converts an `i32` to the nearest `f32`.
+{
+    let n = 3;
+    print(f32(n)); // expect: 3.0
+    print(f32(-7) / 2.0); // expect: -3.5
+}

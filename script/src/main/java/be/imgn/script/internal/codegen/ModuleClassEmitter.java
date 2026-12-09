@@ -14,8 +14,8 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 
 /// Generates the class of a module (DESIGN.md 3.5): a public final class `script.<module>` with no fields and no
-/// constructor, whose static method `$initialize` runs the module's top-level statements. State lives in the VM, never
-/// in the class.
+/// constructor, whose static method `$initialize` runs the module's top-level statements, and with one static method
+/// per function ([FunctionEmitter]). State lives in the VM, never in the class.
 public final class ModuleClassEmitter {
 
     /// The package of every generated class.
@@ -23,6 +23,9 @@ public final class ModuleClassEmitter {
 
     private static final MethodTypeDesc INITIALIZER_TYPE = MethodTypeDesc.of(CD_void);
     private static final int PUBLIC_STATIC = ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC;
+
+    /// Part of the message of the Class-File API when it cannot compute a stack map frame for dead code.
+    private static final String DEAD_CODE = "dead code";
 
     private ModuleClassEmitter() {}
 
@@ -32,15 +35,35 @@ public final class ModuleClassEmitter {
     }
 
     /// Returns the class file of `module`.
+    ///
+    /// @throws IllegalStateException if the code of `module` has dead code, which lowering should have removed
+    /// @throws IllegalArgumentException if the class exceeds a JVM limit
     public static byte[] emit(BoundModule module) {
         var classDescriptor = ClassDesc.of(classNameOf(module.moduleName()));
-        return classFileApi().build(classDescriptor, classBuilder -> emitClass(classBuilder, module));
+        try {
+            return classFileApi().build(classDescriptor, classBuilder -> emitClass(classBuilder, module));
+        } catch (IllegalArgumentException exception) {
+            // The Class-File API reports dead code and JVM limits with the same exception type; only its message
+            // tells them apart. Dead code is a compiler bug, which must not pass for a module that is too large.
+            var message = exception.getMessage();
+            if (message != null && message.contains(DEAD_CODE)) {
+                throw new IllegalStateException(
+                        "lowering left dead code in module '" + module.moduleName() + "'", exception);
+            }
+            throw exception;
+        }
     }
 
     /// Returns the Class-File API configured with the class hierarchy of the compiler runtime, which it needs to
     /// compute stack map frames, and which tests also use to verify generated classes.
+    ///
+    /// Dead code is kept, so the API rejects it when it computes the stack maps: lowering removes every instruction
+    /// that cannot run (design 9.3), and patching dead code would hide a disagreement between the checker and
+    /// lowering behind an `athrow` whose stack map names `Throwable`, which the sandbox audit rejects.
     public static ClassFile classFileApi() {
-        return ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(CompilerRuntime.classHierarchyResolver()));
+        return ClassFile.of(
+                ClassFile.ClassHierarchyResolverOption.of(CompilerRuntime.classHierarchyResolver()),
+                ClassFile.DeadCodeOption.KEEP_DEAD_CODE);
     }
 
     private static void emitClass(ClassBuilder classBuilder, BoundModule module) {
@@ -48,6 +71,10 @@ public final class ModuleClassEmitter {
                 .withVersion(ClassFile.JAVA_25_VERSION, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(module.source().name()));
+        var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
+        for (var function : module.functions()) {
+            FunctionEmitter.emit(classBuilder, module.source(), moduleClass, function);
+        }
         var statementGroups = ModuleSizeCheck.splitIntoMethods(module.statements());
         if (statementGroups.size() == 1) {
             emitInitializerPart(classBuilder, module, ScriptStacks.INITIALIZER_METHOD_NAME, statementGroups.getFirst());
@@ -70,9 +97,13 @@ public final class ModuleClassEmitter {
     private static void emitInitializerPart(
             ClassBuilder classBuilder, BoundModule module, String methodName, List<BoundStatement> statements) {
         classBuilder.withMethodBody(methodName, INITIALIZER_TYPE, PUBLIC_STATIC, code -> {
-            var statementEmitter = new StatementEmitter(new EmissionContext(code, module.source()));
+            var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
+            var statementEmitter = new StatementEmitter(new EmissionContext(code, module.source(), moduleClass, 0));
             statements.forEach(statementEmitter::emit);
-            code.return_();
+            // After a statement that cannot complete, such as `while true { }`, a return could never run.
+            if (statements.stream().allMatch(BoundStatement::completesNormally)) {
+                code.return_();
+            }
         });
     }
 

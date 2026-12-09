@@ -1,0 +1,5 @@
+// A string method must be called.
+{
+    let s = " abc ";
+    let t = s.trim; // expect error E0207: 'trim' is a function and must be called
+}

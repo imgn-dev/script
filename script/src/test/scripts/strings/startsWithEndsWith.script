@@ -1,0 +1,9 @@
+// `startsWith` and `endsWith` compare code units at either end.
+{
+    let s = "player.name";
+    print(s.startsWith("player.")); // expect: true
+    print(s.startsWith("name")); // expect: false
+    print(s.endsWith(".name")); // expect: true
+    print(s.endsWith("")); // expect: true
+    print("a".startsWith("ab")); // expect: false
+}

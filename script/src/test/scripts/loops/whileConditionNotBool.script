@@ -1,0 +1,3 @@
+// A while condition must be a bool.
+while "forever" { // expect error E0210: expected a value of type 'bool', found 'string'
+}

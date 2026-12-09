@@ -1,0 +1,12 @@
+// Top-level code after a value that cannot complete normally is compiled like a function's.
+{
+    if false {
+        let v = {
+            while true {
+            }
+            1 // expect warning W0002: unreachable code
+        };
+        print(v); // expect warning W0002: unreachable code
+    }
+    print("ok"); // expect: ok
+}

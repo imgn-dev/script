@@ -1,0 +1,12 @@
+// A value block whose own value cannot complete normally cannot complete either.
+fn nested() -> i32 {
+    let v = {
+        let w = {
+            return 1;
+            2 // expect warning W0002: unreachable code
+        };
+        w // expect warning W0002: unreachable code
+    };
+    return v; // expect warning W0002: unreachable code
+}
+print(nested()); // expect: 1

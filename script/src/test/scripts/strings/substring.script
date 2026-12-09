@@ -1,0 +1,7 @@
+// `s.substring(start, end)` takes the code units from `start` up to, not including, `end`.
+{
+    let s = "scripting";
+    print(s.substring(0, 6)); // expect: script
+    print(s.substring(6, s.length)); // expect: ing
+    print(s.substring(1, 2)); // expect: c
+}

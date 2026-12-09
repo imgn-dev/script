@@ -1,0 +1,5 @@
+// A function with one form reports the argument of the wrong type.
+{
+    let n = 2;
+    let root = math.sqrt(n); // expect error E0210: expected a value of type 'f32', found 'i32'
+}

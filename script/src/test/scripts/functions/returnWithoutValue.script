@@ -1,0 +1,4 @@
+// A function with a return type must return a value.
+fn score() -> i32 {
+    return; // expect error E0220: function 'score' returns a value of type 'i32', so 'return' needs one
+}

@@ -1,0 +1,6 @@
+// A local that shadows a parameter is allowed, with a warning.
+fn show(x: i32) {
+    let x = x * 2; // expect warning W0001: 'x' shadows a parameter
+    print(x);
+}
+show(4); // expect: 8

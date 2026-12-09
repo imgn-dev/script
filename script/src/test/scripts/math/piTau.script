@@ -1,0 +1,5 @@
+// `math.pi` and `math.tau` are the `f32` values nearest to pi and 2 pi; they are constants.
+const QUARTER_TURN = math.tau / 4.0;
+print(math.pi); // expect: 3.1415927
+print(math.tau); // expect: 6.2831855
+print(QUARTER_TURN == math.pi / 2.0); // expect: true

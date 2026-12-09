@@ -1,0 +1,10 @@
+// A constant in a block is visible from its declaration to the end of the block, as a local is.
+{
+    const step = 5;
+    print(step + 1); // expect: 6
+}
+fn twice(n: i32) -> i32 {
+    const factor = 2;
+    return n * factor;
+}
+print(twice(21)); // expect: 42

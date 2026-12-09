@@ -1,0 +1,11 @@
+// Conversions fold with the run-time semantics.
+const truncated = i32(-2.75);
+const saturated = i32(1.0e10);
+const fromNaN = i32(0.0 / 0.0);
+const rounded = f32(16777217);
+const text = string(1.5) + "/" + string(7) + "/" + string(false);
+print(truncated); // expect: -2
+print(saturated); // expect: 2147483647
+print(fromNaN); // expect: 0
+print(rounded); // expect: 1.6777216E7
+print(text); // expect: 1.5/7/false

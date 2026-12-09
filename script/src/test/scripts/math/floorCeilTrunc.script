@@ -1,0 +1,11 @@
+// `math.floor`, `math.ceil` and `math.trunc` round to an integer, down, up and toward zero.
+{
+    let x = 2.7;
+    print(math.floor(x)); // expect: 2.0
+    print(math.ceil(x)); // expect: 3.0
+    print(math.trunc(x)); // expect: 2.0
+    print(math.floor(-x)); // expect: -3.0
+    print(math.ceil(-x)); // expect: -2.0
+    print(math.trunc(-x)); // expect: -2.0
+    print(math.trunc(-0.5)); // expect: -0.0
+}

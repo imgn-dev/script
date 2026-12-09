@@ -1,0 +1,112 @@
+// Each operator gives the same value folded in a constant as computed at run time.
+const A = -7;
+const B = 2;
+const F = 7.5;
+const G = -0.25;
+const S = "ab";
+const T = "abc";
+const ADD = A + B;
+const SUBTRACT = A - B;
+const MULTIPLY = A * B;
+const DIVIDE = A / B;
+const REMAINDER = A % B;
+const NEGATE = -A;
+const FADD = F + G;
+const FSUBTRACT = F - G;
+const FMULTIPLY = F * G;
+const FDIVIDE = F / G;
+const FREMAINDER = F % G;
+const FNEGATE = -F;
+const LESS = A < B;
+const LESS_OR_EQUAL = A <= B;
+const GREATER = A > B;
+const GREATER_OR_EQUAL = A >= B;
+const EQUAL = A == B;
+const NOT_EQUAL = A != B;
+const FLESS = F < G;
+const FEQUAL = F == G;
+const FNOT_EQUAL = F != G;
+const NAN_EQUAL = 0.0 / 0.0 == 0.0 / 0.0;
+const NAN_NOT_EQUAL = 0.0 / 0.0 != 0.0 / 0.0;
+const ZEROS_EQUAL = -0.0 == 0.0;
+const SAME = S == T;
+const DIFFERENT = S != T;
+const JOINED = S + T;
+const AND = LESS && GREATER;
+const OR = LESS || GREATER;
+const NOT = !LESS;
+const BOOLS_EQUAL = LESS == GREATER;
+const BIT_AND = A & 6;
+const BIT_OR = A | 6;
+const BIT_XOR = A ^ 6;
+const BIT_NOT = ~A;
+const SHIFT_LEFT = A << 33;
+const SHIFT_RIGHT = A >> B;
+const SHIFT_RIGHT_UNSIGNED = A >>> B;
+const SLESS = S < T;
+const SLESS_OR_EQUAL = S <= T;
+const SGREATER = S > T;
+const SGREATER_OR_EQUAL = S >= T;
+const TO_I32 = i32(G * 10.0);
+const TO_F32 = f32(A);
+const I32_TEXT = string(A);
+const F32_TEXT = string(G);
+const BOOL_TEXT = string(LESS);
+const INTERPOLATED = "${A}/${F}/${LESS}/${S}";
+{
+    let a = -7;
+    let b = 2;
+    let f = 7.5;
+    let g = -0.25;
+    let s = "ab";
+    let t = "abc";
+    let nan = 0.0 / 0.0;
+    print(ADD == a + b); // expect: true
+    print(SUBTRACT == a - b); // expect: true
+    print(MULTIPLY == a * b); // expect: true
+    print(DIVIDE == a / b); // expect: true
+    print(REMAINDER == a % b); // expect: true
+    print(NEGATE == -a); // expect: true
+    print(FADD == f + g); // expect: true
+    print(FSUBTRACT == f - g); // expect: true
+    print(FMULTIPLY == f * g); // expect: true
+    print(FDIVIDE == f / g); // expect: true
+    print(FREMAINDER == f % g); // expect: true
+    print(FNEGATE == -f); // expect: true
+    print(LESS == (a < b)); // expect: true
+    print(LESS_OR_EQUAL == (a <= b)); // expect: true
+    print(GREATER == (a > b)); // expect: true
+    print(GREATER_OR_EQUAL == (a >= b)); // expect: true
+    print(EQUAL == (a == b)); // expect: true
+    print(NOT_EQUAL == (a != b)); // expect: true
+    print(FLESS == (f < g)); // expect: true
+    print(FEQUAL == (f == g)); // expect: true
+    print(FNOT_EQUAL == (f != g)); // expect: true
+    print(NAN_EQUAL == (nan == nan)); // expect: true
+    print(NAN_NOT_EQUAL == (nan != nan)); // expect: true
+    print(ZEROS_EQUAL == (-0.0 == g * 0.0)); // expect: true
+    print(SAME == (s == t)); // expect: true
+    print(DIFFERENT == (s != t)); // expect: true
+    print(JOINED == s + t); // expect: true
+    print(AND == (a < b && a > b)); // expect: true
+    print(OR == (a < b || a > b)); // expect: true
+    print(NOT == !(a < b)); // expect: true
+    print(BOOLS_EQUAL == ((a < b) == (a > b))); // expect: true
+    print(BIT_AND == a & 6); // expect: true
+    print(BIT_OR == a | 6); // expect: true
+    print(BIT_XOR == a ^ 6); // expect: true
+    print(BIT_NOT == ~a); // expect: true
+    print(SHIFT_LEFT == a << 33); // expect: true
+    print(SHIFT_RIGHT == a >> b); // expect: true
+    print(SHIFT_RIGHT_UNSIGNED == a >>> b); // expect: true
+    print(SLESS == (s < t)); // expect: true
+    print(SLESS_OR_EQUAL == (s <= t)); // expect: true
+    print(SGREATER == (s > t)); // expect: true
+    print(SGREATER_OR_EQUAL == (s >= t)); // expect: true
+    print(TO_I32 == i32(g * 10.0)); // expect: true
+    print(TO_F32 == f32(a)); // expect: true
+    print(I32_TEXT == string(a)); // expect: true
+    print(F32_TEXT == string(g)); // expect: true
+    print(BOOL_TEXT == string(a < b)); // expect: true
+    print(INTERPOLATED == "${a}/${f}/${a < b}/${s}"); // expect: true
+}

@@ -1,0 +1,5 @@
+// A loop whose condition never holds runs no iteration.
+while false {
+    print("never");
+}
+print("after"); // expect: after

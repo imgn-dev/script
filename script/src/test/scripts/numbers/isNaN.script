@@ -1,0 +1,9 @@
+// `x.isNaN()` is true only for NaN, which is not equal to itself.
+{
+    let nan = 0.0 / 0.0;
+    let one = 1.0;
+    print(nan.isNaN()); // expect: true
+    print(one.isNaN()); // expect: false
+    print(f32.nan.isNaN()); // expect: true
+    print((one / 0.0).isNaN()); // expect: false
+}

@@ -1,0 +1,11 @@
+// A range whose end is not past its start runs no iteration.
+for i in 3..3 {
+    print("never");
+}
+for i in 5..2 {
+    print("never");
+}
+for i in 5..=4 {
+    print("never");
+}
+print("done"); // expect: done

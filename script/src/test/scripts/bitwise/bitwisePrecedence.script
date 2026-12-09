@@ -1,0 +1,9 @@
+// The bitwise operators bind tighter than comparisons, unlike C: `flags & mask == 0` is `(flags & mask) == 0`.
+{
+    let flags = 6;
+    let mask = 1;
+    print(flags & mask == 0); // expect: true
+    print(1 | 2 ^ 3 & 4); // expect: 3
+    print(1 + 1 << 2); // expect: 8
+    print(1 << 2 & 4 | 8); // expect: 12
+}

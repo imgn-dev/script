@@ -1,0 +1,9 @@
+// The constants of the built-in types and of `math` are constant expressions.
+const range = i32.max - i32.min;
+const almostOne = 1.0 - f32.epsilon;
+const limit = f32(i32.max);
+print(range); // expect: -1
+print(almostOne); // expect: 0.9999999
+print(limit); // expect: 2.1474836E9
+const HALF_TURN = math.tau / 2.0;
+print(HALF_TURN == math.pi); // expect: true

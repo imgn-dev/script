@@ -1,0 +1,5 @@
+// After a syntax error, parsing resumes at a keyword that starts a statement on a new line.
+{
+    let a = 1 + 2 3 // expect error E0102: expected ';', found integer literal
+    let b = missing; // expect error E0201: unknown name 'missing'
+}

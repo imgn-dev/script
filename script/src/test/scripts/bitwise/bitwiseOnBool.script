@@ -1,0 +1,6 @@
+// The bitwise operators apply to `i32` only; `&&`, `||` and `!` are the logic operators.
+print(true & false); // expect error E0202: operator '&' cannot be applied to 'bool' and 'bool'
+print(true | false); // expect error E0202: operator '|' cannot be applied to 'bool' and 'bool'
+print(1.0 ^ 2.0); // expect error E0202: operator '^' cannot be applied to 'f32' and 'f32'
+print(1 << 2.0); // expect error E0202: operator '<<' cannot be applied to 'i32' and 'f32'
+print(~true); // expect error E0203: operator '~' cannot be applied to 'bool'

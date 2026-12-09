@@ -1,0 +1,6 @@
+// A string method checks the count and the types of its arguments.
+{
+    let s = "abc";
+    let a = s.substring(1); // expect error E0204: 'substring' expects 2 arguments but got 1
+    let b = s.contains(1); // expect error E0210: expected a value of type 'string', found 'i32'
+}

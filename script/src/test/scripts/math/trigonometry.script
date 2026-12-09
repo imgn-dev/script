@@ -1,0 +1,11 @@
+// `math.sin`, `math.cos` and `math.tan` take radians.
+{
+    let x = math.pi / 6.0;
+    print(math.sin(x)); // expect: 0.5
+    print(math.cos(x)); // expect: 0.8660254
+    print(math.tan(x)); // expect: 0.57735026
+    print(math.sin(0.0)); // expect: 0.0
+    print(math.cos(0.0)); // expect: 1.0
+    print(math.sin(math.pi)); // expect: -8.742278E-8
+    print(math.sin(1.0e30)); // expect: -0.79116344
+}

@@ -1,0 +1,330 @@
+package be.imgn.script.internal.syntax;
+
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.syntax.Expression.BinaryExpression;
+import be.imgn.script.internal.syntax.Expression.BlockExpression;
+import be.imgn.script.internal.syntax.Expression.BooleanLiteral;
+import be.imgn.script.internal.syntax.Expression.CallExpression;
+import be.imgn.script.internal.syntax.Expression.ErrorExpression;
+import be.imgn.script.internal.syntax.Expression.FloatLiteral;
+import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
+import be.imgn.script.internal.syntax.Expression.InterpolatedString;
+import be.imgn.script.internal.syntax.Expression.MemberAccess;
+import be.imgn.script.internal.syntax.Expression.NameExpression;
+import be.imgn.script.internal.syntax.Expression.ParenthesizedExpression;
+import be.imgn.script.internal.syntax.Expression.RangeExpression;
+import be.imgn.script.internal.syntax.Expression.StringLiteral;
+import be.imgn.script.internal.syntax.Expression.UnaryExpression;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/// Parses expressions: precedence climbing for binary operators (LANGUAGE.md 16.1), then prefix operators, postfix
+/// calls and primaries.
+///
+/// Each nesting level costs few stack frames (design 8.4): a parenthesis level is four ([#parseBinary(int)],
+/// [#parseUnary()], [#parsePrimary()], [#parseParenthesized()]), so that the deepest expression the nesting limit
+/// accepts parses on a modest thread stack.
+final class ExpressionParser {
+
+    private static final Map<TokenKind, BinaryOperator> BINARY_OPERATORS_BY_TOKEN = Arrays.stream(
+                    BinaryOperator.values())
+            .collect(Collectors.toUnmodifiableMap(BinaryOperator::tokenKind, Function.identity()));
+
+    private static final Map<TokenKind, UnaryOperator> UNARY_OPERATORS_BY_TOKEN = Arrays.stream(UnaryOperator.values())
+            .collect(Collectors.toUnmodifiableMap(UnaryOperator::tokenKind, Function.identity()));
+
+    private static final int LOWEST_PRECEDENCE = 1;
+
+    /// The level of `..` and `..=` (LANGUAGE.md 6.1): above comparisons, below the bitwise operators.
+    private static final int RANGE_PRECEDENCE = 5;
+
+    /// Below every precedence, for a token that is not a binary or range operator.
+    private static final int NO_OPERATOR = 0;
+
+    /// The magnitude of `i32.min`, the one integer literal that is only valid directly after a `-`.
+    private static final long MINIMUM_I32_MAGNITUDE = 2_147_483_648L;
+
+    private final TokenStream tokens;
+    private final Parser statements;
+
+    ExpressionParser(TokenStream tokens, Parser statements) {
+        this.tokens = tokens;
+        this.statements = statements;
+    }
+
+    Expression parseExpression() {
+        return parseBinary(LOWEST_PRECEDENCE);
+    }
+
+    /// Parses the condition of an `if` or `while`, where a `{` at the outer level opens the body (design 5.2).
+    Expression parseCondition() {
+        var wasInCondition = tokens.setInCondition(true);
+        try {
+            return parseExpression();
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
+    /// Precedence climbing: parses operands and every operator of at least `minimumPrecedence`. Each call is one level
+    /// of nesting, and each operator of a chain such as `1 + 1 + 1` adds a level, as nesting does.
+    private Expression parseBinary(int minimumPrecedence) {
+        if (!tokens.enterNesting()) {
+            return reportNestedTooDeeply();
+        }
+        try {
+            var left = parseUnary();
+            var precedence = precedenceAtCurrent();
+            var chainLength = 0;
+            while (precedence >= minimumPrecedence && !tokens.abandoned()) {
+                chainLength++;
+                if (tokens.nestingDepth() + chainLength > TokenStream.MAXIMUM_NESTING_DEPTH) {
+                    return reportNestedTooDeeply();
+                }
+                var operatorToken = tokens.advance();
+                var right = parseBinary(precedence + 1);
+                left = combine(left, operatorToken, right);
+                var nextPrecedence = precedenceAtCurrent();
+                if (nextPrecedence == precedence) {
+                    reportIfNotChainable(operatorToken.kind());
+                }
+                precedence = nextPrecedence;
+            }
+            return left;
+        } finally {
+            tokens.exitNesting();
+        }
+    }
+
+    /// Returns the precedence of the binary or range operator at the current token, or [#NO_OPERATOR].
+    private int precedenceAtCurrent() {
+        var kind = tokens.currentKind();
+        if (isRange(kind)) {
+            return RANGE_PRECEDENCE;
+        }
+        var operator = BINARY_OPERATORS_BY_TOKEN.get(kind);
+        return operator == null ? NO_OPERATOR : operator.precedence();
+    }
+
+    private static Expression combine(Expression left, Token operatorToken, Expression right) {
+        var span = left.span().to(right.span());
+        var kind = operatorToken.kind();
+        if (isRange(kind)) {
+            return new RangeExpression(left, kind == TokenKind.DOT_DOT_EQUAL, right, operatorToken.span(), span);
+        }
+        var operator = requireNonNull(BINARY_OPERATORS_BY_TOKEN.get(kind));
+        return new BinaryExpression(left, operator, operatorToken.span(), right, span);
+    }
+
+    /// Reports the operator at the current token if it follows `previous` at the same level and that level is not
+    /// associative: comparisons, equalities and ranges.
+    private void reportIfNotChainable(TokenKind previous) {
+        if (isRange(previous)) {
+            tokens.report(DiagnosticCode.RANGES_CHAINED, tokens.current().span());
+        } else if (!requireNonNull(BINARY_OPERATORS_BY_TOKEN.get(previous)).isChainable()) {
+            tokens.report(DiagnosticCode.CHAINED_COMPARISON, tokens.current().span());
+        }
+    }
+
+    private static boolean isRange(TokenKind kind) {
+        return kind == TokenKind.DOT_DOT || kind == TokenKind.DOT_DOT_EQUAL;
+    }
+
+    /// Parses prefix operators, then a primary and its postfix calls and member accesses. Each prefix operator is one
+    /// level of nesting (`!!!true` has three), as is each call (`f()()()` has three) and each member access (design
+    /// 8.4).
+    private Expression parseUnary() {
+        if (isNegativeIntegerLiteral()) {
+            return parseNegativeIntegerLiteral();
+        }
+        var operator = UNARY_OPERATORS_BY_TOKEN.get(tokens.currentKind());
+        if (operator != null) {
+            return parsePrefixOperation(operator);
+        }
+        var expression = parsePrimary();
+        var postfixDepth = 0;
+        while ((tokens.at(TokenKind.LEFT_PARENTHESIS) || tokens.at(TokenKind.DOT)) && !tokens.abandoned()) {
+            postfixDepth++;
+            if (tokens.nestingDepth() + postfixDepth > TokenStream.MAXIMUM_NESTING_DEPTH) {
+                expression = reportNestedTooDeeply();
+                break;
+            }
+            expression = tokens.at(TokenKind.DOT) ? parseMemberAccess(expression) : parseCallArguments(expression);
+        }
+        return expression;
+    }
+
+    private Expression parsePrefixOperation(UnaryOperator operator) {
+        if (!tokens.enterNesting()) {
+            return reportNestedTooDeeply();
+        }
+        try {
+            var operatorToken = tokens.advance();
+            var operand = parseUnary();
+            return new UnaryExpression(
+                    operator,
+                    operatorToken.span(),
+                    operand,
+                    operatorToken.span().to(operand.span()));
+        } finally {
+            tokens.exitNesting();
+        }
+    }
+
+    /// Returns whether the parser stands on a `-` directly before an integer literal that no postfix operator follows:
+    /// `-2147483648` is one negative literal, but `-1(2)` is the negation of `1(2)`, since postfix operators bind
+    /// tighter than prefix ones.
+    private boolean isNegativeIntegerLiteral() {
+        return tokens.at(TokenKind.MINUS)
+                && tokens.peek(1).kind() == TokenKind.INTEGER_LITERAL
+                && tokens.peek(2).kind() != TokenKind.LEFT_PARENTHESIS;
+    }
+
+    /// A `-` directly before an integer literal forms one negative literal, which is how `-2147483648` is written.
+    private Expression parseNegativeIntegerLiteral() {
+        var minus = tokens.advance();
+        var literal = tokens.advance();
+        // Hexadecimal and binary literals carry their 32-bit value; negation wraps, as i32 arithmetic does.
+        var negatedValue = (int) -literal.integerValue();
+        return new IntegerLiteral(negatedValue, minus.span().to(literal.span()));
+    }
+
+    private Expression parseMemberAccess(Expression receiver) {
+        tokens.advance();
+        var name = tokens.expect(TokenKind.IDENTIFIER);
+        if (name.kind() != TokenKind.IDENTIFIER) {
+            return new ErrorExpression(receiver.span().to(name.span()));
+        }
+        return new MemberAccess(
+                receiver, name.text(), name.span(), receiver.span().to(name.span()));
+    }
+
+    private Expression parseCallArguments(Expression callee) {
+        tokens.advance();
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            var arguments = new ArrayList<Expression>();
+            while (!tokens.at(TokenKind.RIGHT_PARENTHESIS) && !tokens.statementHasError()) {
+                arguments.add(parseBinary(LOWEST_PRECEDENCE));
+                if (!tokens.at(TokenKind.COMMA)) {
+                    break;
+                }
+                tokens.advance();
+            }
+            var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
+            return new CallExpression(callee, arguments, callee.span().to(closing.span()));
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
+    private Expression parsePrimary() {
+        var token = tokens.current();
+        return switch (token.kind()) {
+            case INTEGER_LITERAL -> parseIntegerLiteral();
+            case FLOAT_LITERAL -> new FloatLiteral(tokens.advance().floatValue(), token.span());
+            case STRING_LITERAL -> new StringLiteral(tokens.advance().stringValue(), token.span());
+            case STRING_START -> parseInterpolatedString();
+            case TRUE_KEYWORD, FALSE_KEYWORD ->
+                new BooleanLiteral(tokens.advance().kind() == TokenKind.TRUE_KEYWORD, token.span());
+            case IDENTIFIER -> new NameExpression(tokens.advance().text(), token.span());
+            case LEFT_PARENTHESIS -> parseParenthesized();
+            case LEFT_BRACE -> tokens.inCondition() ? reportExpectedExpression() : parseBlockExpression();
+            case IF_KEYWORD -> statements.parseIf();
+            default -> reportExpectedExpression();
+        };
+    }
+
+    /// Parses a string with interpolations: its first piece, then each part and the piece after it. Each part is a
+    /// whole expression, so a block or `if` inside it is not a condition's. A piece with an error, already
+    /// reported by the lexer, makes the string an error expression.
+    private Expression parseInterpolatedString() {
+        var first = tokens.advance();
+        var pieces = new ArrayList<String>();
+        var parts = new ArrayList<Expression>();
+        var isValid = addPiece(pieces, first);
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            var piece = first;
+            while (piece.kind() != TokenKind.STRING_END) {
+                parts.add(parseBinary(LOWEST_PRECEDENCE));
+                if (!tokens.at(TokenKind.STRING_MIDDLE) && !tokens.at(TokenKind.STRING_END)) {
+                    tokens.reportExpected(TokenKind.RIGHT_BRACE);
+                    skipRestOfInterpolatedString();
+                    return new ErrorExpression(first.span().to(tokens.previous().span()));
+                }
+                piece = tokens.advance();
+                isValid &= addPiece(pieces, piece);
+            }
+            var span = first.span().to(piece.span());
+            return isValid ? new InterpolatedString(pieces, parts, span) : new ErrorExpression(span);
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
+    /// Adds the text of a string piece; returns whether it had one, rather than an error.
+    private static boolean addPiece(List<String> pieces, Token piece) {
+        var text = piece.value() instanceof String string ? string : "";
+        pieces.add(text);
+        return piece.value() != null;
+    }
+
+    /// After an error in an interpolation: skips to the end of the string, which the lexer guarantees is on the same
+    /// line, or to the bad token that ends the line.
+    private void skipRestOfInterpolatedString() {
+        var openStrings = 1;
+        while (openStrings > 0
+                && !tokens.at(TokenKind.END_OF_FILE)
+                && !tokens.current().isUnterminatedString()) {
+            var kind = tokens.advance().kind();
+            if (kind == TokenKind.STRING_START) {
+                openStrings++;
+            } else if (kind == TokenKind.STRING_END) {
+                openStrings--;
+            }
+        }
+    }
+
+    private Expression parseBlockExpression() {
+        return new BlockExpression(statements.parseBlock());
+    }
+
+    private Expression parseIntegerLiteral() {
+        var token = tokens.advance();
+        if (token.integerValue() == MINIMUM_I32_MAGNITUDE) {
+            tokens.report(DiagnosticCode.INTEGER_LITERAL_OUT_OF_RANGE, token.span());
+            return new ErrorExpression(token.span());
+        }
+        return new IntegerLiteral((int) token.integerValue(), token.span());
+    }
+
+    private Expression parseParenthesized() {
+        var opening = tokens.advance();
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            var inner = parseBinary(LOWEST_PRECEDENCE);
+            var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
+            return new ParenthesizedExpression(inner, opening.span().to(closing.span()));
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
+    private Expression reportExpectedExpression() {
+        var token = tokens.current();
+        tokens.report(DiagnosticCode.EXPECTED_EXPRESSION, token.span(), token.describe());
+        return new ErrorExpression(token.span());
+    }
+
+    private Expression reportNestedTooDeeply() {
+        tokens.reportNestedTooDeeply();
+        return new ErrorExpression(tokens.current().span());
+    }
+}

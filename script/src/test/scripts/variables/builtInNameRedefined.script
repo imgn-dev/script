@@ -1,0 +1,5 @@
+// Predeclared names cannot be declared, even those of later milestones.
+{
+    let math = 1; // expect error E0215: 'math' is a built-in name and cannot be redefined
+    let string = "s"; // expect error E0215: 'string' is a built-in name and cannot be redefined
+}

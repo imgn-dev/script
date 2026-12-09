@@ -1,0 +1,5 @@
+// A broken header is reported once; the body is still checked, and calls report nothing more.
+fn broken(x i32) { // expect error E0102: expected ':', found identifier 'i32'
+    print(missing); // expect error E0201: unknown name 'missing'
+}
+broken(1, 2, 3);

@@ -1,0 +1,2 @@
+// A type is not a value.
+print(i32); // expect error E0231: 'i32' is a type, not a value

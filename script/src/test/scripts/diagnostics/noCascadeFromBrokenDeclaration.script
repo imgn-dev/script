@@ -1,0 +1,7 @@
+// A declaration whose initialiser has a syntax error still declares its name, so its uses report nothing more.
+{
+    let x = 1 + ; // expect error E0101: expected an expression, found ';'
+    print(x * 2);
+    var y = x;
+    y = 3;
+}

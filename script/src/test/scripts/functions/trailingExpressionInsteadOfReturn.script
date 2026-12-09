@@ -1,0 +1,4 @@
+// A value at the end of a function's body is not returned: return is explicit.
+fn double(x: i32) -> i32 {
+    x * 2 // expect error E0223: use 'return' to return a value from a function
+}

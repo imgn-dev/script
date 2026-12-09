@@ -1,0 +1,6 @@
+// `f32.epsilon` is the gap between 1.0 and the next `f32`: half of it is lost when added to 1.0.
+{
+    let one = 1.0;
+    print(one + f32.epsilon > one); // expect: true
+    print(one + f32.epsilon / 2.0 == one); // expect: true
+}

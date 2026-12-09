@@ -1,0 +1,5 @@
+// A module declares a function name once.
+fn update() {
+}
+fn update() { // expect error E0214: 'update' is already defined in this scope
+}

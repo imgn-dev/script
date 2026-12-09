@@ -1,0 +1,7 @@
+// A negative value that rounds to zero gives `-0.0`.
+{
+    let x = -0.3;
+    print(math.round(x)); // expect: -0.0
+    print(math.round(-0.0)); // expect: -0.0
+    print(math.round(0.3)); // expect: 0.0
+}

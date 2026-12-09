@@ -1,0 +1,112 @@
+package be.imgn.script.internal.codegen;
+
+import be.imgn.script.internal.semantics.BoundBlock;
+import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundIfArm;
+import be.imgn.script.internal.semantics.BoundStatement;
+import java.util.List;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
+
+/// Visits every statement and expression of a lowered tree, for the checks that look at the whole tree before code
+/// is generated.
+final class BoundTreeWalker {
+
+    private final Consumer<BoundStatement> onStatement;
+    private final Consumer<BoundExpression> onExpression;
+
+    BoundTreeWalker(Consumer<BoundStatement> onStatement, Consumer<BoundExpression> onExpression) {
+        this.onStatement = onStatement;
+        this.onExpression = onExpression;
+    }
+
+    void walk(BoundStatement statement) {
+        onStatement.accept(statement);
+        switch (statement) {
+            case BoundStatement.ExpressionStatement expressionStatement -> walk(expressionStatement.expression());
+            case BoundStatement.VariableDeclaration declaration -> walk(declaration.initializer());
+            case BoundStatement.Assignment assignment -> walk(assignment.value());
+            case BoundStatement.CompoundAssignment compound -> walk(compound.value());
+            case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.BlockStatement block -> walk(block.block());
+            case BoundStatement.Looping looping -> walkLooping(looping);
+            case BoundStatement.Jump jump -> {
+                var value = jump instanceof BoundStatement.Return returnStatement ? returnStatement.value() : null;
+                if (value != null) {
+                    walk(value);
+                }
+            }
+        }
+    }
+
+    void walk(BoundExpression expression) {
+        onExpression.accept(expression);
+        switch (expression) {
+            case BoundExpression.Unary unary -> walk(unary.operand());
+            case BoundExpression.Conversion conversion -> walk(conversion.operand());
+            case BoundExpression.Interpolation interpolation -> walkAll(interpolation.parts());
+            case BoundExpression.Binary binary -> {
+                walk(binary.left());
+                walk(binary.right());
+            }
+            case BoundExpression.Print print -> walk(print.argument());
+            case BoundExpression.Call call -> walkAll(call.arguments());
+            case BoundExpression.BuiltinCall call -> walkAll(call.arguments());
+            case BoundExpression.BlockValue block -> walk(block.block());
+            case BoundExpression.IfValue ifValue -> walkIf(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.Literal _, BoundExpression.LocalRead _, BoundExpression.ErrorExpression _ -> {
+                // A leaf.
+            }
+        }
+    }
+
+    private void walk(BoundBlock block) {
+        for (var statement : block.statements()) {
+            walk(statement);
+        }
+        var value = block.value();
+        if (value != null) {
+            walk(value);
+        }
+    }
+
+    private void walkIf(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {
+        for (var arm : arms) {
+            walk(arm.condition());
+            walk(arm.block());
+        }
+        if (elseBlock != null) {
+            walk(elseBlock);
+        }
+    }
+
+    private void walkLooping(BoundStatement.Looping looping) {
+        switch (looping) {
+            case BoundStatement.While whileLoop -> {
+                walk(whileLoop.condition());
+                walk(whileLoop.body());
+            }
+            case BoundStatement.For forLoop -> {
+                walk(forLoop.start());
+                walk(forLoop.end());
+                walk(forLoop.body());
+            }
+            case BoundStatement.Loop loop -> {
+                var condition = loop.condition();
+                if (condition != null) {
+                    walk(condition);
+                }
+                walk(loop.body());
+                for (var step : loop.step()) {
+                    walk(step);
+                }
+            }
+        }
+    }
+
+    private void walkAll(List<BoundExpression> expressions) {
+        for (var expression : expressions) {
+            walk(expression);
+        }
+    }
+}

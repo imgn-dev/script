@@ -1,0 +1,7 @@
+// An inclusive range ending at the largest i32 ends, without overflowing.
+for i in 2147483646..=2147483647 {
+    print(i);
+}
+// expect: 2147483646
+// expect: 2147483647
+print("ended"); // expect: ended

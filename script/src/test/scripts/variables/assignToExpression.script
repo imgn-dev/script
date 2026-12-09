@@ -1,0 +1,5 @@
+// Only a variable can be assigned.
+{
+    var x = 1;
+    x + 1 = 2; // expect error E0107: only a variable can be assigned
+}

@@ -3,6 +3,7 @@ package be.imgn.script.internal.syntax;
 import be.imgn.script.SourceLocation;
 import java.util.ArrayList;
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 
 /// The text of one script source with its name, and the table that turns character offsets into lines and columns.
 public final class SourceText {
@@ -10,11 +11,13 @@ public final class SourceText {
     private final String name;
     private final String text;
     private final int[] lineStartOffsets;
+    private final @Nullable String[] lineTexts;
 
     public SourceText(String name, String text) {
         this.name = name;
         this.text = text;
         this.lineStartOffsets = computeLineStartOffsets(text);
+        this.lineTexts = new String[lineStartOffsets.length];
     }
 
     public String name() {
@@ -49,6 +52,34 @@ public final class SourceText {
     /// Returns the public location of `span` in this source.
     public SourceLocation locationOf(SourceSpan span) {
         return new SourceLocation(name, lineOf(span.start()), columnOf(span.start()), span.start(), span.end());
+    }
+
+    /// Returns the text of the 1-based `line` without its line terminator.
+    ///
+    /// Each line's text is created once and shared by every caller, so that diagnostics on one line share one
+    /// string and the line texts together are never larger than the source.
+    public String lineText(int line) {
+        var lineText = lineTexts[line - 1];
+        if (lineText == null) {
+            lineText = text.substring(lineStartOffsets[line - 1], endOfLineText(line));
+            lineTexts[line - 1] = lineText;
+        }
+        return lineText;
+    }
+
+    /// The text of a line ends before its terminator: `\n`, `\r\n` or a lone `\r`. The last line has none.
+    private int endOfLineText(int line) {
+        if (line == lineStartOffsets.length) {
+            return text.length();
+        }
+        var end = lineStartOffsets[line];
+        if (text.charAt(end - 1) == '\n') {
+            end--;
+        }
+        if (end > lineStartOffsets[line - 1] && text.charAt(end - 1) == '\r') {
+            end--;
+        }
+        return end;
     }
 
     /// A line ends at `\n`, at `\r\n`, or at a lone `\r` (LANGUAGE.md 3.1).
