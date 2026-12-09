@@ -1,0 +1,17 @@
+// An enum's own members are visible, those of 'Enum' are not: 'getDeclaringClass' would return a 'Class', and
+// 'ordinal', 'name' and 'compareTo' are declared by the undeclared 'Enum'. 'values()' returns an array, which is
+// opaque.
+// module: ownMembers
+if let east = Direction.valueOf("EAST") {
+    print(east.degrees()); // expect: 90
+}
+// module: enumMembers
+let north = Direction.NORTH;
+north.getDeclaringClass(); // expect error E0230: 'Direction' has no member 'getDeclaringClass'
+north.ordinal(); // expect error E0230: 'Direction' has no member 'ordinal'
+north.name(); // expect error E0230: 'Direction' has no member 'name'
+north.compareTo(north); // expect error E0230: 'Direction' has no member 'compareTo'
+north.describeConstable(); // expect error E0230: 'Direction' has no member 'describeConstable'
+if let all = Direction.values() {
+    all.length; // expect error E0230: '<opaque be.imgn.script.testsuite.fixtures.Direction[]>' has no member 'length'
+}

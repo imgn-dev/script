@@ -1,0 +1,5 @@
+// A static call chooses among the static methods of its name.
+print(Overloads.of(1)); // expect: of(int)
+print(Overloads.of("text")); // expect: of(String)
+print(Overloads.of(new Entity("rock"))); // expect: of(Entity)
+print(Overloads.of(new Hero("Aria"))); // expect: of(Hero)

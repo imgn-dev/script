@@ -1,0 +1,2 @@
+// A declared class names a type: it cannot be assigned.
+Counter = 1; // expect error E0216: cannot assign to 'Counter' because it is a class

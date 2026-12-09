@@ -1,0 +1,6 @@
+// A global variable of a fixture class holds the object the host created: scripts read it, copy it and pass it on.
+// setup: object hero = Hero("Aria")
+// setup: function describe
+let alias = hero;
+print(describe(hero)); // expect: Hero Aria
+print(alias == hero); // expect: true

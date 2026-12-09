@@ -1,0 +1,14 @@
+// A nullable class type may be null, so its values cannot be used where the class itself, or a supertype, is
+// expected.
+// setup: variable maybe: Hero? = null
+// setup: object aria = Hero("Aria")
+// setup: function describe
+let sure: Hero = maybe; // expect error E0210: expected a value of type 'Hero', found 'Hero?'
+let entity: Entity = maybe; // expect error E0210: expected a value of type 'Entity', found 'Hero?'
+aria = maybe; // expect error E0210: expected a value of type 'Hero', found 'Hero?'
+fn take(hero: Hero) { }
+take(maybe); // expect error E0210: expected a value of type 'Hero', found 'Hero?'
+describe(maybe); // expect error E0210: expected a value of type 'Entity', found 'Hero?'
+fn unwrap(hero: Hero?) -> Hero {
+    return hero; // expect error E0210: expected a value of type 'Hero', found 'Hero?'
+}

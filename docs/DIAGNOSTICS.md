@@ -137,7 +137,10 @@ the VM nor a predeclared name. For a path such as `characters.current.MOD`, the 
 ### E0202
 
 `operator '+' cannot be applied to 'i32' and 'f32'`: a binary operator used on operand types it does not accept.
-There are no implicit conversions.
+There are no implicit conversions. On Java references, only `==` and `!=` apply: between two declared class types of
+which one is assignable to the other (identity), between `string?` and `string` or `string?` (content), and between
+a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opaque values and `name == null` for a
+`name` that cannot be null are this error (LANGUAGE.md 6.3).
 
 ### E0203
 
@@ -146,11 +149,13 @@ There are no implicit conversions.
 ### E0204
 
 `'add' expects 2 arguments but got 1`: a call passes one argument per parameter, for `print` (one argument) as
-for the module's functions and the host functions of the global scope.
+for the module's functions, the host functions of the global scope, and the Java methods and constructors that have
+one form of that name (`'new Hero' expects 1 argument but got 0`).
 
 ### E0205
 
-`cannot print a value of type 'unit'`: `print` takes an `i32`, `f32`, `bool` or `string`.
+`cannot print a value of type 'unit'`: `print` takes an `i32`, `f32`, `bool` or `string`. A Java object, a `string?`
+and `null` have no text form either (`cannot print a value of type 'Hero?'`).
 
 ### E0206
 
@@ -160,12 +165,13 @@ such a trailing expression in a snippet that must produce no value.
 ### E0207
 
 `'tick' is a function and must be called`: a function used as a value: a module's, a host function (named by its
-path, `'dice.roll' is a function and must be called`), or a built-in one such as `print`. Function values come
-in a later milestone.
+path, `'dice.roll' is a function and must be called`), a built-in one such as `print`, or a method of a declared
+Java class (`'Counter.startingAt'` for a static one). Function values come in a later milestone.
 
 ### E0208
 
-`a value of type 'i32' cannot be called`: a call of something that is not a function.
+`a value of type 'i32' cannot be called`: a call of something that is not a function, such as a field of a Java
+object (`counter.value()`).
 
 ### E0209
 
@@ -179,7 +185,15 @@ across several methods. A snippet compiles to one method, estimated like a funct
 ### E0210
 
 `expected a value of type 'f32', found 'i32'`: a value of the wrong type where one type is required: an
-initialiser with a type annotation, an assigned value, a condition (`bool`). There are no implicit conversions.
+initialiser with a type annotation, an assigned value, a condition (`bool`). There are no implicit conversions: the
+value's type must be the required type or assignable to it (LANGUAGE.md 4.4), so a `Hero?` or `null` is not a `Hero`,
+and an `Entity` is not a `Hero`.
+A value stored in a Java field must have a type whose Java class the field's type accepts, and is `null` or a
+nullable value only for a nullable field (LANGUAGE.md 10.6). A Java parameter or field of type `short`, `byte` or
+`char` takes an argument form or a Java value of a type it accepts: `expected a value of type 'short', found 'i32'`.
+An `Ok` or `Err` pattern of `if let` matches a `Result` only, so on any other value, a nullable one included, it
+is `expected a value of type 'Result', found 'Hero?'`. Conversely a name or `_` pattern tests for `null`, so on a
+`Result` it is `expected a value of type 'T?', found 'Result<i32, string>'`: match it with `Ok` or `Err`.
 
 ```
 let speed: f32 = 2;
@@ -188,7 +202,8 @@ let speed: f32 = 2;
 ### E0211
 
 `'if' branches have different types: 'i32' and 'string'`: the branches of an `if` used as a value must all have the
-same type.
+same type, or types assignable to the widest of them (`string` and `string?` give `string?`; `string` and `null` have
+no common type).
 
 ### E0212
 
@@ -197,7 +212,7 @@ same type.
 ### E0213
 
 `this expression produces no value`: a value is needed, but the expression is a call of a function without a return
-type, or a block without a trailing expression.
+type or of a Java method without a result (`void`), or a block without a trailing expression.
 
 ```
 let x = print("hi");
@@ -215,9 +230,12 @@ and variants, including those of later milestones) cannot be declared by a scrip
 
 ### E0216
 
-`cannot assign to 'x' because it is a 'let' variable`: only `var` variables and global variables that are not
-read-only can be assigned. The message says what the name is: a `let` variable, a parameter, a loop variable, a
-constant (a script's, a global one, or a built-in one such as `math.pi`) or a function.
+`cannot assign to 'x' because it is a 'let' variable`: only `var` variables, global variables that are not
+read-only and writable fields of declared Java classes can be assigned. The message says what the name is: a `let`
+variable, a parameter, a loop variable, a constant (a script's, a global one, or a built-in one such as `math.pi`), a
+function, a declared Java class, or a method of one; for a `final` Java field, it says so, naming the field with
+the type of its receiver: `cannot assign to 'Counter.LIMIT' because it is final`.
+The variable an `if let` pattern binds is immutable, and is named as a `let` variable.
 
 ### E0217
 
@@ -280,8 +298,9 @@ let r = 0..10;
 
 ### E0229
 
-`unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `f32`, `bool` and
-`string`.
+`unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `f32`, `bool`,
+`string`, and the Java classes the engine declares, by their script names. `new` names a type too: `new Monstr()` is
+this error.
 
 ### E0230
 
@@ -292,17 +311,27 @@ members of milestone 1 are `i32.min`, `i32.max`, the constants of `f32` (`f32.na
 methods (`substring`, `contains`, `startsWith`, `endsWith`, `trim`) on `string` values, and the functions and
 constants of `math` (LANGUAGE.md 14.3). Milestone 2 adds the functions of `random`: `nextI32`, `nextF32` and
 `range` (LANGUAGE.md 14.5); scripts cannot seed the generator, so `random.seed(1)` is this error.
+For a declared Java class, the member is looked up among the visible members of the class and its declared
+supertypes (LANGUAGE.md 10.3): `'Monster' has no member 'create'`. A member that only an undeclared class declares
+(`toString` or `getClass` of `Object`, a method of an undeclared superclass), a member the declaration hides or does
+not expose, and a member with a type scripts cannot use are not visible. A static method of a superclass is not a
+member of its subclasses: call it through the class that declares it. An opaque value has no members at all
+(`'<opaque java.util.List>' has no member 'size'`). Assigning a member that the class does not have is this error
+too.
 
 ### E0231
 
 `'i32' is a type, not a value`: a type or a namespace used where a value is expected, or assigned. A global namespace
-is named by its path: `'character.current' is a namespace, not a value`.
+is named by its path: `'character.current' is a namespace, not a value`. A declared Java class is not a value either:
+`'Monster' is a class, not a value`.
 
 ### E0232
 
 `cannot convert 'bool' to 'i32'`: `i32(...)` and `f32(...)` convert between numbers, and `string(...)` converts an
 `i32`, `f32` or `bool` to its text form; converting a value to its own type does nothing. No other conversion exists:
 parsing a number from text arrives with `Option`.
+An interpolated part is converted the same way, so `"${name}"` with a `name` of type `string?` reports
+`cannot convert 'string?' to 'string'` at the part.
 
 ### E0233
 
@@ -340,6 +369,17 @@ this error appears where its place sorts. Fix the errors shown and compile again
 `clamp`, `sign`, `random.range`) was called with arguments that match neither. Arguments are never converted
 implicitly: write `math.min(f32(n), 2.0)`.
 
+The same error reports a call of an overloaded Java method or constructor (several visible candidates, none or
+several of them of the call's arity) that no candidate accepts: `no form of 'pick' accepts ('i32')`, or `no form of
+'new Monster' accepts ('bool')` for a constructor. A candidate accepts the call when each argument is assignable to
+its parameter, `null` and a nullable value only to a nullable parameter. A name with one candidate of the call's
+arity reports each argument instead (E0204, E0210).
+
+```
+let overloads = new Overloads();
+overloads.pick(1);
+```
+
 ### E0239
 
 `'score' is used before its initialiser runs (through the call of 'total')`: top-level code calls a function that
@@ -352,6 +392,9 @@ declaration order.
 
 `cannot assign to 'character.current.level' because it is read-only`: the host defined this global variable as
 read-only (`Vm.defineReadOnlyVariable`), so scripts can read it but not assign it; the host sets it.
+A field of a declared Java class is read-only too when writing it could break the host's types: its generic type
+mentions a type variable of its class or a parameterized type (`cannot assign to 'Escapes.item' because it is
+read-only`), unless the declaration allows erased parameters, or its type is a class that scripts cannot access.
 
 ```
 character.current.level += 1;
@@ -376,6 +419,173 @@ at the end of the snippet's last token (after its last `;`, for example), since 
 
 ```
 let roll = roll("1d20");
+```
+
+### E0243
+
+`'Hero?' may be null; check it with 'if let' before using its members`: a method or field used on a value of a
+nullable type (`Hero?`, `string?`). Reported at the receiver. Check the value first, or give it a non-null type.
+
+```
+let hero: Hero? = new Hero("Aria");
+print(hero.name());
+```
+
+### E0244
+
+`call of 'meet' is ambiguous: both 'meet(Entity)' and 'meet(Named)' apply`: several overloads of a Java method or
+constructor accept the arguments, and none is more specific than all the others. As in Java, an overload is more
+specific than another when each of its Java parameter types is a subtype of the other's, so a `Hero`, which is both
+an `Entity` and a `Named`, chooses neither `meet(Entity)` nor `meet(Named)`. The message names two of them, in the
+order of their Java descriptors, with the simple names of their Java parameter types. Give the argument the type of
+the overload you mean, such as a variable of type `Named`.
+
+```
+let overloads = new Overloads();
+overloads.meet(new Hero("Aria"));
+```
+
+### E0245
+
+`a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'`: a Java method or field gives
+a `long`, `double`, `short`, `byte` or `char`, which scripts can only use where it is converted at once: as the
+argument of a result form (`i32.fromLong(counter.asLong())`), directly as an argument of a Java call or the value of
+a Java field assignment whose type accepts it (`numbers.total = JavaNumbers.sum(1, 2);`, also when Java would widen
+it without loss, as a `short` to an `int` parameter), or as a statement whose value is discarded. The message names
+the conversion forms of the Java type. A compound assignment of such a field (`numbers.total += 1;`) is reported
+too, since its operator applies to the field's value: assign the converted value instead
+(`numbers.total = i32.fromLong(numbers.total) + 1;`).
+
+```
+let n = counter.asLong();
+```
+
+### E0246
+
+`this pattern is not supported until milestone 4`: the pattern of an `if let` is a name, `_`, or `Ok` or `Err`
+around a name or `_` (`if let Ok(amount) = ...`). Any other pattern of the full grammar (a literal, a range, `null`,
+a dotted path, a struct or variant with braces, alternatives, a Java type pattern, several positional sub-patterns,
+another name before parentheses, or another sub-pattern of `Ok` and `Err`) comes with `match` in milestone 4. The
+parser reports it, so the statement that holds it is dropped and nothing more is reported about it.
+
+```
+if let 0 = count { print("none"); }
+```
+
+### E0247
+
+`'if let' needs a value that may not match: a nullable value or a 'Result', found 'Hero'`: a name or `_` pattern
+matches any value that is not `null`, so `if let` needs a value of a nullable type (`Hero?`, `string?`), whose
+binding then has the non-null type. On a value that can never be `null`, use it directly, or a `let`.
+
+```
+let hero = new Hero("Aria");
+if let named = hero { print(named.name()); }
+```
+
+### E0248
+
+`the result of 'parse' must be matched with 'if let'; it can fail with BadInputException`: a call of a Java method
+or constructor that maps exceptions to results gives a `Result`, which until milestone 4 can only be the scrutinee of
+an `if let`, directly. It cannot be stored, passed, returned, used as an operand or a receiver, nor discarded as a
+statement: a mapped exception is an expected failure, which the script must handle. The message names every
+exception type the member maps.
+
+```
+let number = Quests.parse(text);
+```
+
+Match it instead: `if let Ok(number) = Quests.parse(text) { ... }`.
+
+### E0249
+
+`'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first`: when a
+mapped exception is caught, the JVM discards what the operand stack held, so an `if let` over a `Result` can only be
+where nothing is pending on the stack: a statement, a condition or branch of an `if` or `while`, the body or a bound
+of a `for`, the whole initialiser of a local, the whole value of a `return` or of a plain assignment to a local, and a
+statement of a block or `if` used in one of those places. Anywhere else (an operand, an argument, a receiver, an
+interpolation, a compound assignment, the value of an assignment to a module or global variable or a Java field, a
+module variable's initialiser, `print`, a conversion, or a statement of a block or `if` used there) it is this error.
+An `if let` over a nullable value is allowed everywhere.
+
+```
+let total = 1 + if let Ok(n) = Quests.parse(text) { n } else { 0 };
+```
+
+Store it in a local first: `let n = if let Ok(n) = Quests.parse(text) { n } else { 0 }; let total = 1 + n;`.
+
+### E0250
+
+`'i32.toShort' can only be used directly as an argument of a Java call or the value of a Java field assignment`: an
+argument form (`i32.toShort`, `i32.toByte`, `i32.toChar`) gives a Java `short`, `byte` or `char`, which is not a
+script type: only a Java parameter or field can take it. Pass it directly to the Java method or store it directly in
+the Java field.
+
+```
+let small = i32.toShort(5);
+```
+
+### E0251
+
+`'Named' cannot be constructed: it is an interface`: `new` names a declared class that has no visible constructor, an
+abstract class or interface, or a type that is not a Java class (`new string()`: `it is not a Java class`). An
+unknown name is E0229.
+
+```
+let named = new Named();
+```
+
+### E0252
+
+`'startingAt' is a static member; use it through the class 'Counter'`: a static method or field used through a
+value, or an instance method or field used through the class name (`'value' is an instance member; use it through a
+value of type 'Counter'`).
+
+```
+let counter = new Counter(1);
+counter.startingAt(2);
+```
+
+### E0253
+
+`only Java class types and 'string' can be nullable`: `?` after a type makes it nullable, and only Java values can
+be `null`: a Java class the engine declares (`Monster?`) or `string` (`string?`). `i32?`, `f32?` and `bool?` are
+errors wherever a type is written.
+
+```
+let count: i32? = 1;
+```
+
+### E0254
+
+`the type of 'null' cannot be inferred; write the variable's type`: a variable without a type annotation takes its
+initialiser's type, and `null` alone does not say which nullable type is meant. The same holds for a snippet with no
+stated type (`vm.evaluate`) whose value is `null` alone, whose message ends `state the snippet's result type`: evaluate
+it with a stated result type instead.
+
+```
+let target = null;      // write: let target: Monster? = null;
+```
+
+### E0255
+
+`'i32.fromLong' is a result form and needs a Java call or field read of type 'long' as its argument`: a result form
+(`i32.fromLong`, `i32.wrapLong`, `f32.fromDouble`, `i32.fromShort`, `i32.fromByte`, `i32.fromChar`) converts the
+value of a Java method or field of the Java type it names, and its argument must be that call or field read itself,
+not a script value nor any other expression.
+
+```
+let count = 5;
+print(i32.fromLong(count));
+```
+
+### E0256
+
+`'launch' returns no value, so 'Ok' can only match '_'`: a mapped method without a result (`void` in Java) has no
+value for `Ok` to bind. Match its success with `Ok(_)`.
+
+```
+if let Ok(nothing) = quests.launch(1) { }
 ```
 
 ## Warnings

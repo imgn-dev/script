@@ -175,7 +175,15 @@ final class ConstantFolder {
             case STRING_LESS, STRING_LESS_OR_EQUAL, STRING_GREATER, STRING_GREATER_OR_EQUAL ->
                 stringOrdering(binary, (String) left, (String) right);
             case STRING_CONCATENATE -> concatenate(binary, (String) left, (String) right);
-            case BOOL_AND, BOOL_OR -> throw new IllegalStateException("folded by evaluateLogical: " + operator);
+            // `&&` and `||` are folded by evaluateLogical; `null` and the values of Java and nullable types are never
+            // constant, so an operand of a reference equality has failed already.
+            case BOOL_AND,
+                    BOOL_OR,
+                    REFERENCE_EQUAL,
+                    REFERENCE_NOT_EQUAL,
+                    NULLABLE_STRING_EQUAL,
+                    NULLABLE_STRING_NOT_EQUAL ->
+                throw new IllegalStateException("not folded with both operands evaluated: " + operator);
         };
     }
 

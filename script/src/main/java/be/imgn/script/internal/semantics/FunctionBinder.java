@@ -63,7 +63,9 @@ final class FunctionBinder {
             var parameters = declareParameters(declaration, symbol);
             var returnType = symbol.returnType();
             var returnsValue = returnType != BuiltinType.UNIT && !returnType.isError();
-            var body = statements.bindFunctionBody(declaration.body(), returnsValue);
+            // A function body starts with an empty operand stack (milestone 3 design 6.3).
+            var body =
+                    context.withStackEmpty(true, () -> statements.bindFunctionBody(declaration.body(), returnsValue));
             var unusedAtEnd = body.unusedAtEnd();
             if (returnsValue && body.block().completesNormally()) {
                 if (unusedAtEnd.isEmpty()) {

@@ -1,0 +1,8 @@
+// A field of an undeclared type is read as its nearest declared supertype, but written as that undeclared type: a
+// value of the supertype need not be of the field's type (a 'putfield' of an 'Escapes' into an 'EscapesSubclass'
+// field fails verification, and one into an interface-typed field would break the host's type unchecked).
+let escapes = new Escapes();
+escapes.special = new Escapes(); // expect error E0210: expected a value of type '<opaque be.imgn.script.testsuite.fixtures.EscapesSubclass>?', found 'Escapes'
+escapes.special = escapes.subclassInstance(); // expect error E0210: expected a value of type '<opaque be.imgn.script.testsuite.fixtures.EscapesSubclass>?', found 'Escapes'
+escapes.disguise = new Hero("Aria"); // expect error E0210: expected a value of type '<opaque be.imgn.script.testsuite.fixtures.Disguise>?', found 'Hero'
+escapes.disguise = escapes.disguised(); // expect error E0210: expected a value of type '<opaque be.imgn.script.testsuite.fixtures.Disguise>?', found 'Named'

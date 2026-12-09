@@ -1,0 +1,7 @@
+// The results of undeclared types have no members: a 'List', an array, a 'Class' or text handed back as 'Object'.
+let escapes = new Escapes();
+escapes.heroes().get(0); // expect error E0230: '<opaque java.util.List>' has no member 'get'
+escapes.heroArray().length; // expect error E0230: '<opaque be.imgn.script.testsuite.fixtures.Hero[]>' has no member 'length'
+escapes.type().getName(); // expect error E0230: '<opaque java.lang.Object>' has no member 'getName'
+Escapes.load("java.lang.String").getName(); // expect error E0230: '<opaque java.lang.Object>' has no member 'getName'
+escapes.type().getClass(); // expect error E0230: '<opaque java.lang.Object>' has no member 'getClass'

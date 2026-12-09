@@ -1,0 +1,16 @@
+// 'if let' runs its block with the value when the value is not null, and its 'else' block, if any, when it is.
+let nullness = Nullness.holding("Aria");
+if let hero = nullness.maybeHero(true) {
+    print(hero.name()); // expect: Maybe
+} else {
+    print("nobody");
+}
+if let hero = nullness.maybeHero(false) {
+    print(hero.name());
+} else {
+    print("nobody"); // expect: nobody
+}
+if let hero = nullness.maybeHero(false) {
+    print(hero.name());
+}
+print("done"); // expect: done

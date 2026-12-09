@@ -40,6 +40,14 @@ public enum BoundBinaryOperator {
     STRING_LESS_OR_EQUAL,
     STRING_GREATER,
     STRING_GREATER_OR_EQUAL,
+    /// `==` on Java references (milestone 3 design 3.3): identity between declared class types, or a nullable value
+    /// compared with `null`.
+    REFERENCE_EQUAL,
+    REFERENCE_NOT_EQUAL,
+    /// `==` between `string?` and `string?` or `string` (milestone 3 design 3.3): by content, `null` equal only to
+    /// `null`.
+    NULLABLE_STRING_EQUAL,
+    NULLABLE_STRING_NOT_EQUAL,
     BOOL_AND,
     BOOL_OR
 }

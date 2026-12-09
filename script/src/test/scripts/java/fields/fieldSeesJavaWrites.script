@@ -1,0 +1,11 @@
+// A field read sees what Java code wrote to it last, also when the same function read it before the write: no read
+// is cached.
+fn track(counter: Counter, hero: Hero) {
+    print(counter.value); // expect: 5
+    counter.add(3);
+    print(counter.value); // expect: 8
+    print(hero.health); // expect: 10
+    hero.hit(4);
+    print(hero.health); // expect: 6
+}
+track(new Counter(5), new Hero("Aria"));

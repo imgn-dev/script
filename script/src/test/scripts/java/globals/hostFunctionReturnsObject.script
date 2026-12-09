@@ -1,0 +1,11 @@
+// A host function can return an object of a fixture class, and take one: the script holds the very object Java
+// returned, so Java sees what happened to it.
+// setup: function newCounter
+// setup: function counterValue
+// setup: function incremented
+let counter = newCounter(3);
+print(counterValue(counter)); // expect: 3
+let same = incremented(counter);
+print(same == counter); // expect: true
+print(counterValue(counter)); // expect: 4
+print(newCounter(3) == newCounter(3)); // expect: false

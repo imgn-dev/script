@@ -1,0 +1,5 @@
+// A result is matched with 'Ok' or 'Err': a name or '_' pattern, which test for 'null', do not apply to it.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+if let place = quests.find("dragon") { } // expect error E0210: expected a value of type 'T?', found 'Result<string, GameException>'
+if let _ = quests.find("dragon") { } // expect error E0210: expected a value of type 'T?', found 'Result<string, GameException>'

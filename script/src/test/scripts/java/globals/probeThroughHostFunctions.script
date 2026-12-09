@@ -1,0 +1,11 @@
+// The same Java object reaches every host function it is passed to, directly or through script functions: the
+// probe keeps what it received, in order.
+// setup: object probe = Probe()
+// setup: function probeReceive
+// setup: function probeReceived
+fn tell(target: Probe, text: string) {
+    probeReceive(target, text);
+}
+probeReceive(probe, "first");
+tell(probe, "second");
+print(probeReceived(probe)); // expect: first, second

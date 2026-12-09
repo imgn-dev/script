@@ -1,7 +1,12 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
+import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -9,16 +14,35 @@ import java.lang.invoke.MutableCallSite;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /// The host's calls into exported script functions (design 5): the call site of each exported function, created at
 /// installation, and the two ways of calling through it, a typed entry point and a boxed call. Both enter script
-/// code through a host entry ([HostEntry]), so a stack overflow in the call becomes a trap.
+/// code through a host entry ([HostEntry]), so a stack overflow in the call becomes a trap, and both check the
+/// host's arguments first, so that no `null` reaches script code under a type that excludes it (milestone 3 design
+/// 1.3).
 public final class HostCalls {
 
     private static final MethodType BOXED_CALL_TYPE = MethodType.methodType(Object.class, Object[].class);
+
+    private static final MethodHandle REQUIRE_NON_NULL_ARGUMENT;
+
+    static {
+        try {
+            REQUIRE_NON_NULL_ARGUMENT = MethodHandles.lookup()
+                    .findStatic(
+                            HostCalls.class,
+                            "requireNonNullArgument",
+                            MethodType.methodType(Object.class, String.class, Object.class));
+        } catch (ReflectiveOperationException exception) {
+            throw new ExceptionInInitializerError(exception);
+        }
+    }
 
     private HostCalls() {}
 
@@ -35,38 +59,40 @@ public final class HostCalls {
         }
     }
 
-    /// Returns a new call site for each exported function of the unit `loader` defines for the module `moduleName`,
-    /// by function name, each targeting the function's method (design 5.1).
-    static Map<String, MutableCallSite> exportedCallSites(ScriptClassLoader loader, String moduleName) {
-        var callSites = new HashMap<String, MutableCallSite>();
+    /// Returns a new call site for each exported function `exportedFunctions` lists of the unit `loader` defines for
+    /// the module `moduleName`, by function name, each targeting the function's method (design 5.1).
+    static Map<String, ExportedCall> exportedCalls(
+            ScriptClassLoader loader, String moduleName, List<ExportedFunction> exportedFunctions) {
+        var functionsByName =
+                exportedFunctions.stream().collect(Collectors.toMap(ExportedFunction::name, Function.identity()));
+        var calls = new HashMap<String, ExportedCall>();
         try {
             var moduleClass = loader.loadClass(ModuleClassEmitter.classNameOf(moduleName));
             for (var method : moduleClass.getDeclaredMethods()) {
                 // The public methods of a module class are its exported functions and its initialiser
                 // (ModuleClassEmitter).
-                if (Modifier.isPublic(method.getModifiers()) && !ScriptStacks.isInitializerMethod(method.getName())) {
-                    var function = MethodHandles.publicLookup().unreflect(method);
-                    callSites.put(method.getName(), new MutableCallSite(function));
+                var function = functionsByName.get(method.getName());
+                if (Modifier.isPublic(method.getModifiers()) && function != null) {
+                    var callSite =
+                            new MutableCallSite(MethodHandles.publicLookup().unreflect(method));
+                    calls.put(method.getName(), new ExportedCall(function, callSite));
                 }
             }
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("generated module class is not loadable: " + moduleName, exception);
         }
-        return callSites;
+        return calls;
     }
 
     /// Returns an instance of the host interface `functionalInterface`, whose method is `method`, that calls the
-    /// exported function `functionName` of the module `moduleName` through `callSite` (design 5.1).
+    /// exported function `call` of the module `moduleName` (design 5.1). Its reference arguments of a non-null type
+    /// are checked for `null` before the call enters script code.
     ///
     /// @throws IllegalArgumentException if the method's parameter types are not exactly the function's, or its
     ///     return type is neither the function's nor `void`
-    static <F> F typedEntryPoint(
-            String moduleName,
-            String functionName,
-            MutableCallSite callSite,
-            Class<F> functionalInterface,
-            Method method) {
-        var functionType = callSite.type();
+    static <F> F typedEntryPoint(String moduleName, ExportedCall call, Class<F> functionalInterface, Method method) {
+        var functionName = call.function().name();
+        var functionType = call.callSite().type();
         var methodType = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
         var discardsResult = methodType.returnType() == void.class;
         var matches = methodType.parameterList().equals(functionType.parameterList())
@@ -76,50 +102,97 @@ public final class HostCalls {
                     ? functionType.toString()
                     : functionType + " or " + functionType.changeReturnType(void.class);
             throw new IllegalArgumentException("cannot call function '" + functionName + "' of module '" + moduleName
-                    + "', " + describe(functionName, functionType) + ", through " + functionalInterface.getName()
+                    + "', " + describe(call.function()) + ", through " + functionalInterface.getName()
                     + ": its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
         }
-        var entry = HostEntry.wrap(callSite.dynamicInvoker());
+        var entry =
+                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker()));
         if (discardsResult) {
             entry = MethodHandles.dropReturn(entry);
         }
         return MethodHandleProxies.asInterfaceInstance(functionalInterface, entry);
     }
 
-    /// Calls the exported function `functionName` of the module `moduleName` through `callSite` with `arguments`,
-    /// boxed (design 5.1); returns its result boxed, or `null` for a function without a value.
+    /// Calls the exported function `call` of the module `moduleName` with `arguments`, boxed (design 5.1); returns
+    /// its result boxed, or `null` for a function without a value.
     ///
+    /// @throws NullPointerException if an argument is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if the number of arguments differs from the function's, or an argument is
-    ///     not of the exact boxed class of its parameter's type
-    static @Nullable Object call(String moduleName, String functionName, MutableCallSite callSite, Object[] arguments) {
-        var functionType = callSite.type();
-        var arity = functionType.parameterCount();
+    ///     not a value of its parameter's type: of the exact boxed class of a built-in type, or an instance of a
+    ///     declared class
+    static @Nullable Object call(String moduleName, ExportedCall call, @Nullable Object[] arguments) {
+        var function = call.function();
+        var arity = function.parameterTypes().size();
         if (arguments.length != arity) {
-            throw new IllegalArgumentException("function '" + functionName + "' of module '" + moduleName + "', "
-                    + describe(functionName, functionType) + ", takes " + arity
+            throw new IllegalArgumentException("function '" + function.name() + "' of module '" + moduleName + "', "
+                    + describe(function) + ", takes " + arity
                     + (arity == 1 ? " argument" : " arguments")
                     + ", not " + arguments.length);
         }
         for (var index = 0; index < arity; index++) {
-            HostTypes.requireValueOf(
-                    HostTypes.fromClass(functionType.parameterType(index)),
+            var argument = "argument " + (index + 1);
+            HostTypes.requireValue(
+                    function.parameterTypes().get(index),
                     arguments[index],
-                    "argument " + (index + 1) + " of function '" + functionName + "'");
+                    argument,
+                    argument + " of function '" + function.name() + "'");
         }
         // asType boxes the result, and turns no value into null.
-        var call = HostEntry.wrap(callSite.dynamicInvoker())
+        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker())
                 .asSpreader(Object[].class, arity)
                 .asType(BOXED_CALL_TYPE)
                 .bindTo(arguments);
         // A proxy calls the handle without the engine's Java code catching Throwable, as invoking it directly would
         // require. The arguments are bound, so a Supplier<?> fits: a proxy of the raw Function class could become a
         // Function<Object[], Object> only through an unchecked conversion.
-        Supplier<?> supplier = MethodHandleProxies.asInterfaceInstance(Supplier.class, call);
+        Supplier<?> supplier = MethodHandleProxies.asInterfaceInstance(Supplier.class, boxedCall);
         return supplier.get();
     }
 
-    /// Returns how messages show the signature of the exported function of JVM type `type`: `fn(i32) -> i32`.
-    private static String describe(String functionName, MethodType type) {
-        return HostFunctions.signatureOf(functionName, type).describe();
+    /// Returns `entry`, a handle calling the exported function `call`, with each argument of a non-null reference
+    /// type (`string` or a declared class) checked for `null` first. The class of a non-null argument needs no
+    /// check: the interface method that passes it has the parameter's class as its type.
+    private static MethodHandle withNullChecks(String moduleName, ExportedCall call, MethodHandle entry) {
+        var function = call.function();
+        var checked = entry;
+        for (var index = 0; index < function.parameterTypes().size(); index++) {
+            var parameterType = function.parameterTypes().get(index);
+            if (parameterType == BuiltinType.STRING || parameterType instanceof JavaClassType) {
+                var message = "argument " + (index + 1) + " ('"
+                        + function.parameterNames().get(index)
+                        + "') of function '" + function.name() + "' of module '" + moduleName + "' is null, but its "
+                        + "type '" + parameterType.displayName() + "' is not nullable";
+                var parameterClass = entry.type().parameterType(index);
+                var nullCheck = MethodHandles.insertArguments(REQUIRE_NON_NULL_ARGUMENT, 0, message)
+                        .asType(MethodType.methodType(parameterClass, parameterClass));
+                checked = MethodHandles.filterArguments(checked, index, nullCheck);
+            }
+        }
+        return checked;
     }
+
+    // [#requireNonNullArgument(String, Object)] is package-private, not private, because only its method handle uses
+    // it.
+
+    /// Returns `argument`, an argument of a typed entry point.
+    ///
+    /// @throws NullPointerException with `message` if it is `null`
+    static Object requireNonNullArgument(String message, @Nullable Object argument) {
+        if (argument == null) {
+            throw new NullPointerException(message);
+        }
+        return argument;
+    }
+
+    /// Returns how messages show the signature of the exported function `function`: `fn(i32, Hero?) -> i32`.
+    private static String describe(ExportedFunction function) {
+        return new FunctionSignature(function.parameterTypes(), function.returnType()).describe();
+    }
+
+    /// An exported function of an installed module, and the VM's call site that calls it (design 5.1): the host
+    /// calls through it, never through the module class directly.
+    ///
+    /// @param function the function's name and signature
+    /// @param callSite its call site, targeting the function's method
+    record ExportedCall(ExportedFunction function, MutableCallSite callSite) {}
 }

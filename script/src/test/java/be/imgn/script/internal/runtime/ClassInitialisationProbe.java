@@ -28,11 +28,13 @@ import org.jspecify.annotations.Nullable;
 /// Runs in a JVM of its own, started by [WarmUpCoverageTest] with class initialisation logged: it runs the
 /// warm-up, defines globals and host functions, compiles and installs a module, creates snippet handles,
 /// initialises [Start], calls every support method with extreme arguments and runs the module's generated code
-/// (prints, calls, module and global variables, host functions, `random`, traps, a stack overflow), deep in a
-/// recursion the paths by which the host and scripts call each other (host functions of the warm-up's shapes and
-/// of new ones, calls back into the module, snippet handles of each result shape across an invalidation,
-/// evaluations), then initialises [End]. A class initialised between the two markers is one the warm-up missed,
-/// which a script could initialise first at the edge of the stack (design 4, milestone 2 design 10.2).
+/// (prints, calls, module variables, a `string?` one among them, and global variables, host functions, `random`,
+/// traps, a stack overflow), deep in a recursion the paths by which the host and scripts call each other (host
+/// functions of the warm-up's shapes and of new ones, calls back into the module, snippet handles of each result
+/// shape across an invalidation, evaluations, and calls of a declared Java class with both exception paths, null
+/// checks and conversions), then initialises [End]. A class initialised between the two markers is one the warm-up
+/// missed, which a script could initialise first at the edge of the stack (design 4, milestone 2 design 10.2,
+/// milestone 3 design 10).
 ///
 /// It exits with a failure if a path did not end as it should, so that the check cannot pass by skipping one.
 public final class ClassInitialisationProbe {
@@ -44,12 +46,18 @@ public final class ClassInitialisationProbe {
     /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
     /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
     /// they were defined), and host functions that call back into the module and run snippets; paths 2 to 5 end
-    /// with the traps of host functions, from the warm-up's shapes and from the new ones.
+    /// with the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls the
+    /// declared class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable,
+    /// and the `Ok` and the `Err` of mapped calls with a `string` error and an error of a declared class); paths 7
+    /// to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out of range, and an
+    /// exception a mapped call does not match.
     private static final String MODULE = """
             var total = 0;
             var ratio = 0.5;
             var ready = false;
             var label = "x";
+            var maybe: string? = null;
+            var held: ProbeGadget? = null;
             fn twice(n: i32) -> i32 { return n * 2; }
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
             export fn run(mode: i32) -> i32 {
@@ -59,6 +67,8 @@ public final class ClassInitialisationProbe {
                 ratio *= 2.0;
                 ready = !ready;
                 label += "y";
+                print(maybe == null || maybe != label);
+                maybe = label;
                 print("${total} ${ratio} ${ready} ${label}");
                 print(0.5 * f32(mode));
                 print(mode > 1);
@@ -84,19 +94,54 @@ public final class ClassInitialisationProbe {
                     print(host.describe(0.5, 2.0, " m", true));
                     print(shared.scale("ab", 2.0, 0.5, true));
                     print(host.reenter(5));
+                    print(host.same(host.token) == host.token);
                     host.snippets();
                 }
                 if path == 2 { host.fail(); }
                 if path == 3 { print(host.nothing()); }
                 if path == 4 { print(host.describe(0.5, 2.0, "", false)); }
                 if path == 5 { print(shared.scale("", -1.0, 0.0, false)); }
+                if path == 6 {
+                    let gadget = new ProbeGadget(2);
+                    let step = gadget.next();
+                    gadget.count += step;
+                    ProbeGadget.total += ProbeGadget.twice(gadget.count);
+                    gadget.label = "${gadget.label}!";
+                    held = gadget;
+                    if let kept = held {
+                        print("${kept.count} ${ProbeGadget.total} ${kept.label}");
+                    }
+                    let wrapped = i32.wrapLong(ProbeGadget.successor(i32.max));
+                    print(i32.fromLong(ProbeGadget.widen(gadget.count)) + wrapped);
+                    print(f32.fromDouble(ProbeGadget.halve(3)));
+                    let fromShort = i32.fromShort(ProbeGadget.echoShort(i32.toShort(-3)));
+                    let fromByte = i32.fromByte(ProbeGadget.echoByte(i32.toByte(4)));
+                    print(fromShort + fromByte + i32.fromChar(ProbeGadget.echoChar(i32.toChar(5))));
+                    if let Ok(number) = gadget.parse("12") { print(number); }
+                    if let Err(message) = gadget.parse("twelve") { print(message); }
+                    if let Ok(code) = gadget.refuse(0) { print(code); }
+                    if let Err(refusal) = gadget.refuse(7) { print(refusal.code()); }
+                }
+                if path == 7 {
+                    let gadget = new ProbeGadget(0);
+                    gadget.fail();
+                }
+                if path == 8 {
+                    let gadget = new ProbeGadget(0);
+                    print(gadget.nothing());
+                }
+                if path == 9 { print(i32.fromLong(ProbeGadget.successor(i32.max))); }
+                if path == 10 {
+                    let gadget = new ProbeGadget(0);
+                    if let Ok(code) = gadget.refuse(-1) { print(code); }
+                }
                 return 0;
             }
             """;
 
     private static final int LAST_MODE = 5;
 
-    private static final int LAST_PATH = 5;
+    private static final int LAST_PATH = 10;
 
     /// How deep `deep` recurses before it runs a path.
     private static final int DEPTH = 256;
@@ -116,12 +161,25 @@ public final class ClassInitialisationProbe {
 
     /// What path 1 prints, in order, before the snippets run: the global variable (defined as 1, which the first
     /// evaluation of the `void` snippet and path 1 each increment), `host.twice` before and after its redefinition,
-    /// the two new shapes, and the calls back into the module.
-    private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10");
+    /// the two new shapes, the calls back into the module, and the host function of a declared class.
+    private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(
             TrapKind.JAVA_EXCEPTION, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_EXCEPTION);
+
+    /// What path 6 prints, in order: the fields after their writes, the conversions, then the `Ok` and the `Err`
+    /// of the mapped calls, the `string` error first.
+    private static final List<String> PATH_6_OUTPUT =
+            List.of("6 12 gadget!", "-2147483642", "1.5", "6", "12", "For input string: \"twelve\"", "0", "7");
+
+    /// The trap of each of the paths 7 to 10: an exception no mapping covers, a `null` result under a non-null
+    /// type, a conversion out of range, and an exception that the call's mapping does not match.
+    private static final List<TrapKind> JAVA_PATH_TRAPS = List.of(
+            TrapKind.JAVA_EXCEPTION,
+            TrapKind.JAVA_RETURNED_NULL,
+            TrapKind.CONVERSION_OUT_OF_RANGE,
+            TrapKind.JAVA_EXCEPTION);
 
     private static final float[] FLOATS = {
         Float.NaN,
@@ -152,6 +210,14 @@ public final class ClassInitialisationProbe {
         var printed = new ArrayList<String>();
         var engine = Engine.builder()
                 .defineFunction("shared.scale", Scale.class, ClassInitialisationProbe::scale)
+                .declareClass(Token.class)
+                .declareClass(ProbeGadget.Refusal.class)
+                .declareClass(
+                        ProbeGadget.class,
+                        gadget -> gadget.nullMarked()
+                                .nonNull("nothing")
+                                .mapException("parse", NumberFormatException.class)
+                                .mapException("refuse", ProbeGadget.Refusal.class))
                 .build();
         var vm = engine.newVm(printed::add);
         var callbacks = new Callbacks(vm);
@@ -216,6 +282,12 @@ public final class ClassInitialisationProbe {
         vm.defineFunction("host.snippets", Runnable.class, callbacks::snippets);
         vm.defineFunction("host.fail", Runnable.class, ClassInitialisationProbe::fail);
         vm.defineFunction("host.nothing", MethodHandles.empty(MethodType.methodType(String.class)));
+        // A function of a declared class's type, whose erased shape another function has linked already: so its
+        // definition links nothing, and its first call at the bottom of the recursion must initialise nothing either
+        // (milestone 3 plan, amendment 22).
+        vm.defineFunction("host.echo", Echo.class, ClassInitialisationProbe::echo);
+        vm.defineFunction("host.same", Same.class, ClassInitialisationProbe::same);
+        vm.defineReadOnlyVariable("host.token", ScriptType.of(Token.class), new Token());
     }
 
     /// Runs the path `path` of `deep` at the bottom of the recursion; adds its result or its trap's kind to
@@ -236,11 +308,17 @@ public final class ClassInitialisationProbe {
         // Path 1 returns, and each level of the recursion adds one.
         expectedOutcomes.add(DEPTH);
         expectedOutcomes.addAll(PATH_TRAPS);
+        // So does path 6.
+        expectedOutcomes.add(DEPTH);
+        expectedOutcomes.addAll(JAVA_PATH_TRAPS);
         if (!outcomes.equals(expectedOutcomes)) {
             throw new IllegalStateException("the paths ended with " + outcomes + ", not " + expectedOutcomes);
         }
         if (Collections.indexOfSubList(printed, PATH_1_OUTPUT) < 0) {
             throw new IllegalStateException("path 1 printed " + printed + ", without " + PATH_1_OUTPUT);
+        }
+        if (Collections.indexOfSubList(printed, PATH_6_OUTPUT) < 0) {
+            throw new IllegalStateException("path 6 printed " + printed + ", without " + PATH_6_OUTPUT);
         }
         if (snippetResults.size() != SNIPPET_RESULTS) {
             throw new IllegalStateException("the snippets returned " + snippetResults);
@@ -272,6 +350,16 @@ public final class ClassInitialisationProbe {
         }
         var scaled = text.length() * factor + offset;
         return twice ? scaled * 2 : scaled;
+    }
+
+    /// The host function `host.echo`, of the shape `(Object)Object` once erased, never called.
+    static String echo(String text) {
+        return text;
+    }
+
+    /// The host function `host.same`, of the same erased shape, taking and returning a declared class.
+    static Token same(Token token) {
+        return token;
     }
 
     /// The host function `host.fail`.
@@ -370,6 +458,9 @@ public final class ClassInitialisationProbe {
         results.add(Strings.contains(s, t));
         results.add(Strings.trim(s));
         results.add(Strings.concat(s, t));
+        results.add(Strings.equalsNullable(s, t));
+        results.add(Strings.equalsNullable(null, t));
+        results.add(Strings.equalsNullable(s, null));
         results.add(Strings.interpolate(s, t));
         results.add(Strings.interpolate(s, t, s));
         results.add(Strings.interpolate(s, t, s, t));
@@ -393,6 +484,19 @@ public final class ClassInitialisationProbe {
     public interface Scale {
         float scale(String text, float factor, float offset, boolean twice);
     }
+
+    /// A host interface with a `string` parameter and result.
+    public interface Echo {
+        String echo(String text);
+    }
+
+    /// A host interface with a parameter and a result of the declared class [Token].
+    public interface Same {
+        Token same(Token token);
+    }
+
+    /// The class the probe's engine declares.
+    public static final class Token {}
 
     /// A snippet handle's interface with an `f32` result.
     public interface FloatSnippet {

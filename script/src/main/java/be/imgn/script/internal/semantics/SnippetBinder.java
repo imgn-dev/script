@@ -32,7 +32,8 @@ final class SnippetBinder {
         return new BoundSnippet(snippet.source(), result.body(), result.type(), context.dependencies());
     }
 
-    /// Binds a snippet that must end with a trailing expression of exactly `type`, as a block used as a value.
+    /// Binds a snippet that must end with a trailing expression of a type assignable to `type` (milestone 3 design
+    /// 3.2), as a block used as a value.
     private Result bindTyped(SnippetSyntax snippet, Type type) {
         var body = statements.bindValueBlock(snippet.body());
         var value = body.value();
@@ -40,7 +41,7 @@ final class SnippetBinder {
         if (value == null || trailing == null || value.type() == BuiltinType.UNIT) {
             var end = SourceSpan.emptyAt(snippet.body().span().end());
             context.report(DiagnosticCode.SNIPPET_WITHOUT_VALUE, end, type.displayName());
-        } else if (!value.type().isError() && value.type() != type) {
+        } else if (!value.type().isError() && !Assignability.isAssignable(value.type(), type)) {
             context.report(
                     DiagnosticCode.SNIPPET_RESULT_TYPE_MISMATCH,
                     trailing.span(),
@@ -62,6 +63,10 @@ final class SnippetBinder {
         }
         var body = statements.bindValueBlock(snippet.body());
         var value = body.value();
+        if (value != null && value.type() == NullType.NULL) {
+            // As for a variable without a written type: no nullable type is meant more than another.
+            context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "state the snippet's result type");
+        }
         if (value == null || value.type() != BuiltinType.UNIT) {
             return new Result(body, ExpressionBinder.valueType(body));
         }

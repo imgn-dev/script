@@ -1,0 +1,7 @@
+// A binding that shadows a parameter gets the warning any variable shadowing a parameter gets.
+fn greet(name: string?) {
+    if let name = name { // expect warning W0001: 'name' shadows a parameter
+        print("Hello, ${name}");
+    }
+}
+greet("Aria"); // expect: Hello, Aria

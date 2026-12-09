@@ -1,0 +1,144 @@
+package be.imgn.script.internal.java;
+
+import be.imgn.script.internal.runtime.support.ExceptionMapping;
+import java.lang.classfile.ClassHierarchyResolver;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.SequencedMap;
+import java.util.SortedMap;
+
+/// The Java classes an engine declares, with the members scripts can use (milestone 3 design 2): computed from
+/// reflection when the engine is built, then immutable, shared by every VM of the engine and read by the compiler
+/// on any thread. Compilation never calls into host classes.
+public final class JavaClasses implements ClassLookup {
+
+    /// The table of an engine that declares no class.
+    public static final JavaClasses EMPTY =
+            new JavaClasses(new LinkedHashMap<>(), List.of(), ReachableClasses.runtimeOnly());
+
+    private final SequencedMap<Class<?>, ClassModel> modelsByClass;
+    private final List<Class<?>> boundaryTypes;
+    private final SortedMap<String, Class<?>> reachableClasses;
+    private final StackMapHierarchy stackMapHierarchy;
+    private final Map<MappingKey, ExceptionMapping> exceptionMappings;
+
+    JavaClasses(
+            SequencedMap<Class<?>, ClassModel> modelsByClass,
+            List<Class<?>> boundaryTypes,
+            SortedMap<String, Class<?>> reachableClasses) {
+        this.modelsByClass = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(modelsByClass));
+        this.boundaryTypes = List.copyOf(boundaryTypes);
+        this.reachableClasses = reachableClasses;
+        this.stackMapHierarchy = StackMapHierarchy.of(this.modelsByClass.keySet(), this.boundaryTypes);
+        this.exceptionMappings = exceptionMappingsOf(this.modelsByClass.values());
+    }
+
+    /// Computes the table of the classes `declarations` declare, in declaration order, and initialises those
+    /// classes.
+    ///
+    /// @throws IllegalStateException if a declaration maps exceptions for a method or constructor that is not
+    ///     visible, or if two classes scripts can reach have the same binary name
+    public static JavaClasses of(List<DeclarationOptions> declarations) {
+        return declarations.isEmpty() ? EMPTY : JavaClassesBuilder.build(declarations);
+    }
+
+    /// Returns the declared classes, in declaration order.
+    public List<DeclaredClass> declaredClasses() {
+        return modelsByClass.values().stream().map(ClassModel::declaredClass).toList();
+    }
+
+    /// Returns the model of the declared class `javaClass`, if it is declared.
+    public Optional<ClassModel> model(Class<?> javaClass) {
+        return Optional.ofNullable(modelsByClass.get(javaClass));
+    }
+
+    /// Returns the model of `declaredClass`.
+    ///
+    /// @throws IllegalArgumentException if this table does not declare it
+    public ClassModel model(DeclaredClass declaredClass) {
+        var model = modelsByClass.get(declaredClass.javaClass());
+        if (model == null || !model.declaredClass().equals(declaredClass)) {
+            throw new IllegalArgumentException(declaredClass.javaClass().getName() + " is not declared as '"
+                    + declaredClass.scriptName() + "' on this engine");
+        }
+        return model;
+    }
+
+    @Override
+    public Optional<DeclaredClass> declaredClassOf(Class<?> javaClass) {
+        return model(javaClass).map(ClassModel::declaredClass);
+    }
+
+    /// Returns the boundary types (design 2.4), sorted by name: the undeclared classes the visible members mention
+    /// that script code can access, element types for arrays.
+    public List<Class<?>> boundaryTypes() {
+        return boundaryTypes;
+    }
+
+    /// Returns the classes script code can reach, by binary name: the compiler-runtime list, the declared classes
+    /// and the boundary types, each name standing for one class. The map is immutable, and every script class
+    /// loader of the engine shares it.
+    public SortedMap<String, Class<?>> reachableClasses() {
+        return reachableClasses;
+    }
+
+    /// Returns the class hierarchy from which the Class-File API computes the stack map frames of the engine's
+    /// generated classes, and verifies them (design 8.1): restricted to the classes generated code may name.
+    public ClassHierarchyResolver classHierarchyResolver() {
+        return stackMapHierarchy.resolver();
+    }
+
+    /// Returns the superclasses of the class `type` in the hierarchy of [#classHierarchyResolver()], nearest first
+    /// and without [Object]: those a stack map frame may name where two paths that hold `type` and one of its
+    /// subclasses meet. Empty for an interface, or a class that hierarchy does not describe.
+    public List<ClassDesc> stackMapSuperclasses(ClassDesc type) {
+        return stackMapHierarchy.superclassesOf(type);
+    }
+
+    /// Returns the exception mapping of the method or constructor `name` (`<init>`) of descriptor `descriptor`, as
+    /// scripts see it through `seenThrough` (design 6.2, plan amendment 36): the runtime object the handlers of
+    /// its calls test exceptions against (design 7.5). The engine creates one per distinct mapping when it is
+    /// built, and its VMs share them.
+    ///
+    /// @throws IllegalArgumentException if `seenThrough` has no such member, or if it maps no exception
+    public ExceptionMapping exceptionMapping(DeclaredClass seenThrough, String name, MethodTypeDesc descriptor) {
+        var mapping = exceptionMappings.get(new MappingKey(seenThrough.javaClass(), name, descriptor));
+        if (mapping == null) {
+            throw new IllegalArgumentException(seenThrough.scriptName() + " has no member " + name + descriptor
+                    + " that maps exceptions to results");
+        }
+        return mapping;
+    }
+
+    /// Creates the exception mapping of each mapped method and constructor of `models`, by the class it is seen
+    /// through, its name and its descriptor; members whose mapped types are the same share one.
+    private static Map<MappingKey, ExceptionMapping> exceptionMappingsOf(Collection<ClassModel> models) {
+        var mappingsByInfo = new HashMap<ExceptionMappingInfo, ExceptionMapping>();
+        var mappings = new HashMap<MappingKey, ExceptionMapping>();
+        for (var model : models) {
+            var members = new ArrayList<>(model.constructors());
+            model.methods().values().forEach(members::addAll);
+            for (var member : members) {
+                var info = member.exceptionMapping();
+                if (info != null) {
+                    var mapping = mappingsByInfo.computeIfAbsent(
+                            info, mapped -> new ExceptionMapping(mapped.exceptionTypes()));
+                    var key = new MappingKey(model.declaredClass().javaClass(), member.name(), member.descriptor());
+                    mappings.put(key, mapping);
+                }
+            }
+        }
+        return Map.copyOf(mappings);
+    }
+
+    /// A method or constructor seen through a declared class.
+    private record MappingKey(Class<?> seenThrough, String name, MethodTypeDesc descriptor) {}
+}

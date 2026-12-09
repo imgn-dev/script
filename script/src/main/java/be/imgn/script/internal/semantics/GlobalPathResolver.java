@@ -1,9 +1,11 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
@@ -15,13 +17,16 @@ import org.jspecify.annotations.Nullable;
 /// receiver is a global namespace, such as `character.current.MOD`, where `character` and `character.current` are
 /// namespaces and `MOD` a variable.
 ///
-/// A global variable binds to a read of its cell, a global constant to the literal of its value, and the call of a
-/// host function to a call through its call site; a host function must be called (E0207), a namespace is not a value
-/// (E0231), and an unknown member of a namespace is reported with the namespace's path (E0230). Every definition
-/// resolved is recorded as a dependency of the module (design 4.2), except the engine's, which cannot change.
+/// A global variable binds to a read of its cell, a global constant to the literal of its value, and the call of
+/// a host function to a call through its call site; a host function must be called (E0207), a namespace is not a
+/// value (E0231), and an unknown member of a namespace is reported with the namespace's path (E0230). A declared
+/// Java class (milestone 3 design 1.4) is not a value either (E0231) and cannot be assigned (E0216); its static
+/// members are bound by [JavaMemberBinder]. Every definition resolved is recorded as a dependency of the module
+/// (design 4.2), except the engine's, which cannot change.
 final class GlobalPathResolver {
 
     private static final String CONSTANT_DESCRIPTION = "a constant";
+    private static final String CLASS_DESCRIPTION = "a class";
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
@@ -67,6 +72,16 @@ final class GlobalPathResolver {
         return path;
     }
 
+    /// Returns the declared Java class that `receiver` names, or `null` if it names none: a name that reaches the
+    /// global scope and is a class there (milestone 3 design 1.4), so that a local of that name hides it.
+    @Nullable
+    DeclaredClass declaredClass(Expression receiver) {
+        if (!(ExpressionBinder.withoutParentheses(receiver) instanceof Expression.NameExpression name)) {
+            return null;
+        }
+        return context.reachesGlobalScope(name.name()) ? context.globalClass(name.name()) : null;
+    }
+
     /// Binds the global definition or namespace `path`, which [#names(String)], used as a value.
     BoundExpression bindPath(String path, SourceSpan span) {
         var definition = context.resolveGlobal(path, span);
@@ -79,6 +94,10 @@ final class GlobalPathResolver {
             case ConstantSignature constant -> ConstantFolder.literalOf(constant.value(), span);
             case FunctionSignature _ -> {
                 context.report(DiagnosticCode.FUNCTION_NOT_CALLED, span, path);
+                yield new BoundExpression.ErrorExpression(span);
+            }
+            case ClassSignature _ -> {
+                context.report(DiagnosticCode.NOT_A_VALUE, span, path, CLASS_DESCRIPTION);
                 yield new BoundExpression.ErrorExpression(span);
             }
         };
@@ -95,8 +114,8 @@ final class GlobalPathResolver {
     }
 
     /// Binds the call of the global definition `path`, which `callee` names: the call of a host function, whose
-    /// arguments must have exactly its parameter types (design 3.3). Calling a variable, a constant or a namespace,
-    /// or an unknown member of a namespace, is reported as for any value that cannot be called.
+    /// arguments must be assignable to its parameter types (design 3.3). Calling a variable, a constant or a
+    /// namespace, or an unknown member of a namespace, is reported as for any value that cannot be called.
     BoundExpression bindCall(String path, Expression callee, Expression.CallExpression call) {
         var definition = names(path) ? context.resolveGlobal(path, callee.span()) : null;
         if (definition == null || !(definition.signature() instanceof FunctionSignature signature)) {
@@ -130,6 +149,7 @@ final class GlobalPathResolver {
             case ConstantSignature _ -> context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, CONSTANT_DESCRIPTION);
             case FunctionSignature _ ->
                 context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, NameKind.FUNCTION.description());
+            case ClassSignature _ -> context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, CLASS_DESCRIPTION);
         }
         return null;
     }

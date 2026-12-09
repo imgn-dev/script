@@ -1,0 +1,8 @@
+// setup: class Escapes expose getClass, hashCode, hatch, loader, new
+// A declaration can only narrow what is visible: exposing a member of 'Object', of an undeclared superclass or with
+// a forbidden type does not make it visible.
+let escapes = new Escapes();
+escapes.getClass(); // expect error E0230: 'Escapes' has no member 'getClass'
+escapes.hashCode(); // expect error E0230: 'Escapes' has no member 'hashCode'
+escapes.hatch(); // expect error E0230: 'Escapes' has no member 'hatch'
+escapes.loader(); // expect error E0230: 'Escapes' has no member 'loader'

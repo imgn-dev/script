@@ -1,0 +1,7 @@
+// An argument of a subtype of a parameter's type chooses that overload when no more specific one applies.
+let overloads = new Overloads();
+let hero = new Hero("Aria");
+print(overloads.show(hero)); // expect: show(Entity)
+print(overloads.pick(hero.sidekick())); // expect: pick(Entity)
+print(overloads.meet(new Villain("Morg"))); // expect: meet(Named)
+print(overloads.greet(new Entity("rock"))); // expect: greet(Tagged)

@@ -1,0 +1,5 @@
+// A method taking a 'List<Hero>' is not visible: erased, it would accept the opaque 'List' of a 'List<String>', and
+// the host would fail later in its own code.
+let escapes = new Escapes();
+Escapes.heroCount(escapes.names()); // expect error E0230: 'Escapes' has no member 'heroCount'
+Escapes.heroCount(escapes.heroes()); // expect error E0230: 'Escapes' has no member 'heroCount'

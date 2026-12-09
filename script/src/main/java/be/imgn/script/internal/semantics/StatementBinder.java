@@ -19,6 +19,7 @@ final class StatementBinder {
     private final AssignmentBinder assignments;
     private final ConstantBinder constants;
     private final ModuleVariableBinder moduleVariables;
+    private final IfConditionBinder conditions;
 
     /// While the body of a function that returns a value is bound: the expressions at the end of the body that
     /// would be reported as unused. They are reported only if the end of the body cannot be reached; otherwise
@@ -35,6 +36,11 @@ final class StatementBinder {
         this.assignments = new AssignmentBinder(context, expressions);
         this.constants = new ConstantBinder(context, expressions);
         this.moduleVariables = new ModuleVariableBinder(context, expressions);
+        this.conditions = new IfConditionBinder(context, expressions);
+    }
+
+    IfConditionBinder conditions() {
+        return conditions;
     }
 
     ModuleVariableBinder moduleVariables() {
@@ -74,6 +80,10 @@ final class StatementBinder {
             return bindIfStatement(ifExpression);
         }
         var bound = expressions.bind(expression);
+        if (JavaConversionForm.argumentFormOf(bound) != null) {
+            // An argument form gives a value only to Java (milestone 3 design 4.5): discarding it is misplacing it.
+            bound = context.requireValue(bound);
+        }
         var deferred = deferredUnused;
         if (bound instanceof BoundExpression.Invocation || bound.type().isError()) {
             return new BoundStatement.ExpressionStatement(bound, expression.span());
@@ -171,11 +181,12 @@ final class StatementBinder {
         try {
             var arms = new ArrayList<BoundIfArm>();
             for (var arm : ifExpression.arms()) {
-                var condition = context.requireType(expressions.bindValue(arm.condition()), BuiltinType.BOOL);
-                if (!ExpressionCompletion.completesNormally(condition)) {
+                var condition = conditions.bind(arm.condition());
+                if (!ExpressionCompletion.completesNormally(condition.head())) {
                     context.setReachable(false);
                 }
-                arms.add(new BoundIfArm(condition, bindStatementBlock(arm.block())));
+                arms.add(new BoundIfArm(
+                        condition, conditions.bindBlock(condition, arm.block(), this::bindStatementBlock)));
             }
             var elseSyntax = ifExpression.elseBlock();
             var elseBlock = elseSyntax == null ? null : bindStatementBlock(elseSyntax);

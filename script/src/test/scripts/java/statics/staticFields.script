@@ -1,0 +1,3 @@
+// A static final field is read through the class name.
+print(Counter.LIMIT); // expect: 1000
+print(Counter.startingAt(Counter.LIMIT).get()); // expect: 1000

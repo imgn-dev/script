@@ -1,0 +1,42 @@
+Cole cannot read the orders: 'the west tower' is not a route such as 2-8. Holding the post.
+[tick 1] The thief is at 12.
+  Anna 7 calm, Bert 19 calm, Cole 0 calm
+[tick 2] The thief is at 12.
+  Anna 6 calm, Bert 18 calm, Cole 0 calm
+[tick 3] The thief is at 12.
+  Anna 5 calm, Bert 17 calm, Cole 0 calm
+[tick 4] The thief is at 12.
+  Anna 4 calm, Bert 16 calm, Cole 0 calm
+[tick 5] The thief is at 11.
+  Anna 3 calm, Bert 17 calm, Cole 0 calm
+[tick 6] The thief is at 10.
+  Anna 2 calm, Bert 18 calm, Cole 0 calm
+[tick 7] The thief is at 9.
+  Anna 3 calm, Bert 19 calm, Cole 0 calm
+[tick 8] The thief is at 8.
+  Anna 4 calm, Bert 20 calm, Cole 0 calm
+[tick 9] The thief is at 8. Noise: a pot breaking.
+Anna hears a pot breaking at 8.
+  Anna 5 suspicious, Bert 19 calm, Cole 0 calm
+[tick 10] The thief is at 9.
+  Anna 6 suspicious, Bert 18 calm, Cole 0 calm
+[tick 11] The thief is at 10.
+  Anna 7 suspicious, Bert 17 calm, Cole 0 calm
+[tick 12] The thief is at 11.
+  Anna 8 suspicious, Bert 16 calm, Cole 0 calm
+[tick 13] The thief is at 12.
+Anna finds nothing and goes back to the patrol.
+  Anna 7 calm, Bert 17 calm, Cole 0 calm
+[tick 14] The thief is at 13.
+  Anna 6 calm, Bert 18 calm, Cole 0 calm
+[tick 15] The thief is at 14.
+  Anna 5 calm, Bert 19 calm, Cole 0 calm
+[tick 16] The thief is at 15.
+  Anna 4 calm, Bert 20 calm, Cole 0 calm
+[tick 17] The thief is at 16.
+  Anna 3 calm, Bert 19 calm, Cole 0 calm
+[tick 18] The thief is at 17.
+Bert spots the thief at 17!
+Bert catches the thief.
+  Anna 2 calm, Bert 17 alarmed, Cole 0 calm
+The thief spends the night in the cells, thanks to Bert.

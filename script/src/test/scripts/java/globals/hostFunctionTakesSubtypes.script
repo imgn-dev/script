@@ -1,0 +1,12 @@
+// A host function taking a class or an interface accepts objects of its subtypes; Java receives the object itself.
+// setup: object hero = Hero("Aria")
+// setup: object villain = Villain("Morg")
+// setup: object rock = Entity("rock")
+// setup: function describe
+// setup: function nameOf
+print(describe(hero)); // expect: Hero Aria
+print(describe(rock)); // expect: Entity rock
+print(nameOf(hero)); // expect: Aria
+print(nameOf(villain)); // expect: Morg
+let named: Named = villain;
+print(nameOf(named)); // expect: Morg

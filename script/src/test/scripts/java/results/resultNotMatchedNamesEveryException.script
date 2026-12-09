@@ -1,0 +1,3 @@
+// The diagnostic names every exception type the method maps.
+// setup: class Quests map parse: BadInputException, parse: QuietException
+let number = Quests.parse("1"); // expect error E0248: the result of 'parse' must be matched with 'if let'; it can fail with BadInputException or QuietException

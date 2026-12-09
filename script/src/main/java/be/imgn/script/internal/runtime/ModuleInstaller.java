@@ -4,6 +4,7 @@ import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.runtime.support.Linkage;
 import java.util.List;
+import java.util.Map;
 
 /// Defines a compiled unit in its own class loader (DESIGN.md 5.3).
 final class ModuleInstaller {
@@ -13,15 +14,24 @@ final class ModuleInstaller {
 
     private ModuleInstaller() {}
 
-    /// Creates the unit's loader, gives its unnamed module access to the runtime library, and defines its classes.
-    static ScriptClassLoader defineUnit(CompilationResult compiled, List<Object> linkageTable) {
-        return defineUnit(compiled.moduleName(), compiled.classes(), linkageTable);
+    /// Creates the unit's loader, which resolves `visibleClasses`, gives its unnamed module access to the runtime
+    /// library, and defines its classes.
+    static ScriptClassLoader defineUnit(
+            CompilationResult compiled, List<Object> linkageTable, Map<String, Class<?>> visibleClasses) {
+        return defineUnit(compiled.moduleName(), compiled.classes(), linkageTable, visibleClasses);
     }
 
     /// Defines `classes` in a new loader named after `unitName`, whose linkage table is `linkageTable`: a module's
     /// classes, or a generated unit of the runtime's own, such as a call-shape linker ([HostCallShapes]).
-    static ScriptClassLoader defineUnit(String unitName, List<GeneratedClass> classes, List<Object> linkageTable) {
-        var loader = new ScriptClassLoader(unitName, linkageTable, CompilerRuntime.loadableClasses());
+    ///
+    /// @param visibleClasses the classes the loader resolves besides the unit's, by binary name: the engine's
+    ///     (milestone 3 design 8.1), an immutable map that every loader of the engine shares
+    static ScriptClassLoader defineUnit(
+            String unitName,
+            List<GeneratedClass> classes,
+            List<Object> linkageTable,
+            Map<String, Class<?>> visibleClasses) {
+        var loader = new ScriptClassLoader(unitName, linkageTable, visibleClasses);
         var unitModule = loader.getUnnamedModule();
         // The support package stays unexported; only this unit's code may use it. On the class path both calls are
         // no-ops, since everything is in unnamed modules.

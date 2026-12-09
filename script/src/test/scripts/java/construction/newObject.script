@@ -1,0 +1,8 @@
+// 'new' calls a public constructor of a declared class; the object is a value of that class type.
+// setup: function counterValue
+// setup: function describe
+let counter = new Counter(41);
+let hero: Hero = new Hero("Aria");
+print(counterValue(counter)); // expect: 41
+print(describe(hero)); // expect: Hero Aria
+print(new Counter(2) == new Counter(2)); // expect: false

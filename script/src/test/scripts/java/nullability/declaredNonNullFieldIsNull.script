@@ -1,0 +1,4 @@
+// setup: class Nullness nonnull companion
+// A field a declaration makes non-null traps when it is read while it holds null.
+let nullness = Nullness.holding("Aria");
+let companion = nullness.companion; // expect trap: java returned null

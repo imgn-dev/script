@@ -1,0 +1,5 @@
+// A call through a supertype runs the method of the object's class.
+let entity: Entity = new Hero("Aria");
+print(entity.tag()); // expect: hero
+let rock = new Entity("rock");
+print(rock.tag()); // expect: entity

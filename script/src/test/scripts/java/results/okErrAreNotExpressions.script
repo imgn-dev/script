@@ -1,0 +1,3 @@
+// 'Ok' and 'Err' are patterns of 'if let' over a mapped call, not values: they cannot build a result.
+let made = Ok(1); // expect error E0237: 'Ok' is a built-in name that is not supported yet
+let failed = Err("no"); // expect error E0237: 'Err' is a built-in name that is not supported yet

@@ -1,0 +1,6 @@
+// 'new' chooses among the visible constructors as a call chooses among methods.
+print(new Overloads().made()); // expect: Overloads()
+print(new Overloads(1).made()); // expect: Overloads(int)
+print(new Overloads("text").made()); // expect: Overloads(String)
+print(new Overloads(new Entity("rock")).made()); // expect: Overloads(Entity)
+print(new Overloads(new Villain("Morg")).made()); // expect: Overloads(Named)

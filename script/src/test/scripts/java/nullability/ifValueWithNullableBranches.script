@@ -1,0 +1,10 @@
+// The branches of an 'if' used as a value may differ when one is assignable to the other: the value has the wider
+// type.
+let maybe: string? = null;
+fn pick(first: bool) -> string? {
+    return if first { "first" } else { maybe };
+}
+let other = if false { null } else { maybe };
+print(pick(true) == "first"); // expect: true
+print(pick(false) == null); // expect: true
+print(other == null); // expect: true

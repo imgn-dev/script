@@ -1,0 +1,10 @@
+// A 'string?' may be null, so it cannot be used where a 'string' is expected.
+let maybe: string? = "a";
+let sure: string = maybe; // expect error E0210: expected a value of type 'string', found 'string?'
+var name = "b";
+name = maybe; // expect error E0210: expected a value of type 'string', found 'string?'
+fn length(text: string) -> i32 { return text.length; }
+print(length(maybe)); // expect error E0210: expected a value of type 'string', found 'string?'
+fn unwrap(text: string?) -> string {
+    return text; // expect error E0210: expected a value of type 'string', found 'string?'
+}

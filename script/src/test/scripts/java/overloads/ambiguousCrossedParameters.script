@@ -1,0 +1,4 @@
+// Each overload is more specific in one parameter and less in the other: the call is ambiguous.
+let overloads = new Overloads();
+let hero = new Hero("Aria");
+overloads.pair(hero, hero); // expect error E0244: call of 'pair' is ambiguous: both 'pair(Entity, Hero)' and 'pair(Hero, Entity)' apply

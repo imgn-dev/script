@@ -1,0 +1,12 @@
+// 'string?' can be written wherever a type can: locals, module variables, parameters and return types.
+var title: string? = null;
+fn describe(name: string?) -> string? {
+    let fallback: string? = "nobody";
+    if name == null {
+        return fallback;
+    }
+    return name;
+}
+print(describe(title) == "nobody"); // expect: true
+title = "hero";
+print(describe(title) == "hero"); // expect: true

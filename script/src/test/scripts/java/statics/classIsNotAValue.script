@@ -1,0 +1,2 @@
+// A declared class is a type, not a value: it cannot be stored in a variable.
+let counter = Counter; // expect error E0231: 'Counter' is a class, not a value

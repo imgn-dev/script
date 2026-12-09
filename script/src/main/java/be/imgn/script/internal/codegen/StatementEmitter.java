@@ -1,7 +1,8 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BoundStatement;
-import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.Type;
+import java.lang.classfile.TypeKind;
 
 /// Emits statements. Each statement starts a new line-number entry, so stack traces and debuggers see script lines.
 ///
@@ -31,20 +32,29 @@ final class StatementEmitter {
         switch (statement) {
             case BoundStatement.ExpressionStatement expressionStatement -> {
                 expressions.emit(expressionStatement.expression());
-                if (expressionStatement.expression().type() != BuiltinType.UNIT) {
-                    // The statement's value is not used.
-                    context.code().pop();
-                }
+                discardValue(expressionStatement.expression().type());
             }
             case BoundStatement.Store store -> emitStore(store);
             case BoundStatement.ModuleVariableStore store ->
                 expressions.variables().emitStore(store);
             case BoundStatement.GlobalVariableStore store ->
                 expressions.variables().emitStore(store);
+            case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
             case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
             case BoundStatement.Looping looping -> emitLooping(looping);
             case BoundStatement.Jump jump -> controlFlow.emitJump(jump);
+        }
+    }
+
+    /// Pops the unused value of an expression statement of type `type`: two slots for a Java `long` or `double`
+    /// (milestone 3 design 4.5), none for unit.
+    private void discardValue(Type type) {
+        var typeKind = JvmTypes.typeKindOf(type);
+        if (typeKind.slotSize() == 2) {
+            context.code().pop2();
+        } else if (typeKind != TypeKind.VOID) {
+            context.code().pop();
         }
     }
 

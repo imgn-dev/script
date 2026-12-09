@@ -1,0 +1,84 @@
+// An 'if let' over a result is allowed wherever the operand stack is empty: a statement of a function body, of the
+// top level or of a block, a branch or condition of an 'if', the body or condition of a 'while', the body or bounds
+// of a 'for', the whole initialiser of a local, the whole value of a 'return' or of an assignment to a local, and a
+// statement of a block or 'if' used as one of those. Each one here runs both outcomes, the mapped exception's
+// handler resuming where the code goes on.
+// setup: class Quests map parse: BadInputException
+fn parsed(text: string) -> i32 {
+    return if let Ok(n) = Quests.parse(text) { n } else { -1 };
+}
+print(parsed("4")); // expect: 4
+print(parsed("x")); // expect: -1
+fn initialiser(text: string) -> i32 {
+    let value = if let Ok(n) = Quests.parse(text) { n * 2 } else { 0 };
+    return value + 1;
+}
+print(initialiser("5")); // expect: 11
+print(initialiser("x")); // expect: 1
+fn localAssignment(text: string) -> string {
+    var message = "none";
+    message = if let Err(e) = Quests.parse(text) { e } else { "fine" };
+    return message;
+}
+print(localAssignment("1")); // expect: fine
+print(localAssignment("y")); // expect: not a number: y
+fn inBranches(text: string, flag: bool) -> i32 {
+    if flag {
+        if let Ok(n) = Quests.parse(text) {
+            return n;
+        }
+    } else {
+        if let Err(_) = Quests.parse(text) {
+            return -2;
+        }
+    }
+    return 0;
+}
+print(inBranches("3", true)); // expect: 3
+print(inBranches("z", true)); // expect: 0
+print(inBranches("z", false)); // expect: -2
+fn inCondition(text: string) -> string {
+    if (if let Ok(n) = Quests.parse(text) { n > 2 } else { false }) {
+        return "big";
+    }
+    return "small";
+}
+print(inCondition("9")); // expect: big
+print(inCondition("w")); // expect: small
+fn inValueBlock(text: string) -> i32 {
+    let value = {
+        var found = 0;
+        if let Ok(n) = Quests.parse(text) { found = n; }
+        found + 100
+    };
+    return value;
+}
+print(inValueBlock("7")); // expect: 107
+print(inValueBlock("v")); // expect: 100
+fn inIfValueBranch(text: string, flag: bool) -> i32 {
+    return if flag {
+        if let Err(e) = Quests.parse(text) { print(e); }
+        1
+    } else {
+        2
+    };
+}
+print(inIfValueBranch("u", true)); // expect: not a number: u
+// expect: 1
+fn nested(first: string, second: string) -> string {
+    return if let Ok(a) = Quests.parse(first) {
+        if let Ok(b) = Quests.parse(second) { "${a + b}" } else { "second failed" }
+    } else {
+        "first failed"
+    };
+}
+print(nested("1", "2")); // expect: 3
+print(nested("1", "t")); // expect: second failed
+print(nested("s", "2")); // expect: first failed
+if let Err(e) = Quests.parse("top") {
+    print(e); // expect: not a number: top
+}
+{
+    if let Err(e) = Quests.parse("block") { print(e); } // expect: not a number: block
+}
+(if let Ok(n) = Quests.parse("8") { print(n); } else { print("none"); }); // expect: 8

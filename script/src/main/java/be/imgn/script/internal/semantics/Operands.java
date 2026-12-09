@@ -1,0 +1,46 @@
+package be.imgn.script.internal.semantics;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/// The operands of invocations, of Java field reads and of Java field stores, in evaluation order: the receiver of a
+/// Java member, if any, then the arguments or the value stored (milestone 3 design 4.1).
+public final class Operands {
+
+    private Operands() {}
+
+    /// Returns the operands of `invocation`: the receiver of a Java method call, if it has one, then the arguments.
+    public static List<BoundExpression> of(BoundExpression.Invocation invocation) {
+        return switch (invocation) {
+            case BoundExpression.Print print -> List.of(print.argument());
+            case BoundExpression.Call call -> call.arguments();
+            case BoundExpression.BuiltinCall call -> call.arguments();
+            case BoundExpression.HostFunctionCall call -> call.arguments();
+            case BoundExpression.JavaNew construction -> construction.arguments();
+            case BoundExpression.JavaCall call -> javaCallOperands(call);
+        };
+    }
+
+    /// Returns the receiver of `read`, if it has one.
+    public static List<BoundExpression> of(BoundExpression.JavaFieldRead read) {
+        var receiver = read.receiver();
+        return receiver == null ? List.of() : List.of(receiver);
+    }
+
+    /// Returns the operands of `store`: its receiver, if it has one, then the value stored.
+    public static List<BoundExpression> of(BoundStatement.JavaFieldStore store) {
+        var receiver = store.receiver();
+        return receiver == null ? List.of(store.value()) : List.of(receiver, store.value());
+    }
+
+    private static List<BoundExpression> javaCallOperands(BoundExpression.JavaCall call) {
+        var receiver = call.receiver();
+        if (receiver == null) {
+            return call.arguments();
+        }
+        var operands = new ArrayList<BoundExpression>();
+        operands.add(receiver);
+        operands.addAll(call.arguments());
+        return operands;
+    }
+}

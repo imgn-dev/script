@@ -1,0 +1,2 @@
+// A nullable type whose name is no type reports the unknown name only.
+let target: Monster? = null; // expect error E0229: unknown type 'Monster'

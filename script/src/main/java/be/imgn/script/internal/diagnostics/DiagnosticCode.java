@@ -74,6 +74,26 @@ public enum DiagnosticCode {
     READ_ONLY_ASSIGNED("E0240", "cannot assign to '%s' because it is read-only"),
     SNIPPET_RESULT_TYPE_MISMATCH("E0241", "the snippet must produce a value of type '%s' but produces '%s'"),
     SNIPPET_WITHOUT_VALUE("E0242", "the snippet must produce a value of type '%s' but produces no value"),
+    NULLABLE_RECEIVER("E0243", "'%s' may be null; check it with 'if let' before using its members"),
+    AMBIGUOUS_CALL("E0244", "call of '%s' is ambiguous: both %s and %s apply"),
+    JAVA_PRIMITIVE_VALUE("E0245", "a Java '%s' is not a script type; convert it with %s"),
+    PATTERN_NOT_SUPPORTED("E0246", "this pattern is not supported until milestone 4"),
+    IF_LET_ALWAYS_MATCHES(
+            "E0247", "'if let' needs a value that may not match: a nullable value or a 'Result', found '%s'"),
+    RESULT_NOT_MATCHED("E0248", "the result of '%s' must be matched with 'if let'; it can fail with %s"),
+    RESULT_IF_LET_NESTED(
+            "E0249",
+            "'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first"),
+    ARGUMENT_FORM_MISPLACED(
+            "E0250",
+            "'%s' can only be used directly as an argument of a Java call or the value of a Java field assignment"),
+    NOT_CONSTRUCTIBLE("E0251", "'%s' cannot be constructed: %s"),
+    WRONG_MEMBER_KIND("E0252", "'%s' is %s member; use it through %s"),
+    NOT_NULLABLE_TYPE("E0253", "only Java class types and 'string' can be nullable"),
+    NULL_TYPE_NOT_INFERRED("E0254", "the type of 'null' cannot be inferred; %s"),
+    RESULT_FORM_MISUSED(
+            "E0255", "'%s' is a result form and needs a Java call or field read of type '%s' as its argument"),
+    OK_OF_VOID("E0256", "'%s' returns no value, so 'Ok' can only match '_'"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d");

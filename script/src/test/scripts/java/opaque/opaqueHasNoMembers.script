@@ -1,0 +1,3 @@
+// An opaque value has no members.
+let base = new Hero("Aria").asBase();
+print(base.kind()); // expect error E0230: '<opaque be.imgn.script.testsuite.fixtures.BaseObject>' has no member 'kind'

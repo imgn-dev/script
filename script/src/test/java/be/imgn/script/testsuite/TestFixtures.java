@@ -1,32 +1,54 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Vm;
+import be.imgn.script.testsuite.fixtures.Counter;
+import be.imgn.script.testsuite.fixtures.Entity;
+import be.imgn.script.testsuite.fixtures.Failing;
+import be.imgn.script.testsuite.fixtures.Hero;
+import be.imgn.script.testsuite.fixtures.Named;
+import be.imgn.script.testsuite.fixtures.Probe;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.IntBinaryOperator;
 import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
 
-/// The host functions the standard test engine can define for a test file (milestone 2 design 12.1), selected by
+/// The host functions the test engines can define for a test file (milestone 2 design 12.1), selected by
 /// `// setup: function FIXTURE [as PATH]`. Each is a one-liner. Some are defined through a JDK functional interface
-/// and the others through a method handle, so the suite runs both forms of `Vm.defineFunction`.
+/// and the others through a method handle, so the suite runs both forms of `Vm.defineFunction`. Those that take or
+/// return objects use the fixture classes of [FixtureClasses].
 final class TestFixtures {
+
+    /// The fixtures defined through a method handle of the static method of their name, with its type.
+    private static final Map<String, MethodType> STATIC_FIXTURES = Map.ofEntries(
+            Map.entry("half", MethodType.methodType(float.class, float.class)),
+            Map.entry("greet", MethodType.methodType(String.class, String.class)),
+            Map.entry("nullString", MethodType.methodType(String.class)),
+            Map.entry("newCounter", MethodType.methodType(Counter.class, int.class)),
+            Map.entry("counterValue", MethodType.methodType(int.class, Counter.class)),
+            Map.entry("incremented", MethodType.methodType(Counter.class, Counter.class)),
+            Map.entry("describe", MethodType.methodType(String.class, Entity.class)),
+            Map.entry("nameOf", MethodType.methodType(String.class, Named.class)),
+            Map.entry("nullHero", MethodType.methodType(Hero.class)),
+            Map.entry("probeReceive", MethodType.methodType(void.class, Probe.class, String.class)),
+            Map.entry("probeReceived", MethodType.methodType(String.class, Probe.class)));
 
     private TestFixtures() {}
 
     /// Returns whether `name` is the name of a fixture.
     static boolean exists(String name) {
         return switch (name) {
-            case "add", "half", "isEven", "greet", "log", "rollDie", "fail", "nullString" -> true;
-            default -> false;
+            case "add", "isEven", "log", "rollDie", "fail", "callingBack" -> true;
+            default -> STATIC_FIXTURES.containsKey(name);
         };
     }
 
-    /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, and `rollDie(sides)` draws
-    /// from `vm`'s generator, as `random.range(1, sides)` does.
+    /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, `rollDie(sides)` draws from
+    /// `vm`'s generator, as `random.range(1, sides)` does, and `callingBack` calls back into `vm`.
     ///
     /// @throws IllegalArgumentException if `name` is not a fixture
     static void define(Vm vm, String name, String path, Consumer<String> output) {
@@ -37,15 +59,23 @@ final class TestFixtures {
                 vm.defineFunction(
                         path, IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
             case "fail" -> vm.defineFunction(path, Runnable.class, TestFixtures::fail);
-            case "half" -> vm.defineFunction(path, handle("half", MethodType.methodType(float.class, float.class)));
-            case "greet" -> vm.defineFunction(path, handle("greet", MethodType.methodType(String.class, String.class)));
-            case "nullString" -> vm.defineFunction(path, handle("nullString", MethodType.methodType(String.class)));
+            case "callingBack" ->
+                vm.defineFunction(
+                        path,
+                        handle("callingBack", MethodType.methodType(Failing.class, Vm.class))
+                                .bindTo(vm));
             case "log" ->
                 vm.defineFunction(
                         path,
                         handle("log", MethodType.methodType(void.class, Consumer.class, String.class))
                                 .bindTo(output));
-            default -> throw new IllegalArgumentException("no fixture named '" + name + "'");
+            default -> {
+                var type = STATIC_FIXTURES.get(name);
+                if (type == null) {
+                    throw new IllegalArgumentException("no fixture named '" + name + "'");
+                }
+                vm.defineFunction(path, handle(name, type));
+            }
         }
     }
 
@@ -69,6 +99,53 @@ final class TestFixtures {
     /// `nullString() -> string`: returns `null`, which the VM turns into a trap.
     static @Nullable String nullString() {
         return null;
+    }
+
+    /// `newCounter(i32) -> Counter`: a new counter starting at `start`.
+    static Counter newCounter(int start) {
+        return new Counter(start);
+    }
+
+    /// `counterValue(Counter) -> i32`: the counter's value.
+    static int counterValue(Counter counter) {
+        return counter.get();
+    }
+
+    /// `incremented(Counter) -> Counter`: adds one to the counter and returns the same counter.
+    static Counter incremented(Counter counter) {
+        counter.increment();
+        return counter;
+    }
+
+    /// `describe(Entity) -> string`: the simple name of the entity's class, a space and its name, such as
+    /// `Hero Aria`, so a script can see which object Java received.
+    static String describe(Entity entity) {
+        return entity.getClass().getSimpleName() + " " + entity.name();
+    }
+
+    /// `nameOf(Named) -> string`: the name.
+    static String nameOf(Named named) {
+        return named.name();
+    }
+
+    /// `nullHero() -> Hero`: returns `null`, which the VM turns into a trap.
+    static @Nullable Hero nullHero() {
+        return null;
+    }
+
+    /// `probeReceive(Probe, string)`: gives the text to the probe.
+    static void probeReceive(Probe probe, String text) {
+        probe.receive(text);
+    }
+
+    /// `probeReceived(Probe) -> string`: what the probe received.
+    static String probeReceived(Probe probe) {
+        return probe.received();
+    }
+
+    /// `callingBack() -> Failing`: a [Failing] whose `callBack(module, function)` calls that function of `vm`.
+    static Failing callingBack(Vm vm) {
+        return new Failing((module, function) -> vm.call(module, function));
     }
 
     /// `fail()`: throws an exception, which the VM turns into a trap.

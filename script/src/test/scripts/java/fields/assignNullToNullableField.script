@@ -1,0 +1,9 @@
+// A '@Nullable' field accepts 'null', a nullable value and a non-null one.
+let nullness = Nullness.holding("Aria");
+nullness.companion = new Hero("Bran");
+print(nullness.describe(nullness.companion)); // expect: Bran
+nullness.companion = null;
+print(nullness.companion == null); // expect: true
+let maybe = nullness.maybeHero(true);
+nullness.companion = maybe;
+print(nullness.describe(nullness.companion)); // expect: Maybe

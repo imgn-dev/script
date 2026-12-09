@@ -1,5 +1,6 @@
 package be.imgn.script.internal.vm;
 
+import be.imgn.script.internal.java.JavaClasses;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -15,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 /// changed again, which makes it safe to hand to another thread.
 final class DefinitionTable implements GlobalScope {
 
+    private final JavaClasses javaClasses;
     private Map<String, DefinitionRecord> definitions;
 
     /// For each namespace, the number of definitions under it; a namespace exists while that number is positive.
@@ -23,17 +25,24 @@ final class DefinitionTable implements GlobalScope {
     /// Whether a snapshot shares the maps, which must then be copied before they change.
     private boolean shared;
 
-    /// Creates an empty table.
+    /// Creates an empty table, of an engine that declares no class.
     DefinitionTable() {
+        this(JavaClasses.EMPTY);
+    }
+
+    /// Creates an empty table of an engine that declares `javaClasses`.
+    DefinitionTable(JavaClasses javaClasses) {
+        this.javaClasses = javaClasses;
         this.definitions = new LinkedHashMap<>();
         this.namespaceSizes = new HashMap<>();
     }
 
     /// Creates a table that starts with the definitions of `initial`: a VM's table starts with its
-    /// engine's definitions (plan amendment 15). It shares the snapshot's maps, which are never
-    /// changed, and copies them before its first change, so creating it takes constant time and the
-    /// records are never copied.
+    /// engine's definitions (plan amendment 15), and has the snapshot's Java classes. It shares the
+    /// snapshot's maps, which are never changed, and copies them before its first change, so creating it
+    /// takes constant time and the records are never copied.
     DefinitionTable(Snapshot initial) {
+        this.javaClasses = initial.javaClasses();
         this.definitions = initial.definitionsByPath();
         this.namespaceSizes = initial.namespaceSizes();
         this.shared = true;
@@ -54,10 +63,16 @@ final class DefinitionTable implements GlobalScope {
         return List.copyOf(definitions.values());
     }
 
+    @Override
+    public JavaClasses javaClasses() {
+        return javaClasses;
+    }
+
     /// Returns an immutable view of the current definitions.
     Snapshot snapshot() {
         shared = true;
-        return new Snapshot(Collections.unmodifiableMap(definitions), Collections.unmodifiableMap(namespaceSizes));
+        return new Snapshot(
+                Collections.unmodifiableMap(definitions), Collections.unmodifiableMap(namespaceSizes), javaClasses);
     }
 
     /// Adds the definition of a path that is not defined, at the end of the definition order.
@@ -104,8 +119,11 @@ final class DefinitionTable implements GlobalScope {
         }
     }
 
-    /// An immutable view of the table at the time it was taken.
-    record Snapshot(Map<String, DefinitionRecord> definitionsByPath, Map<String, Integer> namespaceSizes)
+    /// An immutable view of the table at the time it was taken, with the Java classes of its engine.
+    record Snapshot(
+            Map<String, DefinitionRecord> definitionsByPath,
+            Map<String, Integer> namespaceSizes,
+            JavaClasses javaClasses)
             implements GlobalScope {
 
         @Override
@@ -121,6 +139,12 @@ final class DefinitionTable implements GlobalScope {
         @Override
         public List<DefinitionRecord> definitions() {
             return List.copyOf(definitionsByPath.values());
+        }
+
+        /// Returns this snapshot with the Java classes `engineClasses`: the definitions of an engine, which its
+        /// builder collected before the classes were computed.
+        Snapshot withJavaClasses(JavaClasses engineClasses) {
+            return new Snapshot(definitionsByPath, namespaceSizes, engineClasses);
         }
     }
 }

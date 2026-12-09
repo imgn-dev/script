@@ -1,0 +1,4 @@
+// The overloads a mapping does not name are not results, so 'Ok' and 'Err' do not apply to them.
+// setup: class Quests map pick(String): BadInputException
+let quests = new Quests(1);
+if let Ok(quest) = quests.pick(2) { } // expect error E0210: expected a value of type 'Result', found 'string'

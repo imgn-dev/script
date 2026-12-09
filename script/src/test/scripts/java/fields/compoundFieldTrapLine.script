@@ -1,0 +1,3 @@
+// The operation of a compound field assignment traps at its line.
+let counter = new Counter(1);
+counter.value /= 0; // expect trap: integer division by zero

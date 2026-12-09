@@ -24,6 +24,9 @@ public final class ExpressionCompletion {
             case BoundExpression.Call call -> allCompleteNormally(call.arguments());
             case BoundExpression.BuiltinCall call -> allCompleteNormally(call.arguments());
             case BoundExpression.HostFunctionCall call -> allCompleteNormally(call.arguments());
+            case BoundExpression.JavaNew construction -> allCompleteNormally(construction.arguments());
+            case BoundExpression.JavaCall call -> allCompleteNormally(Operands.of(call));
+            case BoundExpression.JavaFieldRead read -> allCompleteNormally(Operands.of(read));
             case BoundExpression.BlockValue block -> block.block().completesNormally();
             case BoundExpression.IfValue ifValue -> ifCompletesNormally(ifValue.arms(), ifValue.elseBlock());
         };
@@ -35,15 +38,17 @@ public final class ExpressionCompletion {
             case BoundExpression.Binary binary ->
                 completesNormally(binary.left()) && (isShortCircuit(binary) || completesNormally(binary.right()));
             case BoundExpression.Conversion conversion -> completesNormally(conversion.operand());
+            case BoundExpression.JavaWidening widening -> completesNormally(widening.operand());
             case BoundExpression.Interpolation interpolation -> allCompleteNormally(interpolation.parts());
         };
     }
 
     /// Returns whether an `if` can complete normally: through the first arm whose condition holds and whose block
-    /// completes, or, once every condition is evaluated, through its `else` block or past it when it has none.
+    /// completes, or, once every condition is evaluated, through its `else` block or past it when it has none. A
+    /// condition, `if let` included, completes when its head does.
     public static boolean ifCompletesNormally(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {
         for (var arm : arms) {
-            if (!completesNormally(arm.condition())) {
+            if (!completesNormally(arm.condition().head())) {
                 return false;
             }
             if (arm.block().completesNormally()) {

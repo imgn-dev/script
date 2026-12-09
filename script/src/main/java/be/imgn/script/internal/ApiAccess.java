@@ -1,19 +1,22 @@
 package be.imgn.script.internal;
 
+import be.imgn.script.ClassDeclaration;
 import be.imgn.script.CompilationException;
 import be.imgn.script.DefinitionsChangedException;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.ScriptType;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.VmRuntime;
 import java.lang.invoke.MethodHandles;
 import java.util.List;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
-/// Gives internal code access to the package-private members of the public API: the constructors of the exceptions
-/// the runtime throws, and the internal state behind a [Vm].
+/// Gives internal code access to the package-private members of the public API: the constructors of the
+/// exceptions the runtime throws, the internal state behind a [Vm], and the internal entry of class declarations.
 ///
 /// The public exceptions have no public constructors, so hosts cannot create them and the API does not grow a
 /// constructor it would have to keep. `be.imgn.script` registers the one [Factory] when [Engine] is initialised, which
@@ -50,7 +53,8 @@ public final class ApiAccess {
         }
     }
 
-    /// Creates the public API's exceptions that internal code throws, and reaches the internal state of its objects.
+    /// Creates the public API's exceptions that internal code throws, reaches the internal state of its objects,
+    /// and calls its internal entries.
     public interface Factory {
 
         ScriptTrap newScriptTrap(TrapKind kind);
@@ -71,5 +75,17 @@ public final class ApiAccess {
         /// Returns the runtime behind `vm`, for the script test suite, which installs units compiled with its own
         /// source names through the internal entry points.
         VmRuntime runtimeOf(Vm vm);
+
+        /// Declares `type` on `builder`, configured by `configuration`, as
+        /// [Engine.Builder#declareClass(Class, Consumer)] does, except that a class of the runtime library's
+        /// package, which is not exported, is accepted: for the engine of the runtime warm-up (milestone 3
+        /// design 10).
+        void declareRuntimeSupportClass(
+                Engine.Builder builder, Class<?> type, Consumer<ClassDeclaration> configuration);
+
+        /// Returns the Java class of a token made by [be.imgn.script.ScriptType#of(Class)], nullable or not, or
+        /// `null` for a built-in type.
+        @Nullable
+        Class<?> javaClassOf(ScriptType scriptType);
     }
 }

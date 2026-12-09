@@ -1,0 +1,7 @@
+// Snippets call the methods of the objects the host defined.
+// setup: object counter = Counter(4)
+// snippet: void
+counter.add(2);
+// snippet: i32
+counter.get()
+// expect: 6

@@ -1,0 +1,6 @@
+// setup: class Hero hide tag
+// Hiding narrows what scripts can name through 'Hero' only: 'Entity' declares 'tag' too, so a hero seen as an entity
+// still calls it, and dispatch runs the hero's own implementation, as in Java.
+let hero = new Hero("Aria");
+let entity: Entity = hero;
+print(entity.tag()); // expect: hero

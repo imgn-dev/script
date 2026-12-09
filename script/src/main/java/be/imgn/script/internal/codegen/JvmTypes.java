@@ -2,6 +2,12 @@ package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FunctionSymbol;
+import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.JavaPrimitiveType;
+import be.imgn.script.internal.semantics.NullType;
+import be.imgn.script.internal.semantics.NullableType;
+import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.classfile.TypeKind;
@@ -11,7 +17,8 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.Map;
 
 /// The JVM types of script types: `i32` is `int`, `f32` is `float`, `bool` is `boolean`, `string` is `String`, and
-/// unit is `void` as a return type.
+/// unit is `void` as a return type. A Java class type is its class, a nullable type its base's JVM type, an opaque
+/// type its class, a Java primitive type its primitive, and the type of `null` is `Object` (milestone 3 design 7.3).
 final class JvmTypes {
 
     private static final Map<Type, ClassDesc> DESCRIPTORS = Map.of(
@@ -24,11 +31,27 @@ final class JvmTypes {
     private JvmTypes() {}
 
     static ClassDesc descriptorOf(Type type) {
+        return switch (type) {
+            case BuiltinType builtin -> builtinDescriptorOf(builtin);
+            case JavaClassType(var declaredClass) -> describe(declaredClass.javaClass());
+            case NullableType(var base) -> descriptorOf(base);
+            case OpaqueType(var opaqueClass) -> describe(opaqueClass);
+            case JavaPrimitiveType(var kind) -> describe(kind.javaClass());
+            case NullType _ -> ConstantDescs.CD_Object;
+            case ResultType _ -> throw new IllegalStateException("a 'Result' is never a value: " + type.displayName());
+        };
+    }
+
+    private static ClassDesc builtinDescriptorOf(BuiltinType type) {
         var descriptor = DESCRIPTORS.get(type);
         if (descriptor == null) {
             throw new IllegalStateException("no JVM type for " + type.displayName());
         }
         return descriptor;
+    }
+
+    private static ClassDesc describe(Class<?> type) {
+        return type.describeConstable().orElseThrow();
     }
 
     /// Returns the descriptor of the static method a function compiles to.
@@ -47,12 +70,14 @@ final class JvmTypes {
 
     /// Returns how the JVM loads, stores and returns a value of `type`.
     static TypeKind typeKindOf(Type type) {
-        if (type == BuiltinType.F32) {
-            return TypeKind.FLOAT;
-        }
-        if (type == BuiltinType.UNIT) {
-            return TypeKind.VOID;
-        }
-        return type == BuiltinType.STRING ? TypeKind.REFERENCE : TypeKind.INT;
+        return switch (type) {
+            case BuiltinType.F32 -> TypeKind.FLOAT;
+            case BuiltinType.UNIT -> TypeKind.VOID;
+            case BuiltinType.STRING -> TypeKind.REFERENCE;
+            case BuiltinType _ -> TypeKind.INT;
+            case JavaPrimitiveType(var kind) -> TypeKind.from(describe(kind.javaClass()));
+            case JavaClassType _, NullableType _, OpaqueType _, NullType _ -> TypeKind.REFERENCE;
+            case ResultType _ -> throw new IllegalStateException("a 'Result' is never a value: " + type.displayName());
+        };
     }
 }

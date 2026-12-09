@@ -1,0 +1,2 @@
+// 'i32.toShort' traps when the 'i32' is above the range of a Java 'short'.
+print(JavaNumbers.showShort(i32.toShort(32768))); // expect trap: conversion out of range

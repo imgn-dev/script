@@ -34,12 +34,16 @@ final class ExpressionBinder {
     private final StatementBinder statements;
     private final MemberResolver members;
     private final GlobalPathResolver globalPaths;
+    private final JavaMemberBinder javaMembers;
+    private final JavaValueChecks javaValues;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
         this.globalPaths = new GlobalPathResolver(context, this);
         this.statements = new StatementBinder(context, this);
         this.members = new MemberResolver(context, this);
+        this.javaMembers = new JavaMemberBinder(context, this);
+        this.javaValues = new JavaValueChecks(context);
     }
 
     StatementBinder statements() {
@@ -54,33 +58,97 @@ final class ExpressionBinder {
         return members;
     }
 
+    JavaMemberBinder javaMembers() {
+        return javaMembers;
+    }
+
+    /// Binds `expression`. A call that maps exceptions to results is valid only as the scrutinee of an `if let`
+    /// (milestone 3 design 6.3), which [#bindScrutinee(Expression)] binds: here it is reported (E0248).
     BoundExpression bind(Expression expression) {
+        return rejectUnmatchedResult(bindAnywhere(expression));
+    }
+
+    /// Binds the scrutinee of an `if let`, the one place where a call that maps exceptions to results, of a
+    /// [ResultType], is valid (milestone 3 design 6.3).
+    BoundExpression bindScrutinee(Expression expression) {
+        return bindAnywhere(expression);
+    }
+
+    /// Binds `expression`, a mapped call included. A block or `if` used as a value runs where it stands, so it
+    /// keeps the stack-empty flag of its position (milestone 3 design 6.3), as parentheses do; any other
+    /// expression clears it while its operands are bound.
+    private BoundExpression bindAnywhere(Expression expression) {
         return switch (expression) {
-            case Literal literal -> bindLiteral(literal);
-            case Operation operation -> bindOperation(operation);
             case ControlExpression control -> bindControlValue(control);
-            case Expression.NameExpression name -> bindNameAsValue(name);
-            case Expression.ParenthesizedExpression parenthesized -> bind(parenthesized.inner());
-            case Expression.CallExpression call -> bindCall(call);
-            case Expression.MemberAccess access -> members.bindValue(access);
-            case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
-            case Expression.ErrorExpression error -> new BoundExpression.ErrorExpression(error.span());
+            case Expression.ParenthesizedExpression parenthesized -> bindAnywhere(parenthesized.inner());
+            default -> context.withStackEmpty(false, () -> bindWithOperands(expression));
         };
     }
 
-    /// Binds a string with interpolations. Every M1 type with a value has a text form, so a part can only be wrong by
-    /// having no value.
+    private BoundExpression bindWithOperands(Expression expression) {
+        return switch (expression) {
+            case Literal literal -> bindLiteral(literal);
+            case Operation operation -> bindOperation(operation);
+            case Expression.NameExpression name -> bindNameAsValue(name);
+            case Expression.CallExpression call -> bindCall(call);
+            case Expression.MemberAccess access -> members.bindValue(access);
+            case Expression.NewExpression newExpression -> javaMembers.bindNew(newExpression);
+            case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
+            case Expression.ErrorExpression error -> new BoundExpression.ErrorExpression(error.span());
+            case ControlExpression _, Expression.ParenthesizedExpression _ ->
+                throw new IllegalStateException("bound where it stands: " + expression);
+        };
+    }
+
+    /// Returns `expression`, or an erroneous expression after reporting that it is a call that maps exceptions to
+    /// results, whose `Result` must be matched with `if let` until milestone 4 (E0248): it cannot be stored,
+    /// passed, returned, used as an operand or discarded.
+    private BoundExpression rejectUnmatchedResult(BoundExpression expression) {
+        if (!(expression.type() instanceof ResultType)) {
+            return expression;
+        }
+        var member = MappedCalls.memberOf(expression);
+        context.report(
+                DiagnosticCode.RESULT_NOT_MATCHED,
+                expression.span(),
+                MappedCalls.displayName(member),
+                MappedCalls.exceptionNames(member));
+        return new BoundExpression.ErrorExpression(expression.span());
+    }
+
+    /// Binds a string with interpolations. A part is converted with the rules of `string(...)` (design 6.5), so a
+    /// part without a value, or of a type without a text form (a Java reference, `string?` included: milestone 3
+    /// design 3.3), is reported.
     private BoundExpression bindInterpolation(Expression.InterpolatedString interpolated) {
         var parts = new ArrayList<BoundExpression>();
+        var valid = true;
         for (var part : interpolated.parts()) {
-            parts.add(bindValue(part));
+            var value = bindValue(part);
+            if (!value.type().isError() && !PRINTABLE_TYPES.contains(value.type())) {
+                context.report(
+                        DiagnosticCode.INVALID_CONVERSION,
+                        value.span(),
+                        value.type().displayName(),
+                        BuiltinType.STRING.displayName());
+                valid = false;
+            }
+            parts.add(value);
         }
-        return new BoundExpression.Interpolation(interpolated.pieces(), parts, interpolated.span());
+        return valid
+                ? new BoundExpression.Interpolation(interpolated.pieces(), parts, interpolated.span())
+                : new BoundExpression.ErrorExpression(interpolated.span());
     }
 
     /// Binds an expression whose value is needed: an expression without a value is reported and becomes erroneous.
     BoundExpression bindValue(Expression expression) {
         return context.requireValue(bind(expression));
+    }
+
+    /// Binds an argument of a Java call (milestone 3 design 4.5): an expression without a value is reported and
+    /// becomes erroneous, but a Java primitive value directly from a Java call, field read or argument form is kept
+    /// ([JavaValueChecks#requireJavaValue(BoundExpression)]).
+    BoundExpression bindJavaValue(Expression expression) {
+        return javaValues.requireJavaValue(bind(expression));
     }
 
     private static BoundExpression bindLiteral(Literal literal) {
@@ -91,6 +159,7 @@ final class ExpressionBinder {
                 new BoundExpression.FloatLiteral(floatingPoint.value(), floatingPoint.span());
             case Expression.BooleanLiteral bool -> new BoundExpression.BooleanLiteral(bool.value(), bool.span());
             case Expression.StringLiteral string -> new BoundExpression.StringLiteral(string.value(), string.span());
+            case Expression.NullLiteral nullLiteral -> new BoundExpression.NullLiteral(nullLiteral.span());
         };
     }
 
@@ -126,12 +195,15 @@ final class ExpressionBinder {
         }
     }
 
-    /// Binds an `if` used as a value: it needs an `else`, and every branch must have the same type (design 5.2).
+    /// Binds an `if` used as a value: it needs an `else`, and its branches must have one type, or types assignable to
+    /// the widest of them (design 5.2, milestone 3 design 3.2).
     private BoundExpression bindIfValue(Expression.IfExpression ifExpression) {
         var arms = new ArrayList<BoundIfArm>();
+        var conditions = statements.conditions();
         for (var arm : ifExpression.arms()) {
-            var condition = context.requireType(bindValue(arm.condition()), BuiltinType.BOOL);
-            arms.add(new BoundIfArm(condition, statements.bindValueBlock(arm.block())));
+            var condition = conditions.bind(arm.condition());
+            arms.add(new BoundIfArm(
+                    condition, conditions.bindBlock(condition, arm.block(), statements::bindValueBlock)));
         }
         var elseSyntax = ifExpression.elseBlock();
         if (elseSyntax == null) {
@@ -149,24 +221,27 @@ final class ExpressionBinder {
         return new BoundExpression.IfValue(arms, elseBlock, type, ifExpression.span());
     }
 
-    /// Returns the type every branch has, the error type if a branch has an error, or `null` after reporting branches
-    /// of different types.
+    /// Returns the type of the `if`: the type every branch's value is assignable to, which is one of theirs; the
+    /// error type if a branch has an error; or `null` after reporting the first branch whose type is neither
+    /// assignable to nor from the type of the branches before it.
     private @Nullable Type commonType(List<BoundBlock> branches) {
-        var firstType = valueType(branches.getFirst());
         if (branches.stream().anyMatch(branch -> valueType(branch).isError())) {
             return BuiltinType.ERROR;
         }
+        var commonType = valueType(branches.getFirst());
         for (var branch : branches) {
             var type = valueType(branch);
-            if (type != firstType) {
+            var wider = Assignability.widerOf(commonType, type);
+            if (wider == null) {
                 var value = branch.value();
                 var span = value == null ? branch.span() : value.span();
                 context.report(
-                        DiagnosticCode.IF_BRANCH_TYPES_DIFFER, span, firstType.displayName(), type.displayName());
+                        DiagnosticCode.IF_BRANCH_TYPES_DIFFER, span, commonType.displayName(), type.displayName());
                 return null;
             }
+            commonType = wider;
         }
-        return firstType;
+        return commonType;
     }
 
     /// Returns the type of a value block: its value's type, or unit without one.
@@ -252,9 +327,14 @@ final class ExpressionBinder {
     }
 
     /// Binds the initialiser of a variable declaration and gives the variable's type: the annotation's when there is
-    /// one, which the initialiser must then have, and the initialiser's otherwise.
+    /// one, to which the initialiser must then be assignable, and the initialiser's otherwise, which cannot be the
+    /// type of `null` (milestone 3 design 3.2).
     TypedInitializer bindInitializer(Expression initializer, @Nullable TypeSyntax annotation) {
         var value = bindValue(initializer);
+        if (annotation == null && value.type() == NullType.NULL) {
+            context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "write the variable's type");
+            return new TypedInitializer(BuiltinType.ERROR, new BoundExpression.ErrorExpression(value.span()));
+        }
         if (annotation == null) {
             return new TypedInitializer(value.type(), value);
         }
@@ -372,20 +452,20 @@ final class ExpressionBinder {
             return new BoundExpression.ErrorExpression(call.span());
         }
         var argument = arguments.getFirst();
-        if (argument.type().isError()) {
-            return new BoundExpression.ErrorExpression(call.span());
+        var type = argument.type();
+        var isPrintable = PRINTABLE_TYPES.contains(type);
+        if (type instanceof JavaPrimitiveType) {
+            // Reported as a value that is not a script type (milestone 3 design 4.5).
+            context.requireValue(argument);
+        } else if (!isPrintable && !type.isError()) {
+            context.report(DiagnosticCode.UNPRINTABLE_TYPE, argument.span(), type.displayName());
         }
-        if (!PRINTABLE_TYPES.contains(argument.type())) {
-            context.report(
-                    DiagnosticCode.UNPRINTABLE_TYPE,
-                    argument.span(),
-                    argument.type().displayName());
-            return new BoundExpression.ErrorExpression(call.span());
-        }
-        return new BoundExpression.Print(argument, call.span());
+        return isPrintable
+                ? new BoundExpression.Print(argument, call.span())
+                : new BoundExpression.ErrorExpression(call.span());
     }
 
-    /// Binds a call of a function of the module: each argument must be a value of its parameter's exact type.
+    /// Binds a call of a function of the module: each argument must be assignable to its parameter's type.
     private BoundExpression bindFunctionCall(FunctionSymbol function, Expression.CallExpression call) {
         var arguments = new ArrayList<BoundExpression>();
         for (var argument : call.arguments()) {
@@ -416,7 +496,7 @@ final class ExpressionBinder {
         return checked;
     }
 
-    private void reportArgumentCount(String functionName, int expected, int actual, SourceSpan span) {
+    void reportArgumentCount(String functionName, int expected, int actual, SourceSpan span) {
         var plural = expected == 1 ? "" : "s";
         context.report(DiagnosticCode.ARGUMENT_COUNT, span, functionName, expected, plural, actual);
     }

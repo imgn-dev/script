@@ -1,0 +1,12 @@
+// The members a declared class inherits from 'Object' without redeclaring them are not visible: 'Object' cannot be
+// declared, so no declared class declares them ('toString' and 'hashCode' would also make output depend on
+// identity hashes). 'wait' is a reserved word, so 'hero.wait()' does not even parse.
+let hero = new Hero("Aria");
+hero.toString(); // expect error E0230: 'Hero' has no member 'toString'
+hero.hashCode(); // expect error E0230: 'Hero' has no member 'hashCode'
+hero.equals(hero); // expect error E0230: 'Hero' has no member 'equals'
+hero.notify(); // expect error E0230: 'Hero' has no member 'notify'
+hero.notifyAll(); // expect error E0230: 'Hero' has no member 'notifyAll'
+hero.clone(); // expect error E0230: 'Hero' has no member 'clone'
+hero.finalize(); // expect error E0230: 'Hero' has no member 'finalize'
+hero.wait(); // expect error E0102: expected an identifier, found 'wait'

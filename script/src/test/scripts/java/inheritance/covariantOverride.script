@@ -1,0 +1,8 @@
+// A method overridden with a more specific result is one member, whose result is the most specific one through
+// each declared class; virtual dispatch still runs the override.
+let hero = new Hero("Aria");
+let copy: Hero = hero.copy();
+print(copy.greeting()); // expect: I am Aria
+let entity: Entity = hero;
+let entityCopy = entity.copy();
+print(entityCopy.tag()); // expect: hero

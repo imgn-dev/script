@@ -1,0 +1,9 @@
+// A field of a declared class accepts a value of any of its declared subclasses, which Java then sees.
+// setup: function describe
+let settings = new Settings();
+settings.favourite = new Hero("Aria");
+print(describe(settings.favourite)); // expect: Hero Aria
+let hero = new Hero("Bran");
+let entity: Entity = hero;
+settings.favourite = entity;
+print(describe(settings.favourite)); // expect: Hero Bran

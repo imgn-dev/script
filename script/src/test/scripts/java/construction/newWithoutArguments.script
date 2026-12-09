@@ -1,0 +1,4 @@
+// A constructor without parameters is called with empty parentheses.
+let probe = new Probe();
+probe.receive("ready");
+print(probe.received()); // expect: ready

@@ -1,0 +1,6 @@
+// setup: class Nullness nonnull maybeHero, companion
+// A declaration can make a nullable result or field non-null: its members are used without a check.
+let nullness = Nullness.holding("Aria");
+print(nullness.maybeHero(true).name()); // expect: Maybe
+nullness.companion = new Hero("Robin");
+print(nullness.companion.name()); // expect: Robin

@@ -1,0 +1,4 @@
+// A parameter of a class declared null-marked accepts no null.
+// setup: class Unannotated nullmarked
+let unannotated = new Unannotated("Aria");
+print(unannotated.describe(null)); // expect error E0210: expected a value of type 'Hero', found 'null'

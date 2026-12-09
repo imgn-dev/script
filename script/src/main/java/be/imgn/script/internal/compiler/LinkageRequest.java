@@ -1,8 +1,10 @@
 package be.imgn.script.internal.compiler;
 
+import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.lang.constant.MethodTypeDesc;
 
 /// An entry of a unit's symbolic linkage list (design 2.4): a VM object the unit's code uses, which installation
 /// resolves in the VM the unit is installed into. The generated code loads entry `i` of the list with a dynamic
@@ -32,4 +34,14 @@ public sealed interface LinkageRequest {
     /// @param path the function's path
     /// @param signature its signature when the unit was compiled, which installation has checked is still current
     record GlobalFunction(String path, FunctionSignature signature) implements LinkageRequest {}
+
+    /// The exception mapping of a Java method or constructor (milestone 3 design 7.5), which the engine creates when
+    /// it is built and its VMs share. Keyed by the member as a call names it (plan amendment 10): the mappings of a
+    /// member seen through a subclass include the subclass's own (amendment 36).
+    ///
+    /// @param seenThrough the declared class the member is seen through: the receiver's class, or the class named
+    /// @param memberName the member's Java name, `<init>` for a constructor
+    /// @param descriptor the member's erased descriptor
+    record ExceptionMapping(DeclaredClass seenThrough, String memberName, MethodTypeDesc descriptor)
+            implements LinkageRequest {}
 }

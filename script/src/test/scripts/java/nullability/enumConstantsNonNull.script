@@ -1,0 +1,4 @@
+// The constants of an enum are never null, even outside the null-marked scope: their members are used directly.
+let east: Direction = Direction.EAST;
+print(east.degrees()); // expect: 90
+print(Direction.SOUTH.degrees() + Direction.WEST.degrees()); // expect: 450

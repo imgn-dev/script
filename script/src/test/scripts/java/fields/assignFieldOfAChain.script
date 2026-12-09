@@ -1,0 +1,7 @@
+// The last segment of a path of fields is assigned: the fields before it are read.
+let nullness = Nullness.holding("Aria");
+nullness.leader.health = 3;
+print(nullness.leader.health); // expect: 3
+let settings = new Settings();
+settings.favourite.health *= 4;
+print(settings.favourite.health); // expect: 40

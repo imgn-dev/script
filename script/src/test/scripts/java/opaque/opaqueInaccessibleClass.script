@@ -1,0 +1,6 @@
+// A result of an inaccessible class without a declared supertype is an opaque Object.
+let villain = new Villain("Morg");
+let lair = villain.lair();
+let probe = new Probe();
+probe.receiveAny(lair);
+print(probe.received()); // expect: Morg's lair

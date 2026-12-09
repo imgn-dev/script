@@ -1,0 +1,12 @@
+// '_' matches a value that is not null and binds nothing.
+let nullness = Nullness.holding("Aria");
+if let _ = nullness.maybeHero(true) {
+    print("present"); // expect: present
+}
+if let _ = nullness.maybeHero(false) {
+    print("present");
+} else {
+    print("absent"); // expect: absent
+}
+let found = if let _ = nullness.maybeName(true) { 1 } else { 0 };
+print(found); // expect: 1

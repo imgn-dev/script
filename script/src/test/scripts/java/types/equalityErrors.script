@@ -1,0 +1,16 @@
+// '==' and '!=' apply to two objects only when one's type is assignable to the other's, and no other operator
+// applies to objects.
+// setup: object aria = Hero("Aria")
+// setup: object morg = Villain("Morg")
+// setup: object rock = Entity("rock")
+// setup: object counter = Counter(1)
+let named: Named = morg;
+print(aria == counter); // expect error E0202: operator '==' cannot be applied to 'Hero' and 'Counter'
+print(rock != morg); // expect error E0202: operator '!=' cannot be applied to 'Entity' and 'Villain'
+print(aria == morg); // expect error E0202: operator '==' cannot be applied to 'Hero' and 'Villain'
+print(named == rock); // expect error E0202: operator '==' cannot be applied to 'Named' and 'Entity'
+print(aria == null); // expect error E0202: operator '==' cannot be applied to 'Hero' and 'null'
+print(counter == 1); // expect error E0202: operator '==' cannot be applied to 'Counter' and 'i32'
+print(aria == "Aria"); // expect error E0202: operator '==' cannot be applied to 'Hero' and 'string'
+print(aria < aria); // expect error E0202: operator '<' cannot be applied to 'Hero' and 'Hero'
+print(aria + aria); // expect error E0202: operator '+' cannot be applied to 'Hero' and 'Hero'

@@ -1,0 +1,21 @@
+// A hero and a villain share only an undeclared superclass. Where their paths meet, as a variable and as the value
+// of an 'if', the class files name only declared classes, so they verify, pass the sandbox audit and run
+// (milestone 3 design 8.1).
+// setup: object aria = Hero("Aria")
+// setup: object morg = Villain("Morg")
+// setup: function nameOf
+fn chosen(heroFirst: bool) -> Named {
+    let named: Named = aria;
+    return if heroFirst { named } else { morg };
+}
+fn reassigned(heroFirst: bool) -> Named {
+    var named: Named = aria;
+    if !heroFirst {
+        named = morg;
+    }
+    return named;
+}
+print(nameOf(chosen(true))); // expect: Aria
+print(nameOf(chosen(false))); // expect: Morg
+print(nameOf(reassigned(true))); // expect: Aria
+print(nameOf(reassigned(false))); // expect: Morg

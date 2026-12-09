@@ -1,0 +1,3 @@
+// A static member the class does not have is not a member.
+Counter.create(); // expect error E0230: 'Counter' has no member 'create'
+print(Counter.MINIMUM); // expect error E0230: 'Counter' has no member 'MINIMUM'

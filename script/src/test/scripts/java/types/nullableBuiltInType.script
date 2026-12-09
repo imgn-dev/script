@@ -1,0 +1,9 @@
+// Only Java values can be null: '?' after a type that is not a Java class or 'string' is an error, wherever a type
+// is written.
+let count: i32? = 1; // expect error E0253: only Java class types and 'string' can be nullable
+var ratio: f32? = 0.5; // expect error E0253: only Java class types and 'string' can be nullable
+fn check(flag: bool?) { } // expect error E0253: only Java class types and 'string' can be nullable
+fn parse(text: string) -> i32? { return 1; } // expect error E0253: only Java class types and 'string' can be nullable
+{
+    const limit: i32? = 3; // expect error E0253: only Java class types and 'string' can be nullable
+}

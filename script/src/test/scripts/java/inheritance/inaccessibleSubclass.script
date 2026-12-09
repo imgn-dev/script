@@ -1,0 +1,7 @@
+// A result of a class scripts cannot access is seen as its declared superclass: its methods still dispatch.
+let rock = new Entity("rock");
+let sidekick = rock.sidekick();
+let entity: Entity = sidekick;
+print(sidekick.name()); // expect: rock's sidekick
+print(entity.tag()); // expect: sidekick
+print(rock.sidekick().health); // expect: 10

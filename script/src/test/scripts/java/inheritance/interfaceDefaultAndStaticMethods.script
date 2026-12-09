@@ -1,0 +1,7 @@
+// A default method of a declared interface is a member of the declared classes that implement it; a static method
+// of an interface is called through the interface only, as in Java.
+// module: members
+print(new Hero("Aria").greeting()); // expect: I am Aria
+print(Named.called("Morg").greeting()); // expect: I am Morg
+// module: staticThroughImplementation
+let named = Hero.called("Aria"); // expect error E0230: 'Hero' has no member 'called'

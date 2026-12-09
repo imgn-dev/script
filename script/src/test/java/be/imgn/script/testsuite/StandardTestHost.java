@@ -3,6 +3,7 @@ package be.imgn.script.testsuite;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
@@ -17,30 +18,37 @@ import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// The standard test engine: runs a test file's modules and snippets in one VM, the way a host loads and evaluates
-/// them, and records what happened.
+/// The test host: runs a test file's modules and snippets in one VM of the file's engine ([TestEngines]), the way a
+/// host loads and evaluates them, and records what happened.
 ///
-/// The engine and the VM are created through the public API, and setup steps are performed through it, so that the
+/// The VM is created through the public API, and setup steps are performed through it, so that the
 /// suite uses the code a game uses. Modules and snippets are compiled through the internal compiler entry, with the
 /// file's name and its line numbers, against the VM's live definitions, and installed into the VM's runtime (plan
 /// amendment 5); snippets bypass the snippet caches.
 ///
-/// Every generated class is verified with `ClassFile.verify` and audited against the sandbox allowlist before it is
-/// installed. Host functions come from [TestFixtures]; later milestones add fixtures here (declared Java classes,
-/// save and load), selected by `// setup:` directives.
+/// Every generated class is verified with `ClassFile.verify` and audited against the sandbox allowlist and the engine's
+/// Java classes before it is installed. Host functions come from [TestFixtures] and declared classes from
+/// [FixtureClasses], selected by `// setup:` directives.
 final class StandardTestHost {
 
     private final List<String> output = new ArrayList<>();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<String> classProblems = new ArrayList<>();
-    private final Vm vm = Engine.create().newVm(this::capturePrintedText);
-    private final VmRuntime runtime = ApiAccess.factory().runtimeOf(vm);
+    private final Vm vm;
+    private final VmRuntime runtime;
     private @Nullable ScriptTrap trap;
 
-    private StandardTestHost() {}
+    private StandardTestHost(Engine engine) {
+        vm = engine.newVm(this::capturePrintedText);
+        runtime = ApiAccess.factory().runtimeOf(vm);
+    }
 
+    /// Runs `script` on its engine: the standard engine, or one of its own if it has class directives. The VM is
+    /// created once the engine is known.
+    ///
+    /// @throws TestScriptException if a setup step fails, or a snippet section produces a Java object
     static Outcome run(TestScript script) {
-        var host = new StandardTestHost();
+        var host = new StandardTestHost(TestEngines.forDirectives(script.classDirectives()));
         for (var section : script.sections()) {
             section.setup().forEach(host::perform);
             var proceed = switch (section) {
@@ -63,6 +71,7 @@ final class StandardTestHost {
                     vm.defineReadOnlyVariable(variable.path(), variable.type(), variable.value());
                 case SetupStep.DefineVariable variable ->
                     vm.defineVariable(variable.path(), variable.type(), variable.value());
+                case SetupStep.DefineObject object -> defineObject(object);
                 case SetupStep.DefineConstant constant ->
                     vm.defineConstant(constant.path(), constant.type(), constant.value());
                 case SetupStep.DefineFunction function ->
@@ -120,19 +129,50 @@ final class StandardTestHost {
         }
     }
 
-    /// Returns the text form of a snippet's result, as `print` shows it.
+    /// Defines the global variable of a `setup: object` step, holding a new instance of its fixture class.
+    private void defineObject(SetupStep.DefineObject object) {
+        var constructor = object.constructor();
+        var type = ScriptType.of(constructor.getDeclaringClass());
+        var instance = newInstance(object);
+        if (object.readOnly()) {
+            vm.defineReadOnlyVariable(object.path(), type, instance);
+        } else {
+            vm.defineVariable(object.path(), type, instance);
+        }
+    }
+
+    private static Object newInstance(SetupStep.DefineObject object) {
+        try {
+            return object.constructor().newInstance(object.arguments().toArray());
+        } catch (ReflectiveOperationException exception) {
+            var failure = new TestScriptException("line " + object.line() + ": the fixture constructor "
+                    + object.constructor() + " failed: " + exception);
+            failure.initCause(exception);
+            throw failure;
+        }
+    }
+
+    /// Returns the text form of a snippet's result, as `print` shows it. A Java object other than a string has
+    /// none, since `print` rejects it: a snippet section that produces one fails the test (plan amendment 27).
     private static String textForm(Object result) {
-        return result instanceof Float value ? TextForms.of(value) : result.toString();
+        return switch (result) {
+            case Float value -> TextForms.of(value);
+            case Integer _, Boolean _, String _ -> result.toString();
+            default ->
+                throw new TestScriptException("a snippet section cannot print a Java object: it produced a "
+                        + result.getClass().getName());
+        };
     }
 
     private boolean checkClasses(CompilationResult compiled) {
+        var javaClasses = runtime.engineState().javaClasses();
         for (var generatedClass : compiled.classes()) {
             var bytes = generatedClass.classBytes();
-            ModuleClassEmitter.classFileApi()
+            ModuleClassEmitter.classFileApi(javaClasses)
                     .verify(bytes)
                     .forEach(error ->
                             classProblems.add(generatedClass.binaryName() + " does not verify: " + error.getMessage()));
-            SandboxAudit.violations(bytes)
+            SandboxAudit.violations(bytes, javaClasses)
                     .forEach(violation ->
                             classProblems.add(generatedClass.binaryName() + " leaves the sandbox: " + violation));
         }

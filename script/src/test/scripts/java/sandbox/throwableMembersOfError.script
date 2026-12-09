@@ -1,0 +1,14 @@
+// The error of a mapped call is a declared exception class, whose members are those its declaration makes visible:
+// the members of 'Throwable' ('getCause', 'getStackTrace', 'fillInStackTrace'...) are declared by undeclared classes,
+// so an error never leads to another exception, a stack trace or the classes it names.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+if let Err(error) = quests.find("goblin") {
+    error.getMessage(); // expect error E0230: 'GameException' has no member 'getMessage'
+    error.getCause(); // expect error E0230: 'GameException' has no member 'getCause'
+    error.getStackTrace(); // expect error E0230: 'GameException' has no member 'getStackTrace'
+    error.fillInStackTrace(); // expect error E0230: 'GameException' has no member 'fillInStackTrace'
+    error.printStackTrace(); // expect error E0230: 'GameException' has no member 'printStackTrace'
+    error.addSuppressed(error); // expect error E0230: 'GameException' has no member 'addSuppressed'
+    error.getClass(); // expect error E0230: 'GameException' has no member 'getClass'
+}

@@ -1,0 +1,2 @@
+// A class without a public constructor, made by its static factory instead, cannot be constructed.
+let nullness = new Nullness(); // expect error E0251: 'Nullness' cannot be constructed: it has no visible constructor

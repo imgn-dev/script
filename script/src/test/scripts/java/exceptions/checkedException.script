@@ -1,0 +1,6 @@
+// A checked exception thrown by a Java method becomes a trap too.
+let failing = new Failing();
+fn total(failing: Failing) -> i32 {
+    return failing.failChecked() + 1; // expect trap: java exception
+}
+print(total(failing));

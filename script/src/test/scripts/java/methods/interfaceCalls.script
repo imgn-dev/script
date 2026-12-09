@@ -1,0 +1,5 @@
+// A method of a declared interface is called through a value of the interface type.
+let villain: Named = new Villain("Morg");
+let hero: Named = new Hero("Aria");
+print(villain.name()); // expect: Morg
+print(hero.name()); // expect: Aria

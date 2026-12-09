@@ -1,0 +1,6 @@
+// The type of 'null' cannot be inferred: a variable initialised with it needs a written type.
+let nothing = null; // expect error E0254: the type of 'null' cannot be inferred; write the variable's type
+fn f() {
+    var empty = null; // expect error E0254: the type of 'null' cannot be inferred; write the variable's type
+    let either = if true { null } else { null }; // expect error E0254: the type of 'null' cannot be inferred; write the variable's type
+}

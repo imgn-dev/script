@@ -36,7 +36,7 @@ public final class VmSnippets {
     }
 
     /// Returns a handle on the snippet `text`: an instance of `functionalInterface`, whose method returns what
-    /// `expected` states (checked by the caller with [SnippetInterfaces#resultTypeOf(Class)]).
+    /// `expected` states (checked by the caller with [SnippetInterfaces]).
     ///
     /// @throws be.imgn.script.CompilationException if the snippet has compile errors
     public <F> F handle(String text, ExpectedResult expected, Class<F> functionalInterface) {

@@ -1,0 +1,3 @@
+// A mapped constructor gives a result too, which must be matched with 'if let'.
+// setup: class Quests map new: RuleException
+let quests = new Quests(1); // expect error E0248: the result of 'new Quests' must be matched with 'if let'; it can fail with RuleException

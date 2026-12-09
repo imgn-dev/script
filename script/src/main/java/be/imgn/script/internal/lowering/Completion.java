@@ -81,10 +81,11 @@ final class Completion {
         };
     }
 
-    /// Returns the index of the first of the lowered `arms` whose condition cannot complete normally, or -1.
+    /// Returns the index of the first of the lowered `arms` whose condition cannot complete normally, or -1. A
+    /// condition, `if let` included, completes when its head does.
     static int firstConditionThatCannotComplete(List<BoundIfArm> arms) {
         for (var index = 0; index < arms.size(); index++) {
-            if (!completes(arms.get(index).condition())) {
+            if (!completes(arms.get(index).condition().head())) {
                 return index;
             }
         }
@@ -92,9 +93,9 @@ final class Completion {
     }
 
     /// Returns the `else` block that replaces `arm` and the arms after it, when its condition cannot complete
-    /// normally: the condition is evaluated when no earlier arm is taken, and nothing after it runs.
+    /// normally: the condition's head is evaluated when no earlier arm is taken, and nothing after it runs.
     static BoundBlock conditionAsElse(BoundIfArm arm) {
-        var condition = arm.condition();
+        var condition = arm.condition().head();
         return new BoundBlock(List.of(asStatement(condition, condition.span())), null, false, condition.span());
     }
 

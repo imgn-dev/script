@@ -1,0 +1,9 @@
+// The members of a class outside the null-marked scope take and give nullable values.
+let unannotated = new Unannotated("Aria");
+let label: string? = unannotated.label();
+let hero: Hero? = unannotated.hero();
+print(label == "Aria"); // expect: true
+print(hero == null); // expect: false
+print(unannotated.describe(null) == "nobody"); // expect: true
+print(unannotated.describe(new Hero("Morg")) == "Morg"); // expect: true
+print(new Unannotated(null).label() == null); // expect: true

@@ -1,0 +1,4 @@
+// setup: class Nullness nonnull maybeHero
+// A result a declaration makes non-null traps when the method returns null nonetheless.
+let nullness = Nullness.holding("Aria");
+nullness.maybeHero(false); // expect trap: java returned null

@@ -1,0 +1,15 @@
+// An object can be used where its declared superclass or interface is expected: in variables, arguments and
+// results.
+// setup: object aria = Hero("Aria")
+// setup: object morg = Villain("Morg")
+// setup: function describe
+// setup: function nameOf
+let entity: Entity = aria;
+var named: Named = aria;
+named = morg;
+fn asEntity(hero: Hero) -> Entity { return hero; }
+fn nameOfEntity(target: Entity) -> string { return describe(target); }
+print(describe(entity)); // expect: Hero Aria
+print(nameOf(named)); // expect: Morg
+print(asEntity(aria) == aria); // expect: true
+print(nameOfEntity(aria)); // expect: Hero Aria

@@ -1,0 +1,2 @@
+// 'null' is not a constant expression: a constant always has a value.
+const none: string? = null; // expect error E0226: the initialiser of constant 'none' is not a constant expression

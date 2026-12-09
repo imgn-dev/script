@@ -22,8 +22,11 @@ final class OperatorTable {
 
     private OperatorTable() {}
 
+    /// Returns how `operator` applies to operands of types `left` and `right`, or `null` if it does not apply: from
+    /// the table, else as an equality on references ([ReferenceEquality]).
     static @Nullable BinaryResolution resolveBinary(BinaryOperator operator, Type left, Type right) {
-        return BINARY_OPERATORS.get(new BinarySignature(operator, left, right));
+        var resolution = BINARY_OPERATORS.get(new BinarySignature(operator, left, right));
+        return resolution != null ? resolution : ReferenceEquality.resolve(operator, left, right);
     }
 
     static @Nullable UnaryResolution resolveUnary(UnaryOperator operator, Type operand) {

@@ -6,20 +6,30 @@ import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.syntax.Token;
 import be.imgn.script.internal.syntax.TokenKind;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
-/// Reads the `// setup:` directives (milestone 2 design 12.1): `seed N`, which seeds the VM's random generator,
-/// `function FIXTURE [as PATH]`, which defines one of the fixture functions of [TestFixtures], and `variable`,
-/// `readonly` and `constant`, each `PATH: TYPE = VALUE`, where `VALUE` is a literal written as in a script.
+/// Reads the `// setup:` directives that the host performs through the VM (milestone 2 design 12.1, milestone 3
+/// design 13.1): `seed N`, which seeds the VM's random generator; `function FIXTURE [as PATH]`, which defines one of
+/// the fixture functions of [TestFixtures]; `variable`, `readonly` and `constant`, each `PATH: TYPE = VALUE`, where
+/// `VALUE` is a literal written as in a script, or `null` under a nullable type; and `[readonly] object PATH =
+/// FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class.
 ///
-/// The value is read with the script lexer, so it has exactly the language's syntax and escapes: one literal token
-/// of the type, with an optional `-` before a number. The path is checked by the VM when the step is performed.
+/// `TYPE` is `i32`, `f32`, `bool`, `string` or the name of a fixture class as the file's engine names it, followed by
+/// `?` for a nullable type (`string` and classes only). Values and arguments are read with the script lexer, so they
+/// have exactly the language's syntax and escapes: one literal token, with an optional `-` before a number. The path
+/// is checked by the VM when the step is performed. `// setup: class` directives are read by [ClassDirectiveParser].
 final class SetupDirectiveParser {
 
     private static final Pattern DEFINITION =
             Pattern.compile("^setup: (variable|readonly|constant) ([^\\s:]+): (\\S+) = (.+)$");
+
+    private static final Pattern OBJECT =
+            Pattern.compile("^setup: (readonly )?object ([^\\s=]+) = ([A-Za-z_][A-Za-z0-9_]*)\\((.*)\\)$");
 
     private static final Pattern FUNCTION = Pattern.compile("^setup: function (\\S+)(?: as (\\S+))?$");
 
@@ -28,36 +38,33 @@ final class SetupDirectiveParser {
     private static final Map<String, ScriptType> TYPES =
             Map.of("i32", ScriptType.I32, "f32", ScriptType.F32, "bool", ScriptType.BOOL, "string", ScriptType.STRING);
 
+    private static final String NULL = "null";
+
     private SetupDirectiveParser() {}
 
-    /// Parses the directive `comment`, the text after `//`, on line `line`.
+    /// Parses the directive `comment`, the text after `//`, on line `line`. `classNames` maps the names of the
+    /// fixture classes, as the file's engine declares them, to the classes.
     ///
     /// @throws TestScriptException if it is not a valid setup directive
-    static SetupStep parse(String comment, int line) {
-        var function = FUNCTION.matcher(comment.stripTrailing());
+    static SetupStep parse(String comment, int line, Map<String, Class<?>> classNames) {
+        var text = comment.stripTrailing();
+        var function = FUNCTION.matcher(text);
         if (function.matches()) {
             return parseFunction(function.group(1), function.group(2), line);
         }
-        var seed = SEED.matcher(comment.stripTrailing());
+        var seed = SEED.matcher(text);
         if (seed.matches()) {
             return new SetupStep.Seed(line, parseSeed(seed.group(1), line));
         }
-        var definition = DEFINITION.matcher(comment.stripTrailing());
+        var object = OBJECT.matcher(text);
+        if (object.matches()) {
+            return parseObject(object, line, classNames);
+        }
+        var definition = DEFINITION.matcher(text);
         if (!definition.matches()) {
             throw new TestScriptException("line " + line + ": malformed setup directive: // " + comment);
         }
-        var type = TYPES.get(definition.group(3));
-        if (type == null) {
-            throw new TestScriptException("line " + line + ": unknown type '" + definition.group(3) + "' in setup "
-                    + "directive; use i32, f32, bool or string");
-        }
-        var path = definition.group(2);
-        var value = literalValue(definition.group(4), type, line);
-        return switch (definition.group(1)) {
-            case "constant" -> new SetupStep.DefineConstant(line, path, type, value);
-            case "readonly" -> new SetupStep.DefineVariable(line, path, type, value, true);
-            default -> new SetupStep.DefineVariable(line, path, type, value, false);
-        };
+        return parseDefinition(definition, line, classNames);
     }
 
     /// Returns the step that defines the fixture function `fixture` under `path`, or under its own name when `path`
@@ -78,14 +85,124 @@ final class SetupDirectiveParser {
         }
     }
 
+    /// Returns the step of `[readonly] object PATH = FIXTURE(ARGS)`, matched by `object`.
+    private static SetupStep parseObject(Matcher object, int line, Map<String, Class<?>> classNames) {
+        var fixture = classNames.get(object.group(3));
+        if (fixture == null) {
+            throw new TestScriptException("line " + line + ": unknown fixture class '" + object.group(3) + "'");
+        }
+        var arguments = argumentValues(object.group(4), line);
+        var constructor = FixtureClasses.constructorFor(fixture, arguments, line);
+        return new SetupStep.DefineObject(line, object.group(2), constructor, arguments, object.group(1) != null);
+    }
+
+    /// Returns the step of `variable`, `readonly` or `constant`, `PATH: TYPE = VALUE`, matched by `definition`.
+    private static SetupStep parseDefinition(Matcher definition, int line, Map<String, Class<?>> classNames) {
+        var typeName = definition.group(3);
+        var nullable = typeName.endsWith("?");
+        var baseName = nullable ? typeName.substring(0, typeName.length() - 1) : typeName;
+        var builtInType = TYPES.get(baseName);
+        var type = typeOf(typeName, builtInType, classNames.get(baseName), nullable, line);
+        var path = definition.group(2);
+        var valueText = definition.group(4);
+        return switch (definition.group(1)) {
+            case "constant" -> {
+                if (nullable || builtInType == null) {
+                    throw new TestScriptException(
+                            "line " + line + ": a constant is of type i32, f32, bool or string, not " + typeName);
+                }
+                yield new SetupStep.DefineConstant(line, path, type, literalValue(valueText, builtInType, line));
+            }
+            case "readonly" ->
+                new SetupStep.DefineVariable(
+                        line, path, type, variableValue(valueText, typeName, type, builtInType, line), true);
+            default ->
+                new SetupStep.DefineVariable(
+                        line, path, type, variableValue(valueText, typeName, type, builtInType, line), false);
+        };
+    }
+
+    /// Returns the type written `typeName`: the built-in type `builtInType` or the class `fixture`, whichever is not
+    /// `null`, made nullable if `nullable`.
+    private static ScriptType typeOf(
+            String typeName, @Nullable ScriptType builtInType, @Nullable Class<?> fixture, boolean nullable, int line) {
+        ScriptType type;
+        if (builtInType != null) {
+            type = builtInType;
+        } else if (fixture != null) {
+            type = ScriptType.of(fixture);
+        } else {
+            throw new TestScriptException("line " + line + ": unknown type '" + typeName + "' in setup directive; use "
+                    + "i32, f32, bool, string or a fixture class, followed by '?' for a nullable string or class");
+        }
+        if (nullable && builtInType != null && !builtInType.equals(ScriptType.STRING)) {
+            throw new TestScriptException(
+                    "line " + line + ": '" + typeName + "' is not a type: only 'string' and classes can be nullable");
+        }
+        return nullable ? type.nullable() : type;
+    }
+
+    /// Returns the initial value of a global variable of `type`, written `text`: `null`, or a literal of the
+    /// built-in type `builtInType`.
+    private static @Nullable Object variableValue(
+            String text, String typeName, ScriptType type, @Nullable ScriptType builtInType, int line) {
+        if (text.equals(NULL)) {
+            if (!type.isNullable()) {
+                throw new TestScriptException("line " + line + ": 'null' needs a nullable type, such as '" + typeName
+                        + "?', not '" + typeName + "'");
+            }
+            return null;
+        }
+        if (builtInType == null) {
+            throw new TestScriptException("line " + line + ": a global variable of type '" + typeName + "' starts "
+                    + "as 'null'; '// setup: object' defines one holding an object");
+        }
+        return literalValue(text, builtInType, line);
+    }
+
+    /// Returns the values of `text`, literals separated by commas, possibly none.
+    private static List<Object> argumentValues(String text, int line) {
+        var values = new ArrayList<Object>();
+        if (text.isBlank()) {
+            return values;
+        }
+        var argument = new ArrayList<Token>();
+        for (var token : tokens(text, line, "a list of literal arguments")) {
+            var kind = token.kind();
+            if (kind == TokenKind.COMMA || kind == TokenKind.END_OF_FILE) {
+                values.add(argumentValue(argument, text, line));
+                argument.clear();
+            } else {
+                argument.add(token);
+            }
+        }
+        return values;
+    }
+
+    /// Returns the value of one argument, the `tokens` of a literal of any type, with an optional `-` before a number.
+    private static Object argumentValue(List<Token> tokens, String text, int line) {
+        var negative = !tokens.isEmpty() && tokens.getFirst().kind() == TokenKind.MINUS;
+        var literal = tokens.subList(negative ? 1 : 0, tokens.size());
+        Object value = null;
+        if (literal.size() == 1) {
+            var token = literal.getFirst();
+            var type = switch (token.kind()) {
+                case INTEGER_LITERAL -> ScriptType.I32;
+                case FLOAT_LITERAL -> ScriptType.F32;
+                case TRUE_KEYWORD, FALSE_KEYWORD -> ScriptType.BOOL;
+                default -> ScriptType.STRING;
+            };
+            value = valueOf(token, type, negative);
+        }
+        if (value == null) {
+            throw new TestScriptException("line " + line + ": '" + text + "' is not a list of literal arguments");
+        }
+        return value;
+    }
+
     /// Returns the value of the literal `text`, which must be of `type`.
     private static Object literalValue(String text, ScriptType type, int line) {
-        var source = new SourceText("setup", text);
-        var diagnostics = new DiagnosticBag(source);
-        var tokens = Lexer.tokenize(source, diagnostics);
-        if (diagnostics.hasErrors()) {
-            throw invalidValue(text, type, line);
-        }
+        var tokens = tokens(text, line, "a literal of type '" + type.name() + "'");
         var negative = tokens.getFirst().kind() == TokenKind.MINUS;
         var literal = tokens.subList(negative ? 1 : 0, tokens.size());
         if (literal.size() != 2) {
@@ -99,9 +216,20 @@ final class SetupDirectiveParser {
         return value;
     }
 
+    /// Returns the tokens of `text`, ending with the end of file, or fails saying that it is not `expected`.
+    private static List<Token> tokens(String text, int line, String expected) {
+        var source = new SourceText("setup", text);
+        var diagnostics = new DiagnosticBag(source);
+        var tokens = Lexer.tokenize(source, diagnostics);
+        if (diagnostics.hasErrors()) {
+            throw new TestScriptException("line " + line + ": '" + text + "' is not " + expected);
+        }
+        return tokens;
+    }
+
     /// Returns the value of `token` as a literal of `type`, negated if `negative`, or `null` if it is not one.
     private static @Nullable Object valueOf(Token token, ScriptType type, boolean negative) {
-        if (type == ScriptType.I32 || type == ScriptType.F32) {
+        if (type.equals(ScriptType.I32) || type.equals(ScriptType.F32)) {
             return numberValue(token, type, negative);
         }
         return negative ? null : nonNumberValue(token, type);
@@ -109,12 +237,12 @@ final class SetupDirectiveParser {
 
     private static @Nullable Object numberValue(Token token, ScriptType type, boolean negative) {
         var kind = token.kind();
-        if (type == ScriptType.I32 && kind == TokenKind.INTEGER_LITERAL) {
+        if (type.equals(ScriptType.I32) && kind == TokenKind.INTEGER_LITERAL) {
             var magnitude = token.integerValue();
             var value = negative ? -magnitude : magnitude;
             return value == (int) value ? Integer.valueOf((int) value) : null;
         }
-        if (type == ScriptType.F32 && kind == TokenKind.FLOAT_LITERAL) {
+        if (type.equals(ScriptType.F32) && kind == TokenKind.FLOAT_LITERAL) {
             return negative ? -token.floatValue() : token.floatValue();
         }
         return null;
@@ -122,10 +250,10 @@ final class SetupDirectiveParser {
 
     private static @Nullable Object nonNumberValue(Token token, ScriptType type) {
         var kind = token.kind();
-        if (type == ScriptType.BOOL && (kind == TokenKind.TRUE_KEYWORD || kind == TokenKind.FALSE_KEYWORD)) {
+        if (type.equals(ScriptType.BOOL) && (kind == TokenKind.TRUE_KEYWORD || kind == TokenKind.FALSE_KEYWORD)) {
             return kind == TokenKind.TRUE_KEYWORD;
         }
-        return type == ScriptType.STRING && kind == TokenKind.STRING_LITERAL ? token.stringValue() : null;
+        return type.equals(ScriptType.STRING) && kind == TokenKind.STRING_LITERAL ? token.stringValue() : null;
     }
 
     private static TestScriptException invalidValue(String text, ScriptType type, int line) {

@@ -1,7 +1,9 @@
 package be.imgn.script.internal.vm;
 
+import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.invoke.MethodType;
 import java.util.List;
@@ -13,7 +15,8 @@ import java.util.StringJoiner;
 /// the current one (design 7.3).
 public sealed interface Signature {
 
-    /// Returns how messages show the signature: `i32`, `read-only i32`, `const i32 = 5`.
+    /// Returns how messages show the signature: `i32`, `read-only i32`, `const i32 = 5`,
+    /// `class com.example.Monster`.
     String describe();
 
     /// The signature of a global variable.
@@ -73,7 +76,7 @@ public sealed interface Signature {
         }
 
         /// Returns the JVM type of a function of this signature (design 1.2): the type of its call sites and of its
-        /// adapted implementation.
+        /// adapted implementation. A declared class is its class (milestone 3 design 1.3).
         public MethodType methodType() {
             var parameterClasses =
                     parameterTypes.stream().map(FunctionSignature::jvmClassOf).toList();
@@ -87,8 +90,23 @@ public sealed interface Signature {
                 case BuiltinType.BOOL -> boolean.class;
                 case BuiltinType.STRING -> String.class;
                 case BuiltinType.UNIT -> void.class;
+                case JavaClassType classType -> classType.declaredClass().javaClass();
                 case BuiltinType.ERROR -> throw new IllegalStateException("no JVM type for the error type");
+                default -> throw new IllegalStateException("no host function has the type " + type.displayName());
             };
+        }
+    }
+
+    /// The signature of a Java class declared on the engine (milestone 3 design 1.4): an engine-level definition
+    /// at a one-segment path, its script name, so that it conflicts with every other definition and namespace
+    /// there.
+    ///
+    /// @param declaredClass the class and its script name
+    record ClassSignature(DeclaredClass declaredClass) implements Signature {
+
+        @Override
+        public String describe() {
+            return "class " + declaredClass.javaClass().getName();
         }
     }
 }

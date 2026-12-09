@@ -1,0 +1,6 @@
+// An argument without a value is reported as such. A Java 'long' is a valid argument of a Java call, so it is
+// reported as an argument that no overload accepts.
+let overloads = new Overloads();
+let counter = new Counter(1);
+overloads.pick(counter.asLong()); // expect error E0238: no form of 'pick' accepts ('long')
+overloads.pick(counter.increment()); // expect error E0213: this expression produces no value

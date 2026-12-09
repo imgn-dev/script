@@ -1,0 +1,2 @@
+// An undeclared class has no name in scripts, even when a declared class extends it.
+let base = new BaseObject(); // expect error E0229: unknown type 'BaseObject'

@@ -1,0 +1,4 @@
+// A nullable value applies to no non-null parameter.
+let overloads = new Overloads();
+let hero: Hero? = new Hero("Aria");
+overloads.pick(hero); // expect error E0238: no form of 'pick' accepts ('Hero?')

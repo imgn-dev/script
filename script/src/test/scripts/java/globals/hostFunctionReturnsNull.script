@@ -1,0 +1,6 @@
+// A host function that returns null for a class type traps right after the call, so no null reaches the script.
+// setup: function nullHero
+// setup: function describe
+let hero =
+    nullHero(); // expect trap: java returned null
+print(describe(hero));

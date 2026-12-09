@@ -1,0 +1,6 @@
+// An 'if let' value can be an operand, an argument or an interpolated part, with values pending under it.
+let nullness = Nullness.holding("Aria");
+print(1 + if let name = nullness.maybeName(true) { name.length } else { 0 }); // expect: 6
+print(1 + if let name = nullness.maybeName(false) { name.length } else { 0 }); // expect: 1
+print("<${if let name = nullness.maybeName(true) { name } else { "none" }}>"); // expect: <Maybe>
+print(nullness.describe(if let hero = nullness.maybeHero(true) { hero } else { nullness.maybeHero(false) })); // expect: Maybe

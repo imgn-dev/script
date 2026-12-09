@@ -1,0 +1,8 @@
+// An 'i32' widens to a Java 'long' or 'double' parameter, and an 'f32' to a 'double' one, without loss.
+print(JavaNumbers.showLong(i32.max)); // expect: long 2147483647
+print(JavaNumbers.showLong(-3)); // expect: long -3
+print(JavaNumbers.showDouble(i32.min)); // expect: double -2.147483648E9
+print(JavaNumbers.showDouble(1.5)); // expect: double 1.5
+print(JavaNumbers.showDouble(f32.max)); // expect: double 3.4028234663852886E38
+let numbers = new JavaNumbers();
+print(i32.fromLong(numbers.totalPlus(5))); // expect: 5

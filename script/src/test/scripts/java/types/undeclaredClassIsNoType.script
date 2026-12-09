@@ -1,0 +1,4 @@
+// A class or interface the engine does not declare is no type, even when declared classes extend it.
+// setup: object aria = Hero("Aria")
+let base: BaseObject = aria; // expect error E0229: unknown type 'BaseObject'
+let tagged: Tagged? = null; // expect error E0229: unknown type 'Tagged'

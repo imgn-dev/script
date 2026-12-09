@@ -1,0 +1,11 @@
+// A field of an object held by a global variable is assigned, through a plain or a dotted path; a read-only global
+// cannot be assigned, but the fields of its object can.
+// setup: object hero = Hero("Aria")
+// setup: object party.leader = Hero("Bran")
+// setup: readonly object guardian = Hero("Cael")
+hero.health = 3;
+print(hero.health); // expect: 3
+party.leader.health -= 4;
+print(party.leader.health); // expect: 6
+guardian.health = 20;
+print(guardian.health); // expect: 20

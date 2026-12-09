@@ -1,0 +1,4 @@
+// A static method is called through the class name.
+let counter = Counter.startingAt(3);
+print(counter.get()); // expect: 3
+print(Entity.named("rock").name()); // expect: rock

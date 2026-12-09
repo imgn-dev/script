@@ -1,0 +1,11 @@
+// A module variable of a nullable class type starts with its initialiser's value, and can hold 'null' and objects;
+// parameters and results can be nullable too.
+// setup: object hero = Hero("Aria")
+var target: Hero? = null;
+fn choose(next: Hero?) { target = next; }
+fn current() -> Hero? { return target; }
+print(current() == null); // expect: true
+choose(hero);
+print(current() == hero); // expect: true
+choose(null);
+print(target == null); // expect: true

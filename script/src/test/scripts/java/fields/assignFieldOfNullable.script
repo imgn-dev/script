@@ -1,0 +1,7 @@
+// A field of a nullable value cannot be assigned before the value is checked.
+let nullness = Nullness.holding("Aria");
+let maybe = nullness.maybeHero(true);
+maybe.health = 3; // expect error E0243: 'Hero?' may be null; check it with 'if let' before using its members
+nullness.companion.health += 1; // expect error E0243: 'Hero?' may be null; check it with 'if let' before using its members
+let settings = new Settings();
+settings.motto.length = 3; // expect error E0243: 'string?' may be null; check it with 'if let' before using its members

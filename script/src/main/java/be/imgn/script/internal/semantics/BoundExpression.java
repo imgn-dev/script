@@ -1,9 +1,12 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.java.JavaField;
+import be.imgn.script.internal.java.JavaMethod;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// An expression of the bound tree: names are resolved, operators are resolved for their operand types, and every
 /// expression has its type. Nodes keep the source spans the code generator needs for line numbers.
@@ -60,6 +63,15 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// The literal `null` (milestone 3 design 3.1), of the null type until it meets an expected nullable type.
+    record NullLiteral(SourceSpan span) implements Literal {
+
+        @Override
+        public Type type() {
+            return NullType.NULL;
+        }
+    }
+
     /// A prefix operator applied to its operand.
     ///
     /// @param operatorSpan the span of the operator token, for the line of code generated for the operator
@@ -87,6 +99,13 @@ public sealed interface BoundExpression {
             return target;
         }
     }
+
+    /// An implicit widening of a value passed to a Java parameter or stored in a Java field (milestone 3 design 4.5):
+    /// `i32` to `long` or `double`, `f32` to `double`, and Java's other lossless widenings (JLS 5.1.2) between
+    /// primitives, such as a Java `short` to `int`.
+    ///
+    /// @param type the parameter's or field's type: `i32`, `f32` or a Java primitive type
+    record JavaWidening(BoundExpression operand, Type type, SourceSpan span) implements Operation {}
 
     /// A call of a function of the module; its type is the function's return type.
     record Call(FunctionSymbol function, List<BoundExpression> arguments, SourceSpan span) implements Invocation {
@@ -148,6 +167,58 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// `new Type(arguments)` (milestone 3 design 4.1): a call of a visible constructor, whose value is the new object.
+    /// Its type is `Result<Type, E>` when the constructor maps exceptions to results (design 6.2).
+    ///
+    /// @param constructor the constructor, which its class declares: the owner of the call (design 7.1)
+    record JavaNew(JavaMethod constructor, List<BoundExpression> arguments, SourceSpan span) implements Invocation {
+
+        public JavaNew {
+            arguments = List.copyOf(arguments);
+        }
+
+        @Override
+        public Type type() {
+            return JavaTypes.callType(constructor);
+        }
+
+        /// Returns the type of the new object, which the `Ok` of a mapped constructor matches.
+        public Type valueType() {
+            return new JavaClassType(constructor.declaringClass());
+        }
+    }
+
+    /// A call of a visible Java method (milestone 3 design 4.1): an instance method of `receiver`, or a static
+    /// method. Its type is that of the method's result as scripts see it (design 4.4), or `Result<T, E>` when the
+    /// method maps exceptions to results (design 6.2).
+    ///
+    /// @param method the method, listed by the model of the receiver's class or of the class named; its declaring
+    ///     class is the owner of the call (design 7.1)
+    /// @param receiver the object whose method is called, or `null` for a static method
+    /// @param nameSpan the span of the method's name: a trap raised by the call reports its line
+    record JavaCall(
+            JavaMethod method,
+            @Nullable BoundExpression receiver,
+            List<BoundExpression> arguments,
+            SourceSpan nameSpan,
+            SourceSpan span)
+            implements Invocation {
+
+        public JavaCall {
+            arguments = List.copyOf(arguments);
+        }
+
+        @Override
+        public Type type() {
+            return JavaTypes.callType(method);
+        }
+
+        /// Returns the type of the method's result as scripts see it, which the `Ok` of a mapped method matches.
+        public Type valueType() {
+            return JavaTypes.resultType(method.result());
+        }
+    }
+
     /// A call of the built-in `print` function.
     record Print(BoundExpression argument, SourceSpan span) implements Invocation {
 
@@ -201,6 +272,21 @@ public sealed interface BoundExpression {
         @Override
         public Type type() {
             return signature.type();
+        }
+    }
+
+    /// Reads a visible Java field (milestone 3 design 4.1): an instance field of `receiver`, or a static field. Each
+    /// read executes the field instruction, so it sees what Java wrote since.
+    ///
+    /// @param field the field, listed by the model of the receiver's class or of the class named; its declaring
+    ///     class is the owner of the read (design 7.1)
+    /// @param receiver the object whose field is read, or `null` for a static field
+    record JavaFieldRead(JavaField field, @Nullable BoundExpression receiver, SourceSpan span)
+            implements BoundExpression {
+
+        @Override
+        public Type type() {
+            return JavaTypes.resultType(field.type());
         }
     }
 

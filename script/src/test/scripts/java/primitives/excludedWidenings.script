@@ -1,0 +1,15 @@
+// The widenings that can lose information are not implicit: 'i32' to 'float', 'long' to 'float' or 'double'; nor
+// are narrowings, or a Java 'char' to 'short'.
+let numbers = new JavaNumbers();
+JavaNumbers.showFloat(1); // expect error E0210: expected a value of type 'f32', found 'i32'
+numbers.scale = 1; // expect error E0210: expected a value of type 'f32', found 'i32'
+JavaNumbers.showFloat(JavaNumbers.sum(1, 2)); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+JavaNumbers.showDouble(numbers.total); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+numbers.ratio = numbers.total; // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+JavaNumbers.showInt(JavaNumbers.sum(1, 2)); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+JavaNumbers.showFloat(JavaNumbers.quotient(1, 2)); // expect error E0245: a Java 'double' is not a script type; convert it with 'f32.fromDouble'
+JavaNumbers.showShort(5); // expect error E0210: expected a value of type 'short', found 'i32'
+numbers.small = 5; // expect error E0210: expected a value of type 'short', found 'i32'
+JavaNumbers.showShort(i32.toChar(5)); // expect error E0210: expected a value of type 'short', found 'char'
+JavaNumbers.showByte(i32.toShort(5)); // expect error E0210: expected a value of type 'byte', found 'short'
+numbers.letter = i32.toByte(5); // expect error E0210: expected a value of type 'char', found 'byte'

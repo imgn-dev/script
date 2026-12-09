@@ -1,0 +1,21 @@
+// 'break' and 'continue' in the arms of an 'if let' in a loop leave or continue the loop.
+let nullness = Nullness.holding("Aria");
+var count = 0;
+while true {
+    count += 1;
+    if let name = nullness.maybeName(count < 3) {
+        print("${name} ${count}"); // expect: Maybe 1
+                                   // expect: Maybe 2
+        continue;
+    } else {
+        break;
+    }
+}
+print(count); // expect: 3
+for index in 0..4 {
+    if let _ = nullness.maybeHero(index % 2 == 0) {
+        continue;
+    }
+    print(index); // expect: 1
+                  // expect: 3
+}

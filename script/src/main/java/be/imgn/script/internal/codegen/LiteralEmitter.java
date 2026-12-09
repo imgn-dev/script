@@ -13,6 +13,7 @@ final class LiteralEmitter {
             case BoundExpression.FloatLiteral floatingPoint -> emitFloat(context, floatingPoint);
             case BoundExpression.BooleanLiteral bool -> emitBoolean(context, bool);
             case BoundExpression.StringLiteral string -> emitString(context, string);
+            case BoundExpression.NullLiteral _ -> context.code().aconst_null();
         }
     }
 

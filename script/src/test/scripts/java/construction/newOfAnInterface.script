@@ -1,0 +1,4 @@
+// An interface, a type that is not a Java class and an unknown name cannot be constructed.
+let named = new Named(); // expect error E0251: 'Named' cannot be constructed: it is an interface
+let text = new string(); // expect error E0251: 'string' cannot be constructed: it is not a Java class
+let monster = new Monster(); // expect error E0229: unknown type 'Monster'

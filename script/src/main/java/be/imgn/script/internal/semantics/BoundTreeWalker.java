@@ -23,6 +23,7 @@ public final class BoundTreeWalker {
             case BoundStatement.Store store -> walk(store.value());
             case BoundStatement.ModuleVariableStore store -> walk(store.value());
             case BoundStatement.GlobalVariableStore store -> walk(store.value());
+            case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
             case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);
@@ -40,15 +41,14 @@ public final class BoundTreeWalker {
         switch (expression) {
             case BoundExpression.Unary unary -> walk(unary.operand());
             case BoundExpression.Conversion conversion -> walk(conversion.operand());
+            case BoundExpression.JavaWidening widening -> walk(widening.operand());
             case BoundExpression.Interpolation interpolation -> walkAll(interpolation.parts());
             case BoundExpression.Binary binary -> {
                 walk(binary.left());
                 walk(binary.right());
             }
-            case BoundExpression.Print print -> walk(print.argument());
-            case BoundExpression.Call call -> walkAll(call.arguments());
-            case BoundExpression.BuiltinCall call -> walkAll(call.arguments());
-            case BoundExpression.HostFunctionCall call -> walkAll(call.arguments());
+            case BoundExpression.Invocation invocation -> walkAll(Operands.of(invocation));
+            case BoundExpression.JavaFieldRead read -> walkAll(Operands.of(read));
             case BoundExpression.BlockValue block -> walk(block.block());
             case BoundExpression.IfValue ifValue -> walkIf(ifValue.arms(), ifValue.elseBlock());
             case BoundExpression.Literal _,
@@ -73,7 +73,7 @@ public final class BoundTreeWalker {
 
     private void walkIf(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {
         for (var arm : arms) {
-            walk(arm.condition());
+            walk(arm.condition().head());
             walk(arm.block());
         }
         if (elseBlock != null) {

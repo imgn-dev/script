@@ -1,0 +1,15 @@
+// The result of a mapped call must be matched with 'if let' directly: it cannot be discarded, stored, passed,
+// returned or used as an operand or receiver.
+// setup: class Quests map find: NotFoundException, launch: RuleException
+let quests = new Quests(1);
+quests.find("dragon"); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+quests.launch(1); // expect error E0248: the result of 'launch' must be matched with 'if let'; it can fail with RuleException
+(quests.find("dragon")); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+let place = quests.find("dragon"); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+print(quests.find("dragon")); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+let length = quests.find("dragon").length; // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+let joined = quests.find("dragon") + "!"; // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+let number = Quests.parse(quests.find("dragon")); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+fn find(name: string) -> string {
+    return quests.find(name); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+}

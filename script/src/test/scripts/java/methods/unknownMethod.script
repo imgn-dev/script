@@ -1,0 +1,4 @@
+// A method the class does not have, or does not make visible, is not a member.
+let counter = new Counter(1);
+counter.reset(); // expect error E0230: 'Counter' has no member 'reset'
+counter.hashCode(); // expect error E0230: 'Counter' has no member 'hashCode'

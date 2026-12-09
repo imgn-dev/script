@@ -1,0 +1,4 @@
+// '==' is not defined on opaque values: their identity may depend on JVM caches (boxed numbers, 'List.of').
+let escapes = new Escapes();
+let same = escapes.anything() == escapes.anything(); // expect error E0202: operator '==' cannot be applied to '<opaque java.lang.Object>' and '<opaque java.lang.Object>'
+let other = escapes.heroes() != escapes.heroes(); // expect error E0202: operator '!=' cannot be applied to '<opaque java.util.List>' and '<opaque java.util.List>'

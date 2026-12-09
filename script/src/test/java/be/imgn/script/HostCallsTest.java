@@ -254,8 +254,27 @@ class HostCallsTest {
                 .hasMessage("argument 1");
     }
 
+    /// The proxy of a typed entry point checks a reference argument for `null` before entering script code, where it
+    /// would surface as a raw `NullPointerException` (milestone 3 design 1.3).
+    @Test
+    void aTypedEntryPointRejectsANullStringArgumentNamingTheParameter() {
+        load("export fn size(text: string) -> i32 { return text.length; }");
+        var size = vm.function("game", "size", Size.class);
+
+        assertThatThrownBy(() -> size.size(nullString()))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("argument 1 ('text') of function 'size' of module 'game' is null, but its type 'string' "
+                        + "is not nullable");
+    }
+
     private void load(String text) {
         vm.load(Source.of("game.script", text));
+    }
+
+    /// Returns `null` where the host API takes a non-null `String`, as a careless host could pass it.
+    @SuppressWarnings("NullAway")
+    private static String nullString() {
+        return null;
     }
 
     /// A host interface with each script type as a parameter, and a `string` result.
@@ -271,6 +290,11 @@ class HostCallsTest {
     /// A host interface with a `bool` result and an `i32` parameter.
     public interface IsEven {
         boolean isEven(int n);
+    }
+
+    /// A host interface with a `string` parameter and an `i32` result.
+    public interface Size {
+        int size(String text);
     }
 
     /// Not a host interface: it is not public.

@@ -6,28 +6,41 @@ import be.imgn.script.Diagnostic;
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Checker;
+import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.semantics.TypeFixtures;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ModuleSizeCheckTest {
+
+    /// The constant-pool entries of a Java member referenced (its reference, name and type, name, descriptor and one
+    /// more) and of its owner class (the class and its name), as `ModuleSizeCheck` counts them.
+    private static final int ENTRIES_OF_A_MEMBER_AND_ITS_OWNER = 7;
 
     /// The nodes with the largest code: the estimate must still cover the real code of each.
     @ParameterizedTest
@@ -41,7 +54,8 @@ class ModuleSizeCheckTest {
                 "{ let x = 1.5; print(i32(x) / 3 % 2 + i32(f32(2) * x)); }",
                 "{ var n = 1; n >>>= ~n ^ 7 | n & 3 << 2; print(n); }",
                 "{ let s = \" abc \"; print(s.trim().substring(1, s.length - 1).contains(\"b\")); }",
-                "{ let f = 1.5; print(-f % 2.0 != f && f >= 0.5 || !(f < 1.0)); }"
+                "{ let f = 1.5; print(-f % 2.0 != f && f >= 0.5 || !(f < 1.0)); }",
+                "{ let s: string? = null; let t = \"a\"; print(s == t || null != s); }"
             })
     void theEstimateCoversTheRealCodeOfTheLargestNodes(String text) {
         var statement = lower(text).statements().getFirst();
@@ -65,7 +79,7 @@ class ModuleSizeCheckTest {
         assertThat(result.hasErrors()).isFalse();
         var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
 
-        assertThat(ModuleSizeCheck.estimateConstantPoolEntries(lower(text.toString())))
+        assertThat(estimate(text.toString(), GlobalScope.EMPTY))
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
@@ -94,7 +108,453 @@ class ModuleSizeCheckTest {
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
 
-        assertThat(ModuleSizeCheck.estimateConstantPoolEntries(lower(text.toString(), globals.scope())))
+        assertThat(estimate(text.toString(), globals.scope()))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// A module variable of a Java or nullable type is read with a cast to its class (milestone 3 design 7.3), which
+    /// adds the class to the constant pool: the estimate must still cover it, for each class.
+    @Test
+    void theEstimateCoversTheConstantPoolOfModuleVariablesOfJavaTypes() {
+        var definitions = new EngineDefinitions.Builder();
+        var classes = List.of(TypeFixtures.NAMED, TypeFixtures.ENTITY, TypeFixtures.HERO, TypeFixtures.VILLAIN);
+        classes.forEach(definitions::declareClass);
+        var globals = new GlobalState(definitions.build()).scope();
+        var text = new StringBuilder("var text: string? = null;\nprint(text == null);\n");
+        for (var declaredClass : classes) {
+            var name = declaredClass.scriptName().toLowerCase(Locale.ROOT);
+            text.append("var ")
+                    .append(name)
+                    .append(": ")
+                    .append(declaredClass.scriptName())
+                    .append("? = null;\n");
+            text.append("print(").append(name).append(" == null);\n");
+        }
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text.toString(), globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// The uses of Java members with the largest code (milestone 3 design 7.7): a call through an interface, a
+    /// constructor, a result cast to the class scripts see and checked, a discarded `long`. The estimate must still
+    /// cover the real code of each.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let b = new Box(1); print(b.secret().grow(2).label().length + Shape.square(b.size).area()); }",
+                "{ let s = Shape.square(2); print(s.area() + s.area() + s.area() + Box.MAX); }",
+                "{ let b = new Box(new Box(new Box(1).size).size); b.big(); b.secret().touch(); }"
+            })
+    void theEstimateCoversTheRealCodeOfJavaCalls(String text) {
+        var globals = MemberFixtures.scope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Stores in Java fields (milestone 3 design 4.1): a compound one through a chain, whose receiver lowering keeps in
+    /// a hidden variable, a static one and a plain one. The estimate must still cover the real code of each.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let c = new Crate(1); c.contents.size += c.contents.size * c.size; c.size = Box.count; }",
+                "{ Box.count -= Box.MAX; Box.count = Box.count + 1; }",
+                "{ let c = new Crate(1); c.size = if c.size > 0 { c.grow(2).size } else { 0 }; c.contents.size /= 2; }"
+            })
+    void theEstimateCoversTheRealCodeOfJavaFieldStores(String text) {
+        var globals = MemberFixtures.scope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// `if let` arms (milestone 3 design 4.6), as statements and as values, in chains with plain arms: the estimate
+    /// must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let s: string? = null; if let t = s { print(t); } else if let _ = s { } else if let u = s { } }",
+                "{ let s: string? = null; print(1 + if let t = s { t.length } else if s == null { 2 } else { 3 }); }",
+                "{ let b = new Box(1); if let l = b.maybeLabel() { print(l); } else if let m = b.maybeLabel() { } }"
+            })
+    void theEstimateCoversTheRealCodeOfIfLet(String text) {
+        var globals = MemberFixtures.scope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Each variable an `if let` binds is described in the `LocalVariableTable`: the estimate must still cover the
+    /// real constant pool, with bindings of distinct names in statements and values.
+    @Test
+    void theEstimateCoversTheConstantPoolOfIfLetBindings() {
+        var globals = MemberFixtures.scope();
+        var text = new StringBuilder("let box = new Box(1);\nlet maybe: string? = null;\n");
+        for (var index = 0; index < 20; index++) {
+            text.append("if let text")
+                    .append(index)
+                    .append(" = maybe { } else if let label")
+                    .append(index);
+            text.append(" = box.maybeLabel() { }\n");
+            text.append("print(if let value")
+                    .append(index)
+                    .append(" = maybe { value")
+                    .append(index);
+            text.append(".length } else { 0 });\n");
+        }
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text.toString(), globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// `if let` over calls that map exceptions to results (milestone 3 design 7.5), as statements and as values, in
+    /// chains: `Ok` and `Err` with bindings of a class, of a declared error and of a `string` error, `_`, a method
+    /// without a result and a constructor. The estimate must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ if let Ok(l) = new Lookup(1) { if let Err(e) = l.find(1) { print(e.code()); } "
+                        + "else if let Err(m) = l.parse(\"x\") { print(m); } } }",
+                "{ if let Ok(l) = new Lookup(1) { let n = if let Ok(b) = l.find(2) { b.size } "
+                        + "else if let Ok(_) = l.check(1) { 1 } else if let Err(_) = l.pick(\"a\") { 2 } else { 0 }; "
+                        + "print(n); } }",
+                "{ if let Ok(l) = new Lookup(1) { if let Ok(p) = l.pick(\"a\") { print(p); } } else { print(0); } }"
+            })
+    void theEstimateCoversTheRealCodeOfIfLetOverResults(String text) {
+        var globals = MemberFixtures.mappingScope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Each mapped member an `if let` matches has a linkage constant, and each declared error a cast: the estimate
+    /// must still cover the real constant pool, with bindings of distinct names.
+    @Test
+    void theEstimateCoversTheConstantPoolOfIfLetOverResults() {
+        var globals = MemberFixtures.mappingScope();
+        var text = new StringBuilder("fn f(lookup: Lookup) {\n");
+        for (var index = 0; index < 20; index++) {
+            text.append("    if let Ok(box")
+                    .append(index)
+                    .append(") = lookup.find(")
+                    .append(index);
+            text.append(") { } else if let Err(error").append(index).append(") = lookup.parse(\"x\") { }\n");
+            text.append("    if let Err(failure")
+                    .append(index)
+                    .append(") = lookup.find(")
+                    .append(index);
+            text.append(") { } else if let Ok(_) = lookup.check(1) { }\n");
+            text.append("    if let Ok(made")
+                    .append(index)
+                    .append(") = new Lookup(")
+                    .append(index);
+            text.append(") { } else if let Ok(name").append(index).append(") = lookup.pick(\"a\") { }\n");
+        }
+        text.append("}\n");
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text.toString(), globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// A field stored is a member referenced, which the estimate counts with its owner (plan amendment 25), even
+    /// when nothing reads it.
+    @Test
+    void aFieldStoreCountsItsMemberInTheConstantPool() {
+        var globals = MemberFixtures.scope();
+        var withoutStore = estimate("let x = 1;", globals);
+
+        var withStore = estimate("let x = 1; Box.count = x;", globals);
+
+        assertThat(withStore - withoutStore).isGreaterThanOrEqualTo(ENTRIES_OF_A_MEMBER_AND_ITS_OWNER);
+    }
+
+    /// The stack map frames name the class of every reference-typed parameter and local in scope at a branch, even
+    /// if no instruction casts to it: the estimate must still cover the real constant pool, with many such classes.
+    @Test
+    void theEstimateCoversTheConstantPoolOfClassesOnlyInFramesAndDescriptors() throws ClassNotFoundException {
+        var classNames = List.of(
+                "java.util.ArrayList",
+                "java.util.LinkedList",
+                "java.util.HashMap",
+                "java.util.TreeMap",
+                "java.util.LinkedHashMap",
+                "java.util.HashSet",
+                "java.util.TreeSet",
+                "java.util.LinkedHashSet",
+                "java.util.ArrayDeque",
+                "java.util.PriorityQueue",
+                "java.util.BitSet",
+                "java.util.StringJoiner",
+                "java.util.Random",
+                "java.util.Locale",
+                "java.util.UUID",
+                "java.util.Vector",
+                "java.util.Stack",
+                "java.util.Hashtable",
+                "java.util.IdentityHashMap",
+                "java.util.WeakHashMap",
+                "java.util.Date",
+                "java.util.Currency",
+                "java.util.Timer",
+                "java.lang.StringBuilder",
+                "java.lang.StringBuffer",
+                "java.time.LocalDate",
+                "java.time.LocalTime",
+                "java.time.Duration",
+                "java.time.Instant",
+                "java.time.Period",
+                "java.util.concurrent.ConcurrentHashMap",
+                "java.util.concurrent.CopyOnWriteArrayList",
+                "java.util.concurrent.LinkedBlockingQueue",
+                "java.util.concurrent.ArrayBlockingQueue",
+                "java.util.concurrent.Semaphore",
+                "java.util.concurrent.CountDownLatch",
+                "java.util.concurrent.atomic.AtomicInteger",
+                "java.util.concurrent.atomic.AtomicLong",
+                "java.util.concurrent.atomic.AtomicBoolean",
+                "java.util.concurrent.atomic.LongAdder",
+                "java.util.Optional",
+                "java.util.OptionalInt",
+                "java.util.OptionalDouble",
+                "java.util.Properties",
+                "java.util.Formatter",
+                "java.util.Scanner",
+                "java.util.EventObject",
+                "java.util.GregorianCalendar",
+                "java.util.SimpleTimeZone",
+                "java.util.StringTokenizer",
+                "java.util.IntSummaryStatistics",
+                "java.util.LongSummaryStatistics",
+                "java.util.DoubleSummaryStatistics",
+                "java.time.LocalDateTime",
+                "java.time.ZonedDateTime",
+                "java.time.Year",
+                "java.time.YearMonth",
+                "java.time.MonthDay",
+                "java.time.OffsetDateTime",
+                "java.time.ZoneOffset",
+                "java.util.concurrent.Phaser",
+                "java.util.concurrent.CyclicBarrier",
+                "java.util.concurrent.Exchanger",
+                "java.util.concurrent.atomic.DoubleAdder",
+                "java.util.HexFormat",
+                "java.util.zip.CRC32",
+                "java.util.zip.Adler32",
+                "java.util.zip.Deflater",
+                "java.util.zip.Inflater",
+                "java.text.DecimalFormat",
+                "java.text.SimpleDateFormat",
+                "java.text.ChoiceFormat",
+                "java.text.Collator",
+                "java.math.BigInteger");
+        var classes = new ArrayList<Class<?>>();
+        for (var className : classNames) {
+            classes.add(Class.forName(className));
+        }
+        var globals = TypeFixtures.scopeDeclaring(classes.stream()
+                .map(type -> new DeclaredClass(type, type.getSimpleName()))
+                .toArray(DeclaredClass[]::new));
+        // One function, whose frame at the end of the `if` holds every parameter and local.
+        var half = classes.size() / 2;
+        var parameters = new ArrayList<String>();
+        var locals = new StringBuilder();
+        for (var index = 0; index < half; index++) {
+            parameters.add("p" + index + ": " + classes.get(index).getSimpleName());
+            locals.append("    let l")
+                    .append(index)
+                    .append(": ")
+                    .append(classes.get(half + index).getSimpleName())
+                    .append("? = null;\n");
+        }
+        var text =
+                "fn check(" + String.join(", ", parameters) + ") {\n" + locals + "    if l0 == null { print(1); }\n}\n";
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Where two paths meet, a stack map frame names the least upper bound of a local's classes on the two paths in
+    /// the restricted hierarchy: a declared class that no parameter, local or expression of the script has, as
+    /// `AbstractList` for a `List` local holding an `ArrayList` or a `Vector`. The estimate must still cover it:
+    /// declaring those classes, which the script never names, adds to the estimate at least what it adds to the
+    /// real constant pool.
+    @Test
+    void theEstimateCoversTheClassesThatFramesNameWherePathsMeet() throws ClassNotFoundException {
+        // Each row: two sibling classes, their nearest common superclass, which the script never names, and the
+        // type of the local that holds one or the other.
+        var rows = List.of(
+                List.of("java.util.ArrayList", "java.util.Vector", "java.util.AbstractList", "java.util.List"),
+                List.of("java.util.HashMap", "java.util.TreeMap", "java.util.AbstractMap", "java.util.Map"),
+                List.of("java.util.HashSet", "java.util.TreeSet", "java.util.AbstractSet", "java.util.Set"),
+                List.of(
+                        "java.util.ArrayDeque",
+                        "java.util.PriorityQueue",
+                        "java.util.AbstractCollection",
+                        "java.util.Collection"),
+                List.of(
+                        "java.util.concurrent.ConcurrentLinkedQueue", "java.util.concurrent.LinkedBlockingQueue",
+                        "java.util.AbstractQueue", "java.util.Queue"),
+                List.of("java.math.BigInteger", "java.math.BigDecimal", "java.lang.Number", "java.io.Serializable"),
+                List.of(
+                        "java.lang.IllegalArgumentException", "java.lang.IllegalStateException",
+                        "java.lang.RuntimeException", "java.io.Serializable"),
+                List.of(
+                        "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException",
+                        "java.lang.IndexOutOfBoundsException", "java.io.Serializable"),
+                List.of(
+                        "java.util.UnknownFormatConversionException", "java.util.DuplicateFormatFlagsException",
+                        "java.util.IllegalFormatException", "java.io.Serializable"),
+                List.of(
+                        "java.time.format.DateTimeParseException",
+                        "java.time.temporal.UnsupportedTemporalTypeException",
+                        "java.time.DateTimeException",
+                        "java.io.Serializable"),
+                List.of(
+                        "java.io.FileNotFoundException",
+                        "java.io.EOFException",
+                        "java.io.IOException",
+                        "java.io.Serializable"),
+                List.of(
+                        "java.nio.charset.MalformedInputException", "java.nio.charset.UnmappableCharacterException",
+                        "java.nio.charset.CharacterCodingException", "java.io.Serializable"),
+                List.of(
+                        "java.io.InvalidClassException", "java.io.NotSerializableException",
+                        "java.io.ObjectStreamException", "java.io.Serializable"),
+                List.of(
+                        "java.io.ByteArrayInputStream",
+                        "java.io.SequenceInputStream",
+                        "java.io.InputStream",
+                        "java.io.Closeable"),
+                List.of(
+                        "java.io.DataInputStream",
+                        "java.io.BufferedInputStream",
+                        "java.io.FilterInputStream",
+                        "java.io.Closeable"),
+                List.of(
+                        "java.io.ByteArrayOutputStream",
+                        "java.io.PipedOutputStream",
+                        "java.io.OutputStream",
+                        "java.io.Flushable"),
+                List.of(
+                        "java.io.DataOutputStream",
+                        "java.io.BufferedOutputStream",
+                        "java.io.FilterOutputStream",
+                        "java.io.Flushable"),
+                List.of("java.io.StringReader", "java.io.CharArrayReader", "java.io.Reader", "java.lang.Readable"),
+                List.of("java.io.StringWriter", "java.io.CharArrayWriter", "java.io.Writer", "java.lang.Appendable"),
+                List.of(
+                        "java.text.DecimalFormat",
+                        "java.text.ChoiceFormat",
+                        "java.text.NumberFormat",
+                        "java.lang.Cloneable"),
+                List.of(
+                        "java.text.SimpleDateFormat",
+                        "java.text.DecimalFormat",
+                        "java.text.Format",
+                        "java.lang.Cloneable"));
+        var classes = new LinkedHashSet<Class<?>>();
+        var unnamedClasses = new LinkedHashSet<Class<?>>();
+        for (var row : rows) {
+            for (var className : row) {
+                classes.add(Class.forName(className));
+            }
+            unnamedClasses.add(Class.forName(row.get(2)));
+        }
+        var withoutUnnamed = new LinkedHashSet<>(classes);
+        withoutUnnamed.removeAll(unnamedClasses);
+        var globals = scopeDeclaring(classes);
+        var globalsWithoutUnnamed = scopeDeclaring(withoutUnnamed);
+        var parameters = new ArrayList<String>();
+        var locals = new StringBuilder();
+        var assignments = new StringBuilder();
+        for (var index = 0; index < rows.size(); index++) {
+            var row = rows.get(index);
+            parameters.add("a" + index + ": " + scriptName(row.get(0)));
+            parameters.add("b" + index + ": " + scriptName(row.get(1)));
+            locals.append("    var x%d: %s = a%d;\n".formatted(index, scriptName(row.get(3)), index));
+            assignments.append("        x%d = b%d;\n".formatted(index, index));
+        }
+        var text = "fn check(c: bool, " + String.join(", ", parameters) + ") {\n" + locals + "    if c {\n"
+                + assignments + "    }\n    print(1);\n}\n";
+
+        var model = compile(text, globals);
+        var modelWithoutUnnamed = compile(text, globalsWithoutUnnamed);
+        var classEntries = new ArrayList<String>();
+        for (var entry : model.constantPool()) {
+            if (entry instanceof ClassEntry classEntry) {
+                classEntries.add(classEntry.asInternalName());
+            }
+        }
+        var addedEntries =
+                model.constantPool().size() - modelWithoutUnnamed.constantPool().size();
+
+        assertThat(classEntries).contains("java/util/AbstractList", "java/text/Format");
+        assertThat(addedEntries).isPositive();
+        assertThat(estimate(text, globals) - estimate(text, globalsWithoutUnnamed))
+                .isGreaterThanOrEqualTo(addedEntries);
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    private static GlobalScope scopeDeclaring(Collection<Class<?>> classes) {
+        return TypeFixtures.scopeDeclaring(classes.stream()
+                .map(type -> new DeclaredClass(type, scriptName(type.getName())))
+                .toArray(DeclaredClass[]::new));
+    }
+
+    private static ClassModel compile(String text, GlobalScope globals) {
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        return ClassFile.of().parse(result.classes().getFirst().classBytes());
+    }
+
+    /// Returns the name scripts use for the class `className`: its simple name after a `J`, which no built-in name
+    /// has.
+    private static String scriptName(String className) {
+        return "J" + className.substring(className.lastIndexOf('.') + 1);
+    }
+
+    /// Each Java member referenced adds its reference, its name and type and its owner to the class, and each result
+    /// seen as another class adds that class: the estimate must still cover the real constant pool.
+    @Test
+    void theEstimateCoversTheConstantPoolOfJavaMembers() {
+        var globals = MemberFixtures.scope();
+        var text = """
+                let crate = new Crate(1);
+                let box = new Box(2);
+                crate.touch();
+                box.secret().touch();
+                print(box.grow(1).area() + Box.of(3).size + Box.MAX + Shape.square(2).area() + crate.area());
+                print(box.label() + crate.label());
+                box.big();
+                let maybe = box.maybeLabel();
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text, globals))
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
@@ -110,6 +570,10 @@ class ModuleSizeCheckTest {
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
                 .containsExactly("module is too large to compile: it has too many distinct constants");
+    }
+
+    private static int estimate(String text, GlobalScope globals) {
+        return ModuleSizeCheck.estimateConstantPoolEntries(lower(text, globals), globals.javaClasses());
     }
 
     private static BoundModule lower(String text) {
@@ -134,7 +598,11 @@ class ModuleSizeCheckTest {
     }
 
     private static int initializerCodeLength(String text) {
-        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY);
+        return initializerCodeLength(text, GlobalScope.EMPTY);
+    }
+
+    private static int initializerCodeLength(String text, GlobalScope globals) {
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
         assertThat(result.hasErrors()).isFalse();
         var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
         var length = 0;

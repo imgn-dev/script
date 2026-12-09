@@ -1,0 +1,2 @@
+// 'i32.toByte' traps when the 'i32' is above the range of a Java 'byte'.
+print(JavaNumbers.showByte(i32.toByte(128))); // expect trap: conversion out of range

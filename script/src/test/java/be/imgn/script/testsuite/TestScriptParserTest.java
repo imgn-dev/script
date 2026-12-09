@@ -10,6 +10,14 @@ import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.fixtures.BadInputException;
+import be.imgn.script.testsuite.fixtures.Counter;
+import be.imgn.script.testsuite.fixtures.Hero;
+import be.imgn.script.testsuite.fixtures.Named;
+import be.imgn.script.testsuite.fixtures.NotFoundException;
+import be.imgn.script.testsuite.fixtures.Probe;
+import be.imgn.script.testsuite.fixtures.Quests;
+import be.imgn.script.testsuite.fixtures.RuleException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -138,6 +146,205 @@ class TestScriptParserTest {
         assertFails("// setup: variable ready: bool = -true\nprint(1); // expect: 1", "not a literal");
         assertFails("// setup: variable name: string = \"open\nprint(1); // expect: 1", "not a literal");
         assertFails("print(1); // setup: variable gold: i32 = 1\n// expect: 1", "alone on its line");
+    }
+
+    @Test
+    void readsObjectSetupDirectives() throws NoSuchMethodException {
+        var script = parse("""
+                // setup: object hero = Hero("Aria, \\"the brave\\"")
+                // setup: readonly object world.counter = Counter(-3)
+                // setup: object probe = Probe()
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(
+                        new SetupStep.DefineObject(
+                                1,
+                                "hero",
+                                Hero.class.getConstructor(String.class),
+                                List.of("Aria, \"the brave\""),
+                                false),
+                        new SetupStep.DefineObject(
+                                2, "world.counter", Counter.class.getConstructor(int.class), List.of(-3), true),
+                        new SetupStep.DefineObject(3, "probe", Probe.class.getConstructor(), List.of(), false));
+    }
+
+    @Test
+    void objectSetupDirectivesNeedAConstructorTakingTheirLiterals() {
+        assertFails(
+                "// setup: object c = Counter(1.5, true, \"a\")\nprint(1); // expect: 1",
+                "line 1: the fixture class Counter has no public constructor taking (f32, bool, string)");
+        assertFails(
+                "// setup: object c = Counter()\nprint(1); // expect: 1",
+                "the fixture class Counter has no public constructor taking ()");
+        assertFails("// setup: object d = Dragon()\nprint(1); // expect: 1", "line 1: unknown fixture class 'Dragon'");
+    }
+
+    @Test
+    void malformedObjectSetupDirectivesFail() {
+        assertFails("// setup: object h = Hero\nprint(1); // expect: 1", "malformed setup directive");
+        assertFails("// setup: object h: Hero = Hero(\"a\")\nprint(1); // expect: 1", "malformed setup directive");
+        assertFails("// setup: object h = Hero(Aria)\nprint(1); // expect: 1", "is not a list of literal arguments");
+        assertFails("// setup: object h = Hero(\"a\",)\nprint(1); // expect: 1", "is not a list of literal arguments");
+        assertFails("// setup: object c = Counter(1 + 1)\nprint(1); // expect: 1", "is not a list of literal");
+        assertFails("// setup: object c = Counter(2147483648)\nprint(1); // expect: 1", "is not a list of literal");
+        assertFails("// setup: object h = Hero(-\"a\")\nprint(1); // expect: 1", "is not a list of literal");
+        assertFails("// setup: object h = Hero(\"a)\nprint(1); // expect: 1", "is not a list of literal");
+    }
+
+    @Test
+    void readsNullableTypesAndNullInVariableSetupDirectives() {
+        var script = parse("""
+                // setup: variable target: Hero? = null
+                // setup: readonly nobody: Named? = null
+                // setup: variable title: string? = null
+                // setup: variable name: string? = "Aria"
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(
+                        new SetupStep.DefineVariable(
+                                1, "target", ScriptType.of(Hero.class).nullable(), null, false),
+                        new SetupStep.DefineVariable(
+                                2, "nobody", ScriptType.of(Named.class).nullable(), null, true),
+                        new SetupStep.DefineVariable(3, "title", ScriptType.STRING.nullable(), null, false),
+                        new SetupStep.DefineVariable(4, "name", ScriptType.STRING.nullable(), "Aria", false));
+    }
+
+    @Test
+    void variableSetupDirectivesOfClassesAndNullableTypesFailLoudly() {
+        assertFails("// setup: variable h: Hero = null\nprint(1); // expect: 1", "'null' needs a nullable type");
+        assertFails("// setup: variable n: i32 = null\nprint(1); // expect: 1", "'null' needs a nullable type");
+        assertFails("// setup: variable h: Hero? = \"a\"\nprint(1); // expect: 1", "'// setup: object' defines one");
+        assertFails("// setup: variable n: i32? = null\nprint(1); // expect: 1", "only 'string' and classes");
+        assertFails("// setup: variable d: Dragon? = null\nprint(1); // expect: 1", "unknown type 'Dragon?'");
+        assertFails("// setup: variable d: BaseObject? = null\nprint(1); // expect: 1", "unknown type 'BaseObject?'");
+        assertFails("// setup: constant h: Hero? = null\nprint(1); // expect: 1", "a constant is of type i32");
+        assertFails("// setup: constant s: string? = \"a\"\nprint(1); // expect: 1", "a constant is of type i32");
+        assertFails("// setup: variable s: string? = 1\nprint(1); // expect: 1", "not a literal of type 'string'");
+    }
+
+    @Test
+    void readsClassSetupDirectivesApartFromTheSections() {
+        var script = parse("""
+                // setup: class Hero as Champion expose name, tag hide kind nullmarked allowerased
+                // setup: class Counter hide add
+                // setup: variable best: Champion? = null
+                print(1); // expect: 1""");
+
+        assertThat(script.classDirectives())
+                .containsExactly(
+                        new ClassDirective(
+                                1,
+                                Hero.class,
+                                "Champion",
+                                List.of("name", "tag"),
+                                List.of("kind"),
+                                List.of(),
+                                List.of(),
+                                true,
+                                true,
+                                List.of()),
+                        new ClassDirective(
+                                2,
+                                Counter.class,
+                                null,
+                                List.of(),
+                                List.of("add"),
+                                List.of(),
+                                List.of(),
+                                false,
+                                false,
+                                List.of()));
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(new SetupStep.DefineVariable(
+                        3, "best", ScriptType.of(Hero.class).nullable(), null, false));
+    }
+
+    @Test
+    void classSetupDirectivesOverrideTheNullnessOfMembers() {
+        var script = parse("""
+                // setup: class Nullness nullable leader, name nonnull companion
+                print(1); // expect: 1""");
+
+        var directive = script.classDirectives().getFirst();
+        assertThat(directive.nullable()).containsExactly("leader", "name");
+        assertThat(directive.nonNull()).containsExactly("companion");
+    }
+
+    @Test
+    void aRenamedClassGoesByItsNewNameInLaterDirectives() {
+        assertFails(
+                "// setup: class Hero as Champion\n// setup: variable h: Hero? = null\nprint(1); // expect: 1",
+                "line 2: unknown type 'Hero?'");
+        assertFails(
+                "// setup: class Hero as Champion\n// setup: object h = Hero(\"a\")\nprint(1); // expect: 1",
+                "line 2: unknown fixture class 'Hero'");
+    }
+
+    @Test
+    void malformedClassSetupDirectivesFail() {
+        assertFails("// setup: class\nprint(1); // expect: 1", "malformed setup class directive (no fixture class)");
+        assertFails("// setup: class Dragon hide x\nprint(1); // expect: 1", "line 1: unknown fixture class 'Dragon'");
+        assertFails("// setup: class Hero\nprint(1); // expect: 1", "needs at least one option");
+        assertFails("// setup: class Hero as\nprint(1); // expect: 1", "(it ends too early)");
+        assertFails("// setup: class Hero hide a,\nprint(1); // expect: 1", "(it ends too early)");
+        assertFails("// setup: class Hero hide a,b\nprint(1); // expect: 1", "('a,b' is not a name)");
+        assertFails("// setup: class Hero hide  a\nprint(1); // expect: 1", "('' is not a name)");
+        assertFails("// setup: class Hero as 1x\nprint(1); // expect: 1", "('1x' is not a name)");
+        assertFails(
+                "// setup: class Hero nullmarked nullmarked\nprint(1); // expect: 1", "('nullmarked' appears twice)");
+        assertFails("// setup: class Hero hide a hide b\nprint(1); // expect: 1", "('hide' appears twice)");
+        assertFails("// setup: class Hero nullable\nprint(1); // expect: 1", "(it ends too early)");
+        assertFails("// setup: class Hero nonnull a,\nprint(1); // expect: 1", "(it ends too early)");
+        assertFails("// setup: class Hero nonnull 1x\nprint(1); // expect: 1", "('1x' is not a name)");
+        assertFails("// setup: class Hero nullable a nullable b\nprint(1); // expect: 1", "('nullable' appears twice)");
+        assertFails("// setup: class Hero nonnull a nonnull b\nprint(1); // expect: 1", "('nonnull' appears twice)");
+        assertFails("// setup: class Hero rename x\nprint(1); // expect: 1", "(unknown option 'rename')");
+        assertFails("// setup: class Hero map name Failure\nprint(1); // expect: 1", "a mapping is 'member:");
+        assertFails(
+                "// setup: class Quests map find: NotFoundException,\nprint(1); // expect: 1", "(it ends too early)");
+    }
+
+    @Test
+    void classSetupDirectivesMapExceptionsByNameAndByMember() throws NoSuchMethodException {
+        var script = parse("""
+                // setup: class Quests map find: NotFoundException, new: RuleException, pick(String): BadInputException
+                print(1); // expect: 1""");
+
+        assertThat(script.classDirectives().getFirst().mappings())
+                .containsExactly(
+                        new ClassDirective.Mapping("find", null, NotFoundException.class),
+                        new ClassDirective.Mapping("new", null, RuleException.class),
+                        new ClassDirective.Mapping(
+                                "pick", Quests.class.getMethod("pick", String.class), BadInputException.class));
+    }
+
+    @Test
+    void classSetupDirectivesMapOnlyExceptionFixturesOfExistingMembers() {
+        assertFails(
+                "// setup: class Quests map find: IllegalStateException\nprint(1); // expect: 1",
+                "(unknown exception fixture 'IllegalStateException')");
+        assertFails(
+                "// setup: class Quests map pick(long): BadInputException\nprint(1); // expect: 1",
+                "(no public member pick[long] in Quests)");
+        assertFails(
+                "// setup: class Quests map pick(int: BadInputException\nprint(1); // expect: 1",
+                "(a member is 'name(Type,Type)')");
+    }
+
+    @Test
+    void classSetupDirectivesComeFirstAndOncePerClass() {
+        var rule = "must come before every section, every other setup directive and all code";
+        assertFails(
+                "// setup: seed 1\n// setup: class Hero hide tag\nprint(1); // expect: 1",
+                "line 2: a setup class directive " + rule);
+        assertFails("print(1); // expect: 1\n// setup: class Hero hide tag", rule);
+        assertFails("// module: first\n// setup: class Hero hide tag\nprint(1); // expect: 1", rule);
+        assertFails("print(1); // setup: class Hero hide tag\n// expect: 1", "alone on its line");
+        assertFails(
+                "// setup: class Hero hide tag\n// setup: class Hero hide name\nprint(1); // expect: 1",
+                "line 2: a second setup class directive for the fixture class Hero");
     }
 
     @Test

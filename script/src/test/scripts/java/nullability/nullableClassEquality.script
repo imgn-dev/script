@@ -1,0 +1,15 @@
+// A nullable object compares with 'null' in either order, and by identity with objects of a related type,
+// nullable or not.
+// setup: variable nobody: Hero? = null
+// setup: object aria = Hero("Aria")
+let someone: Hero? = aria;
+let entity: Entity? = aria;
+let other: Hero? = null;
+print(nobody == null); // expect: true
+print(null != nobody); // expect: false
+print(someone != null); // expect: true
+print(someone == aria); // expect: true
+print(aria == someone); // expect: true
+print(entity == someone); // expect: true
+print(nobody == someone); // expect: false
+print(nobody == other); // expect: true

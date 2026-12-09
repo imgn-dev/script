@@ -1,0 +1,5 @@
+// A public field of a declared class is read as a value.
+let counter = new Counter(5);
+print(counter.value); // expect: 5
+let entity = new Entity("rock");
+print(entity.health); // expect: 10

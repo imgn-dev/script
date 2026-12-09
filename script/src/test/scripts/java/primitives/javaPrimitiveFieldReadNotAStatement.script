@@ -1,0 +1,5 @@
+// Only a call can discard a Java primitive as a statement: a read of a field of a Java primitive type is a field
+// read like any other, whose result a statement cannot leave unused.
+let numbers = new JavaNumbers();
+numbers.total; // expect error E0206: expression result is unused
+JavaNumbers.ticks; // expect error E0206: expression result is unused

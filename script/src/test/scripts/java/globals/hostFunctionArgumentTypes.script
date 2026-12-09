@@ -1,0 +1,12 @@
+// A host function taking an object accepts neither an unrelated class, nor a supertype, nor a nullable value.
+// setup: object villain = Villain("Morg")
+// setup: object rock = Entity("rock")
+// setup: variable maybe: Hero? = null
+// setup: function describe
+// setup: function nameOf
+// setup: function counterValue
+describe(villain); // expect error E0210: expected a value of type 'Entity', found 'Villain'
+nameOf(rock); // expect error E0210: expected a value of type 'Named', found 'Entity'
+counterValue(maybe); // expect error E0210: expected a value of type 'Counter', found 'Hero?'
+describe(maybe); // expect error E0210: expected a value of type 'Entity', found 'Hero?'
+describe(null); // expect error E0210: expected a value of type 'Entity', found 'null'

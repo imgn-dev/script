@@ -2,21 +2,35 @@ package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.JavaMember;
+import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
+import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.MappingConstant;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
+import be.imgn.script.internal.semantics.ResultType;
+import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
+import java.lang.classfile.TypeKind;
+import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /// Keeps generated classes inside the JVM's limits (DESIGN.md 3.5): a method has at most 64 KiB of code and a class at
 /// most 65535 constant-pool entries.
@@ -30,6 +44,23 @@ public final class ModuleSizeCheck {
     /// More bytes than the code of any bound node: the largest, a string ordering, emits eleven (checked by
     /// `ModuleSizeCheckTest`).
     private static final int BYTES_PER_NODE = 16;
+
+    /// The bytes a Java method or constructor call may emit beyond [#BYTES_PER_NODE] (milestone 3 design 7.7): its
+    /// invoke instruction (five bytes for `invokeinterface`), the cast and the null check of its result, the jump
+    /// over its handler and the handler, at most 19 bytes in all (checked by `ModuleSizeCheckTest`).
+    private static final int JAVA_CALL_ALLOWANCE = 16;
+
+    /// The bytes an arm of an `if let` (milestone 3 design 4.6) emits beyond [#BYTES_PER_NODE] for its `if`: the
+    /// store and load of its hidden variable, the load of the scrutinee and its store in the binding, four
+    /// bytes each at most (with `wide`), and its `ifnull`: at most 19 bytes in all (checked by
+    /// `ModuleSizeCheckTest`).
+    private static final int IF_LET_ALLOWANCE = 20;
+
+    /// The bytes an arm of an `if let` over a call that maps exceptions to results (milestone 3 design 7.5) emits
+    /// beyond [#IF_LET_ALLOWANCE] and the call's own: the test of the mapping in its handler (`dup`, `ldc_w`,
+    /// `swap`, `invokevirtual`, `ifeq`: 11 bytes), the conversion of the error (3), its store (4 at most, with
+    /// `wide`) and the jump (3), at most 21 bytes in all (checked by `ModuleSizeCheckTest`).
+    private static final int MAPPED_HANDLER_ALLOWANCE = 24;
 
     /// The code budget of one initialiser method, a safe margin below the JVM's 65535 bytes.
     private static final int METHOD_CODE_BUDGET = 32_000;
@@ -62,6 +93,15 @@ public final class ModuleSizeCheck {
     /// parameter's `MethodParameters` entry shares.
     private static final int ENTRIES_PER_LOCAL = 2;
 
+    /// Pool entries of a class a read of a variable or a Java result casts to (milestone 3 design 7.2, 7.3), that
+    /// owns a Java member the code references, or of a reference value, parameter or local (stack map frames name
+    /// it): the class and its name.
+    private static final int ENTRIES_PER_CLASS = 2;
+
+    /// Pool entries of a Java member referenced (milestone 3 design 7.7): the member reference, its name-and-type, its
+    /// name and its descriptor, and one more. Its owner class is counted as a referenced class.
+    private static final int ENTRIES_PER_JAVA_MEMBER = 5;
+
     /// Pool entries of a string constant: the string and its UTF-8 text.
     private static final int ENTRIES_PER_STRING = 2;
 
@@ -71,8 +111,9 @@ public final class ModuleSizeCheck {
 
     private ModuleSizeCheck() {}
 
-    /// Reports statements and modules that cannot fit in a class file; returns whether the module fits.
-    public static boolean check(BoundModule module, DiagnosticBag diagnostics) {
+    /// Reports statements and modules that cannot fit in a class file, compiled for an engine whose declared
+    /// classes are `javaClasses`; returns whether the module fits.
+    public static boolean check(BoundModule module, JavaClasses javaClasses, DiagnosticBag diagnostics) {
         var fits = true;
         for (var statement : module.statements()) {
             if (estimateBytes(statement) > METHOD_CODE_BUDGET) {
@@ -91,19 +132,22 @@ public final class ModuleSizeCheck {
         }
         return fits
                 && checkConstants(
-                        rootsOf(module), estimateConstantPoolEntries(module), SourceSpan.emptyAt(0), diagnostics);
+                        rootsOf(module),
+                        estimateConstantPoolEntries(module, javaClasses),
+                        SourceSpan.emptyAt(0),
+                        diagnostics);
     }
 
     /// Reports a snippet that cannot fit in a class file (milestone 2 design 6.2, plan amendment 26): its one method
     /// is estimated like a function's, and the diagnostics are at the snippet's start; returns whether it fits.
-    public static boolean check(BoundSnippet snippet, DiagnosticBag diagnostics) {
+    public static boolean check(BoundSnippet snippet, JavaClasses javaClasses, DiagnosticBag diagnostics) {
         var body = bodyOf(snippet);
         var start = SourceSpan.emptyAt(snippet.body().span().start());
         if (estimateBytes(body) > METHOD_CODE_BUDGET) {
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, "the snippet generates too much code");
             return false;
         }
-        return checkConstants(List.of(body), estimateConstantPoolEntries(snippet), start, diagnostics);
+        return checkConstants(List.of(body), estimateConstantPoolEntries(snippet, javaClasses), start, diagnostics);
     }
 
     /// Reports, at `span`, a unit whose code, `roots`, has too much constant text, or too many constant-pool entries.
@@ -144,75 +188,81 @@ public final class ModuleSizeCheck {
 
     /// Returns the estimated size of the code of `statement`, never less than its real size.
     static int estimateBytes(BoundStatement statement) {
-        var nodes = new int[1];
-        new BoundTreeWalker(_ -> nodes[0]++, _ -> nodes[0]++).walk(statement);
-        return BYTES_PER_NODE * nodes[0];
+        var bytes = new int[1];
+        new BoundTreeWalker(node -> bytes[0] += nodeBytes(node), expression -> bytes[0] += estimateBytes(expression))
+                .walk(statement);
+        return bytes[0];
     }
 
-    /// Returns the estimated number of constant-pool entries of the class of `module`, never less than the real number.
-    static int estimateConstantPoolEntries(BoundModule module) {
-        var parameterCount = 0;
+    /// Returns the estimated size of the code of `expression` itself, without its operands.
+    private static int estimateBytes(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.JavaNew _, BoundExpression.JavaCall _ -> BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
+            case BoundExpression.IfValue ifValue -> BYTES_PER_NODE + armBytes(ifValue.arms());
+            default -> BYTES_PER_NODE;
+        };
+    }
+
+    /// Returns the estimated size of the code of `statement` itself, without its parts.
+    private static int nodeBytes(BoundStatement statement) {
+        return statement instanceof BoundStatement.If ifStatement
+                ? BYTES_PER_NODE + armBytes(ifStatement.arms())
+                : BYTES_PER_NODE;
+    }
+
+    /// Returns the bytes the `if let` arms among `arms` emit beyond the nodes of their conditions and blocks.
+    private static int armBytes(List<BoundIfArm> arms) {
+        return IF_LET_ALLOWANCE * letArmCount(arms) + MAPPED_HANDLER_ALLOWANCE * resultArmCount(arms);
+    }
+
+    /// Returns how many of `arms` are arms of an `if let` over a call that maps exceptions to results.
+    private static int resultArmCount(List<BoundIfArm> arms) {
+        return count(arms, condition -> condition instanceof BoundCondition.ResultMatch);
+    }
+
+    /// Returns how many of `arms` are arms of an `if let`.
+    private static int letArmCount(List<BoundIfArm> arms) {
+        return count(arms, condition -> !(condition instanceof BoundCondition.BooleanCondition));
+    }
+
+    /// Returns how many of `arms` have a condition that `test` accepts.
+    private static int count(List<BoundIfArm> arms, Predicate<BoundCondition> test) {
+        var count = 0;
+        for (var arm : arms) {
+            if (test.test(arm.condition())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /// Returns the estimated number of constant-pool entries of the class of `module`, compiled for an engine whose
+    /// declared classes are `javaClasses`, never less than the real number.
+    static int estimateConstantPoolEntries(BoundModule module, JavaClasses javaClasses) {
+        var parameters = new ArrayList<LocalVariable>();
         for (var function : module.functions()) {
-            parameterCount += function.parameters().size();
+            parameters.addAll(function.parameters());
         }
         var methodEntries = (long) ENTRIES_PER_METHOD
                         * splitIntoMethods(module.statements()).size()
                 + (long) ENTRIES_PER_FUNCTION * module.functions().size();
-        return estimateConstantPoolEntries(rootsOf(module), methodEntries, parameterCount);
+        return estimateConstantPoolEntries(rootsOf(module), methodEntries, parameters, javaClasses);
     }
 
     /// Returns the estimated number of constant-pool entries of the class of `snippet`, never less than the real
     /// number: its one method counts like a function's.
-    static int estimateConstantPoolEntries(BoundSnippet snippet) {
-        return estimateConstantPoolEntries(List.of(bodyOf(snippet)), ENTRIES_PER_FUNCTION, 0);
+    static int estimateConstantPoolEntries(BoundSnippet snippet, JavaClasses javaClasses) {
+        return estimateConstantPoolEntries(List.of(bodyOf(snippet)), ENTRIES_PER_FUNCTION, List.of(), javaClasses);
     }
 
     /// Returns the estimated number of constant-pool entries of a class whose code is `roots`, with `methodEntries`
-    /// entries for its methods besides the module variables' initialisers, and `parameterCount` parameters.
-    private static int estimateConstantPoolEntries(List<BoundStatement> roots, long methodEntries, int parameterCount) {
-        var constants = new HashSet<Object>();
-        var localCount = new int[] {parameterCount};
-        var initializerMethodCount = new int[1];
-        // Each module or global variable the code uses has one linkage constant, however often it is used.
-        var linkedVariables = Collections.newSetFromMap(new IdentityHashMap<ModuleVariableSymbol, Boolean>());
-        var linkedGlobals = new HashSet<String>();
-        var calledHostFunctions = new HashSet<String>();
-        var collector = new BoundTreeWalker(
-                statement -> {
-                    switch (statement) {
-                        case BoundStatement.VariableDeclaration _ -> localCount[0]++;
-                        case BoundStatement.ModuleVariableDeclaration declaration -> {
-                            initializerMethodCount[0]++;
-                            linkedVariables.add(declaration.variable());
-                        }
-                        case BoundStatement.ModuleVariableStore store -> linkedVariables.add(store.variable());
-                        case BoundStatement.GlobalVariableStore store -> linkedGlobals.add(store.path());
-                        default -> {
-                            // Other statements add no entries of their own.
-                        }
-                    }
-                },
-                expression -> {
-                    if (expression instanceof BoundExpression.ModuleVariableRead read) {
-                        linkedVariables.add(read.variable());
-                    } else if (expression instanceof BoundExpression.GlobalVariableRead read) {
-                        linkedGlobals.add(read.path());
-                    } else if (expression instanceof BoundExpression.HostFunctionCall call) {
-                        calledHostFunctions.add(call.path());
-                    }
-                    collectConstant(expression, constants);
-                });
+    /// entries for its methods besides the module variables' initialisers, and the parameters of its functions.
+    private static int estimateConstantPoolEntries(
+            List<BoundStatement> roots, long methodEntries, List<LocalVariable> parameters, JavaClasses javaClasses) {
+        var uses = new ConstantPoolUses(parameters, javaClasses);
+        var collector = new BoundTreeWalker(uses::collect, uses::collect);
         roots.forEach(collector::walk);
-        var stringCount = constants.stream().filter(String.class::isInstance).count();
-        var otherCount = constants.size() - stringCount;
-        return Math.toIntExact(FIXED_CONSTANT_ENTRIES
-                + ENTRIES_PER_STRING * stringCount
-                + otherCount
-                + methodEntries
-                + (long) ENTRIES_PER_FUNCTION * initializerMethodCount[0]
-                + (long) ENTRIES_PER_LINKAGE_CONSTANT * (linkedVariables.size() + linkedGlobals.size())
-                + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
-                + (long) ENTRIES_PER_LOCAL * localCount[0]);
+        return Math.toIntExact(FIXED_CONSTANT_ENTRIES + methodEntries + uses.entries());
     }
 
     /// Returns the modified UTF-8 bytes of the distinct string constants of the code `roots`: its literals and the
@@ -257,6 +307,153 @@ public final class ModuleSizeCheck {
             default -> {
                 // Booleans use no constant-pool entry, and other nodes are not constants.
             }
+        }
+    }
+
+    /// What the code of a class puts in its constant pool, collected node by node.
+    private static final class ConstantPoolUses {
+
+        private final Set<Object> constants = new HashSet<>();
+        private int localCount;
+        private int initializerMethodCount;
+
+        /// Each module or global variable the code uses has one linkage constant, however often it is used.
+        private final Set<ModuleVariableSymbol> linkedVariables =
+                Collections.newSetFromMap(new IdentityHashMap<ModuleVariableSymbol, Boolean>());
+
+        private final Set<String> linkedGlobals = new HashSet<>();
+        private final Set<String> calledHostFunctions = new HashSet<>();
+        private final Set<JavaMember> javaMembers = new HashSet<>();
+
+        /// The exception mapping constants of the mapped calls `if let` matches (milestone 3 design 7.5).
+        private final Set<MappingConstant> mappingConstants = new HashSet<>();
+
+        /// The classes the code casts to, the owners of the Java members it references, and the classes of
+        /// its reference values, parameters and locals, which stack map frames name even if nothing casts
+        /// to them.
+        private final Set<ClassDesc> classes = new HashSet<>();
+
+        private final JavaClasses javaClasses;
+
+        ConstantPoolUses(List<LocalVariable> parameters, JavaClasses javaClasses) {
+            this.javaClasses = javaClasses;
+            parameters.forEach(this::addLocal);
+        }
+
+        void collect(BoundStatement statement) {
+            switch (statement) {
+                case BoundStatement.VariableDeclaration declaration -> addLocal(declaration.variable());
+                case BoundStatement.ModuleVariableDeclaration declaration -> {
+                    initializerMethodCount++;
+                    linkedVariables.add(declaration.variable());
+                }
+                case BoundStatement.ModuleVariableStore store -> linkedVariables.add(store.variable());
+                case BoundStatement.GlobalVariableStore store -> linkedGlobals.add(store.path());
+                case BoundStatement.JavaFieldStore store -> addJavaMember(store.field());
+                case BoundStatement.If ifStatement -> collectArms(ifStatement.arms());
+                default -> {
+                    // Other statements add no entries of their own.
+                }
+            }
+        }
+
+        void collect(BoundExpression expression) {
+            addValueClass(expression.type());
+            switch (expression) {
+                case BoundExpression.ModuleVariableRead read -> {
+                    linkedVariables.add(read.variable());
+                    addClass(VariableEmitter.castClassOf(read.type()));
+                }
+                case BoundExpression.GlobalVariableRead read -> {
+                    linkedGlobals.add(read.path());
+                    addClass(VariableEmitter.castClassOf(read.type()));
+                }
+                case BoundExpression.HostFunctionCall call -> calledHostFunctions.add(call.path());
+                case BoundExpression.IfValue ifValue -> collectArms(ifValue.arms());
+                case BoundExpression.JavaNew construction -> addJavaMember(construction.constructor());
+                case BoundExpression.JavaCall call -> {
+                    addJavaMember(call.method());
+                    addClass(JavaEmitter.castClassOf(call.method().result().descriptor(), call.valueType()));
+                }
+                case BoundExpression.JavaFieldRead read -> {
+                    addJavaMember(read.field());
+                    addClass(JavaEmitter.castClassOf(read.field().descriptor(), read.type()));
+                }
+                default -> collectConstant(expression, constants);
+            }
+        }
+
+        /// Collects the variables `if let` arms bind, and for those over calls that map exceptions to results, their
+        /// exception mapping constants and the classes their errors are cast to.
+        private void collectArms(List<BoundIfArm> arms) {
+            for (var arm : arms) {
+                var armBinding = arm.condition().binding();
+                if (armBinding != null) {
+                    addLocal(armBinding);
+                }
+                if (arm.condition() instanceof BoundCondition.ResultMatch match) {
+                    mappingConstants.add(match.mapping());
+                    classes.add(CompilerRuntime.EXCEPTION_MAPPING);
+                    var binding = match.binding();
+                    var isError = match.variant() == BoundCondition.ResultVariant.ERR;
+                    if (isError && binding != null && binding.type() instanceof JavaClassType errorType) {
+                        classes.add(JvmTypes.descriptorOf(errorType));
+                    }
+                }
+            }
+        }
+
+        private void addJavaMember(JavaMember member) {
+            javaMembers.add(member);
+            classes.add(JavaEmitter.ownerOf(member));
+        }
+
+        /// Counts `local`, described in the `LocalVariableTable`, and the class of its values.
+        private void addLocal(LocalVariable local) {
+            localCount++;
+            addValueClass(local.type());
+        }
+
+        /// Adds the JVM class of the values of `type`, if they are references; for a mapped call's result, the
+        /// class of its value.
+        private void addValueClass(Type type) {
+            var valueType = type instanceof ResultType result ? result.valueType() : type;
+            if (JvmTypes.typeKindOf(valueType) == TypeKind.REFERENCE) {
+                classes.add(JvmTypes.descriptorOf(valueType));
+            }
+        }
+
+        private void addClass(@Nullable ClassDesc type) {
+            if (type != null) {
+                classes.add(type);
+            }
+        }
+
+        /// Returns the classes of [#classes] and, for each, its superclasses in the engine's stack map
+        /// hierarchy: where two paths meet, a frame names the nearest common superclass of the classes that a
+        /// local or a stack slot holds on each, which the code may name nowhere else.
+        private Set<ClassDesc> framedClasses() {
+            var framed = new HashSet<>(classes);
+            for (var type : classes) {
+                framed.addAll(javaClasses.stackMapSuperclasses(type));
+            }
+            return framed;
+        }
+
+        /// Returns the estimated number of entries of what was collected.
+        long entries() {
+            var stringCount =
+                    constants.stream().filter(String.class::isInstance).count();
+            var otherCount = constants.size() - stringCount;
+            return ENTRIES_PER_STRING * stringCount
+                    + otherCount
+                    + (long) ENTRIES_PER_FUNCTION * initializerMethodCount
+                    + (long) ENTRIES_PER_LINKAGE_CONSTANT
+                            * (linkedVariables.size() + linkedGlobals.size() + mappingConstants.size())
+                    + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
+                    + (long) ENTRIES_PER_JAVA_MEMBER * javaMembers.size()
+                    + (long) ENTRIES_PER_CLASS * framedClasses().size()
+                    + (long) ENTRIES_PER_LOCAL * localCount;
         }
     }
 }

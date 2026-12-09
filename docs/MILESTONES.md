@@ -9,7 +9,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 0  | Foundations                                | complete    |        |              |
 | 1  | Core language                              | complete    |        |              |
 | 2  | The VM                                     | complete    |        |              |
-| 3  | Java integration                           | not started |        |              |
+| 3  | Java integration                           | complete    |        |              |
 | 4  | Data types                                 | not started |        |              |
 | 5  | Collections and data layout                | not started |        |              |
 | 6  | Modules, functions as values, events       | not started |        |              |
@@ -52,3 +52,11 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 2: implementation done (11 plan steps, 41 amendments; 1299 tests green). Implementation review round 1 started.
 - Milestone 2: implementation review round 1 done (0 blockers, 1 should fix, 2 minor; all addressed); round 2 next.
 - Milestone 2: implementation review round 2 done (0 blockers, 0 should fix, 2 minor; addressed). Milestone 2 complete (1302 tests green).
+- Milestone 3: design phase started.
+- Milestone 3: design review round 1 done (2 blockers, 9 should fix, 6 minor; all addressed, one minor deferred to M4); round 2 next.
+- Milestone 3: design review round 2 done (0 blockers, 5 should fix, 10 minor; all addressed). Design approved; plan phase started.
+- Milestone 3: plan review round 1 done (1 blocker, 7 should fix, 10 minor; all addressed); round 2 next.
+- Milestone 3: plan review round 2 done (0 blockers, 4 should fix, 7 minor; all addressed). Plan approved; implementation phase started.
+- Milestone 3: implementation done (steps 1a–10, amendments 31–61); implementation review round 1 started.
+- Milestone 3: implementation review round 1 done (three reviewers; 0 blockers, 5 should fix, 24 minor; all addressed); round 2 next.
+- Milestone 3: implementation review round 2 done (0 blockers, 1 should fix, 4 minor; all addressed). Milestone 3 complete (1881 tests green; 795 script files, 255 of them under `java/`). Deferred to milestone 8: auditing what exception handlers and reference-array stores do in hand-built classes, and converting Java `Error`s to traps. Deferred to milestone 4: both outcomes of one mapped call, and `if let` on a `Result` nested in an expression.

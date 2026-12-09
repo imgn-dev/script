@@ -1,0 +1,9 @@
+// 'null' and nullable values apply only to nullable parameters, so they choose the nullable overload.
+let overloads = new Overloads();
+print(overloads.maybe(null)); // expect: maybe(String?)
+print(overloads.maybe(new Hero("Aria"))); // expect: maybe(Hero)
+let name: string? = "Aria";
+print(overloads.maybe(name)); // expect: maybe(String?)
+let nobody: Hero? = null;
+print(overloads.describe(nobody)); // expect: describe(Hero?)
+print(overloads.describe(null)); // expect: describe(Hero?)

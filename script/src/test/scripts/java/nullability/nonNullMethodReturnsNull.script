@@ -1,0 +1,3 @@
+// A method declared non-null that returns null traps right after the call, even when its result is unused.
+let nullness = Nullness.holding("Aria");
+nullness.brokenHero(); // expect trap: java returned null

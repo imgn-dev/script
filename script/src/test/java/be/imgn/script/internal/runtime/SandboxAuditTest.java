@@ -9,20 +9,35 @@ import static java.lang.constant.ConstantDescs.CD_long;
 import static java.lang.constant.ConstantDescs.CD_void;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.Source;
+import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.java.DeclarationOptions;
+import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.semantics.MemberFixtures;
+import be.imgn.script.internal.semantics.TypeFixtures;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class SandboxAuditTest {
 
     private static final ClassDesc PROBE = ClassDesc.of("script.probe");
+    private static final ClassDesc BOX = describe(MemberFixtures.Box.class);
+    private static final ClassDesc CRATE = describe(MemberFixtures.Crate.class);
+    private static final ClassDesc SHAPE = describe(MemberFixtures.Shape.class);
+    private static final ClassDesc HIDDEN = ClassDesc.of(MemberFixtures.class.getName() + "$Hidden");
+    private static final JavaClasses MEMBERS = MemberFixtures.scope().javaClasses();
 
     @Test
     void rejectsGetClassOnObject() {
@@ -178,6 +193,51 @@ class SandboxAuditTest {
     }
 
     @Test
+    void rejectsASuperclassOtherThanObjectAndInterfaces() {
+        // Extending a declared class would make its undeclared superclass initialise with the generated class, and
+        // own references would resolve to the members both inherit.
+        var entity = describe(TypeFixtures.Entity.class);
+        var javaClasses = TypeFixtures.scopeDeclaring(TypeFixtures.ENTITY, TypeFixtures.NAMED)
+                .javaClasses();
+        var subclass = ClassFile.of().build(PROBE, classBuilder -> classBuilder.withSuperclass(entity));
+        var implementation = ClassFile.of()
+                .build(PROBE, classBuilder -> classBuilder.withInterfaceSymbols(describe(TypeFixtures.Named.class)));
+
+        assertThat(SandboxAudit.violations(subclass, javaClasses))
+                .containsExactly("superclass not allowed: " + entity.descriptorString());
+        assertThat(SandboxAudit.violations(implementation, javaClasses))
+                .containsExactly("interfaces are not allowed: "
+                        + TypeFixtures.Named.class.getName().replace('.', '/'));
+    }
+
+    @Test
+    void rejectsReferencesToOwnFields() {
+        // A generated class declares no field, so an own field reference can only resolve to an inherited one: here
+        // a static field of the undeclared superclass of the declared class the probe extends.
+        var entity = describe(TypeFixtures.Entity.class);
+        var javaClasses = TypeFixtures.scopeDeclaring(TypeFixtures.ENTITY).javaClasses();
+        var inheritedField = ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS)
+                .build(
+                        PROBE,
+                        classBuilder -> classBuilder
+                                .withSuperclass(entity)
+                                .withMethodBody(
+                                        "run",
+                                        MethodTypeDesc.of(CD_void),
+                                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                                        code -> code.getstatic(PROBE, "MOTTO", CD_String)
+                                                .pop()
+                                                .return_()));
+
+        assertThat(SandboxAudit.violations(inheritedField, javaClasses))
+                .contains("superclass not allowed: " + entity.descriptorString())
+                .anySatisfy(violation -> assertThat(violation)
+                        .startsWith("field reference not allowed: ")
+                        .contains("MOTTO"));
+        assertRejected(code -> code.getstatic(PROBE, "MOTTO", CD_String).pop());
+    }
+
+    @Test
     void rejectsListedMembersInvokedTheWrongWay() {
         assertRejected(code -> code.ldc("a")
                 .ldc("b")
@@ -208,6 +268,38 @@ class SandboxAuditTest {
                                         ClassFile.ACC_STATIC | ClassFile.ACC_NATIVE,
                                         method -> {}))))
                 .isNotEmpty();
+    }
+
+    @Test
+    void rejectsSynchronisingOnObjects() {
+        assertRejected(code -> code.ldc("lock").monitorenter());
+        assertRejected(code -> code.ldc("lock").monitorexit());
+    }
+
+    /// The compiler only fills new `String` arrays for its helpers; it never reads an array, nor writes to one of
+    /// primitives, and the host's arrays are opaque values.
+    @Test
+    void rejectsArrayInstructionsTheCompilerNeverEmits() {
+        assertRejected(code -> code.iconst_1().newarray(TypeKind.INT).pop());
+        assertRejected(code -> code.iconst_1()
+                .iconst_1()
+                .multianewarray(CD_String.arrayType(2), 2)
+                .pop());
+        assertRejected(code -> code.iconst_1().anewarray(CD_Object).pop());
+        assertRejected(code -> code.aconst_null().arraylength().pop());
+        assertRejected(code -> code.aconst_null().iconst_0().aaload().pop());
+        assertRejected(code -> code.aconst_null().iconst_0().iconst_0().iastore());
+    }
+
+    @Test
+    void acceptsANewStringArrayFilledWithStrings() {
+        assertAccepted(code -> code.iconst_1()
+                .anewarray(CD_String)
+                .dup()
+                .iconst_0()
+                .ldc("a")
+                .aastore()
+                .pop());
     }
 
     @Test
@@ -262,6 +354,171 @@ class SandboxAuditTest {
         assertThat(SandboxAudit.violations(bytes)).isEmpty();
     }
 
+    /// With an engine's class table, class entries and descriptors may name its declared classes and boundary
+    /// types (milestone 3 design 9.2); without it they may not. A declared class owns only references to its
+    /// visible members, which `Object.toString` is not.
+    @Test
+    void acceptsTheClassesItsEngineDeclaresOnly() {
+        var javaClasses = TypeFixtures.scopeDeclaring(TypeFixtures.ENTITY).javaClasses();
+        var entity = ClassDesc.of(TypeFixtures.Entity.class.getName());
+        var checkcast = probeClass(code -> code.aconst_null().checkcast(entity).pop());
+        var ownMethod = ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS)
+                .build(
+                        PROBE,
+                        classBuilder -> classBuilder.withMethodBody(
+                                "same",
+                                MethodTypeDesc.of(entity, entity),
+                                ClassFile.ACC_STATIC,
+                                code -> code.aload(0).areturn()));
+        var memberOfEntity = probeClass(code -> code.aconst_null()
+                .invokevirtual(entity, "toString", MethodTypeDesc.of(CD_String))
+                .pop());
+        var undeclared = probeClass(code -> code.aconst_null()
+                .checkcast(ClassDesc.of(TypeFixtures.Base.class.getName()))
+                .pop());
+
+        assertThat(SandboxAudit.violations(checkcast, javaClasses)).isEmpty();
+        assertThat(SandboxAudit.violations(ownMethod, javaClasses)).isEmpty();
+        assertThat(SandboxAudit.violations(checkcast)).isNotEmpty();
+        assertThat(SandboxAudit.violations(ownMethod)).isNotEmpty();
+        assertThat(SandboxAudit.violations(memberOfEntity, javaClasses)).isNotEmpty();
+        assertThat(SandboxAudit.violations(undeclared, javaClasses)).isNotEmpty();
+    }
+
+    @Test
+    void acceptsTheVisibleMembersOfDeclaredClassesUsedTheRightWay() {
+        assertAcceptedWithMembers(code -> code.aconst_null().invokevirtual(BOX, "touch", MethodTypeDesc.of(CD_void)));
+        assertAcceptedWithMembers(code -> code.iconst_1()
+                .invokestatic(BOX, "of", MethodTypeDesc.of(BOX, CD_int))
+                .pop());
+        assertAcceptedWithMembers(code -> code.aconst_null()
+                .invokeinterface(SHAPE, "area", MethodTypeDesc.of(CD_int))
+                .pop());
+        assertAcceptedWithMembers(code -> code.iconst_1()
+                .invokestatic(SHAPE, "square", MethodTypeDesc.of(SHAPE, CD_int), true)
+                .pop());
+        assertAcceptedWithMembers(
+                code -> code.aconst_null().getfield(BOX, "size", CD_int).pop());
+        assertAcceptedWithMembers(code -> code.getstatic(BOX, "MAX", CD_int).pop());
+        assertAcceptedWithMembers(code -> code.new_(BOX)
+                .dup()
+                .iconst_1()
+                .invokespecial(BOX, "<init>", MethodTypeDesc.of(CD_void, CD_int))
+                .pop());
+        assertAcceptedWithMembers(code -> catching(code, CompilerRuntime.EXCEPTION));
+    }
+
+    @Test
+    void rejectsMembersDeclaredClassesDoNotMakeVisible() {
+        assertRejectedWithMembers(code -> code.aconst_null().invokevirtual(BOX, "hashCode", MethodTypeDesc.of(CD_int)));
+        assertRejectedWithMembers(
+                code -> code.aconst_null().invokevirtual(BOX, "toString", MethodTypeDesc.of(CD_String)));
+        assertRejectedWithMembers(
+                code -> code.aconst_null().getfield(BOX, "hidden", CD_int).pop());
+        assertRejectedWithMembers(code -> code.aconst_null()
+                .invokevirtual(BOX, "getClass", MethodTypeDesc.of(CD_Class))
+                .pop());
+        // A static field of the undeclared superclass of a declared class, through that class.
+        var entity = describe(TypeFixtures.Entity.class);
+        var javaClasses = TypeFixtures.scopeDeclaring(TypeFixtures.ENTITY).javaClasses();
+        assertThat(SandboxAudit.violations(
+                        probeClass(code ->
+                                code.getstatic(entity, "MOTTO", CD_String).pop()),
+                        javaClasses))
+                .isNotEmpty();
+    }
+
+    @Test
+    void rejectsMembersWithAnotherDescriptor() {
+        assertRejectedWithMembers(
+                code -> code.aconst_null().lconst_1().invokevirtual(BOX, "grow", MethodTypeDesc.of(BOX, CD_long)));
+        assertRejectedWithMembers(
+                code -> code.aconst_null().getfield(BOX, "size", CD_long).pop());
+    }
+
+    @Test
+    void rejectsInheritedMembersReferencedThroughAnotherOwner() {
+        // The owner of a reference is the declared class that declares the member, never a subclass.
+        assertRejectedWithMembers(code -> code.aconst_null().invokevirtual(CRATE, "touch", MethodTypeDesc.of(CD_void)));
+        assertRejectedWithMembers(
+                code -> code.aconst_null().getfield(CRATE, "size", CD_int).pop());
+    }
+
+    @Test
+    void rejectsBoundaryTypesAsOwners() {
+        assertRejectedWithMembers(
+                code -> code.aconst_null().invokevirtual(HIDDEN, "touch", MethodTypeDesc.of(CD_void)));
+    }
+
+    @Test
+    void rejectsVisibleMembersUsedTheWrongWay() {
+        assertRejectedWithMembers(code -> code.aconst_null().invokestatic(BOX, "touch", MethodTypeDesc.of(CD_void)));
+        assertRejectedWithMembers(code -> code.aconst_null().invokespecial(BOX, "touch", MethodTypeDesc.of(CD_void)));
+        assertRejectedWithMembers(code -> code.iconst_1().invokevirtual(BOX, "of", MethodTypeDesc.of(BOX, CD_int)));
+        assertRejectedWithMembers(
+                code -> code.iconst_1().invokestatic(SHAPE, "square", MethodTypeDesc.of(SHAPE, CD_int), false));
+        assertRejectedWithMembers(code -> code.aconst_null().invokevirtual(SHAPE, "area", MethodTypeDesc.of(CD_int)));
+        assertRejectedWithMembers(
+                code -> code.aconst_null().iconst_1().invokevirtual(BOX, "<init>", MethodTypeDesc.of(CD_void, CD_int)));
+        assertRejectedWithMembers(code -> code.getstatic(BOX, "size", CD_int).pop());
+        assertRejectedWithMembers(
+                code -> code.aconst_null().getfield(BOX, "MAX", CD_int).pop());
+        assertRejectedWithMembers(code -> code.iconst_1().putstatic(BOX, "MAX", CD_int));
+    }
+
+    @Test
+    void rejectsAClassCompiledForALargerEngine() {
+        // A table that grants more than the engine declares would be caught: the class audits clean against the
+        // engine it was compiled for, and is rejected by the table of an engine that declares less.
+        var text = "fn f(crate: Crate) -> i32 { crate.touch(); return new Crate(1).size + crate.contents.size; }";
+        var result = Compiler.compile(Source.of("test.script", text), "test", MemberFixtures.scope());
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var bytes = result.classes().getFirst().classBytes();
+        var withoutCrate = TypeFixtures.scopeDeclaring(MemberFixtures.SHAPE, MemberFixtures.BOX)
+                .javaClasses();
+        var box = new DeclarationOptions.Builder(MemberFixtures.Box.class);
+        box.hide("touch");
+        var crate = new DeclarationOptions.Builder(MemberFixtures.Crate.class);
+        crate.hide("contents");
+        var narrowed = JavaClasses.of(List.of(
+                new DeclarationOptions.Builder(MemberFixtures.Shape.class).build(), box.build(), crate.build()));
+
+        assertThat(SandboxAudit.violations(bytes, MEMBERS)).isEmpty();
+        assertThat(SandboxAudit.violations(bytes, withoutCrate))
+                .anySatisfy(violation -> assertThat(violation)
+                        .startsWith("type not allowed in class entry: L"
+                                + CRATE.descriptorString().substring(1)))
+                .anySatisfy(violation -> assertThat(violation)
+                        .startsWith("field reference not allowed")
+                        .contains("contents"));
+        assertThat(SandboxAudit.violations(bytes, narrowed))
+                .anySatisfy(violation -> assertThat(violation)
+                        .startsWith("method reference not allowed")
+                        .contains("touch"))
+                .anySatisfy(violation -> assertThat(violation)
+                        .startsWith("field reference not allowed")
+                        .contains("contents"));
+    }
+
+    @Test
+    void rejectsNewOfClassesScriptsCannotConstruct() {
+        assertRejectedWithMembers(code -> code.new_(SHAPE).pop());
+        assertRejectedWithMembers(code -> code.new_(CD_Object).pop());
+        assertRejectedWithMembers(code -> code.new_(BOX)
+                .dup()
+                .invokespecial(BOX, "<init>", MethodTypeDesc.of(CD_void))
+                .pop());
+    }
+
+    @Test
+    void rejectsHandlersOfAnotherType() {
+        // A declared class is a type generated code may name, so only the handler rule rejects it as a catch type.
+        for (var catchType : Arrays.asList(BOX, null)) {
+            var violations = SandboxAudit.violations(probeClass(code -> catching(code, catchType)), MEMBERS);
+            assertThat(violations).singleElement().asString().startsWith("exception handler not allowed");
+        }
+    }
+
     private static DynamicConstantDesc<Object> linkageConstant() {
         var bootstrap = MethodHandleDesc.ofMethod(
                 DirectMethodHandleDesc.Kind.STATIC,
@@ -279,6 +536,29 @@ class SandboxAuditTest {
         assertThat(SandboxAudit.violations(probeClass(body))).isEmpty();
     }
 
+    private static void assertRejectedWithMembers(Consumer<CodeBuilder> body) {
+        assertThat(SandboxAudit.violations(probeClass(body), MEMBERS)).isNotEmpty();
+    }
+
+    private static void assertAcceptedWithMembers(Consumer<CodeBuilder> body) {
+        assertThat(SandboxAudit.violations(probeClass(body), MEMBERS)).isEmpty();
+    }
+
+    /// Emits a call of `Box.touch` covered by a handler catching `catchType`, or any throwable if it is `null`.
+    private static void catching(CodeBuilder code, @Nullable ClassDesc catchType) {
+        var start = code.newBoundLabel();
+        code.aconst_null().invokevirtual(BOX, "touch", MethodTypeDesc.of(CD_void));
+        var end = code.newBoundLabel();
+        var handler = code.newLabel();
+        var done = code.newLabel();
+        code.goto_(done).labelBinding(handler).athrow().labelBinding(done);
+        if (catchType == null) {
+            code.exceptionCatchAll(start, end, handler);
+        } else {
+            code.exceptionCatch(start, end, handler, catchType);
+        }
+    }
+
     /// Builds a class whose `run` method holds `body`. The code need not be valid: the audit reads the class file, it
     /// never loads it, so stack maps are not generated.
     private static byte[] probeClass(Consumer<CodeBuilder> body) {
@@ -293,5 +573,9 @@ class SandboxAuditTest {
                                     body.accept(code);
                                     code.return_();
                                 }));
+    }
+
+    private static ClassDesc describe(Class<?> type) {
+        return type.describeConstable().orElseThrow();
     }
 }

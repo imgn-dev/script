@@ -1,0 +1,13 @@
+// 'new' maps the exceptions of the constructors: 'new Quests(level)' then gives a result.
+// setup: class Quests map new: RuleException
+if let Ok(quests) = new Quests(2) {
+    print(quests.level()); // expect: 2
+}
+if let Err(error) = new Quests(0) {
+    print(error.reason()); // expect: a level is positive: 0
+}
+if let Ok(quests) = new Quests(-1) {
+    print(quests.level());
+} else {
+    print("no quests"); // expect: no quests
+}

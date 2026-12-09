@@ -1,0 +1,2 @@
+// 'i32.toChar' traps when the 'i32' is above the range of a Java 'char'.
+print(JavaNumbers.showChar(i32.toChar(65536))); // expect trap: conversion out of range

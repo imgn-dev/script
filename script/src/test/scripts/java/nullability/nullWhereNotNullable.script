@@ -1,0 +1,8 @@
+// 'null' is only a value of nullable types.
+let name: string = null; // expect error E0210: expected a value of type 'string', found 'null'
+var count: i32 = null; // expect error E0210: expected a value of type 'i32', found 'null'
+fn greet(who: string) { }
+greet(null); // expect error E0210: expected a value of type 'string', found 'null'
+fn title() -> string {
+    return null; // expect error E0210: expected a value of type 'string', found 'null'
+}

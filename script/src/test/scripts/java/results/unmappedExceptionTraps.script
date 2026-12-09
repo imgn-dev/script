@@ -1,0 +1,9 @@
+// An exception the method does not map still traps, at the line of the call.
+// setup: class Quests map launch: RuleException
+let quests = new Quests(1);
+if let Err(error) = quests.launch(-1) {
+    print(error.reason()); // expect: cannot launch at -1
+}
+if let Err(error) = quests.launch(1000) { // expect trap: java exception
+    print(error.reason());
+}

@@ -1,0 +1,13 @@
+// The binding may shadow a variable of an enclosing scope, even the scrutinee's own: the scrutinee reads the outer
+// variable, and the outer variable is unchanged after the arm.
+let nullness = Nullness.holding("Aria");
+let hero = nullness.maybeHero(true);
+if let hero = hero {
+    print(hero.name()); // expect: Maybe
+}
+print(hero == null); // expect: false
+let name = "outer";
+if let name = nullness.maybeName(true) {
+    print(name); // expect: Maybe
+}
+print(name); // expect: outer

@@ -1,0 +1,4 @@
+// A snippet that must produce a 'string' cannot end with a 'string?'.
+// snippet: string
+let maybe: string? = "a";
+maybe // expect error E0241: the snippet must produce a value of type 'string' but produces 'string?'

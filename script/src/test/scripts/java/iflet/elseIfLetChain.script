@@ -1,0 +1,30 @@
+// 'else if let' continues a chain, mixed with plain 'else if': the first arm that holds runs, its condition and
+// those before it evaluated in order.
+let nullness = Nullness.holding("Aria");
+fn describe(heroFound: bool, nameFound: bool, fallback: bool) -> string {
+    return if let hero = nullness.maybeHero(heroFound) {
+        "hero ${hero.name()}"
+    } else if let name = nullness.maybeName(nameFound) {
+        "name ${name}"
+    } else if fallback {
+        "fallback"
+    } else {
+        "nothing"
+    };
+}
+print(describe(true, true, true)); // expect: hero Maybe
+print(describe(false, true, true)); // expect: name Maybe
+print(describe(false, false, true)); // expect: fallback
+print(describe(false, false, false)); // expect: nothing
+fn report(first: bool, heroFound: bool) {
+    if first {
+        print("first");
+    } else if let hero = nullness.maybeHero(heroFound) {
+        print(hero.name());
+    } else if let _ = nullness.maybeName(true) {
+        print("a name");
+    }
+}
+report(true, true); // expect: first
+report(false, true); // expect: Maybe
+report(false, false); // expect: a name

@@ -1,0 +1,7 @@
+// setup: class Nullness nullable leader
+// A member a declaration makes nullable reads as a nullable value, which 'if let' checks.
+let nullness = Nullness.holding("Aria");
+if let leader = nullness.leader {
+    print(leader.name()); // expect: Leader
+}
+print(nullness.leader == null); // expect: false

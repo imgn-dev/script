@@ -1,18 +1,30 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptType;
+import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.java.ClassLookup;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.Type;
 import java.util.Map;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
-/// The exact mapping between the host API's [ScriptType] tokens, the compiler's [Type]s and JVM classes (design 1.2):
-/// `int` is `i32`, `float` `f32`, `boolean` `bool`, [String] `string`, and `void` no value. Boxed classes and every
-/// other class have no script type.
+/// The exact mapping between the host API's [ScriptType] tokens, the compiler's [Type]s and JVM classes (design 1.2,
+/// milestone 3 design 1.3): `int` is `i32`, `float` `f32`, `boolean` `bool`, [String] `string`, `void` no value, and
+/// a class declared on the engine its class type. Boxed classes and every other class have no script type.
+///
+/// The built-in types map the same way on every engine. A class token maps only against an engine, or an engine
+/// builder, that declares its class, under the script name the engine gave it.
 public final class HostTypes {
 
     /// The rule of the mapping, for messages.
-    static final String MAPPED_TYPES =
-            "only int, float, boolean, String and, as a return type, void map to script types";
+    static final String MAPPED_TYPES = "only int, float, boolean, String, the classes declared on the engine and, as a "
+            + "return type, void map to script types";
+
+    /// The rule of the mapping of the built-in types, for messages.
+    private static final String BUILT_IN_TYPES = "only int, float, boolean, String and void map to script types";
 
     private static final Map<ScriptType, Type> TYPES = Map.of(
             ScriptType.I32, BuiltinType.I32,
@@ -50,67 +62,139 @@ public final class HostTypes {
 
     private HostTypes() {}
 
-    /// Returns whether the JVM class `type` has a script type.
-    static boolean hasScriptType(Class<?> type) {
-        return SCRIPT_TYPES_BY_CLASS.containsKey(type);
-    }
-
-    /// Returns the compiler's type for `scriptType`; [ScriptType#VOID] is the unit type.
+    /// Returns the compiler's type for the built-in type `scriptType`; [ScriptType#VOID] is the unit type.
+    ///
+    /// @throws IllegalArgumentException if `scriptType` is the type of a Java class or a nullable type
     public static Type toType(ScriptType scriptType) {
         return lookUp(TYPES, scriptType);
     }
 
-    /// Returns the token of `type`; the unit type is [ScriptType#VOID].
+    /// Returns the compiler's type for `scriptType` on an engine whose classes `classes` finds: a built-in type, the
+    /// nullable `string?`, or the type of a declared class, nullable or not.
     ///
-    /// @throws IllegalArgumentException if the host API cannot name `type` (the error type)
-    public static ScriptType toScriptType(Type type) {
-        var scriptType = SCRIPT_TYPES.get(type);
-        if (scriptType == null) {
-            throw new IllegalArgumentException("the type '" + type.displayName() + "' has no host API token");
+    /// @throws IllegalArgumentException if `scriptType` is the type of a class that `classes` does not declare
+    public static Type toType(ScriptType scriptType, ClassLookup classes) {
+        var javaClass = ApiAccess.factory().javaClassOf(scriptType);
+        if (javaClass == null) {
+            return scriptType.isNullable() ? new NullableType(BuiltinType.STRING) : toType(scriptType);
         }
-        return scriptType;
+        var declaredClass = classes.declaredClassOf(javaClass)
+                .orElseThrow(() -> new IllegalArgumentException("the type '" + scriptType.name()
+                        + "' cannot be used: its class is not declared on this engine"));
+        var classType = new JavaClassType(declaredClass);
+        return scriptType.isNullable() ? new NullableType(classType) : classType;
     }
 
-    /// Returns the JVM class of `scriptType`: a primitive class, [String], or `void.class` for [ScriptType#VOID].
+    /// Returns the token of `type`; the unit type is [ScriptType#VOID].
+    ///
+    /// @throws IllegalArgumentException if the host API cannot name `type`, such as the error type
+    public static ScriptType toScriptType(Type type) {
+        var scriptType = SCRIPT_TYPES.get(type);
+        if (scriptType != null) {
+            return scriptType;
+        }
+        return switch (type) {
+            case JavaClassType classType ->
+                ScriptType.of(classType.declaredClass().javaClass());
+            case NullableType nullable -> toScriptType(nullable.base()).nullable();
+            default ->
+                throw new IllegalArgumentException("the type '" + type.displayName() + "' has no host API token");
+        };
+    }
+
+    /// Returns the JVM class of the built-in type `scriptType`: a primitive class, [String], or `void.class` for
+    /// [ScriptType#VOID].
     public static Class<?> toClass(ScriptType scriptType) {
         return lookUp(CLASSES, scriptType);
     }
 
-    /// Returns the script type of the JVM class `type`.
+    /// Returns the built-in script type of the JVM class `type`.
     ///
-    /// @throws IllegalArgumentException if `type` has no script type, such as a boxed class or [Object]
+    /// @throws IllegalArgumentException if `type` has no built-in script type, such as a boxed class or [Object]
     public static ScriptType fromClass(Class<?> type) {
         var scriptType = SCRIPT_TYPES_BY_CLASS.get(type);
         if (scriptType == null) {
-            throw new IllegalArgumentException("the Java type " + type.getTypeName() + " has no script type: only "
-                    + "int, float, boolean, String and void map to script types");
+            throw new IllegalArgumentException(
+                    "the Java type " + type.getTypeName() + " has no script type: " + BUILT_IN_TYPES);
         }
         return scriptType;
     }
 
-    /// Checks that `value` is a value of `scriptType` as the host API passes it: boxed, of the type's exact class
-    /// (`Integer` for `i32`, `Float` for `f32`, `Boolean` for `bool`, `String` for `string`).
+    /// Returns the script type of the JVM class `type` in a host function's or host interface's signature, on an
+    /// engine whose classes `classes` finds: a built-in type, or the non-null type of a declared class (milestone 3
+    /// design 1.3); nothing if it has none.
+    static Optional<ScriptType> fromClass(Class<?> type, ClassLookup classes) {
+        var builtIn = SCRIPT_TYPES_BY_CLASS.get(type);
+        if (builtIn != null) {
+            return Optional.of(builtIn);
+        }
+        return classes.declaredClassOf(type).map(declaredClass -> ScriptType.of(declaredClass.javaClass()));
+    }
+
+    /// Returns the compiler's type of the JVM class `type` in a host function's signature, on an engine whose
+    /// classes `classes` finds, as [#fromClass(Class, ClassLookup)] maps it; nothing if it has none.
+    static Optional<Type> typeOfClass(Class<?> type, ClassLookup classes) {
+        return fromClass(type, classes).map(scriptType -> toType(scriptType, classes));
+    }
+
+    /// Checks that `value` is a value of the built-in type `scriptType` as the host API passes it: boxed, of the
+    /// type's exact class (`Integer` for `i32`, `Float` for `f32`, `Boolean` for `bool`, `String` for `string`).
     ///
     /// @param what how the message names the value, such as `the initial value of 'gold'`
     /// @throws IllegalArgumentException if it is not
     public static void requireValueOf(ScriptType scriptType, Object value, String what) {
         var expected = lookUp(BOXED_CLASSES, scriptType);
         if (value.getClass() != expected) {
-            throw new IllegalArgumentException(what + " must be " + article(expected) + " " + expected.getSimpleName()
-                    + " for type '" + scriptType.name() + "', not " + article(value.getClass()) + " "
-                    + value.getClass().getName());
+            throw wrongClass(what, article(expected) + " " + expected.getSimpleName(), scriptType.name(), value);
         }
     }
 
+    /// Checks that `value` is a value of `type` as the host API passes it (milestone 3 design 1.3): boxed, of the
+    /// exact class of a built-in type; an instance of a declared class; and `null` only for a nullable type.
+    ///
+    /// @param parameter the name of the parameter that passed the value, for a `null` one
+    /// @param what how the message names the value, such as `the initial value of 'gold'`
+    /// @throws NullPointerException if `value` is `null` and `type` is not nullable
+    /// @throws IllegalArgumentException if `value` is not a value of `type`
+    public static void requireValue(Type type, @Nullable Object value, String parameter, String what) {
+        if (value == null) {
+            if (!(type instanceof NullableType)) {
+                throw new NullPointerException(parameter);
+            }
+            return;
+        }
+        var baseType = NullableType.nonNullBase(type);
+        if (baseType instanceof JavaClassType classType) {
+            var javaClass = classType.declaredClass().javaClass();
+            if (!javaClass.isInstance(value)) {
+                throw wrongClass(what, "an instance of " + javaClass.getName(), type.displayName(), value);
+            }
+            return;
+        }
+        var expected = lookUp(BOXED_CLASSES, toScriptType(baseType));
+        if (value.getClass() != expected) {
+            throw wrongClass(what, article(expected) + " " + expected.getSimpleName(), type.displayName(), value);
+        }
+    }
+
+    private static IllegalArgumentException wrongClass(String what, String expected, String typeName, Object value) {
+        return new IllegalArgumentException(what + " must be " + expected + " for type '" + typeName + "', not "
+                + article(value.getClass()) + " " + value.getClass().getName());
+    }
+
+    /// Returns the indefinite article of the class's name: its simple name, or its binary name for an anonymous
+    /// class, which has no simple name.
     private static String article(Class<?> type) {
-        return "AEIOU".indexOf(type.getSimpleName().charAt(0)) >= 0 ? "an" : "a";
+        var simpleName = type.getSimpleName();
+        var name = simpleName.isEmpty() ? type.getName() : simpleName;
+        return "AEIOU".indexOf(name.charAt(0)) >= 0 ? "an" : "a";
     }
 
     private static <T> T lookUp(Map<ScriptType, T> map, ScriptType scriptType) {
         var value = map.get(scriptType);
         if (value == null) {
-            // Every token is one of the constants while ScriptType has no factory.
-            throw new IllegalArgumentException("unknown script type " + scriptType);
+            // Only the constants of ScriptType map here: neither Java class types nor nullable types.
+            throw new IllegalArgumentException("the type '" + scriptType + "' cannot be used here");
         }
         return value;
     }

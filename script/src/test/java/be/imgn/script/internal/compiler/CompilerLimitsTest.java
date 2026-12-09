@@ -7,7 +7,9 @@ import be.imgn.script.Engine;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,6 +90,62 @@ class CompilerLimitsTest {
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
                 .containsExactly("module is too large to compile: this statement generates too much code");
+    }
+
+    /// Each Java call has an allowance for its handler, cast and null check (milestone 3 design 7.7): a statement of
+    /// thousands of them gets the diagnostic, and a function of hundreds compiles and verifies.
+    @Test
+    void javaCallsCountTheirHandlersInTheSizeOfTheCode() {
+        var globals = MemberFixtures.scope();
+        var term = "b.grow(1).area()";
+        for (var level = 0; level < 12; level++) {
+            term = "(" + term + " + " + term + ")";
+        }
+        var huge = Compiler.compile(
+                Source.of("huge.script", "let b = new Box(1);\nprint(" + term + ");"), "huge", globals);
+        var calls = new StringBuilder("fn many(b: Box) -> i32 {\n    var total = 0;\n");
+        for (var index = 0; index < 100; index++) {
+            calls.append("    total += b.grow(").append(index).append(").secret().area();\n");
+        }
+        var many = Compiler.compile(
+                Source.of("many.script", calls.append("    return total;\n}").toString()), "many", globals);
+
+        assertThat(huge.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: this statement generates too much code");
+        assertThat(many.hasErrors()).as("%s", many.diagnostics()).isFalse();
+        var bytes = many.classes().getFirst().classBytes();
+        assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
+                .isEmpty();
+    }
+
+    /// Each `if let` over a call that maps exceptions to results has an allowance for its mapped handler (plan
+    /// amendment 9): a statement of thousands of them gets the diagnostic, and a function of a hundred compiles
+    /// and verifies.
+    @Test
+    void mappedHandlersCountInTheSizeOfTheCode() {
+        var globals = MemberFixtures.mappingScope();
+        var huge = new StringBuilder("fn huge(lookup: Lookup) {\n");
+        for (var index = 0; index < 2_000; index++) {
+            huge.append("    if let Err(e) = lookup.find(").append(index).append(") { print(e.code()); }\n");
+        }
+        var hugeResult =
+                Compiler.compile(Source.of("huge.script", huge.append("}").toString()), "huge", globals);
+        var many = new StringBuilder("fn many(lookup: Lookup) -> i32 {\n    var total = 0;\n");
+        for (var index = 0; index < 50; index++) {
+            many.append("    if let Ok(box) = lookup.find(").append(index).append(") { total += box.size; }");
+            many.append(" else if let Err(m) = lookup.parse(\"x\") { total += m.length; }\n");
+        }
+        var manyResult = Compiler.compile(
+                Source.of("many.script", many.append("    return total;\n}").toString()), "many", globals);
+
+        assertThat(hugeResult.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: function 'huge' generates too much code");
+        assertThat(manyResult.hasErrors()).as("%s", manyResult.diagnostics()).isFalse();
+        var bytes = manyResult.classes().getFirst().classBytes();
+        assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
+                .isEmpty();
     }
 
     @Test
@@ -211,7 +269,8 @@ class CompilerLimitsTest {
         var result = Compiler.compile(Source.of("many.script", source.toString()), "many", GlobalScope.EMPTY);
         assertThat(result.diagnostics()).isEmpty();
         var bytes = result.classes().getFirst().classBytes();
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
         ApiAccess.factory().runtimeOf(Engine.create().newVm(printed::add)).install(result);
 
         assertThat(printed).hasSize(20_000);

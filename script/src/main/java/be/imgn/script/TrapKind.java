@@ -25,17 +25,21 @@ public enum TrapKind {
     /// @since 0.1.0
     CALL_DEPTH_EXCEEDED("call depth exceeded"),
 
-    /// A host function threw an exception. The trap's cause is the exception; its script stack trace is that of
-    /// the script call of the host function, whatever the exception's own stack trace (which can be empty).
+    /// A host function, or a method or constructor of a Java class the engine declares, threw an [Exception]
+    /// that the host did not map to a result. The trap's cause is the exception; its script stack trace is that
+    /// of the script call, whose line is the innermost frame, whatever the exception's own stack trace (which can
+    /// be empty).
     ///
-    /// A [ScriptTrap] thrown by a host function, such as one raised by script code the host function called, is not
-    /// wrapped: it passes through unchanged.
+    /// A [ScriptTrap] thrown by a host function or a Java method, such as one raised by script code it called, is
+    /// not wrapped: it passes through unchanged. An [Error] is not caught: it reaches the host as it is, except a
+    /// stack overflow ([#CALL_DEPTH_EXCEEDED]).
     ///
     /// @since 0.1.0
     JAVA_EXCEPTION("java exception"),
 
-    /// A host function declared to return a `String` returned `null`, which no script value can be. The trap is
-    /// raised right after the call, at the script call of the host function.
+    /// A host function returned `null` for a `string` or a Java class type, or a Java method returned `null`, or a
+    /// Java field held `null`, under a type declared non-null: no non-null script value can be `null`. The trap is
+    /// raised right after the call or the field read, at its line in the script.
     ///
     /// @since 0.1.0
     JAVA_RETURNED_NULL("java returned null"),
@@ -46,7 +50,14 @@ public enum TrapKind {
     /// [IllegalArgumentException] instead.
     ///
     /// @since 0.1.0
-    INVALID_ARGUMENT("invalid argument");
+    INVALID_ARGUMENT("invalid argument"),
+
+    /// A checked conversion between `i32` and a Java primitive that is not a script type was given a value that
+    /// does not fit: `i32.fromLong` of a `long` outside the range of `i32`, or `i32.toShort`, `i32.toByte` or
+    /// `i32.toChar` of an `i32` outside the range of a Java `short`, `byte` or `char`.
+    ///
+    /// @since 0.1.0
+    CONVERSION_OUT_OF_RANGE("conversion out of range");
 
     private final String description;
 

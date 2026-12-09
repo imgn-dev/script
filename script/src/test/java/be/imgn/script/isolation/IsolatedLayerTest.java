@@ -38,18 +38,27 @@ import org.junit.jupiter.api.io.TempDir;
 /// own module access correctly. The API is called reflectively, since its classes in the fresh layer are not the ones
 /// this test was compiled against.
 ///
-/// The host interfaces are the JDK's, which `java.base` exports (milestone 2 plan, amendment 28); only the rejection of
-/// an interface in a package its module does not export needs a module of its own, generated in a temporary
-/// directory.
+/// The host interfaces are the JDK's, which `java.base` exports (milestone 2 plan, amendment 28); only declared classes
+/// and the rejection of a host interface or a class in a package its module does not export need a module of their
+/// own, generated in a temporary directory.
 class IsolatedLayerTest {
 
     /// The module of the generated host interface.
     private static final String HOSTS_MODULE = "isolated.hosts";
 
-    /// The package of the generated host interface, which its module does not export.
+    /// The package of the generated host interface and of a class, which its module does not export.
     private static final String HIDDEN_PACKAGE = HOSTS_MODULE + ".internal";
 
     private static final String HIDDEN_INTERFACE = HIDDEN_PACKAGE + ".Hidden";
+
+    /// A public class in the package its module does not export.
+    private static final String HIDDEN_CLASS = HIDDEN_PACKAGE + ".Secret";
+
+    /// The package of a class scripts can use, which its module exports.
+    private static final String API_PACKAGE = HOSTS_MODULE + ".api";
+
+    /// A public class with a public constructor, in the exported package.
+    private static final String TOKEN_CLASS = API_PACKAGE + ".Token";
 
     @Test
     void printsThroughTheSinkInAFreshLayer() throws ReflectiveOperationException, URISyntaxException {
@@ -154,20 +163,77 @@ class IsolatedLayerTest {
                         + "does not export its package isolated.hosts.internal to everyone");
     }
 
+    /// A class of a named module in a fresh layer can be declared when its package is exported (milestone 3 design
+    /// 8.2): scripts take, pass and return its objects through a global variable, a host function and an exported
+    /// function, and the script class loaders resolve it in the layer.
+    @Test
+    void declaresAClassOfAnExportedPackageAndRunsAScriptUsingIt(@TempDir Path hostsModule)
+            throws ReflectiveOperationException, URISyntaxException, IOException {
+        writeHostsModule(hostsModule);
+        var api = new IsolatedApi(hostsModule);
+        var tokenClass = api.loadClass(HOSTS_MODULE, TOKEN_CLASS);
+        var printed = new ArrayList<String>();
+        var vm = api.newVm(api.newEngine(tokenClass), printed);
+        var token = tokenClass.getConstructor().newInstance();
+        api.invoke(
+                vm,
+                "defineReadOnlyVariable",
+                List.of(String.class, api.scriptTypeClass, Object.class),
+                "token",
+                api.typeOf(tokenClass),
+                token);
+        api.invoke(
+                vm,
+                "defineFunction",
+                List.of(String.class, MethodHandle.class),
+                "same",
+                MethodHandles.identity(tokenClass));
+
+        api.invoke(vm, "load", List.of(api.sourceClass), api.source("tokens.script", """
+                export fn echo(other: Token) -> Token { return same(other); }
+                print(same(token) == token);
+                """));
+        var echoed = api.invoke(
+                vm, "call", List.of(String.class, String.class, Object[].class), "tokens", "echo", new Object[] {token
+                });
+
+        assertThat(printed).containsExactly("true");
+        assertThat(echoed).isSameAs(token);
+    }
+
+    /// A class whose package its module does not export cannot be declared: script classes could not access it.
+    @Test
+    void rejectsAClassOfAPackageItsModuleDoesNotExport(@TempDir Path hostsModule)
+            throws ReflectiveOperationException, URISyntaxException, IOException {
+        writeHostsModule(hostsModule);
+        var api = new IsolatedApi(hostsModule);
+        var secretClass = api.loadClass(HOSTS_MODULE, HIDDEN_CLASS);
+
+        var failure = api.newEngineExpectingFailure(secretClass);
+
+        assertThat(failure)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot declare isolated.hosts.internal.Secret: its module isolated.hosts does not export "
+                        + "its package isolated.hosts.internal to the unnamed modules of script class loaders");
+    }
+
     private static MethodHandle addExact() throws ReflectiveOperationException {
         return MethodHandles.lookup()
                 .findStatic(Math.class, "addExact", MethodType.methodType(int.class, int.class, int.class));
     }
 
     /// Writes an exploded module `isolated.hosts` to `directory`: a public interface `Hidden`, with one abstract
-    /// method `int value()`, in a package the module does not export.
+    /// method `int value()`, and a public class `Secret`, in a package the module does not export; and a public
+    /// class `Token`, with a public constructor, in a package it exports.
     private static void writeHostsModule(Path directory) throws IOException {
         var classFile = ClassFile.of();
         var moduleInfo = classFile.buildModule(
                 ModuleAttribute.of(
                         ModuleDesc.of(HOSTS_MODULE),
-                        module -> module.requires(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null)),
-                module -> module.with(ModulePackagesAttribute.ofNames(PackageDesc.of(HIDDEN_PACKAGE))));
+                        module -> module.requires(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null)
+                                .exports(PackageDesc.of(API_PACKAGE), 0)),
+                module -> module.with(
+                        ModulePackagesAttribute.ofNames(PackageDesc.of(HIDDEN_PACKAGE), PackageDesc.of(API_PACKAGE))));
         Files.write(directory.resolve("module-info.class"), moduleInfo);
         var hidden = classFile.build(
                 ClassDesc.of(HIDDEN_INTERFACE),
@@ -181,6 +247,32 @@ class IsolatedLayerTest {
         var packageDirectory = directory.resolve(HIDDEN_PACKAGE.replace('.', '/'));
         Files.createDirectories(packageDirectory);
         Files.write(packageDirectory.resolve("Hidden.class"), hidden);
+        writeClass(directory, HIDDEN_CLASS, publicClass(classFile, HIDDEN_CLASS));
+        writeClass(directory, TOKEN_CLASS, publicClass(classFile, TOKEN_CLASS));
+    }
+
+    /// Returns a public final class `name` with a public constructor without parameters.
+    private static byte[] publicClass(ClassFile classFile, String name) {
+        return classFile.build(
+                ClassDesc.of(name),
+                type -> type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
+                        .withSuperclass(ConstantDescs.CD_Object)
+                        .withMethodBody(
+                                ConstantDescs.INIT_NAME,
+                                ConstantDescs.MTD_void,
+                                ClassFile.ACC_PUBLIC,
+                                code -> code.aload(0)
+                                        .invokespecial(
+                                                ConstantDescs.CD_Object,
+                                                ConstantDescs.INIT_NAME,
+                                                ConstantDescs.MTD_void)
+                                        .return_()));
+    }
+
+    private static void writeClass(Path directory, String className, byte[] bytes) throws IOException {
+        var file = directory.resolve(className.replace('.', '/') + ".class");
+        Files.createDirectories(requireNonNull(file.getParent(), "a class file has a parent directory"));
+        Files.write(file, bytes);
     }
 
     /// The public API of a `be.imgn.script` module defined in its own layer, with the modules of `extraModules`.
@@ -226,6 +318,11 @@ class IsolatedLayerTest {
 
         /// Returns a VM of a new engine, whose print sink adds each line to `printed`.
         Object newVm(List<String> printed) throws ReflectiveOperationException {
+            return newVm(engineClass.getMethod("create").invoke(null), printed);
+        }
+
+        /// Returns a VM of `engine`, whose print sink adds each line to `printed`.
+        Object newVm(Object engine, List<String> printed) throws ReflectiveOperationException {
             var sink =
                     Proxy.newProxyInstance(layerLoader, new Class<?>[] {printSinkClass}, (proxy, method, arguments) -> {
                         if (method.getName().equals("printLine") && arguments != null) {
@@ -233,8 +330,26 @@ class IsolatedLayerTest {
                         }
                         return null;
                     });
-            var engine = engineClass.getMethod("create").invoke(null);
             return engineClass.getMethod("newVm", printSinkClass).invoke(engine, sink);
+        }
+
+        /// Returns a new engine that declares `declaredClasses`.
+        Object newEngine(Class<?>... declaredClasses) throws ReflectiveOperationException {
+            var builder = engineClass.getMethod("builder").invoke(null);
+            for (var declaredClass : declaredClasses) {
+                invoke(builder, "declareClass", List.of(Class.class), declaredClass);
+            }
+            return invoke(builder, "build", List.of());
+        }
+
+        /// Returns what building an engine that declares `declaredClasses` throws.
+        Throwable newEngineExpectingFailure(Class<?>... declaredClasses) throws ReflectiveOperationException {
+            try {
+                newEngine(declaredClasses);
+            } catch (InvocationTargetException exception) {
+                return requireNonNull(exception.getCause(), "the failure has no cause");
+            }
+            throw new AssertionError("declaring the classes should have failed");
         }
 
         Object source(String sourceName, String text) throws ReflectiveOperationException {
@@ -243,6 +358,11 @@ class IsolatedLayerTest {
 
         Object i32() throws ReflectiveOperationException {
             return scriptTypeClass.getField("I32").get(null);
+        }
+
+        /// Returns the script type of the class `type`.
+        Object typeOf(Class<?> type) throws ReflectiveOperationException {
+            return scriptTypeClass.getMethod("of", Class.class).invoke(null, type);
         }
 
         /// Calls the public method `methodName` of `target`, of parameter types `parameterTypes`, with `arguments`;

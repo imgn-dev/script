@@ -1,0 +1,5 @@
+// setup: class Nullness nullable leader, name
+// A declaration can make a non-null result or field nullable: it must then be checked before its members are used.
+let nullness = Nullness.holding("Aria");
+print(nullness.leader.name()); // expect error E0243: 'Hero?' may be null; check it with 'if let' before using its members
+print(nullness.name(new Hero("Robin")).length); // expect error E0243: 'string?' may be null; check it with 'if let' before using its members

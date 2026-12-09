@@ -1,11 +1,21 @@
 package be.imgn.script.internal.vm;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
+import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.JavaPrimitiveType;
+import be.imgn.script.internal.semantics.NullType;
+import be.imgn.script.internal.semantics.NullableType;
+import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.Type;
+import org.jspecify.annotations.Nullable;
 
 /// Creates the cells that hold module and global variables (design 2.3), and reads and writes them with boxed values
 /// for the host.
@@ -13,38 +23,47 @@ public final class Cells {
 
     private Cells() {}
 
-    /// Returns a new cell for a variable of type `type`, holding the type's neutral value.
+    /// Returns a new cell for a variable of type `type`, holding the type's neutral value: `null` for the Java
+    /// reference types (milestone 3 design 7.3).
     public static Object newCell(Type type) {
         return switch (type) {
             case BuiltinType.I32 -> new I32Cell();
             case BuiltinType.F32 -> new F32Cell();
             case BuiltinType.BOOL -> new BoolCell();
             case BuiltinType.STRING -> new StringCell();
-            case BuiltinType.UNIT, BuiltinType.ERROR ->
-                throw new IllegalStateException("no cell for a variable of type " + type.displayName());
+            case JavaClassType _, NullableType _, OpaqueType _ -> new ReferenceCell();
+            case BuiltinType.UNIT, BuiltinType.ERROR -> throw noCellFor(type);
+            case JavaPrimitiveType _, NullType _, ResultType _ -> throw noCellFor(type);
         };
     }
 
-    /// Returns the value of `cell`, boxed.
-    public static Object get(Object cell) {
+    /// Returns the value of `cell`, boxed; an object or `null` for a [ReferenceCell].
+    public static @Nullable Object get(Object cell) {
         return switch (cell) {
             case I32Cell i32 -> i32.get();
             case F32Cell f32 -> f32.get();
             case BoolCell bool -> bool.get();
             case StringCell string -> string.get();
+            case ReferenceCell reference -> reference.get();
             default -> throw notACell(cell);
         };
     }
 
-    /// Sets the value of `cell` to `value`, a boxed value of the cell's type.
-    public static void set(Object cell, Object value) {
+    /// Sets the value of `cell` to `value`, a boxed value of the cell's type, checked by the caller: an object, or
+    /// `null` for a nullable type, for a [ReferenceCell].
+    public static void set(Object cell, @Nullable Object value) {
         switch (cell) {
-            case I32Cell i32 -> i32.set((Integer) value);
-            case F32Cell f32 -> f32.set((Float) value);
-            case BoolCell bool -> bool.set((Boolean) value);
-            case StringCell string -> string.set((String) value);
+            case I32Cell i32 -> i32.set((Integer) requireNonNull(value));
+            case F32Cell f32 -> f32.set((Float) requireNonNull(value));
+            case BoolCell bool -> bool.set((Boolean) requireNonNull(value));
+            case StringCell string -> string.set((String) requireNonNull(value));
+            case ReferenceCell reference -> reference.set(value);
             default -> throw notACell(cell);
         }
+    }
+
+    private static IllegalStateException noCellFor(Type type) {
+        return new IllegalStateException("no cell for a variable of type " + type.displayName());
     }
 
     private static IllegalArgumentException notACell(Object object) {

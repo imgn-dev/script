@@ -1,0 +1,19 @@
+// 'string?' values compare by content, and 'null' is equal only to 'null'; a 'string' compares with a 'string?'.
+let none: string? = null;
+let alsoNone: string? = null;
+let some: string? = "x";
+let plain = "x";
+let computed: string? = "xy".substring(0, 1);
+print(none == alsoNone); // expect: true
+print(none == some); // expect: false
+print(some == none); // expect: false
+print(some == plain); // expect: true
+print(plain == some); // expect: true
+print(plain != some); // expect: false
+print(some == computed); // expect: true
+print(some == "y"); // expect: false
+print(none == plain); // expect: false
+print(null == none); // expect: true
+print(none != null); // expect: false
+print(some != null); // expect: true
+print(null != some); // expect: true

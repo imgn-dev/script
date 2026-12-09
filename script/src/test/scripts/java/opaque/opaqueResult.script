@@ -1,0 +1,5 @@
+// A result of an undeclared public class is opaque: it is held and passed back to Java.
+let hero = new Hero("Aria");
+let base = hero.asBase();
+print(Entity.kindOf(base)); // expect: base object
+print(Entity.tagOf(base)); // expect: hero

@@ -1,0 +1,9 @@
+// '== null' needs a nullable value, and no operator but '==' and '!=' applies to a 'string?'.
+let maybe: string? = "a";
+let sure = "b";
+print(null == null); // expect error E0202: operator '==' cannot be applied to 'null' and 'null'
+print(sure == null); // expect error E0202: operator '==' cannot be applied to 'string' and 'null'
+print(1 != null); // expect error E0202: operator '!=' cannot be applied to 'i32' and 'null'
+print(maybe < sure); // expect error E0202: operator '<' cannot be applied to 'string?' and 'string'
+print(maybe + sure); // expect error E0202: operator '+' cannot be applied to 'string?' and 'string'
+print(maybe == 1); // expect error E0202: operator '==' cannot be applied to 'string?' and 'i32'

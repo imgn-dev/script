@@ -1,0 +1,11 @@
+// A Java primitive value that is not a script type is valid only in a result form, directly as a Java argument or
+// field value, or discarded; anywhere else it is reported with the forms that convert it.
+let numbers = new JavaNumbers();
+let total = numbers.total; // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+print(numbers.ratio); // expect error E0245: a Java 'double' is not a script type; convert it with 'f32.fromDouble'
+let more = JavaNumbers.echoShort(i32.toShort(1)) + 1; // expect error E0245: a Java 'short' is not a script type; convert it with 'i32.fromShort'
+print(numbers.tiny == numbers.tiny); // expect error E0245: a Java 'byte' is not a script type; convert it with 'i32.fromByte'
+let letter: i32 = numbers.letter; // expect error E0245: a Java 'char' is not a script type; convert it with 'i32.fromChar'
+numbers.total = numbers.total + 1; // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+JavaNumbers.showLong({ JavaNumbers.sum(1, 2) }); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+print("${numbers.ratio}"); // expect error E0245: a Java 'double' is not a script type; convert it with 'f32.fromDouble'

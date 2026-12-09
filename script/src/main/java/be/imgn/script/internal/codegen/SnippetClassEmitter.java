@@ -2,6 +2,7 @@ package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.codegen.ModuleClassEmitter.EmittedModule;
 import be.imgn.script.internal.compiler.GeneratedClass;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import java.lang.classfile.ClassBuilder;
@@ -20,14 +21,14 @@ public final class SnippetClassEmitter {
 
     private SnippetClassEmitter() {}
 
-    /// Returns the class of `snippet` and its linkage list.
+    /// Returns the class of `snippet`, compiled for an engine declaring `javaClasses`, and its linkage list.
     ///
     /// @throws IllegalStateException if the code of `snippet` has dead code, which lowering should have removed
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
-    public static EmittedModule emit(BoundSnippet snippet) {
+    public static EmittedModule emit(BoundSnippet snippet, JavaClasses javaClasses) {
         var linkage = new LinkageTable();
         var classBytes = ModuleClassEmitter.build(
-                CLASS_NAME, "a snippet", classBuilder -> emitClass(classBuilder, snippet, linkage));
+                CLASS_NAME, "a snippet", javaClasses, classBuilder -> emitClass(classBuilder, snippet, linkage));
         return new EmittedModule(new GeneratedClass(CLASS_NAME, classBytes), linkage.requests());
     }
 

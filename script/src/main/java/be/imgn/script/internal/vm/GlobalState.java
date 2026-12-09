@@ -2,6 +2,7 @@ package be.imgn.script.internal.vm;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /// The global definitions of one VM and their state (design 3, 4, 7): the definition table compilations read, and
 /// for each definition of the VM its entry: cell or call site, and dependants. Used on the VM's thread only.
@@ -52,11 +54,12 @@ public final class GlobalState {
         return table.snapshot();
     }
 
-    /// Defines a global variable, or redefines one, and sets its value to `initialValue`.
+    /// Defines a global variable, or redefines one, and sets its value to `initialValue`, a value of `type` checked by
+    /// the caller.
     ///
     /// @return the entry of the variable
     /// @throws IllegalStateException if the redefinition is not allowed (design 4.1)
-    public GlobalEntry defineVariable(String path, Type type, boolean readOnly, Object initialValue) {
+    public GlobalEntry defineVariable(String path, Type type, boolean readOnly, @Nullable Object initialValue) {
         var entry = define(path, new VariableSignature(type, readOnly));
         Cells.set(entry.cell(), initialValue);
         return entry;
@@ -91,6 +94,7 @@ public final class GlobalState {
             case VariableSignature _ -> "";
             case ConstantSignature _ -> "a constant";
             case FunctionSignature _ -> "a function";
+            case ClassSignature _ -> "a class";
         };
         if (!kind.isEmpty()) {
             throw new IllegalArgumentException("'" + path + "' is not a global variable: it is " + kind);

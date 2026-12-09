@@ -1,0 +1,12 @@
+// The receiver is evaluated first, then the arguments, left to right.
+let probe = new Probe();
+fn note(text: string) -> string {
+    probe.receive(text);
+    return text;
+}
+fn target() -> Probe {
+    probe.receive("receiver");
+    return probe;
+}
+target().receiveBoth(note("first"), note("second"));
+print(probe.received()); // expect: receiver, first, second, first+second

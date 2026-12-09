@@ -1,0 +1,7 @@
+// A field that is not '@Nullable' accepts neither 'null' nor a nullable value.
+let settings = new Settings();
+let nullness = Nullness.holding("Aria");
+settings.title = null; // expect error E0210: expected a value of type 'string', found 'null'
+nullness.leader = null; // expect error E0210: expected a value of type 'Hero', found 'null'
+nullness.leader = nullness.companion; // expect error E0210: expected a value of type 'Hero', found 'Hero?'
+settings.title = settings.motto; // expect error E0210: expected a value of type 'string', found 'string?'

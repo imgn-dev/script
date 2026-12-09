@@ -42,6 +42,13 @@ public record BuiltinFunction(
     public enum Inline implements Compilation {
         /// `x.isNaN()`: `x != x`, computed as `fcmpl` of `x` with itself, which is -1 for NaN and 0 otherwise,
         /// negated.
-        IS_NAN
+        IS_NAN,
+        /// `i32.wrapLong(e)`: `l2i`, which keeps the low 32 bits of the Java `long`.
+        LONG_LOW_BITS,
+        /// `f32.fromDouble(e)`: `d2f`, which rounds the Java `double` to the nearest `f32`.
+        DOUBLE_TO_NEAREST_F32,
+        /// `i32.fromShort(e)`, `i32.fromByte(e)` and `i32.fromChar(e)`: nothing, since the JVM already holds a Java
+        /// `short`, `byte` or `char` as an `int`.
+        INT_UNCHANGED
     }
 }

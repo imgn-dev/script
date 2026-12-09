@@ -1,0 +1,6 @@
+// Unlike Java, an 'i32' never widens to 'float', which can round it: with 'real(float)' and 'real(double)', an 'i32'
+// argument calls 'real(double)' where Java would call 'real(float)'. Other arguments choose as in Java.
+let overloads = new Overloads();
+print(overloads.real(1)); // expect: real(double)
+print(overloads.real(1.5)); // expect: real(float)
+print(overloads.real(i32.toByte(1))); // expect: real(float)

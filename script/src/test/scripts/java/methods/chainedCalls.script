@@ -1,0 +1,5 @@
+// A call's result is a value whose methods can be called in turn.
+let counter = new Counter(1);
+print(counter.plus(2).plus(3).get()); // expect: 6
+print(new Counter(10).plus(-4).get()); // expect: 6
+print(new Hero("Aria").name().length); // expect: 4

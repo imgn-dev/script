@@ -1,0 +1,5 @@
+// A parameter that is not '@Nullable' accepts no nullable value.
+let nullness = Nullness.holding("Aria");
+let none = nullness.maybeHero(false);
+nullness.name(none); // expect error E0210: expected a value of type 'Hero', found 'Hero?'
+nullness.name(null); // expect error E0210: expected a value of type 'Hero', found 'null'

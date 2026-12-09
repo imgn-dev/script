@@ -1,0 +1,10 @@
+// A snippet starts with an empty operand stack: its value or its statements can be an 'if let' over a result.
+// setup: class Quests map parse: BadInputException
+// snippet: i32
+if let Ok(n) = Quests.parse("6") { n } else { 0 }
+// expect: 6
+// snippet: string
+if let Err(e) = Quests.parse("six") { e } else { "fine" }
+// expect: not a number: six
+// snippet: void
+if let Ok(n) = Quests.parse("x") { print(n); } else { print("not a number"); } // expect: not a number

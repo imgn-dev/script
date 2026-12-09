@@ -1,0 +1,21 @@
+// When the mapped exceptions have a declared superclass, the error is of the first one on the chain that is a
+// supertype of all of them: here 'GameException', for 'NotFoundException' and 'RuleException', neither declared.
+// Its members can be called, and it can be passed and stored as any value of a declared class.
+// setup: class Quests map find: NotFoundException, find: RuleException
+let quests = new Quests(1);
+fn describe(error: GameException) -> string {
+    return "${error.code()} ${error.reason()}";
+}
+var last: GameException? = null;
+for attempt in 0..2 {
+    let name = if attempt == 0 { "goblin" } else { "king" };
+    if let Err(error) = quests.find(name) {
+        print(describe(error));
+        last = error;
+    }
+}
+// expect: 404 no quest named goblin
+// expect: 400 the king is not a quest
+if let error = last {
+    print(error.code()); // expect: 400
+}

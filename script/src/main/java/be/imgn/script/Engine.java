@@ -5,6 +5,10 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.java.ClassDeclarations;
+import be.imgn.script.internal.java.DeclarableClasses;
+import be.imgn.script.internal.java.DeclarableClasses.ExportCheck;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetCompiler;
@@ -14,9 +18,10 @@ import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
+import java.util.function.Consumer;
 
-/// The immutable configuration VMs are created from: settings, and the global constants and host functions every VM
-/// of the engine starts with ([Builder]); in later versions also the Java classes scripts may use. An engine is
+/// The immutable configuration VMs are created from: settings, the global constants and host functions
+/// every VM of the engine starts with, and the Java classes scripts may use ([Builder]). An engine is
 /// thread-safe and can be shared by many VMs.
 ///
 /// ```java
@@ -39,7 +44,8 @@ public final class Engine {
     private final EngineState state;
 
     private Engine(Builder builder) {
-        this.state = new EngineState(builder.snippetCacheCapacity, builder.definitions.build());
+        var javaClasses = JavaClasses.of(builder.classes.declarations());
+        this.state = new EngineState(builder.snippetCacheCapacity, builder.definitions.build(javaClasses), javaClasses);
     }
 
     /// Creates an engine with the default configuration; the same as `builder().build()`.
@@ -98,9 +104,9 @@ public final class Engine {
     ///
     /// A snippet is the contents of a block: statements, each ending with `;` (the last one too), then an optional
     /// trailing expression, which gives its result. For `resultType` [ScriptType#VOID], the snippet is a statement
-    /// block and produces no value; for any other type, it must end with a trailing expression of exactly that
-    /// type. It sees the global definitions of `definitions` and the predeclared names, such as `print` and
-    /// `random`.
+    /// block and produces no value; for any other type, it must end with a trailing expression of that type, or one
+    /// assignable to it, such as a `Hero` for `Hero?`. It sees the global definitions of `definitions` and the
+    /// predeclared names, such as `print` and `random`.
     ///
     /// The compiled snippet is also kept in the engine's snippet cache, so that a VM of this engine evaluating the
     /// same text for the same type finds it there instead of compiling it again: a host that changed definitions
@@ -108,11 +114,13 @@ public final class Engine {
     /// installed with [Vm#snippet(CompiledSnippet, Class)] into any VM of this engine.
     ///
     /// @param text the snippet's text, such as `roll("1d20") + character.current.MOD >= 12`
-    /// @param resultType the type of the snippet's result, or [ScriptType#VOID] for a snippet without a value
+    /// @param resultType the type of the snippet's result, or [ScriptType#VOID] for a snippet without a value; the
+    ///     type of a Java class, nullable or not, if the engine declares the class, or [ScriptType#STRING] nullable
     /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
     /// @return the compiled snippet, with its warnings
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, or `resultType` is
+    ///     the type of a class the engine does not declare
     /// @throws CompilationException if the snippet has compile errors, among them a result that is not of type
     ///     `resultType`; it carries every diagnostic
     /// @since 0.1.0
@@ -120,7 +128,8 @@ public final class Engine {
         requireNonNull(text, "text");
         requireNonNull(resultType, "resultType");
         requireNonNull(definitions, "definitions");
-        return compileSnippet(new SnippetKey(text, ExpectedResult.of(HostTypes.toType(resultType))), definitions);
+        var expected = ExpectedResult.of(HostTypes.toType(resultType, state.javaClasses()));
+        return compileSnippet(new SnippetKey(text, expected), definitions);
     }
 
     /// Compiles the snippet `text`, with no stated result type, against `definitions`, to fill the engine's snippet
@@ -188,6 +197,7 @@ public final class Engine {
         private static final int DEFAULT_SNIPPET_CACHE_CAPACITY = 1024;
 
         private final EngineDefinitions.Builder definitions = new EngineDefinitions.Builder();
+        private final ClassDeclarations classes = new ClassDeclarations();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
 
         private Builder() {}
@@ -197,13 +207,14 @@ public final class Engine {
         /// redefine it.
         ///
         /// @param name the constant's path, such as `maxLevel` or `rules.maxLevel`
-        /// @param type the constant's type; not [ScriptType#VOID]
+        /// @param type the constant's type: [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL] or
+        ///     [ScriptType#STRING]
         /// @param value the constant's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
         ///     `Boolean` for `bool`, a `String` for `string`
         /// @return this builder
         /// @throws NullPointerException if an argument is `null`
-        /// @throws IllegalArgumentException if `name` is not a valid path, `type` is
-        ///     [ScriptType#VOID], `value` is not of the exact class of `type`, or a string longer than
+        /// @throws IllegalArgumentException if `name` is not a valid path, `type` is not one of those four,
+        ///     `value` is not of the exact class of `type`, or a string longer than
         ///     65535 bytes in the class file's modified UTF-8
         /// @throws IllegalStateException if this builder defines the path already, or the path is a
         ///     namespace or extends a definition of this builder
@@ -222,17 +233,20 @@ public final class Engine {
         /// at once when they run on different threads; a function that needs one VM's state is defined
         /// on that VM instead.
         ///
+        /// A parameter or the return type may be a class this builder declares already: one it declares
+        /// later has no script type yet.
+        ///
         /// @param name the function's path, such as `roll` or `dice.roll`
         /// @param implementation the function's implementation
         /// @return this builder
         /// @throws NullPointerException if an argument is `null`
         /// @throws IllegalArgumentException if `name` is not a valid path, or a parameter or the return
-        ///     type of `implementation` has no script type
+        ///     type of `implementation` has no script type, such as a class this builder does not declare yet
         /// @throws IllegalStateException if this builder defines the path already, or the path is a
         ///     namespace or extends a definition of this builder
         /// @since 0.1.0
         public Builder defineFunction(String name, MethodHandle implementation) {
-            var signature = DefinitionChecks.functionSignature(name, implementation);
+            var signature = DefinitionChecks.functionSignature(name, implementation, classes);
             definitions.defineFunction(name, signature, HostFunctions.prepare(implementation));
             return this;
         }
@@ -258,6 +272,83 @@ public final class Engine {
             return defineFunction(name, boundImplementation);
         }
 
+        /// Declares the Java class `type` with its default configuration: scripts name it by its simple
+        /// name and see every public member it declares or inherits from a declared class. The same as
+        /// `declareClass(type, declaration -> {})`; see [#declareClass(Class, Consumer)].
+        ///
+        /// @param type the class to declare
+        /// @return this builder
+        /// @throws NullPointerException if `type` is `null`
+        /// @throws IllegalArgumentException if `type` cannot be declared, or is declared already, or its
+        ///     simple name is not a valid script name or is the script name of another declared class (see
+        ///     [#declareClass(Class, Consumer)])
+        /// @throws IllegalStateException if this builder defines a constant or function at the path of the
+        ///     class's script name, or one under it
+        /// @since 0.1.0
+        public Builder declareClass(Class<?> type) {
+            requireNonNull(type, "type");
+            return declare(type, _ -> {}, ExportCheck.EVERY_CLASS);
+        }
+
+        /// Declares the Java class `type`, configured by `configuration`, which receives the class's
+        /// [ClassDeclaration] and may use it only during the call. Scripts can then use the class under its
+        /// script name: as a type, to construct instances, and to reach its members, as the declaration
+        /// allows. The script name is a definition of the engine at a one-segment path, so it conflicts
+        /// with the builder's constants and functions at that path or under it.
+        ///
+        /// The class must be a public class, interface, enum or record, top level or nested in public
+        /// classes, and its package must be exported to the unnamed modules of script class loaders:
+        /// unconditionally, or to all unnamed modules (`--add-exports` or `--add-opens` with
+        /// `ALL-UNNAMED`), as every package of the class path is. It cannot be a primitive type, an array,
+        /// [String] (the script type `string`), a boxed primitive class, [Object] (whose members would be
+        /// members of every declared class), nor a class that leads to reflection, class loading or method
+        /// handles: [Class], [ClassLoader] and its subclasses, [Module], [ModuleLayer], [Package],
+        /// [StackWalker], the types nested in these, and the types of `java.lang.reflect`,
+        /// `java.lang.invoke`, `java.lang.constant` and `java.lang.runtime`. Nor can it be a class
+        /// of this library itself: of the package `be.imgn.script`, or of `be.imgn.script.internal` and its
+        /// subpackages.
+        ///
+        /// **Initialisation.** [#build()] initialises every declared class, so its static initialiser runs
+        /// then, on the thread that builds the engine, and never later from script code. A script could
+        /// otherwise make the first use of a class near the end of the stack, where a [StackOverflowError] in
+        /// the static initialiser would leave the class unusable for the rest of the process.
+        ///
+        /// @param type the class to declare
+        /// @param configuration configures the declaration
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException if `type` cannot be declared, saying why, or is declared
+        ///     already; if an option of the declaration is invalid (see [ClassDeclaration]); or if the
+        ///     script name is not an identifier, is a keyword or a predeclared name, or is the script name
+        ///     of another declared class
+        /// @throws IllegalStateException if this builder defines a constant or function at the path of the
+        ///     class's script name, or one under it
+        /// @since 0.1.0
+        public Builder declareClass(Class<?> type, Consumer<ClassDeclaration> configuration) {
+            requireNonNull(type, "type");
+            requireNonNull(configuration, "configuration");
+            return declare(type, configuration, ExportCheck.EVERY_CLASS);
+        }
+
+        /// Declares `type`, configured by `configuration`, as [#declareClass(Class, Consumer)] does, except that a
+        /// class of the runtime library's package, which is not exported, is accepted: for the engine of the
+        /// runtime warm-up (milestone 3 design 10).
+        Builder declareRuntimeSupportClass(Class<?> type, Consumer<ClassDeclaration> configuration) {
+            return declare(type, configuration, ExportCheck.EXCEPT_RUNTIME_SUPPORT);
+        }
+
+        /// Checks the class and its configuration, then defines the class's script name and records the
+        /// declaration; nothing changes if a check fails.
+        private Builder declare(Class<?> type, Consumer<ClassDeclaration> configuration, ExportCheck exportCheck) {
+            DeclarableClasses.requireDeclarable(type, exportCheck);
+            classes.requireNotDeclared(type);
+            var options = ClassDeclaration.configure(type, configuration);
+            classes.requireScriptNameAvailable(options.declaredClass());
+            definitions.declareClass(options.declaredClass());
+            classes.add(options);
+            return this;
+        }
+
         /// Sets how many compiled snippets the engine keeps, and how many installed snippets each of its VMs keeps;
         /// the least recently used ones are dropped first. The default is 1024.
         ///
@@ -275,7 +366,18 @@ public final class Engine {
 
         /// Creates an engine with this builder's configuration.
         ///
+        /// This computes which members of the declared classes scripts can use, from reflection, and
+        /// initialises the declared classes, in declaration order: their static initialisers run here, on the
+        /// calling thread (see [#declareClass(Class, Consumer)]). A static initialiser that fails makes this
+        /// method throw the JVM's error, such as an [ExceptionInInitializerError].
+        ///
         /// @return a new engine
+        /// @throws IllegalStateException if a declaration maps exceptions of a method or constructor that
+        ///     scripts cannot see through its class (it is hidden, has a parameter of an unsafe generic type,
+        ///     mentions a forbidden or inaccessible type, or is declared by a class that is not declared); or
+        ///     if two classes scripts can reach, declared classes or the types their members mention, have the
+        ///     same binary name, as two classes of one name from two class loaders do; or if a declaration
+        ///     exposes a [java.lang.reflect.Member] that scripts cannot see through its class
         /// @since 0.1.0
         public Engine build() {
             return new Engine(this);

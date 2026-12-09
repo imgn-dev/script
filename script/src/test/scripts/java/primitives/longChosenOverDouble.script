@@ -1,0 +1,9 @@
+// An 'i32' widens to both 'long' and 'double'; as in Java, the more specific 'long' overload is chosen. An 'f32'
+// widens only to 'double'.
+let overloads = new Overloads();
+print(overloads.wide(1)); // expect: wide(long)
+print(overloads.wide(1.5)); // expect: wide(double)
+let numbers = new JavaNumbers();
+print(overloads.wide(numbers.small)); // expect: wide(long)
+print(overloads.wide(numbers.total)); // expect: wide(long)
+print(overloads.wide(numbers.ratio)); // expect: wide(double)

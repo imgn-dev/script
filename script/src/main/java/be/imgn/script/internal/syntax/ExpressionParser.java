@@ -13,6 +13,8 @@ import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
+import be.imgn.script.internal.syntax.Expression.NewExpression;
+import be.imgn.script.internal.syntax.Expression.NullLiteral;
 import be.imgn.script.internal.syntax.Expression.ParenthesizedExpression;
 import be.imgn.script.internal.syntax.Expression.RangeExpression;
 import be.imgn.script.internal.syntax.Expression.StringLiteral;
@@ -207,9 +209,33 @@ final class ExpressionParser {
 
     private Expression parseCallArguments(Expression callee) {
         tokens.advance();
+        var arguments = new ArrayList<Expression>();
+        var closing = parseArguments(arguments);
+        return new CallExpression(callee, arguments, callee.span().to(closing.span()));
+    }
+
+    /// Parses `new Type(arguments)` (milestone 3 design 4.1): `new`, the name of a class and its arguments, which
+    /// are required, as in a call.
+    private Expression parseNew() {
+        var keyword = tokens.advance();
+        var name = tokens.expect(TokenKind.IDENTIFIER);
+        if (name.kind() != TokenKind.IDENTIFIER) {
+            return new ErrorExpression(keyword.span().to(name.span()));
+        }
+        var opening = tokens.expect(TokenKind.LEFT_PARENTHESIS);
+        if (opening.kind() != TokenKind.LEFT_PARENTHESIS) {
+            return new ErrorExpression(keyword.span().to(name.span()));
+        }
+        var arguments = new ArrayList<Expression>();
+        var closing = parseArguments(arguments);
+        return new NewExpression(
+                name.text(), name.span(), arguments, keyword.span().to(closing.span()));
+    }
+
+    /// Parses the arguments of a call into `arguments`, after its `(`; returns its `)`, or the token found instead.
+    private Token parseArguments(List<Expression> arguments) {
         var wasInCondition = tokens.setInCondition(false);
         try {
-            var arguments = new ArrayList<Expression>();
             while (!tokens.at(TokenKind.RIGHT_PARENTHESIS) && !tokens.statementHasError()) {
                 arguments.add(parseBinary(LOWEST_PRECEDENCE));
                 if (!tokens.at(TokenKind.COMMA)) {
@@ -217,8 +243,7 @@ final class ExpressionParser {
                 }
                 tokens.advance();
             }
-            var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
-            return new CallExpression(callee, arguments, callee.span().to(closing.span()));
+            return tokens.expect(TokenKind.RIGHT_PARENTHESIS);
         } finally {
             tokens.setInCondition(wasInCondition);
         }
@@ -227,16 +252,26 @@ final class ExpressionParser {
     private Expression parsePrimary() {
         var token = tokens.current();
         return switch (token.kind()) {
+            case IDENTIFIER -> new NameExpression(tokens.advance().text(), token.span());
+            case LEFT_PARENTHESIS -> parseParenthesized();
+            case LEFT_BRACE -> tokens.inCondition() ? reportExpectedExpression() : parseBlockExpression();
+            case IF_KEYWORD -> statements.parseIf();
+            case NEW_KEYWORD -> parseNew();
+            default -> parseLiteral();
+        };
+    }
+
+    /// Parses a literal, or reports that an expression was expected.
+    private Expression parseLiteral() {
+        var token = tokens.current();
+        return switch (token.kind()) {
             case INTEGER_LITERAL -> parseIntegerLiteral();
             case FLOAT_LITERAL -> new FloatLiteral(tokens.advance().floatValue(), token.span());
             case STRING_LITERAL -> new StringLiteral(tokens.advance().stringValue(), token.span());
             case STRING_START -> parseInterpolatedString();
             case TRUE_KEYWORD, FALSE_KEYWORD ->
                 new BooleanLiteral(tokens.advance().kind() == TokenKind.TRUE_KEYWORD, token.span());
-            case IDENTIFIER -> new NameExpression(tokens.advance().text(), token.span());
-            case LEFT_PARENTHESIS -> parseParenthesized();
-            case LEFT_BRACE -> tokens.inCondition() ? reportExpectedExpression() : parseBlockExpression();
-            case IF_KEYWORD -> statements.parseIf();
+            case NULL_KEYWORD -> new NullLiteral(tokens.advance().span());
             default -> reportExpectedExpression();
         };
     }

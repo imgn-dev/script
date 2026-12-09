@@ -1,0 +1,5 @@
+// A 'string' does not compare with an opaque 'Object', even one holding a text: string identity depends on
+// interning.
+let escapes = new Escapes();
+let left = "anything" == escapes.anything(); // expect error E0202: operator '==' cannot be applied to 'string' and '<opaque java.lang.Object>'
+let right = escapes.anything() == "anything"; // expect error E0202: operator '==' cannot be applied to '<opaque java.lang.Object>' and 'string'

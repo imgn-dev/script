@@ -1,0 +1,26 @@
+// The arguments of 'new' may branch and loop while the new object is not yet initialised: a block with a loop, and
+// 'if let' over nullable values, in the argument and in a loop inside it. An 'if let' over a mapped call cannot be
+// an argument until milestone 4 (results/nestedResultIfLet.script).
+let nobody: string? = null;
+let counter = new Counter({
+    var total = 0;
+    for step in 0..4 {
+        total += step;
+    }
+    total
+});
+print(counter.get()); // expect: 6
+let hero = new Hero(if let name = nobody { name } else { "Aria" });
+print(hero.name()); // expect: Aria
+let named = new Hero({
+    var text = "";
+    for step in 0..2 {
+        if let name = nobody {
+            text += name;
+        } else {
+            text += "x";
+        }
+    }
+    text
+});
+print(named.name()); // expect: xx

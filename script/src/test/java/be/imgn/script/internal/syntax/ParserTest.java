@@ -54,7 +54,13 @@ class ParserTest {
                 "\"x${a + 1 * b}y\" ~ \"x${(a + (1 * b))}y\"",
                 "\"${a}${\"b${c}\"}\" ~ \"${a}${\"b${c}\"}\"",
                 "\"${a}\" + b ~ (\"${a}\" + b)",
-                "\"${ {1} }\" ~ \"${{1}}\""
+                "\"${ {1} }\" ~ \"${{1}}\"",
+                "new Hero(\"Aria\") ~ new Hero(\"Aria\")",
+                "new Probe() ~ new Probe()",
+                "new Counter(1, ) ~ new Counter(1)",
+                "new Counter(1).plus(2).value ~ new Counter(1).plus(2).value",
+                "-new Counter(1).value ~ (-new Counter(1).value)",
+                "new A(new B(a + 1)) ~ new A(new B((a + 1)))"
             })
     void expressionsFollowThePrecedenceTable(String source, String expectedTree) {
         assertThat(SyntaxPrinter.print(parseExpression(source))).isEqualTo(expectedTree);
@@ -101,6 +107,27 @@ class ParserTest {
 
         assertThat(binary.operatorSpan()).isEqualTo(new SourceSpan(3, 4));
         assertThat(binary.span()).isEqualTo(new SourceSpan(0, 7));
+    }
+
+    @Test
+    void newNeedsATypeNameAndArguments() {
+        parse("print(new 1);\nprint(new Hero);\nprint(new Hero(1);");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "expected an identifier, found integer literal",
+                        "expected '(', found ')'",
+                        "expected ')', found ';'");
+    }
+
+    @Test
+    void newKeepsTheSpanOfItsTypeName() {
+        var construction = (Expression.NewExpression) parseExpression("new  Hero(1)");
+
+        assertThat(construction.typeName()).isEqualTo("Hero");
+        assertThat(construction.typeSpan()).isEqualTo(new SourceSpan(5, 9));
+        assertThat(construction.span()).isEqualTo(new SourceSpan(0, 12));
     }
 
     @Test
@@ -202,7 +229,16 @@ class ParserTest {
                 "for i in (0..n) { } ~ for i in [(0 .. n)] {}",
                 "while true { break; } ~ while true {break;}",
                 "while true { continue; } ~ while true {continue;}",
-                "let r = 0..1 < 2; ~ let r = ((0 .. 1) < 2);"
+                "let r = 0..1 < 2; ~ let r = ((0 .. 1) < 2);",
+                "let m: Monster? = null; ~ let m: Monster? = null;",
+                "var s: string? = s == null; ~ var s: string? = (s == null);",
+                "if let m = find(id) { } ~ if let m = find(id) {}",
+                "if let _ = a.b { } else { } ~ if let _ = a.b {} else {}",
+                "if let Ok(n) = parse(t) { n } ~ if let Ok(n) = parse(t) {n}",
+                "if let Err(_) = parse(t) { } ~ if let Err(_) = parse(t) {}",
+                "if let x = a == b { } ~ if let x = (a == b) {}",
+                "if a { } else if let x = b { } else if c { } ~ if a {} elif let x = b {} elif c {}",
+                "let v = if let x = m { x } else { 0 }; ~ let v = if let x = m {x} else {0};"
             })
     void statementsAndBlocksHaveTheExpectedShape(String source, String expectedTree) {
         var module = parse(source);
@@ -220,7 +256,9 @@ class ParserTest {
                 "fn f() { } ~ fn f() {}",
                 "export fn update(delta: f32, n: i32) -> f32 { return delta; } ~ "
                         + "export fn update(delta: f32, n: i32) -> f32 {return delta;}",
-                "fn f(a: i32,) { return; } ~ fn f(a: i32) {return;}"
+                "fn f(a: i32,) { return; } ~ fn f(a: i32) {return;}",
+                "fn f(a: Monster?, b: string) -> string? { return null; } ~ "
+                        + "fn f(a: Monster?, b: string) -> string? {return null;}"
             })
     void functionsHaveTheExpectedShape(String source, String expectedTree) {
         var module = parse(source);
@@ -298,6 +336,43 @@ class ParserTest {
         var ifExpression = ((Statement.IfStatement) module.items().getFirst()).ifExpression();
         assertThat(ifExpression.arms()).hasSize(3);
         assertThat(ifExpression.elseBlock()).isNotNull();
+    }
+
+    @Test
+    void theScrutineeOfAnIfLetEndsBeforeTheBlock() {
+        parse("if let x = y { } if let x = ({ y }) { }");
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "if let 1 = x { } ~ 8",
+                "if let a.b = x { } ~ 8",
+                "if let Some(y) = x { } ~ 8",
+                "if let Ok(y) | Err(y) = x { } ~ 8",
+                "if let Point { y, .. } = x { } ~ 8",
+                "if let 1 { } ~ 8"
+            })
+    void anUnsupportedPatternIsReportedOnceAndItsStatementDropped(String source, int column) {
+        var module = parse(source + "\nprint(1);");
+
+        assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
+            assertThat(diagnostic.code()).isEqualTo("E0246");
+            assertThat(diagnostic.location().column()).isEqualTo(column);
+        });
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo("print(1);"));
+    }
+
+    @Test
+    void aPatternWithoutEqualSignIsAMissingEqualSign() {
+        parse("if let x { y = 1; }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '=', found '{'");
     }
 
     @Test

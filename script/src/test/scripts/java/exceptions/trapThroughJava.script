@@ -1,0 +1,10 @@
+// A trap raised by script code that Java called back passes through the Java call unchanged.
+// setup: function callingBack
+// module: bomb
+export fn explode() {
+    let zero = 0;
+    print(1 / zero); // expect trap: integer division by zero
+}
+// module: game
+let failing = callingBack();
+failing.callBack("bomb", "explode");

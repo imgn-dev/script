@@ -1,0 +1,6 @@
+// The constants of an enum are its static fields: never null, compared by identity.
+let north = Direction.NORTH;
+print(north.degrees()); // expect: 0
+print(Direction.WEST.degrees()); // expect: 270
+print(north == Direction.NORTH); // expect: true
+print(north == Direction.SOUTH); // expect: false

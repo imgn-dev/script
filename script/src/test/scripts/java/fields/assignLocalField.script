@@ -1,0 +1,9 @@
+// A field of an object held by a local is assigned.
+{
+    let counter = new Counter(1);
+    counter.value = 4;
+    print(counter.value); // expect: 4
+    var other = new Counter(2);
+    other.value = other.value * 10;
+    print(other.value); // expect: 20
+}

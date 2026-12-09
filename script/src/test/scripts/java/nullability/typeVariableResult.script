@@ -1,0 +1,7 @@
+// A result of a type variable is nullable, of its bound's type.
+// module: reading
+let nullness = Nullness.holding("Aria");
+let held: Entity? = nullness.held();
+print(held == null); // expect: false
+// module: using
+print(Nullness.holding("Aria").held().name()); // expect error E0243: 'Entity?' may be null; check it with 'if let' before using its members

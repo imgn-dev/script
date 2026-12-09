@@ -1,0 +1,5 @@
+// Overloads of different arities: the call's number of arguments chooses one.
+let overloads = new Overloads();
+print(overloads.arity()); // expect: arity()
+print(overloads.arity(1)); // expect: arity(int)
+print(overloads.arity(1, 2)); // expect: arity(int, int)

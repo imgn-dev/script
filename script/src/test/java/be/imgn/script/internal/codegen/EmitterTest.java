@@ -7,6 +7,7 @@ import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.SandboxAudit;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -95,7 +96,8 @@ class EmitterTest {
     void generatedClassesVerify() {
         var bytes = compiledBytes("print(1 < 2 && 2.0 >= 1.5 || \"a\" != \"b\");\nprint(-(7 % 3) + 4 / 2);");
 
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
     }
 
     @Test
@@ -117,7 +119,8 @@ class EmitterTest {
     void aVariableInALoopThatNeverEndsStillHasABoundScope() {
         var bytes = compiledBytes("while true { let x = 1; print(x); }");
 
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
         assertThat(localVariables(ClassFile.of().parse(bytes))).containsExactly("x:I");
     }
 
@@ -133,7 +136,8 @@ class EmitterTest {
                 while true { }
                 """);
 
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
     }
 
     @Test
@@ -141,6 +145,30 @@ class EmitterTest {
         var model = compile("for i in 0..3 { print(i); }");
 
         assertThat(localVariables(model)).containsExactly("i:I");
+    }
+
+    @Test
+    void anIfLetBindingIsDescribedButNotItsHiddenScrutinee() {
+        var model = compile(
+                "{ let maybe: string? = \"a\"; if let text = maybe { print(text); } else if let _ = maybe { } }");
+
+        assertThat(localVariables(model)).containsExactly("text:Ljava/lang/String;", "maybe:Ljava/lang/String;");
+    }
+
+    @Test
+    void ifLetArmsVerifyAndFreeTheirSlotsForTheNextArm() {
+        var bytes = compiledBytes("""
+                {
+                    let maybe: string? = "a";
+                    if let text = maybe { print(text); } else if let other = maybe { let n = 1; print(n); }
+                    print(1 + if let text = maybe { text.length } else if let _ = maybe { 2 } else { 3 });
+                    while true { if let text = maybe { break; } else { continue; } }
+                }
+                """);
+
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
+        assertThat(localVariableSlots(ClassFile.of().parse(bytes))).containsExactlyInAnyOrder(0, 2, 2, 3, 2, 2);
     }
 
     @Test
@@ -158,7 +186,8 @@ class EmitterTest {
                 while true { continue; }
                 """);
 
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
     }
 
     @Test
@@ -207,7 +236,8 @@ class EmitterTest {
                 early(true);
                 """);
 
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
         assertThat(localVariablesOf(method(ClassFile.of().parse(bytes), "last")))
                 .containsExactlyInAnyOrder("n:I", "t:I", "u:I");
     }
@@ -222,7 +252,7 @@ class EmitterTest {
                 Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
         assertThat(bag.hasErrors()).isFalse();
 
-        assertThatThrownBy(() -> ModuleClassEmitter.emit(module))
+        assertThatThrownBy(() -> ModuleClassEmitter.emit(module, JavaClasses.EMPTY))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("dead code");
     }
@@ -291,7 +321,8 @@ class EmitterTest {
                 var late = { while true { } 1 };
                 """);
 
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
         assertThat(SandboxAudit.violations(bytes)).isEmpty();
     }
 
@@ -350,7 +381,8 @@ class EmitterTest {
                 .filteredOn(ConstantDynamicEntry.class::isInstance)
                 .extracting(constant -> ((ConstantDynamicEntry) constant).name().stringValue())
                 .containsExactly("character$current$MOD", "character$current$MOD");
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
         assertThat(SandboxAudit.violations(bytes)).isEmpty();
     }
 
@@ -395,7 +427,8 @@ class EmitterTest {
                     .satisfies(argument ->
                             assertThat(((IntegerEntry) argument).intValue()).isZero());
         }
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
         assertThat(SandboxAudit.violations(bytes)).isEmpty();
     }
 
@@ -429,7 +462,8 @@ class EmitterTest {
                         + ((InvokeInstruction) element).typeSymbol().descriptorString())
                 .toList();
         assertThat(calls).containsExactly("rangeF32(FF)F");
-        assertThat(ModuleClassEmitter.classFileApi().verify(bytes)).isEmpty();
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
         assertThat(SandboxAudit.violations(bytes)).isEmpty();
     }
 

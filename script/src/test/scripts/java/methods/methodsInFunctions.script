@@ -1,0 +1,8 @@
+// Objects are passed to script functions, which call their methods.
+fn bump(counter: Counter, times: i32) -> i32 {
+    for i in 0..times {
+        counter.increment();
+    }
+    return counter.get();
+}
+print(bump(new Counter(0), 3)); // expect: 3

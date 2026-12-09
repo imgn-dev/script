@@ -1,0 +1,27 @@
+// 'else if let' over results continues a chain, mixed with other arms: the first arm whose outcome holds runs, and
+// the calls of the arms before it run once each, in order.
+// setup: class Quests map find: NotFoundException, launch: RuleException
+let quests = new Quests(1);
+let nullness = Nullness.holding("Aria");
+fn choose(first: string, second: string, heroFound: bool) -> string {
+    return if let Ok(place) = quests.find(first) {
+        "first: ${place}"
+    } else if let Err(error) = quests.find(second) {
+        "second failed: ${error.reason()}"
+    } else if let hero = nullness.maybeHero(heroFound) {
+        "hero: ${hero.name()}"
+    } else if let Ok(_) = quests.launch(1) {
+        "started"
+    } else {
+        "nothing"
+    };
+}
+print(choose("dragon", "goblin", true)); // expect: first: the dragon's lair
+print(choose("goblin", "orc", true)); // expect: second failed: no quest named orc
+print(choose("goblin", "dragon", true)); // expect: hero: Maybe
+print(choose("goblin", "dragon", false)); // expect: started
+if let Err(_) = quests.find("dragon") {
+    print("unreachable");
+} else if let Err(error) = quests.launch(-5) {
+    print(error.reason()); // expect: cannot launch at -5
+}

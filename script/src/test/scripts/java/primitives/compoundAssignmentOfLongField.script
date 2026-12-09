@@ -1,0 +1,8 @@
+// A compound assignment applies a script operator to the field's value, which a Java 'long' or 'double' is not:
+// read it with a result form and assign the result instead.
+let numbers = new JavaNumbers();
+numbers.total += 1; // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+JavaNumbers.ticks -= 1; // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+numbers.ratio *= 2.0; // expect error E0245: a Java 'double' is not a script type; convert it with 'f32.fromDouble'
+numbers.small += 1; // expect error E0245: a Java 'short' is not a script type; convert it with 'i32.fromShort'
+numbers.total = i32.fromLong(numbers.total) + 1;

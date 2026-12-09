@@ -1,0 +1,11 @@
+// 'if let' used as a value has the value of the block that runs; its branches unify as an 'if's do, to the wider type.
+let nullness = Nullness.holding("Aria");
+let first = if let hero = nullness.maybeHero(true) { hero.name() } else { "nobody" };
+let second = if let hero = nullness.maybeHero(false) { hero.name() } else { "nobody" };
+print(first); // expect: Maybe
+print(second); // expect: nobody
+let rock: Entity = new Entity("Rock");
+let someone = if let hero = nullness.maybeHero(false) { hero } else { rock };
+print(someone.name()); // expect: Rock
+let maybe = if let hero = nullness.maybeHero(true) { nullness.maybeHero(false) } else { null };
+print(maybe == null); // expect: true

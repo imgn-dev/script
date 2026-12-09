@@ -7,15 +7,22 @@ import be.imgn.script.testsuite.Expectation.ExpectedTrap;
 import java.util.List;
 import java.util.Optional;
 
-/// A parsed test file: its module and snippet sections, each with the setup steps performed before it, and its
-/// expectations.
+/// A parsed test file: the class directives of its engine, its module and snippet sections, each with the setup
+/// steps performed before it, and its expectations.
 ///
 /// @param sourceName the file's path relative to the suite root, used as the source name of every section
+/// @param classDirectives the `// setup: class` directives, in file order; when there are any, the file runs on an
+///     engine of its own
 /// @param sections the modules to load and the snippets to evaluate, in order
 /// @param expectations every expectation, in file order
-record TestScript(String sourceName, List<Section> sections, List<Expectation> expectations) {
+record TestScript(
+        String sourceName,
+        List<ClassDirective> classDirectives,
+        List<Section> sections,
+        List<Expectation> expectations) {
 
     TestScript {
+        classDirectives = List.copyOf(classDirectives);
         sections = List.copyOf(sections);
         expectations = List.copyOf(expectations);
     }

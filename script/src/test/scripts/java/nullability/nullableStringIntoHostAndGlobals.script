@@ -1,0 +1,6 @@
+// Host functions and global variables of type 'string' do not accept a 'string?' either.
+// setup: function greet
+// setup: variable title: string = "hero"
+let maybe: string? = "a";
+print(greet(maybe)); // expect error E0210: expected a value of type 'string', found 'string?'
+title = maybe; // expect error E0210: expected a value of type 'string', found 'string?'

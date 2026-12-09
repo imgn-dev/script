@@ -2,12 +2,15 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.DefinitionRecord;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.Signature.ClassSignature;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
@@ -15,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /// The state the statement and expression binders share while they check one module: the diagnostics, the current
@@ -49,6 +53,13 @@ final class BindingContext {
     /// one (design 5.4).
     private int valueDepth;
 
+    /// Whether the operand stack is empty where the code being bound runs (milestone 3 design 6.3): only there can
+    /// an `if let` over a `Result` be, since the handler of a mapped exception resumes with an empty stack. It is
+    /// set at the start of the top-level statements and of a snippet, as the context starts, and of every function
+    /// body; binding an expression's operands, the value of an assignment to anything but a local, or of a compound
+    /// assignment, and a module variable's initialiser clear it while they are bound.
+    private boolean stackEmpty = true;
+
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
         this.diagnostics = diagnostics;
         this.globals = globals;
@@ -75,6 +86,25 @@ final class BindingContext {
     /// Returns whether `path` is a namespace of the global scope.
     boolean isGlobalNamespace(String path) {
         return globals.isNamespace(path);
+    }
+
+    /// Returns whether `path` is a declared Java class of the global scope (milestone 3 design 1.4).
+    boolean isGlobalClass(String path) {
+        return globalClass(path) != null;
+    }
+
+    /// Returns the declared Java class whose script name is `path`, or `null` if `path` is not one.
+    @Nullable
+    DeclaredClass globalClass(String path) {
+        var definition = globals.lookup(path);
+        return definition != null && definition.signature() instanceof ClassSignature(var declaredClass)
+                ? declaredClass
+                : null;
+    }
+
+    /// Returns the Java classes of the engine, with the members scripts can use (milestone 3 design 2).
+    JavaClasses javaClasses() {
+        return globals.javaClasses();
     }
 
     /// Returns whether `name` is looked up in the global scope: no local, constant, function or module variable of
@@ -185,6 +215,22 @@ final class BindingContext {
         valueDepth++;
     }
 
+    /// Returns whether the operand stack is empty where the code being bound runs (milestone 3 design 6.3).
+    boolean stackEmpty() {
+        return stackEmpty;
+    }
+
+    /// Returns what `binder` binds with the stack-empty flag set to `empty`, then restores the flag.
+    <T> T withStackEmpty(boolean empty, Supplier<T> binder) {
+        var enclosing = stackEmpty;
+        stackEmpty = empty;
+        try {
+            return binder.get();
+        } finally {
+            stackEmpty = enclosing;
+        }
+    }
+
     void exitValue() {
         valueDepth--;
     }
@@ -208,11 +254,30 @@ final class BindingContext {
         return valueDepth > loop.valueDepth();
     }
 
-    /// Resolves a type annotation; reports and returns the error type for a name that is not a type of this milestone.
+    /// Resolves a type annotation; reports and returns the error type for a name that is not a type of this milestone,
+    /// and for `?` after a type that cannot be nullable (milestone 3 design 3.1).
     Type resolveType(TypeSyntax type) {
+        var named = resolveTypeName(type);
+        if (!type.nullable() || named.isError()) {
+            return named;
+        }
+        if (!NullableType.canBeNullable(named)) {
+            report(DiagnosticCode.NOT_NULLABLE_TYPE, type.span());
+            return BuiltinType.ERROR;
+        }
+        return new NullableType(named);
+    }
+
+    /// Resolves the name of a type annotation: a built-in type, then a Java class the engine declares, which is a
+    /// definition of the global scope (milestone 3 design 1.4). Local names never hide a type.
+    private Type resolveTypeName(TypeSyntax type) {
         var builtin = TYPES_BY_NAME.get(type.name());
         if (builtin != null) {
             return builtin;
+        }
+        var definition = globals.lookup(type.name());
+        if (definition != null && definition.signature() instanceof ClassSignature(var declaredClass)) {
+            return new JavaClassType(declaredClass);
         }
         var predeclared = PredeclaredNames.lookup(type.name());
         if (predeclared != null && !predeclared.available() && predeclared.kind() == NameKind.TYPE) {
@@ -241,21 +306,32 @@ final class BindingContext {
     }
 
     /// Returns `expression`, or an erroneous expression after reporting that it has no value when it is of the unit
-    /// type.
+    /// type, or that its value is a Java primitive that is not a script type (milestone 3 design 4.5): an argument
+    /// form (`i32.toShort(x)`) used elsewhere than as a Java argument (E0250), or the value of a Java call or field
+    /// read (E0245).
     BoundExpression requireValue(BoundExpression expression) {
         if (expression.type() == BuiltinType.UNIT) {
             report(DiagnosticCode.NO_VALUE, expression.span());
             return new BoundExpression.ErrorExpression(expression.span());
         }
+        var argumentForm = JavaConversionForm.argumentFormOf(expression);
+        if (argumentForm != null) {
+            report(DiagnosticCode.ARGUMENT_FORM_MISPLACED, expression.span(), argumentForm.qualifiedName());
+            return new BoundExpression.ErrorExpression(expression.span());
+        }
+        if (expression.type() instanceof JavaPrimitiveType(var kind)) {
+            report(DiagnosticCode.JAVA_PRIMITIVE_VALUE, expression.span(), kind.javaName(), kind.conversionForms());
+            return new BoundExpression.ErrorExpression(expression.span());
+        }
         return expression;
     }
 
-    /// Returns `expression`, or an erroneous expression after reporting that it does not have the `expected` type.
-    /// An expression of the error type passes silently.
+    /// Returns `expression`, or an erroneous expression after reporting that its type is not assignable to the
+    /// `expected` type (milestone 3 design 3.2). An expression of the error type passes silently.
     BoundExpression requireType(BoundExpression expression, Type expected) {
         var value = requireValue(expression);
         var type = value.type();
-        if (type.isError() || expected.isError() || type == expected) {
+        if (type.isError() || expected.isError() || Assignability.isAssignable(type, expected)) {
             return value;
         }
         report(DiagnosticCode.TYPE_MISMATCH, value.span(), expected.displayName(), type.displayName());

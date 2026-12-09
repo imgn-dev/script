@@ -1,0 +1,4 @@
+// The static type of an argument chooses the overload, not the class of its value at run time.
+let overloads = new Overloads();
+let entity: Entity = new Hero("Aria");
+print(overloads.pick(entity)); // expect: pick(Entity)

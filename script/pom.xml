@@ -16,6 +16,12 @@
   <name>Script</name>
   <description>A statically typed game scripting language for Java hosts, compiled to JVM bytecode.</description>
 
+  <properties>
+    <!-- Public fields of test fixtures, which generated script code reaches, carry
+         this annotation (docs/milestones/03-java-integration/plan.md, amendment 34). -->
+    <checkstyle.visibility.ignoredAnnotations>be.imgn.script.testsuite.ScriptField</checkstyle.visibility.ignoredAnnotations>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>org.jspecify</groupId>

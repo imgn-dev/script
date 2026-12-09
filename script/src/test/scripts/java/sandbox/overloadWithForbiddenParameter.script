@@ -1,0 +1,4 @@
+// Of two overloads, one taking a forbidden type ('Class') is not visible: a 'Class' handed back as an 'Object' goes
+// to the other one, as Java would choose for a value of static type 'Object'.
+let escapes = new Escapes();
+print(Escapes.inspect(escapes.type())); // expect: object

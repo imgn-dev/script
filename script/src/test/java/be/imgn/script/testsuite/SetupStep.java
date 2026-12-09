@@ -1,6 +1,9 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.ScriptType;
+import java.lang.reflect.Constructor;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// A host setup step stated by a `// setup:` directive (milestone 2 design 12.1), which the standard test host performs
 /// through the public `Vm` API before the module section that follows it.
@@ -12,9 +15,27 @@ sealed interface SetupStep {
     /// `// setup: variable PATH: TYPE = VALUE` (`vm.defineVariable`), or `// setup: readonly PATH: TYPE = VALUE`
     /// (`vm.defineReadOnlyVariable`) when `readOnly`.
     ///
-    /// @param value the boxed value of the literal
-    record DefineVariable(int line, String path, ScriptType type, Object value, boolean readOnly)
-            implements SetupStep {}
+    /// @param value the boxed value of the literal, or `null` for `null` under a nullable type
+    record DefineVariable(
+            int line,
+            String path,
+            ScriptType type,
+            @Nullable Object value,
+            boolean readOnly) implements SetupStep {}
+
+    /// `// setup: object PATH = FIXTURE(ARGS)` (`vm.defineVariable`), or `// setup: readonly object PATH =
+    /// FIXTURE(ARGS)` (`vm.defineReadOnlyVariable`) when `readOnly`: a global variable of the fixture class's type
+    /// holding a new instance, created when the step is performed.
+    ///
+    /// @param constructor the fixture class's constructor that takes the arguments
+    /// @param arguments the boxed values of the literal arguments, in order
+    record DefineObject(int line, String path, Constructor<?> constructor, List<Object> arguments, boolean readOnly)
+            implements SetupStep {
+
+        public DefineObject {
+            arguments = List.copyOf(arguments);
+        }
+    }
 
     /// `// setup: constant PATH: TYPE = VALUE` (`vm.defineConstant`).
     ///

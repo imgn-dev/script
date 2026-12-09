@@ -1,0 +1,13 @@
+// An argument form gives a Java value, valid only directly as an argument of a Java call or a Java field's value.
+let small = i32.toShort(5); // expect error E0250: 'i32.toShort' can only be used directly as an argument of a Java call or the value of a Java field assignment
+print(i32.toByte(1)); // expect error E0250: 'i32.toByte' can only be used directly as an argument of a Java call or the value of a Java field assignment
+i32.toChar(65); // expect error E0250: 'i32.toChar' can only be used directly as an argument of a Java call or the value of a Java field assignment
+let sum = i32.toShort(1) + 1; // expect error E0250: 'i32.toShort' can only be used directly as an argument of a Java call or the value of a Java field assignment
+var count = 0;
+count = i32.toByte(2); // expect error E0250: 'i32.toByte' can only be used directly as an argument of a Java call or the value of a Java field assignment
+fn take(value: i32) {}
+take(i32.toChar(3)); // expect error E0250: 'i32.toChar' can only be used directly as an argument of a Java call or the value of a Java field assignment
+fn give() -> i32 {
+    return i32.toShort(4); // expect error E0250: 'i32.toShort' can only be used directly as an argument of a Java call or the value of a Java field assignment
+}
+JavaNumbers.showShort(i32.toShort(2.5)); // expect error E0210: expected a value of type 'i32', found 'f32'

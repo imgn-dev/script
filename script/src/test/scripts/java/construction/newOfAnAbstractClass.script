@@ -1,0 +1,5 @@
+// An abstract class cannot be constructed, even with a public constructor; its objects come from Java.
+// module: fromJava
+print(Strongbox.locked().contents()); // expect: gold
+// module: constructed
+let box = new Strongbox(); // expect error E0251: 'Strongbox' cannot be constructed: it is abstract

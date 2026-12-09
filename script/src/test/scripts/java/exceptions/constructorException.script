@@ -1,0 +1,3 @@
+// An exception thrown by a constructor becomes a trap at the line of 'new'.
+let fine = new Failing();
+let failing = new Failing("no reason"); // expect trap: java exception

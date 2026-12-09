@@ -1,0 +1,6 @@
+// A method accepts arguments of subclasses of its parameter types.
+let probe = new Probe();
+probe.receiveAny(new Hero("Aria"));
+probe.receiveAny("text");
+print(Entity.tagOf(new Hero("Aria"))); // expect: hero
+print(probe.received().length > 0); // expect: true

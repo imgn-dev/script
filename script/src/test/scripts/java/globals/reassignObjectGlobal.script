@@ -1,0 +1,16 @@
+// A global of a class type can be assigned another object of its class or of a subclass, at module level and in
+// functions.
+// setup: object hero = Hero("Aria")
+// setup: object rival = Hero("Bran")
+// setup: object thing = Entity("rock")
+// setup: function describe
+let first = hero;
+hero = rival;
+print(describe(hero)); // expect: Hero Bran
+print(hero == rival); // expect: true
+print(hero == first); // expect: false
+fn restore() { hero = first; }
+restore();
+print(describe(hero)); // expect: Hero Aria
+thing = hero;
+print(describe(thing)); // expect: Hero Aria

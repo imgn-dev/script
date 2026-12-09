@@ -1,0 +1,9 @@
+// The value stored in a field must be assignable to the field's type.
+let counter = new Counter(1);
+let settings = new Settings();
+counter.value = "three"; // expect error E0210: expected a value of type 'i32', found 'string'
+counter.value = 1.5; // expect error E0210: expected a value of type 'i32', found 'f32'
+settings.favourite = new Counter(2); // expect error E0210: expected a value of type 'Entity', found 'Counter'
+settings.title = 3; // expect error E0210: expected a value of type 'string', found 'i32'
+Settings.volume = true; // expect error E0210: expected a value of type 'i32', found 'bool'
+counter.value += 1.5; // expect error E0202: operator '+=' cannot be applied to 'i32' and 'f32'

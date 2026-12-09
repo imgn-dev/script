@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.JavaClasses;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class EngineTest {
@@ -128,6 +131,25 @@ class EngineTest {
         assertThatThrownBy(() -> engine.compile(null, vm.definitions())).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> engine.compile(source, null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> vm.install(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void theEngineKeepsTheModelOfItsDeclaredClasses() {
+        var engine = Engine.builder()
+                .declareClass(AtomicInteger.class)
+                .declareClass(Number.class, number -> number.name("JavaNumber"))
+                .build();
+
+        var javaClasses = engine.state().javaClasses();
+
+        assertThat(javaClasses.declaredClasses())
+                .containsExactly(
+                        new DeclaredClass(AtomicInteger.class, "AtomicInteger"),
+                        new DeclaredClass(Number.class, "JavaNumber"));
+        assertThat(javaClasses.model(AtomicInteger.class).orElseThrow().declaredSupertypes())
+                .containsExactly(new DeclaredClass(Number.class, "JavaNumber"));
+        assertThat(javaClasses.model(Number.class).orElseThrow().constructors()).isEmpty();
+        assertThat(Engine.create().state().javaClasses()).isSameAs(JavaClasses.EMPTY);
     }
 
     @Test

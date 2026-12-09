@@ -1,0 +1,5 @@
+// The binding is immutable, like a 'let' variable.
+let maybe: string? = "a";
+if let text = maybe {
+    text = "b"; // expect error E0216: cannot assign to 'text' because it is a 'let' variable
+}

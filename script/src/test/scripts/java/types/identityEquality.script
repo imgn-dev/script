@@ -1,0 +1,16 @@
+// '==' and '!=' on objects compare identity: an object is equal to itself whatever type it is seen through, and two
+// objects are different even when they look alike.
+// setup: object aria = Hero("Aria")
+// setup: object twin = Hero("Aria")
+// setup: object rock = Entity("rock")
+let alias = aria;
+let asEntity: Entity = aria;
+let asNamed: Named = aria;
+print(aria == alias); // expect: true
+print(aria == twin); // expect: false
+print(aria != twin); // expect: true
+print(asEntity == aria); // expect: true
+print(aria == asEntity); // expect: true
+print(asNamed == aria); // expect: true
+print(rock == aria); // expect: false
+print(aria != rock); // expect: true

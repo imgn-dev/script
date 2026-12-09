@@ -1,0 +1,9 @@
+// A module variable of type 'string?' starts with its initialiser's value, and can hold 'null' and strings.
+var name: string? = null;
+fn rename(to: string?) { name = to; }
+print(name == null); // expect: true
+rename("hero");
+print(name == null); // expect: false
+print(name == "hero"); // expect: true
+rename(null);
+print(name != null); // expect: false

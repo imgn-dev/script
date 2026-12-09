@@ -1,0 +1,2 @@
+// 'null' is assignable only to a nullable type, and 'string' is not one: these branches have no common type.
+let maybe: string? = if true { "a" } else { null }; // expect error E0211: 'if' branches have different types: 'string' and 'null'

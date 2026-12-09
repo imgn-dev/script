@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.internal.java.ClassLookup;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.MethodHandle;
@@ -13,27 +14,27 @@ public final class HostFunctions {
 
     private HostFunctions() {}
 
-    /// Returns the script signature of the host function `path` implemented by a handle of type `type`: each
-    /// parameter's type and the return type mapped exactly (design 1.2).
+    /// Returns the script signature of the host function `path` implemented by a handle of type `type`, on an engine
+    /// whose classes `classes` finds: each parameter's type and the return type mapped exactly (design 1.2), a
+    /// declared class to its non-null class type (milestone 3 design 1.3).
     ///
     /// @throws IllegalArgumentException if a parameter or the return type has no script type
-    public static FunctionSignature signatureOf(String path, MethodType type) {
+    public static FunctionSignature signatureOf(String path, MethodType type, ClassLookup classes) {
         var parameterTypes = new ArrayList<Type>();
         for (var index = 0; index < type.parameterCount(); index++) {
             var parameterClass = type.parameterType(index);
-            if (!HostTypes.hasScriptType(parameterClass)) {
-                throw new IllegalArgumentException("host function '" + path + "' cannot take a parameter of the Java "
-                        + "type " + parameterClass.getTypeName() + " (parameter " + (index + 1) + "): "
-                        + HostTypes.MAPPED_TYPES);
-            }
-            parameterTypes.add(HostTypes.toType(HostTypes.fromClass(parameterClass)));
+            var parameterNumber = index + 1;
+            var parameterType = HostTypes.typeOfClass(parameterClass, classes)
+                    .orElseThrow(() -> new IllegalArgumentException("host function '" + path + "' cannot take a "
+                            + "parameter of the Java type " + parameterClass.getTypeName() + " (parameter "
+                            + parameterNumber + "): " + HostTypes.MAPPED_TYPES));
+            parameterTypes.add(parameterType);
         }
         var returnClass = type.returnType();
-        if (!HostTypes.hasScriptType(returnClass)) {
-            throw new IllegalArgumentException("host function '" + path + "' cannot return the Java type "
-                    + returnClass.getTypeName() + ": " + HostTypes.MAPPED_TYPES);
-        }
-        return new FunctionSignature(parameterTypes, HostTypes.toType(HostTypes.fromClass(returnClass)));
+        var returnType = HostTypes.typeOfClass(returnClass, classes)
+                .orElseThrow(() -> new IllegalArgumentException("host function '" + path + "' cannot return the Java "
+                        + "type " + returnClass.getTypeName() + ": " + HostTypes.MAPPED_TYPES));
+        return new FunctionSignature(parameterTypes, returnType);
     }
 
     /// Returns `implementation` adapted to the script semantics of a call, after pre-linking its call shape so that

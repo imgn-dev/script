@@ -1,0 +1,19 @@
+// An 'if let' whose arms all return, with an 'else', does not complete normally, as an 'if' does; one without an
+// 'else' does.
+fn describe(maybe: string?) -> string {
+    if let text = maybe {
+        return text;
+    } else {
+        return "none";
+    }
+}
+fn length(maybe: string?) -> i32 {
+    if let text = maybe {
+        return text.length;
+    }
+    return 0;
+}
+print(describe("a")); // expect: a
+print(describe(null)); // expect: none
+print(length("abc")); // expect: 3
+print(length(null)); // expect: 0

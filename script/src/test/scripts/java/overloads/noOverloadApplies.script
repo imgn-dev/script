@@ -1,0 +1,6 @@
+// No overload accepts the arguments: the error lists their types.
+let overloads = new Overloads();
+overloads.pick(1); // expect error E0238: no form of 'pick' accepts ('i32')
+overloads.pair(1, "text"); // expect error E0238: no form of 'pair' accepts ('i32', 'string')
+overloads.show(null); // expect error E0238: no form of 'show' accepts ('null')
+overloads.arity(1, 2, 3); // expect error E0238: no form of 'arity' accepts ('i32', 'i32', 'i32')

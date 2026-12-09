@@ -1,6 +1,9 @@
 package be.imgn.script.internal.vm;
 
+import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.ConstantCallSite;
@@ -8,8 +11,9 @@ import java.lang.invoke.MethodHandle;
 import java.util.HashMap;
 import java.util.Map;
 
-/// The global definitions of an engine (design 1.3): constants and host functions that every VM of the engine starts
-/// with and cannot redefine. Immutable and thread-safe.
+/// The global definitions of an engine (design 1.3): constants, host functions and declared Java classes
+/// (milestone 3 design 1.4) that every VM of the engine starts with and cannot redefine. Immutable and
+/// thread-safe.
 ///
 /// Each host function has one [ConstantCallSite], shared by every VM of the engine: its implementation never changes,
 /// so the JIT inlines through it as through a direct call.
@@ -70,9 +74,24 @@ public final class EngineDefinitions {
             callSites.put(path, new ConstantCallSite(target));
         }
 
-        /// Returns the definitions made so far; later definitions do not change them.
+        /// Defines a declared Java class at the path of its script name (milestone 3 design 1.4).
+        ///
+        /// @throws IllegalStateException if the path is defined already or is a namespace
+        public void declareClass(DeclaredClass declaredClass) {
+            add(DefinitionRecord.newEngineDefinition(declaredClass.scriptName(), new ClassSignature(declaredClass)));
+        }
+
+        /// Returns the definitions made so far, of an engine that declares no class; later definitions do not
+        /// change them.
         public EngineDefinitions build() {
-            return new EngineDefinitions(table.snapshot(), callSites);
+            return build(JavaClasses.EMPTY);
+        }
+
+        /// Returns the definitions made so far, of an engine whose Java classes are `javaClasses`, which a VM's
+        /// definitions and their snapshots carry (milestone 3 plan, amendment 23); later definitions do not
+        /// change them.
+        public EngineDefinitions build(JavaClasses javaClasses) {
+            return new EngineDefinitions(table.snapshot().withJavaClasses(javaClasses), callSites);
         }
 
         private void add(DefinitionRecord record) {

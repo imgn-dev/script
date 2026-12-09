@@ -1,0 +1,10 @@
+// A value of a supertype is not a value of its subtypes, and unrelated classes do not mix.
+// setup: object aria = Hero("Aria")
+let entity: Entity = aria;
+let named: Named = aria;
+let back: Hero = entity; // expect error E0210: expected a value of type 'Hero', found 'Entity'
+fn heroOf(of: Named) -> Hero {
+    return of; // expect error E0210: expected a value of type 'Hero', found 'Named'
+}
+let counter: Counter = aria; // expect error E0210: expected a value of type 'Counter', found 'Hero'
+let notNamed: Named = entity; // expect error E0210: expected a value of type 'Named', found 'Entity'

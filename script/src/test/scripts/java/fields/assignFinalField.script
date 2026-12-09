@@ -1,0 +1,6 @@
+// A 'final' field cannot be assigned, static or not.
+let settings = new Settings();
+Counter.LIMIT = 5; // expect error E0216: cannot assign to 'Counter.LIMIT' because it is final
+settings.version = 2; // expect error E0216: cannot assign to 'Settings.version' because it is final
+settings.version += 1; // expect error E0216: cannot assign to 'Settings.version' because it is final
+Direction.NORTH = Direction.SOUTH; // expect error E0216: cannot assign to 'Direction.NORTH' because it is final

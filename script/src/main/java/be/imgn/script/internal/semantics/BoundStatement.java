@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
@@ -10,8 +11,8 @@ import org.jspecify.annotations.Nullable;
 /// Each statement knows whether it completes normally (design 4): whether running it can reach the next statement.
 /// The code generator relies on it to emit no jump that could never run and no label that nothing reaches.
 ///
-/// The nodes are grouped in families ([Store], [ModuleVariableStore], [GlobalVariableStore], [Looping], [Jump]) so that
-/// a stage can dispatch on a handful of cases.
+/// The nodes are grouped in families ([Store], [ModuleVariableStore], [GlobalVariableStore], [JavaFieldStore],
+/// [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
 public sealed interface BoundStatement {
 
     SourceSpan span();
@@ -61,6 +62,27 @@ public sealed interface BoundStatement {
         @Override
         default boolean completesNormally() {
             return ExpressionCompletion.completesNormally(value());
+        }
+    }
+
+    /// A statement that stores a value in a field of a Java object, or in a static field of a declared Java class
+    /// (milestone 3 design 4.1).
+    sealed interface JavaFieldStore extends BoundStatement {
+
+        /// The field, writable by scripts.
+        JavaField field();
+
+        /// The object whose field is stored, evaluated before the value, or `null` for a static field.
+        @Nullable
+        BoundExpression receiver();
+
+        /// The value stored.
+        BoundExpression value();
+
+        /// The statement completes normally when its receiver and its value do.
+        @Override
+        default boolean completesNormally() {
+            return ExpressionCompletion.allCompleteNormally(Operands.of(this));
         }
     }
 
@@ -154,6 +176,24 @@ public sealed interface BoundStatement {
             SourceSpan operatorSpan,
             SourceSpan span)
             implements GlobalVariableStore {}
+
+    /// `receiver.field = value;`, or `Type.field = value;` for a static field (without a receiver).
+    record JavaFieldAssignment(
+            JavaField field, @Nullable BoundExpression receiver, BoundExpression value, SourceSpan span)
+            implements JavaFieldStore {}
+
+    /// `receiver.field op= value;`, or `Type.field op= value;` for a static field (without a receiver), which
+    /// lowering turns into a [JavaFieldAssignment] of a [BoundExpression.Binary] that evaluates the receiver once.
+    ///
+    /// @param operatorSpan the span of the operator token, where a trap of the operation is reported
+    record JavaFieldCompoundAssignment(
+            JavaField field,
+            @Nullable BoundExpression receiver,
+            BoundBinaryOperator operator,
+            BoundExpression value,
+            SourceSpan operatorSpan,
+            SourceSpan span)
+            implements JavaFieldStore {}
 
     /// An `if` used as a statement; its blocks are statement blocks, and it may have no `else`.
     record If(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock, boolean completesNormally, SourceSpan span)

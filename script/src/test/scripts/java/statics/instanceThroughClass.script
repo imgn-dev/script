@@ -1,0 +1,5 @@
+// An instance member is used through a value, never through its class.
+Counter.increment(); // expect error E0252: 'increment' is an instance member; use it through a value of type 'Counter'
+print(Counter.value); // expect error E0252: 'value' is an instance member; use it through a value of type 'Counter'
+let get = Counter.get; // expect error E0252: 'get' is an instance member; use it through a value of type 'Counter'
+let make = Counter.startingAt; // expect error E0207: 'Counter.startingAt' is a function and must be called

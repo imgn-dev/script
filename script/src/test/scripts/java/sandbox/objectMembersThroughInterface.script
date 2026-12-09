@@ -1,0 +1,6 @@
+// A value of a declared interface type has the interface's members only: 'getClass' and the other members of
+// 'Object', which every implementation inherits, are not among them.
+let named: Named = new Villain("Morg");
+named.getClass(); // expect error E0230: 'Named' has no member 'getClass'
+named.hashCode(); // expect error E0230: 'Named' has no member 'hashCode'
+named.toString(); // expect error E0230: 'Named' has no member 'toString'

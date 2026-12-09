@@ -1,0 +1,5 @@
+// A class renamed by its declaration is constructed under its script name.
+// setup: class Hero as Champion
+// setup: function describe
+let champion = new Champion("Aria");
+print(describe(champion)); // expect: Hero Aria

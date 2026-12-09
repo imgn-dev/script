@@ -7,22 +7,29 @@ import static java.lang.constant.ConstantDescs.CD_MethodType;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
 import static java.lang.constant.ConstantDescs.CD_boolean;
+import static java.lang.constant.ConstantDescs.CD_byte;
+import static java.lang.constant.ConstantDescs.CD_char;
 import static java.lang.constant.ConstantDescs.CD_float;
 import static java.lang.constant.ConstantDescs.CD_int;
+import static java.lang.constant.ConstantDescs.CD_long;
+import static java.lang.constant.ConstantDescs.CD_short;
 import static java.lang.constant.ConstantDescs.CD_void;
 
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
+import be.imgn.script.internal.runtime.support.JavaBoundary;
+import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
+import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.runtime.support.VmServices;
-import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.CallSite;
@@ -54,6 +61,11 @@ public final class CompilerRuntime {
     public static final ClassDesc F32_CELL = describe(F32Cell.class);
     public static final ClassDesc BOOL_CELL = describe(BoolCell.class);
     public static final ClassDesc STRING_CELL = describe(StringCell.class);
+    public static final ClassDesc REFERENCE_CELL = describe(ReferenceCell.class);
+    public static final ClassDesc JAVA_BOUNDARY = describe(JavaBoundary.class);
+    public static final ClassDesc JAVA_CONVERSIONS = describe(JavaConversions.class);
+    public static final ClassDesc EXCEPTION = describe(Exception.class);
+    public static final ClassDesc EXCEPTION_MAPPING = describe(ExceptionMapping.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -115,6 +127,10 @@ public final class CompilerRuntime {
     public static final RuntimeMember STRINGS_TRIM =
             new RuntimeMember(STRINGS, "trim", MethodTypeDesc.of(CD_String, CD_String), MemberKind.STATIC_METHOD);
 
+    /// Implements `==` on `string?` (milestone 3 design 3.3).
+    public static final RuntimeMember STRINGS_EQUALS_NULLABLE = new RuntimeMember(
+            STRINGS, "equalsNullable", MethodTypeDesc.of(CD_boolean, CD_String, CD_String), MemberKind.STATIC_METHOD);
+
     public static final RuntimeMember STRINGS_INTERPOLATE_2 = new RuntimeMember(
             STRINGS, "interpolate", MethodTypeDesc.of(CD_String, CD_String, CD_String), MemberKind.STATIC_METHOD);
 
@@ -152,6 +168,38 @@ public final class CompilerRuntime {
     public static final RuntimeMember STRING_CELL_GET = cellGet(STRING_CELL, CD_String);
 
     public static final RuntimeMember STRING_CELL_SET = cellSet(STRING_CELL, CD_String);
+
+    /// The accessors of the cells of variables of Java class, nullable and opaque types (milestone 3 design 7.3):
+    /// generated code casts what `get` returns to the variable's class.
+    public static final RuntimeMember REFERENCE_CELL_GET = cellGet(REFERENCE_CELL, CD_Object);
+
+    public static final RuntimeMember REFERENCE_CELL_SET = cellSet(REFERENCE_CELL, CD_Object);
+
+    /// The handler of every Java call (milestone 3 design 6.1): returns the trap the call's exception raises.
+    public static final RuntimeMember JAVA_BOUNDARY_TRAP =
+            new RuntimeMember(JAVA_BOUNDARY, "trap", MethodTypeDesc.of(EXCEPTION, EXCEPTION), MemberKind.STATIC_METHOD);
+
+    /// Checks a result or field value declared non-null (milestone 3 design 7.4).
+    public static final RuntimeMember JAVA_BOUNDARY_CHECK_RETURNED = new RuntimeMember(
+            JAVA_BOUNDARY, "checkReturned", MethodTypeDesc.of(CD_void, CD_Object), MemberKind.STATIC_METHOD);
+
+    /// The `string` error of a mapped exception (milestone 3 design 6.2): its message, or its class's simple name.
+    public static final RuntimeMember JAVA_BOUNDARY_MESSAGE_OF = new RuntimeMember(
+            JAVA_BOUNDARY, "messageOf", MethodTypeDesc.of(CD_String, EXCEPTION), MemberKind.STATIC_METHOD);
+
+    /// Tests whether the exception a mapped call threw is mapped (milestone 3 design 7.5).
+    public static final RuntimeMember EXCEPTION_MAPPING_MATCHES = new RuntimeMember(
+            EXCEPTION_MAPPING, "matches", MethodTypeDesc.of(CD_boolean, EXCEPTION), MemberKind.INSTANCE_METHOD);
+
+    /// The checked conversions of `i32.fromLong`, `i32.toShort`, `i32.toByte` and `i32.toChar` (milestone 3 design
+    /// 7.6), which trap when the value does not fit.
+    public static final RuntimeMember JAVA_CONVERSIONS_FROM_LONG = javaConversion("fromLong", CD_int, CD_long);
+
+    public static final RuntimeMember JAVA_CONVERSIONS_TO_SHORT = javaConversion("toShort", CD_short, CD_int);
+
+    public static final RuntimeMember JAVA_CONVERSIONS_TO_BYTE = javaConversion("toByte", CD_byte, CD_int);
+
+    public static final RuntimeMember JAVA_CONVERSIONS_TO_CHAR = javaConversion("toChar", CD_char, CD_int);
 
     /// The methods of the VM's random generator behind the namespace `random` (milestone 2 design 8.1), called on
     /// the generator, a linkage entry. Its `seed` method is not listed: scripts cannot seed the generator.
@@ -220,6 +268,7 @@ public final class CompilerRuntime {
                             STRINGS_SUBSTRING,
                             STRINGS_CONTAINS,
                             STRINGS_TRIM,
+                            STRINGS_EQUALS_NULLABLE,
                             STRINGS_INTERPOLATE_2,
                             STRINGS_INTERPOLATE_3,
                             STRINGS_INTERPOLATE_4,
@@ -233,6 +282,16 @@ public final class CompilerRuntime {
                             BOOL_CELL_SET,
                             STRING_CELL_GET,
                             STRING_CELL_SET,
+                            REFERENCE_CELL_GET,
+                            REFERENCE_CELL_SET,
+                            JAVA_BOUNDARY_TRAP,
+                            JAVA_BOUNDARY_CHECK_RETURNED,
+                            JAVA_BOUNDARY_MESSAGE_OF,
+                            EXCEPTION_MAPPING_MATCHES,
+                            JAVA_CONVERSIONS_FROM_LONG,
+                            JAVA_CONVERSIONS_TO_SHORT,
+                            JAVA_CONVERSIONS_TO_BYTE,
+                            JAVA_CONVERSIONS_TO_CHAR,
                             RANDOM_NEXT_I32,
                             RANDOM_NEXT_F32,
                             RANDOM_RANGE_I32,
@@ -244,6 +303,7 @@ public final class CompilerRuntime {
     private static final List<Class<?>> OPERAND_CLASSES = List.of(
             Object.class,
             String.class,
+            Exception.class,
             VmServices.class,
             Linkage.class,
             TextForms.class,
@@ -254,17 +314,26 @@ public final class CompilerRuntime {
             I32Cell.class,
             F32Cell.class,
             BoolCell.class,
-            StringCell.class);
+            StringCell.class,
+            ReferenceCell.class,
+            JavaBoundary.class,
+            JavaConversions.class,
+            ExceptionMapping.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
             List.of(MethodHandles.Lookup.class, Class.class, MethodType.class, CallSite.class);
 
+    /// Classes the verifier loads through a script class loader, though generated code never names them: it checks
+    /// that the catch type of a handler and the operand of `athrow` are throwables, which loads [Throwable].
+    private static final List<Class<?>> VERIFIER_ONLY_CLASSES = List.of(Throwable.class);
+
     private static final Set<ClassDesc> OPERAND_TYPES =
             OPERAND_CLASSES.stream().map(CompilerRuntime::describe).collect(Collectors.toUnmodifiableSet());
 
-    private static final Map<String, Class<?>> LOADABLE_CLASSES_BY_NAME = Stream.concat(
-                    OPERAND_CLASSES.stream(), BOOTSTRAP_ONLY_CLASSES.stream())
+    private static final Map<String, Class<?>> LOADABLE_CLASSES_BY_NAME = Stream.of(
+                    OPERAND_CLASSES.stream(), BOOTSTRAP_ONLY_CLASSES.stream(), VERIFIER_ONLY_CLASSES.stream())
+            .flatMap(Function.identity())
             .collect(Collectors.toUnmodifiableMap(Class::getName, Function.identity()));
 
     private CompilerRuntime() {}
@@ -273,6 +342,12 @@ public final class CompilerRuntime {
     private static RuntimeMember math(String name, ClassDesc result, ClassDesc... parameters) {
         return new RuntimeMember(
                 DETERMINISTIC_MATH, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the `JavaConversions` method `name`, of this result and parameter type.
+    private static RuntimeMember javaConversion(String name, ClassDesc result, ClassDesc parameter) {
+        return new RuntimeMember(
+                JAVA_CONVERSIONS, name, MethodTypeDesc.of(result, parameter), MemberKind.STATIC_METHOD);
     }
 
     /// Returns the `get` method of the cell class `cell`, whose value has the JVM type `valueType`.
@@ -303,19 +378,16 @@ public final class CompilerRuntime {
                 .findFirst();
     }
 
-    /// Returns the classes a script class loader may resolve, by binary name: the operand and bootstrap-only classes.
+    /// Returns the classes a script class loader may resolve, by binary name: the operand, bootstrap-only and
+    /// verifier-only classes.
     public static Map<String, Class<?>> loadableClasses() {
         return LOADABLE_CLASSES_BY_NAME;
     }
 
-    /// Returns the class hierarchy information the Class-File API needs to compute stack map frames and to verify
-    /// generated classes, for the runtime classes and the JDK classes.
-    public static ClassHierarchyResolver classHierarchyResolver() {
-        var supportClassesToSuperclass = OPERAND_CLASSES.stream()
-                .filter(type -> type.getPackageName().equals(Linkage.class.getPackageName()))
-                .collect(Collectors.toUnmodifiableMap(CompilerRuntime::describe, type -> CD_Object));
-        return ClassHierarchyResolver.of(Set.of(), supportClassesToSuperclass)
-                .orElse(ClassHierarchyResolver.defaultResolver());
+    /// Returns the classes generated code may use as types, in class entries and in any descriptor: [Object],
+    /// [String], [Exception] (the catch type of the handlers of Java calls) and the runtime support classes.
+    public static List<Class<?>> operandClasses() {
+        return OPERAND_CLASSES;
     }
 
     private static ClassDesc describe(Class<?> type) {

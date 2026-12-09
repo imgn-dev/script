@@ -1,0 +1,3 @@
+// A field of an unsafe generic type is read-only: erasure would let a script store any entity in it.
+let escapes = new Escapes();
+escapes.item = new Hero("Aria"); // expect error E0240: cannot assign to 'Escapes.item' because it is read-only

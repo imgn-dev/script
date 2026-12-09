@@ -191,7 +191,8 @@ class LowererTest {
                 .block();
 
         var guard = (BoundStatement.If) block.statements().get(2);
-        var condition = (BoundExpression.Binary) guard.arms().getFirst().condition();
+        var condition =
+                (BoundExpression.Binary) guard.arms().getFirst().condition().head();
         assertThat(condition.operator().name()).isEqualTo("I32_LESS_OR_EQUAL");
         var loop = (BoundStatement.Loop)
                 guard.arms().getFirst().block().statements().getFirst();

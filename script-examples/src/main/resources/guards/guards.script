@@ -1,0 +1,85 @@
+// The guards of a keep's wall at night. A thief sneaks along the wall; each tick, every guard chases the thief if it
+// sees it, goes where it heard a noise, or walks its patrol.
+//
+// The wall is the host's Java object, the read-only global `world`. Its guards, their routes, the noises they hear
+// and their alert levels are Java classes too, which the host declared on the engine: the script constructs them,
+// calls their methods and reads their constants directly, and the compiled code calls Java as Java code would.
+
+// Reads each guard's written orders, such as "2-8" for a patrol between the positions 2 and 8. A guard whose orders
+// cannot be read holds its post.
+export fn readOrders() {
+    for i in 0..world.guardCount() {
+        let guard = world.guard(i);
+        let orders = guard.orders();
+        // The host maps the parser's exception, so bad orders give an 'Err' holding its message instead of a trap.
+        // The parser has no side effects, so it is called once for each outcome.
+        if let Ok(route) = Route.parse(orders) {
+            guard.follow(route);
+        } else if let Err(problem) = Route.parse(orders) {
+            print("${guard.name()} cannot read the orders: ${problem}. Holding the post.");
+            guard.follow(new Route(guard.position(), guard.position()));
+        }
+    }
+}
+
+// One tick of the night.
+export fn tick() {
+    for i in 0..world.guardCount() {
+        think(world.guard(i));
+    }
+}
+
+fn think(guard: Guard) {
+    let thief = world.thiefPosition();
+    if World.distance(guard.position(), thief) <= Guard.SIGHT_RANGE {
+        chase(guard, thief);
+    } else if let noise = world.noiseNear(guard.position(), Guard.HEARING_RANGE) {
+        // 'noiseNear' returns null when the guard hears nothing: 'noise' exists only in this branch.
+        investigate(guard, noise);
+    } else {
+        walk(guard);
+    }
+}
+
+// An alarmed guard runs: two steps a tick, which is enough to catch a thief who walks.
+fn chase(guard: Guard, thief: i32) {
+    if guard.alert() != Alert.ALARMED {
+        guard.raise(Alert.ALARMED);
+        print("${guard.name()} spots the thief at ${thief}!");
+    }
+    guard.headFor(thief);
+    guard.step();
+    guard.step();
+    if guard.position() == thief {
+        world.catchThief(guard);
+        print("${guard.name()} catches the thief.");
+    }
+}
+
+fn investigate(guard: Guard, noise: Noise) {
+    if guard.alert() == Alert.CALM {
+        guard.raise(Alert.SUSPICIOUS);
+        print("${guard.name()} hears ${noise.source()} at ${noise.position()}.");
+    }
+    guard.headFor(noise.position());
+    guard.step();
+}
+
+// No thief in sight and nothing heard: a guard who was searching gives up once it gets where it was going, and a
+// calm one walks its patrol, turning around at each end.
+fn walk(guard: Guard) {
+    if guard.alert() != Alert.CALM && guard.position() == guard.goal() {
+        guard.raise(Alert.CALM);
+        print("${guard.name()} finds nothing and goes back to the patrol.");
+    }
+    if guard.alert() == Alert.CALM && guard.position() == guard.goal() {
+        turnAround(guard);
+    }
+    guard.step();
+}
+
+fn turnAround(guard: Guard) {
+    let route = guard.route();
+    let next = if guard.goal() == route.away() { route.home() } else { route.away() };
+    guard.headFor(next);
+}

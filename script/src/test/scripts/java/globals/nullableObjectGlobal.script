@@ -1,0 +1,12 @@
+// A global of a nullable class type can hold 'null' or an object; '== null' tells which. A read-only one keeps its
+// value.
+// setup: variable target: Hero? = null
+// setup: readonly nobody: Named? = null
+// setup: object hero = Hero("Aria")
+print(target == null); // expect: true
+target = hero;
+print(target != null); // expect: true
+print(target == hero); // expect: true
+target = null;
+print(null == target); // expect: true
+print(nobody == null); // expect: true

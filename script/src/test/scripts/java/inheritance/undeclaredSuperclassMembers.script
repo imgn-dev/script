@@ -1,0 +1,3 @@
+// The members only an undeclared superclass declares are not members of its declared subclasses.
+let hero = new Hero("Aria");
+print(hero.kind()); // expect error E0230: 'Hero' has no member 'kind'

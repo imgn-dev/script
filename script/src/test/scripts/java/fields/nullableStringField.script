@@ -1,0 +1,10 @@
+// A field of type 'string?' holds a text or 'null'.
+let settings = new Settings();
+print(settings.motto == null); // expect: true
+settings.motto = "carpe diem";
+print(settings.motto == "carpe diem"); // expect: true
+let motto: string? = settings.motto;
+settings.motto = null;
+print(settings.motto == null); // expect: true
+settings.motto = motto;
+print(settings.summary()); // expect: untitled (carpe diem), favourite: Entity rock

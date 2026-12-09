@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.GeneratedClass;
+import be.imgn.script.internal.java.JavaClasses;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
@@ -36,6 +37,11 @@ import java.util.concurrent.ConcurrentHashMap;
 /// `LambdaForm`s, and the adapters' exception path with others again, so the linker has one method per call-site
 /// kind, each with two instructions: one whose target returns normally, and one whose target throws, which ends the
 /// method with a trap.
+///
+/// A shape whose types include declared classes is linked by its erased form, with `Object` in their place, so the
+/// linker unit needs no class of the engine and one link serves every engine: the `LambdaForm`s are shared by basic
+/// type. `WarmUpCoverageTest` checks that a declared class's shape, first called deep in a recursion after a function
+/// of the same erased shape was defined, initialises no class (milestone 3 plan, amendment 22).
 final class HostCallShapes {
 
     /// The binary name of the linker unit's class; its loader is named `script:<linker>`.
@@ -78,21 +84,24 @@ final class HostCallShapes {
         if (LINKED_SHAPES.contains(shape)) {
             return;
         }
-        link(type);
+        link(shape);
         LINKED_SHAPES.add(shape);
     }
 
-    /// Generates, defines and runs the linker unit of `type`'s shape.
-    private static void link(MethodType type) {
-        var normalTarget = HostCallAdapter.adapt(normalTarget(type));
-        var throwingTarget = HostCallAdapter.adapt(throwingTarget(type));
+    /// Generates, defines and runs the linker unit of `shape`, an erased type: its calls pass and return only
+    /// primitives and [Object]s, so the linker never names a host class (milestone 3 plan, amendment 2), and its
+    /// loader sees only the runtime library.
+    private static void link(MethodType shape) {
+        var normalTarget = HostCallAdapter.adapt(normalTarget(shape));
+        var throwingTarget = HostCallAdapter.adapt(throwingTarget(shape));
         var linkageTable = List.<Object>of(
                 new MutableCallSite(normalTarget),
                 new MutableCallSite(throwingTarget),
                 new ConstantCallSite(normalTarget),
                 new ConstantCallSite(throwingTarget));
-        var linkerClass = new GeneratedClass(LINKER_CLASS_NAME, linkerClassBytes(type));
-        var loader = ModuleInstaller.defineUnit(LINKER_UNIT_NAME, List.of(linkerClass), linkageTable);
+        var linkerClass = new GeneratedClass(LINKER_CLASS_NAME, linkerClassBytes(shape));
+        var loader = ModuleInstaller.defineUnit(
+                LINKER_UNIT_NAME, List.of(linkerClass), linkageTable, CompilerRuntime.loadableClasses());
         runToTrap(loader, MUTABLE_METHOD_NAME);
         runToTrap(loader, CONSTANT_METHOD_NAME);
     }
@@ -115,10 +124,10 @@ final class HostCallShapes {
         throw new IllegalStateException("the call-shape linker's throwing host function did not trap");
     }
 
-    /// Returns the class of the linker unit of `type`'s shape, for tests that verify and audit it.
-    static byte[] linkerClassBytes(MethodType type) {
-        var callType = type.describeConstable().orElseThrow();
-        return ModuleClassEmitter.classFileApi()
+    /// Returns the class of the linker unit of `shape`, an erased type, for tests that verify and audit it.
+    static byte[] linkerClassBytes(MethodType shape) {
+        var callType = shape.describeConstable().orElseThrow();
+        return ModuleClassEmitter.classFileApi(JavaClasses.EMPTY)
                 .build(
                         ClassDesc.of(LINKER_CLASS_NAME),
                         classBuilder -> classBuilder
@@ -170,13 +179,13 @@ final class HostCallShapes {
         }
     }
 
-    /// Returns a handle of type `type` that returns at once: the default value of its return type, or `""` for a
-    /// `String`, which the adapter would reject as `null`.
-    private static MethodHandle normalTarget(MethodType type) {
-        if (type.returnType() == String.class) {
-            return MethodHandles.dropArguments(MethodHandles.constant(String.class, ""), 0, type.parameterList());
+    /// Returns a handle of the erased type `shape` that returns at once: the default value of its return type, or
+    /// an object for a reference, which the adapter would reject as `null`.
+    private static MethodHandle normalTarget(MethodType shape) {
+        if (shape.returnType() == Object.class) {
+            return MethodHandles.dropArguments(MethodHandles.constant(Object.class, ""), 0, shape.parameterList());
         }
-        return MethodHandles.empty(type);
+        return MethodHandles.empty(shape);
     }
 
     /// Returns a handle of type `type` that throws an exception, which the adapter turns into a trap.

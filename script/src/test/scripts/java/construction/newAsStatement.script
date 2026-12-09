@@ -1,0 +1,5 @@
+// 'new' used as a statement constructs the object and discards it.
+let probe = new Probe();
+new Probe();
+new Hero("Aria");
+print(probe.received() == ""); // expect: true

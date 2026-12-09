@@ -1,23 +1,29 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
+import be.imgn.script.internal.runtime.support.JavaBoundary;
+import be.imgn.script.internal.runtime.support.JavaConversions;
+import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.runtime.support.VmServices;
+import be.imgn.script.internal.runtime.support.WarmUpTarget;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
-import be.imgn.script.internal.vm.EngineState;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -41,7 +47,8 @@ import org.jspecify.annotations.Nullable;
 /// large angles of `sin`) must be run here too.
 ///
 /// It runs from the static initialiser of [WarmUp], before the first [VmRuntime] is created, and installs its modules
-/// through a [VmRuntime] of its own, as a VM installs any module.
+/// through a [VmRuntime] of its own, as a VM installs any module: the runtime of a VM of an internal engine that
+/// declares [WarmUpTarget], so that a module also runs Java calls (milestone 3 design 10).
 final class RuntimeWarmUp {
 
     /// The seed of the generator of [#warmUpRandom(List)].
@@ -55,30 +62,34 @@ final class RuntimeWarmUp {
     /// (`FdLibm.RemPio2` and `FdLibm.KernelRemPio2`), whose classes a small angle leaves uninitialised.
     private static final float LARGE_ANGLE = 0x1p30f;
 
-    /// A module that prints, calls a function, reads and writes a module variable of each type and a global
-    /// variable, calls host functions, draws from the random generator, and traps, for the paths only generated
-    /// code reaches: the first execution of each `ldc` of a linkage entry (the VM's services and generator, a cell
-    /// of each class, a global's cell) resolves a dynamic constant through `Linkage.entry`, which links method
-    /// handles and spins `LambdaForm` classes; the first call of a host function links its `invokedynamic` through
-    /// `Linkage.callSite`, and a call after the host function was redefined goes through its retargeted call site;
-    /// installation creates the cells and the call site of the exported function; a variable's initialiser method
-    /// runs; and a trap raised under script frames builds script stack frames.
+    /// A module that prints, calls a function, reads and writes a module variable of each cell class (a `string?`
+    /// one compared with `null` and with a `string`) and a global variable, calls host functions, draws from the
+    /// random generator, and traps, for the paths only generated code reaches: the first execution of each `ldc` of
+    /// a linkage entry (the VM's services and generator, a cell of each class, a global's cell) resolves a dynamic
+    /// constant through `Linkage.entry`, which links method handles and spins `LambdaForm` classes; the first call
+    /// of a host function links its `invokedynamic` through `Linkage.callSite`, and a call after the host function
+    /// was redefined goes through its retargeted call site; installation creates the cells and the call site of the
+    /// exported function; a variable's initialiser method runs; and a trap raised under script frames builds script
+    /// stack frames.
     private static final String MODULE = """
             var calls = 0;
             var ratio = 0.5;
             var ready = false;
             var label = "warm";
+            var maybe: string? = null;
             game.level += 1;
             fn inverse(n: i32) -> i32 {
                 calls += 1;
                 ratio = ratio * 2.0;
                 ready = !ready;
                 label = label + "ed";
+                maybe = label;
                 return 1 / n;
             }
             export fn identity(n: i32) -> i32 { return n; }
             print(inverse(1));
             print("${calls} ${ratio} ${ready} ${label} ${game.level}");
+            print(maybe == null || maybe != label);
             print(warm.twice(2));
             warm.retarget();
             print(warm.twice(2));
@@ -92,6 +103,55 @@ final class RuntimeWarmUp {
 
     /// A module whose host function returns `null` for a `string`: the adapter creates a `java returned null` trap.
     private static final String NULL_RESULT_MODULE = "print(warm.nothing());";
+
+    /// A module of Java calls on [WarmUpTarget], which the warm-up's engine declares (milestone 3 design 10). It
+    /// constructs the class, calls instance and static methods, reads a field, which checks the value for `null`,
+    /// keeps an object in a `ReferenceCell` variable and narrows it with `if let`, runs each conversion form, and
+    /// takes the `Ok` and the `Err` of mapped calls, with a `string` error (the first load of an exception
+    /// mapping's linkage constant, its handler, `messageOf`) and with an error of a declared class (the handler's
+    /// `checkcast`). Its exported functions trap: through an exception no mapping covers, through one a mapped call
+    /// does not match, and on a `null` result under a non-null type.
+    private static final String JAVA_MODULE = """
+            let target = new WarmUpTarget(1);
+            var kept: WarmUpTarget? = null;
+            kept = target;
+            if let held = kept {
+                print(held.next() + WarmUpTarget.twice(2));
+            }
+            print(WarmUpTarget.NAME);
+            print(i32.fromLong(WarmUpTarget.widen(3)) + i32.wrapLong(WarmUpTarget.widen(4)));
+            print(f32.fromDouble(WarmUpTarget.halve(1)));
+            print(i32.fromShort(WarmUpTarget.echoShort(i32.toShort(5))));
+            print(i32.fromByte(WarmUpTarget.echoByte(i32.toByte(6))));
+            print(i32.fromChar(WarmUpTarget.echoChar(i32.toChar(7))));
+            if let Ok(number) = target.parse("8") {
+                print(number);
+            }
+            if let Err(message) = target.parse("eight") {
+                print(message);
+            }
+            if let Ok(code) = target.refuse(0) {
+                print(code);
+            }
+            if let Err(refusal) = target.refuse(9) {
+                print(refusal.code());
+            }
+            export fn fail() {
+                target.fail();
+            }
+            export fn refuseWrongly() -> i32 {
+                if let Ok(code) = target.refuse(-1) {
+                    return code;
+                }
+                return 0;
+            }
+            export fn nothing() -> string {
+                return target.nothing();
+            }
+            """;
+
+    /// The exported functions of [#JAVA_MODULE], each of which traps.
+    private static final List<String> TRAPPING_JAVA_FUNCTIONS = List.of("fail", "refuseWrongly", "nothing");
 
     /// A module that installs, so that the host can call its exported function through a typed entry point and
     /// through a boxed call.
@@ -114,11 +174,12 @@ final class RuntimeWarmUp {
 
     private RuntimeWarmUp() {}
 
-    /// Defines the globals the warm-up modules use in a runtime of its own, then compiles and installs each module;
-    /// returns the innermost frame of each module's trap. Then runs the host's calls into script code: the exported
+    /// Defines the globals the warm-up modules use in a runtime of its own, of an engine that declares
+    /// [WarmUpTarget], then compiles and installs each module; returns the innermost frame of each module's trap
+    /// and of the traps of the Java module's functions. Then runs the host's calls into script code: the exported
     /// function of a module, and snippets.
     private static List<ScriptStackFrame> runGeneratedCode(List<Object> results) {
-        var runtime = new VmRuntime(new EngineState(SNIPPET_CACHE_CAPACITY), _ -> {});
+        var runtime = newRuntime();
         runtime.globals().defineVariable("game.level", BuiltinType.I32, false, 1);
         runtime.globals().defineConstant("warm.bonus", BuiltinType.I32, 1);
         runtime.globals().defineConstant("warm.unused", BuiltinType.I32, 1);
@@ -134,8 +195,44 @@ final class RuntimeWarmUp {
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "NullResult", NULL_RESULT_MODULE));
+        frames.addAll(runJavaModule(runtime));
         warmUpHostCalls(runtime, results);
         warmUpSnippets(runtime, results);
+        return frames;
+    }
+
+    /// Creates a runtime as a VM of the warm-up's engine has: the engine declares [WarmUpTarget] and its exception
+    /// [WarmUpTarget.Refusal] through the internal entry that accepts the runtime library's package, maps the
+    /// exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it returns `null`.
+    private static VmRuntime newRuntime() {
+        var builder = Engine.builder().snippetCacheCapacity(SNIPPET_CACHE_CAPACITY);
+        var api = ApiAccess.factory();
+        api.declareRuntimeSupportClass(builder, WarmUpTarget.Refusal.class, _ -> {});
+        api.declareRuntimeSupportClass(
+                builder,
+                WarmUpTarget.class,
+                target -> target.nullMarked()
+                        .nonNull("nothing")
+                        .mapException("parse", NumberFormatException.class)
+                        .mapException("refuse", WarmUpTarget.Refusal.class));
+        return api.runtimeOf(builder.build().newVm(_ -> {}));
+    }
+
+    /// Compiles and installs the module of Java calls, then calls each of its functions that trap; returns the
+    /// innermost frame of each trap.
+    private static List<ScriptStackFrame> runJavaModule(VmRuntime runtime) {
+        var moduleName = MODULE_NAME + "Java";
+        runtime.install(compile(runtime, moduleName, JAVA_MODULE));
+        var frames = new ArrayList<ScriptStackFrame>();
+        for (var functionName : TRAPPING_JAVA_FUNCTIONS) {
+            try {
+                runtime.call(moduleName, functionName, new Object[0]);
+            } catch (ScriptTrap trap) {
+                frames.add(trap.scriptStackTrace().getFirst());
+                continue;
+            }
+            throw new IllegalStateException("the warm-up function " + functionName + " did not trap");
+        }
         return frames;
     }
 
@@ -204,7 +301,9 @@ final class RuntimeWarmUp {
     }
 
     private static void defineHostFunction(VmRuntime runtime, String path, MethodHandle implementation) {
-        runtime.defineFunction(path, HostFunctions.signatureOf(path, implementation.type()), implementation);
+        var signature = HostFunctions.signatureOf(
+                path, implementation.type(), runtime.engineState().javaClasses());
+        runtime.defineFunction(path, signature, implementation);
     }
 
     private static MethodHandle lookUp(String methodName, MethodType type) {
@@ -256,6 +355,60 @@ final class RuntimeWarmUp {
         var stringCell = new StringCell();
         stringCell.set("a");
         results.add(stringCell.get());
+        var referenceCell = new ReferenceCell();
+        referenceCell.set("a");
+        results.add(String.valueOf(referenceCell.get()));
+        referenceCell.set(null);
+        results.add(referenceCell.get() == null);
+    }
+
+    /// Calls the methods of the boundary with Java classes on every path: a value checked, a `null` trapping, an
+    /// exception turned into a `java exception` trap, a trap passing through, the error of a mapped exception with
+    /// and without a message, and an exception mapping matching and not matching (milestone 3 design 6.2, 7.5).
+    private static void warmUpJavaBoundary(List<Object> results) {
+        JavaBoundary.checkReturned(results);
+        try {
+            JavaBoundary.checkReturned(null);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        var exception = new IllegalStateException("the warm-up's failing Java call");
+        var trap = JavaBoundary.trap(exception);
+        results.add(trap);
+        results.add(JavaBoundary.trap(trap));
+        results.add(JavaBoundary.messageOf(exception));
+        results.add(JavaBoundary.messageOf(new IllegalArgumentException()));
+        var mapping = new ExceptionMapping(List.of(IllegalStateException.class));
+        results.add(mapping.matches(exception));
+        results.add(mapping.matches(trap));
+    }
+
+    /// Calls each checked conversion with a value that fits and with one that does not, which traps.
+    private static void warmUpJavaConversions(List<Object> results) {
+        results.add(JavaConversions.fromLong(results.size()));
+        results.add(JavaConversions.toShort(results.size()));
+        results.add(JavaConversions.toByte(1));
+        results.add(JavaConversions.toChar(1));
+        try {
+            results.add(JavaConversions.fromLong(Long.MAX_VALUE));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(JavaConversions.toShort(Integer.MAX_VALUE));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(JavaConversions.toByte(Integer.MIN_VALUE));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(JavaConversions.toChar(-1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
     }
 
     /// Calls every method of the random generator on every path: seeding, bounded draws that take the rejection
@@ -330,6 +483,10 @@ final class RuntimeWarmUp {
         results.add(TextForms.of(1f / 2));
         results.add(TextForms.of(true));
         results.add(Strings.concat("a", "b"));
+        results.add(Strings.equalsNullable(null, null));
+        results.add(Strings.equalsNullable(null, "a"));
+        results.add(Strings.equalsNullable("a", null));
+        results.add(Strings.equalsNullable("a", "a"));
         results.add("a".equals(results.getLast()));
         results.add("a".compareTo("b"));
         // Latin-1 and UTF-16 strings take different paths through the `String` methods.
@@ -372,6 +529,8 @@ final class RuntimeWarmUp {
             results.add(trap.kind());
         }
         results.add(CallDepth.trap(new StackOverflowError()).scriptStackTrace());
+        warmUpJavaBoundary(results);
+        warmUpJavaConversions(results);
         if (results.contains(null)) {
             throw new IllegalStateException("the runtime warm-up failed");
         }

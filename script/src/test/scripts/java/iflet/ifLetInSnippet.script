@@ -1,0 +1,7 @@
+// A snippet can use 'if let', as its value or as a statement.
+// setup: variable maybe: string? = "text"
+// snippet: string
+if let text = maybe { text.substring(1, 3) } else { "none" }
+// expect: ex
+// snippet: void
+if let _ = maybe { print("present"); } // expect: present

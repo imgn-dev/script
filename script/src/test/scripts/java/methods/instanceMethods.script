@@ -1,0 +1,8 @@
+// Methods of a declared class are called on its values: their results are script values.
+let counter = new Counter(1);
+counter.increment();
+counter.add(5);
+print(counter.get()); // expect: 7
+let hero = new Hero("Aria");
+print(hero.name()); // expect: Aria
+print(hero.tag()); // expect: hero

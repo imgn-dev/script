@@ -1,0 +1,4 @@
+// A method whose type variable is bounded by a parameterized type, '<L extends List<Hero>>', is not visible: the
+// bound erases to 'List', and a 'List<String>' would pass it.
+let escapes = new Escapes();
+Escapes.boundedCount(escapes.names()); // expect error E0230: 'Escapes' has no member 'boundedCount'

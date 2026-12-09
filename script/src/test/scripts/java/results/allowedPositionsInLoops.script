@@ -1,0 +1,27 @@
+// An 'if let' over a result may be the condition or body of a 'while', or the body or a bound of a 'for': each runs
+// both outcomes, the mapped exception's handler resuming where the loop goes on.
+// setup: class Quests map parse: BadInputException
+fn countWhile(limit: string) -> i32 {
+    var count = 0;
+    while (if let Ok(n) = Quests.parse(limit) { count < n } else { count < 2 }) {
+        count += 1;
+    }
+    return count;
+}
+print(countWhile("4")); // expect: 4
+print(countWhile("q")); // expect: 2
+fn sumFor(text: string) -> i32 {
+    var sum = 0;
+    for i in 0..(if let Ok(n) = Quests.parse(text) { n } else { 3 }) {
+        if let Ok(n) = Quests.parse(string(i)) { sum += n; }
+        if let Err(e) = Quests.parse("p") { sum += 100; }
+    }
+    return sum;
+}
+print(sumFor("2")); // expect: 201
+print(sumFor("o")); // expect: 303
+for i in 0..2 {
+    if let Err(e) = Quests.parse("loop") { print(e); }
+}
+// expect: not a number: loop
+// expect: not a number: loop

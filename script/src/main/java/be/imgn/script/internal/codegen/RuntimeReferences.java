@@ -55,6 +55,13 @@ final class RuntimeReferences {
         loadLinkageEntry(context, request, constantName, cellClass);
     }
 
+    /// Pushes the engine's exception mapping of the mapped Java member `request` (milestone 3 design 7.5), through a
+    /// linkage constant named `constantName`, which must be a valid name in a class file.
+    static void loadExceptionMapping(
+            EmissionContext context, LinkageRequest.ExceptionMapping request, String constantName) {
+        loadLinkageEntry(context, request, constantName, CompilerRuntime.EXCEPTION_MAPPING);
+    }
+
     /// Pushes the linkage entry of `request`, numbered at its first use in the unit. It is a dynamic constant, so after
     /// the first execution the JIT treats it as a constant.
     private static void loadLinkageEntry(

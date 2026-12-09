@@ -1,0 +1,9 @@
+// A read-only global of a class type can be read and passed on, but not assigned.
+// setup: readonly object hero = Hero("Aria")
+// setup: object other = Hero("Bran")
+// setup: function describe
+// module: reader
+let copy: Hero = hero;
+print(describe(copy)); // expect: Hero Aria
+// module: writer
+hero = other; // expect error E0240: cannot assign to 'hero' because it is read-only

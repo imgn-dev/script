@@ -1,0 +1,19 @@
+// A Java field takes what a Java parameter of its type takes: widened script values, Java values and argument forms.
+let numbers = new JavaNumbers();
+numbers.total = i32.max;
+numbers.ratio = 1.5;
+numbers.small = i32.toShort(-3);
+numbers.tiny = i32.toByte(7);
+numbers.letter = i32.toChar(66);
+numbers.scale = 2.5;
+print(numbers.fields()); // expect: 2147483647 1.5 -3 7 66 2.5
+numbers.total = i32.toByte(-1);
+numbers.ratio = 7;
+numbers.small = i32.toByte(5);
+numbers.scale = i32.toChar(1);
+print(numbers.fields()); // expect: -1 7.0 5 7 66 1.0
+numbers.total = JavaNumbers.sum(i32.max, i32.max);
+numbers.ratio = numbers.letter;
+print(numbers.fields()); // expect: 4294967294 66.0 5 7 66 1.0
+JavaNumbers.ticks = i32.min;
+print(i32.fromLong(JavaNumbers.ticks)); // expect: -2147483648

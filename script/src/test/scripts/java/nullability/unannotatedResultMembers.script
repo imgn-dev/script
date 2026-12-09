@@ -1,0 +1,4 @@
+// A result of a class outside the null-marked scope must be checked before its members are used.
+let unannotated = new Unannotated("Aria");
+print(unannotated.hero().name()); // expect error E0243: 'Hero?' may be null; check it with 'if let' before using its members
+print(Direction.NORTH.opposite().degrees()); // expect error E0243: 'Direction?' may be null; check it with 'if let' before using its members

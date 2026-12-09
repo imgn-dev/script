@@ -65,7 +65,7 @@ class VmRuntimeTest {
             if (overflowNext.getAndSet(false)) {
                 throw new StackOverflowError();
             }
-            return ModuleInstaller.defineUnit(compiled, linkageTable);
+            return ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses());
         };
         var runtime = new VmRuntime(new EngineState(1), printed::add, unitDefiner, GlobalState::addDependant);
         var module = compile("overflow", "print(\"initialised\");");
@@ -87,7 +87,11 @@ class VmRuntimeTest {
         // after the first dependency.
         var overflowNext = new AtomicBoolean(true);
         var runtime = new VmRuntime(
-                new EngineState(1), printed::add, ModuleInstaller::defineUnit, (globals, moduleName, dependencies) -> {
+                new EngineState(1),
+                printed::add,
+                (compiled, linkageTable) ->
+                        ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses()),
+                (globals, moduleName, dependencies) -> {
                     if (overflowNext.getAndSet(false)) {
                         globals.addDependant(moduleName, dependencies.subList(0, 1));
                         throw new StackOverflowError();

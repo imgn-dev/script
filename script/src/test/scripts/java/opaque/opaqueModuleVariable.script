@@ -1,0 +1,9 @@
+// An opaque value is held by a module variable and read back by functions.
+var lair = new Villain("Morg").lair();
+var base = new Hero("Aria").asBase();
+fn show() -> string {
+    let probe = new Probe();
+    probe.receiveAny(lair);
+    return probe.received() + " / " + Entity.kindOf(base);
+}
+print(show()); // expect: Morg's lair / base object

@@ -1,0 +1,7 @@
+// setup: class Escapes expose exposed, new
+// A declaration that exposes members makes only those visible.
+// module: exposed
+let escapes = new Escapes();
+print(escapes.exposed()); // expect: exposed
+// module: notExposed
+new Escapes().hidden(); // expect error E0230: 'Escapes' has no member 'hidden'

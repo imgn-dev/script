@@ -214,6 +214,7 @@ class ConstantFolderTest {
             case BoundExpression.FloatLiteral literal -> literal.value();
             case BoundExpression.BooleanLiteral literal -> literal.value();
             case BoundExpression.StringLiteral literal -> literal.value();
+            case BoundExpression.NullLiteral _ -> throw new IllegalStateException("null is never a constant");
         };
     }
 

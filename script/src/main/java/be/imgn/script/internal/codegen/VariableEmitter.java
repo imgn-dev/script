@@ -7,16 +7,24 @@ import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
+import be.imgn.script.internal.semantics.NullableType;
+import be.imgn.script.internal.semantics.OpaqueType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /// Emits the reads and stores of module and global variables (design 2.4, 3.2). A variable lives in a cell, which
 /// the code loads as a linkage entry and reads or writes with the cell's `get` and `set`: the VM creates a module
 /// variable's cell when it installs the module, and owns a global variable's. A module variable's declaration
 /// stores the result of the variable's initialiser method, `$init$<name>`, which [ModuleClassEmitter] generates.
+///
+/// A variable of a Java class, nullable or opaque type lives in a `ReferenceCell`, whose `get` returns an `Object`:
+/// the read casts it to the variable's class, unless that is `Object` (milestone 3 design 7.3).
 final class VariableEmitter {
 
     private static final Map<Type, CellClass> CELL_CLASSES = Map.of(
@@ -29,6 +37,9 @@ final class VariableEmitter {
             BuiltinType.STRING,
             new CellClass(
                     CompilerRuntime.STRING_CELL, CompilerRuntime.STRING_CELL_GET, CompilerRuntime.STRING_CELL_SET));
+
+    private static final CellClass REFERENCE_CELL_CLASS = new CellClass(
+            CompilerRuntime.REFERENCE_CELL, CompilerRuntime.REFERENCE_CELL_GET, CompilerRuntime.REFERENCE_CELL_SET);
 
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
@@ -103,6 +114,11 @@ final class VariableEmitter {
         RuntimeReferences.loadCell(context, request, constantName, cell.type());
         // Stack: value.
         RuntimeReferences.invokeVirtual(context.code(), cell.get());
+        var castClass = castClassOf(type);
+        if (castClass != null) {
+            // Stack: value, as an Object -> value, of its class.
+            context.code().checkcast(castClass);
+        }
     }
 
     private static LinkageRequest moduleVariableRequest(ModuleVariableSymbol variable) {
@@ -110,11 +126,29 @@ final class VariableEmitter {
     }
 
     private static CellClass cellClassOf(Type type) {
+        if (isReference(type)) {
+            return REFERENCE_CELL_CLASS;
+        }
         var cell = CELL_CLASSES.get(type);
         if (cell == null) {
             throw new IllegalStateException("no cell class for a variable of type " + type.displayName());
         }
         return cell;
+    }
+
+    /// Returns the class a read of a variable of `type` casts the value of its cell to, or `null` if the read needs
+    /// no cast: the cell is not a `ReferenceCell`, or the variable's class is `Object`.
+    static @Nullable ClassDesc castClassOf(Type type) {
+        if (!isReference(type)) {
+            return null;
+        }
+        var valueClass = JvmTypes.descriptorOf(type);
+        return valueClass.equals(ConstantDescs.CD_Object) ? null : valueClass;
+    }
+
+    /// Returns whether a variable of `type` lives in a `ReferenceCell`.
+    private static boolean isReference(Type type) {
+        return type instanceof JavaClassType || type instanceof NullableType || type instanceof OpaqueType;
     }
 
     private static IllegalStateException notLowered(BoundStatement statement) {

@@ -1,0 +1,4 @@
+// A Java 'long' result is not a script value: it must be converted where it is produced.
+let counter = new Counter(1);
+let n = counter.asLong(); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'
+print(counter.asLong()); // expect error E0245: a Java 'long' is not a script type; convert it with 'i32.fromLong' or 'i32.wrapLong'

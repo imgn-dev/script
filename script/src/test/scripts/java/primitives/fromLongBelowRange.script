@@ -1,0 +1,2 @@
+// 'i32.fromLong' traps when the 'long' is below 'i32.min'.
+print(i32.fromLong(JavaNumbers.sum(i32.min, -1))); // expect trap: conversion out of range

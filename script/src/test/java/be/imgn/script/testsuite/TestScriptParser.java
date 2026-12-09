@@ -13,6 +13,7 @@ import be.imgn.script.testsuite.TestScript.ModuleSection;
 import be.imgn.script.testsuite.TestScript.Section;
 import be.imgn.script.testsuite.TestScript.SnippetSection;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,9 @@ final class TestScriptParser {
     private final List<Expectation> expectations = new ArrayList<>();
     private final List<SectionStart> sectionStarts = new ArrayList<>();
     private final List<SetupStep> setupSteps = new ArrayList<>();
+    private final List<ClassDirective> classDirectives = new ArrayList<>();
+    private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.byName());
+    private boolean codeSeen;
 
     private TestScriptParser(String sourceName) {
         this.sourceName = sourceName;
@@ -63,7 +67,7 @@ final class TestScriptParser {
             parser.parseLine(lines[index], index + 1);
         }
         var sections = parser.splitSections(lines);
-        var script = new TestScript(sourceName, sections, parser.expectations);
+        var script = new TestScript(sourceName, parser.classDirectives, sections, parser.expectations);
         ScriptRules.validate(script);
         return script;
     }
@@ -82,6 +86,8 @@ final class TestScriptParser {
 
     private void parseLine(String line, int lineNumber) {
         var comment = commentOf(line);
+        var stripped = line.strip();
+        codeSeen |= !stripped.isEmpty() && !stripped.startsWith("//");
         if (comment == null || !DIRECTIVE_START.matcher(comment).matches()) {
             return;
         }
@@ -161,7 +167,33 @@ final class TestScriptParser {
             throw new TestScriptException(
                     "line " + lineNumber + ": a setup directive must be alone on its line: // " + comment);
         }
-        setupSteps.add(SetupDirectiveParser.parse(comment, lineNumber));
+        if (ClassDirectiveParser.isClassDirective(comment)) {
+            parseClassDirective(comment, lineNumber);
+        } else {
+            setupSteps.add(SetupDirectiveParser.parse(comment, lineNumber, classNames));
+        }
+    }
+
+    /// Reads a `// setup: class` directive, which configures the engine the file runs on: it must come before every
+    /// section, every other setup directive and all code, and name each fixture class at most once. A class it
+    /// renames goes by its new name in the directives after it.
+    private void parseClassDirective(String comment, int lineNumber) {
+        if (codeSeen || !sectionStarts.isEmpty() || !setupSteps.isEmpty()) {
+            throw new TestScriptException("line " + lineNumber + ": a setup class directive must come before every "
+                    + "section, every other setup directive and all code");
+        }
+        var directive = ClassDirectiveParser.parse(comment, lineNumber);
+        var fixture = directive.fixture();
+        if (classDirectives.stream().anyMatch(earlier -> earlier.fixture().equals(fixture))) {
+            throw new TestScriptException("line " + lineNumber + ": a second setup class directive for the fixture "
+                    + "class " + fixture.getSimpleName());
+        }
+        classDirectives.add(directive);
+        var scriptName = directive.scriptName();
+        if (scriptName != null) {
+            classNames.remove(fixture.getSimpleName());
+            classNames.put(scriptName, fixture);
+        }
     }
 
     /// Splits the file into its module and snippet sections, and gives each the setup steps performed before it

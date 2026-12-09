@@ -1,0 +1,7 @@
+// A field of a class scripts cannot access is read as its declared supertype, but it is read-only: no value of a
+// script can be of that class.
+// module: read
+print(new Escapes().sidekick == null); // expect: true
+// module: written
+let escapes = new Escapes();
+escapes.sidekick = new Entity("rock"); // expect error E0240: cannot assign to 'Escapes.sidekick' because it is read-only

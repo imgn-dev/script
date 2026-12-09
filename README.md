@@ -4,8 +4,9 @@ A statically and strongly typed scripting language for games written in Java. Ga
 gameplay logic in scripts; the host game compiles them at run time to JVM bytecode (with the JDK's Class-File API) and
 runs them against a persistent, serializable VM.
 
-**Status:** under construction, milestone by milestone; milestones 1 (the core language) and 2 (the VM: module
-variables, global definitions, host functions, snippets, the random generator) are implemented. See
+**Status:** under construction, milestone by milestone; milestones 1 (the core language), 2 (the VM: module
+variables, global definitions, host functions, snippets, the random generator) and 3 (Java integration: declared
+classes, nullable types, `if let`, Java exceptions as traps or results) are implemented. See
 [docs/MILESTONES.md](docs/MILESTONES.md) for where the project stands. Not released yet.
 
 ## Embedding
@@ -36,7 +37,8 @@ System.out.println(persuaded.getAsBoolean()); // true: a new VM's generator, see
 System.out.println(gold.getInt()); // 70
 ```
 
-The [examples](script-examples) show a complete host.
+The [examples](script-examples) show complete hosts: one with global definitions and snippets, one whose scripts call
+declared Java classes.
 
 ## Documents
 

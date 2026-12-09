@@ -1,0 +1,9 @@
+// A scrutinee that cannot complete normally makes its arm and those after it unreachable.
+fn first(maybe: string?) -> string {
+    if let text = ({ return "returned"; maybe }) { // expect warning W0002: unreachable code
+        return text;
+    } else {
+        return "none";
+    }
+}
+print(first("a")); // expect: returned

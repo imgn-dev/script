@@ -1,0 +1,3 @@
+// The arguments of the only constructor are checked one by one, and their number with the constructor's name.
+let counter = new Counter("three"); // expect error E0210: expected a value of type 'i32', found 'string'
+let hero = new Hero(); // expect error E0204: 'new Hero' expects 1 argument but got 0

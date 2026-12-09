@@ -1,0 +1,8 @@
+// A class's values have the members of its declared superclasses: methods and fields.
+let hero = new Hero("Aria");
+hero.hit(3);
+print(hero.health); // expect: 7
+print(hero.name()); // expect: Aria
+let entity: Entity = hero;
+print(entity.name()); // expect: Aria
+print(entity.health); // expect: 7

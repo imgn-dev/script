@@ -1,0 +1,6 @@
+// The trap of a call split over lines is at the line of the method's name.
+let failing = new Failing();
+let counter = new Counter(1)
+    .plus(2)
+    .plus(failing
+        .failChecked()); // expect trap: java exception

@@ -1,0 +1,6 @@
+// Among the overloads that accept the arguments, the one with the most specific Java parameter types wins.
+let overloads = new Overloads();
+print(overloads.pick(new Hero("Aria"))); // expect: pick(Hero)
+print(overloads.pick(new Entity("rock"))); // expect: pick(Entity)
+print(overloads.pick(new Villain("Morg"))); // expect: pick(Object)
+print(overloads.pick("text")); // expect: pick(Object)

@@ -31,6 +31,9 @@ public sealed interface Expression {
     /// A string literal with its escapes decoded.
     record StringLiteral(String value, SourceSpan span) implements Literal {}
 
+    /// The literal `null`.
+    record NullLiteral(SourceSpan span) implements Literal {}
+
     record UnaryExpression(UnaryOperator operator, SourceSpan operatorSpan, Expression operand, SourceSpan span)
             implements Operation {}
 
@@ -62,8 +65,9 @@ public sealed interface Expression {
         }
     }
 
-    /// One arm of an [IfExpression]: a condition and the block that runs when it holds.
-    record IfArm(Expression condition, Block block) {}
+    /// One arm of an [IfExpression]: a condition, a `bool` expression or an `if let` pattern, and the block that runs
+    /// when it holds.
+    record IfArm(IfCondition condition, Block block) {}
 
     record NameExpression(String name, SourceSpan span) implements Expression {}
 
@@ -72,6 +76,18 @@ public sealed interface Expression {
     record CallExpression(Expression callee, List<Expression> arguments, SourceSpan span) implements Expression {
 
         public CallExpression {
+            arguments = List.copyOf(arguments);
+        }
+    }
+
+    /// `new Type(arguments)` (milestone 3 design 4.1): the construction of a Java class, named as a type is.
+    ///
+    /// @param typeName the name of the class
+    /// @param typeSpan where the name is written
+    record NewExpression(String typeName, SourceSpan typeSpan, List<Expression> arguments, SourceSpan span)
+            implements Expression {
+
+        public NewExpression {
             arguments = List.copyOf(arguments);
         }
     }

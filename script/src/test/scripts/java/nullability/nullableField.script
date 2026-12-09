@@ -1,0 +1,4 @@
+// A '@Nullable' field reads as a nullable value; a non-null one as a non-null value.
+let nullness = Nullness.holding("Aria");
+print(nullness.companion == null); // expect: true
+print(nullness.leader.name()); // expect: Leader

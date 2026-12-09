@@ -3,6 +3,8 @@ package be.imgn.script;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.VmRuntime;
 import java.util.List;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /// The implementation of [ApiAccess.Factory]: lets internal code call the package-private members of the public
 /// API.
@@ -36,5 +38,16 @@ final class ApiFactory implements ApiAccess.Factory {
     @Override
     public VmRuntime runtimeOf(Vm vm) {
         return vm.runtime();
+    }
+
+    @Override
+    public void declareRuntimeSupportClass(
+            Engine.Builder builder, Class<?> type, Consumer<ClassDeclaration> configuration) {
+        builder.declareRuntimeSupportClass(type, configuration);
+    }
+
+    @Override
+    public @Nullable Class<?> javaClassOf(ScriptType scriptType) {
+        return scriptType.javaClass();
     }
 }

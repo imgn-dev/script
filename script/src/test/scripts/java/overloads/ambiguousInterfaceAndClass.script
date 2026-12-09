@@ -1,0 +1,3 @@
+// A 'Hero' is both an 'Entity' and a 'Named', and neither overload is more specific: the call is ambiguous.
+let overloads = new Overloads();
+overloads.meet(new Hero("Aria")); // expect error E0244: call of 'meet' is ambiguous: both 'meet(Entity)' and 'meet(Named)' apply

@@ -1,0 +1,12 @@
+// A mapping can name one overload: then only that overload gives a result, and the others are plain calls whose
+// exceptions trap.
+// setup: class Quests map pick(String): BadInputException
+let quests = new Quests(1);
+if let Err(message) = quests.pick("") {
+    print(message); // expect: no quest without a name
+}
+if let Ok(quest) = quests.pick("tower") {
+    print(quest); // expect: quest tower
+}
+print(quests.pick(2)); // expect: quest 2
+print(quests.pick(-1)); // expect trap: java exception

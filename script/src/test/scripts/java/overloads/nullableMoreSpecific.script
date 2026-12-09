@@ -1,0 +1,4 @@
+// Specificity compares Java parameter types only: a nullable 'Hero' parameter is more specific than an 'Entity' one.
+let overloads = new Overloads();
+print(overloads.describe(new Hero("Aria"))); // expect: describe(Hero?)
+print(overloads.describe(new Entity("rock"))); // expect: describe(Entity)

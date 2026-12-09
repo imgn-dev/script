@@ -4,7 +4,7 @@ import static java.lang.constant.ConstantDescs.CD_void;
 
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.compiler.LinkageRequest;
-import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
@@ -40,27 +40,29 @@ public final class ModuleClassEmitter {
         return SCRIPT_PACKAGE + "." + moduleName;
     }
 
-    /// Returns the class of `module` and its linkage list.
+    /// Returns the class of `module`, compiled for an engine declaring `javaClasses`, and its linkage list.
     ///
     /// @throws IllegalStateException if the code of `module` has dead code, which lowering should have removed
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
-    public static EmittedModule emit(BoundModule module) {
+    public static EmittedModule emit(BoundModule module, JavaClasses javaClasses) {
         var className = classNameOf(module.moduleName());
         var linkage = new LinkageTable();
         var classBytes = build(
                 className,
                 "module '" + module.moduleName() + "'",
+                javaClasses,
                 classBuilder -> emitClass(classBuilder, module, linkage));
         return new EmittedModule(new GeneratedClass(className, classBytes), linkage.requests());
     }
 
-    /// Builds the class `className` of a unit, which `unit` describes in messages, with `classBody`.
+    /// Builds the class `className` of a unit, which `unit` describes in messages, with `classBody`, for an engine
+    /// declaring `javaClasses`.
     ///
     /// @throws IllegalStateException if the code has dead code, which lowering should have removed
     /// @throws IllegalArgumentException if the class exceeds a JVM limit
-    static byte[] build(String className, String unit, Consumer<ClassBuilder> classBody) {
+    static byte[] build(String className, String unit, JavaClasses javaClasses, Consumer<ClassBuilder> classBody) {
         try {
-            return classFileApi().build(ClassDesc.of(className), classBody);
+            return classFileApi(javaClasses).build(ClassDesc.of(className), classBody);
         } catch (IllegalArgumentException exception) {
             // The Class-File API reports dead code and JVM limits with the same exception type; only its message
             // tells them apart. Dead code is a compiler bug, which must not pass for a module that is too large.
@@ -72,15 +74,17 @@ public final class ModuleClassEmitter {
         }
     }
 
-    /// Returns the Class-File API configured with the class hierarchy of the compiler runtime, which it needs to
-    /// compute stack map frames, and which tests also use to verify generated classes.
+    /// Returns the Class-File API configured with the class hierarchy of an engine declaring `javaClasses`, from
+    /// which it computes stack map frames, and which tests also use to verify generated classes: restricted to the
+    /// classes generated code may name (milestone 3 design 8.1), without a fallback to looking classes up, so a
+    /// frame never names an undeclared class.
     ///
     /// Dead code is kept, so the API rejects it when it computes the stack maps: lowering removes every instruction
     /// that cannot run (design 9.3), and patching dead code would hide a disagreement between the checker and
     /// lowering behind an `athrow` whose stack map names `Throwable`, which the sandbox audit rejects.
-    public static ClassFile classFileApi() {
+    public static ClassFile classFileApi(JavaClasses javaClasses) {
         return ClassFile.of(
-                ClassFile.ClassHierarchyResolverOption.of(CompilerRuntime.classHierarchyResolver()),
+                ClassFile.ClassHierarchyResolverOption.of(javaClasses.classHierarchyResolver()),
                 ClassFile.DeadCodeOption.KEEP_DEAD_CODE);
     }
 

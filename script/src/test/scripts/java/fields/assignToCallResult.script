@@ -1,0 +1,6 @@
+// Only names and fields make a place: the field of a call's result cannot be assigned, as in milestone 2.
+fn getHero() -> Hero {
+    return new Hero("Aria");
+}
+getHero().health = 3; // expect error E0107: only a variable can be assigned
+new Counter(1).value = 3; // expect error E0107: only a variable can be assigned

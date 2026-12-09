@@ -1,0 +1,6 @@
+// A string-based lookup exists only if the host wrote one ('Escapes.load'), and its result is an opaque 'Object':
+// it has no members, its class cannot be named, and it is not a value of any declared type.
+let found = Escapes.load("java.lang.Runtime");
+found.getMethod("exec"); // expect error E0230: '<opaque java.lang.Object>' has no member 'getMethod'
+let runtime: Runtime = found; // expect error E0229: unknown type 'Runtime'
+let named: Named = found; // expect error E0210: expected a value of type 'Named', found '<opaque java.lang.Object>'

@@ -1,0 +1,4 @@
+// Snippets construct objects too.
+// snippet: i32
+new Counter(4).plus(3).get()
+// expect: 7

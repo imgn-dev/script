@@ -1,0 +1,2 @@
+// An ambiguous 'new' names the constructors that apply.
+let overloads = new Overloads(new Hero("Aria")); // expect error E0244: call of 'new Overloads' is ambiguous: both 'new Overloads(Entity)' and 'new Overloads(Named)' apply

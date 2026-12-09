@@ -1,0 +1,17 @@
+// Each compound assignment operator applies to a field, as to a variable.
+let counter = new Counter(20);
+counter.value += 5;
+print(counter.value); // expect: 25
+counter.value -= 3;
+print(counter.value); // expect: 22
+counter.value *= 2;
+print(counter.value); // expect: 44
+counter.value /= 5;
+print(counter.value); // expect: 8
+counter.value %= 5;
+print(counter.value); // expect: 3
+counter.value <<= 2;
+print(counter.value); // expect: 12
+let settings = new Settings();
+settings.title += "!";
+print(settings.title); // expect: untitled!

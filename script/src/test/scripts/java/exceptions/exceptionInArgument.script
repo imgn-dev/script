@@ -1,0 +1,7 @@
+// An exception thrown while evaluating an argument stops the call: the outer method never runs.
+let probe = new Probe();
+fn second() -> string {
+    let counter = Counter.startingAt(2000); // expect trap: java exception
+    return "second";
+}
+probe.receiveBoth("first", second());

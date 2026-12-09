@@ -1,0 +1,3 @@
+// A snippet with no stated type takes its value's type, and 'null' alone does not say which nullable type is meant.
+// snippet: any
+null // expect error E0254: the type of 'null' cannot be inferred; state the snippet's result type

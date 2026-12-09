@@ -1,0 +1,21 @@
+// 'if let Ok(x)' takes its arm when the mapped call returns, with its value; 'if let Err(e)' when the call throws a
+// mapped exception, with the error. The other outcome goes to the 'else', if any.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+if let Ok(place) = quests.find("dragon") {
+    print(place); // expect: the dragon's lair
+}
+if let Ok(place) = quests.find("goblin") {
+    print(place);
+} else {
+    print("no goblin"); // expect: no goblin
+}
+if let Err(error) = quests.find("goblin") {
+    print(error.reason()); // expect: no quest named goblin
+}
+if let Err(error) = quests.find("dragon") {
+    print(error.reason());
+} else {
+    print("found"); // expect: found
+}
+print("after"); // expect: after

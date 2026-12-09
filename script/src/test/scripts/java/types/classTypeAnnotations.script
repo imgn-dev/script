@@ -1,0 +1,13 @@
+// Fixture classes are types: locals, module variables, parameters and results can hold their objects.
+// setup: object aria = Hero("Aria")
+// setup: object bran = Hero("Bran")
+// setup: function describe
+var champion: Hero = aria;
+fn crown(hero: Hero) -> Hero {
+    let previous: Hero = champion;
+    champion = hero;
+    return previous;
+}
+print(describe(crown(bran))); // expect: Hero Aria
+print(describe(champion)); // expect: Hero Bran
+print(crown(aria) == bran); // expect: true

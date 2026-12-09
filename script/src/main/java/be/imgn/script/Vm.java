@@ -108,17 +108,20 @@ public final class Vm {
     /// Defines a global variable that scripts can read and assign, or redefines one (see the class description).
     ///
     /// @param name the variable's path, such as `gold` or `character.current.level`
-    /// @param type the variable's type; not [ScriptType#VOID]
+    /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
+    ///     engine declares the class
     /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`
+    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class; `null` only
+    ///     for a nullable type, such as `string?`
     /// @return the handle of the variable
-    /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], or
-    ///     `initialValue` is not of the exact class of `type`
+    /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
+    ///     nullable
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID] or the type of a
+    ///     class the engine does not declare, or `initialValue` is not of `type`
     /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
     ///     changes the definition while an installed module uses it
     /// @since 0.1.0
-    public GlobalVariable defineVariable(String name, ScriptType type, Object initialValue) {
+    public GlobalVariable defineVariable(String name, ScriptType type, @Nullable Object initialValue) {
         return define(name, type, initialValue, false);
     }
 
@@ -126,17 +129,20 @@ public final class Vm {
     /// description). The host can still set it, for example every frame, through the returned handle.
     ///
     /// @param name the variable's path, such as `character.current.level`
-    /// @param type the variable's type; not [ScriptType#VOID]
+    /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
+    ///     engine declares the class
     /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`
+    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class; `null` only
+    ///     for a nullable type, such as `string?`
     /// @return the handle of the variable
-    /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], or
-    ///     `initialValue` is not of the exact class of `type`
+    /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
+    ///     nullable
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID] or the type of a
+    ///     class the engine does not declare, or `initialValue` is not of `type`
     /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
     ///     changes the definition while an installed module uses it
     /// @since 0.1.0
-    public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, Object initialValue) {
+    public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, @Nullable Object initialValue) {
         return define(name, type, initialValue, true);
     }
 
@@ -147,12 +153,13 @@ public final class Vm {
     /// A `float` value compares by its bits: every NaN is the same value, and `-0.0f` differs from `0.0f`.
     ///
     /// @param name the constant's path, such as `maxLevel`
-    /// @param type the constant's type; not [ScriptType#VOID]
+    /// @param type the constant's type: [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL] or
+    ///     [ScriptType#STRING], since a constant is folded into the code that uses it, which an object cannot be
     /// @param value the constant's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for
     ///     `bool`, a `String` for `string`
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], `value` is not
-    ///     of the exact class of `type`, or a string longer than 65535 bytes in the class file's modified UTF-8
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is not one of those four, `value` is
+    ///     not of the exact class of `type`, or a string longer than 65535 bytes in the class file's modified UTF-8
     /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
     ///     changes the definition while an installed module uses it
     /// @since 0.1.0
@@ -164,8 +171,9 @@ public final class Vm {
     /// Defines a host function that scripts call by its path, or redefines one (see the class description).
     ///
     /// The handle's type gives the function's signature: each parameter is an `int` (`i32`), `float` (`f32`),
-    /// `boolean` (`bool`) or `String` (`string`), and the return type one of those, or `void` for a function
-    /// without a value. Scripts call it with exactly those types; the arguments and the result are never boxed.
+    /// `boolean` (`bool`), `String` (`string`) or a class the engine declares (its type, never `null`), and the
+    /// return type one of those, or `void` for a function without a value. Scripts call it with exactly those
+    /// types; the arguments and the result are never boxed.
     ///
     /// ```java
     /// var type = MethodType.methodType(int.class, int.class, int.class);
@@ -173,10 +181,10 @@ public final class Vm {
     /// ```
     ///
     /// An exception the function throws becomes a [TrapKind#JAVA_EXCEPTION] trap at the script call, and a `null`
-    /// returned for a `String` a [TrapKind#JAVA_RETURNED_NULL] trap; a [ScriptTrap] it throws passes through. A
-    /// host function may call back into this VM: call script code, use globals, even define globals or load
-    /// modules. Loading a module compiles it at the script's current stack depth, so a host function should not do
-    /// that deep in a script's recursion.
+    /// it returns for a `String` or a class a [TrapKind#JAVA_RETURNED_NULL] trap; a [ScriptTrap] it throws
+    /// passes through. A host function may call back into this VM: call script code, use globals, even define
+    /// globals or load modules. Loading a module compiles it at the script's current stack depth, so a host
+    /// function should not do that deep in a script's recursion.
     ///
     /// Redefining the function with the same signature makes every call, from code installed before or after, use
     /// the new implementation from its next call.
@@ -185,12 +193,13 @@ public final class Vm {
     /// @param implementation the function's implementation
     /// @throws NullPointerException if an argument is `null`
     /// @throws IllegalArgumentException if `name` is not a valid path, or a parameter or the return type of
-    ///     `implementation` has no script type
+    ///     `implementation` has no script type, such as a class the engine does not declare
     /// @throws IllegalStateException if the path is a namespace, extends a definition, or is defined by the engine,
     ///     or if the redefinition changes the definition while an installed module uses it
     /// @since 0.1.0
     public void defineFunction(String name, MethodHandle implementation) {
-        var signature = DefinitionChecks.functionSignature(name, implementation);
+        var signature = DefinitionChecks.functionSignature(
+                name, implementation, engine.state().javaClasses());
         runtime.defineFunction(name, signature, implementation);
     }
 
@@ -248,9 +257,13 @@ public final class Vm {
     ///
     /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
     /// the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
-    /// `string`), and return the function's type, or `void` to discard the result. JDK interfaces fit where
-    /// their types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its
-    /// own, since the JDK has no `float` functional interfaces.
+    /// `string` and `string?`, the class for the type of a Java class, nullable or not), and return the
+    /// function's type, or `void` to discard the result. JDK interfaces fit where their types do
+    /// (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its own, since the JDK has
+    /// no `float` functional interfaces.
+    ///
+    /// An argument passed as `null` for a parameter of a type that is not nullable, such as `string`, throws a
+    /// [NullPointerException] naming the parameter, before the call enters script code.
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
     /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. Its first call may
@@ -290,22 +303,22 @@ public final class Vm {
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function
     /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-    ///     `Boolean` for `bool`, a `String` for `string`
-    /// @return the result, boxed the same way, or `null` for a function without a return type
-    /// @throws NullPointerException if an argument, or an element of `arguments`, is `null`
+    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java class;
+    ///     `null` only for a parameter of a nullable type, such as `string?`
+    /// @return the result, boxed the same way (an object as it is), or `null` for a function without a return
+    ///     type or a `null` result of a nullable type
+    /// @throws NullPointerException if `moduleName`, `functionName` or `arguments` is `null`, or an element of
+    ///     `arguments` is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
-    ///     no function of that name, `arguments` has not one element per parameter, or an argument is not of the
-    ///     exact class of its parameter's type
+    ///     no function of that name, `arguments` has not one element per parameter, or an argument is not of its
+    ///     parameter's type: of the exact class of a built-in type, or an instance of a Java class
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
-    public @Nullable Object call(String moduleName, String functionName, Object... arguments) {
+    public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
         requireNonNull(moduleName, "moduleName");
         requireNonNull(functionName, "functionName");
         requireNonNull(arguments, "arguments");
-        for (var index = 0; index < arguments.length; index++) {
-            requireNonNull(arguments[index], "argument " + (index + 1));
-        }
         HostCalls.validateFunctionName(functionName);
         return runtime.call(moduleName, functionName, arguments);
     }
@@ -323,8 +336,9 @@ public final class Vm {
     /// trailing expression. It sees this VM's global definitions and the predeclared names, such as `print` and
     /// `random`; its `let`, `var` and `const` declare locals. The interface follows the rules of
     /// [#defineFunction(String, Class, Object)]; its method takes no parameters, and its return type states the
-    /// snippet's result: `int` (`i32`), `float` (`f32`), `boolean` (`bool`) or `String` (`string`) for a snippet
-    /// that must end with a trailing expression of exactly that type, or `void` for a statement block (`Runnable`).
+    /// snippet's result: `int` (`i32`), `float` (`f32`), `boolean` (`bool`), `String` (`string`) or a class the
+    /// engine declares (its type) for a snippet that must end with a trailing expression of that type, or one
+    /// assignable to it, or `void` for a statement block (`Runnable`).
     /// The snippet is compiled now, unless this VM or its engine has it in its snippet cache already.
     ///
     /// The handle stays valid for the life of the VM, whatever happens to the definitions it uses. After a
@@ -348,8 +362,10 @@ public final class Vm {
     public <F> F snippet(String text, Class<F> functionalInterface) {
         requireNonNull(text, "text");
         requireNonNull(functionalInterface, "functionalInterface");
-        var resultType = SnippetInterfaces.resultTypeOf(functionalInterface);
-        return runtime.snippets().handle(text, ExpectedResult.of(HostTypes.toType(resultType)), functionalInterface);
+        var javaClasses = engine.state().javaClasses();
+        var resultType = SnippetInterfaces.resultTypeOf(functionalInterface, javaClasses);
+        var expected = ExpectedResult.of(HostTypes.toType(resultType, javaClasses));
+        return runtime.snippets().handle(text, expected, functionalInterface);
     }
 
     /// Installs a snippet compiled by this VM's engine, and returns a handle on it: the same as
@@ -360,8 +376,10 @@ public final class Vm {
     ///
     /// The global definitions the snippet uses must still have the signatures they had in the snapshot it was
     /// compiled against; definitions added since do not matter. The interface's method must return the type the
-    /// snippet was compiled for. Like any handle, the returned one may compile the snippet's text again at a call
-    /// after a redefinition retired a definition it uses.
+    /// snippet was compiled for; a snippet compiled for `string?` or the nullable type of a class also fits a
+    /// method returning `String` or that class, which then returns `null` when the snippet's result is `null`.
+    /// Like any handle, the returned one may compile the snippet's text again at a call after a redefinition
+    /// retired a definition it uses.
     ///
     /// @param <F> the interface's type
     /// @param snippet the compiled snippet
@@ -384,8 +402,9 @@ public final class Vm {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "the snippet was compiled with no stated result type, so it cannot be given a typed handle; "
                                 + "compile it with a result type"));
-        var interfaceType = SnippetInterfaces.resultTypeOf(functionalInterface);
-        if (!interfaceType.equals(compiledType)) {
+        var interfaceType = SnippetInterfaces.resultTypeOf(
+                functionalInterface, engine.state().javaClasses());
+        if (!returnsCompiledType(interfaceType, compiledType)) {
             throw new IllegalArgumentException("the snippet was compiled for the result type '" + compiledType
                     + "', but the method of " + functionalInterface.getName() + " returns '" + interfaceType + "'");
         }
@@ -408,7 +427,8 @@ public final class Vm {
     ///
     /// @param text the snippet's text
     /// @return the result, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for `bool`, a `String`
-    ///     for `string`; `null` without a value
+    ///     for `string`, the object itself for the type of a Java class; `null` without a value, or for a `null`
+    ///     result
     /// @throws NullPointerException if `text` is `null`
     /// @throws CompilationException if the snippet has compile errors; it carries every diagnostic
     /// @throws ScriptTrap if the snippet traps
@@ -428,14 +448,26 @@ public final class Vm {
         return random;
     }
 
+    /// Returns whether a host interface method returning `interfaceType` can return the result of a snippet compiled
+    /// for `compiledType`: a Java method's result carries no nullness, so a method returning a class or a `String`
+    /// also fits a snippet compiled for the nullable form of its type.
+    private static boolean returnsCompiledType(ScriptType interfaceType, ScriptType compiledType) {
+        if (interfaceType.equals(compiledType)) {
+            return true;
+        }
+        var hasNullableForm = interfaceType.equals(ScriptType.STRING) || interfaceType.javaClass() != null;
+        return compiledType.isNullable()
+                && hasNullableForm
+                && interfaceType.nullable().equals(compiledType);
+    }
+
     VmRuntime runtime() {
         return runtime;
     }
 
-    private GlobalVariable define(String name, ScriptType type, Object initialValue, boolean readOnly) {
-        DefinitionChecks.checkValueDefinition(
-                name, type, initialValue, "initialValue", "the initial value of '" + name + "'");
-        return new GlobalVariable(
-                runtime.globals().defineVariable(name, HostTypes.toType(type), readOnly, initialValue));
+    private GlobalVariable define(String name, ScriptType type, @Nullable Object initialValue, boolean readOnly) {
+        var variableType = DefinitionChecks.checkVariable(
+                name, type, initialValue, engine.state().javaClasses());
+        return new GlobalVariable(runtime.globals().defineVariable(name, variableType, readOnly, initialValue));
     }
 }

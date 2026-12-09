@@ -1,0 +1,4 @@
+// A nullable result must be checked before its members are used.
+let nullness = Nullness.holding("Aria");
+print(nullness.maybeHero(true).name()); // expect error E0243: 'Hero?' may be null; check it with 'if let' before using its members
+print(nullness.maybeName(true).length); // expect error E0243: 'string?' may be null; check it with 'if let' before using its members

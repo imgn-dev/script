@@ -1,0 +1,4 @@
+// Neither an undeclared subclass of a declared class nor an undeclared superclass can be constructed: they have no
+// name in scripts, so 'new' can never run the constructor or static initialiser of a class the host did not declare.
+let subclass = new EscapesSubclass(); // expect error E0229: unknown type 'EscapesSubclass'
+let hatch = new EscapeHatch(); // expect error E0229: unknown type 'EscapeHatch'

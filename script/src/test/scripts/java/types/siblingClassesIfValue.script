@@ -1,0 +1,5 @@
+// The branches of an 'if' used as a value need a common type, one assignable to the other: two sibling classes
+// have none, even when they implement the same interface.
+// setup: object aria = Hero("Aria")
+// setup: object morg = Villain("Morg")
+let either = if true { aria } else { morg }; // expect error E0211: 'if' branches have different types: 'Hero' and 'Villain'

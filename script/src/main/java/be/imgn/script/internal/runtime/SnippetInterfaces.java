@@ -1,33 +1,32 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptType;
+import be.imgn.script.internal.java.ClassLookup;
 import java.lang.reflect.Method;
 
 /// The rules for the host interfaces of snippet handles (milestone 2 design 6.3): a host interface ([HostInterfaces])
-/// whose method takes no parameters and returns `int`, `float`, `boolean`, `String` or `void`, which states the
-/// result the snippet must produce.
+/// whose method takes no parameters and returns `int`, `float`, `boolean`, `String`, a class declared on the engine
+/// (milestone 3 design 1.3) or `void`, which states the result the snippet must produce.
 public final class SnippetInterfaces {
 
     private SnippetInterfaces() {}
 
-    /// Returns the type of the result a snippet called through `functionalInterface` must produce; [ScriptType#VOID]
-    /// for none.
+    /// Returns the type of the result a snippet called through `functionalInterface` must produce, on an engine
+    /// whose classes `classes` finds; [ScriptType#VOID] for none, and the non-null type of a declared class.
     ///
     /// @throws IllegalArgumentException if `functionalInterface` is not a host interface, or its method takes
     ///     parameters or returns a type with no script type
-    public static ScriptType resultTypeOf(Class<?> functionalInterface) {
+    public static ScriptType resultTypeOf(Class<?> functionalInterface, ClassLookup classes) {
         var method = HostInterfaces.functionalMethod(functionalInterface);
         if (method.getParameterCount() != 0) {
             throw notASnippetInterface(functionalInterface, method, "it takes parameters");
         }
-        if (!HostTypes.hasScriptType(method.getReturnType())) {
-            throw notASnippetInterface(
-                    functionalInterface,
-                    method,
-                    "its return type " + method.getReturnType().getTypeName() + " has no script type: "
-                            + HostTypes.MAPPED_TYPES);
-        }
-        return HostTypes.fromClass(method.getReturnType());
+        return HostTypes.fromClass(method.getReturnType(), classes)
+                .orElseThrow(() -> notASnippetInterface(
+                        functionalInterface,
+                        method,
+                        "its return type " + method.getReturnType().getTypeName() + " has no script type: "
+                                + HostTypes.MAPPED_TYPES));
     }
 
     private static IllegalArgumentException notASnippetInterface(

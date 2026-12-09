@@ -6,7 +6,7 @@ script can observe. The architecture behind it is in [DESIGN.md](DESIGN.md).
 **Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
 design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
 milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
-change in its design document. Sections tagged *(M0)*, *(M1)* or *(M2)* describe what works today.
+change in its design document. Sections tagged *(M0)*, *(M1)*, *(M2)* or *(M3)* describe what works today.
 
 ## 1. Overview
 
@@ -129,6 +129,10 @@ as break const continue coroutine else enum export false fn for from global if i
 new null on operator return self start struct true var wait while
 ```
 
+A keyword is never a name, so a Java member named like one (`start`, `wait`, `match`, `module`...) cannot be named
+from a script: `hero.wait()` is a syntax error. A host exposes such a member under another name, through a method of
+its own.
+
 The built-in type names `i32`, `f32`, `bool`, `string`,
 `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`, `List`, `Map`, `Subscription` and `Coroutine`, the
 built-in function `print`, the namespaces `math`, `random` and `events`, and the variants `Some`, `None`, `Ok` and
@@ -200,9 +204,15 @@ string-literal  = '"' , { string-character | escape | interpolation } , '"' ;
 | `fn(A, B) -> R`               | function values                                | M6        |
 | `Subscription`, `Coroutine`   | handles to event subscriptions and coroutines  | M6, M10   |
 | declared Java classes         | references to host objects                     | M3        |
-| `T?` for a Java class `T`, and `string?` | a value from Java that may be `null` | M3        |
+| `T?` for a Java class `T`, `string?` | a value of `T`, or `null`                 | M3        |
+| opaque Java values            | values of undeclared Java types (10.2)         | M3        |
 
-`T?` arises only from Java: a nullable Java reference, or a nullable Java `String`. Script values are never null.
+*(M3)* A declared Java class is a type under its script name (`Monster`, 10.1). `T?` is the **nullable** form of a
+Java class type or of `string`: its values are those of `T` and `null`. Only Java values can be null, so `i32?`,
+`f32?` and `bool?` are compile errors. A script obtains a `null` from Java, or writes the literal `null` where a
+nullable type is expected; a value of a type without `?` is never null. An **opaque** value is a value of a Java type
+the engine does not declare (10.2): it has a type, shown in diagnostics as `<opaque com.example.Handle>`, but that type
+cannot be written. The Java primitives `long`, `double`, `short`, `byte` and `char` are not script types (10.5).
 
 There is no `void` type that can be written: a function that returns nothing omits `->`. Internally such a function
 returns the *unit* type, which has no values a script can store.
@@ -211,17 +221,32 @@ returns the *unit* type, which has no values a script can store.
 
 Built-in types are equal by name and type arguments. Struct and enum types are **nominal**: two declarations with the
 same fields are different types. Function types are structural. A declared Java class type is equal only to itself;
-subtyping between Java classes follows the Java class hierarchy restricted to declared classes (see 10).
+subtyping between Java classes follows the Java class hierarchy restricted to declared classes (see 10.2).
 
 ### 4.3 No implicit conversions
 
 No value changes type implicitly, with these exceptions, none of which can lose information:
 
-- a value of a declared Java class converts to a declared supertype of that class (M3);
-- `T` converts to `T?` for Java class types (M3);
-- at a call to a Java method, `i32` converts to Java `long` and `double`, and `f32` to Java `double` (M3).
+- *(M3)* a value is **assignable** to a type other than its own (4.4): a declared Java class to a declared supertype
+  of that class, `T` to `T?`, `null` to every `T?`, and a value to an opaque type whose Java class accepts it;
+- *(M3)* into a Java method's parameter or a Java field, `i32` converts to Java `long` and `double`, `f32` to Java
+  `double`, and the Java primitives widen as Java widens them without loss (10.5).
 
 Every other conversion is written explicitly (see 6.8).
+
+### 4.4 Assignability *(M3)*
+
+Wherever a value of a type is required (the initialiser of a variable with a written type, an argument, an assigned
+value, a returned value, a snippet's result), the value's type must be **assignable** to that type: equal to it, or
+
+- a declared Java class to a declared superclass or interface of that class (10.2);
+- `T` to `T?`, and `null` to any `T?`;
+- an opaque value, a declared class value or a `string` to an opaque type whose Java class is a supertype of the
+  value's Java class (10.2).
+
+So the built-in types still need exactly their own type: an `i32` is never an `f32`, and a `string?` is not a
+`string`. A variable without a written type takes its initialiser's exact type; `let target = null;` is a compile
+error, since the type of `null` cannot be inferred (write `let target: Monster? = null;`).
 
 ## 5. Declarations
 
@@ -240,9 +265,17 @@ var speed: f32 = 2.5;
 var name = "Ada";             // string
 ```
 
-With a type annotation, the initialiser must have exactly that type; until M3 the types that can be written are `i32`,
-`f32`, `bool` and `string`. An initialiser that produces no value (a call of a function without a return type) is a
-compile error. Only a `var` can be assigned (7).
+With a type annotation, the initialiser must be assignable to that type (4.4). The types that can be written are
+`i32`, `f32`, `bool`, `string`, the Java classes the engine declares, by their script names, and `T?` for a declared
+class or `string` *(M3)*:
+
+```
+let leader: Entity = new Hero("Aria");     // a Hero is an Entity
+var target: Monster? = null;
+```
+
+An initialiser that produces no value (a call of a function without a return type) is a compile error. Only a `var`
+can be assigned (7).
 
 A local variable is visible from the end of its declaration (so `let x = x + 1;` reads an outer `x`) to the end of the
 enclosing block. A declaration may shadow a variable of an outer block, a parameter, a constant or a function, but not
@@ -321,19 +354,19 @@ module. Parameters are immutable bindings; a function has at most 255 parameters
 mutually recursive. Overloading by parameter types is not allowed within a module: one name, one function. A function
 is not a value: it can only be called (function values are M6).
 
-A call passes one argument per parameter, each of exactly the parameter's type (no implicit conversion). The arguments
-are evaluated left to right, then the function runs.
+A call passes one argument per parameter, each assignable to the parameter's type (4.4; no implicit conversion). The
+arguments are evaluated left to right, then the function runs.
 
-A function with a return type `-> T` returns with `return expression;`, whose value must be a `T`, and must return on
-every path: the end of its body must be unreachable, or it is a compile error. Reachability follows Java's rules:
-`return`, `break` and `continue` do not complete normally; a block does not if one of its statements does not; an `if`
-with an `else` does not when none of its branches does; a `while` whose condition is a constant expression with the
-value `true` does not, unless a reachable `break` leaves it; every other statement does, `for` included, unless an
-expression it always evaluates cannot complete normally. Such an expression is a block or an `if` used as a value
+A function with a return type `-> T` returns with `return expression;`, whose value must be assignable to `T`, and must
+return on every path: the end of its body must be unreachable, or it is a compile error. Reachability follows Java's
+rules: `return`, `break` and `continue` do not complete normally; a block does not if one of its statements does not;
+an `if` with an `else` does not when none of its branches does; a `while` whose condition is a constant expression with
+the value `true` does not, unless a reachable `break` leaves it; every other statement does, `for` included, unless
+an expression it always evaluates cannot complete normally. Such an expression is a block or an `if` used as a value
 that cannot complete (`let v = { return 1; 0 };`), or an expression that always evaluates one; the right operand of
-`&&` and `||` does not count, since it may not run. The statements after it are unreachable code. A body that ends
-with an expression without `;` does not return it: that is a compile error that says to use `return`. A function
-without a return type returns with `return;` or by reaching the end of its body.
+`&&` and `||` does not count, since it may not run. The statements after it are unreachable code. A body that ends with
+an expression without `;` does not return it: that is a compile error that says to use `return`. A function without a
+return type returns with `return;` or by reaching the end of its body.
 
 An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. *(M2)* The host can
 call any exported function of an installed module, and only those (DESIGN.md 5.5); a module's functions become
@@ -494,7 +527,14 @@ bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
 - Structs and sum types: `==` and `!=` field-wise (M4); `<` and the others only if the type defines `<`.
 - Arrays, lists and maps (M5): `==` and `!=` element by element (maps: same keys with equal values, in any order),
   defined when the element types have `==`.
-- Java references (M3): `==` and `!=` compare identity, as Java's `==` does; `x == null` is allowed only for `T?`.
+- Java references *(M3)*: `==` and `!=` compare identity, as Java's `==` does, and only between two declared class
+  types (`T` or `T?`) of which one is assignable to the other. They are not defined on opaque values, nor between a
+  `string` and any other reference: the identity of strings and of value-based Java classes (boxed numbers,
+  `List.of`, `java.time`) depends on JVM caches and interning, which would break determinism. `x == null` and
+  `x != null`, in either order, are allowed for every nullable value, opaque ones included, and for nothing else.
+  No other operator applies to references (10.2).
+- `string?` *(M3)*: `==` and `!=` compare by content, and `null` is equal only to `null`; a `string` and a `string?`
+  can be compared. The ordering operators do not apply to `string?`.
 - Function values, subscriptions and coroutine handles have no `==`; neither do structs, sum types or collections
   that contain them.
 
@@ -539,8 +579,13 @@ expression. Blocks appear as values in `if` expressions and `match` arms:
 let larger = if a > b { a } else { b };
 ```
 
-An `if` used as a value must have an `else` branch, and all its branches must have the same type. A block without a
-trailing expression has no value, and using it as a value is a compile error. A `break` or `continue` inside a block or
+An `if` used as a value must have an `else` branch, and all its branches must have the same type, or *(M3)* types
+assignable to the widest of them (4.4), which is then the type of the value: a `Hero` branch and an `Entity` branch
+give an `Entity`, a `Hero` and a `Hero?` give a `Hero?`. The type comes from the branches alone, never from where the
+value goes, and `null` is assignable only to a nullable type: so `if ok { "a" } else { null }` is a compile error, even
+as the initialiser of a `string?`, since neither `string` nor `null` is assignable to the other. Give one branch the
+nullable type (a `string?` variable, or a nullable result from Java). A block without a trailing expression has no
+value, and using it as a value is a compile error. A `break` or `continue` inside a block or
 `if` used as a value cannot leave it for a loop outside: `let x = { break; 1 };` is a compile error; `return` can.
 A branch that returns still needs a value of the branch's type until a type for values that never exist arrives (M4):
 `if x < 0 { return -1; 0 } else { x }`, where the placeholder `0` is reported as unreachable code.
@@ -552,15 +597,16 @@ block is used as a value, and is discarded otherwise. So `let v = { let t = f();
 
 ### 6.7 Calls and member access
 
-`function(arguments)`, `value.field`, `value.method(arguments)`, `Type.staticMember` (Java classes, M3), and
-`TypeName { field: value }` for struct and variant construction (M4). Arguments are evaluated left to right, and every
-operand is evaluated before the operation; the evaluation order of every expression is left to right.
+`function(arguments)`, `value.field`, `value.method(arguments)`, `Type.staticMember` (Java classes, M3),
+`new Type(arguments)` (Java classes, M3), and `TypeName { field: value }` for struct and variant construction (M4).
+Arguments are evaluated left to right, after the receiver, and every operand is evaluated before the operation; the
+evaluation order of every expression is left to right.
 
-*(M1, M2)* The callable names are the module's functions, `print`, the conversions (6.8), the functions of `math`
+*(M1, M2, M3)* The callable names are the module's functions, `print`, the conversions (6.8), the functions of `math`
 (14.3) and `random` (14.5), and the host functions of the global scope (11.1); the members are those of strings (6.5)
-and numbers (14.2), and those of the namespaces `math`, `random` and the global scope's. A `.` directly after the digits of an integer
-literal is read as a decimal point, so `1.isNaN()` is a malformed number literal: a member of an integer literal needs
-parentheses, as in `(1).member`.
+and numbers (14.2), those of the namespaces `math`, `random` and the global scope's, and the visible members of the
+declared Java classes (10.3). A `.` directly after the digits of an integer literal is read as a decimal point, so
+`1.isNaN()` is a malformed number literal: a member of an integer literal needs parentheses, as in `(1).member`.
 
 ### 6.8 Conversions *(M1)*
 
@@ -583,8 +629,9 @@ compile error: parsing a number from text arrives with `Option` (M4).
 `"hp: ${hp}/${maxHp}"` evaluates each embedded expression, converts it with the rules of `string(...)`, and
 concatenates. Only `i32`, `f32`, `bool` and `string` can be interpolated, plus types that define a
 `fn toString(self) -> string` method (M4); an expression without a value is a compile error, and so is an empty
-`${}`. An embedded expression may be any expression, strings and interpolations included, so
-`"${ if ok { "yes" } else { "no" } }"` is valid. The whole literal lies on one line (3.3).
+`${}`. A Java object and a `string?` have no text form (6.10): test a `string?` with `if let` first (8.4). An embedded
+expression may be any expression, strings and interpolations included, so `"${ if ok { "yes" } else { "no" } }"` is
+valid. The whole literal lies on one line (3.3).
 
 ### 6.10 Text form of values *(M0)*
 
@@ -595,6 +642,11 @@ concatenates. Only `i32`, `f32`, `bool` and `string` can be interpolated, plus t
   `1.0`, `0.1`, `1.0E10`, `-0.0`, `NaN`, `Infinity`, `-Infinity`.
 - `bool`: `true` or `false`.
 - `string`: the string itself.
+
+*(M3)* Java references have no text form, nullable or not, and neither has a `string?`: they cannot be printed,
+interpolated or converted with `string(...)`. A Java object's `toString()` is not visible unless its class redeclares
+it, and its result could depend on identity hash codes. A host that wants a text form exposes a method that returns a
+`String`.
 
 ### 6.11 Lambdas *(M6)*
 
@@ -610,9 +662,17 @@ only calls it) does not allocate: the compiler inlines it or passes its captures
 
 ### 6.12 Java objects *(M3)*
 
-`new Type(arguments)` constructs a declared Java class. `value.method(...)`, `value.field`, `Type.method(...)` and
-`Type.FIELD` access its visible members. A value of a nullable type `T?` must be checked before use, with `match`
-(`null` pattern) or `if let`. See section 10.
+`new Type(arguments)` constructs a declared Java class. `value.method(...)` and `value.field` use its visible
+instance members, `Type.method(...)` and `Type.FIELD` its static ones, enum constants included. A value of a nullable
+type `T?` has no members until it is checked, with `if let` (8.4; `match` comes in M4). See section 10.
+
+```
+let counter = new Counter(1);
+counter.increment();
+print(counter.get());           // 2
+print(Counter.LIMIT);           // a static field
+let north = Direction.NORTH;    // an enum constant
+```
 
 ## 7. Statements *(M1, unless noted)*
 
@@ -622,24 +682,30 @@ statement = variable-declaration | constant-declaration | expression-statement |
 block     = "{" , { statement } , [ expression ] , "}" ;
 ```
 
-- **Expression statement** *(M0)*: an expression followed by `;`. Only calls, blocks, `if`, `match` (M4) and `start`
-  (M10) may be used as statements; `1 + 2;` is a compile error ("expression result is unused"). The value of a call
-  used as a statement is discarded. A block or `if` that starts a statement needs no `;`, and is the trailing
-  expression of its enclosing block when it ends it (6.6). The trailing expression of a block used as a statement
-  (including the bodies of `if`, loops and functions) follows the same rule as an expression statement, so
-  `if ready { print("go") }` needs no `;`.
+- **Expression statement** *(M0)*: an expression followed by `;`. Only calls (`new` included, M3), blocks, `if`,
+  `match` (M4) and `start` (M10) may be used as statements; `1 + 2;` is a compile error ("expression result is
+  unused"). The value of a call used as a statement is discarded. A block or `if` that starts a statement needs no
+  `;`, and is the trailing expression of its enclosing block when it ends it (6.6). The trailing expression of a block
+  used as a statement (including the bodies of `if`, loops and functions) follows the same rule as an expression
+  statement, so `if ready { print("go") }` needs no `;`.
 - **Assignment**: `place = expression;` and compound forms `place op= expression;` for every operator of 3.4
   (`+= -= *= /= %= &= |= ^= <<= >>= >>>=`). A place is a `var` variable, a global variable, a field of a place (M4),
   an element `list[index]` (M5), or a writable Java field (M3). *(M2)* It is a `var` local or module variable, or a
   global variable that is not read-only, named by its path (`questFlags.villageFound = true;`, 11.1). Assigning to a
   `let` variable, a parameter, a `for` loop variable, a constant (a script's, a global one, or a built-in one such as
   `math.pi`), a function, a namespace or a member of a value (`title.length`) is a compile error, and so is
-  assigning a read-only global variable. The value must have the place's type. `x op= e` is defined when `x op e` is, has the type of `x` and evaluates `x` once. Assignment is a statement,
-  not an expression, so `a = b = c;` is a compile error.
+  assigning a read-only global variable. *(M3)* A path may also end with fields of Java objects, the fields before
+  the last one being read: `hero.weapon.damage = 3;`, `player.health -= 1;` where `player` is a global variable,
+  `Settings.volume = 5;` for a static field (10.3). Only names and fields make a place: `getHero().health = 3;` is a
+  compile error. The value must be assignable to the place's type (4.4). `x op= e` is defined when `x op e` is, has
+  the type of `x` and evaluates `x` once: for a field, its receiver is evaluated once. Assignment is a statement, not
+  an expression, so `a = b = c;` is a compile error.
 - **if**: `if condition { ... } else if condition { ... } else { ... }`. No parentheses are needed around the
   condition; braces are always required. The condition is a `bool`. Since a `{` after the condition opens the body, a
   block in the condition needs parentheses: `if ({ ... }) { ... }`. As a statement, `else` is optional; as a value, see
-  6.6. `if let pattern = expression { ... } else { ... }` matches a refutable pattern (M4).
+  6.6. `if let pattern = expression { ... } else { ... }` runs its block when the pattern matches (8.4: M3 for
+  nullable values and `Result`s, the full patterns in M4); `else if let ...` continues an `if` chain, whose arms may
+  mix both forms.
 - **while**: `while condition { ... }`, with a `bool` condition. The rule for blocks in the condition applies here and
   to the range of a `for` too.
 - **for**: `for index in start..end { ... }` (exclusive end) and `start..=end` (inclusive end) over `i32`; the bounds
@@ -655,7 +721,7 @@ block     = "{" , { statement } , [ expression ] , "}" ;
 - **Unreachable code**: a statement after one that cannot complete normally (5.3), or a block's final value after it,
   gets a warning (`unreachable code`, once per block). It is still checked for errors, but never runs.
 
-## 8. Pattern matching *(M4)*
+## 8. Pattern matching *(M4; the `if let` subset M3)*
 
 ### 8.1 The match expression
 
@@ -687,11 +753,11 @@ let message = match outcome {
 | `42`, `-1`, `true`, `"north"`    | a literal (`==`; for `f32` the identity rule of 6.3)                       |
 | `f32.nan`                        | any NaN                                                                    |
 | `1..10`, `1..=10`, `0.0..1.0`, `"a"..="m"` | a range of `i32`, `f32` or `string`, tested with the IEEE comparisons of 6.3: `f32` ranges never match NaN, and `0.0..1.0` contains `-0.0` |
-| `Direction.NORTH`                | a constant of a declared Java enum (M3/M4)                                 |
+| `Direction.NORTH`                | a constant of a declared Java enum                                         |
 | `Point { x, y: 0.0 }`            | a struct, destructuring fields; `..` ignores the remaining fields          |
 | `Hit { damage, .. }`, `Heal(n)`, `Miss` | a variant of a sum type, destructuring its fields                   |
 | `Some(pattern)`, `None`, `Ok(p)`, `Err(p)` | the built-in sum types                                           |
-| `Monster monster`                | a declared Java class (type test and binding in one step) (M3/M4)          |
+| `Monster monster`                | a declared Java class (type test and binding in one step)                  |
 | `null`                           | a `null` Java reference (only for nullable types `T?`)                     |
 | `pattern \| pattern`             | either alternative; both must bind the same names with the same types      |
 
@@ -708,6 +774,42 @@ wildcard or binding arm, since infinities cannot be written as patterns). A decl
 only over its declared permitted subclasses: if any permitted subclass is not declared on the engine, it cannot be
 named, and the `match` needs a wildcard or a pattern on the sealed supertype. An arm that can never be chosen because
 earlier unguarded arms cover everything it matches is a compile **warning** (`unreachable pattern`).
+
+### 8.4 `if let` *(M3 subset; M4)*
+
+```
+if-let-condition = "let" , pattern , "=" , head-expression ;
+```
+
+`if let pattern = scrutinee { ... } else { ... }` evaluates the scrutinee once, and runs its block if the pattern
+matches, its `else` (if any) otherwise. It is the condition of an `if` statement or an `if` used as a value, and of
+any arm of an `else if` chain. A name the pattern binds is an immutable local, visible in that arm's block only (not
+in its `else`, the next arm or after the `if`). As a value, an `if let` needs an `else`, and its branches follow the
+rules of 6.6.
+
+Milestone 3 implements four patterns, with the meaning M4 keeps:
+
+| Pattern  | Scrutinee      | Matches                                       | Binds                           |
+|----------|----------------|-----------------------------------------------|---------------------------------|
+| `name`   | `T?`           | a value that is not `null`                    | `name`, of type `T`             |
+| `_`      | `T?`           | a value that is not `null`                    | nothing                         |
+| `Ok(p)`  | `Result<T, E>` | the Java call returned (10.7)                 | `p`, a name or `_`, of type `T` |
+| `Err(p)` | `Result<T, E>` | the Java call threw a mapped exception (10.7) | `p`, a name or `_`, of type `E` |
+
+```
+if let hero = world.findHero(name) {        // findHero returns Hero?
+    hero.wave();
+} else {
+    print("nobody");
+}
+let shown = if let title = settings.motto { title } else { "no motto" };
+```
+
+A name or `_` needs a nullable scrutinee: on a value that can never be `null` the `if let` would always match, which
+is a compile error. `Ok` and `Err` need a `Result`, and a name or `_` does not apply to one. Every other pattern of
+8.2 (literals, ranges, `null`, paths, structs, alternatives, type patterns, several sub-patterns) is a compile error
+saying it is not supported until milestone 4, and so are `Some` and `None` and a sub-pattern of `Ok` or `Err` other
+than a name or `_`. There is no narrowing after `x != null`: `if let` is the way to use a nullable value.
 
 ## 9. Collections *(M5)*
 
@@ -762,37 +864,275 @@ array.
 
 ## 10. Java integration *(M3)*
 
-- Only classes the host declared on the engine are visible, under the name the host chose (by default the simple
-  class name). Scripts cannot write a fully qualified Java name; there is no syntax for it.
-- Visible members: the public constructors, methods and fields the host exposed (all public members by default).
-  Members inherited from undeclared supertypes, and every member that leads to reflection, class loading or method
-  handles (`getClass`, `Class`, `ClassLoader`, `java.lang.invoke`, `java.lang.reflect`), are never visible.
-- **Type mapping:** Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`. A Java `long`
-  or `double` parameter accepts `i32`/`f32` implicitly (no information lost). The other cases use conversion forms
-  that are valid only in one position, since `long`, `double`, `short`, `byte` and `char` are not script types:
-  - *result forms*, whose argument must be directly a call of a Java method or a read of a Java field of that type:
-    `i32.fromLong(entity.getId())` (traps if the value does not fit), `i32.wrapLong(...)` (keeps the low 32 bits),
-    `f32.fromDouble(...)` (rounds to nearest), `i32.fromShort(...)`, `i32.fromByte(...)`, `i32.fromChar(...)`;
-  - *argument forms*, valid only directly as an argument of a Java call: `i32.toShort(x)`, `i32.toByte(x)`,
-    `i32.toChar(x)` (each traps if the value does not fit).
-- **Generics and arrays.** Java generics are seen after erasure: a type variable or a generic type whose class is not
-  declared appears as its nearest declared bound, or as opaque. Java arrays are never script types: a Java array
-  parameter or result is opaque (stored and passed back, never indexed). Hosts expose data through methods or
-  host-owned arrays (9.6).
-- A Java type that is not declared appears as its nearest declared supertype, or as an **opaque** value that can be
-  stored and passed back to Java but has no members.
-- **Overloads** are resolved at compile time by the Java rules, restricted to the visible members and the conversions
-  above; an ambiguous call is a compile error.
-- **Nullability:** a type from Java is non-null if it is annotated `@NonNull` or lies in a `@NullMarked` scope
-  (JSpecify), and nullable (`T?`) otherwise. The engine reads these annotations by name from the declared classes when
-  the host declares them, so JSpecify need not be present at run time; without annotations every Java reference type is
-  nullable. A host can override the nullness of a member when declaring it. Strings from Java follow the same rule: a
-  nullable `String` is `string?`. A value declared non-null that is nonetheless `null` when it comes back from Java
-  traps at that point (`java returned null`), never later inside script code.
-- **Records:** a struct mapped to a Java record converts at the call boundary in both directions (DESIGN.md 4.1).
-- **Exceptions:** an exception (a `java.lang.Exception`) thrown by a Java method traps, unless the host mapped that
-  exception type to a result for that method, in which case the script sees the method as returning `Result<T, E>`.
-  JVM errors are not caught, except `StackOverflowError`, which becomes the `call depth exceeded` trap.
+Scripts use the Java classes the host declares on the engine (`Engine.Builder.declareClass`, DESIGN.md 5.15) as
+native types: compiled code constructs their objects, calls their methods and reads and writes their fields with the
+JVM instructions Java code would use, without reflection or boxing. Nothing else of Java is reachable.
+
+### 10.1 Declared classes
+
+Only the classes the host declared on the engine are visible, under the name the host chose, by default the simple
+class name. Scripts cannot write a fully qualified Java name; there is no syntax for it. A class name is used in three
+places: as a **type** (`let target: Monster? = null;`), in **`new`** (`new Monster(3)`), and as the receiver of a
+**static member** (`Monster.create()`, `Direction.NORTH`). Type names are looked up among the built-in types, then
+the declared classes. As a receiver, the name follows the ordinary lookup of 11.1, so a local named `Monster` hides
+the class's static members, as it would hide a global; the class remains usable as a type and in `new`. A class
+name is not a value (`'Monster' is a class, not a value`) and cannot be assigned. It takes a one-segment path of the
+global scope, so no global definition can have that name or extend it (11.1).
+
+By default a script sees every public member of a declared class, as section 10.3 defines them. The host can narrow
+that to a selection (`expose`) or remove members (`hide`), by name or one overload exactly. A hidden member is hidden
+**through that class's type** only: a member that `Hero` hides but its declared superclass `Entity` exposes is still
+callable on a value of type `Entity`, and Java's virtual dispatch then runs `Hero`'s implementation.
+
+### 10.2 Types
+
+A declared class `T` is a type, and `T?` its nullable form (4.1). A value of a declared class is assignable to each
+declared superclass and interface of its class (4.4): the Java class hierarchy restricted to declared classes, where
+the undeclared classes in between do not matter.
+
+**Undeclared types.** A member's signature may mention Java types the host did not declare. As the type of a result,
+or of a field that is read, such a type `X` is seen as its **nearest declared supertype**: the first declared class on
+`X`'s superclass chain, else the first declared interface found walking `X`'s interfaces, and those of its
+superclasses, breadth first. The value then has the members of that supertype, and calls on it still dispatch to
+`X`'s implementations. If `X` has no declared supertype, the value is **opaque**:
+
+```
+let handle = world.newHandle();      // an opaque value: its type cannot be written
+world.release(handle);               // passed back to Java
+```
+
+An opaque value can be held in variables, a local's type being inferred from its initialiser, and passed back to
+Java. It has no members, no `==` (only `== null` and `!= null` when it is nullable), cannot be printed or
+interpolated, and its type cannot be written. Each opaque type is distinct by its Java class, and a value is
+assignable to an opaque type when Java would accept it: an opaque `ArrayList` where an opaque `List` is expected, and
+a `Hero`, a `string` or any opaque value where an opaque `Object` is expected. A result of a type scripts cannot
+access (a package-private class, or a class of a package its module does not export) is seen as its nearest declared
+supertype, or else as the nearest accessible class on its superclass chain, `Object` at worst.
+
+As the type of a parameter, or of a field that is assigned, an undeclared type `X` accepts every script value whose
+Java class is assignable to `X`: `Object` accepts every declared class value, `string` and opaque value. A field is
+therefore read with the first rule and written with the second: a field of an undeclared class `X`, read as its
+declared supertype `D`, accepts a value of type `D` only if `D` itself is assignable to `X`.
+
+**Generics and arrays.** Java generics are seen after erasure: a type variable is its bound, and a generic type
+`List<Monster>` is the class `List`, declared or opaque. A Java array is never a script type: an array result or
+parameter is opaque, held and passed back but never indexed, and has no `length`. A variable-arity method is an
+ordinary method whose last parameter is an array, so a script can only pass it an array that came from Java. Hosts
+expose data through methods, or as host-owned arrays (9.6).
+
+**Equality.** `==` and `!=` compare two declared class values by identity, when the type of one is assignable to the
+other's; `string?` values compare by content (6.3). Nothing else compares references, and no other operator applies
+to them.
+
+### 10.3 Members
+
+| Script                       | Meaning                                                    |
+|------------------------------|------------------------------------------------------------|
+| `new Monster(10, "orc")`     | calls a visible constructor                                |
+| `monster.attack(target)`     | calls a visible instance method                            |
+| `Monster.create()`           | calls a visible static method                              |
+| `monster.health`             | reads a visible instance field                             |
+| `Direction.NORTH`            | reads a visible static field, here an enum constant        |
+| `monster.health -= 5;`       | assigns a visible instance field that is not `final`       |
+| `Settings.volume = 5;`       | assigns a visible static field that is not `final`         |
+
+The receiver is evaluated first, then the arguments, left to right. A method without a result (`void` in Java) is
+used as a statement only. A method cannot be used without being called. A field is read each time the script reads
+it, so a script sees what Java code wrote in between.
+
+**Visible members.** A public constructor, method or field of a declared class `C` is visible when it is declared by a
+declared class: `C` itself or one of its declared supertypes. A member that only undeclared classes declare is not
+visible, even though `C` inherits it: the public methods of an undeclared superclass or interface, the methods of
+`Object` (`toString`, `hashCode`, `equals`, `getClass`) unless a declared class redeclares them, and the public methods
+a class inherits from a package-private superclass. A member whose signature mentions a type that leads to reflection,
+class loading or method handles is never visible (10.8), nor is a method with a parameter that could break the host's
+generic types (10.8). The host's `hide` and `expose` apply on top (10.1).
+
+- An overridden method is one member; its result has the most specific type among its declarations, so a covariant
+  override in a subclass gives the subclass's result type on a value of the subclass.
+- A static member is a member of the class that declares it only: `Hero.named()` is a compile error when `Entity`
+  declares `named`, and a static method of an interface is called through the interface, as in Java. Using a static
+  member through a value, or an instance member through the class name, is a compile error that says which to use.
+- Constructors are visible on concrete classes only: an interface or an abstract class cannot be constructed with
+  `new`, and its objects come from Java.
+- The constants of a Java enum are its static fields, never `null`, and compare with `==`.
+- A field can be assigned unless it is `final`, or read-only because its type mentions a type variable or a
+  parameterized type (10.8) or is a class scripts cannot access. An object is shared, not copied: a field assigned
+  through a `let` variable or a parameter is the object's field, which every holder of the object, Java included,
+  sees.
+- A value of a nullable type `T?` has no members until it is tested with `if let` (8.4), which gives it the type `T`.
+
+### 10.4 Overload resolution
+
+A call of a Java method or constructor considers the visible members of that name, and resolves at compile time with
+Java's rules (JLS 15.12.2), restricted to the conversions of the language:
+
+1. A member is **applicable** when it has as many parameters as there are arguments (there is no variable-arity
+   call), and each argument is assignable to its parameter (4.4) or converts to it implicitly (10.5). `null`, and a
+   value of a nullable type, are applicable only to a nullable parameter (10.6).
+2. Among the applicable members, the **most specific** is chosen as Java chooses it, from the Java parameter types:
+   one member is more specific than another when each of its parameter types is a subtype of the other's, references
+   by the Java class hierarchy (undeclared classes included, so `pick(Hero)` beats `pick(Entity)`, which beats
+   `pick(Object)`), primitives in the order `byte < short < int < long < float < double` and `char < int`. Nullness
+   plays no part.
+3. If no member is applicable, the call is a compile error listing the argument types (`no form of 'pick' accepts
+   ('i32')`); if several are, and none is more specific than all the others, the call is ambiguous, a compile error
+   naming two of them (`call of 'meet' is ambiguous: both 'meet(Entity)' and 'meet(Named)' apply`). A name with a
+   single member of the call's arity reports each wrong argument instead.
+
+There is no boxing, so Java's boxing phase does not exist. **One difference from Java:** an `i32` never converts to
+`float`, which could round it (10.5). With `real(float)` and `real(double)`, an `i32` argument therefore calls
+`real(double)`, where Java would call `real(float)`; an `f32` argument still calls `real(float)`. With `wide(long)`
+and `wide(double)`, an `i32` calls `wide(long)`, as in Java.
+
+### 10.5 Java primitives
+
+Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`. Java `long`, `double`, `short`,
+`byte` and `char` are not script types. A call of a Java method, or a read of a Java field, that gives one of them is
+valid only
+
+- as the argument of a **result form**, which must enclose the call or the field read directly;
+- directly as an argument of a Java call, or as the value of a Java field assignment, whose type accepts it: the same
+  type, or one Java widens it to without loss (below);
+- for a call only, as an expression statement, which discards it. A field read is not a call, so `numbers.total;` is
+  E0206, as for any other expression statement that is not a call (7).
+
+Anywhere else, including a variable's initialiser, an operator and `print`, it is a compile error that names the
+forms that convert it. The result forms convert to script types:
+
+| Form                                    | Takes               | Result                                                   |
+|-----------------------------------------|---------------------|----------------------------------------------------------|
+| `i32.fromLong(e)`                       | a Java `long`       | the value; traps with `conversion out of range` unless it fits |
+| `i32.wrapLong(e)`                       | a Java `long`       | its low 32 bits, as Java's `(int)`                       |
+| `f32.fromDouble(e)`                     | a Java `double`     | the nearest `f32`, as Java's `(float)`                   |
+| `i32.fromShort(e)`, `i32.fromByte(e)`   | a Java `short`, `byte` | the value, exactly                                    |
+| `i32.fromChar(e)`                       | a Java `char`       | its code unit, exactly                                   |
+
+Going the other way, a script value converts **implicitly** only into a Java parameter or a Java field, and only where
+nothing can be lost: `i32` to `long` and `double`, `f32` to `double`; and a Java value of these types as Java widens
+it, `short`, `byte` and `char` to `int`, `long`, `float` and `double`, `byte` to `short`, a `long` or `double` to its
+own type. Java's other widenings (`int` to `float`, `long` to `float` or `double`) can round, and are not implicit.
+The **argument forms** give the narrower Java types: `i32.toShort(x)`, `i32.toByte(x)` and `i32.toChar(x)` trap with
+`conversion out of range` unless the value fits, and are valid only directly as an argument of a Java call or as the
+value of a Java field assignment.
+
+```
+let ticks = i32.fromLong(clock.ticks());       // traps if it does not fit in an i32
+let ratio = f32.fromDouble(stats.ratio);
+stats.total = 5;                               // an i32 into a Java long field
+sound.play(i32.toShort(volume));               // a Java short parameter
+numbers.total = i32.fromLong(numbers.total) + 1;
+```
+
+A compound assignment of a field of one of these types (`numbers.total += 1;`) is a compile error, since its operator
+would apply to the Java value: write it with a result form, as on the last line above.
+
+### 10.6 Nullness
+
+Each reference type in a visible member's signature, a parameter, a result or a field, is non-null or nullable:
+
+1. the host's declaration may state it, for a result or a field (`nullable(...)`, `nonNull(...)`), which wins;
+2. otherwise a JSpecify type-use annotation on that type: `@Nullable` makes it nullable, `@NonNull` non-null;
+3. otherwise the type is non-null in a null-marked scope, nullable outside one. The scope is `@NullMarked` on the
+   method or constructor, its class, an enclosing class, its package or its module, the nearest `@NullMarked` or
+   `@NullUnmarked` winning, as JSpecify defines it; or the host's declaration of the class says `nullMarked()`.
+
+Two exceptions to rule 3: an unannotated type variable in null-marked code (`Map.get`'s `V`) may be `null` when its
+caller made it nullable, so such a result or field is nullable, and such a parameter non-null, since a script cannot
+know how Java instantiated it; and the constants of an enum, like the results of constructors, are never `null`.
+
+So without annotations or declaration, every Java reference type is nullable, the safe reading of an unannotated
+API, and a host opts in to convenience with `nullMarked()`. A Java `String` follows the same rules: a nullable one is a
+`string?`. The engine reads the annotations by their names, through reflection, when it is built: JSpecify must be
+present at run time for that, in the class loader of the declared class; without it every type counts as
+unannotated.
+
+A nullable parameter accepts `T`, `T?` and `null`; a non-null one accepts only `T`, so a script cannot pass `null`
+where Java said it must not. A nullable result is a `T?`, tested with `if let`. A non-null result, and a non-null
+field read, is checked right after the call or the read: a `null` there traps with `java returned null` at that
+line, so it never travels into script code.
+
+### 10.7 Exceptions
+
+A `java.lang.Exception` thrown by a Java method or constructor **traps** with `java exception` at the line of the
+call (the line of the method's name, in a chain split over lines), whose cause is the exception, unless the host
+mapped it to a result. A trap raised by script code that the Java method called back passes through the Java call
+unchanged. JVM errors (`Error`) are not caught: they reach the host as they are, except a stack overflow, which
+becomes the `call depth exceeded` trap (15). Reading or writing a field cannot throw an exception.
+
+**Mapped exceptions.** The host can map an exception type, with its subclasses, to a result for a method or
+constructor (every overload of a name, or one overload). A call of it then has the type `Result<T, E>`:
+
+- `T` is the method's result type; a method without a result gives no value, so its success can only be `Ok(_)`;
+- `E` is the first declared class on the superclass chain of the mapped exception type that is a supertype of every
+  exception type mapped for that method, or else `string`: the exception's message, or the simple name of its class
+  when it has no message (an exception thrown while reading the message traps as `java exception`).
+
+A mapped exception that is thrown is an `Err`; any other exception still traps. A `Result` is matched with
+`if let Ok(...)` and `if let Err(...)` (8.4):
+
+```
+if let Ok(amount) = Numbers.parse(text) {        // parse maps NumberFormatException
+    gold += amount;
+} else {
+    print("not a number");
+}
+if let Err(problem) = Route.parse(orders) {
+    print(problem);
+}
+```
+
+**Restrictions until M4.** `Result` becomes an ordinary value with M4's sum types. Until then a `Result` can only be
+**the scrutinee of an `if let`, directly**: storing it, passing it, returning it, using it as an operand or a
+receiver, and discarding it as a statement are compile errors, so a script always handles a mapped exception, which
+is an expected failure.
+
+When a mapped exception is caught, the JVM drops the values pending on the operand stack, so an `if let` over a
+`Result` is also allowed only where nothing is pending: a statement (of a function, of the top level, of a block), a
+condition or branch of an `if` or `while`, the body or a bound of a `for`, the whole initialiser of a local, the whole
+value of a `return` or of a plain `=` assignment to a local, and a statement of a block or `if` used as a value in one
+of those places. Anywhere else (an operand, an argument, a receiver, an interpolation, a compound assignment, the
+value of an assignment to a module or global variable or a field, a module variable's initialiser, an argument of
+`print` or of a conversion) it is a compile error: assign it to a local first. An `if let` over a nullable value is
+allowed everywhere.
+
+```
+let parsed = if let Ok(n) = Numbers.parse(text) { n } else { 0 };   // allowed: the whole initialiser of a local
+print(1 + parsed);                                                  // not 1 + if let ...
+```
+
+**Both outcomes of one call need M4.** An `if let` tests one variant, and its `else` has no access to the other's
+value: a script that needs the value on success and the error on failure calls the method twice, as
+`if let Ok(...) = ... { } else if let Err(...) = ... { }`, and the method's side effects then run twice. M4's
+`match` handles both on one call. Until then, hosts should map exceptions on methods that are safe to call twice, such
+as parsers without side effects.
+
+A trapped Java call leaves the VM as every trap does (15): what the script wrote before stays, and what the Java
+method did before throwing is the host's to undo.
+
+### 10.8 What scripts cannot reach
+
+**Reflection, class loading and method handles.** A member whose signature mentions `Class`, `ClassLoader` or a
+subclass, `Module`, `ModuleLayer`, `Package`, `StackWalker`, or a type of `java.lang.reflect`, `java.lang.invoke`,
+`java.lang.constant` or `java.lang.runtime` (or an array of one) is never visible, and the host cannot declare those
+classes. A value of such a type can still reach a script from a method that returns `Object`, as an opaque value,
+with no members. Everything else is the host's choice: declaring `System` exposes `System.exit`, as the host asked.
+
+**Unsafe generic parameters.** Erasure is sound for results but not for inputs: `List.add(E)` erases to
+`add(Object)`, through which a script could put a `string` into the host's `List<Monster>`, and the host would fail
+later, in its own code. So a method or constructor is not visible when a parameter's generic type mentions a type
+variable of its class (`E`, `List<E>`, `E[]`), contains a parameterized type with a type argument other than an
+unbounded `?` (`List<Monster>`), uses a type variable of the method that also appears in another parameter or the
+result (`T` in `<T> void set(Key<T> key, T value)`), or uses a type variable whose bound is unsafe by these rules
+(`<L extends List<Monster>> void add(L list)`, and `<T extends Comparable<T>>`). A field whose type is unsafe by the
+same rules can be read but not assigned. A type variable of the method used once, with a safe bound, is safe
+(`<T> void log(T value)`). A host whose generic API accepts any value opts in with `allowErasedParameters()`, for
+every value seen as that class: a script can widen a value of a declared subclass to it and use those members there.
+
+### 10.9 Records *(M4)*
+
+A struct mapped to a Java record converts at the call boundary in both directions (DESIGN.md 4.1). In M3 a declared
+record is a declared class like any other, whose accessors are its methods.
 
 ## 11. Scopes, snippets and modules *(M2; modules M6)*
 
@@ -808,9 +1148,14 @@ sees. There are four kinds:
 | constant              | `vm.defineConstant`, `Engine.Builder`         | use its value, as a `const` of their own         |
 | host function         | `vm.defineFunction`, `Engine.Builder`         | call it                                          |
 
-Definitions made on the engine are shared by every VM of the engine, and a VM cannot redefine them. The types of
-variables and constants, and the parameter and return types of host functions, are `i32`, `f32`, `bool` and `string`
-(M3 adds declared Java classes).
+Definitions made on the engine are shared by every VM of the engine, and a VM cannot redefine them. *(M3)* The Java
+classes the engine declares (10.1) are engine definitions too, each at the one-segment path of its script name: no
+other definition can take that path or extend it (`Monster.x`).
+
+The types of constants are `i32`, `f32`, `bool` and `string`. Variables may also have a declared Java class type, its
+nullable form, or `string?` *(M3)*; a variable of a nullable type may hold `null`, the others never do. The parameter
+and return types of host functions are `i32`, `f32`, `bool`, `string` and *(M3)* declared Java classes, all non-null:
+a Java method type says nothing about `null`, so a host function never takes or returns a nullable value.
 
 **Paths and namespaces.** A definition's name is a **path**: one or more identifiers separated by `.`, such as `gold`,
 `character.current.MOD` or `dice.roll`. No segment may be a keyword or `_`, and the first may not be a predeclared name
@@ -844,12 +1189,13 @@ sees the same variable, and a value one assigns is what the next one reads.
 constant expression (5.2) and costs nothing at run time. An `f32` constant is compared by its bits (every NaN is one
 value, and `-0.0` differs from `0.0`) when the host redefines it.
 
-**Host functions.** A host function is called like a script function: one argument of exactly the parameter's type per
-parameter, evaluated left to right, and a function without a return type is used as a statement. It is not a value
-(`let f = dice.roll;` is a compile error), and a call of it is not a constant expression. A host function may call
-back into the VM, for example to call a script function; a trap in that nested call passes through the host function
-unchanged. An exception it throws traps with `java exception` at the line of the script call, and a `null` it returns
-for a `string` traps with `java returned null` there, so no `null` reaches script code (section 15).
+**Host functions.** A host function is called like a script function: one argument assignable to the parameter's type
+per parameter (4.4), evaluated left to right, and a function without a return type is used as a statement. It is not
+a value (`let f = dice.roll;` is a compile error), and a call of it is not a constant expression. A host function may
+call back into the VM, for example to call a script function; a trap in that nested call passes through the host
+function unchanged. An exception it throws traps with `java exception` at the line of the script call, and a `null`
+it returns for a `string` or a Java class traps with `java returned null` there, so no `null` reaches script code
+(section 15).
 
 **Redefinition.** The host may define a path again while scripts run. With the same kind and signature (a variable's
 type and read-only flag, a constant's type and value, a function's parameter and return types), the definition is
@@ -887,14 +1233,16 @@ gold += 100     // error: expected ';', found end of file
 
 **Result.** The host states the type of result it expects:
 
-- `i32`, `f32`, `bool` or `string`: the snippet must end with a trailing expression of exactly that type, which gives
-  its result. Another type is a compile error at the trailing expression (`the snippet must produce a value of type
-  'bool' but produces 'i32'`), and a snippet without a trailing expression, or whose trailing expression has no value
-  (a call of `print`), is one at the end of its text (`... but produces no value`).
+- a type: `i32`, `f32`, `bool` or `string`, and *(M3)* a declared Java class or the nullable form of one or of
+  `string`. The snippet must end with a trailing expression of a type assignable to it (4.4), which gives its result.
+  Another type is a compile error at the trailing expression (`the snippet must produce a value of type 'bool' but
+  produces 'i32'`), and a snippet without a trailing expression, or whose trailing expression has no value (a call of
+  `print`), is one at the end of its text (`... but produces no value`).
 - no value (`void`): the snippet is a block used as a statement, so its trailing expression must be a call, a block or
   an `if`, and its value is discarded (6.6, 7).
 - no stated type: a trailing expression with a value gives the result, whatever its type; otherwise, and for a trailing
-  `if` without `else`, the snippet has no value. A console evaluates `gold += 100; gold` this way.
+  `if` without `else`, the snippet has no value. A value that is `null` alone has no type to give, and is E0254, as for
+  a variable without a type. A console evaluates `gold += 100; gold` this way.
 
 A snippet is evaluated as often as the host likes; it is compiled against the VM's definitions as they are when it is
 first evaluated. After the host retires a definition it uses (11.1), its next evaluation compiles it again, so a
@@ -966,8 +1314,9 @@ code changed since it was saved or reloaded follows DESIGN.md 5.12.
 ### 14.1 Printing *(M0)*
 
 `print(value)` writes the text form of an `i32`, `f32`, `bool` or `string` value (6.10) to the VM's print sink, which
-the host provides, as one call of the sink. The text may itself contain line breaks (`print("a\nb")`). From M4 `print`
-also accepts any type with a `toString` method.
+the host provides, as one call of the sink. The text may itself contain line breaks (`print("a\nb")`). Java
+references and `string?` values have no text form and cannot be printed (6.10). From M4 `print` also accepts any type
+with a `toString` method.
 
 ### 14.2 Numbers *(M1)*
 
@@ -1050,28 +1399,40 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 |-----------------------------------------|----------------------------------------------------------------|-----------|
 | `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
 | `index out of bounds`                   | `substring` outside the string (M1); array or list index outside `0..length` (M5) | M1, M5    |
-| `java exception`                        | an exception thrown by a host function (M2) or a Java method not mapped to a result (M3) | M2, M3 |
-| `java returned null`                    | `null` returned by a host function for a `string` (M2), or a Java value declared non-null that was `null` (M3) | M2, M3 |
+| `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7) | M2, M3 |
+| `java returned null`                    | `null` returned by a host function for a `string` (M2) or a Java class (M3), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6) | M2, M3 |
 | `invalid argument`                      | a function of `random` called outside its domain (14.5)        | M2        |
+| `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5) | M3 |
 | `collection modified during iteration`  | length change of a list iterated with `for var` (9.5)          | M5        |
-| `conversion out of range`               | checked conversions such as `i32.fromLong`                     | M3        |
 | `execution budget exceeded`             | the call ran too long                                          | M8        |
 | `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack | M1, M8 |
 | `allocation budget exceeded`, `collection too large`, `string too large`, `vm size exceeded` | resource limits | M8 |
 
 The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
 the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function
-(`java exception`, `java returned null`) has as its innermost frame the script call of the function, and as its cause
-the exception, if any. When a host function calls back into the VM and that nested call traps, the trap passes through
-the host function unchanged, unless the host function catches it, and ends the script call that called it too.
+or a Java call (`java exception`, `java returned null`) has as its innermost frame the line of the script call, and as
+its cause the exception, if any, whatever the exception's own stack trace. When a host function or a Java method calls
+back into the VM and that nested call traps, the trap passes through the Java code unchanged, unless that code
+catches it, and ends the script call that called it too.
+
+*(M2, M3)* JVM errors (`Error`) thrown by Java code are not traps: an `AssertionError` or an `OutOfMemoryError` from a
+host function or a Java method, or an `ExceptionInInitializerError` from a class's static initialiser, reaches the
+host as it is, without a script stack trace or a module at fault. The one exception is a stack overflow, the
+`call depth exceeded` trap below.
+
+**State after a trap.** Apart from the all-or-nothing installation of a module (section 2), a trap undoes nothing:
+what the script wrote to its variables and to Java objects before the trap stays, and what a host function or a Java
+method did before it threw is the host's.
 
 **Call depth before M8.** Until M8 counts call depth, `call depth exceeded` is raised when script code overflows the
 JVM's thread stack, so runaway recursion still reaches the host as a trap. The depth at which it happens depends on
 the thread's stack size and on whether the JVM interpreted or compiled the frames, so it is not the same on every
 machine; scripts that stay within the stack behave identically everywhere. The overflow can also strike inside host
-code a script calls (the print sink, a host function), leaving that code's state half-updated. The trap's script stack
-trace comes from the JVM's, which keeps at most 1024 frames by default, so the outermost frames of a deep recursion may
-be missing.
+code a script calls (the print sink, a host function, a Java method), leaving that code's state half-updated. If it
+strikes in the static initialiser of a host class that Java code uses for the first time, the JVM marks that class
+unusable for the rest of the process; the engine initialises the declared classes when it is built for that reason,
+but the classes they use in turn cannot all be found. The trap's script stack trace comes from the JVM's, which keeps
+at most 1024 frames by default, so the outermost frames of a deep recursion may be missing.
 
 ## 16. Grammar summary
 
@@ -1120,7 +1481,7 @@ additive           = multiplicative , { ( "+" | "-" ) , multiplicative } ;
 multiplicative     = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary              = ( "-" | "!" | "~" ) , unary | postfix ;
 postfix            = primary , { "." , identifier | "(" , [ arguments ] , ")" | "[" , expression , "]" } ;
-primary            = literal | identifier | "(" , expression , ")" | block | if-expression
+primary            = literal | "null" | identifier | "(" , expression , ")" | block | if-expression
                    | match-expression | lambda | list-literal | map-literal | construction
                    | "new" , named-type , "(" , [ arguments ] , ")" | "start" , postfix ;
 if-expression      = "if" , condition , block , "else" , ( if-expression | block ) ;
@@ -1154,7 +1515,7 @@ interpolation or another block: write `if ({ ... }) { ... }`.
 
 ### 16.1 Implemented subset
 
-Milestones 0 to 2 implement this subset:
+Milestones 0 to 3 implement this subset:
 
 ```
 module-body          = { top-level-item } ;
@@ -1163,7 +1524,7 @@ top-level-item       = function-declaration | statement ;      (a top-level let 
 function-declaration = [ "export" ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;
-type                 = identifier ;                            (i32, f32, bool or string)
+type                 = identifier , [ "?" ] ;                  (a built-in type or a declared Java class; "?" M3)
 
 statement            = constant-declaration | variable-declaration | assignment | if-statement
                      | while-statement | for-statement | "break" , ";" | "continue" , ";"
@@ -1173,7 +1534,9 @@ variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , e
 assignment           = path , assignment-operator , expression , ";" ;
 path                 = identifier , { "." , identifier } ;
 assignment-operator  = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" ;
-if-statement         = "if" , head-expression , block , [ "else" , ( if-statement | block ) ] ;
+if-statement         = "if" , condition , block , [ "else" , ( if-statement | block ) ] ;
+condition            = head-expression | "let" , pattern , "=" , head-expression ;          ("let": M3)
+pattern              = "_" | identifier | ( "Ok" | "Err" ) , "(" , ( "_" | identifier ) , ")" ;     (M3)
 while-statement      = "while" , head-expression , block ;
 for-statement        = "for" , identifier , "in" , head-expression , block ;     (its head-expression is a range)
 block                = "{" , { statement } , [ expression ] , "}" ;
@@ -1194,8 +1557,9 @@ multiplicative       = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary                = ( "-" | "!" | "~" ) , unary | postfix ;
 postfix              = primary , { "." , identifier | "(" , [ arguments ] , ")" } ;
 primary              = integer-literal | float-literal | bool-literal | string-literal
-                     | identifier | "(" , expression , ")" | block | if-expression ;
-if-expression        = "if" , head-expression , block , "else" , ( if-expression | block ) ;
+                     | "null" | identifier | "(" , expression , ")" | block | if-expression
+                     | "new" , identifier , "(" , [ arguments ] , ")" ;              ("null", "new": M3)
+if-expression        = "if" , condition , block , "else" , ( if-expression | block ) ;
 arguments            = expression , { "," , expression } , [ "," ] ;
 ```
 
@@ -1203,4 +1567,5 @@ A statement that starts with `{` or `if` is a block or `if` statement, never the
 when it ends its enclosing block without a `;`, it is that block's trailing expression (6.6), as is an expression
 before the closing `}` without a `;`. `fn` inside a block or a snippet and `export` before anything but `fn` are
 errors. A string literal may contain interpolations (3.3). Comments, all literal forms, every operator of 6.1 except
-`[]`, and the statements of section 7 work as described above, with the restrictions stated there for M1 and M2.
+`[]`, and the statements of section 7 work as described above, with the restrictions stated there for M1 to M3. The
+path of an assignment may end with fields of Java objects (7), and the patterns of `if let` are those of 8.4.

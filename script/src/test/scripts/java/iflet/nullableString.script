@@ -1,0 +1,9 @@
+// A 'string?' narrows to 'string', whose members can then be used.
+let nullness = Nullness.holding("Aria");
+if let name = nullness.maybeName(true) {
+    print(name.length); // expect: 5
+}
+let local: string? = "text";
+let nothing: string? = null;
+print(if let text = local { text.substring(0, 2) } else { "none" }); // expect: te
+print(if let text = nothing { text.substring(0, 2) } else { "none" }); // expect: none

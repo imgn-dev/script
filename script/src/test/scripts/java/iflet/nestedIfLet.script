@@ -1,0 +1,20 @@
+// 'if let' nests: an inner arm sees the outer binding, and each has its own 'else'.
+let nullness = Nullness.holding("Aria");
+fn pair(heroFound: bool, nameFound: bool) -> string {
+    if let hero = nullness.maybeHero(heroFound) {
+        if let name = nullness.maybeName(nameFound) {
+            return "${hero.name()} and ${name}";
+        } else {
+            return "${hero.name()} alone";
+        }
+    }
+    return if let name = nullness.maybeName(nameFound) {
+        if let again = nullness.maybeName(true) { "${name}, ${again}" } else { name }
+    } else {
+        "none"
+    };
+}
+print(pair(true, true)); // expect: Maybe and Maybe
+print(pair(true, false)); // expect: Maybe alone
+print(pair(false, true)); // expect: Maybe, Maybe
+print(pair(false, false)); // expect: none

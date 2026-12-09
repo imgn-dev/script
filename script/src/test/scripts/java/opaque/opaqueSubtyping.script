@@ -1,0 +1,7 @@
+// An opaque value is accepted where a Java supertype is expected, and declared values where it is expected.
+let base = new Hero("Aria").asBase();
+print(Entity.tagOf(base)); // expect: hero
+print(Entity.kindOf(new Villain("Morg"))); // expect: base object
+let probe = new Probe();
+probe.receiveAny(Entity.named("rock").asBase());
+print(probe.received().length > 0); // expect: true

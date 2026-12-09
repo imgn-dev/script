@@ -84,6 +84,16 @@ class ScriptSuiteCoverageTest {
         assertThat(testedTraps).containsAll(allTraps);
     }
 
+    /// The README lists the fixture classes, each in a table row of its own (milestone 3 design 13.1).
+    @Test
+    void everyFixtureClassIsListedInTheReadme() {
+        var readme = SuiteFiles.read(SuiteFiles.suiteRoot().resolve(SuiteFiles.README));
+
+        for (var fixture : FixtureClasses.byName().keySet()) {
+            assertThat(readme).as("README row of " + fixture).contains("\n| `" + fixture + "`");
+        }
+    }
+
     private static Set<String> documentedCodes(String documentation) {
         return DOCUMENTED_CODE
                 .matcher(documentation)

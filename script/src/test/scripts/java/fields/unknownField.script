@@ -1,0 +1,3 @@
+// A field the class does not have is not a member.
+let counter = new Counter(5);
+print(counter.count); // expect error E0230: 'Counter' has no member 'count'

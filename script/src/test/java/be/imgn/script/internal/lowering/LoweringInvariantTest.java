@@ -10,6 +10,8 @@ import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
+import be.imgn.script.internal.semantics.MemberFixtures;
+import be.imgn.script.internal.semantics.Operands;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
@@ -61,7 +63,12 @@ class LoweringInvariantTest {
                 "fn f(c: bool) -> i32 { let v = if c { 1 } else { while true { } 2 }; return v; }",
                 "print(1); print(1 + { while true { } 2 }); print(3);",
                 "if ({ while true { } true }) { print(1); } print(2);",
-                "{ let v = { while true { } \"a\" }.length; print(v); }"
+                "{ let v = { while true { } \"a\" }.length; print(v); }",
+                "fn f(s: string?) -> i32 { if let t = ({ return 1; s }) { print(t); } return 2; }",
+                "fn f(c: bool, s: string?) -> i32 { if c { return 0; } else if let _ = ({ return 1; s }) { } }",
+                "fn f(s: string?) -> i32 { let v = if let t = ({ return 1; s }) { 2 } else { 3 }; return v; }",
+                "fn f(s: string?) -> i32 { print(1 + if let t = s { return t.length; 0 } else { 2 }); return 3; }",
+                "fn f(s: string?) -> i32 { if let t = s { return 1; } else { return 2; } }"
             })
     void nothingFollowsWhatCannotCompleteNormally(String text) {
         var walker = new InvariantWalker();
@@ -76,11 +83,36 @@ class LoweringInvariantTest {
         assertThat(walker.statementsThatCannotComplete).isPositive();
     }
 
+    /// Stores in Java fields (milestone 3 design 4.1) whose value cannot complete normally, plain and compound, of
+    /// instance and static fields, through a receiver that compound assignment keeps in a hidden variable.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "fn f(box: Box) -> i32 { box.size = { return 3; 1 }; return 0; }",
+                "fn f(box: Box) -> i32 { box.size += { return 3; 1 }; return 0; }",
+                "fn f() -> i32 { Box.count *= { return 3; 1 }; return 0; }",
+                "fn f(crate: Crate) -> i32 { crate.contents.size -= { return 3; 1 }; return 0; }"
+            })
+    void nothingFollowsAJavaFieldStoreThatCannotCompleteNormally(String text) {
+        var walker = new InvariantWalker();
+        var module = lower(text, MemberFixtures.scope());
+
+        for (var function : module.functions()) {
+            walker.block(function.body());
+        }
+
+        assertThat(walker.violations).isEmpty();
+        assertThat(walker.statementsThatCannotComplete).isPositive();
+    }
+
     private static BoundModule lower(String text) {
+        return lower(text, GlobalScope.EMPTY);
+    }
+
+    private static BoundModule lower(String text, GlobalScope globals) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
-        var module =
-                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         // Every case has unreachable code, a warning.
         assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
         return Lowerer.lower(module);
@@ -122,11 +154,12 @@ class LoweringInvariantTest {
                 case BoundStatement.ExpressionStatement expression -> top(expression.expression());
                 case BoundStatement.CompoundAssignment _,
                         BoundStatement.ModuleVariableCompoundAssignment _,
-                        BoundStatement.GlobalVariableCompoundAssignment _ ->
-                    violations.add("not lowered: " + statement);
+                        BoundStatement.GlobalVariableCompoundAssignment _,
+                        BoundStatement.JavaFieldCompoundAssignment _ -> violations.add("not lowered: " + statement);
                 case BoundStatement.Store store -> top(store.value());
-                case BoundStatement.ModuleVariableStore store -> top(store.value());
-                case BoundStatement.GlobalVariableStore store -> top(store.value());
+                case BoundStatement.ModuleVariableStore _,
+                        BoundStatement.GlobalVariableStore _,
+                        BoundStatement.JavaFieldAssignment _ -> storeOutsideLocals(statement);
                 case BoundStatement.Return returned -> optionalTop(returned.value());
                 case BoundStatement.BlockStatement block -> block(block.block());
                 case BoundStatement.If ifStatement -> arms(ifStatement.arms(), ifStatement.elseBlock());
@@ -135,6 +168,19 @@ class LoweringInvariantTest {
                     // No expression.
                 }
                 case BoundStatement.While _, BoundStatement.For _ -> violations.add("not lowered: " + statement);
+            }
+        }
+
+        /// A lowered store in a module or global variable, or in a Java field, whose receiver is an operand.
+        private void storeOutsideLocals(BoundStatement statement) {
+            switch (statement) {
+                case BoundStatement.ModuleVariableStore store -> top(store.value());
+                case BoundStatement.GlobalVariableStore store -> top(store.value());
+                case BoundStatement.JavaFieldAssignment store -> {
+                    optionalOperand(store.receiver());
+                    top(store.value());
+                }
+                default -> throw new IllegalArgumentException("not a store outside locals: " + statement);
             }
         }
 
@@ -149,11 +195,17 @@ class LoweringInvariantTest {
 
         private void arms(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {
             for (var arm : arms) {
-                operand(arm.condition());
+                operand(arm.condition().head());
                 block(arm.block());
             }
             if (elseBlock != null) {
                 block(elseBlock);
+            }
+        }
+
+        private void optionalOperand(@Nullable BoundExpression expression) {
+            if (expression != null) {
+                operand(expression);
             }
         }
 
@@ -189,10 +241,10 @@ class LoweringInvariantTest {
                     operand(binary.right());
                 }
                 case BoundExpression.Conversion conversion -> operand(conversion.operand());
-                case BoundExpression.Call call -> call.arguments().forEach(this::operand);
-                case BoundExpression.BuiltinCall call -> call.arguments().forEach(this::operand);
-                case BoundExpression.HostFunctionCall call -> call.arguments().forEach(this::operand);
-                case BoundExpression.Print print -> operand(print.argument());
+                case BoundExpression.JavaWidening widening -> operand(widening.operand());
+                case BoundExpression.Invocation invocation ->
+                    Operands.of(invocation).forEach(this::operand);
+                case BoundExpression.JavaFieldRead read -> Operands.of(read).forEach(this::operand);
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
                 case BoundExpression.Interpolation _ -> violations.add("not lowered: " + expression);

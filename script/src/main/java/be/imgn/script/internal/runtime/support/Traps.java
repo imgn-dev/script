@@ -20,4 +20,18 @@ final class Traps {
     static ScriptTrap invalidArgument() {
         return ApiAccess.factory().newScriptTrap(TrapKind.INVALID_ARGUMENT);
     }
+
+    static ScriptTrap conversionOutOfRange() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.CONVERSION_OUT_OF_RANGE);
+    }
+
+    /// Returns a `java exception` trap caused by `exception`, whose script frames are those of the stack where it is
+    /// created.
+    static ScriptTrap javaException(Exception exception) {
+        return ApiAccess.factory().newScriptTrapAtCaller(TrapKind.JAVA_EXCEPTION, exception);
+    }
+
+    static ScriptTrap javaReturnedNull() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.JAVA_RETURNED_NULL);
+    }
 }

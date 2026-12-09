@@ -1,0 +1,3 @@
+// A local named like a class hides the class: its members are the local's.
+let Counter = "text";
+print(Counter.length); // expect: 4

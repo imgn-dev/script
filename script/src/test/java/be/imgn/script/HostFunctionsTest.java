@@ -70,7 +70,8 @@ class HostFunctionsTest {
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(long.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("host function 'f' cannot take a parameter of the Java type long (parameter 1): only int, "
-                        + "float, boolean, String and, as a return type, void map to script types");
+                        + "float, boolean, String, the classes declared on the engine and, as a return type, void "
+                        + "map to script types");
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(Object.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("java.lang.Object (parameter 1)");
@@ -100,7 +101,7 @@ class HostFunctionsTest {
         assertThatThrownBy(() -> vm.defineFunction("f", Supplier.class, () -> "erased"))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("host function 'f' cannot return the Java type java.lang.Object: only int, float, boolean, "
-                        + "String and, as a return type, void map to script types");
+                        + "String, the classes declared on the engine and, as a return type, void map to script types");
         assertThat(definitions()).isEmpty();
     }
 

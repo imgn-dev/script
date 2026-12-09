@@ -1,0 +1,10 @@
+// '@Nullable' results are nullable values: compared with null, or passed where null is accepted.
+let nullness = Nullness.holding("Aria");
+let none = nullness.maybeHero(false);
+let some: Hero? = nullness.maybeHero(true);
+print(none == null); // expect: true
+print(some == null); // expect: false
+print(nullness.maybeName(false) == null); // expect: true
+print(nullness.describe(some)); // expect: Maybe
+print(nullness.describe(none)); // expect: nobody
+print(nullness.describe(null)); // expect: nobody

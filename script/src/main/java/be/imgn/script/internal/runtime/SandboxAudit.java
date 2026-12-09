@@ -1,11 +1,14 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.CompilerRuntime.MemberKind;
 import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.CodeModel;
+import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.constantpool.ClassEntry;
@@ -21,24 +24,39 @@ import java.lang.classfile.constantpool.ModuleEntry;
 import java.lang.classfile.constantpool.PackageEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.ExceptionCatch;
+import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.NewObjectInstruction;
+import java.lang.classfile.instruction.NewReferenceArrayInstruction;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
-/// Checks that a generated class references nothing outside the sandbox (DESIGN.md 5.4).
+/// Checks that a generated class references nothing outside the sandbox (DESIGN.md 5.4) of the engine it was compiled
+/// for (milestone 3 design 9.2).
 ///
 /// It walks the class's constant pool, its bootstrap methods, its own declarations and its code, and reports every
-/// reference that the [CompilerRuntime] allowlist does not permit: a class entry for an unlisted type, a member
-/// reference that is not listed, a reference to an own method the class does not declare (which would reach an
-/// inherited `Object` method), a descriptor mentioning an unlisted type, a bootstrap method that is not a listed
-/// bootstrap, a listed member invoked the wrong way, a method handle, method type or class loaded as a value, and
-/// fields, static initialisers or native methods (generated classes hold no state).
+/// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type
+/// that is neither listed, nor declared on the engine, nor one of its boundary types; a member reference that is
+/// neither listed nor a visible member of a declared class; a Java member used the wrong way, a `new` of a class
+/// scripts cannot construct, or an exception handler of another type than `Exception` ([JavaMemberAudit]); a
+/// reference to an own field, or to an own method the class does not declare (either would reach an inherited
+/// member); a bootstrap method that is not a listed bootstrap; a listed member invoked the wrong way; a method
+/// handle, method type or class loaded as a value; a superclass other than `Object` and any interface (a generated
+/// class inherits nothing); fields, static initialisers or native methods (generated classes hold no state); and
+/// the instructions the compiler never emits that lock objects or reach into arrays, and arrays of another type
+/// than `String`.
 ///
 /// The compiler only emits allowed references; this audit is the independent check the script test suite runs on every
 /// class it compiles.
@@ -46,18 +64,59 @@ public final class SandboxAudit {
 
     private static final String STATIC_INITIALIZER_NAME = "<clinit>";
 
+    /// Instructions the compiler never emits that would read or change host state, or allocate what it never
+    /// allocates: locking an object (a host's lock included), reading an array element or length (the host's
+    /// arrays are opaque values), storing into an array of primitives, and arrays of primitives or of several
+    /// dimensions. The compiler stores only into the `String` arrays it creates (`aastore`).
+    private static final Set<Opcode> FORBIDDEN_OPCODES = EnumSet.of(
+            Opcode.MONITORENTER,
+            Opcode.MONITOREXIT,
+            Opcode.ARRAYLENGTH,
+            Opcode.IALOAD,
+            Opcode.LALOAD,
+            Opcode.FALOAD,
+            Opcode.DALOAD,
+            Opcode.AALOAD,
+            Opcode.BALOAD,
+            Opcode.CALOAD,
+            Opcode.SALOAD,
+            Opcode.IASTORE,
+            Opcode.LASTORE,
+            Opcode.FASTORE,
+            Opcode.DASTORE,
+            Opcode.BASTORE,
+            Opcode.CASTORE,
+            Opcode.SASTORE,
+            Opcode.NEWARRAY,
+            Opcode.MULTIANEWARRAY);
+
     private final ClassModel classModel;
     private final ClassDesc auditedClass;
+    private final Set<ClassDesc> engineTypes;
     private final List<String> violations = new ArrayList<>();
+    private final JavaMemberAudit javaMembers;
 
-    private SandboxAudit(ClassModel classModel) {
+    private SandboxAudit(ClassModel classModel, JavaClasses javaClasses) {
         this.classModel = classModel;
         this.auditedClass = classModel.thisClass().asSymbol();
+        this.engineTypes = engineTypesOf(javaClasses);
+        this.javaMembers = new JavaMemberAudit(javaClasses, violations);
     }
 
-    /// Returns a description of every violation in `classBytes`; an empty list means the class is allowed.
+    /// Returns a description of every violation in `classBytes`, a class compiled for an engine that declares no
+    /// class; an empty list means the class is allowed.
     public static List<String> violations(byte[] classBytes) {
-        var audit = new SandboxAudit(ClassFile.of().parse(classBytes));
+        return violations(classBytes, JavaClasses.EMPTY);
+    }
+
+    /// Returns a description of every violation in `classBytes`, a class compiled for an engine whose Java classes
+    /// are `javaClasses`; an empty list means the class is allowed.
+    ///
+    /// Class entries and descriptors may name the declared classes and the boundary types (design 9.2), and
+    /// arrays of them. A declared class may own a reference to a member it declares that is visible, with its exact
+    /// name and descriptor; a boundary type never owns one.
+    public static List<String> violations(byte[] classBytes, JavaClasses javaClasses) {
+        var audit = new SandboxAudit(ClassFile.of().parse(classBytes), javaClasses);
         audit.auditConstantPool();
         audit.auditDeclarations();
         audit.auditCode();
@@ -108,9 +167,7 @@ public final class SandboxAudit {
             case ClassEntry classEntry -> auditClassEntry(classEntry);
             case FieldRefEntry fieldReference -> auditFieldReference(fieldReference);
             case MethodRefEntry methodReference -> auditMethodReference(methodReference);
-            case InterfaceMethodRefEntry interfaceReference ->
-                violations.add("interface method reference not allowed: "
-                        + describe(interfaceReference.owner(), interfaceReference.name(), interfaceReference.type()));
+            case InterfaceMethodRefEntry interfaceReference -> auditInterfaceMethodReference(interfaceReference);
             case MethodHandleEntry handle -> auditMethodHandle(handle, bootstrapHandles);
             case MethodTypeEntry methodType -> auditDescriptor(methodType.asSymbol(), "method type constant");
             case ConstantDynamicEntry dynamicConstant -> auditType(dynamicConstant.typeSymbol(), "dynamic constant");
@@ -128,12 +185,12 @@ public final class SandboxAudit {
         auditType(classEntry.asSymbol(), "class entry");
     }
 
+    /// A field reference must name a visible field of a declared class. The audited class declares no field, so a
+    /// reference to an own field could only resolve to one it inherits.
     private void auditFieldReference(FieldRefEntry fieldReference) {
-        if (!fieldReference.owner().asSymbol().equals(auditedClass)) {
+        if (!javaMembers.isVisibleMember(fieldReference)) {
             violations.add("field reference not allowed: "
                     + describe(fieldReference.owner(), fieldReference.name(), fieldReference.type()));
-        } else {
-            auditType(fieldReference.typeSymbol(), "own field");
         }
     }
 
@@ -147,9 +204,17 @@ public final class SandboxAudit {
                 owner,
                 methodReference.name().stringValue(),
                 methodReference.type().stringValue());
-        if (member == null) {
+        if (member == null && !javaMembers.isVisibleMember(methodReference)) {
             violations.add("method reference not allowed: "
                     + describe(methodReference.owner(), methodReference.name(), methodReference.type()));
+        }
+    }
+
+    /// An interface method reference must name a visible method of a declared interface: no listed member is one.
+    private void auditInterfaceMethodReference(InterfaceMethodRefEntry reference) {
+        if (!javaMembers.isVisibleMember(reference)) {
+            violations.add("interface method reference not allowed: "
+                    + describe(reference.owner(), reference.name(), reference.type()));
         }
     }
 
@@ -174,8 +239,17 @@ public final class SandboxAudit {
         }
     }
 
-    /// Generated classes hold no state (DESIGN.md 5.2): no fields, no static initialiser, and no native methods.
+    /// Generated classes extend `Object` and implement nothing, so that they inherit no member and initialise no other
+    /// class, and they hold no state (DESIGN.md 5.2): no fields, no static initialiser, and no native methods.
     private void auditDeclarations() {
+        var superclass = classModel.superclass().map(ClassEntry::asSymbol);
+        if (!superclass.equals(Optional.of(ConstantDescs.CD_Object))) {
+            violations.add("superclass not allowed: "
+                    + superclass.map(ClassDesc::descriptorString).orElse("none"));
+        }
+        classModel
+                .interfaces()
+                .forEach(implemented -> violations.add("interfaces are not allowed: " + implemented.asInternalName()));
         classModel.fields().forEach(field -> violations.add("fields are not allowed: " + field.fieldName()));
         for (MethodModel method : classModel.methods()) {
             auditDescriptor(method.methodTypeSymbol(), "method " + method.methodName());
@@ -199,16 +273,41 @@ public final class SandboxAudit {
 
     private void auditInstructions(CodeModel code) {
         for (var element : code) {
-            if (element instanceof InvokeInstruction invoke) {
-                auditInvokedMember(invoke);
-            } else if (element instanceof ConstantInstruction.LoadConstantInstruction load) {
-                var constant = load.constantEntry();
-                if (constant instanceof MethodHandleEntry || constant instanceof MethodTypeEntry) {
-                    violations.add("loading a method handle or method type is not allowed: " + constant);
-                } else if (constant instanceof ClassEntry classConstant) {
-                    violations.add("loading a Class object is not allowed: " + classConstant.asInternalName());
+            switch (element) {
+                case InvokeInstruction invoke -> {
+                    auditInvokedMember(invoke);
+                    javaMembers.auditInvoke(invoke);
+                }
+                case ConstantInstruction.LoadConstantInstruction load -> auditLoadedConstant(load);
+                case FieldInstruction field -> javaMembers.auditFieldInstruction(field);
+                case NewObjectInstruction newObject -> javaMembers.auditNew(newObject);
+                case ExceptionCatch handler -> javaMembers.auditCatch(handler);
+                case NewReferenceArrayInstruction newArray -> auditNewArray(newArray);
+                case Instruction instruction
+                when FORBIDDEN_OPCODES.contains(instruction.opcode()) ->
+                    violations.add("instruction not allowed: " + instruction.opcode());
+                default -> {
+                    // Other instructions reference nothing the constant pool audit has not checked, and reach no
+                    // host state but through the members it checks.
                 }
             }
+        }
+    }
+
+    /// The compiler only creates arrays of `String`, which its built-in helpers take.
+    private void auditNewArray(NewReferenceArrayInstruction newArray) {
+        var componentType = newArray.componentType().asSymbol();
+        if (!componentType.equals(ConstantDescs.CD_String)) {
+            violations.add("array of another type than String not allowed: " + componentType.descriptorString());
+        }
+    }
+
+    private void auditLoadedConstant(ConstantInstruction.LoadConstantInstruction load) {
+        var constant = load.constantEntry();
+        if (constant instanceof MethodHandleEntry || constant instanceof MethodTypeEntry) {
+            violations.add("loading a method handle or method type is not allowed: " + constant);
+        } else if (constant instanceof ClassEntry classConstant) {
+            violations.add("loading a Class object is not allowed: " + classConstant.asInternalName());
         }
     }
 
@@ -237,8 +336,8 @@ public final class SandboxAudit {
         descriptor.parameterList().forEach(parameterType -> auditType(parameterType, context));
     }
 
-    /// Checks a type used as a type: primitives, the audited class itself and the listed operand types, and arrays of
-    /// them, are allowed.
+    /// Checks a type used as a type: primitives, the audited class itself, the listed operand types, the engine's
+    /// declared classes and boundary types, and arrays of them, are allowed.
     private void auditType(ClassDesc type, String context) {
         var elementType = type;
         while (elementType.isArray()) {
@@ -246,10 +345,19 @@ public final class SandboxAudit {
         }
         var allowed = elementType.isPrimitive()
                 || elementType.equals(auditedClass)
-                || CompilerRuntime.isOperandType(elementType);
+                || CompilerRuntime.isOperandType(elementType)
+                || engineTypes.contains(elementType);
         if (!allowed) {
             violations.add("type not allowed in " + context + ": " + type.descriptorString());
         }
+    }
+
+    /// Returns the declared classes and the boundary types of an engine.
+    private static Set<ClassDesc> engineTypesOf(JavaClasses javaClasses) {
+        var declaredClasses = javaClasses.declaredClasses().stream().map(DeclaredClass::javaClass);
+        return Stream.concat(declaredClasses, javaClasses.boundaryTypes().stream())
+                .map(type -> type.describeConstable().orElseThrow())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private static @Nullable RuntimeMember findMember(ClassDesc owner, String name, String descriptor) {

@@ -1,0 +1,13 @@
+// 'Ok(_)' and 'Err(_)' test the outcome of a mapped call without binding its value or error.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+fn exists(name: string) -> bool {
+    return if let Ok(_) = quests.find(name) { true } else { false };
+}
+fn missing(name: string) -> bool {
+    return if let Err(_) = quests.find(name) { true } else { false };
+}
+print(exists("dragon")); // expect: true
+print(exists("goblin")); // expect: false
+print(missing("dragon")); // expect: false
+print(missing("goblin")); // expect: true

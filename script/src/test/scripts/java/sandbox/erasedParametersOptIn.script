@@ -1,0 +1,14 @@
+// setup: class Escapes allowerased
+// A host whose generic members accept any value of the erased type opts in: then 'add(E)', the 'E' field and
+// 'set(Key<T>, T)' are visible, and take any value of the erased types, here a text for a 'Key<Integer>'.
+let escapes = new Escapes();
+escapes.add(new Hero("Aria"));
+if let item = escapes.item {
+    print(item.name()); // expect: Aria
+}
+escapes.item = new Entity("rock");
+if let item = escapes.last() {
+    print(item.name()); // expect: rock
+}
+escapes.set(Escapes.healthKey(), "text");
+print(escapes.lastValue()); // expect: text

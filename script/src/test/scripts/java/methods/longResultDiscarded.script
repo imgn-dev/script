@@ -1,0 +1,5 @@
+// A Java 'long' result can be discarded by a statement, which pops both of its slots.
+let counter = new Counter(1);
+counter.asLong();
+counter.plus(1).asLong();
+print(counter.get()); // expect: 2

@@ -1,0 +1,12 @@
+// The value 'Ok' binds has the method's result type, here a declared class whose members can be called.
+// setup: class Quests map hero: NotFoundException
+let quests = new Quests(1);
+if let Ok(hero) = quests.hero("Aria") {
+    print(hero.name()); // expect: Aria
+    print(hero.tag()); // expect: hero
+}
+if let Ok(hero) = quests.hero("") {
+    print(hero.name());
+} else if let Err(error) = quests.hero("") {
+    print(error.reason()); // expect: a hero has a name
+}

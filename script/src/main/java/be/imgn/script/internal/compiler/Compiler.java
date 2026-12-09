@@ -9,8 +9,10 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.runtime.ScriptStacks;
+import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -41,15 +43,16 @@ public final class Compiler {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
         var loweredModule = Lowerer.lower(boundModule);
-        if (!ModuleSizeCheck.check(loweredModule, diagnostics)) {
+        if (!ModuleSizeCheck.check(loweredModule, globals.javaClasses(), diagnostics)) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
         return generate(
                 moduleName,
                 source.name(),
                 diagnostics,
-                () -> ModuleClassEmitter.emit(loweredModule),
+                () -> ModuleClassEmitter.emit(loweredModule, globals.javaClasses()),
                 boundModule.dependencies(),
+                exportedFunctionsOf(boundModule),
                 0);
     }
 
@@ -67,16 +70,29 @@ public final class Compiler {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }
         var loweredSnippet = Lowerer.lower(boundSnippet);
-        if (!ModuleSizeCheck.check(loweredSnippet, diagnostics)) {
+        if (!ModuleSizeCheck.check(loweredSnippet, globals.javaClasses(), diagnostics)) {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }
         return generate(
                 unitName,
                 source.name(),
                 diagnostics,
-                () -> SnippetClassEmitter.emit(loweredSnippet),
+                () -> SnippetClassEmitter.emit(loweredSnippet, globals.javaClasses()),
                 boundSnippet.dependencies(),
+                List.of(),
                 syntax.body().span().start());
+    }
+
+    /// Returns the exported functions of `module`, in source order.
+    private static List<ExportedFunction> exportedFunctionsOf(BoundModule module) {
+        return module.functions().stream()
+                .filter(function -> function.symbol().exported())
+                .map(function -> new ExportedFunction(
+                        function.symbol().name(),
+                        function.parameters().stream().map(LocalVariable::name).toList(),
+                        function.symbol().parameterTypes(),
+                        function.symbol().returnType()))
+                .toList();
     }
 
     /// Generates the class of a checked unit with `emitter`. A class that exceeds a JVM limit gets a diagnostic at
@@ -87,6 +103,7 @@ public final class Compiler {
             DiagnosticBag diagnostics,
             Supplier<EmittedModule> emitter,
             List<Dependency> dependencies,
+            List<ExportedFunction> exportedFunctions,
             int limitOffset) {
         try {
             var emitted = emitter.get();
@@ -96,7 +113,8 @@ public final class Compiler {
                     diagnostics.diagnostics(),
                     List.of(emitted.moduleClass()),
                     emitted.linkage(),
-                    dependencies);
+                    dependencies,
+                    exportedFunctions);
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with
             // this exception, and a script must get a diagnostic, never a JVM error.

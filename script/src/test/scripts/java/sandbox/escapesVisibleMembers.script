@@ -1,0 +1,14 @@
+// The members of 'Escapes' that scripts can use: results of undeclared types are opaque and only go back to Java.
+let escapes = new Escapes();
+print(escapes.item == null); // expect: true
+print(escapes.last() == null); // expect: true
+print(Escapes.count(escapes.heroArray())); // expect: 2
+print(Escapes.size(escapes.heroes())); // expect: 1
+print(escapes.lastValue()); // expect: nothing
+print(escapes.subclassInstance().hidden()); // expect: hidden by the subclass
+let probe = new Probe();
+probe.receiveAny(escapes.type());
+probe.receiveAny(escapes.anything());
+probe.receiveAny(Escapes.load("java.lang.String"));
+probe.receiveAny(Escapes.healthKey());
+print(probe.received()); // expect: class be.imgn.script.testsuite.fixtures.Escapes, anything, class java.lang.String, Key[name=health, defaultValue=10]

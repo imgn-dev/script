@@ -41,9 +41,17 @@ public final class BuiltinTable {
                     "epsilon",
                     Math.ulp(1.0f)));
 
-    /// The functions of each namespace, by its name and the function name: every form of each function.
-    private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS =
-            Map.of("math", formsByName(CompilerRuntime.MATH_FUNCTIONS), "random", randomFunctions());
+    /// The functions of each namespace, and the conversion forms of `i32` and `f32`, by its name and the function
+    /// name: every form of each function.
+    private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS = Map.of(
+            "math",
+            formsByName(CompilerRuntime.MATH_FUNCTIONS),
+            "random",
+            randomFunctions(),
+            "i32",
+            javaConversionForms(BuiltinType.I32),
+            "f32",
+            javaConversionForms(BuiltinType.F32));
 
     /// The helpers that join two, three and four strings without an array.
     private static final List<CompilerRuntime.RuntimeMember> INTERPOLATE_BY_ARITY = List.of(
@@ -145,6 +153,15 @@ public final class BuiltinTable {
         var copy = new HashMap<String, List<BuiltinFunction>>();
         byName.forEach((name, forms) -> copy.put(name, List.copyOf(forms)));
         return Map.copyOf(copy);
+    }
+
+    /// Returns the conversion forms of the built-in type `type` by name (milestone 3 design 4.5): one form each.
+    private static Map<String, List<BuiltinFunction>> javaConversionForms(BuiltinType type) {
+        var byName = new HashMap<String, List<BuiltinFunction>>();
+        for (var function : JavaConversionForm.functionsOf(type)) {
+            byName.put(function.name(), List.of(function));
+        }
+        return Map.copyOf(byName);
     }
 
     /// Returns the functions of `random` (milestone 2 design 8.1) by name: `range` has an `i32` and an `f32` form,

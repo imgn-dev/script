@@ -1,0 +1,12 @@
+// A result form needs, directly as its argument, a Java call or field read of its Java type.
+let numbers = new JavaNumbers();
+let count = 5;
+print(i32.fromLong(count)); // expect error E0255: 'i32.fromLong' is a result form and needs a Java call or field read of type 'long' as its argument
+print(i32.wrapLong(5)); // expect error E0255: 'i32.wrapLong' is a result form and needs a Java call or field read of type 'long' as its argument
+print(f32.fromDouble(1.5)); // expect error E0255: 'f32.fromDouble' is a result form and needs a Java call or field read of type 'double' as its argument
+print(i32.fromShort(JavaNumbers.sum(1, 2))); // expect error E0255: 'i32.fromShort' is a result form and needs a Java call or field read of type 'short' as its argument
+print(i32.fromByte(numbers.small)); // expect error E0255: 'i32.fromByte' is a result form and needs a Java call or field read of type 'byte' as its argument
+print(i32.fromChar(i32.toChar(65))); // expect error E0255: 'i32.fromChar' is a result form and needs a Java call or field read of type 'char' as its argument
+print(i32.fromLong({ JavaNumbers.sum(1, 2) })); // expect error E0255: 'i32.fromLong' is a result form and needs a Java call or field read of type 'long' as its argument
+print(i32.fromLong()); // expect error E0204: 'i32.fromLong' expects 1 argument but got 0
+let convert = i32.fromLong; // expect error E0207: 'i32.fromLong' is a function and must be called

@@ -1,0 +1,2 @@
+// The arguments of a static method with one form are checked like any call's.
+Counter.startingAt("one"); // expect error E0210: expected a value of type 'i32', found 'string'

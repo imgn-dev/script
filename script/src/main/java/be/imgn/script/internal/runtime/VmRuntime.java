@@ -12,7 +12,6 @@ import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MutableCallSite;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,7 +41,12 @@ public final class VmRuntime {
     private final VmSnippets snippets;
 
     public VmRuntime(EngineState engineState, PrintSink printSink) {
-        this(engineState, printSink, ModuleInstaller::defineUnit, GlobalState::addDependant);
+        this(
+                engineState,
+                printSink,
+                (compiled, linkageTable) -> ModuleInstaller.defineUnit(
+                        compiled, linkageTable, engineState.javaClasses().reachableClasses()),
+                GlobalState::addDependant);
     }
 
     /// Creates a runtime that defines units with `unitDefiner` and registers modules as dependants with
@@ -123,7 +127,10 @@ public final class VmRuntime {
         // loads a module deep in a recursion), there is nothing to undo.
         var loader = defineUnit(compiled);
         var module = new InstalledModule(
-                moduleName, loader, HostCalls.exportedCallSites(loader, moduleName), State.INSTALLING);
+                moduleName,
+                loader,
+                HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
+                State.INSTALLING);
         // Reserving the name and registering as a dependant before the initialiser runs keep code it calls from
         // installing a module of that name, and from redefining a global the module uses incompatibly. They run inside
         // the `try`, since a stack overflow can hit them too; the name was free and no code has run since, so any
@@ -151,24 +158,24 @@ public final class VmRuntime {
     ///     function's signature
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         var method = HostInterfaces.functionalMethod(functionalInterface);
-        var callSite = exportedCallSite(moduleName, functionName);
-        return HostCalls.typedEntryPoint(moduleName, functionName, callSite, functionalInterface, method);
+        var call = exportedCall(moduleName, functionName);
+        return HostCalls.typedEntryPoint(moduleName, call, functionalInterface, method);
     }
 
     /// Calls the exported function `functionName`, already validated, of the installed module `moduleName` with
     /// `arguments`, boxed; returns its result boxed, or `null` for a function without a value (design 5.1).
     ///
+    /// @throws NullPointerException if an argument is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if the module is not installed, it has no exported function of that name,
     ///     or the arguments do not match the function's parameters
     /// @throws be.imgn.script.ScriptTrap if the call traps
-    public @Nullable Object call(String moduleName, String functionName, Object[] arguments) {
-        var callSite = exportedCallSite(moduleName, functionName);
-        return HostCalls.call(moduleName, functionName, callSite, arguments);
+    public @Nullable Object call(String moduleName, String functionName, @Nullable Object[] arguments) {
+        return HostCalls.call(moduleName, exportedCall(moduleName, functionName), arguments);
     }
 
-    /// Returns the call site of the exported function `functionName` of the installed module `moduleName`: only
+    /// Returns the exported function `functionName` of the installed module `moduleName`, with its call site: only
     /// installed modules are callable, not one whose initialiser runs (design 5.2).
-    private MutableCallSite exportedCallSite(String moduleName, String functionName) {
+    private HostCalls.ExportedCall exportedCall(String moduleName, String functionName) {
         var module = modulesByName.get(moduleName);
         if (module == null) {
             throw new IllegalArgumentException("no module named '" + moduleName + "' is installed");
@@ -177,18 +184,18 @@ public final class VmRuntime {
             throw new IllegalArgumentException("module '" + moduleName
                     + "' is being installed: its functions can be called once its top-level statements have run");
         }
-        var callSite = module.exportedFunctions().get(functionName);
-        if (callSite == null) {
+        var call = module.exportedFunctions().get(functionName);
+        if (call == null) {
             throw new IllegalArgumentException(
                     "module '" + moduleName + "' has no exported function '" + functionName + "'");
         }
-        return callSite;
+        return call;
     }
 
     /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, a new cell for
     /// each module variable, so that a module installed in two VMs, or installed again after its initialiser
-    /// failed, has cells of its own, the VM's cell of each global variable, and the call site of each host
-    /// function.
+    /// failed, has cells of its own, the VM's cell of each global variable, the call site of each host function,
+    /// and the engine's exception mapping of each mapped Java member (milestone 3 design 7.5).
     private List<Object> resolveLinkage(List<LinkageRequest> requests) {
         var entries = new ArrayList<Object>();
         for (var request : requests) {
@@ -201,6 +208,11 @@ public final class VmRuntime {
                             globals.cellOf(variable.path(), variable.signature());
                         case LinkageRequest.GlobalFunction function ->
                             globals.callSiteOf(function.path(), function.signature());
+                        case LinkageRequest.ExceptionMapping mapping ->
+                            engineState
+                                    .javaClasses()
+                                    .exceptionMapping(
+                                            mapping.seenThrough(), mapping.memberName(), mapping.descriptor());
                     });
         }
         return entries;

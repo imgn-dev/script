@@ -1,0 +1,19 @@
+// A mapped method without a result matches 'Ok(_)' when it returns, and 'Err(e)' when it throws a mapped
+// exception.
+// setup: class Quests map launch: RuleException
+let quests = new Quests(1);
+if let Ok(_) = quests.launch(3) {
+    print("started"); // expect: started
+}
+if let Ok(_) = quests.launch(-1) {
+    print("started");
+} else {
+    print("refused"); // expect: refused
+}
+if let Err(error) = quests.launch(-2) {
+    print("${error.code()}: ${error.reason()}"); // expect: 400: cannot launch at -2
+}
+if let Err(_) = quests.launch(4) {
+    print("refused");
+}
+print(quests.launched()); // expect: 3, 4

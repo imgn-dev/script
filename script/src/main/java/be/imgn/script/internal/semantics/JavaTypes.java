@@ -1,0 +1,73 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.java.JavaValueType;
+import java.util.Map;
+
+/// The script types of the values that cross the boundary with Java (milestone 3 design 2.4, 4.4, 5.1): what a
+/// script sees of a Java result or field, and what it may pass as a Java argument.
+///
+/// Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`, `void` is unit, and the other
+/// primitives are [JavaPrimitiveType]s. A reference type is nullable (`T?`) when its nullness says so.
+public final class JavaTypes {
+
+    private static final Map<Class<?>, Type> PRIMITIVE_TYPES = Map.of(
+            int.class, BuiltinType.I32,
+            float.class, BuiltinType.F32,
+            boolean.class, BuiltinType.BOOL,
+            void.class, BuiltinType.UNIT,
+            long.class, new JavaPrimitiveType(JavaPrimitiveKind.LONG),
+            double.class, new JavaPrimitiveType(JavaPrimitiveKind.DOUBLE),
+            short.class, new JavaPrimitiveType(JavaPrimitiveKind.SHORT),
+            byte.class, new JavaPrimitiveType(JavaPrimitiveKind.BYTE),
+            char.class, new JavaPrimitiveType(JavaPrimitiveKind.CHAR));
+
+    private JavaTypes() {}
+
+    /// Returns the type of a value coming from Java: a result or a field read. An undeclared class is seen as its
+    /// declared supertype, or as an opaque type (design 2.4).
+    public static Type resultType(JavaValueType valueType) {
+        var type = switch (valueType) {
+            case JavaValueType.Primitive(var javaClass) -> primitiveType(javaClass);
+            case JavaValueType.JavaString _ -> BuiltinType.STRING;
+            case JavaValueType.Declared declared -> new JavaClassType(declared.declaredClass());
+            case JavaValueType.SeenAsDeclared seenAs -> new JavaClassType(seenAs.declaredSupertype());
+            case JavaValueType.Opaque opaque -> new OpaqueType(opaque.opaqueClass());
+        };
+        return withNullness(type, valueType);
+    }
+
+    /// Returns the type a value going to Java must be assignable to: an argument. An undeclared class accepts every
+    /// value whose Java class is assignable to it (design 2.4), as its opaque type does.
+    public static Type parameterType(JavaValueType valueType) {
+        var type = switch (valueType) {
+            case JavaValueType.Primitive(var javaClass) -> primitiveType(javaClass);
+            case JavaValueType.JavaString _ -> BuiltinType.STRING;
+            case JavaValueType.Declared declared -> new JavaClassType(declared.declaredClass());
+            case JavaValueType.SeenAsDeclared seenAs -> new OpaqueType(seenAs.javaClass());
+            case JavaValueType.Opaque opaque -> new OpaqueType(opaque.javaClass());
+        };
+        return withNullness(type, valueType);
+    }
+
+    /// Returns the type of a call of `method`, a Java method or constructor: the type of its result (design 4.4), or
+    /// `Result<T, E>` when it maps exceptions to results (design 6.2), `E` being the declared class of the mapped
+    /// exceptions or `string`.
+    public static Type callType(JavaMethod method) {
+        var valueType = resultType(method.result());
+        var mapping = method.exceptionMapping();
+        return mapping == null ? valueType : new ResultType(valueType, resultType(mapping.errorType()));
+    }
+
+    private static Type primitiveType(Class<?> javaClass) {
+        var type = PRIMITIVE_TYPES.get(javaClass);
+        if (type == null) {
+            throw new IllegalArgumentException("not a primitive type: " + javaClass);
+        }
+        return type;
+    }
+
+    private static Type withNullness(Type type, JavaValueType valueType) {
+        return valueType.nullable() ? new NullableType(type) : type;
+    }
+}

@@ -1,0 +1,5 @@
+// setup: class Escapes hide hidden
+// A member the declaration hides stays hidden through an object of an undeclared subclass, seen as 'Escapes'.
+let escapes = new Escapes();
+escapes.hidden(); // expect error E0230: 'Escapes' has no member 'hidden'
+escapes.subclassInstance().hidden(); // expect error E0230: 'Escapes' has no member 'hidden'

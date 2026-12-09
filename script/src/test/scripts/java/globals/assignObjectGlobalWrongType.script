@@ -1,0 +1,8 @@
+// A global of a class type accepts only objects of its class or a subclass, and not 'null' unless it is nullable.
+// setup: object hero = Hero("Aria")
+// setup: object thing = Entity("rock")
+// setup: object counter = Counter(1)
+hero = thing; // expect error E0210: expected a value of type 'Hero', found 'Entity'
+hero = counter; // expect error E0210: expected a value of type 'Hero', found 'Counter'
+hero = null; // expect error E0210: expected a value of type 'Hero', found 'null'
+counter = 1; // expect error E0210: expected a value of type 'Counter', found 'i32'

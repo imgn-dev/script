@@ -1,0 +1,6 @@
+// A declared interface's methods are called through values of the classes that implement it.
+fn nameOf(named: Named) -> string {
+    return named.name();
+}
+print(nameOf(new Hero("Aria"))); // expect: Aria
+print(nameOf(new Villain("Morg"))); // expect: Morg

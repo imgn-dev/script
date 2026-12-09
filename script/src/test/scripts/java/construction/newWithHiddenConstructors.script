@@ -1,0 +1,3 @@
+// setup: class Escapes hide new
+// A class whose declaration hides its constructors cannot be constructed by scripts.
+let escapes = new Escapes(); // expect error E0251: 'Escapes' cannot be constructed: it has no visible constructor

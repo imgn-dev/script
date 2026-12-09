@@ -1,0 +1,5 @@
+// The public members of a package-private superclass are declared by a class scripts cannot see: the public bridge
+// javac adds to the declared subclass is synthetic, so neither the method nor the static field is visible.
+let box = Strongbox.locked();
+box.combination(); // expect error E0230: 'Strongbox' has no member 'combination'
+print(Strongbox.CODE); // expect error E0230: 'Strongbox' has no member 'CODE'

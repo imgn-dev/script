@@ -1,0 +1,15 @@
+// An exception whose message cannot be read, mapped to a 'string' error, traps at the line of the call: the
+// exception 'getMessage' throws is a Java exception reaching script code like any other.
+// setup: class Quests map riddle: GarbledException
+let quests = new Quests(1);
+if let Ok(riddle) = quests.riddle("sphinx") {
+    print(riddle); // expect: riddle sphinx
+}
+if let Ok(_) = quests.riddle("") {
+    print("never");
+}
+print("the 'Ok' arm drops the error unread");
+// expect: the 'Ok' arm drops the error unread
+if let Err(message) = quests.riddle("") { // expect trap: java exception
+    print(message);
+}

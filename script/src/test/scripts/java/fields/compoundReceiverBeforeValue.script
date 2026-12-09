@@ -1,0 +1,14 @@
+// A compound assignment evaluates its receiver once, before its value: a value that makes the path name another
+// object changes the object evaluated first.
+// setup: object probe = Probe()
+let settings = new Settings();
+let first = settings.favourite;
+fn replaceFavourite() -> i32 {
+    probe.receive("value");
+    settings.favourite = new Entity("second");
+    return 5;
+}
+settings.favourite.health += replaceFavourite();
+print(first.health); // expect: 15
+print(settings.favourite.health); // expect: 10
+print(probe.received()); // expect: value

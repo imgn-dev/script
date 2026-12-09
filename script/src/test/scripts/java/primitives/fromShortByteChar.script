@@ -1,0 +1,12 @@
+// 'i32.fromShort', 'i32.fromByte' and 'i32.fromChar' convert exactly, at the bounds of each Java type.
+print(i32.fromShort(JavaNumbers.echoShort(i32.toShort(-32768)))); // expect: -32768
+print(i32.fromShort(JavaNumbers.echoShort(i32.toShort(32767)))); // expect: 32767
+print(i32.fromByte(JavaNumbers.echoByte(i32.toByte(-128)))); // expect: -128
+print(i32.fromByte(JavaNumbers.echoByte(i32.toByte(127)))); // expect: 127
+print(i32.fromChar(JavaNumbers.echoChar(i32.toChar(0)))); // expect: 0
+print(i32.fromChar(JavaNumbers.echoChar(i32.toChar(65535)))); // expect: 65535
+let numbers = new JavaNumbers();
+print(i32.fromChar(numbers.letter)); // expect: 65
+numbers.small = i32.toShort(-7);
+numbers.tiny = i32.toByte(9);
+print(i32.fromShort(numbers.small) + i32.fromByte(numbers.tiny)); // expect: 2

@@ -1,0 +1,18 @@
+// The scrutinee can be any nullable value from Java: a method's result, a nullable field, or a result of a type
+// variable, which is nullable.
+let nullness = Nullness.holding("Aria");
+if let companion = nullness.companion {
+    print(companion.name());
+} else {
+    print("no companion"); // expect: no companion
+}
+nullness.companion = new Hero("Bran");
+if let companion = nullness.companion {
+    print(companion.name()); // expect: Bran
+}
+if let held = nullness.held() {
+    print(held.name()); // expect: Aria
+}
+if let hero = Nullness.holding("Cora").maybeHero(true) {
+    print(nullness.name(hero)); // expect: Maybe
+}

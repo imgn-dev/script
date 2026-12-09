@@ -1,0 +1,12 @@
+// When no declared class is a superclass of every mapped exception, the error is a 'string': the exception's
+// message, or the simple name of its class when it has none.
+// setup: class Quests map parse: BadInputException, parse: QuietException
+if let Err(message) = Quests.parse("twelve") {
+    print(message); // expect: not a number: twelve
+}
+if let Err(message) = Quests.parse("") {
+    print(message); // expect: QuietException
+}
+if let Ok(number) = Quests.parse("12") {
+    print(number + 1); // expect: 13
+}

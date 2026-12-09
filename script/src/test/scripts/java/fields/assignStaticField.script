@@ -1,0 +1,5 @@
+// A static field is assigned through its class.
+Settings.volume = 8;
+print(Settings.volume); // expect: 8
+Settings.volume += 2;
+print(Settings.volume); // expect: 10

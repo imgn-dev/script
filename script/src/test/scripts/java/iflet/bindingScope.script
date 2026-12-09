@@ -1,0 +1,10 @@
+// The binding is in scope in its arm's block only: not in the 'else' block, the next arm or after the 'if'.
+let nullness = Nullness.holding("Aria");
+if let hero = nullness.maybeHero(true) {
+    print(hero.name());
+} else if let other = hero { // expect error E0201: unknown name 'hero'
+    print(other.name());
+} else {
+    print(hero.name()); // expect error E0201: unknown name 'hero'
+}
+print(hero.name()); // expect error E0201: unknown name 'hero'

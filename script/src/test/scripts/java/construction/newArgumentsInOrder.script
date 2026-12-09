@@ -1,0 +1,9 @@
+// The arguments of 'new' are evaluated left to right, before the constructor runs.
+let probe = new Probe();
+fn note(text: string) -> string {
+    probe.receive(text);
+    return text;
+}
+let hero = new Hero(note("first") + note("second"));
+print(probe.received()); // expect: first, second
+print(hero.name()); // expect: firstsecond

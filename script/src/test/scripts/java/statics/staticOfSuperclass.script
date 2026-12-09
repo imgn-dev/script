@@ -1,0 +1,5 @@
+// A static method belongs to the class that declares it, not to its subclasses.
+// module: declaring
+print(Entity.named("rock").name()); // expect: rock
+// module: inheriting
+let hero = Hero.named("Aria"); // expect error E0230: 'Hero' has no member 'named'

@@ -1,0 +1,13 @@
+// A file can declare a fixture class under another name: scripts and the file's other directives then use that
+// name, and the other fixture classes keep theirs.
+// setup: class Hero as Champion
+// setup: object aria = Champion("Aria")
+// setup: variable nobody: Champion? = null
+// setup: function describe
+// module: renamed
+let champion: Champion = aria;
+let entity: Entity = champion;
+print(describe(entity)); // expect: Hero Aria
+print(nobody == null); // expect: true
+// module: oldName
+let hero: Hero = aria; // expect error E0229: unknown type 'Hero'

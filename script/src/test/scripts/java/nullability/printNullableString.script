@@ -1,0 +1,6 @@
+// A 'string?' has no text form: it cannot be printed, interpolated or converted until it is tested.
+let maybe: string? = "a";
+print(maybe); // expect error E0205: cannot print a value of type 'string?'
+print(null); // expect error E0205: cannot print a value of type 'null'
+print("name: ${maybe}"); // expect error E0232: cannot convert 'string?' to 'string'
+print(string(maybe)); // expect error E0232: cannot convert 'string?' to 'string'

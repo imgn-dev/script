@@ -1,0 +1,2 @@
+// A field is read on the result of a call.
+print(new Counter(1).plus(2).value); // expect: 3

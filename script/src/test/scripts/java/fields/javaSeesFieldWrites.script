@@ -1,0 +1,11 @@
+// Java sees what a script wrote to a field: through a method of the object and through a host function.
+// setup: function counterValue
+let counter = new Counter(5);
+counter.value = 7;
+print(counter.get()); // expect: 7
+print(counterValue(counter)); // expect: 7
+let settings = new Settings();
+settings.title = "Quest";
+settings.motto = "onward";
+settings.favourite = new Hero("Aria");
+print(settings.summary()); // expect: Quest (onward), favourite: Hero Aria

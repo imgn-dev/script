@@ -1,0 +1,7 @@
+// 'i32.wrapLong' keeps the low 32 bits of a Java 'long', as Java's cast does.
+print(i32.wrapLong(JavaNumbers.sum(41, 1))); // expect: 42
+print(i32.wrapLong(JavaNumbers.sum(i32.max, 1))); // expect: -2147483648
+print(i32.wrapLong(JavaNumbers.sum(i32.min, -1))); // expect: 2147483647
+let numbers = new JavaNumbers();
+numbers.total = JavaNumbers.sum(i32.max, i32.max);
+print(i32.wrapLong(numbers.total)); // expect: -2

@@ -1,0 +1,5 @@
+// A static member is used through its class, never through a value.
+let counter = new Counter(1);
+counter.startingAt(2); // expect error E0252: 'startingAt' is a static member; use it through the class 'Counter'
+print(counter.LIMIT); // expect error E0252: 'LIMIT' is a static member; use it through the class 'Counter'
+let make = counter.startingAt; // expect error E0252: 'startingAt' is a static member; use it through the class 'Counter'

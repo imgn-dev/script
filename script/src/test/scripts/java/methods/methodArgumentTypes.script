@@ -1,0 +1,4 @@
+// The arguments of a method with one form are checked one by one, and their number with the method's name.
+let counter = new Counter(1);
+counter.add(true); // expect error E0210: expected a value of type 'i32', found 'bool'
+counter.add(1, 2); // expect error E0204: 'add' expects 1 argument but got 2

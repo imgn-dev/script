@@ -1,0 +1,11 @@
+// A field of an object held by a module variable is assigned, at the top level and in a function.
+let counter = new Counter(1);
+var current = new Counter(10);
+counter.value = 5;
+print(counter.value); // expect: 5
+fn bump() {
+    counter.value += 1;
+    current.value = counter.value;
+}
+bump();
+print(current.value); // expect: 6

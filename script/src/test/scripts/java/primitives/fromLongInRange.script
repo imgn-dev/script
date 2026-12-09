@@ -1,0 +1,7 @@
+// 'i32.fromLong' converts a Java 'long' that fits in 'i32' exactly, from a method or a field.
+print(i32.fromLong(JavaNumbers.sum(i32.max, 0))); // expect: 2147483647
+print(i32.fromLong(JavaNumbers.sum(i32.min, 0))); // expect: -2147483648
+let numbers = new JavaNumbers();
+numbers.total = -5;
+print(i32.fromLong(numbers.total)); // expect: -5
+print(i32.fromLong(numbers.totalPlus(7))); // expect: 2

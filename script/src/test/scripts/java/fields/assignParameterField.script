@@ -1,0 +1,7 @@
+// A field of an object passed as a parameter is assigned, and the caller sees the change.
+fn reset(counter: Counter, to: i32) {
+    counter.value = to;
+}
+let counter = new Counter(7);
+reset(counter, 3);
+print(counter.value); // expect: 3

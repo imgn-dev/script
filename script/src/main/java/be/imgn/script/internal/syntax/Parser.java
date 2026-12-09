@@ -42,11 +42,13 @@ public final class Parser {
     private final SourceText source;
     private final TokenStream tokens;
     private final ExpressionParser expressions;
+    private final PatternParser patterns;
 
     private Parser(SourceText source, List<Token> tokens, DiagnosticBag diagnostics) {
         this.source = source;
         this.tokens = new TokenStream(source, tokens, diagnostics);
         this.expressions = new ExpressionParser(this.tokens, this);
+        this.patterns = new PatternParser(this.tokens);
     }
 
     /// Parses `tokens`, which must end with [TokenKind#END_OF_FILE], and reports syntax errors to `diagnostics`.
@@ -262,9 +264,17 @@ public final class Parser {
         return new VariableDeclaration(mutable, name.text(), name.span(), type, initializer, span);
     }
 
+    /// Parses a type: a name, optionally followed by `?`.
     private @Nullable TypeSyntax parseType() {
         var name = tokens.expect(TokenKind.IDENTIFIER);
-        return name.kind() == TokenKind.IDENTIFIER ? new TypeSyntax(name.text(), name.span()) : null;
+        if (name.kind() != TokenKind.IDENTIFIER) {
+            return null;
+        }
+        if (!tokens.at(TokenKind.QUESTION)) {
+            return new TypeSyntax(name.text(), false, name.span());
+        }
+        var question = tokens.advance();
+        return new TypeSyntax(name.text(), true, name.span().to(question.span()));
     }
 
     /// Parses `for name in iterable { body }`. The iterable is parsed as a condition, since a `{` after it opens the
@@ -336,7 +346,8 @@ public final class Parser {
         }
     }
 
-    /// Parses an `if` with its `else if` arms and its `else` block. The whole chain is one level of nesting.
+    /// Parses an `if` with its `else if` arms and its `else` block; an arm's condition is a `bool` expression or a
+    /// `let` (milestone 3 design 4.6). The whole chain is one level of nesting.
     IfExpression parseIf() {
         var keyword = tokens.advance();
         if (!tokens.enterNesting()) {
@@ -348,7 +359,7 @@ public final class Parser {
             Block elseBlock = null;
             var end = keyword.span();
             while (!tokens.abandoned()) {
-                var condition = expressions.parseCondition();
+                var condition = parseIfCondition();
                 var block = parseBlock();
                 arms.add(new IfArm(condition, block));
                 end = block.span();
@@ -367,6 +378,18 @@ public final class Parser {
         } finally {
             tokens.exitNesting();
         }
+    }
+
+    /// Parses the condition of an `if` arm: a `bool` expression, or `let pattern = scrutinee` (milestone 3 design 4.6).
+    private IfCondition parseIfCondition() {
+        if (!tokens.at(TokenKind.LET_KEYWORD)) {
+            return new IfCondition.BooleanCondition(expressions.parseCondition());
+        }
+        var keyword = tokens.advance();
+        var pattern = patterns.parse();
+        tokens.expect(TokenKind.EQUAL);
+        var scrutinee = expressions.parseCondition();
+        return new IfCondition.LetCondition(pattern, scrutinee, keyword.span().to(scrutinee.span()));
     }
 
     /// Parses a block. An expression before the closing `}` without a `;`, and a block or `if` statement that ends the

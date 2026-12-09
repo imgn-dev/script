@@ -1,0 +1,4 @@
+// A void method is a statement: its call produces no value.
+let counter = new Counter(1);
+counter.increment();
+let nothing = counter.increment(); // expect error E0213: this expression produces no value

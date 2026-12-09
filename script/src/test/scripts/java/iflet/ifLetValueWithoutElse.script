@@ -1,0 +1,3 @@
+// 'if let' used as a value needs an 'else', as any 'if' does.
+let maybe: string? = "a";
+let text = if let value = maybe { value }; // expect error E0212: 'if' used as a value needs an 'else' branch

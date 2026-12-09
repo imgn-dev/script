@@ -1,0 +1,3 @@
+// Two interfaces a class implements, one of them undeclared, make the call ambiguous.
+let overloads = new Overloads();
+overloads.greet(new Hero("Aria")); // expect error E0244: call of 'greet' is ambiguous: both 'greet(Named)' and 'greet(Tagged)' apply

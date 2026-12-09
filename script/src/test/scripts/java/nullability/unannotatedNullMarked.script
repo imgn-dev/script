@@ -1,0 +1,7 @@
+// A class declared null-marked has non-null members, though it carries no annotation itself.
+// setup: class Unannotated nullmarked
+let unannotated = new Unannotated("Aria");
+print(unannotated.label()); // expect: Aria
+print(unannotated.hero().name()); // expect: Aria
+let label: string = unannotated.label();
+print(unannotated.describe(unannotated.hero())); // expect: Aria

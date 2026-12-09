@@ -3,39 +3,86 @@ package be.imgn.script.internal.semantics;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.syntax.BinaryOperator;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement;
 import org.jspecify.annotations.Nullable;
 
 /// Binds assignments and compound assignments (design 3.3): the assignable places are a `var` local, a `var` module
-/// variable and a global variable that is not read-only (design 3.2), and the value must have the variable's type.
+/// variable, a global variable that is not read-only (design 3.2), and a writable field of a declared Java class
+/// (milestone 3 design 4.1); the value must be assignable to the place's type (milestone 3 design 3.2).
+///
+/// A Java field is the boundary with Java, as an argument of a Java call is (milestone 3 design 4.5): the value of
+/// a plain assignment to it may be a Java primitive value or an argument form, and is widened to the field's type
+/// when no information is lost. A compound assignment applies a script operator to the field's value, so a field of
+/// a Java primitive type that is not a script type, such as `long`, cannot have one (E0245, plan amendment 54).
 final class AssignmentBinder {
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
+    private final JavaValueChecks javaValues;
 
     AssignmentBinder(BindingContext context, ExpressionBinder expressions) {
         this.context = context;
         this.expressions = expressions;
+        this.javaValues = new JavaValueChecks(context);
     }
 
     BoundStatement bind(Statement.Assignment assignment) {
-        var value = expressions.bindValue(assignment.value());
+        // A Java field's value need not be a script value: it is checked once the place is known.
+        var value = context.withStackEmpty(
+                context.stackEmpty() && keepsStackEmpty(assignment), () -> expressions.bind(assignment.value()));
         var target = resolveTarget(assignment.target());
-        var binaryOperator = assignment.operator().binaryOperator();
         if (target == null) {
+            context.requireValue(value);
             return new BoundStatement.ExpressionStatement(
                     new BoundExpression.ErrorExpression(assignment.span()), assignment.span());
         }
-        var targetType = target.type();
+        var binaryOperator = assignment.operator().binaryOperator();
         if (binaryOperator == null) {
-            return target.store(context.requireType(value, targetType), assignment.span());
+            return target.store(checkStoredValue(target, value), assignment.span());
+        }
+        return bindCompound(assignment, binaryOperator, target, context.requireValue(value));
+    }
+
+    /// Returns whether the value of `assignment` is evaluated with nothing of the assignment on the operand stack
+    /// (milestone 3 design 6.3): only a plain assignment to a local is. A compound one reads the place first, and a
+    /// store in a module or global variable or a Java field loads its cell or receiver first.
+    private boolean keepsStackEmpty(Statement.Assignment assignment) {
+        return assignment.operator().binaryOperator() == null
+                && assignment.target() instanceof Expression.NameExpression name
+                && context.scope().lookup(name.name()) instanceof LocalVariable;
+    }
+
+    /// Returns the value of a plain assignment to `target` as the place accepts it, or an erroneous expression after
+    /// reporting why it does not: a Java field accepts what a Java parameter of its type does.
+    private BoundExpression checkStoredValue(AssignmentTarget target, BoundExpression value) {
+        if (target instanceof FieldTarget) {
+            return javaValues.requireAccepted(javaValues.requireJavaValue(value), target.type());
+        }
+        return context.requireType(value, target.type());
+    }
+
+    /// Binds `target op= value`: the operator must apply to the place's value and `value`, and give the place's type.
+    private BoundStatement bindCompound(
+            Statement.Assignment assignment,
+            BinaryOperator binaryOperator,
+            AssignmentTarget target,
+            BoundExpression value) {
+        var targetType = target.operandType();
+        if (targetType instanceof JavaPrimitiveType(var kind)) {
+            context.report(
+                    DiagnosticCode.JAVA_PRIMITIVE_VALUE,
+                    assignment.target().span(),
+                    kind.javaName(),
+                    kind.conversionForms());
+            return target.store(new BoundExpression.ErrorExpression(value.span()), assignment.span());
         }
         var operator = targetType.isError() || value.type().isError()
                 ? null
                 : OperatorTable.resolveBinary(binaryOperator, targetType, value.type());
-        var resultFits = operator != null && operator.resultType() == targetType;
+        var resultFits = operator != null && operator.resultType().equals(targetType);
         if (!resultFits && !targetType.isError() && !value.type().isError()) {
             context.report(
                     DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
@@ -60,17 +107,17 @@ final class AssignmentBinder {
         };
     }
 
-    /// Returns the variable the place `receiver.name` names if it can be assigned: a global variable of a namespace
-    /// (plan amendment 23). Anything else is reported.
+    /// Returns the place `receiver.name` names if it can be assigned: a global variable of a namespace (plan
+    /// amendment 23), or a field of a declared Java class (milestone 3 design 4.1). Anything else is reported.
     private @Nullable AssignmentTarget resolveMemberTarget(Expression.MemberAccess access) {
         var globalPaths = expressions.globalPaths();
         var namespace = globalPaths.namespacePath(access.receiver());
-        if (namespace == null) {
-            expressions.members().reportNotAssignable(access);
-            return null;
+        if (namespace != null) {
+            var place = globalPaths.resolveMemberTarget(namespace, access);
+            return place == null ? null : new GlobalTarget(place);
         }
-        var place = globalPaths.resolveMemberTarget(namespace, access);
-        return place == null ? null : new GlobalTarget(place);
+        var field = expressions.members().resolveFieldTarget(access);
+        return field == null ? null : new FieldTarget(field);
     }
 
     /// Returns the variable the name `target` names if it can be assigned: a local, a module variable or a global
@@ -146,10 +193,17 @@ final class AssignmentBinder {
         }
     }
 
-    /// A variable that an assignment stores into, and the statements that store into it.
+    /// A place that an assignment stores into, and the statements that store into it.
     private sealed interface AssignmentTarget {
 
+        /// Returns the type a value stored must be assignable to.
         Type type();
+
+        /// Returns the type of the place's value as a compound assignment reads it: the left operand of its
+        /// operator, whose result must have this type too.
+        default Type operandType() {
+            return type();
+        }
 
         /// Returns `variable = value;`.
         BoundStatement store(BoundExpression value, SourceSpan span);
@@ -195,6 +249,34 @@ final class AssignmentBinder {
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
             return new BoundStatement.GlobalVariableCompoundAssignment(
                     place.path(), place.signature(), operator, value, operatorSpan, span);
+        }
+    }
+
+    /// A field is written with the parameter mapping and read with the result mapping (milestone 3 design 2.4). The
+    /// two agree on every type that has an arithmetic or a concatenation operator (`i32`, `f32`, `string`), so the
+    /// result of a compound assignment's operator is always assignable to the field.
+    private record FieldTarget(JavaMemberBinder.JavaFieldPlace place) implements AssignmentTarget {
+
+        @Override
+        public Type type() {
+            return JavaTypes.parameterType(place.field().type());
+        }
+
+        @Override
+        public Type operandType() {
+            return JavaTypes.resultType(place.field().type());
+        }
+
+        @Override
+        public BoundStatement store(BoundExpression value, SourceSpan span) {
+            return new BoundStatement.JavaFieldAssignment(place.field(), place.receiver(), value, span);
+        }
+
+        @Override
+        public BoundStatement compoundStore(
+                BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
+            return new BoundStatement.JavaFieldCompoundAssignment(
+                    place.field(), place.receiver(), operator, value, operatorSpan, span);
         }
     }
 

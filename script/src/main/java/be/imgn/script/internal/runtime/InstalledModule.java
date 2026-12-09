@@ -1,6 +1,5 @@
 package be.imgn.script.internal.runtime;
 
-import java.lang.invoke.MutableCallSite;
 import java.util.Map;
 
 /// A module in a VM's module table (design 2.5): its name is taken from the moment it is reserved, while its
@@ -8,11 +7,11 @@ import java.util.Map;
 ///
 /// @param name the module's name
 /// @param loader the class loader of its unit
-/// @param exportedFunctions the VM's call site of each exported function, by name, targeting the function's method
-///     (design 5.1): the host calls through them, never through the module class directly
+/// @param exportedFunctions each exported function, by name, with the VM's call site targeting its method (design
+///     5.1): the host calls through them, never through the module class directly
 /// @param state whether its initialiser has returned
 record InstalledModule(
-        String name, ScriptClassLoader loader, Map<String, MutableCallSite> exportedFunctions, State state) {
+        String name, ScriptClassLoader loader, Map<String, HostCalls.ExportedCall> exportedFunctions, State state) {
 
     InstalledModule {
         exportedFunctions = Map.copyOf(exportedFunctions);

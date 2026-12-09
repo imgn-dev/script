@@ -1,0 +1,16 @@
+// The scrutinee is evaluated once, before the test, whether the arm is taken or not.
+var calls = 0;
+let nothing: string? = null;
+fn next(present: bool) -> string? {
+    calls += 1;
+    return if present { "value" } else { nothing };
+}
+if let value = next(true) {
+    print(value); // expect: value
+}
+if let value = next(false) {
+    print(value);
+} else if let other = next(true) {
+    print(other); // expect: value
+}
+print(calls); // expect: 3

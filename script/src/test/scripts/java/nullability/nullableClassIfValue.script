@@ -1,0 +1,7 @@
+// An 'if' value over an object and a nullable object has the nullable type; over related classes, the wider one.
+// setup: object aria = Hero("Aria")
+let maybe: Hero? = null;
+let either = if true { aria } else { maybe };
+let wider: Entity? = if false { maybe } else { aria };
+print(either == aria); // expect: true
+print(wider == aria); // expect: true

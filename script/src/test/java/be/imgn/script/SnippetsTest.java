@@ -3,6 +3,7 @@ package be.imgn.script;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.script.ArenaFixtures.Hero;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -280,6 +281,55 @@ class SnippetsTest {
                         .containsExactly("the snippet must produce a value of type 'string' but produces no value"));
     }
 
+    @Test
+    void snippetsOfADeclaredClassReturnItsObjects() {
+        var arena = Engine.builder().declareClass(Hero.class).build();
+        var arenaVm = arena.newVm(printed::add);
+        var hero = new Hero();
+        arenaVm.defineVariable("champion", ScriptType.of(Hero.class), hero);
+        arenaVm.defineVariable("challenger", ScriptType.of(Hero.class).nullable(), null);
+
+        assertThat(arenaVm.snippet("champion", HeroSnippet.class).get()).isSameAs(hero);
+        assertThat(arenaVm.evaluate("champion")).isSameAs(hero);
+        assertThat(arenaVm.evaluate("challenger")).isNull();
+        assertThatThrownBy(() -> arenaVm.snippet("challenger", HeroSnippet.class))
+                .isInstanceOf(CompilationException.class);
+    }
+
+    @Test
+    void aSnippetCompiledForADeclaredClassOrItsNullableTypeInstallsIntoAHandleReturningTheClass() {
+        var arena = Engine.builder().declareClass(Hero.class).build();
+        var arenaVm = arena.newVm(printed::add);
+        var hero = new Hero();
+        arenaVm.defineVariable("champion", ScriptType.of(Hero.class), hero);
+        arenaVm.defineVariable("challenger", ScriptType.of(Hero.class).nullable(), hero);
+
+        var exact = arena.compileSnippet("champion", ScriptType.of(Hero.class), arenaVm.definitions());
+        var nullable =
+                arena.compileSnippet("challenger", ScriptType.of(Hero.class).nullable(), arenaVm.definitions());
+
+        assertThat(exact.resultType()).contains(ScriptType.of(Hero.class));
+        assertThat(nullable.resultType()).contains(ScriptType.of(Hero.class).nullable());
+        assertThat(arenaVm.snippet(exact, HeroSnippet.class).get()).isSameAs(hero);
+        assertThat(arenaVm.snippet(nullable, HeroSnippet.class).get()).isSameAs(hero);
+        assertThatThrownBy(() -> arena.compileSnippet("challenger", ScriptType.of(Hero.class), arenaVm.definitions()))
+                .isInstanceOf(CompilationException.class);
+        assertThatThrownBy(() -> arenaVm.snippet(exact, StringSnippet.class))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("the snippet was compiled for the result type '"
+                        + ScriptType.of(Hero.class).name() + "'");
+    }
+
+    @Test
+    void aSnippetCompiledForNullableStringInstallsIntoAHandleReturningAString() {
+        vm.defineVariable("title", ScriptType.STRING.nullable(), null);
+        var compiled = engine.compileSnippet("title", ScriptType.STRING.nullable(), vm.definitions());
+
+        assertThat(vm.snippet(compiled, StringSnippet.class).get()).isNull();
+        assertThatThrownBy(() -> engine.compileSnippet("title", ScriptType.STRING, vm.definitions()))
+                .isInstanceOf(CompilationException.class);
+    }
+
     /// A host interface with an `f32` result, which no JDK functional interface has.
     public interface FloatSnippet {
         float get();
@@ -288,5 +338,10 @@ class SnippetsTest {
     /// A host interface with a `string` result: `Supplier<String>` returns an `Object` once erased.
     public interface StringSnippet {
         String get();
+    }
+
+    /// A host interface returning a declared class.
+    public interface HeroSnippet {
+        Hero get();
     }
 }

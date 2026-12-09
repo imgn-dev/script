@@ -1,0 +1,3 @@
+// No constructor or static overload accepts the arguments.
+let overloads = new Overloads(true); // expect error E0238: no form of 'new Overloads' accepts ('bool')
+Overloads.of(1.5); // expect error E0238: no form of 'of' accepts ('f32')

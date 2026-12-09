@@ -1,0 +1,7 @@
+// The host creates the object of a global with the constructor that takes the directive's literal arguments.
+// setup: object counter = Counter(-3)
+// setup: object probe = Probe()
+// setup: function counterValue
+// setup: function probeReceived
+print(counterValue(counter)); // expect: -3
+print(probeReceived(probe) == ""); // expect: true

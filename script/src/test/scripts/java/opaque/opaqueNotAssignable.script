@@ -1,0 +1,5 @@
+// An opaque value is not accepted where an unrelated type is expected.
+let base = new Hero("Aria").asBase();
+let probe = new Probe();
+probe.receive(base); // expect error E0210: expected a value of type 'string', found '<opaque be.imgn.script.testsuite.fixtures.BaseObject>'
+let named: Named = base; // expect error E0210: expected a value of type 'Named', found '<opaque be.imgn.script.testsuite.fixtures.BaseObject>'

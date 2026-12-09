@@ -1,0 +1,110 @@
+package be.imgn.script.internal.runtime.support;
+
+import org.jspecify.annotations.Nullable;
+
+/// The Java class the runtime warm-up's engine declares, so that its module runs the generated code of Java calls
+/// once before any script does (milestone 3 design 10): a construction, instance and static calls, field reads, the
+/// Java primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or
+/// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal].
+///
+/// It is not part of the runtime library generated code calls, and no other engine can declare it: its package is not
+/// exported, which the public `declareClass` checks, and only the warm-up's engine skips that check.
+///
+/// It has no public fields that a script could write: the parent's Checkstyle rules allow public fields only when
+/// they are static and final (milestone 3 plan, amendment 59).
+public final class WarmUpTarget {
+
+    /// A non-null field of a declared class, which a read checks for `null`.
+    public static final String NAME = "target";
+
+    private int count;
+
+    /// Creates a target whose counter starts at `count`.
+    public WarmUpTarget(int count) {
+        this.count = count;
+    }
+
+    /// Increments the counter, then returns it.
+    public int next() {
+        count++;
+        return count;
+    }
+
+    /// Returns `value` doubled.
+    public static int twice(int value) {
+        return value * 2;
+    }
+
+    /// Returns `value` as a Java `long`, for `i32.fromLong` and `i32.wrapLong`.
+    public static long widen(int value) {
+        return value;
+    }
+
+    /// Returns half of `value` as a Java `double`, for `f32.fromDouble`.
+    public static double halve(int value) {
+        return value / 2.0;
+    }
+
+    /// Returns `value`, a Java `short`, for `i32.toShort` and `i32.fromShort`.
+    public static short echoShort(short value) {
+        return value;
+    }
+
+    /// Returns `value`, a Java `byte`, for `i32.toByte` and `i32.fromByte`.
+    public static byte echoByte(byte value) {
+        return value;
+    }
+
+    /// Returns `value`, a Java `char`, for `i32.toChar` and `i32.fromChar`.
+    public static char echoChar(char value) {
+        return value;
+    }
+
+    /// Parses `text` as an integer; the warm-up's engine maps the [NumberFormatException] of a text that is not
+    /// one, whose error is then its message, a `string`.
+    public int parse(String text) {
+        return Integer.parseInt(text);
+    }
+
+    /// Returns `code` if it is zero; else throws a [Refusal] with that code, which the warm-up's engine maps to an
+    /// `Err` of the declared class, if it is positive, and an [IllegalArgumentException], which still traps, if it
+    /// is negative.
+    public int refuse(int code) {
+        if (code < 0) {
+            throw new IllegalArgumentException("a negative code");
+        }
+        if (code > 0) {
+            throw new Refusal(code);
+        }
+        return code;
+    }
+
+    /// Throws an exception that no mapping covers, which traps.
+    public void fail() {
+        throw new IllegalStateException("the warm-up target's failing method");
+    }
+
+    /// Returns `null`, which the warm-up's engine declares non-null, so that the call traps.
+    public @Nullable String nothing() {
+        return null;
+    }
+
+    /// The exception of [#refuse(int)], a declared class: the error of a mapped call is cast to it.
+    public static final class Refusal extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final int code;
+
+        /// Creates a refusal with the code `code`.
+        public Refusal(int code) {
+            super("refused");
+            this.code = code;
+        }
+
+        /// Returns the code of the refusal.
+        public int code() {
+            return code;
+        }
+    }
+}

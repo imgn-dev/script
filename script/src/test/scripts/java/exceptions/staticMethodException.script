@@ -1,0 +1,3 @@
+// An exception thrown by a static method becomes a trap.
+print(Counter.startingAt(5).get()); // expect: 5
+let counter = Counter.startingAt(Counter.LIMIT + 1); // expect trap: java exception

@@ -20,6 +20,7 @@ final class ExpressionEmitter {
     private final LogicEmitter logicEmitter;
     private final PrintEmitter printEmitter;
     private final VariableEmitter variableEmitter;
+    private final JavaEmitter javaEmitter;
 
     ExpressionEmitter(EmissionContext context, StatementEmitter statements) {
         this.context = context;
@@ -29,10 +30,15 @@ final class ExpressionEmitter {
         this.logicEmitter = new LogicEmitter(context, this);
         this.printEmitter = new PrintEmitter(context, this);
         this.variableEmitter = new VariableEmitter(context, this);
+        this.javaEmitter = new JavaEmitter(context, this);
     }
 
     VariableEmitter variables() {
         return variableEmitter;
+    }
+
+    JavaEmitter java() {
+        return javaEmitter;
     }
 
     void emit(BoundExpression expression) {
@@ -48,6 +54,7 @@ final class ExpressionEmitter {
                                 context.slots().slotOf(read.variable()));
             case BoundExpression.ModuleVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.GlobalVariableRead read -> variableEmitter.emitRead(read);
+            case BoundExpression.JavaFieldRead read -> javaEmitter.emitFieldRead(read);
             case BoundExpression.ErrorExpression error ->
                 throw new IllegalStateException("code generation reached an erroneous expression at " + error.span());
         }
@@ -58,6 +65,7 @@ final class ExpressionEmitter {
             case BoundExpression.Unary unary -> emitUnary(unary);
             case BoundExpression.Binary binary -> emitBinary(binary);
             case BoundExpression.Conversion conversion -> emitConversion(conversion);
+            case BoundExpression.JavaWidening widening -> javaEmitter.emitWidening(widening);
             case BoundExpression.Interpolation interpolation ->
                 throw new IllegalStateException("an interpolation is lowered before emission: " + interpolation);
         }
@@ -69,6 +77,8 @@ final class ExpressionEmitter {
             case BoundExpression.Call call -> emitCall(call);
             case BoundExpression.BuiltinCall call -> emitBuiltinCall(call);
             case BoundExpression.HostFunctionCall call -> emitHostFunctionCall(call);
+            case BoundExpression.JavaNew construction -> javaEmitter.emitNew(construction);
+            case BoundExpression.JavaCall call -> javaEmitter.emitCall(call);
         }
     }
 
@@ -124,6 +134,13 @@ final class ExpressionEmitter {
             case BuiltinFunction.GeneratorMethod(var member) -> RuntimeReferences.invokeVirtual(context.code(), member);
             // `x != x` for NaN: `fcmpl` of x with itself gives -1 for NaN and 0 otherwise, which `ineg` makes 1 or 0.
             case BuiltinFunction.Inline.IS_NAN -> context.code().dup().fcmpl().ineg();
+            // Stack: long -> int, its low 32 bits.
+            case BuiltinFunction.Inline.LONG_LOW_BITS -> context.code().l2i();
+            // Stack: double -> float, rounded to nearest.
+            case BuiltinFunction.Inline.DOUBLE_TO_NEAREST_F32 -> context.code().d2f();
+            case BuiltinFunction.Inline.INT_UNCHANGED -> {
+                // A short, byte or char is already an int on the stack.
+            }
         }
     }
 

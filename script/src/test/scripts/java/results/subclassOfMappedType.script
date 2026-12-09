@@ -1,0 +1,10 @@
+// Mapping an exception type maps its subclasses too: 'find' throws 'NotFoundException' and 'RuleException', both
+// subclasses of the mapped 'GameException', which is the error's type.
+// setup: class Quests map find: GameException
+let quests = new Quests(1);
+if let Err(error) = quests.find("goblin") {
+    print(error.code()); // expect: 404
+}
+if let Err(error) = quests.find("king") {
+    print(error.code()); // expect: 400
+}

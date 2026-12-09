@@ -1,7 +1,5 @@
 package be.imgn.script;
 
-import static java.util.Objects.requireNonNull;
-
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
@@ -9,6 +7,7 @@ import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.vm.Cells;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import org.jspecify.annotations.Nullable;
 
 /// The host's handle on a global variable of a [Vm], returned by [Vm#defineVariable(String, ScriptType, Object)],
 /// [Vm#defineReadOnlyVariable(String, ScriptType, Object)] and [Vm#variable(String)].
@@ -121,27 +120,28 @@ public final class GlobalVariable {
         ((BoolCell) cellOfType(ScriptType.BOOL)).set(value);
     }
 
-    /// Returns the value of the variable, boxed: an `Integer`, `Float`, `Boolean` or `String`.
+    /// Returns the value of the variable, boxed: an `Integer`, `Float`, `Boolean` or `String`, or for the type of a
+    /// Java class the object itself; `null` only for a nullable type, such as `string?`.
     ///
     /// @return the current value
     /// @throws IllegalStateException if the variable's definition was retired
     /// @since 0.1.0
-    public Object get() {
+    public @Nullable Object get() {
         return Cells.get(liveCell());
     }
 
     /// Sets the value of the variable from a boxed value of its type's exact class: an `Integer` for `i32`, a `Float`
-    /// for `f32`, a `Boolean` for `bool`, a `String` for `string`.
+    /// for `f32`, a `Boolean` for `bool`, a `String` for `string`; for the type of a Java class, an instance of the
+    /// class. Only a nullable type, such as `string?`, admits `null`.
     ///
     /// @param value the new value
-    /// @throws NullPointerException if `value` is `null`
+    /// @throws NullPointerException if `value` is `null` and the variable's type is not nullable
     /// @throws IllegalArgumentException if `value` is not of the variable's type
     /// @throws IllegalStateException if the variable's definition was retired
     /// @since 0.1.0
-    public void set(Object value) {
-        requireNonNull(value, "value");
+    public void set(@Nullable Object value) {
         var cell = liveCell();
-        HostTypes.requireValueOf(type, value, "the value of '" + name() + "'");
+        HostTypes.requireValue(signature.type(), value, "value", "the value of '" + name() + "'");
         Cells.set(cell, value);
     }
 
@@ -156,7 +156,7 @@ public final class GlobalVariable {
 
     private Object cellOfType(ScriptType expected) {
         var cell = liveCell();
-        if (type != expected) {
+        if (!type.equals(expected)) {
             throw new IllegalStateException(
                     "'" + name() + "' is of type '" + type.name() + "', not '" + expected.name() + "'");
         }

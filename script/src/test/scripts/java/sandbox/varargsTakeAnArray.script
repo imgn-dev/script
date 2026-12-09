@@ -1,0 +1,7 @@
+// A varargs method takes an array: a script cannot make one, so it can only pass back an array from Java.
+// module: passedBack
+let escapes = new Escapes();
+print(Escapes.countAll(escapes.heroArray())); // expect: 2
+// module: spread
+Escapes.countAll(new Hero("Aria")); // expect error E0210: expected a value of type '<opaque be.imgn.script.testsuite.fixtures.Hero[]>', found 'Hero'
+Escapes.countAll(); // expect error E0204: 'countAll' expects 1 argument but got 0

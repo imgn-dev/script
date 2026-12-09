@@ -1,0 +1,10 @@
+// A call of a Java method whose result is a Java primitive can be a statement: its value is discarded.
+let numbers = new JavaNumbers();
+JavaNumbers.sum(1, 2);
+JavaNumbers.quotient(1, 2);
+JavaNumbers.echoShort(i32.toShort(1));
+JavaNumbers.echoByte(i32.toByte(1));
+JavaNumbers.echoChar(i32.toChar(1));
+numbers.totalPlus(3);
+i32.fromLong(JavaNumbers.sum(1, 2));
+print("done"); // expect: done

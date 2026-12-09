@@ -1,0 +1,8 @@
+// Only a field can be assigned: a method, a member of the wrong kind, and a member the class does not have cannot.
+let counter = new Counter(1);
+counter.get = 3; // expect error E0216: cannot assign to 'Counter.get' because it is a method
+Counter.startingAt = 3; // expect error E0216: cannot assign to 'Counter.startingAt' because it is a method
+counter.LIMIT = 3; // expect error E0252: 'LIMIT' is a static member; use it through the class 'Counter'
+Counter.value = 3; // expect error E0252: 'value' is an instance member; use it through a value of type 'Counter'
+counter.count = 3; // expect error E0230: 'Counter' has no member 'count'
+Counter.count = 3; // expect error E0230: 'Counter' has no member 'count'

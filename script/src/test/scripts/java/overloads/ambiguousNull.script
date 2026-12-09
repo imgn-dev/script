@@ -1,0 +1,3 @@
+// 'null' applies to every nullable parameter, so two unrelated nullable overloads make the call ambiguous.
+let overloads = new Overloads();
+overloads.either(null); // expect error E0244: call of 'either' is ambiguous: both 'either(Hero)' and 'either(String)' apply

@@ -1,0 +1,5 @@
+// A parameter of an undeclared interface type accepts no value of its declared superinterface, not even one that
+// Java returned as that undeclared type: the script only knows it as the supertype.
+let escapes = new Escapes();
+Escapes.unmask(new Hero("Aria")); // expect error E0210: expected a value of type '<opaque be.imgn.script.testsuite.fixtures.Disguise>', found 'Hero'
+Escapes.unmask(escapes.disguised()); // expect error E0210: expected a value of type '<opaque be.imgn.script.testsuite.fixtures.Disguise>', found 'Named'

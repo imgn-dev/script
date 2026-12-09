@@ -1,5 +1,7 @@
 package be.imgn.script.internal.runtime.support;
 
+import org.jspecify.annotations.Nullable;
+
 /// String operations that create strings. Generated code creates strings only through this class, which is where the
 /// string-size cap and the allocation budget are enforced (DESIGN.md 5.7, milestone 8).
 public final class Strings {
@@ -29,6 +31,12 @@ public final class Strings {
     /// Implements `s.trim()`: without leading and trailing characters at or below U+0020.
     public static String trim(String s) {
         return s.trim();
+    }
+
+    /// Implements `==` between `string?` values, or a `string?` and a `string` (milestone 3 design 3.3): by
+    /// content, and `null` is equal only to `null`.
+    public static boolean equalsNullable(@Nullable String left, @Nullable String right) {
+        return left == null ? right == null : left.equals(right);
     }
 
     /// Implements a string interpolation of two texts (design 6.5).

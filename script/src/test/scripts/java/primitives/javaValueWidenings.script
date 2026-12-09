@@ -1,0 +1,20 @@
+// A Java primitive value widens to a Java parameter as Java widens it, without loss: a 'short', 'byte' or 'char' to
+// 'int', 'long', 'float' or 'double', and a 'byte' to 'short' too; a 'long' or 'double' goes to its own type.
+print(JavaNumbers.showInt(i32.toShort(-2))); // expect: int -2
+print(JavaNumbers.showLong(i32.toShort(-2))); // expect: long -2
+print(JavaNumbers.showFloat(i32.toShort(-2))); // expect: float -2.0
+print(JavaNumbers.showDouble(i32.toShort(-2))); // expect: double -2.0
+print(JavaNumbers.showShort(i32.toByte(-3))); // expect: short -3
+print(JavaNumbers.showInt(i32.toByte(-3))); // expect: int -3
+print(JavaNumbers.showLong(i32.toByte(-3))); // expect: long -3
+print(JavaNumbers.showFloat(i32.toByte(-3))); // expect: float -3.0
+print(JavaNumbers.showDouble(i32.toByte(-3))); // expect: double -3.0
+print(JavaNumbers.showInt(i32.toChar(65535))); // expect: int 65535
+print(JavaNumbers.showLong(i32.toChar(65535))); // expect: long 65535
+print(JavaNumbers.showFloat(i32.toChar(65535))); // expect: float 65535.0
+print(JavaNumbers.showDouble(i32.toChar(65535))); // expect: double 65535.0
+print(JavaNumbers.showLong(JavaNumbers.sum(i32.max, 1))); // expect: long 2147483648
+print(JavaNumbers.showDouble(JavaNumbers.quotient(1, 4))); // expect: double 0.25
+let numbers = new JavaNumbers();
+print(JavaNumbers.showDouble(numbers.letter)); // expect: double 65.0
+print(JavaNumbers.showInt(JavaNumbers.echoShort(i32.toShort(12)))); // expect: int 12

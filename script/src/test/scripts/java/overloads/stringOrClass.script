@@ -1,0 +1,4 @@
+// A 'string' argument chooses the 'String' overload, a declared class value the overload of its class.
+let overloads = new Overloads();
+print(overloads.show("text")); // expect: show(String)
+print(overloads.show(new Entity("rock"))); // expect: show(Entity)

@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
+import be.imgn.script.internal.java.JavaClasses;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.IntegerEntry;
@@ -26,7 +27,7 @@ class HostCallShapesTest {
         for (var shape : SHAPES) {
             var bytes = HostCallShapes.linkerClassBytes(shape);
 
-            assertThat(ModuleClassEmitter.classFileApi().verify(bytes))
+            assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
                     .as("%s", shape)
                     .isEmpty();
             assertThat(SandboxAudit.violations(bytes)).as("%s", shape).isEmpty();

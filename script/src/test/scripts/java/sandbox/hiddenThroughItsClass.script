@@ -1,0 +1,4 @@
+// setup: class Hero hide tag
+// A declaration hides a member through its own class's type: a hero cannot name 'tag'.
+let hero = new Hero("Aria");
+hero.tag(); // expect error E0230: 'Hero' has no member 'tag'

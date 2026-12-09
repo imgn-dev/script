@@ -1,0 +1,4 @@
+// An 'i32' argument chooses the 'int' overload, an 'f32' argument the 'float' one.
+let overloads = new Overloads();
+print(overloads.number(1)); // expect: number(int)
+print(overloads.number(1.5)); // expect: number(float)

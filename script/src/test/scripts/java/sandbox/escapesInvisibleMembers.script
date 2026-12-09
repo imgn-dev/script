@@ -1,0 +1,10 @@
+// 'getClass', members of 'Object', of an undeclared superclass or interface, unsafe generic members and members
+// with a forbidden type are not members of 'Escapes'.
+let escapes = new Escapes();
+escapes.getClass(); // expect error E0230: 'Escapes' has no member 'getClass'
+escapes.hashCode(); // expect error E0230: 'Escapes' has no member 'hashCode'
+escapes.hatch(); // expect error E0230: 'Escapes' has no member 'hatch'
+escapes.route(); // expect error E0230: 'Escapes' has no member 'route'
+escapes.add(new Hero("Aria")); // expect error E0230: 'Escapes' has no member 'add'
+escapes.set(Escapes.healthKey(), "text"); // expect error E0230: 'Escapes' has no member 'set'
+escapes.loader(); // expect error E0230: 'Escapes' has no member 'loader'

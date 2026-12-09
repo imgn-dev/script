@@ -35,4 +35,12 @@ class CompilerRuntimeTest {
                 .reduce("", String::concat);
         return "(" + parameters + ")" + method.getReturnType().descriptorString();
     }
+
+    /// The restricted class hierarchy describes the operand classes, so each must be one a script class loader
+    /// resolves.
+    @Test
+    void everyOperandClassIsLoadable() {
+        assertThat(CompilerRuntime.loadableClasses().values()).containsAll(CompilerRuntime.operandClasses());
+        assertThat(CompilerRuntime.operandClasses()).contains(Object.class, String.class);
+    }
 }

@@ -13,6 +13,8 @@ import be.imgn.script.internal.syntax.Expression.InterpolatedString;
 import be.imgn.script.internal.syntax.Expression.Literal;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
+import be.imgn.script.internal.syntax.Expression.NewExpression;
+import be.imgn.script.internal.syntax.Expression.NullLiteral;
 import be.imgn.script.internal.syntax.Expression.Operation;
 import be.imgn.script.internal.syntax.Expression.ParenthesizedExpression;
 import be.imgn.script.internal.syntax.Expression.RangeExpression;
@@ -24,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 /// Prints syntax fully parenthesised, so that tests can state the tree a parse must produce in one line.
 ///
 /// Blocks print as `{s1; s2; value}`, with the trailing expression last and without `;`; an `if` prints as
-/// `if c {..} elif c {..} else {..}`.
+/// `if c {..} elif let p = c {..} else {..}`.
 final class SyntaxPrinter {
 
     private SyntaxPrinter() {}
@@ -37,6 +39,7 @@ final class SyntaxPrinter {
             case NameExpression name -> name.name();
             case ParenthesizedExpression parenthesized -> "[" + print(parenthesized.inner()) + "]";
             case CallExpression call -> printCall(call);
+            case NewExpression construction -> printNew(construction);
             case MemberAccess access -> print(access.receiver()) + "." + access.name();
             case InterpolatedString interpolated -> printInterpolated(interpolated);
             case ErrorExpression _ -> "<error>";
@@ -98,12 +101,12 @@ final class SyntaxPrinter {
 
     private static String printFunction(FunctionDeclaration function) {
         var parameters = function.parameters().stream()
-                .map(parameter -> parameter.name() + ": " + parameter.type().name())
+                .map(parameter -> parameter.name() + ": " + printType(parameter.type()))
                 .collect(Collectors.joining(", "));
         var returnType = function.returnType();
         return (function.exported() ? "export " : "")
                 + "fn " + function.name() + "(" + parameters + ")"
-                + (returnType == null ? "" : " -> " + returnType.name())
+                + (returnType == null ? "" : " -> " + printType(returnType))
                 + (function.broken() ? " <broken>" : "")
                 + " " + print(function.body());
     }
@@ -114,6 +117,7 @@ final class SyntaxPrinter {
             case FloatLiteral floatingPoint -> Float.toString(floatingPoint.value());
             case BooleanLiteral bool -> Boolean.toString(bool.value());
             case StringLiteral string -> "\"" + string.value() + "\"";
+            case NullLiteral _ -> "null";
         };
     }
 
@@ -136,15 +140,35 @@ final class SyntaxPrinter {
 
     private static String printIf(IfExpression ifExpression) {
         var arms = ifExpression.arms().stream()
-                .map(arm -> print(arm.condition()) + " " + print(arm.block()))
+                .map(arm -> printCondition(arm.condition()) + " " + print(arm.block()))
                 .collect(Collectors.joining(" elif "));
         var elseBlock = ifExpression.elseBlock();
         return "if " + arms + (elseBlock == null ? "" : " else " + print(elseBlock));
     }
 
+    private static String printCondition(IfCondition condition) {
+        return switch (condition) {
+            case IfCondition.BooleanCondition booleanCondition -> print(booleanCondition.head());
+            case IfCondition.LetCondition letCondition ->
+                "let " + printPattern(letCondition.pattern()) + " = " + print(letCondition.head());
+        };
+    }
+
+    private static String printPattern(Pattern pattern) {
+        return switch (pattern) {
+            case Pattern.BindingPattern binding -> binding.name();
+            case Pattern.WildcardPattern _ -> "_";
+            case Pattern.VariantPattern variant -> variant.name() + "(" + printPattern(variant.inner()) + ")";
+        };
+    }
+
     private static String printDeclaration(
             String keyword, String name, @Nullable TypeSyntax type, Expression initializer) {
-        return keyword + name + (type == null ? "" : ": " + type.name()) + " = " + print(initializer) + ";";
+        return keyword + name + (type == null ? "" : ": " + printType(type)) + " = " + print(initializer) + ";";
+    }
+
+    private static String printType(TypeSyntax type) {
+        return type.nullable() ? type.name() + "?" : type.name();
     }
 
     private static String printInterpolated(InterpolatedString interpolated) {
@@ -154,6 +178,12 @@ final class SyntaxPrinter {
             text.append(interpolated.pieces().get(index + 1));
         }
         return text.append("\"").toString();
+    }
+
+    private static String printNew(NewExpression construction) {
+        var arguments =
+                construction.arguments().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", "));
+        return "new " + construction.typeName() + "(" + arguments + ")";
     }
 
     private static String printCall(CallExpression call) {
