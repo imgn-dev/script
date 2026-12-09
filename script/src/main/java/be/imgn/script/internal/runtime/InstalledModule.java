@@ -8,7 +8,8 @@ import java.util.Map;
 /// @param name the module's name
 /// @param loader the class loader of its unit
 /// @param exportedFunctions each exported function, by name, with the VM's call site targeting its method (design
-///     5.1): the host calls through them, never through the module class directly
+///     5.1): the host calls through them, never through the module class directly; a function with a compound type
+///     has none (milestone 4 design 8.3)
 /// @param state whether its initialiser has returned
 record InstalledModule(
         String name, ScriptClassLoader loader, Map<String, HostCalls.ExportedCall> exportedFunctions, State state) {

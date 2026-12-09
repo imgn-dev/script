@@ -5,6 +5,7 @@ import static java.lang.constant.ConstantDescs.CD_void;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
@@ -94,7 +95,8 @@ public final class ModuleClassEmitter {
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(module.source().name()));
         var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
-        var classContext = new ClassContext(module.source(), moduleClass, linkage);
+        var classContext =
+                new ClassContext(module.source(), moduleClass, linkage, new MethodDescriptors(new Layouts()));
         for (var function : module.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
         }

@@ -1,0 +1,12 @@
+// A struct value is built from its fields, held in a local, and read field by field.
+struct Point { x: i32, y: f32, visible: bool, label: string }
+
+fn show() {
+    let p = Point { x: 3, y: 1.5, visible: true, label: "home" };
+    print(p.x); // expect: 3
+    print(p.y); // expect: 1.5
+    print(p.visible); // expect: true
+    print(p.label); // expect: home
+}
+
+show();

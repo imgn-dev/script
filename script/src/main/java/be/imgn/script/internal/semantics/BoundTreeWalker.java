@@ -25,6 +25,7 @@ public final class BoundTreeWalker {
             case BoundStatement.GlobalVariableStore store -> walk(store.value());
             case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
             case BoundStatement.FieldStore store -> walk(store.value());
+            case BoundStatement.ScalarAssignment assignment -> walkAll(assignment.sources());
             case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);

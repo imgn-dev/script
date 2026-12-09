@@ -557,14 +557,16 @@ weighting), 8.3 (exported functions with struct types are not callable from the 
     hidden locals stay hidden). It rewrites a compound expression into a list of scalar expressions, one per scalar in
     layout order: a local read into the scalar locals' reads; a construction into its initialisers (rule 3: when the
     written order differs from the layout order, each initialiser that is not pure is first stored into a hidden
-    local, in written order, by a value block); a field read into the slice of the target's scalars (a target that is
-    not an immutable local is first stored into hidden locals, rule 1).
+    local, in written order, by a value block); a field read into the slice of the target's scalars (when a scalar of
+    the target outside the slice has an effect, every scalar that is not pure is first stored into hidden locals,
+    rule 1; amendment 4).
   - Equality (rule 5): the pairwise comparisons, combined with the new `BoundBinaryOperator.BOOL_EAGER_AND` (emitted
     as `iand`, never produced by the binder), negated for `!=`; `f32` fields with `F32_EQUAL`, `string` with
     `STRING_EQUAL` or `NULLABLE_STRING_EQUAL`, references with `REFERENCE_EQUAL`.
-  - Whole-value assignment and initialisation (rule 4): the lowered-only statement `ScalarAssignment(List<ScalarPlace>
-    targets, List<BoundExpression> sources, SourceSpan span)`, with `ScalarPlace` a sealed interface of `LocalPlace(
-    LocalVariable)` (and `CellPlace` in step 5).
+  - Whole-value assignment (rule 4): the lowered-only statement `ScalarAssignment(List<ScalarPlace> targets,
+    List<BoundExpression> sources, SourceSpan span)`, with `ScalarPlace` a sealed interface of `LocalPlace(
+    LocalVariable)` (and `CellPlace` in step 5). A `let` or `var` declaration becomes one `VariableDeclaration` per
+    scalar, since no initialiser can read the locals it declares (amendment 4).
   - Field stores: a `FieldStore` on a local root becomes a scalar `Store` per scalar of the field's slice, through a
     `ScalarAssignment` when the field is itself a struct.
   - Arguments of a call with struct parameters: each struct argument is expanded to its scalars after rule 1, and the
@@ -605,7 +607,8 @@ weighting), 8.3 (exported functions with struct types are not callable from the 
   updated in a `while` loop).
 - `functions/structParameters.script`: a function taking two structs and an `f32`.
 
-**Documents.** `docs/DIAGNOSTICS.md`: E0209's new case. Suite README: the `structs/` directory row.
+**Documents.** `docs/DIAGNOSTICS.md`: E0209's new case. Suite README: `structs/` named in its "Layout" section, which
+has no directory table (amendment 4).
 
 ### Step 5 — Struct returns and struct module variables (about 1,500 lines)
 
@@ -2535,3 +2538,31 @@ every value form.
      receiver), from which `AssignmentBinder` finds the root by unwinding `FieldRead`s. `PlaceRoot` is nested in
      `FieldPlace`. A `FieldStore` into a module variable counts as a use of it in `CallGraph`, so
      `InitialisationOrder` reports a call that stores into a field before the variable's initialiser runs (E0239).
+4. **Struct values in locals and parameters (step 4).**
+   - **Hidden locals only when needed.** A field read of a value that is not a local stores its target's scalars in
+     hidden locals only when a scalar outside the field has an effect; otherwise it is the field's slice of the
+     target's scalars, so `hero.position.x` on a `var` reads `hero$position$x` directly. A construction stores its
+     initialisers that are not pure only when those, in written order, would not keep their order once arranged in
+     layout order. An equality stores the scalars that are not pure only when one of its scalars has an effect.
+     Besides `Purity.isPure`, `Purity.hasNoEffect` (a literal or a read of any local) says which scalars may be left
+     out or reordered without being stored.
+   - **Declarations.** `let p = value;` becomes the value's prelude and one `VariableDeclaration` per scalar local
+     (a local's own scalars cannot be read by its initialiser); only assignments and field stores of compound values
+     use `ScalarAssignment`. The prelude's hidden locals are declared in the enclosing block.
+   - **Classes.** `internal.lowering`: `Expansion` (a prelude of statements, the scalars in layout order, and whether
+     it completes normally) and `ScalarOperands`, which gathers the scalars of an operation's operands left to right
+     and, before an operand with a prelude, stores the scalars gathered so far that are not pure. An operand that
+     cannot complete normally ends the expansion, as M1's operand sequence does. `Lowerer` is now an instance, one
+     per module or snippet, with its own `Layouts`; `ModuleClassEmitter` and `SnippetClassEmitter` give a
+     `MethodDescriptors` (with its own `Layouts`) to every method through `ClassContext` and `EmissionContext`.
+   - **Host calls.** `HostCalls.ExportedCall` is a sealed interface of `Callable` (with its call site) and
+     `NotCallable` (with the first compound type); `VmRuntime.exportedCall` returns the `Callable` or throws, after
+     the checks for an unknown module, a module being installed and an unknown function.
+   - **E0209 for locals.** A function's or snippet's slots are counted as the sum over every local it declares
+     (parameters, declarations, `if let` scrutinees and bindings), as if no slot were reused: this overestimates
+     only for a method whose code is too large anyway, since each local is stored by an instruction of at least one
+     byte. The check runs before the code-size check, so its message wins. A snippet gets `module is too large to
+     compile: the snippet needs more than 65535 local slots`.
+   - **Not lowered yet** (`IllegalStateException`): besides a call of a function returning a compound value and
+     `MethodDescriptors` for such a function, a compound `return`, a field store into a module variable, and a block
+     or `if` whose value is compound (rule 7, step 5).

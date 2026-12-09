@@ -14,9 +14,11 @@ import java.util.Map;
 /// that debuggers show script variables by name (design 3.1).
 ///
 /// Slots are allocated in stack order: a block's variables take the next free slots, which are free again when the
-/// block ends. Every value of milestone 1 fits in one slot. A variable's scope starts after its declaration stores its
-/// value and ends with its block; the end label is always bound, even after code that cannot complete, since the
-/// Class-File API rejects a table entry with an unbound label.
+/// block ends. Every variable here holds one scalar, which fits in one slot: lowering has taken each local of a
+/// compound type apart into one variable per scalar (milestone 4 design 7.2), so the table has an entry per scalar,
+/// such as `position$x`. A variable's scope starts after its declaration stores its value and ends with its block;
+/// the end label is always bound, even after code that cannot complete, since the Class-File API rejects a table
+/// entry with an unbound label.
 final class LocalSlots {
 
     private final CodeBuilder code;

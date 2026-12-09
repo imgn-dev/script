@@ -54,6 +54,17 @@ class CompilerLimitsTest {
                 .containsExactly("E0105");
     }
 
+    /// Constructions nested almost as deeply as the parser allows, each read through a field, are lowered without
+    /// exhausting the stack: every level adds only a few frames to the lowering's recursion.
+    @Test
+    void constructionsNestedUpToTheLimitCompile() {
+        var levels = 250;
+        var value = "Box { value: ".repeat(levels) + "1" + " }.value".repeat(levels);
+        var source = "struct Box { value: i32 }\nfn f() -> i32 { return " + value + "; }\nprint(f());";
+
+        assertThat(codesOf(source)).isEmpty();
+    }
+
     @Test
     void aLongElseIfChainIsLimitedOnlyByTheSizeOfTheCode() {
         assertThat(codesOf(elseIfChain(200))).isEmpty();
@@ -162,6 +173,27 @@ class CompilerLimitsTest {
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
                 .containsExactly("module is too large to compile: function 'huge' generates too much code");
+    }
+
+    /// Each scalar of a struct local takes a slot of its own (milestone 4 design 7.2): 520 copies of a struct of 127
+    /// values need more slots than a JVM method has, which is reported before the size of its code.
+    @Test
+    void aFunctionWhoseStructLocalsNeedTooManySlotsGetsADiagnostic() {
+        var source = new StringBuilder("struct Wide { f0: i32");
+        for (var field = 1; field < 127; field++) {
+            source.append(", f").append(field).append(": i32");
+        }
+        source.append(" }\nfn copies(wide: Wide) {\n");
+        for (var copy = 0; copy < 520; copy++) {
+            source.append("    let copy").append(copy).append(" = wide;\n");
+        }
+        source.append("}\n");
+
+        var result = Compiler.compile(Source.of("wide.script", source.toString()), "wide", GlobalScope.EMPTY);
+
+        assertThat(result.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: function 'copies' needs more than 65535 local slots");
     }
 
     @Test

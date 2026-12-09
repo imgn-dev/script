@@ -10,8 +10,9 @@ import java.util.Optional;
 
 /// Generates the static method of a function (design 4): named after the function, `public` if exported and `private`
 /// otherwise, with the JVM types of its parameters and return type, and a `MethodParameters` attribute naming its
-/// parameters. The parameters take the first local slots, and are described in the `LocalVariableTable` for the whole
-/// method.
+/// parameters. A parameter of a compound type is passed as its scalars (milestone 4 design 7.3), which lowering has
+/// made parameters of their own, named like their locals: `p$x`, `p$y`. The parameters take the first local slots,
+/// and are described in the `LocalVariableTable` for the whole method.
 final class FunctionEmitter {
 
     private FunctionEmitter() {}
@@ -24,7 +25,7 @@ final class FunctionEmitter {
                 .toList();
         classBuilder.withMethod(
                 symbol.name(),
-                JvmTypes.methodTypeOf(symbol),
+                classContext.descriptors().of(symbol),
                 access | ClassFile.ACC_STATIC,
                 method -> method.with(MethodParametersAttribute.of(parameterInfos))
                         .withCode(code -> emitBody(code, classContext, function)));

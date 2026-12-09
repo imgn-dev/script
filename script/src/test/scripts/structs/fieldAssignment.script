@@ -1,0 +1,15 @@
+// The fields of a 'var' are places: assigned, compound-assigned, at any depth, a whole nested struct included.
+struct Vec { x: f32, y: f32 }
+struct Hero { position: Vec, hp: i32 }
+
+fn play() {
+    var hero = Hero { position: Vec { x: 0.0, y: 0.0 }, hp: 10 };
+    hero.hp -= 1;
+    hero.position.x += 1.0;
+    hero.position.y = 2.5;
+    print("${hero.hp} ${hero.position.x} ${hero.position.y}"); // expect: 9 1.0 2.5
+    hero.position = Vec { x: hero.position.y, y: hero.position.x };
+    print("${hero.position.x} ${hero.position.y}"); // expect: 2.5 1.0
+}
+
+play();

@@ -205,6 +205,30 @@ public sealed interface BoundStatement {
         }
     }
 
+    /// The assignment of a whole compound value, scalar by scalar (milestone 4 design 7.5, rule 4), which only lowering
+    /// creates: every source is evaluated, left to right, before any target is stored, so that `p = Point { x: p.y,
+    /// y: p.x }` reads both fields before it writes either.
+    ///
+    /// @param targets the places of the scalars, in layout order
+    /// @param sources their values, one per target, in the same order
+    record ScalarAssignment(List<ScalarPlace> targets, List<BoundExpression> sources, SourceSpan span)
+            implements BoundStatement {
+
+        public ScalarAssignment {
+            targets = List.copyOf(targets);
+            sources = List.copyOf(sources);
+            if (targets.size() != sources.size()) {
+                throw new IllegalArgumentException(
+                        targets.size() + " targets but " + sources.size() + " sources in a scalar assignment");
+            }
+        }
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.allCompleteNormally(sources);
+        }
+    }
+
     /// An `if` used as a statement; its blocks are statement blocks, and it may have no `else`.
     record If(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock, boolean completesNormally, SourceSpan span)
             implements BoundStatement {

@@ -1,0 +1,10 @@
+// The shorthand 'Point { x, y }' reads the variables named like the fields.
+struct Point { x: i32, y: i32 }
+
+fn make(x: i32) {
+    let y = x * 2;
+    let p = Point { x, y };
+    print("${p.x}, ${p.y}"); // expect: 4, 8
+}
+
+make(4);

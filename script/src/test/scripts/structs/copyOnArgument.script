@@ -1,0 +1,16 @@
+// An argument is a copy: the callee works on its own value, and the caller's variable is unchanged.
+struct Point { x: i32, y: i32 }
+
+fn moved(p: Point) -> i32 {
+    var q = p;
+    q.x += 100;
+    return q.x;
+}
+
+fn show() {
+    var p = Point { x: 1, y: 2 };
+    print(moved(p)); // expect: 101
+    print(p.x); // expect: 1
+}
+
+show();

@@ -195,9 +195,11 @@ object (`counter.value()`).
 ### E0209
 
 `module is too large to compile: this statement generates too much code`: a statement or a function whose code
-cannot fit in one JVM method (64 KiB; the reason then names the function), a module with too many distinct constants
-for one class file, or one whose distinct string constants take more than 8 MiB. Large modules are otherwise split
-across several methods. A snippet compiles to one method, estimated like a function's: one too large for it gets
+cannot fit in one JVM method (64 KiB; the reason then names the function), a function whose locals need more than
+65,535 JVM local slots (`module is too large to compile: function 'f' needs more than 65535 local slots`: each
+scalar of a struct local takes a slot of its own), a module with too many distinct constants for one class file, or
+one whose distinct string constants take more than 8 MiB. Large modules are otherwise split across several methods.
+A snippet compiles to one method, estimated like a function's: one too large for it gets
 `module is too large to compile: the snippet generates too much code` at its start. Tested from Java
 (`CompilerLimitsTest`), since its script would be megabytes.
 

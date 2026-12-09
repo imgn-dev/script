@@ -1,0 +1,17 @@
+// A construction evaluates its initialisers in the order they are written, even out of the fields' order.
+struct Triple { a: i32, b: i32, c: i32 }
+
+fn noted(label: string, value: i32) -> i32 {
+    print(label);
+    return value;
+}
+
+fn build() {
+    let t = Triple { c: noted("c", 3), a: noted("a", 1), b: noted("b", 2) };
+    // expect: c
+    // expect: a
+    // expect: b
+    print("${t.a} ${t.b} ${t.c}"); // expect: 1 2 3
+}
+
+build();

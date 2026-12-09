@@ -1,0 +1,11 @@
+// '==' compares 'string' fields by content, a 'string?' field null only equal to null.
+struct Name { first: string, nickname: string? }
+
+fn compare() {
+    let built = "Ar" + "ia";
+    print(Name { first: "Aria", nickname: null } == Name { first: built, nickname: null }); // expect: true
+    print(Name { first: "Aria", nickname: "A" } == Name { first: built, nickname: null }); // expect: false
+    print(Name { first: "Aria", nickname: "A" } == Name { first: built, nickname: "A" }); // expect: true
+}
+
+compare();

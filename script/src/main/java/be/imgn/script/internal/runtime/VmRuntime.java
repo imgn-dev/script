@@ -183,8 +183,9 @@ public final class VmRuntime {
     }
 
     /// Returns the exported function `functionName` of the installed module `moduleName`, with its call site: only
-    /// installed modules are callable, not one whose initialiser runs (design 5.2).
-    private HostCalls.ExportedCall exportedCall(String moduleName, String functionName) {
+    /// installed modules are callable, not one whose initialiser runs (design 5.2), and only functions without
+    /// compound types (milestone 4 design 8.3).
+    private HostCalls.ExportedCall.Callable exportedCall(String moduleName, String functionName) {
         var module = modulesByName.get(moduleName);
         if (module == null) {
             throw new IllegalArgumentException("no module named '" + moduleName + "' is installed");
@@ -198,7 +199,7 @@ public final class VmRuntime {
             throw new IllegalArgumentException(
                     "module '" + moduleName + "' has no exported function '" + functionName + "'");
         }
-        return call;
+        return HostCalls.callable(call);
     }
 
     /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return registers,

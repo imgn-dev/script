@@ -76,6 +76,26 @@ class HostCallsTest {
                 .hasMessage("no module named 'other' is installed");
     }
 
+    /// An exported function taking a struct stays callable from scripts, but the host cannot pass a struct
+    /// (milestone 4 design 8.3): both ways of calling it name the function and the type.
+    @Test
+    void aFunctionTakingAStructCannotBeCalledFromTheHost() {
+        load("""
+                struct Point { x: i32, y: i32 }
+                export fn sum(scale: i32, p: Point) -> i32 { return (p.x + p.y) * scale; }
+                print(sum(2, Point { x: 1, y: 2 }));
+                """);
+
+        assertThat(printed).containsExactly("6");
+        var message = "function 'sum' cannot be called from the host: its type 'Point' has no record";
+        assertThatThrownBy(() -> vm.function("game", "sum", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.call("game", "sum", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+    }
+
     /// The module class's generated methods (the initialiser, its parts and the variables' initialisers) have names
     /// that are not identifiers: they are rejected before any lookup, so even for a module that does not exist.
     @Test

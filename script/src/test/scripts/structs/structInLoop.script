@@ -1,0 +1,12 @@
+// A struct 'var' updated in a loop keeps its value from one iteration to the next.
+struct Counter { total: i32, steps: i32 }
+
+fn count() {
+    var counter = Counter { total: 0, steps: 0 };
+    while counter.steps < 4 {
+        counter = Counter { total: counter.total + counter.steps, steps: counter.steps + 1 };
+    }
+    print("${counter.total} ${counter.steps}"); // expect: 6 4
+}
+
+count();

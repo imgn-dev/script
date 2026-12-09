@@ -33,12 +33,14 @@ import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /// Keeps generated classes inside the JVM's limits (`docs/design/03-05-emitter.md` 3.5): a method has at most
-/// 64 KiB of code and a class at most 65535 constant-pool entries.
+/// 64 KiB of code and 65535 local slots, and a class at most 65535 constant-pool entries.
 ///
 /// The module initialiser is split into several methods, each holding a group of statements whose code is estimated
 /// to stay well below the limit. The estimate is deliberately generous: every node of the bound tree is counted as
-/// [#BYTES_PER_NODE] bytes, more than any node emits. A single statement or function too large for one method, or a
-/// module with too many constants or too much constant text, is reported as a diagnostic, never as a JVM error.
+/// [#BYTES_PER_NODE] bytes, more than any node emits; a scalar assignment counts as a node, and each of its sources
+/// as another. A single statement or function too large for one method, a function or snippet with too many local
+/// slots (its struct locals take one slot per scalar), or a module with too many constants or too much constant
+/// text, is reported as a diagnostic, never as a JVM error.
 public final class ModuleSizeCheck {
 
     /// More bytes than the code of any bound node: the largest, a string ordering, emits eleven (checked by
@@ -61,6 +63,9 @@ public final class ModuleSizeCheck {
     /// `swap`, `invokevirtual`, `ifeq`: 11 bytes), the conversion of the error (3), its store (4 at most, with
     /// `wide`) and the jump (3), at most 21 bytes in all (checked by `ModuleSizeCheckTest`).
     private static final int MAPPED_HANDLER_ALLOWANCE = 24;
+
+    /// The most local slots a JVM method can use (JVMS 4.7.3, `max_locals`).
+    private static final int MAXIMUM_LOCAL_SLOTS = 65_535;
 
     /// The code budget of one initialiser method, a safe margin below the JVM's 65535 bytes.
     private static final int METHOD_CODE_BUDGET = 32_000;
@@ -123,8 +128,8 @@ public final class ModuleSizeCheck {
             }
         }
         for (var function : module.functions()) {
-            if (estimateBytes(bodyOf(function)) > METHOD_CODE_BUDGET) {
-                var reason = "function '" + function.symbol().name() + "' generates too much code";
+            var reason = whyTooLarge(function);
+            if (reason != null) {
                 diagnostics.report(
                         DiagnosticCode.MODULE_TOO_LARGE, function.symbol().nameSpan(), reason);
                 fits = false;
@@ -143,11 +148,79 @@ public final class ModuleSizeCheck {
     public static boolean check(BoundSnippet snippet, JavaClasses javaClasses, DiagnosticBag diagnostics) {
         var body = bodyOf(snippet);
         var start = SourceSpan.emptyAt(snippet.body().span().start());
+        if (localSlots(List.of(), body) > MAXIMUM_LOCAL_SLOTS) {
+            var reason = "the snippet needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
+            diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, reason);
+            return false;
+        }
         if (estimateBytes(body) > METHOD_CODE_BUDGET) {
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, "the snippet generates too much code");
             return false;
         }
         return checkConstants(List.of(body), estimateConstantPoolEntries(snippet, javaClasses), start, diagnostics);
+    }
+
+    /// Returns why the method of `function` cannot fit in a class file, or `null` if it can: too many local slots
+    /// (milestone 4 design 7.11), or too much code.
+    private static @Nullable String whyTooLarge(BoundFunction function) {
+        var name = function.symbol().name();
+        var body = bodyOf(function);
+        if (localSlots(function.parameters(), body) > MAXIMUM_LOCAL_SLOTS) {
+            return "function '" + name + "' needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
+        }
+        if (estimateBytes(body) > METHOD_CODE_BUDGET) {
+            return "function '" + name + "' generates too much code";
+        }
+        return null;
+    }
+
+    /// Returns the local slots a method with `parameters` and the code `body` uses at most: one per scalar local it
+    /// declares, as if none were ever free again. That overestimates only a method whose code is too large anyway:
+    /// every local is stored at least once, by an instruction of at least one byte.
+    private static long localSlots(List<LocalVariable> parameters, BoundStatement body) {
+        var slots = new long[] {0};
+        for (var parameter : parameters) {
+            slots[0] += slotSize(parameter);
+        }
+        new BoundTreeWalker(
+                        statement -> slots[0] += declaredSlots(statement),
+                        expression -> slots[0] += declaredSlots(expression))
+                .walk(body);
+        return slots[0];
+    }
+
+    /// Returns the slots of the locals `statement` itself declares.
+    private static long declaredSlots(BoundStatement statement) {
+        return switch (statement) {
+            case BoundStatement.VariableDeclaration declaration -> slotSize(declaration.variable());
+            case BoundStatement.If ifStatement -> bindingSlots(ifStatement.arms());
+            default -> 0;
+        };
+    }
+
+    /// Returns the slots of the locals `expression` itself declares.
+    private static long declaredSlots(BoundExpression expression) {
+        return expression instanceof BoundExpression.IfValue ifValue ? bindingSlots(ifValue.arms()) : 0;
+    }
+
+    /// Returns the slots of the locals the `if let` arms among `arms` declare: the scrutinee's hidden local and the
+    /// binding.
+    private static long bindingSlots(List<BoundIfArm> arms) {
+        var slots = 0L;
+        for (var arm : arms) {
+            if (arm.condition() instanceof BoundCondition.NonNullMatch match) {
+                slots += slotSize(match.scrutinee());
+            }
+            var binding = arm.condition().binding();
+            if (binding != null) {
+                slots += slotSize(binding);
+            }
+        }
+        return slots;
+    }
+
+    private static int slotSize(LocalVariable local) {
+        return JvmTypes.typeKindOf(local.type()).slotSize();
     }
 
     /// Reports, at `span`, a unit whose code, `roots`, has too much constant text, or too many constant-pool entries.

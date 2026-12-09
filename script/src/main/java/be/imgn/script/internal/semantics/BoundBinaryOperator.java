@@ -49,5 +49,8 @@ public enum BoundBinaryOperator {
     NULLABLE_STRING_EQUAL,
     NULLABLE_STRING_NOT_EQUAL,
     BOOL_AND,
-    BOOL_OR
+    BOOL_OR,
+    /// `&` on two `bool` values, both always evaluated: lowering combines the comparisons of a compound equality with
+    /// it (milestone 4 design 7.5), and the binder never produces it.
+    BOOL_EAGER_AND
 }

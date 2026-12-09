@@ -3,9 +3,11 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
@@ -17,9 +19,7 @@ import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /// The host's calls into exported script functions (design 5): the call site of each exported function, created at
@@ -61,12 +61,20 @@ public final class HostCalls {
     }
 
     /// Returns a new call site for each exported function `exportedFunctions` lists of the unit `loader` defines for
-    /// the module `moduleName`, by function name, each targeting the function's method (design 5.1).
+    /// the module `moduleName`, by function name, each targeting the function's method (design 5.1). A function
+    /// whose signature has a compound type (milestone 4 design 8.3) gets no call site: the host cannot call it.
     static Map<String, ExportedCall> exportedCalls(
             ScriptClassLoader loader, String moduleName, List<ExportedFunction> exportedFunctions) {
-        var functionsByName =
-                exportedFunctions.stream().collect(Collectors.toMap(ExportedFunction::name, Function.identity()));
+        var functionsByName = new HashMap<String, ExportedFunction>();
         var calls = new HashMap<String, ExportedCall>();
+        for (var function : exportedFunctions) {
+            var compoundType = firstCompoundType(function);
+            if (compoundType == null) {
+                functionsByName.put(function.name(), function);
+            } else {
+                calls.put(function.name(), new ExportedCall.NotCallable(function, compoundType));
+            }
+        }
         try {
             var moduleClass = loader.loadClass(ModuleClassEmitter.classNameOf(moduleName));
             for (var method : moduleClass.getDeclaredMethods()) {
@@ -76,13 +84,36 @@ public final class HostCalls {
                 if (Modifier.isPublic(method.getModifiers()) && function != null) {
                     var callSite =
                             new MutableCallSite(MethodHandles.publicLookup().unreflect(method));
-                    calls.put(method.getName(), new ExportedCall(function, callSite));
+                    calls.put(method.getName(), new ExportedCall.Callable(function, callSite));
                 }
             }
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("generated module class is not loadable: " + moduleName, exception);
         }
         return calls;
+    }
+
+    /// Returns the first compound type of the signature of `function`, in parameter order, then its result, or
+    /// `null` when it has none.
+    private static @Nullable Type firstCompoundType(ExportedFunction function) {
+        for (var type : function.parameterTypes()) {
+            if (Layouts.isCompound(type)) {
+                return type;
+            }
+        }
+        return Layouts.isCompound(function.returnType()) ? function.returnType() : null;
+    }
+
+    /// Returns `call` if the host can call it.
+    ///
+    /// @throws IllegalArgumentException if its function has a compound type, which the host cannot pass or receive
+    static ExportedCall.Callable callable(ExportedCall call) {
+        return switch (call) {
+            case ExportedCall.Callable callable -> callable;
+            case ExportedCall.NotCallable(var function, var type) ->
+                throw new IllegalArgumentException("function '" + function.name()
+                        + "' cannot be called from the host: its type '" + type.displayName() + "' has no record");
+        };
     }
 
     /// Returns an instance of the host interface `functionalInterface`, whose method is `method`, that calls the
@@ -94,7 +125,7 @@ public final class HostCalls {
     ///     return type is neither the function's nor `void`
     static <F> F typedEntryPoint(
             String moduleName,
-            ExportedCall call,
+            ExportedCall.Callable call,
             Class<F> functionalInterface,
             Method method,
             ReturnRegisters registers) {
@@ -129,7 +160,7 @@ public final class HostCalls {
     ///     not a value of its parameter's type: of the exact boxed class of a built-in type, or an instance of a
     ///     declared class
     static @Nullable Object call(
-            String moduleName, ExportedCall call, @Nullable Object[] arguments, ReturnRegisters registers) {
+            String moduleName, ExportedCall.Callable call, @Nullable Object[] arguments, ReturnRegisters registers) {
         var function = call.function();
         var arity = function.parameterTypes().size();
         if (arguments.length != arity) {
@@ -161,7 +192,7 @@ public final class HostCalls {
     /// Returns `entry`, a handle calling the exported function `call`, with each argument of a non-null reference
     /// type (`string` or a declared class) checked for `null` first. The class of a non-null argument needs no
     /// check: the interface method that passes it has the parameter's class as its type.
-    private static MethodHandle withNullChecks(String moduleName, ExportedCall call, MethodHandle entry) {
+    private static MethodHandle withNullChecks(String moduleName, ExportedCall.Callable call, MethodHandle entry) {
         var function = call.function();
         var checked = entry;
         for (var index = 0; index < function.parameterTypes().size(); index++) {
@@ -198,10 +229,22 @@ public final class HostCalls {
         return new FunctionSignature(function.parameterTypes(), function.returnType()).describe();
     }
 
-    /// An exported function of an installed module, and the VM's call site that calls it (design 5.1): the host
-    /// calls through it, never through the module class directly.
-    ///
-    /// @param function the function's name and signature
-    /// @param callSite its call site, targeting the function's method
-    record ExportedCall(ExportedFunction function, MutableCallSite callSite) {}
+    /// An exported function of an installed module, as the host sees it.
+    sealed interface ExportedCall {
+
+        /// The function's name and signature.
+        ExportedFunction function();
+
+        /// A function the host calls through the VM's call site (design 5.1), never through the module class
+        /// directly.
+        ///
+        /// @param callSite its call site, targeting the function's method
+        record Callable(ExportedFunction function, MutableCallSite callSite) implements ExportedCall {}
+
+        /// A function whose signature has a compound type (milestone 4 design 8.3), which the host can neither pass
+        /// nor receive: it has no call site.
+        ///
+        /// @param compoundType the first compound type of its signature, in parameter order, then its result
+        record NotCallable(ExportedFunction function, Type compoundType) implements ExportedCall {}
+    }
 }

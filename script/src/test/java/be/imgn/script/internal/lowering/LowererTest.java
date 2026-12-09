@@ -6,13 +6,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -22,6 +25,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class LowererTest {
+
+    private static final String POINT = "struct Point { x: i32, y: i32 }\n";
+    private static final String LINE = "struct Vec { x: i32, y: i32 }\nstruct Line { head: Vec, tail: Vec }\n";
 
     @Test
     void aWhileBecomesALoopWithItsCondition() {
@@ -205,6 +211,137 @@ class LowererTest {
         assertThat(loop.completesNormally()).isTrue();
     }
 
+    @Test
+    void aStructLocalBecomesOneLocalPerScalarNamedAfterItsPath() {
+        var statements = functionBody(POINT + "fn f() { let p = Point { x: 1, y: 2 }; print(p.y); }");
+
+        assertThat(statements).hasSize(3);
+        var x = ((BoundStatement.VariableDeclaration) statements.get(0)).variable();
+        var y = ((BoundStatement.VariableDeclaration) statements.get(1)).variable();
+        assertThat(x.name()).isEqualTo("p$x");
+        assertThat(y.name()).isEqualTo("p$y");
+        assertThat(y.kind()).isEqualTo(LocalVariable.LocalKind.LET);
+        var print = (BoundExpression.Print) ((BoundStatement.ExpressionStatement) statements.get(2)).expression();
+        assertThat(((BoundExpression.LocalRead) print.argument()).variable()).isSameAs(y);
+    }
+
+    @Test
+    void aStructParameterBecomesOneParameterPerScalar() {
+        var function =
+                lower(POINT + "fn f(a: Point, scale: i32) { }").functions().getFirst();
+
+        assertThat(function.parameters()).extracting(LocalVariable::name).containsExactly("a$x", "a$y", "scale");
+        assertThat(function.parameters().getFirst().kind()).isEqualTo(LocalVariable.LocalKind.PARAMETER);
+    }
+
+    @Test
+    void aConstructionInLayoutOrderNeedsNoHiddenLocals() {
+        var statements =
+                functionBody(POINT + "fn g() -> i32 { return 1; } fn f() { let p = Point { x: g(), y: g() }; }");
+
+        assertThat(statements).hasSize(2);
+        assertThat(((BoundStatement.VariableDeclaration) statements.get(0)).initializer())
+                .isInstanceOf(BoundExpression.Call.class);
+    }
+
+    @Test
+    void aConstructionOutOfLayoutOrderWhoseOtherInitialisersArePureNeedsNoHiddenLocals() {
+        var statements = functionBody(POINT + "fn g() -> i32 { return 1; } fn f() { let p = Point { y: g(), x: 2 }; }");
+
+        assertThat(statements).hasSize(2);
+        assertThat(((BoundStatement.VariableDeclaration) statements.get(0)).initializer())
+                .isInstanceOf(BoundExpression.IntegerLiteral.class);
+        assertThat(((BoundStatement.VariableDeclaration) statements.get(1)).initializer())
+                .isInstanceOf(BoundExpression.Call.class);
+    }
+
+    @Test
+    void aConstructionOutOfLayoutOrderStoresItsImpureInitialisersInWrittenOrder() {
+        var statements = functionBody(
+                POINT + "fn g(n: i32) -> i32 { return n; } fn f() { let p = Point { y: g(1), x: g(2) }; }");
+
+        assertThat(statements).hasSize(4);
+        var first = (BoundStatement.VariableDeclaration) statements.get(0);
+        var second = (BoundStatement.VariableDeclaration) statements.get(1);
+        assertThat(first.variable().kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN);
+        var firstArgument =
+                ((BoundExpression.Call) first.initializer()).arguments().getFirst();
+        assertThat(((BoundExpression.IntegerLiteral) firstArgument).value()).isEqualTo(1);
+        var x = (BoundStatement.VariableDeclaration) statements.get(2);
+        var y = (BoundStatement.VariableDeclaration) statements.get(3);
+        assertThat(x.variable().name()).isEqualTo("p$x");
+        assertThat(((BoundExpression.LocalRead) x.initializer()).variable()).isSameAs(second.variable());
+        assertThat(((BoundExpression.LocalRead) y.initializer()).variable()).isSameAs(first.variable());
+    }
+
+    @Test
+    void aFieldOfATemporaryIsItsSliceAfterTheEffectsOfTheOtherFields() {
+        var statements = functionBody(LINE
+                + "fn g() -> i32 { return 1; } fn f() { print(Line { head: Vec { x: g(), y: 1 }, tail: Vec { x: 2,"
+                + " y: g() } }.head.x); }");
+
+        var print = (BoundExpression.Print) ((BoundStatement.ExpressionStatement) statements.getFirst()).expression();
+        var block = ((BoundExpression.BlockValue) print.argument()).block();
+        assertThat(block.statements()).hasSize(2);
+        var first = (BoundStatement.VariableDeclaration) block.statements().getFirst();
+        assertThat(first.variable().kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN);
+        assertThat(((BoundExpression.LocalRead) requireNonNull(block.value())).variable())
+                .isSameAs(first.variable());
+    }
+
+    @Test
+    void aFieldOfATemporaryWhoseOtherFieldsHaveNoEffectIsItsValue() {
+        var statements = functionBody(LINE
+                + "fn g() -> i32 { return 1; } fn f() { print(Line { head: Vec { x: 1, y: 2 }, tail: Vec { x: 3,"
+                + " y: g() } }.tail.y); }");
+
+        var print = (BoundExpression.Print) ((BoundStatement.ExpressionStatement) statements.getFirst()).expression();
+        assertThat(print.argument()).isInstanceOf(BoundExpression.Call.class);
+    }
+
+    @Test
+    void equalityComparesEveryScalarCombinedWithAnEagerAnd() {
+        var statements = functionBody(POINT + "fn f(a: Point, b: Point) -> bool { return a == b; }");
+
+        var returned = requireNonNull(((BoundStatement.Return) statements.getFirst()).value());
+        var and = (BoundExpression.Binary) returned;
+        assertThat(and.operator()).isEqualTo(BoundBinaryOperator.BOOL_EAGER_AND);
+        var x = (BoundExpression.Binary) and.left();
+        assertThat(x.operator()).isEqualTo(BoundBinaryOperator.I32_EQUAL);
+        assertThat(((BoundExpression.LocalRead) x.left()).variable().name()).isEqualTo("a$x");
+        assertThat(((BoundExpression.LocalRead) x.right()).variable().name()).isEqualTo("b$x");
+    }
+
+    @Test
+    void inequalityIsTheNegatedEquality() {
+        var statements = functionBody(POINT + "fn f(a: Point, b: Point) -> bool { return a != b; }");
+
+        var returned = (BoundExpression.Unary) requireNonNull(((BoundStatement.Return) statements.getFirst()).value());
+        assertThat(returned.operator()).isEqualTo(BoundUnaryOperator.BOOL_NOT);
+        assertThat(returned.operand()).isInstanceOf(BoundExpression.Binary.class);
+    }
+
+    @Test
+    void aWholeValueAssignmentReadsEverySourceBeforeStoringAny() {
+        var statements = functionBody(POINT + "fn f() { var p = Point { x: 1, y: 2 }; p = Point { x: p.y, y: p.x }; }");
+
+        var assignment = (BoundStatement.ScalarAssignment) statements.getLast();
+        assertThat(assignment.targets())
+                .extracting(
+                        target -> ((ScalarPlace.LocalPlace) target).variable().name())
+                .containsExactly("p$x", "p$y");
+        assertThat(assignment.sources())
+                .extracting(source ->
+                        ((BoundExpression.LocalRead) source).variable().name())
+                .containsExactly("p$y", "p$x");
+    }
+
+    @Test
+    void aFunctionReturningAStructIsNotLoweredYet() {
+        assertThatThrownBy(() -> lower(POINT + "fn f() -> Point { return Point { x: 1, y: 2 }; }"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     /// A sequence is marked as never completing, so it must contain an operand that cannot complete.
     @Test
     void aSequenceOfOperandsThatAllCompleteIsRejected() {
@@ -213,6 +350,11 @@ class LowererTest {
 
         assertThatThrownBy(() -> Completion.sequence(operands, BuiltinType.I32, span))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    /// Returns the lowered statements of the body of the last function of `text`.
+    private static List<BoundStatement> functionBody(String text) {
+        return lower(text).functions().getLast().body().statements();
     }
 
     /// Returns the lowered argument of the `print` that ends the block of `text`.

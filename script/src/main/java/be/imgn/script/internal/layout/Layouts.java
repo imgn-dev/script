@@ -41,6 +41,15 @@ public final class Layouts {
     /// The layouts computed so far. Only looked up, never iterated, so its order does not matter.
     private final Map<Type, Layout> layouts = new HashMap<>();
 
+    /// Returns whether values of `type` are compound: made of scalars that lowering takes apart (milestone 4 design
+    /// 7.5). Structs, sum types, `Option` and `Result` are; any other type has one scalar, or none (the unit type).
+    public static boolean isCompound(Type type) {
+        return type instanceof StructType
+                || type instanceof SumType
+                || type instanceof OptionType
+                || type instanceof ResultType;
+    }
+
     /// Returns the layout of `type`.
     ///
     /// @throws IllegalArgumentException if `type` has no layout: the error type, the type of `null` or a Java

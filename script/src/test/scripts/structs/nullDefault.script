@@ -1,0 +1,13 @@
+// A nullable field may default to 'null', and later hold an object.
+struct Spawn { target: Hero? = null, delay: i32 }
+
+fn show() {
+    var spawn = Spawn { delay: 3 };
+    print(spawn.target == null); // expect: true
+    spawn.target = new Hero("Aria");
+    if let hero = spawn.target {
+        print(hero.name()); // expect: Aria
+    }
+}
+
+show();

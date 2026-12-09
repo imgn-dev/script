@@ -825,7 +825,10 @@ Rules, in this order:
    is not an immutable local, and each scalar operand that is not pure, is first stored into hidden locals, left to
    right, by wrapping the operation in a value block where it occurs: `a * f()` on a module variable `a` becomes
    `{ let $1 = a; let $2 = f(); $1 * $2 }`. The block sits where the expression was, so conditional evaluation (`&&`,
-   `if`, arms) is kept, `f()` runs once, and a call's register reads always follow it immediately.
+   `if`, arms) is kept, `f()` runs once, and a call's register reads always follow it immediately. A hidden local is
+   left out where the order of evaluation cannot be observed (plan amendment 4): a field read whose other scalars
+   have no effect, an argument list or a construction whose impure scalars keep their order, an equality whose
+   scalars have no effect.
 2. **Component-wise expansion.** An operation whose operands are now immutable locals and pure scalars becomes one
    scalar expression per scalar: `$1 * $2` on `vec3` is three `f32` multiplications. Every operand is pure, so the
    order in which components read them is unobservable.

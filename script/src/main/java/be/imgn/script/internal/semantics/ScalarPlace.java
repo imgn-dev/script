@@ -1,0 +1,9 @@
+package be.imgn.script.internal.semantics;
+
+/// A place that one scalar of a compound value is stored into by a [BoundStatement.ScalarAssignment] (milestone 4
+/// design 7.5): lowering creates these, the binder never does.
+public sealed interface ScalarPlace {
+
+    /// A scalar local variable, one of those a compound local is taken apart into.
+    record LocalPlace(LocalVariable variable) implements ScalarPlace {}
+}

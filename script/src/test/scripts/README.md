@@ -10,7 +10,8 @@ test with it: `./mvnw test -pl script -Dtest='ScriptSuiteTest,FixtureClassesTest
 
 ## Layout
 
-One directory per language area (`arithmetic/`, `comparison/`, `literals/`...), one behaviour per file. A file is
+One directory per language area (`arithmetic/`, `comparison/`, `literals/`, `structs/` for struct declarations and
+values...), one behaviour per file. A file is
 named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module
 name (an identifier that is not a keyword), because the file is loaded as a module of that name. Only `.script` files
 and this README may live under this directory.

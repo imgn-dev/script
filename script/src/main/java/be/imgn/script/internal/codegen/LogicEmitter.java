@@ -1,11 +1,10 @@
 package be.imgn.script.internal.codegen;
 
-import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundUnaryOperator;
 
-/// Emits `!`, `&&` and `||` (`docs/language/06-expressions.md` 6.4). The binary ones short-circuit: the right
-/// operand is evaluated only when the left one does not decide the result.
+/// Emits `!`, `&&` and `||` (`docs/language/06-expressions.md` 6.4), and the eager `&` that lowering produces.
+/// `&&` and `||` short-circuit: the right operand is evaluated only when the left one does not decide the result.
 final class LogicEmitter {
 
     private final EmissionContext context;
@@ -26,12 +25,22 @@ final class LogicEmitter {
         context.code().iconst_1().ixor();
     }
 
-    void emitShortCircuit(BoundExpression.Binary binary) {
-        if (binary.operator() == BoundBinaryOperator.BOOL_AND) {
-            emitAnd(binary);
-        } else {
-            emitOr(binary);
+    /// Emits `&&`, `||`, or the eager `&` that lowering produces.
+    void emitBinary(BoundExpression.Binary binary) {
+        switch (binary.operator()) {
+            case BOOL_AND -> emitAnd(binary);
+            case BOOL_OR -> emitOr(binary);
+            case BOOL_EAGER_AND -> emitEagerAnd(binary);
+            default -> throw new IllegalArgumentException("not a logical operator: " + binary.operator());
         }
+    }
+
+    /// `left & right`, both always evaluated (milestone 4 design 1.3): a compound equality has no branches.
+    private void emitEagerAnd(BoundExpression.Binary and) {
+        // Stack: left, right -> 1 if both are 1, else 0.
+        expressions.emit(and.left());
+        expressions.emit(and.right());
+        context.code().iand();
     }
 
     /// `left && right`: if left is false, the result is false without evaluating right; otherwise it is right.

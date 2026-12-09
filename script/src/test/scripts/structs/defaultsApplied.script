@@ -1,0 +1,12 @@
+// An omitted field takes the default its declaration gives.
+struct Settings { volume: i32 = 7, speed: f32 = 1.5, title: string = "untitled", muted: bool = false }
+
+fn show() {
+    let s = Settings { muted: true };
+    print(s.volume); // expect: 7
+    print(s.speed); // expect: 1.5
+    print(s.title); // expect: untitled
+    print(s.muted); // expect: true
+}
+
+show();

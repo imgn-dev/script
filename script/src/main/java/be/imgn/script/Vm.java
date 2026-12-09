@@ -279,8 +279,9 @@ public final class Vm {
     /// @throws NullPointerException if an argument is `null`
     /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a host
     ///     interface, no module of that name is installed (a module whose top-level statements are running is not
-    ///     installed yet), the module exports no function of that name, or the interface's method does not match
-    ///     the function's signature; the message then shows both
+    ///     installed yet), the module exports no function of that name, the function's signature has a type
+    ///     the host cannot pass or receive (a struct), or the interface's method does not match the function's
+    ///     signature; the message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         requireNonNull(moduleName, "moduleName");
@@ -311,7 +312,8 @@ public final class Vm {
     ///     `arguments` is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
-    ///     no function of that name, `arguments` has not one element per parameter, or an argument is not of its
+    ///     no function of that name, the function's signature has a type the host cannot pass or receive (a
+    ///     struct), `arguments` has not one element per parameter, or an argument is not of its
     ///     parameter's type: of the exact class of a built-in type, or an instance of a Java class
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0

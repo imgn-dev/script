@@ -1,7 +1,6 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
 import be.imgn.script.internal.semantics.NullType;
@@ -61,13 +60,6 @@ final class JvmTypes {
 
     private static ClassDesc describe(Class<?> type) {
         return type.describeConstable().orElseThrow();
-    }
-
-    /// Returns the descriptor of the static method a function compiles to.
-    static MethodTypeDesc methodTypeOf(FunctionSymbol function) {
-        var parameters =
-                function.parameterTypes().stream().map(JvmTypes::descriptorOf).toList();
-        return MethodTypeDesc.of(descriptorOf(function.returnType()), parameters);
     }
 
     /// Returns the descriptor of a call of a host function of `signature`.

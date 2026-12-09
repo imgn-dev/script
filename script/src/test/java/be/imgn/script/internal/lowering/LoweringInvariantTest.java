@@ -105,6 +105,31 @@ class LoweringInvariantTest {
         assertThat(walker.statementsThatCannotComplete).isPositive();
     }
 
+    /// Struct values (milestone 4 design 7.5) whose parts cannot complete normally: in constructions in and out of
+    /// layout order, field reads, equalities, arguments, whole-value assignments and field stores.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "fn f() -> i32 { let p = Point { x: { return 1; 2 }, y: 3 }; return p.x; }",
+                "fn g() -> i32 { return 1; } fn f() -> i32 { let p = Point { y: g(), x: { return 1; 2 } }; return 0; }",
+                "fn f(p: Point) -> bool { return p == Point { x: { return true; 1 }, y: 2 }; }",
+                "fn f() -> i32 { print(Point { x: 1, y: { return 2; 3 } }.x); return 0; }",
+                "fn take(p: Point) { } fn f() -> i32 { take(Point { x: { return 1; 2 }, y: 3 }); return 0; }",
+                "fn f() -> i32 { var p = Point { x: 1, y: 2 }; p = Point { x: { return 1; 2 }, y: 3 }; return 0; }",
+                "fn f() -> i32 { var p = Point { x: 1, y: 2 }; p.x = { return 1; 2 }; return 0; }"
+            })
+    void nothingFollowsAStructValueThatCannotCompleteNormally(String text) {
+        var walker = new InvariantWalker();
+        var module = lower("struct Point { x: i32, y: i32 }\n" + text);
+
+        for (var function : module.functions()) {
+            walker.block(function.body());
+        }
+
+        assertThat(walker.violations).isEmpty();
+        assertThat(walker.statementsThatCannotComplete).isPositive();
+    }
+
     private static BoundModule lower(String text) {
         return lower(text, GlobalScope.EMPTY);
     }
@@ -157,6 +182,8 @@ class LoweringInvariantTest {
                         BoundStatement.GlobalVariableCompoundAssignment _,
                         BoundStatement.JavaFieldCompoundAssignment _ -> violations.add("not lowered: " + statement);
                 case BoundStatement.Store store -> top(store.value());
+                case BoundStatement.ScalarAssignment assignment ->
+                    assignment.sources().forEach(this::operand);
                 case BoundStatement.ModuleVariableStore _,
                         BoundStatement.GlobalVariableStore _,
                         BoundStatement.JavaFieldAssignment _ -> storeOutsideLocals(statement);

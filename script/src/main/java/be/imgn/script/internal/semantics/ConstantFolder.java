@@ -176,9 +176,10 @@ final class ConstantFolder {
                 stringOrdering(binary, (String) left, (String) right);
             case STRING_CONCATENATE -> concatenate(binary, (String) left, (String) right);
             // `&&` and `||` are folded by evaluateLogical; `null` and the values of Java and nullable types are never
-            // constant, so an operand of a reference equality has failed already.
+            // constant, so an operand of a reference equality has failed already. Only lowering produces the eager `&`.
             case BOOL_AND,
                     BOOL_OR,
+                    BOOL_EAGER_AND,
                     REFERENCE_EQUAL,
                     REFERENCE_NOT_EQUAL,
                     NULLABLE_STRING_EQUAL,

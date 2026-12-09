@@ -105,7 +105,11 @@ final class ExpressionEmitter {
         }
         context.markLine(call.span());
         var function = call.function();
-        context.code().invokestatic(context.moduleClass(), function.name(), JvmTypes.methodTypeOf(function));
+        context.code()
+                .invokestatic(
+                        context.moduleClass(),
+                        function.name(),
+                        context.descriptors().of(function));
     }
 
     /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,
@@ -201,7 +205,7 @@ final class ExpressionEmitter {
         } else if (ComparisonEmitter.handles(binary.operator())) {
             comparisonEmitter.emitComparison(binary);
         } else {
-            logicEmitter.emitShortCircuit(binary);
+            logicEmitter.emitBinary(binary);
         }
     }
 }

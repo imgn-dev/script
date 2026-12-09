@@ -1,6 +1,7 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.classfile.TypeKind;
 
@@ -41,6 +42,7 @@ final class StatementEmitter {
                 expressions.variables().emitStore(store);
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
             case BoundStatement.FieldStore store -> throw notLowered(store);
+            case BoundStatement.ScalarAssignment assignment -> emitScalarAssignment(assignment);
             case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
             case BoundStatement.Looping looping -> emitLooping(looping);
@@ -73,6 +75,25 @@ final class StatementEmitter {
                 context.code().storeLocal(typeKind, slots.slotOf(assignment.variable()));
             }
             case BoundStatement.CompoundAssignment compound -> throw notLowered(compound);
+        }
+    }
+
+    /// Emits the assignment of a whole compound value (milestone 4 design 7.5, rule 4): every source is pushed, left
+    /// to right, then each is stored into its target, last first, so that no source reads a target already written.
+    private void emitScalarAssignment(BoundStatement.ScalarAssignment assignment) {
+        for (var source : assignment.sources()) {
+            expressions.emit(source);
+        }
+        // Stack: the sources, the last on top.
+        var targets = assignment.targets();
+        for (var index = targets.size() - 1; index >= 0; index--) {
+            switch (targets.get(index)) {
+                case ScalarPlace.LocalPlace(var variable) ->
+                    context.code()
+                            .storeLocal(
+                                    JvmTypes.typeKindOf(variable.type()),
+                                    context.slots().slotOf(variable));
+            }
         }
     }
 
