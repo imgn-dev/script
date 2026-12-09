@@ -1,0 +1,5 @@
+// A struct has '==' and '!=' only: other operators are not defined on it.
+struct Point { x: i32, y: i32 }
+fn sum(a: Point, b: Point) -> Point {
+    return a + b; // expect error E0202: operator '+' cannot be applied to 'Point' and 'Point'
+}

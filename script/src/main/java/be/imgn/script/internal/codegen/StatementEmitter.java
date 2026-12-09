@@ -40,6 +40,7 @@ final class StatementEmitter {
             case BoundStatement.GlobalVariableStore store ->
                 expressions.variables().emitStore(store);
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
+            case BoundStatement.FieldStore store -> throw notLowered(store);
             case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
             case BoundStatement.Looping looping -> emitLooping(looping);

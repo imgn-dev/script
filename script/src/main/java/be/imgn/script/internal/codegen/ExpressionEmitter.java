@@ -55,6 +55,8 @@ final class ExpressionEmitter {
             case BoundExpression.ModuleVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.GlobalVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.JavaFieldRead read -> javaEmitter.emitFieldRead(read);
+            case BoundExpression.Compound compound ->
+                throw new IllegalStateException("code generation reached a compound expression: " + compound);
             case BoundExpression.ErrorExpression error ->
                 throw new IllegalStateException("code generation reached an erroneous expression at " + error.span());
         }

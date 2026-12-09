@@ -1,0 +1,5 @@
+// A field's default may use a constant of the module declared after it, as a function may.
+struct Spawn { count: i32 = initialCount, label: string? = null }
+const initialCount = 3;
+print("ok");
+// expect: ok

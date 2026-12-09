@@ -2,6 +2,7 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
+import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement.ConstantDeclaration;
 import java.util.List;
 
@@ -9,6 +10,9 @@ import java.util.List;
 /// the constant's symbol, so that every use reads it. Top-level constants are declared, then folded in source order,
 /// before any function body or top-level statement is bound; a constant in a block is bound where it is declared.
 final class ConstantBinder {
+
+    /// How E0226 names the initialiser of a constant: `the initialiser of constant 'c' is not a constant expression`.
+    static final String CONSTANT_INITIALIZER = "initialiser of constant";
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
@@ -42,7 +46,10 @@ final class ConstantBinder {
         // error type: the constant reports it instead.
         if (context.takeUndeclaredModuleVariableUse()) {
             context.report(
-                    DiagnosticCode.NOT_CONSTANT, declaration.initializer().span(), declaration.name());
+                    DiagnosticCode.NOT_CONSTANT,
+                    declaration.initializer().span(),
+                    CONSTANT_INITIALIZER,
+                    declaration.name());
             return;
         }
         if (type.isError() || initializer.type().isError()) {
@@ -50,7 +57,13 @@ final class ConstantBinder {
         }
         switch (context.folder().fold(initializer)) {
             case ConstantFolder.Value value -> symbol.resolve(type, value.value());
-            case ConstantFolder.Failure failure -> report(declaration, failure);
+            case ConstantFolder.Failure failure ->
+                reportFailure(
+                        failure,
+                        declaration.initializer().span(),
+                        declaration.nameSpan(),
+                        CONSTANT_INITIALIZER,
+                        declaration.name());
         }
     }
 
@@ -70,22 +83,26 @@ final class ConstantBinder {
         return new BoundStatement.BlockStatement(new BoundBlock(List.of(), null, true, declaration.span()));
     }
 
-    private void report(ConstantDeclaration declaration, ConstantFolder.Failure failure) {
+    /// Reports why the value at `valueSpan`, of what E0226 calls `description` and `name`, could not be folded.
+    void reportFailure(
+            ConstantFolder.Failure failure,
+            SourceSpan valueSpan,
+            SourceSpan nameSpan,
+            String description,
+            String name) {
         switch (failure.reason()) {
-            case NOT_CONSTANT ->
-                context.report(
-                        DiagnosticCode.NOT_CONSTANT, declaration.initializer().span(), declaration.name());
+            case NOT_CONSTANT -> context.report(DiagnosticCode.NOT_CONSTANT, valueSpan, description, name);
             case DIVISION_BY_ZERO -> context.report(DiagnosticCode.CONSTANT_DIVISION_BY_ZERO, failure.span());
             case TOO_LONG ->
                 context.report(
                         DiagnosticCode.STRING_TOO_LONG,
-                        declaration.initializer().span(),
+                        valueSpan,
                         failure.length(),
                         ModifiedUtf8.MAXIMUM_CONSTANT_BYTES);
             // The budget is exhausted.
             default -> {
                 if (context.folder().budget().firstExhaustionReport()) {
-                    context.report(DiagnosticCode.CONSTANTS_TOO_LARGE, declaration.nameSpan(), FoldingBudget.LIMIT);
+                    context.report(DiagnosticCode.CONSTANTS_TOO_LARGE, nameSpan, FoldingBudget.LIMIT);
                 }
             }
         }

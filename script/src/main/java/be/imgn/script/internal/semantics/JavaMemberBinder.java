@@ -51,11 +51,10 @@ final class JavaMemberBinder {
             return new BoundExpression.ErrorExpression(expression.span());
         }
         if (!(type instanceof JavaClassType(var declaredClass))) {
-            context.report(
-                    DiagnosticCode.NOT_CONSTRUCTIBLE,
-                    expression.typeSpan(),
-                    type.displayName(),
-                    "it is not a Java class");
+            var reason = type instanceof StructType
+                    ? "it is a struct; write '" + type.displayName() + " { ... }'"
+                    : "it is not a Java class";
+            context.report(DiagnosticCode.NOT_CONSTRUCTIBLE, expression.typeSpan(), type.displayName(), reason);
             return new BoundExpression.ErrorExpression(expression.span());
         }
         var constructors = context.javaClasses().model(declaredClass).constructors();
@@ -197,7 +196,7 @@ final class JavaMemberBinder {
             return new JavaFieldPlace(field, receiver);
         }
         if (field.writability() == JavaField.Writability.FINAL) {
-            context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), name, "final");
+            context.reportNotAssignable(access.span(), name, "final");
         } else {
             context.report(DiagnosticCode.READ_ONLY_ASSIGNED, access.span(), name);
         }
@@ -238,7 +237,7 @@ final class JavaMemberBinder {
 
     private void reportMethodAssigned(String receiverName, Expression.MemberAccess access) {
         var name = receiverName + "." + access.name();
-        context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), name, "a method");
+        context.reportNotAssignable(access.span(), name, "a method");
     }
 
     /// Returns the model of the receiver's class, or `null` after reporting that the receiver may be `null`

@@ -195,6 +195,16 @@ public sealed interface BoundStatement {
             SourceSpan span)
             implements JavaFieldStore {}
 
+    /// `place = value;` where the place is a field of a struct variable, at any depth (milestone 4 design 1.4). A
+    /// compound assignment to a field is bound as the store of the operation on the field's value.
+    record FieldStore(FieldPlace place, BoundExpression value, SourceSpan span) implements BoundStatement {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value);
+        }
+    }
+
     /// An `if` used as a statement; its blocks are statement blocks, and it may have no `else`.
     record If(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock, boolean completesNormally, SourceSpan span)
             implements BoundStatement {

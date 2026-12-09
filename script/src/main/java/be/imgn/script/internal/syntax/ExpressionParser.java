@@ -7,6 +7,7 @@ import be.imgn.script.internal.syntax.Expression.BinaryExpression;
 import be.imgn.script.internal.syntax.Expression.BlockExpression;
 import be.imgn.script.internal.syntax.Expression.BooleanLiteral;
 import be.imgn.script.internal.syntax.Expression.CallExpression;
+import be.imgn.script.internal.syntax.Expression.ConstructionExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
@@ -139,9 +140,9 @@ final class ExpressionParser {
         return kind == TokenKind.DOT_DOT || kind == TokenKind.DOT_DOT_EQUAL;
     }
 
-    /// Parses prefix operators, then a primary and its postfix calls and member accesses. Each prefix operator is one
-    /// level of nesting (`!!!true` has three), as is each call (`f()()()` has three) and each member access (design
-    /// 8.4).
+    /// Parses prefix operators, then a primary and its postfix calls, member accesses and constructions. Each prefix
+    /// operator is one level of nesting (`!!!true` has three), as is each call (`f()()()` has three), each member
+    /// access and each construction (design 8.4).
     private Expression parseUnary() {
         if (isNegativeIntegerLiteral()) {
             return parseNegativeIntegerLiteral();
@@ -152,15 +153,88 @@ final class ExpressionParser {
         }
         var expression = parsePrimary();
         var postfixDepth = 0;
-        while ((tokens.at(TokenKind.LEFT_PARENTHESIS) || tokens.at(TokenKind.DOT)) && !tokens.abandoned()) {
+        while (atPostfixOperator(expression) && !tokens.abandoned()) {
             postfixDepth++;
             if (tokens.nestingDepth() + postfixDepth > TokenStream.MAXIMUM_NESTING_DEPTH) {
                 expression = reportNestedTooDeeply();
                 break;
             }
-            expression = tokens.at(TokenKind.DOT) ? parseMemberAccess(expression) : parseCallArguments(expression);
+            expression = parsePostfix(expression);
         }
         return expression;
+    }
+
+    /// Returns whether the current token continues `expression` with a postfix operator: a call, a member access, or
+    /// the `{` of a construction after a path.
+    private boolean atPostfixOperator(Expression expression) {
+        return tokens.at(TokenKind.LEFT_PARENTHESIS) || tokens.at(TokenKind.DOT) || startsConstruction(expression);
+    }
+
+    /// Returns whether a `{` after `expression` starts a construction (milestone 4 design 1.2): it follows a path,
+    /// and the parser is not at the outer level of a condition, where the `{` opens the body. A construction there
+    /// is written in parentheses, which reset the condition's flag.
+    private boolean startsConstruction(Expression expression) {
+        return tokens.at(TokenKind.LEFT_BRACE) && !tokens.inCondition() && Parser.isPath(expression);
+    }
+
+    private Expression parsePostfix(Expression expression) {
+        if (tokens.at(TokenKind.DOT)) {
+            return parseMemberAccess(expression);
+        }
+        if (tokens.at(TokenKind.LEFT_BRACE)) {
+            return parseConstruction(expression);
+        }
+        return parseCallArguments(expression);
+    }
+
+    /// Parses a construction of `path`, from its `{`, where the parser stands: field initialisers separated by `,`,
+    /// with an optional trailing comma, then `}`.
+    private Expression parseConstruction(Expression path) {
+        tokens.advance();
+        var initializers = new ArrayList<FieldInitializer>();
+        while (!tokens.at(TokenKind.RIGHT_BRACE) && !tokens.statementHasError()) {
+            var name = tokens.expect(TokenKind.IDENTIFIER);
+            if (name.kind() != TokenKind.IDENTIFIER) {
+                break;
+            }
+            initializers.add(parseFieldInitializer(name));
+            if (!tokens.at(TokenKind.COMMA)) {
+                break;
+            }
+            tokens.advance();
+        }
+        if (tokens.statementHasError()) {
+            skipToClosingBrace();
+        }
+        var closing = tokens.expect(TokenKind.RIGHT_BRACE);
+        return new ConstructionExpression(path, initializers, path.span().to(closing.span()));
+    }
+
+    /// After an error in a construction: skips to its `}`, so that the statement's recovery does not take that `}`
+    /// for the end of an enclosing block, but not past a `;`, which ends the statement.
+    private void skipToClosingBrace() {
+        var depth = 0;
+        while (!tokens.at(TokenKind.SEMICOLON) && !tokens.at(TokenKind.END_OF_FILE)) {
+            if (tokens.at(TokenKind.RIGHT_BRACE)) {
+                if (depth == 0) {
+                    return;
+                }
+                depth--;
+            } else if (tokens.at(TokenKind.LEFT_BRACE)) {
+                depth++;
+            }
+            tokens.advance();
+        }
+    }
+
+    /// Parses the rest of a field initialiser whose name is `name`: `: value`, or nothing for the shorthand.
+    private FieldInitializer parseFieldInitializer(Token name) {
+        if (!tokens.at(TokenKind.COLON)) {
+            return new FieldInitializer(name.text(), name.span(), null);
+        }
+        tokens.advance();
+        var value = parseBinary(LOWEST_PRECEDENCE);
+        return new FieldInitializer(name.text(), name.span(), value);
     }
 
     private Expression parsePrefixOperation(UnaryOperator operator) {

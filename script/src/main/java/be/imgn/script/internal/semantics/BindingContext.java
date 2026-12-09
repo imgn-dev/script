@@ -48,6 +48,10 @@ final class BindingContext {
     /// While top-level constants are folded: the names of the module variables, which are declared afterwards.
     private Set<String> undeclaredModuleVariables = Set.of();
 
+    /// Whether a field's default is being bound: like a function, it may use a top-level constant declared after
+    /// it (milestone 4 design 1.8).
+    private boolean bindingFieldDefault;
+
     /// Whether a constant's initialiser named one of [#undeclaredModuleVariables] since it was last checked.
     private boolean undeclaredModuleVariableNamed;
 
@@ -126,6 +130,12 @@ final class BindingContext {
 
     void report(DiagnosticCode code, SourceSpan span, Object... arguments) {
         diagnostics.report(code, span, arguments);
+    }
+
+    /// Reports that `place` cannot be assigned because it is what `description` says: `cannot assign to 'x' because
+    /// it is a 'let' variable` (E0216).
+    void reportNotAssignable(SourceSpan span, String place, String description) {
+        report(DiagnosticCode.NOT_ASSIGNABLE, span, place, "it is " + description);
     }
 
     ConstantFolder folder() {
@@ -209,9 +219,19 @@ final class BindingContext {
 
     /// Returns whether a use at `use` of a top-level name declared at `declaration` comes before its declaration
     /// in top-level code, which may use a top-level constant or module variable only after its declaration;
-    /// functions may use it anywhere (design 2).
+    /// functions and field defaults may use it anywhere (design 2, milestone 4 design 1.8).
     boolean isUsedBeforeDeclaration(SourceSpan use, SourceSpan declaration) {
-        return currentFunction == null && use.start() < declaration.end();
+        return currentFunction == null && !bindingFieldDefault && use.start() < declaration.end();
+    }
+
+    /// Returns what `binder` binds as a field's default.
+    <T> T inFieldDefault(Supplier<T> binder) {
+        bindingFieldDefault = true;
+        try {
+            return binder.get();
+        } finally {
+            bindingFieldDefault = false;
+        }
     }
 
     void enterValue() {

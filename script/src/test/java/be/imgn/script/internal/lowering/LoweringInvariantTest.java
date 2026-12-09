@@ -167,7 +167,8 @@ class LoweringInvariantTest {
                 case BoundStatement.Break _, BoundStatement.Continue _ -> {
                     // No expression.
                 }
-                case BoundStatement.While _, BoundStatement.For _ -> violations.add("not lowered: " + statement);
+                case BoundStatement.While _, BoundStatement.For _, BoundStatement.FieldStore _ ->
+                    violations.add("not lowered: " + statement);
             }
         }
 
@@ -247,7 +248,8 @@ class LoweringInvariantTest {
                 case BoundExpression.JavaFieldRead read -> Operands.of(read).forEach(this::operand);
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
-                case BoundExpression.Interpolation _ -> violations.add("not lowered: " + expression);
+                case BoundExpression.Interpolation _, BoundExpression.Compound _ ->
+                    violations.add("not lowered: " + expression);
                 case BoundExpression.Literal _,
                         BoundExpression.LocalRead _,
                         BoundExpression.ModuleVariableRead _,

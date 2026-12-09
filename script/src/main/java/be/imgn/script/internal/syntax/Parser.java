@@ -646,7 +646,7 @@ public final class Parser {
     }
 
     /// Returns whether `expression` is a path: a name followed by any number of `.name`, without parentheses.
-    private static boolean isPath(Expression expression) {
+    static boolean isPath(Expression expression) {
         var current = expression;
         while (current instanceof Expression.MemberAccess access) {
             current = access.receiver();

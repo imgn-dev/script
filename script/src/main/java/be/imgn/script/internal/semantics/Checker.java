@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 /// Resolves names and checks types, turning the syntax tree of a module into its bound tree. The work is split by
 /// concern: [FunctionBinder] declares functions and binds their bodies, [StatementBinder] binds statements and blocks,
@@ -20,11 +21,12 @@ import java.util.List;
 /// [InitialisationOrder] checks that no call reads a module variable before its initialiser runs; [BindingContext]
 /// holds what they share.
 ///
-/// The module is checked in six passes (design 2.1): every type is declared, with its fields ([TypeDeclarationBinder],
-/// milestone 4 design 1.1); every function is declared; every top-level constant is declared and folded in source
-/// order (design 3.2); every module variable is declared; top-level statements and variable declarations are bound in
-/// source order, which fixes each variable's type; then function bodies are bound, so that they see every module
-/// variable with its type. Diagnostics are reported in that order; the API sorts them by position.
+/// The module is checked in seven passes (design 2.1): every type is declared, with its fields
+/// ([TypeDeclarationBinder], milestone 4 design 1.1); every function is declared; every top-level constant is declared
+/// and folded in source order (design 3.2); the fields' defaults are bound and folded (milestone 4 design 1.8);
+/// every module variable is declared; top-level statements and variable declarations are bound in source order, which
+/// fixes each variable's type; then function bodies are bound, so that they see every module variable with its type.
+/// Diagnostics are reported in that order; the API sorts them by position.
 ///
 /// One mistake gives one diagnostic: an expression with an error has the error type, and no diagnostic is ever
 /// reported about an expression of the error type.
@@ -41,8 +43,10 @@ public final class Checker {
 
     /// Checks `module` with `context`, which tests can inspect afterwards.
     static BoundModule check(ModuleSyntax module, String moduleName, BindingContext context) {
-        new TypeDeclarationBinder(context, moduleName).declare(module);
-        var statements = new ExpressionBinder(context).statements();
+        var types = new TypeDeclarationBinder(context, moduleName);
+        types.declare(module);
+        var expressions = new ExpressionBinder(context);
+        var statements = expressions.statements();
         var functionBinder = new FunctionBinder(context, statements);
         var symbols = new IdentityHashMap<FunctionDeclaration, FunctionSymbol>();
         for (var item : module.items()) {
@@ -50,7 +54,10 @@ public final class Checker {
                 symbols.put(declaration, functionBinder.declare(declaration));
             }
         }
-        bindTopLevelConstants(module, statements.constants(), context);
+        context.startFoldingConstants(moduleVariableNames(module));
+        bindTopLevelConstants(module, statements.constants());
+        types.bindDefaults(expressions, statements.constants());
+        context.endFoldingConstants();
         var moduleVariables = statements.moduleVariables();
         for (var item : module.items()) {
             if (item instanceof Statement.VariableDeclaration declaration) {
@@ -91,25 +98,32 @@ public final class Checker {
         return boundStatements;
     }
 
+    /// Returns the names of the module variables. They are declared after the constants are folded and the field
+    /// defaults bound, but their names are known then, so that a constant or default naming one is reported as not
+    /// constant.
+    private static Set<String> moduleVariableNames(ModuleSyntax module) {
+        var variableNames = new HashSet<String>();
+        for (var item : module.items()) {
+            if (item instanceof Statement.VariableDeclaration declaration) {
+                variableNames.add(declaration.name());
+            }
+        }
+        return variableNames;
+    }
+
     /// Declares every top-level constant, then folds them in source order, so that a constant's initialiser sees the
-    /// constants declared before it, and every function sees all of them. The module variables are declared later,
-    /// but their names are known, so that a constant's initialiser naming one is reported as not constant.
-    private static void bindTopLevelConstants(ModuleSyntax module, ConstantBinder constants, BindingContext context) {
+    /// constants declared before it, and every function sees all of them.
+    private static void bindTopLevelConstants(ModuleSyntax module, ConstantBinder constants) {
         var declarations = new ArrayList<ConstantDeclaration>();
         var symbols = new ArrayList<ConstantSymbol>();
-        var variableNames = new HashSet<String>();
         for (var item : module.items()) {
             if (item instanceof ConstantDeclaration declaration) {
                 declarations.add(declaration);
                 symbols.add(constants.declareTopLevel(declaration));
-            } else if (item instanceof Statement.VariableDeclaration declaration) {
-                variableNames.add(declaration.name());
             }
         }
-        context.startFoldingConstants(variableNames);
         for (var index = 0; index < declarations.size(); index++) {
             constants.bindInitializer(declarations.get(index), symbols.get(index));
         }
-        context.endFoldingConstants();
     }
 }

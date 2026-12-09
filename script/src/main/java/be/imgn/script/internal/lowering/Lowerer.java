@@ -88,6 +88,7 @@ public final class Lowerer {
             case BoundStatement.ModuleVariableStore store -> lowerModuleVariableStore(store);
             case BoundStatement.GlobalVariableStore store -> lowerGlobalVariableStore(store);
             case BoundStatement.JavaFieldStore store -> lowerJavaFieldStore(store);
+            case BoundStatement.FieldStore store -> throw notLowered(store);
             case BoundStatement.If ifStatement -> lowerIf(ifStatement);
             case BoundStatement.BlockStatement block -> new BoundStatement.BlockStatement(lowerBlock(block.block()));
             case BoundStatement.Looping loop -> lowerLoop(loop);
@@ -390,6 +391,7 @@ public final class Lowerer {
             case BoundExpression.Operation operation -> lowerOperation(operation);
             case BoundExpression.Invocation invocation -> lowerInvocation(invocation);
             case BoundExpression.ControlValue control -> lowerControlValue(control);
+            case BoundExpression.Compound compound -> throw notLowered(compound);
             case BoundExpression.JavaFieldRead read -> lowerJavaFieldRead(read);
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
@@ -549,5 +551,11 @@ public final class Lowerer {
             arms = arms.subList(0, cut);
         }
         return new BoundExpression.IfValue(arms, elseBlock, ifValue.type(), ifValue.span());
+    }
+
+    /// Returns the error for a node that only a later stage of milestone 4 lowers: struct values are not compiled
+    /// yet.
+    private static IllegalStateException notLowered(Object node) {
+        return new IllegalStateException("not lowered: " + node);
     }
 }

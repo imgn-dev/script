@@ -1,0 +1,5 @@
+// A struct has no text form, so it cannot be printed.
+struct Point { x: i32, y: i32 }
+fn show(p: Point) {
+    print(p); // expect error E0205: cannot print a value of type 'Point'
+}

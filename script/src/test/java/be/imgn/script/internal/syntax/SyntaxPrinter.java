@@ -4,6 +4,7 @@ import be.imgn.script.internal.syntax.Expression.BinaryExpression;
 import be.imgn.script.internal.syntax.Expression.BlockExpression;
 import be.imgn.script.internal.syntax.Expression.BooleanLiteral;
 import be.imgn.script.internal.syntax.Expression.CallExpression;
+import be.imgn.script.internal.syntax.Expression.ConstructionExpression;
 import be.imgn.script.internal.syntax.Expression.ControlExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
@@ -40,6 +41,7 @@ final class SyntaxPrinter {
             case ParenthesizedExpression parenthesized -> "[" + print(parenthesized.inner()) + "]";
             case CallExpression call -> printCall(call);
             case NewExpression construction -> printNew(construction);
+            case ConstructionExpression construction -> printConstruction(construction);
             case MemberAccess access -> print(access.receiver()) + "." + access.name();
             case InterpolatedString interpolated -> printInterpolated(interpolated);
             case ErrorExpression _ -> "<error>";
@@ -206,6 +208,17 @@ final class SyntaxPrinter {
         var arguments =
                 construction.arguments().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", "));
         return "new " + construction.typeName() + "(" + arguments + ")";
+    }
+
+    /// Prints `Point {x: 1, y}`, a shorthand initialiser as its name alone.
+    private static String printConstruction(ConstructionExpression construction) {
+        var initializers = construction.initializers().stream()
+                .map(initializer -> {
+                    var value = initializer.value();
+                    return value == null ? initializer.name() : initializer.name() + ": " + print(value);
+                })
+                .collect(Collectors.joining(", "));
+        return print(construction.path()) + " {" + initializers + "}";
     }
 
     private static String printCall(CallExpression call) {

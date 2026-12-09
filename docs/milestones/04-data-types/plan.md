@@ -475,34 +475,46 @@ E0226 changes). **Read:** `docs/language/05-declarations.md` (5.2, 5.4), `06-exp
   and `FieldInitializer(String name, SourceSpan nameSpan, @Nullable Expression value)` (shorthand when `null`).
   `ExpressionParser` parses `path {` as a construction in every expression except when `tokens.inCondition()` is
   true (the head-expression restriction already used by `parseCondition`), where `{` keeps opening the body.
-  `(Point { x, y })` in a head expression parses through the parentheses, which reset the flag.
+  `(Point { x, y })` in a head expression parses through the parentheses, which reset the flag. Only a path (a
+  name, or names separated by `.`) starts a construction; a construction is a postfix level of nesting, and after an
+  error inside it the parser skips to its `}` (amendment 3).
 - `internal.semantics`:
-  - `FieldSymbol` gains `@Nullable BoundExpression defaultValue` (folded scalar constant or `null` literal),
-    resolved after all types, by `TypeDeclarationBinder`, with `ConstantBinder`'s folding.
+  - `FieldSymbol` becomes a final class (compared by identity) and gains `hasDefault()`, `defaultBound()` and
+    `@Nullable BoundExpression.Literal defaultValue()` (folded scalar constant or `null` literal), resolved after all
+    types, by `TypeDeclarationBinder.bindDefaults`, with `ConstantBinder`'s folding (amendment 3).
   - `BoundExpression` gains the sealed group `Compound` with `StructConstruction(StructType type,
     List<BoundFieldValue> values, SourceSpan span)` (`BoundFieldValue(FieldSymbol field, BoundExpression value)`, in
     written order, the omitted fields' defaults appended in declaration order), `FieldRead(BoundExpression target,
     FieldSymbol field, SourceSpan span)` and `CompoundEquality(BoundExpression left, BoundExpression right, boolean
     negated, SourceSpan span)`.
   - `BoundStatement` gains `FieldStore(FieldPlace place, BoundExpression value, SourceSpan span)` with
-    `FieldPlace(PlaceRoot root, List<FieldSymbol> path)` and the sealed `PlaceRoot`: `LocalRoot(LocalVariable)`,
-    `ModuleVariableRoot(ModuleVariableSymbol)` (step 33 adds `GlobalVariableRoot`). A compound assignment `p.x += 1`
-    is a `FieldStore` of `p.x + 1`, as M1 lowers compound assignments to locals.
-  - `ExpressionBinder`: constructions (E0260 for the first missing field without default in declaration order, E0261 for
-    a field given twice, E0230 for an unknown field, E0210 for a wrong value type), field reads at any depth (E0230 for
-    an unknown field), `==`/`!=` on two values of one struct type (every field type has `==`, since opaque types are
-    never field types: design 1.3), E0202 for any other operator on structs (step 22 adds user operators).
+    `FieldPlace(PlaceRoot root, List<FieldSymbol> path)` and the sealed `FieldPlace.PlaceRoot`:
+    `LocalRoot(LocalVariable)`, `ModuleVariableRoot(ModuleVariableSymbol)` (step 33 adds `GlobalVariableRoot`). A
+    compound assignment `p.x += 1` is a `FieldStore` of `p.x + 1`, as M1 lowers compound assignments to locals.
+  - `StructBinder` (new, used by `ExpressionBinder` and `MemberResolver`): constructions (E0260 for the first missing
+    field without default in declaration order, on the path, and not after an unknown field; E0261 for a field given
+    twice, E0230 for an unknown field, E0210 for a wrong value type; a path that names a type but not a struct is
+    E0251, an unknown one E0229: amendment 3), field reads at any depth (E0230 for an unknown field), `==`/`!=` on
+    two values of one struct type (every field type has `==`, since opaque types are never field types: design 1.3),
+    E0202 for any other operator on structs (step 22 adds user operators).
+    Calling a field, `p.x()`, is E0208; `MemberResolver.resolveFieldTarget` returns a sealed `FieldTarget` (a Java
+    field or a struct field with its bound receiver).
   - `AssignmentBinder`: a field is a place when its root is a `var` local or a module `var`. Otherwise E0216 names
     the whole place and the root: `cannot assign to 'p.x' because 'p' is a 'let' variable` (a `let` local or module
-    `let`), `... because 'p' is a parameter`; a field of any other expression (a call result, a construction) gives
-    `... because it is not a variable`. (`self` is a parameter: step 6.) E0216's template becomes `cannot assign to
-    '%s' because %s`; existing callers pass `it is ` + their description, so their messages do not change.
+    `let`), `... because 'p' is a parameter`; a field of any other value gives `... because it is not a variable`
+    (no path reaches one in this step; a call result or a construction is not a path, so the parser reports E0107:
+    amendment 3). (`self` is a parameter: step 6.) E0216's template becomes `cannot assign to '%s' because %s`;
+    existing callers pass `it is ` + their description (`BindingContext.reportNotAssignable`), so their messages do
+    not change.
   - E0226's template becomes `the %s '%s' is not a constant expression`; constants pass `initialiser of constant` and
     the constant's name, field defaults pass `default of field` and `Point.x`.
   - Defaults: a constant expression of M3 (scalars and strings) or `null` for a nullable field; a default that refers
     to a constant uses it as `ConstantBinder` does. Defaults are bound by a pass that `Checker` runs right after
     `bindTopLevelConstants`, so every top-level constant is already declared and folded (step 6 replaces this order
-    with on-demand folding). A default of a struct type must wait for step 6: in this step it is E0226.
+    with on-demand folding), inside the constant-folding window, so that naming a module variable is E0226 and a
+    constant declared later is no E0225. A default of a struct type must wait for step 6: in this step it is E0226;
+    such defaults are bound after all others (amendment 3). A `FieldStore` into a module variable is a use of it for
+    `InitialisationOrder` (`CallGraph`).
   - `new Point(...)` on a struct of the module is E0251 (`'Point' cannot be constructed: it is a struct; write 'Point {
     ... }'`), the existing code and template.
   - `ExpressionCompletion`, `BoundTreeWalker`, `Operands`, `MappedCalls` handle the new nodes.
@@ -519,8 +531,10 @@ E0226 changes). **Read:** `docs/language/05-declarations.md` (5.2, 5.4), `06-exp
   `FieldStore` paths, equality.
 - Scripts `structs/`: `missingField` (E0260), `fieldGivenTwice` (E0261), `unknownFieldInConstruction` (E0230),
   `unknownFieldRead` (E0230), `wrongFieldType` (E0210), `assignFieldOfLet` (E0216), `assignFieldOfParameter` (E0216),
-  `assignFieldOfCallResult` (E0216), `addStructs` (E0202), `defaultNotConstant` (E0226), `nullDefaultOnNonNullable`
-  (E0210), `printStruct` (E0205), `structToString` (E0232), `newOnStruct` (E0251).
+  `assignFieldOfCallResult` (E0107, amendment 3), `addStructs` (E0202), `defaultNotConstant` (E0226),
+  `nullDefaultOnNonNullable` (E0210), `printStruct` (E0205), `structToString` (E0232), `newOnStruct` (E0251); also
+  `defaultUsesLaterConstant` (runs), `defaultNamesModuleVariable` (E0226), `constructJavaClass` (E0251),
+  `callField` (E0208), `fieldOfLetInLoop` (E0216).
 
 **Documents.** `docs/DIAGNOSTICS.md`: E0260, E0261, and the changed messages of E0216 and E0226 with an example each.
 
@@ -2491,3 +2505,33 @@ every value form.
    - E0234's constant is `TOO_MANY_PARAMETER_SLOTS`; a parameter whose type has an error counts one slot. The
      compilation's `Layouts` instance is `BindingContext.layouts()`. E0259's template takes the limit as an argument
      (`Limits.MAX_NESTING`); the message is unchanged.
+3. **Struct expressions (step 3).**
+   - **Assignments to a field of a value that is not a variable.** The parser keeps only paths as assignment
+     targets (E0107 for any other, since milestone 2), so `origin().x = 1` and `Point { x: 1 }.x = 2` are E0107 and
+     `structs/assignFieldOfCallResult` asserts E0107. The binder's `... because it is not a variable` remains for a
+     path whose root is a value but not a variable; no such root exists until struct constants (step 6), struct
+     records read from Java (steps 27–28) and struct globals (step 33).
+   - **`FieldSymbol`** is a final class compared by identity, no longer a record: its default is resolved after the
+     symbol exists. `hasDefault()` says whether one is written, `defaultBound()` whether it has been bound, and
+     `defaultValue()` is the folded `Literal` (a `NullLiteral` for `null`), or `null` without a default, before
+     binding and after an error. A construction meeting a field with an erroneous default is erroneous silently.
+   - **Default order.** Defaults are bound after the top-level constants and before `endFoldingConstants`, so that a
+     module variable named in a default is E0226 and a constant declared later is no E0225
+     (`BindingContext.inFieldDefault`). Defaults of struct-typed fields (E0226 in this step) are bound after all
+     others, so that a construction in one sees every scalar default. A construction bound before the defaults, which
+     only a top-level constant's initialiser can hold, gets an `ErrorExpression` for each default not bound yet:
+     constructions never fold in this step, so the constant is E0226 and nothing reads the placeholder.
+   - **Construction paths.** A construction whose path is a name of a type that is not a struct is E0251: `'i32'
+     cannot be constructed: it is not a struct`, or `'Hero' cannot be constructed: it is a Java class; write 'new
+     Hero(...)'` for a declared class; an unknown name or a dotted path (until step 7's variants) is E0229. Its
+     initialisers are still bound. E0260 is reported on the path, and not at all when an unknown field was given (a
+     misspelt field is one mistake). Calling a struct's field, `p.x()`, is E0208 (`a value of type 'i32' cannot be
+     called`), as for a property.
+   - **Parsing.** A construction counts as one postfix level of nesting, like a call; after a syntax error inside
+     it, the parser skips to its `}` (not past a `;`), so that statement recovery does not take that `}` for the end
+     of an enclosing block.
+   - **Classes.** `StructBinder` binds constructions, field reads and struct equality;
+     `MemberResolver.resolveFieldTarget` returns a sealed `FieldTarget` (`JavaField` or `StructField` with the bound
+     receiver), from which `AssignmentBinder` finds the root by unwinding `FieldRead`s. `PlaceRoot` is nested in
+     `FieldPlace`. A `FieldStore` into a module variable counts as a use of it in `CallGraph`, so
+     `InitialisationOrder` reports a call that stores into a field before the variable's initialiser runs (E0239).

@@ -1,0 +1,5 @@
+// A module variable is not a constant, even when declared before the struct.
+var level = 1;
+struct Spawn {
+    count: i32 = level, // expect error E0226: the default of field 'Spawn.count' is not a constant expression
+}

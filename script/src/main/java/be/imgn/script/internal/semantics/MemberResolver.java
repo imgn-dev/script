@@ -42,6 +42,9 @@ final class MemberResolver {
             return global;
         }
         var receiver = expressions.bindValue(access.receiver());
+        if (receiver.type() instanceof StructType type) {
+            return expressions.structs().bindFieldRead(receiver, type, access);
+        }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
                 : bindProperty(receiver, access);
@@ -115,6 +118,10 @@ final class MemberResolver {
         if (isJavaCall) {
             return expressions.javaMembers().bindInstanceCall(receiver, arguments, access, call);
         }
+        if (receiver.type() instanceof StructType type) {
+            expressions.structs().reportMethodCall(type, access);
+            return new BoundExpression.ErrorExpression(call.span());
+        }
         var member = resolveMethod(receiver, access);
         var checked = member == null
                 ? null
@@ -126,11 +133,13 @@ final class MemberResolver {
         return new BoundExpression.BuiltinCall(requireNonNull(member), checked, call.span());
     }
 
-    /// Returns the Java field the place `receiver.name`, which is not a member of a global namespace, names, or
-    /// `null` after reporting why it cannot be assigned (plan amendment 23, milestone 3 design 4.1): a field of a
-    /// declared Java class named as the receiver, or of a value of a declared class type, can be; a constant or a
+    /// Returns the field the place `receiver.name`, which is not a member of a global namespace, names, or `null`
+    /// after reporting why it cannot be assigned (plan amendment 23, milestone 3 design 4.1): a field of a declared
+    /// Java class named as the receiver, or of a value of a declared class type, can be, and so can a field of a
+    /// struct value, if [AssignmentBinder] finds it in a variable (milestone 4 design 1.4); a constant or a
     /// function of a built-in type or namespace, a member of any other value, or nothing, cannot.
-    JavaMemberBinder.@Nullable JavaFieldPlace resolveFieldTarget(Expression.MemberAccess access) {
+    @Nullable
+    FieldTarget resolveFieldTarget(Expression.MemberAccess access) {
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
             reportPredeclaredMemberAssigned(predeclared, access);
@@ -138,14 +147,28 @@ final class MemberResolver {
         }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
-            return expressions.javaMembers().resolveStaticFieldTarget(declaredClass, access);
+            return javaFieldTarget(expressions.javaMembers().resolveStaticFieldTarget(declaredClass, access));
         }
+        return resolveFieldOfValue(access);
+    }
+
+    /// Returns the field `receiver.name` names where the receiver is a value, or `null` after reporting why it
+    /// cannot be assigned.
+    private @Nullable FieldTarget resolveFieldOfValue(Expression.MemberAccess access) {
         var receiver = expressions.bindValue(access.receiver());
         if (JavaMemberBinder.handles(receiver.type())) {
-            return expressions.javaMembers().resolveInstanceFieldTarget(receiver, access);
+            return javaFieldTarget(expressions.javaMembers().resolveInstanceFieldTarget(receiver, access));
+        }
+        if (receiver.type() instanceof StructType type) {
+            var field = expressions.structs().resolveField(type, access);
+            return field == null ? null : new FieldTarget.StructField(receiver, field);
         }
         reportMemberOfValueAssigned(receiver, access);
         return null;
+    }
+
+    private static @Nullable FieldTarget javaFieldTarget(JavaMemberBinder.@Nullable JavaFieldPlace place) {
+        return place == null ? null : new FieldTarget.JavaField(place);
     }
 
     /// Reports why a member of `receiver`, a value of a built-in or opaque type, cannot be assigned: it is a
@@ -169,14 +192,11 @@ final class MemberResolver {
         if (!receiver.available()) {
             context.report(DiagnosticCode.NOT_SUPPORTED_YET, access.receiver().span(), receiver.name());
         } else if (BuiltinTable.constant(receiver.name(), access.name()) != null) {
-            context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), qualifiedName(access), "a constant");
+            context.reportNotAssignable(access.span(), qualifiedName(access), "a constant");
         } else if (!BuiltinTable.namespaceFunction(receiver.name(), access.name())
                 .isEmpty()) {
-            context.report(
-                    DiagnosticCode.NOT_ASSIGNABLE,
-                    access.span(),
-                    qualifiedName(access),
-                    PredeclaredNames.NameKind.FUNCTION.description());
+            context.reportNotAssignable(
+                    access.span(), qualifiedName(access), PredeclaredNames.NameKind.FUNCTION.description());
         } else {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), receiver.name(), access.name());
         }
@@ -294,5 +314,15 @@ final class MemberResolver {
         return ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name
                 ? name.name() + "." + access.name()
                 : access.name();
+    }
+
+    /// A field that an assignment may store into.
+    sealed interface FieldTarget {
+
+        /// A field of a Java object or class (milestone 3 design 4.1).
+        record JavaField(JavaMemberBinder.JavaFieldPlace place) implements FieldTarget {}
+
+        /// A field of the struct value `receiver`.
+        record StructField(BoundExpression receiver, FieldSymbol field) implements FieldTarget {}
     }
 }

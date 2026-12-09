@@ -1,0 +1,8 @@
+// Only a path of names is a place: the field of a call's result cannot be assigned.
+struct Point { x: i32, y: i32 }
+fn origin() -> Point {
+    return Point { x: 0, y: 0 };
+}
+fn move() {
+    origin().x = 1; // expect error E0107: only a variable can be assigned
+}

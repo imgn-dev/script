@@ -1,0 +1,5 @@
+// A construction gives each field once.
+struct Point { x: i32, y: i32 }
+fn origin() {
+    let p = Point { x: 0, y: 0, x: 1 }; // expect error E0261: field 'x' is given twice
+}

@@ -24,15 +24,11 @@ public final class BoundTreeWalker {
             case BoundStatement.ModuleVariableStore store -> walk(store.value());
             case BoundStatement.GlobalVariableStore store -> walk(store.value());
             case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
+            case BoundStatement.FieldStore store -> walk(store.value());
             case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);
-            case BoundStatement.Jump jump -> {
-                var value = jump instanceof BoundStatement.Return returnStatement ? returnStatement.value() : null;
-                if (value != null) {
-                    walk(value);
-                }
-            }
+            case BoundStatement.Jump jump -> walkJump(jump);
         }
     }
 
@@ -51,6 +47,7 @@ public final class BoundTreeWalker {
             case BoundExpression.JavaFieldRead read -> walkAll(Operands.of(read));
             case BoundExpression.BlockValue block -> walk(block.block());
             case BoundExpression.IfValue ifValue -> walkIf(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.Compound compound -> walkAll(Operands.of(compound));
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
@@ -66,6 +63,13 @@ public final class BoundTreeWalker {
             walk(statement);
         }
         var value = block.value();
+        if (value != null) {
+            walk(value);
+        }
+    }
+
+    private void walkJump(BoundStatement.Jump jump) {
+        var value = jump instanceof BoundStatement.Return returnStatement ? returnStatement.value() : null;
         if (value != null) {
             walk(value);
         }

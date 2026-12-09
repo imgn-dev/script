@@ -146,10 +146,9 @@ final class GlobalPathResolver {
                 return new GlobalPlace(path, variable);
             }
             case VariableSignature _ -> context.report(DiagnosticCode.READ_ONLY_ASSIGNED, span, path);
-            case ConstantSignature _ -> context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, CONSTANT_DESCRIPTION);
-            case FunctionSignature _ ->
-                context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, NameKind.FUNCTION.description());
-            case ClassSignature _ -> context.report(DiagnosticCode.NOT_ASSIGNABLE, span, path, CLASS_DESCRIPTION);
+            case ConstantSignature _ -> context.reportNotAssignable(span, path, CONSTANT_DESCRIPTION);
+            case FunctionSignature _ -> context.reportNotAssignable(span, path, NameKind.FUNCTION.description());
+            case ClassSignature _ -> context.reportNotAssignable(span, path, CLASS_DESCRIPTION);
         }
         return null;
     }

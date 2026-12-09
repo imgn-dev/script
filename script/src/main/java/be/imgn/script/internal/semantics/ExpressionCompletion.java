@@ -20,15 +20,11 @@ public final class ExpressionCompletion {
                     BoundExpression.GlobalVariableRead _,
                     BoundExpression.ErrorExpression _ -> true;
             case BoundExpression.Operation operation -> operationCompletesNormally(operation);
-            case BoundExpression.Print print -> completesNormally(print.argument());
-            case BoundExpression.Call call -> allCompleteNormally(call.arguments());
-            case BoundExpression.BuiltinCall call -> allCompleteNormally(call.arguments());
-            case BoundExpression.HostFunctionCall call -> allCompleteNormally(call.arguments());
-            case BoundExpression.JavaNew construction -> allCompleteNormally(construction.arguments());
-            case BoundExpression.JavaCall call -> allCompleteNormally(Operands.of(call));
+            case BoundExpression.Invocation invocation -> allCompleteNormally(Operands.of(invocation));
             case BoundExpression.JavaFieldRead read -> allCompleteNormally(Operands.of(read));
             case BoundExpression.BlockValue block -> block.block().completesNormally();
             case BoundExpression.IfValue ifValue -> ifCompletesNormally(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.Compound compound -> allCompleteNormally(Operands.of(compound));
         };
     }
 

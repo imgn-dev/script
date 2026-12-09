@@ -103,6 +103,16 @@ public sealed interface Expression {
         }
     }
 
+    /// `Path { field: value, ... }`: the construction of a struct (milestone 4 design 1.2). The path is a name, or
+    /// names separated by `.`; the initialisers are in written order.
+    record ConstructionExpression(Expression path, List<FieldInitializer> initializers, SourceSpan span)
+            implements Expression {
+
+        public ConstructionExpression {
+            initializers = List.copyOf(initializers);
+        }
+    }
+
     /// `receiver.name`: a property, a method when called, or a member of a type or namespace (`i32.max`, design 6.3).
     record MemberAccess(Expression receiver, String name, SourceSpan nameSpan, SourceSpan span) implements Expression {}
 

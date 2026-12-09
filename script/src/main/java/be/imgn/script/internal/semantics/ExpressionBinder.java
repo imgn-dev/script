@@ -40,6 +40,7 @@ final class ExpressionBinder {
     private final GlobalPathResolver globalPaths;
     private final JavaMemberBinder javaMembers;
     private final JavaValueChecks javaValues;
+    private final StructBinder structs;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
@@ -48,6 +49,7 @@ final class ExpressionBinder {
         this.members = new MemberResolver(context, this);
         this.javaMembers = new JavaMemberBinder(context, this);
         this.javaValues = new JavaValueChecks(context);
+        this.structs = new StructBinder(context, this);
     }
 
     StatementBinder statements() {
@@ -64,6 +66,10 @@ final class ExpressionBinder {
 
     JavaMemberBinder javaMembers() {
         return javaMembers;
+    }
+
+    StructBinder structs() {
+        return structs;
     }
 
     /// Binds `expression`. A call that maps exceptions to results is valid only as the scrutinee of an `if let`
@@ -98,6 +104,7 @@ final class ExpressionBinder {
             case Expression.MemberAccess access -> members.bindValue(access);
             case Expression.NewExpression newExpression -> javaMembers.bindNew(newExpression);
             case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
+            case Expression.ConstructionExpression construction -> structs.bindConstruction(construction);
             case Expression.ErrorExpression error -> new BoundExpression.ErrorExpression(error.span());
             case ControlExpression _, Expression.ParenthesizedExpression _ ->
                 throw new IllegalStateException("bound where it stands: " + expression);
@@ -374,6 +381,9 @@ final class ExpressionBinder {
         if (left.type().isError() || right.type().isError()) {
             return new BoundExpression.ErrorExpression(binary.span());
         }
+        if (left.type() instanceof StructType || right.type() instanceof StructType) {
+            return structs.bindOperation(binary, left, right);
+        }
         var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), right.type());
         if (resolution == null) {
             context.report(
@@ -515,6 +525,17 @@ final class ExpressionBinder {
             bound.add(bind(argument));
         }
         return bound;
+    }
+
+    /// Returns a path as written: names separated by `.`.
+    ///
+    /// @throws IllegalArgumentException if `path` is not a path, which the parser only keeps where one is written
+    static String pathText(Expression path) {
+        return switch (path) {
+            case Expression.MemberAccess access -> pathText(access.receiver()) + "." + access.name();
+            case Expression.NameExpression name -> name.name();
+            default -> throw new IllegalArgumentException("not a path: " + path);
+        };
     }
 
     static Expression withoutParentheses(Expression expression) {

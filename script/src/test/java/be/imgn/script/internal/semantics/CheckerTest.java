@@ -17,6 +17,7 @@ import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
 import java.util.StringJoiner;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -473,6 +474,222 @@ class CheckerTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly("function 'overLimit' needs 256 parameter slots, the limit is 255");
+    }
+
+    /// A construction keeps its initialisers in written order, their evaluation order, then appends the defaults of
+    /// the omitted fields in declaration order (milestone 4 design 1.2).
+    @Test
+    void aConstructionKeepsTheWrittenOrderAndAppendsTheDefaults() {
+        var module = check("""
+                struct Spawn { x: i32, count: i32 = 5, z: f32, label: string? = null }
+                fn f() { let spawn = Spawn { z: 1.0, x: 2 }; }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var construction = (BoundExpression.StructConstruction) initializerOfFirstStatement(module);
+        assertThat(construction.type().displayName()).isEqualTo("Spawn");
+        assertThat(construction.values())
+                .extracting(value -> value.field().name())
+                .containsExactly("z", "x", "count", "label");
+        assertThat(construction.values())
+                .extracting(BoundFieldValue::value)
+                .extracting(CheckerTest::literalValue)
+                .containsExactly(1.0f, 2, 5, null);
+    }
+
+    /// A default is folded, and may use a constant declared after it (milestone 4 design 1.8).
+    @Test
+    void aDefaultIsFoldedAndMayUseALaterConstant() {
+        var module = check("""
+                fn f(spawn: Spawn) { }
+                struct Spawn { count: i32 = base * 2, name: string = "n${base}" }
+                const base = 4;
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var spawn = (StructType)
+                module.functions().getFirst().symbol().parameterTypes().getFirst();
+        assertThat(spawn.symbol().fields())
+                .extracting(FieldSymbol::defaultValue)
+                .extracting(CheckerTest::literalValue)
+                .containsExactly(8, "n4");
+    }
+
+    /// A default of a struct type is not a constant until struct constants exist; it is reported even when the
+    /// struct it builds is declared later, since the other fields' defaults are bound first.
+    @Test
+    void aStructTypedDefaultIsNotConstant() {
+        check("""
+                struct Holder { inner: Inner = Inner {} }
+                struct Inner { x: i32 = 1 }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("the default of field 'Holder.inner' is not a constant expression");
+    }
+
+    /// A constant's initialiser is bound before the defaults; a construction there is reported as not constant,
+    /// whatever its defaults.
+    @Test
+    void aConstructionInAConstantIsNotConstant() {
+        check("""
+                struct Point { x: i32 = 1 }
+                const c = Point {}.x;
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("the initialiser of constant 'c' is not a constant expression");
+    }
+
+    @Test
+    void fieldReadsNestAtAnyDepth() {
+        var module = check("""
+                struct Point { x: f32, y: f32 }
+                struct Body { position: Point, mass: f32 }
+                fn f(body: Body) -> f32 { return body.position.x; }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var returned = (BoundStatement.Return)
+                module.functions().getFirst().body().statements().getFirst();
+        var outer = (BoundExpression.FieldRead) requireNonNull(returned.value());
+        assertThat(outer.field().name()).isEqualTo("x");
+        assertThat(outer.type()).isEqualTo(BuiltinType.F32);
+        var inner = (BoundExpression.FieldRead) outer.target();
+        assertThat(inner.field().name()).isEqualTo("position");
+        assertThat(inner.target()).isInstanceOf(BoundExpression.LocalRead.class);
+    }
+
+    /// A field store keeps the variable at its root and the path of fields; a compound assignment stores the
+    /// operation on the field's value (milestone 4 design 1.4).
+    @Test
+    void aFieldStoreHasARootVariableAndAPath() {
+        var module = check("""
+                struct Point { x: f32, y: f32 }
+                struct Body { position: Point, mass: f32 }
+                var world = Body { position: Point { x: 0.0, y: 0.0 }, mass: 1.0 };
+                fn f() {
+                    var body = world;
+                    body.position.x += 1.0;
+                    world.mass = 2.0;
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var statements = module.functions().getFirst().body().statements();
+        var local = (BoundStatement.FieldStore) statements.get(1);
+        assertThat(local.place().root())
+                .isInstanceOfSatisfying(
+                        FieldPlace.PlaceRoot.LocalRoot.class,
+                        root -> assertThat(root.variable().name()).isEqualTo("body"));
+        assertThat(local.place().path()).extracting(FieldSymbol::name).containsExactly("position", "x");
+        var operation = (BoundExpression.Binary) local.value();
+        assertThat(operation.operator()).isEqualTo(BoundBinaryOperator.F32_ADD);
+        assertThat(operation.left()).isInstanceOf(BoundExpression.FieldRead.class);
+        var moduleVariable = (BoundStatement.FieldStore) statements.get(2);
+        assertThat(moduleVariable.place().root())
+                .isInstanceOfSatisfying(
+                        FieldPlace.PlaceRoot.ModuleVariableRoot.class,
+                        root -> assertThat(root.variable().name()).isEqualTo("world"));
+        assertThat(moduleVariable.place().path()).extracting(FieldSymbol::name).containsExactly("mass");
+        assertThat(moduleVariable.value()).isInstanceOf(BoundExpression.FloatLiteral.class);
+    }
+
+    @Test
+    void equalityOfTwoStructValuesComparesThem() {
+        var module = check("""
+                struct Point { x: f32, y: f32 }
+                fn f(a: Point, b: Point) -> bool { return a == b && a != b; }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var returned = (BoundStatement.Return)
+                module.functions().getFirst().body().statements().getFirst();
+        var both = (BoundExpression.Binary) requireNonNull(returned.value());
+        assertThat(both.left())
+                .isInstanceOfSatisfying(
+                        BoundExpression.CompoundEquality.class,
+                        equality -> assertThat(equality.negated()).isFalse());
+        assertThat(both.right())
+                .isInstanceOfSatisfying(
+                        BoundExpression.CompoundEquality.class,
+                        equality -> assertThat(equality.negated()).isTrue());
+    }
+
+    @Test
+    void structsOfDifferentTypesCannotBeCompared() {
+        check("""
+                struct Point { x: f32 }
+                struct Size { x: f32 }
+                fn f(a: Point, b: Size) -> bool { return a == b; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("operator '==' cannot be applied to 'Point' and 'Size'");
+    }
+
+    /// The initialisers of a construction whose path names no struct are still bound, for their own errors.
+    @Test
+    void aConstructionOfAnUnknownTypeStillBindsItsValues() {
+        check("""
+                fn f() { let p = Pont { x: missing }; let q = i32 { }; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "unknown type 'Pont'",
+                        "unknown name 'missing'",
+                        "'i32' cannot be constructed: it is not a struct");
+    }
+
+    @Test
+    void theFieldsOfAModuleLetCannotBeAssigned() {
+        check("""
+                struct Point { x: i32 }
+                let origin = Point { x: 1 };
+                fn f() { origin.x = 2; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("cannot assign to 'origin.x' because 'origin' is a 'let' variable");
+    }
+
+    /// Storing into a field of a module variable uses the variable, so a call that does so before its initialiser
+    /// runs is reported (design 2.2).
+    @Test
+    void aFieldStoreInAModuleVariableIsAUseOfIt() {
+        check("""
+                struct Point { x: i32 }
+                fn reset() { origin.x = 0; }
+                reset();
+                var origin = Point { x: 1 };
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("'origin' is used before its initialiser runs (through the call of 'reset')");
+    }
+
+    /// Returns the value of a literal: `null` for the `null` literal.
+    private static @Nullable Object literalValue(@Nullable BoundExpression literal) {
+        return switch (requireNonNull(literal)) {
+            case BoundExpression.IntegerLiteral integer -> integer.value();
+            case BoundExpression.FloatLiteral floatingPoint -> floatingPoint.value();
+            case BoundExpression.StringLiteral string -> string.value();
+            case BoundExpression.NullLiteral _ -> null;
+            default -> throw new IllegalArgumentException("not a literal: " + literal);
+        };
+    }
+
+    private static BoundExpression initializerOfFirstStatement(BoundModule module) {
+        var declaration = (BoundStatement.VariableDeclaration)
+                module.functions().getFirst().body().statements().getFirst();
+        return declaration.initializer();
     }
 
     /// The dependencies are the global definitions the module resolved, each once, in the order of their first use,

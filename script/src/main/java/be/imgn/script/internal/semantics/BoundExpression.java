@@ -11,8 +11,8 @@ import org.jspecify.annotations.Nullable;
 /// An expression of the bound tree: names are resolved, operators are resolved for their operand types, and every
 /// expression has its type. Nodes keep the source spans the code generator needs for line numbers.
 ///
-/// The nodes are grouped in families ([Literal], [Operation], [Invocation], [ControlValue]) so that a stage can
-/// dispatch on a handful of cases and leave each family to a method of its own.
+/// The nodes are grouped in families ([Literal], [Operation], [Invocation], [ControlValue], [Compound]) so that a
+/// stage can dispatch on a handful of cases and leave each family to a method of its own.
 public sealed interface BoundExpression {
 
     Type type();
@@ -30,6 +30,10 @@ public sealed interface BoundExpression {
 
     /// A block or an `if` used as a value.
     sealed interface ControlValue extends BoundExpression {}
+
+    /// A compound value (milestone 4 design 1) built, taken apart or compared; lowering expands each into scalars
+    /// (design 7.5).
+    sealed interface Compound extends BoundExpression {}
 
     record IntegerLiteral(int value, SourceSpan span) implements Literal {
 
@@ -242,6 +246,35 @@ public sealed interface BoundExpression {
 
         public IfValue {
             arms = List.copyOf(arms);
+        }
+    }
+
+    /// `Point { x: 1, y: 2 }` (milestone 4 design 1.2): the initialisers in written order, which is their evaluation
+    /// order, then the defaults of the omitted fields in declaration order.
+    record StructConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) implements Compound {
+
+        public StructConstruction {
+            values = List.copyOf(values);
+        }
+    }
+
+    /// `target.field` where `target` is a struct value (milestone 4 design 1.4).
+    record FieldRead(BoundExpression target, FieldSymbol field, SourceSpan span) implements Compound {
+
+        @Override
+        public Type type() {
+            return field.type();
+        }
+    }
+
+    /// `left == right`, or `left != right` when `negated`, on two values of one compound type: field by field, each
+    /// with its own type's `==`, every comparison evaluated (milestone 4 design 1.3).
+    record CompoundEquality(BoundExpression left, BoundExpression right, boolean negated, SourceSpan span)
+            implements Compound {
+
+        @Override
+        public Type type() {
+            return BuiltinType.BOOL;
         }
     }
 

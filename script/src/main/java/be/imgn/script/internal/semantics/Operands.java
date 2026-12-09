@@ -4,7 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /// The operands of invocations, of Java field reads and of Java field stores, in evaluation order: the receiver of a
-/// Java member, if any, then the arguments or the value stored (milestone 3 design 4.1).
+/// Java member, if any, then the arguments or the value stored (milestone 3 design 4.1); and those of compound
+/// expressions (milestone 4 design 1).
 public final class Operands {
 
     private Operands() {}
@@ -21,6 +22,16 @@ public final class Operands {
         };
     }
 
+    /// Returns the operands of `compound`: the values of a construction in evaluation order, the struct whose field
+    /// is read, or the two compared values.
+    public static List<BoundExpression> of(BoundExpression.Compound compound) {
+        return switch (compound) {
+            case BoundExpression.StructConstruction construction -> valuesOf(construction);
+            case BoundExpression.FieldRead read -> List.of(read.target());
+            case BoundExpression.CompoundEquality equality -> List.of(equality.left(), equality.right());
+        };
+    }
+
     /// Returns the receiver of `read`, if it has one.
     public static List<BoundExpression> of(BoundExpression.JavaFieldRead read) {
         var receiver = read.receiver();
@@ -31,6 +42,14 @@ public final class Operands {
     public static List<BoundExpression> of(BoundStatement.JavaFieldStore store) {
         var receiver = store.receiver();
         return receiver == null ? List.of(store.value()) : List.of(receiver, store.value());
+    }
+
+    private static List<BoundExpression> valuesOf(BoundExpression.StructConstruction construction) {
+        var values = new ArrayList<BoundExpression>();
+        for (var value : construction.values()) {
+            values.add(value.value());
+        }
+        return values;
     }
 
     private static List<BoundExpression> javaCallOperands(BoundExpression.JavaCall call) {

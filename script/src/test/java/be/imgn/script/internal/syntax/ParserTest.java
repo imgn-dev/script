@@ -61,7 +61,15 @@ class ParserTest {
                 "new Counter(1, ) ~ new Counter(1)",
                 "new Counter(1).plus(2).value ~ new Counter(1).plus(2).value",
                 "-new Counter(1).value ~ (-new Counter(1).value)",
-                "new A(new B(a + 1)) ~ new A(new B((a + 1)))"
+                "new A(new B(a + 1)) ~ new A(new B((a + 1)))",
+                "Point { x: 1, y: 2 } ~ Point {x: 1, y: 2}",
+                "Point { x, y, } ~ Point {x, y}",
+                "Point {} ~ Point {}",
+                "Line { head: Point { x }, tail: p } ~ Line {head: Point {x}, tail: p}",
+                "shapes.Point { x: a + 1 }.x ~ shapes.Point {x: (a + 1)}.x",
+                "-Point { x: 1 }.x * 2 ~ ((-Point {x: 1}.x) * 2)",
+                "a == Point { x } ~ (a == Point {x})",
+                "f(Point { x }) ~ f(Point {x})"
             })
     void expressionsFollowThePrecedenceTable(String source, String expectedTree) {
         assertThat(SyntaxPrinter.print(parseExpression(source))).isEqualTo(expectedTree);
@@ -239,7 +247,10 @@ class ParserTest {
                 "if let Err(_) = parse(t) { } ~ if let Err(_) = parse(t) {}",
                 "if let x = a == b { } ~ if let x = (a == b) {}",
                 "if a { } else if let x = b { } else if c { } ~ if a {} elif let x = b {} elif c {}",
-                "let v = if let x = m { x } else { 0 }; ~ let v = if let x = m {x} else {0};"
+                "let v = if let x = m { x } else { 0 }; ~ let v = if let x = m {x} else {0};",
+                "if p == (Point { x }) { } ~ if (p == [Point {x}]) {}",
+                "while p != (Point { x: 1 }).y { } ~ while (p != [Point {x: 1}].y) {}",
+                "let p = Point { x: if a { 1 } else { 2 } }; ~ let p = Point {x: if a {1} else {2}};"
             })
     void statementsAndBlocksHaveTheExpectedShape(String source, String expectedTree) {
         var module = parse(source);
@@ -469,6 +480,43 @@ class ParserTest {
         var ifExpression = ((Statement.IfStatement) module.items().getFirst()).ifExpression();
         assertThat(ifExpression.arms()).hasSize(3);
         assertThat(ifExpression.elseBlock()).isNotNull();
+    }
+
+    /// In a condition, a `{` after a path opens the body: `Point` is a name, `{ x }` the body, and `{ }` a block
+    /// statement after the `if` (milestone 4 design 1.2).
+    @Test
+    void aBraceAfterAPathInAConditionOpensTheBody() {
+        var module = parse("if p == Point { x } { }");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).extracting(SyntaxPrinter::print).containsExactly("if (p == Point) {x}", "{}");
+    }
+
+    @Test
+    void aConstructionKeepsTheSpansOfItsPathAndFieldNames() {
+        var construction = (Expression.ConstructionExpression) parseExpression("Point { x: 1, y }");
+
+        assertThat(construction.span()).isEqualTo(new SourceSpan(0, 17));
+        assertThat(construction.path().span()).isEqualTo(new SourceSpan(0, 5));
+        assertThat(construction.initializers())
+                .extracting(FieldInitializer::nameSpan)
+                .containsExactly(new SourceSpan(8, 9), new SourceSpan(14, 15));
+    }
+
+    @Test
+    void aConstructionNeedsFieldNamesAndItsClosingBrace() {
+        parse("let a = Point { 1 };\nlet b = Point { x: 1;");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("expected an identifier, found integer literal", "expected '}', found ';'");
+    }
+
+    @Test
+    void onlyAPathStartsAConstruction() {
+        parse("let a = f() { x };");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ';', found '{'");
     }
 
     @Test

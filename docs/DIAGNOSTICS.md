@@ -252,11 +252,21 @@ and variants, including those of later milestones) cannot be declared by a scrip
 ### E0216
 
 `cannot assign to 'x' because it is a 'let' variable`: only `var` variables, global variables that are not
-read-only and writable fields of declared Java classes can be assigned. The message says what the name is: a `let`
-variable, a parameter, a loop variable, a constant (a script's, a global one, or a built-in one such as `math.pi`), a
-function, a struct, a declared Java class, or a method of one; for a `final` Java field, it says so, naming the field
-with the type of its receiver: `cannot assign to 'Counter.LIMIT' because it is final`.
-The variable an `if let` pattern binds is immutable, and is named as a `let` variable.
+read-only, writable fields of declared Java classes and the fields of a struct held in a `var` can be assigned. The
+message says what the name is: a `let` variable, a parameter, a loop variable, a constant (a script's, a global one,
+or a built-in one such as `math.pi`), a function, a struct, a declared Java class, or a method of one; for a `final`
+Java field, it says so, naming the field with the type of its receiver: `cannot assign to 'Counter.LIMIT' because it
+is final`. The variable an `if let` pattern binds is immutable, and is named as a `let` variable.
+
+A field of a struct, at any depth, is assigned only when the struct is held in a `var` local or a module `var`; the
+message names the whole place and its variable: `cannot assign to 'p.x' because 'p' is a 'let' variable`, or `...
+because 'body' is a parameter`.
+
+```
+struct Point { x: i32, y: i32 }
+let p = Point { x: 0, y: 0 };
+p.x = 1;
+```
 
 ### E0217
 
@@ -304,6 +314,14 @@ variable, wherever it is declared; a call from top-level code is checked by E023
 `the initialiser of constant 'limit' is not a constant expression`: a `const` is initialised with literals, other
 constants, and operators applied to them; not with variables or calls.
 
+The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
+'Spawn.count' is not a constant expression`. It may use every constant of the module, wherever it is declared.
+
+```
+fn initialCount() -> i32 { return 3; }
+struct Spawn { count: i32 = initialCount() }
+```
+
 ### E0227
 
 `a range can only be used in a 'for' loop`: `..` and `..=` make the range of a `for` loop and nothing else; a range
@@ -339,6 +357,8 @@ not expose, and a member with a type scripts cannot use are not visible. A stati
 member of its subclasses: call it through the class that declares it. An opaque value has no members at all
 (`'<opaque java.util.List>' has no member 'size'`). Assigning a member that the class does not have is this error
 too.
+
+Milestone 4 adds the fields of structs, read with `p.x` and named in constructions: `'Point' has no member 'z'`.
 
 ### E0231
 
@@ -553,6 +573,10 @@ let small = i32.toShort(5);
 abstract class or interface, or a type that is not a Java class (`new string()`: `it is not a Java class`). An
 unknown name is E0229.
 
+`new` on a struct of the module says how to build it: `'Point' cannot be constructed: it is a struct; write 'Point {
+... }'`. A construction `Name { ... }` whose name is a type but not a struct is this error too: `it is not a struct`,
+or, for a declared Java class, `it is a Java class; write 'new Hero(...)'`.
+
 ```
 let named = new Named();
 ```
@@ -631,6 +655,25 @@ structs it contains (a `Segment` of two `Point`s of two `f32` holds four).
 
 `'Level1' nests types too deeply: 33 levels, the limit is 32`: a struct of scalar fields is one level deep, and a
 struct holding another struct is one level deeper than it. Types nest at most 32 levels deep.
+
+### E0260
+
+`'Point' needs a value for 'y'`: a construction gives a value to every field that has no default. The first field
+missing, in declaration order, is reported.
+
+```
+struct Point { x: i32, y: i32 }
+let p = Point { x: 0 };
+```
+
+### E0261
+
+`field 'x' is given twice`: a construction gives each field at most once.
+
+```
+struct Point { x: i32, y: i32 }
+let p = Point { x: 0, y: 0, x: 1 };
+```
 
 ### E0277
 

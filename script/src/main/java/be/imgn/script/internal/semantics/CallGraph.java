@@ -29,6 +29,9 @@ final class CallGraph {
                     statement -> {
                         if (statement instanceof BoundStatement.ModuleVariableStore store) {
                             uses.set(numberOf(variableIndices, store.variable()));
+                        } else if (statement instanceof BoundStatement.FieldStore store
+                                && store.place().root() instanceof FieldPlace.PlaceRoot.ModuleVariableRoot root) {
+                            uses.set(numberOf(variableIndices, root.variable()));
                         }
                     },
                     expression -> {
