@@ -4,7 +4,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import org.jspecify.annotations.Nullable;
 
-/// Scans integer and float literals (LANGUAGE.md 3.3) and decodes their values.
+/// Scans integer and float literals (`docs/language/03-lexical-structure.md` 3.3) and decodes their values.
 final class NumberLiteralScanner {
 
     private static final int HEXADECIMAL_RADIX = 16;
@@ -113,7 +113,8 @@ final class NumberLiteralScanner {
     }
 
     private Token decodeFloat(int start, String text) {
-        // Float.parseFloat rounds the decimal value to the nearest float, ties to even, as LANGUAGE.md 3.3 requires.
+        // Float.parseFloat rounds the decimal value to the nearest float, ties to even, as
+        // `docs/language/03-lexical-structure.md` 3.3 requires.
         var value = Float.parseFloat(withoutUnderscores(text));
         if (Float.isInfinite(value)) {
             diagnostics.report(DiagnosticCode.FLOAT_LITERAL_OUT_OF_RANGE, cursor.spanFrom(start), text);

@@ -106,9 +106,9 @@ public final class VmRuntime {
         }
     }
 
-    /// Installs a compiled module and runs its initialiser (design 2.5). Installation is all or nothing (DESIGN.md
-    /// 5.2): the module counts as installed only once its initialiser has returned, so after a trap, or any other
-    /// throwable, the same name can be installed again.
+    /// Installs a compiled module and runs its initialiser (design 2.5). Installation is all or nothing
+    /// (`docs/design/05-02-generated-code-and-vm-state.md` 5.2): the module counts as installed only once its
+    /// initialiser has returned, so after a trap, or any other throwable, the same name can be installed again.
     ///
     /// @throws IllegalStateException if a module of the same name is installed or being installed
     /// @throws be.imgn.script.DefinitionsChangedException if a global definition the module depends on

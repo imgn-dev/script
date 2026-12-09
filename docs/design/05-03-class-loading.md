@@ -1,0 +1,48 @@
+### 5.3 Class definition, loading and unloading *(M0, M2, M3)*
+
+Each compiled unit installed into a VM gets its own **unit class loader** (`ScriptClassLoader`), which defines the
+unit's classes as ordinary classes in the package `script` (a module `combat` compiles to `script.combat`) and holds the
+unit's linkage table. The loader is named after the unit (`script:combat`), and stack trace elements carry that name,
+which is how script frames are recognised. A snippet's class is `script.$snippet` in a loader named `script:<snippet>`,
+and the linker unit of a host-function shape (5.5) `script.$linker` in `script:<linker>`; neither name is an
+identifier, so no module can have it. A snippet's class is initialised when it is installed, not at its first call,
+which a host function may make deep in a recursion (5.6).
+
+- **Why not hidden classes.** Hidden classes (`Lookup.defineHiddenClass`) would give per-class unloading and class
+  data for free, but the JVM leaves their frames out of exception stack traces unless a diagnostic flag is set
+  (verified on JDK 25: a hidden class's frame only appears with `-XX:+ShowHiddenFrames`). Stack traces that point at
+  script lines are a requirement, and a debugger should see script frames, so script code is defined in ordinary
+  classes.
+- **Unloading.** A unit's classes are reachable only through its loader and the VM's references to them (the call
+  sites of a module's exported functions, the VM's snippet cache and the slots of snippet handles). When a module is
+  reloaded (M7) or a snippet is evicted from the VM's cache and no handle targets it any more, the VM drops those
+  references and the loader, its classes and its linkage table are collected; so are those of every unit of a VM the
+  host drops. A loader per unit costs about as much metaspace bookkeeping as a non-strong hidden class, which also
+  gets its own class loader data in HotSpot.
+- **Visibility and the sandbox.** A unit loader has no parent delegation. Its `loadClass` resolves only: the unit's own
+  classes, the fixed compiler-runtime list (5.4), the classes declared on the engine, and the **boundary types** of the
+  engine (5.4), each returned as the existing `Class` object, by exact name. Any other name throws
+  `ClassNotFoundException`. So even a compiler bug cannot make script code link against an undeclared class: the
+  compile-time rule (no reference is ever emitted) is backed by a link-time rule. Units never reference each other's
+  classes; cross-unit calls go through call sites (5.5). The map of these classes is computed once per engine
+  (`JavaClasses.reachableClasses()`, M3) and shared, immutable, by every loader of the engine. Since a loader resolves
+  by name, it can see only one class of each name: `Engine.Builder.build()` rejects (`IllegalStateException`) two
+  declared or boundary classes, or one of them and a runtime class, that have the same binary name but are different
+  `Class` objects (two mods' `util.Handle` from two class loaders).
+- **JPMS.** Unit classes live in their loader's unnamed module, which reads every module. When it creates a loader, the
+  module `be.imgn.script` adds a qualified export of its runtime support package
+  (`be.imgn.script.internal.runtime.support`) to that unnamed module, so generated code can call the runtime while the
+  package stays unexported to everyone else, and adds a read edge to it so the VM can look up the unit's methods.
+  Generated code can access a declared class only if its package is exported to the unit's unnamed module, so
+  `declareClass` (M3) checks `module.isExported(packageName, probe)`, where `probe` is the unnamed module of a tiny
+  class loader of its own (`ProbeModule`): the package must be exported unconditionally, or to all unnamed modules
+  (`--add-exports` or `--add-opens ...=ALL-UNNAMED`); otherwise the class is rejected with a message saying so. On the
+  class path every package is exported. M2's host-interface check stays stricter (exported to everyone), since host
+  interfaces are reached through `MethodHandles.publicLookup()`. A boundary type must be accessible in the same sense
+  (public, its package exported to the probe), or it is replaced by an accessible supertype (5.15). The warm-up's own
+  engine declares a class of the runtime support package itself, which only an internal entry
+  (`declareRuntimeSupportClass`) accepts (5.6).
+
+Alternatives considered: hidden classes (above); one loader per engine holding every unit's classes (no unloading of
+individual units); defining classes in `be.imgn.script`'s own loader (cannot see host classes from another loader,
+such as a mod loader, and offers no link-time filter).

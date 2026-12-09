@@ -42,8 +42,8 @@ declared Java classes.
 
 ## Documents
 
-- [Language reference](docs/LANGUAGE.md): the language as designed, with the milestone that implements each part.
-- [Design](docs/DESIGN.md): the architecture of the compiler, the runtime and the VM.
+- [Language reference](docs/language/README.md): the language as designed, with the milestone that implements each part.
+- [Design](docs/design/README.md): the architecture of the compiler, the runtime and the VM.
 - [Diagnostics](docs/DIAGNOSTICS.md): every compile error and warning.
 - [Project brief](docs/PROJECT_BRIEF.md): the requirements and the milestone process.
 

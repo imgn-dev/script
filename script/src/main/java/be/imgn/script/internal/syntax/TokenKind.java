@@ -2,8 +2,9 @@ package be.imgn.script.internal.syntax;
 
 import org.jspecify.annotations.Nullable;
 
-/// The kinds of tokens. Keywords and symbols carry their fixed text; every keyword of the whole language is reserved
-/// from the start, even those whose feature comes in a later milestone (LANGUAGE.md 3.2).
+/// The kinds of tokens. Keywords and symbols carry their fixed text; every keyword of the whole language is
+/// reserved from the start, even those whose feature comes in a later milestone
+/// (`docs/language/03-lexical-structure.md` 3.2).
 public enum TokenKind {
     INTEGER_LITERAL(TokenCategory.LITERAL, null, "integer literal"),
     FLOAT_LITERAL(TokenCategory.LITERAL, null, "float literal"),

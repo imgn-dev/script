@@ -4,8 +4,8 @@ import be.imgn.script.internal.runtime.support.LinkageProvider;
 import java.util.List;
 import java.util.Map;
 
-/// The class loader of one compiled script unit (DESIGN.md 5.3): it defines the unit's classes and holds its linkage
-/// table.
+/// The class loader of one compiled script unit (`docs/design/05-03-class-loading.md` 5.3): it defines the unit's
+/// classes and holds its linkage table.
 ///
 /// It has no parent: it resolves only its own classes and the classes it was given (the compiler runtime's, and the
 /// engine's declared classes and boundary types). Any other name fails to load, so a script class can never link

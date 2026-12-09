@@ -1,7 +1,7 @@
 package be.imgn.script.internal.semantics;
 
-/// A binary operator resolved for its operand types (LANGUAGE.md 6.2–6.5): each constant says exactly what code to
-/// generate.
+/// A binary operator resolved for its operand types (`docs/language/06-expressions.md` 6.2–6.5): each constant
+/// says exactly what code to generate.
 public enum BoundBinaryOperator {
     I32_ADD,
     I32_SUBTRACT,

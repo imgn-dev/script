@@ -4,8 +4,8 @@ import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundUnaryOperator;
 
-/// Emits `!`, `&&` and `||` (LANGUAGE.md 6.4). The binary ones short-circuit: the right operand is evaluated only when
-/// the left one does not decide the result.
+/// Emits `!`, `&&` and `||` (`docs/language/06-expressions.md` 6.4). The binary ones short-circuit: the right
+/// operand is evaluated only when the left one does not decide the result.
 final class LogicEmitter {
 
     private final EmissionContext context;

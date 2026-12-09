@@ -1,0 +1,39 @@
+### 5.11 Threading, snapshots and installation *(M2)*
+
+A VM is confined to one thread at a time, and does not check which. The engine is thread-safe: `Engine.compile` and
+`Engine.compileSnippet` run on any thread, concurrently with each other and with the VMs, against a **definitions
+snapshot** (`VmDefinitions`, from `vm.definitions()`). The compiler is stateless apart from each compilation's own
+objects; the engine's snippet cache is the one shared mutable structure, and it synchronises.
+
+**Snapshots.** The VM's `DefinitionTable` maps each path to its immutable record, in definition order (5.9), and counts
+the definitions under each namespace. It is an insertion-ordered map that the VM copies on the first change after a
+snapshot was taken (copy-on-write); a snapshot is a view of the current maps. So a snapshot is taken in constant time,
+holds only immutable records (safe to hand to another thread), and pins no cell or host implementation however long
+it is kept. A VM's table starts by sharing the engine's maps, never copying its records. Only `vm.definitions()` takes
+a snapshot: `vm.load` and the snippet methods of `Vm` compile on the VM's thread, synchronously, against the live
+definitions, which cannot change during a compilation since the compiler calls no host code. A snapshot of another
+engine's VM is rejected (`IllegalArgumentException`): the engine's own definitions are not recorded as dependencies,
+so they would be folded or linked into code meant for another engine.
+
+**Installation.** `vm.install(compiledModule)` validates before changing anything: the module was compiled by this
+VM's engine (`IllegalArgumentException`), no module of its name is installed or installing (`IllegalStateException`),
+and every dependency's path has a current definition with the same signature; otherwise a
+`DefinitionsChangedException` (an `IllegalStateException`) names the first changed definition, in dependency order
+(`global 'gold' changed from 'i32' to 'f32' since the module was compiled`), so that the host compiles again against
+a new snapshot. Definitions added since the snapshot do not matter, since no dependency is negative (5.1). Snippets
+compiled off-thread are validated the same way by `vm.snippet(compiledSnippet, ...)`. Then installation (`VmRuntime`):
+
+1. creates the module's cells, resolves its linkage list, defines its class in a new unit loader, and creates the call
+   sites of its exported functions; this runs no script or host code and changes no VM state, so if it fails (a JVM
+   error such as a `StackOverflowError` when `vm.load` is called from a host function deep in a recursion), nothing
+   needs undoing;
+2. **reserves** the module's name: the module is *installing*, and the name counts as taken;
+3. **registers** the module as a dependant of each definition it depends on, so that an incompatible redefinition of
+   one of them is rejected from now on (5.9);
+4. runs its initialiser through a host entry (5.6);
+5. marks the module *installed*: its functions are now callable from the host.
+
+Steps 2 to 5 run under a `try`/`finally` that undoes the reservation and the registrations on every abnormal exit
+from them, a trap or any other throwable, so the *installing* state never outlives the call. The reservation and
+the registration matter because the initialiser may call host functions, which may load modules or define globals: a
+nested load of the same name is rejected, and so is a nested incompatible redefinition of a global the module uses.

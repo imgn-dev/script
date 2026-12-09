@@ -8,8 +8,8 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /// Parses the pattern of an `if let` (milestone 3 design 4.6): a name, `_`, or `Ok` or `Err` followed by one
-/// parenthesised name or `_`. Any other pattern of LANGUAGE.md 16 is reported as not supported until milestone 4
-/// (E0246), and parsing resumes at the `=` after it.
+/// parenthesised name or `_`. Any other pattern of `docs/language/16-grammar-summary.md` 16 is reported as not
+/// supported until milestone 4 (E0246), and parsing resumes at the `=` after it.
 ///
 /// The supported patterns are a few tokens long, so they are recognised by looking ahead before anything is consumed:
 /// what is not one of them can then be skipped up to its `=`, or left in place when no `=` follows.
@@ -24,8 +24,9 @@ final class PatternParser {
     /// The distance [#distanceToEqualSign()] returns when no `=` follows the pattern.
     private static final int NOT_FOUND = -1;
 
-    /// The tokens a pattern of LANGUAGE.md 16 is made of, besides brackets. The `=` after an unsupported pattern is
-    /// looked for through these only, so that the `=` of a later statement is never taken for the pattern's.
+    /// The tokens a pattern of `docs/language/16-grammar-summary.md` 16 is made of, besides brackets. The `=` after
+    /// an unsupported pattern is looked for through these only, so that the `=` of a later statement is never taken
+    /// for the pattern's.
     private static final Set<TokenKind> PATTERN_TOKENS = EnumSet.of(
             TokenKind.IDENTIFIER,
             TokenKind.UNDERSCORE,

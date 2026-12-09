@@ -4,7 +4,7 @@ import be.imgn.script.ScriptStackFrame;
 import java.util.Arrays;
 import java.util.List;
 
-/// Extracts the script frames from a Java stack trace (DESIGN.md 5.6).
+/// Extracts the script frames from a Java stack trace (`docs/design/05-06-traps.md` 5.6).
 ///
 /// Script classes are defined by script class loaders whose names start with [#LOADER_NAME_PREFIX] followed by the
 /// module name, and stack trace elements carry their loader's name, so script frames are recognised without holding

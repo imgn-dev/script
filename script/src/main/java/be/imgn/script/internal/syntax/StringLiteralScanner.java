@@ -3,7 +3,7 @@ package be.imgn.script.internal.syntax;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 
-/// Scans string literals (LANGUAGE.md 3.3) and decodes their escapes.
+/// Scans string literals (`docs/language/03-lexical-structure.md` 3.3) and decodes their escapes.
 ///
 /// A string literal may not contain a raw line break: an unterminated string ends at the end of its line, so the next
 /// line is lexed normally. Errors inside a string (a bad escape) are reported and scanning continues to the closing

@@ -32,8 +32,8 @@ import java.util.Set;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
-/// Keeps generated classes inside the JVM's limits (DESIGN.md 3.5): a method has at most 64 KiB of code and a class at
-/// most 65535 constant-pool entries.
+/// Keeps generated classes inside the JVM's limits (`docs/design/03-05-emitter.md` 3.5): a method has at most
+/// 64 KiB of code and a class at most 65535 constant-pool entries.
 ///
 /// The module initialiser is split into several methods, each holding a group of statements whose code is estimated
 /// to stay well below the limit. The estimate is deliberately generous: every node of the bound tree is counted as

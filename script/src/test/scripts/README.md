@@ -162,7 +162,7 @@ One diagnostic is tested from Java instead of scripts, because its scripts would
 snippet too large for a class file), in `CompilerLimitsTest`.
 
 Besides the expectations, every generated class is verified with `ClassFile.verify` and audited against the sandbox
-allowlist (DESIGN.md 5.4); a class that fails either fails the test.
+allowlist ([design 5.4](../../../../docs/design/05-04-compiler-runtime-allowlist.md)); a class that fails either fails the test.
 
 ## Java tests
 

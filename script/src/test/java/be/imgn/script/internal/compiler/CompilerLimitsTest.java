@@ -15,8 +15,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/// Hostile or merely huge scripts must get diagnostics, never a JVM error (DESIGN.md 3.5). These sources are generated
-/// because as script files they would be megabytes; the smaller cases are also in the script suite.
+/// Hostile or merely huge scripts must get diagnostics, never a JVM error (`docs/design/03-05-emitter.md` 3.5).
+/// These sources are generated because as script files they would be megabytes; the smaller cases are also in the
+/// script suite.
 class CompilerLimitsTest {
 
     @Test

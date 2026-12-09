@@ -4,7 +4,8 @@ import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 
-/// The bootstraps through which generated code reaches VM state (DESIGN.md 5.2).
+/// The bootstraps through which generated code reaches VM state (`docs/design/05-02-generated-code-and-vm-state.md`
+/// 5.2).
 ///
 /// A script class loads a linkage object with `ldc` of a dynamic constant whose bootstrap is [#entry], and calls a
 /// host function with an `invokedynamic` whose bootstrap is [#callSite]; the JVM calls the bootstrap once per

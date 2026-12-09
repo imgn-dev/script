@@ -1,7 +1,7 @@
 package be.imgn.script.internal.syntax;
 
 /// A pattern of the syntax tree (milestone 3 design 4.6): the subset `if let` accepts until milestone 4 brings the
-/// full pattern grammar of LANGUAGE.md 16.
+/// full pattern grammar of `docs/language/16-grammar-summary.md` 16.
 public sealed interface Pattern {
 
     SourceSpan span();

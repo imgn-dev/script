@@ -1,0 +1,42 @@
+## 15. Runtime errors *(M0 for division, M1, M2; M3, M5, M8)*
+
+A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
+
+| Trap                                    | Cause                                                          | Milestone |
+|-----------------------------------------|----------------------------------------------------------------|-----------|
+| `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
+| `index out of bounds`                   | `substring` outside the string (M1); array or list index outside `0..length` (M5) | M1, M5    |
+| `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7) | M2, M3 |
+| `java returned null`                    | `null` returned by a host function for a `string` (M2) or a Java class (M3), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6) | M2, M3 |
+| `invalid argument`                      | a function of `random` called outside its domain (14.5)        | M2        |
+| `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5) | M3 |
+| `collection modified during iteration`  | length change of a list iterated with `for var` (9.5)          | M5        |
+| `execution budget exceeded`             | the call ran too long                                          | M8        |
+| `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack | M1, M8 |
+| `allocation budget exceeded`, `collection too large`, `string too large`, `vm size exceeded` | resource limits | M8 |
+
+The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
+the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function
+or a Java call (`java exception`, `java returned null`) has as its innermost frame the line of the script call, and as
+its cause the exception, if any, whatever the exception's own stack trace. When a host function or a Java method calls
+back into the VM and that nested call traps, the trap passes through the Java code unchanged, unless that code
+catches it, and ends the script call that called it too.
+
+*(M2, M3)* JVM errors (`Error`) thrown by Java code are not traps: an `AssertionError` or an `OutOfMemoryError` from a
+host function or a Java method, or an `ExceptionInInitializerError` from a class's static initialiser, reaches the
+host as it is, without a script stack trace or a module at fault. The one exception is a stack overflow, the
+`call depth exceeded` trap below.
+
+**State after a trap.** Apart from the all-or-nothing installation of a module (section 2), a trap undoes nothing:
+what the script wrote to its variables and to Java objects before the trap stays, and what a host function or a Java
+method did before it threw is the host's.
+
+**Call depth before M8.** Until M8 counts call depth, `call depth exceeded` is raised when script code overflows the
+JVM's thread stack, so runaway recursion still reaches the host as a trap. The depth at which it happens depends on
+the thread's stack size and on whether the JVM interpreted or compiled the frames, so it is not the same on every
+machine; scripts that stay within the stack behave identically everywhere. The overflow can also strike inside host
+code a script calls (the print sink, a host function, a Java method), leaving that code's state half-updated. If it
+strikes in the static initialiser of a host class that Java code uses for the first time, the JVM marks that class
+unusable for the rest of the process; the engine initialises the declared classes when it is built for that reason,
+but the classes they use in turn cannot all be found. The trap's script stack trace comes from the JVM's, which keeps
+at most 1024 frames by default, so the outermost frames of a deep recursion may be missing.

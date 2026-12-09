@@ -6,7 +6,7 @@ import be.imgn.script.internal.runtime.support.Linkage;
 import java.util.List;
 import java.util.Map;
 
-/// Defines a compiled unit in its own class loader (DESIGN.md 5.3).
+/// Defines a compiled unit in its own class loader (`docs/design/05-03-class-loading.md` 5.3).
 final class ModuleInstaller {
 
     private static final Module ENGINE_MODULE = ModuleInstaller.class.getModule();

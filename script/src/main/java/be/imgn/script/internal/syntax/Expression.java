@@ -21,7 +21,8 @@ public sealed interface Expression {
     /// A block or an `if` used where an expression is expected.
     sealed interface ControlExpression extends Expression {}
 
-    /// An `i32` literal, already negated when a `-` was written directly before it (LANGUAGE.md 3.3).
+    /// An `i32` literal, already negated when a `-` was written directly before it
+    /// (`docs/language/03-lexical-structure.md` 3.3).
     record IntegerLiteral(int value, SourceSpan span) implements Literal {}
 
     record FloatLiteral(float value, SourceSpan span) implements Literal {}

@@ -1,8 +1,8 @@
 package be.imgn.script.internal.runtime.support;
 
-/// The `i32` operations that can trap (LANGUAGE.md 6.2). Generated code calls these instead of emitting `idiv` and
-/// `irem` directly, so that division by zero is a [be.imgn.script.ScriptTrap] rather than an `ArithmeticException`.
-/// The JIT inlines them.
+/// The `i32` operations that can trap (`docs/language/06-expressions.md` 6.2). Generated code calls these instead
+/// of emitting `idiv` and `irem` directly, so that division by zero is a [be.imgn.script.ScriptTrap] rather than an
+/// `ArithmeticException`. The JIT inlines them.
 public final class IntegerArithmetic {
 
     private IntegerArithmetic() {}

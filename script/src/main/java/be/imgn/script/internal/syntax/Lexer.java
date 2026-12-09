@@ -13,7 +13,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
-/// Turns a source text into tokens (LANGUAGE.md 3), reporting lexical errors and continuing after them.
+/// Turns a source text into tokens (`docs/language/03-lexical-structure.md` 3), reporting lexical errors and
+/// continuing after them.
 ///
 /// The token list always ends with [TokenKind#END_OF_FILE]. A malformed token becomes a [TokenKind#BAD_TOKEN] with
 /// exactly one diagnostic; the parser does not report anything more about it.

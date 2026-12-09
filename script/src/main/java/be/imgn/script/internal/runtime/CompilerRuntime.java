@@ -43,7 +43,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/// The allowlist of what generated code may reference besides the classes declared on the engine (DESIGN.md 5.4).
+/// The allowlist of what generated code may reference besides the classes declared on the engine
+/// (`docs/design/05-04-compiler-runtime-allowlist.md` 5.4).
 ///
 /// It is the single source of truth for three users: the code generator emits only these references, the script class
 /// loader resolves only these classes, and the sandbox audit rejects any other reference in a generated class. The

@@ -32,7 +32,8 @@ final class ValueTypes {
 
     private JavaValueType undeclared(Class<?> type, boolean nullable) {
         if (type.isArray()) {
-            // Arrays are never script types (LANGUAGE.md 10), whatever their element type.
+            // Arrays are never script types (`docs/language/10-java-integration.md` 10), whatever their element
+            // type.
             var opaqueClass = isAccessible(type) ? type : Object.class;
             return new JavaValueType.Opaque(type, opaqueClass, nullable);
         }

@@ -1,7 +1,7 @@
 package be.imgn.script.internal.runtime.support;
 
-/// The canonical text forms of values (LANGUAGE.md 6.10), used by `print`. Each is exactly specified by the JDK, so
-/// the text is the same on every machine.
+/// The canonical text forms of values (`docs/language/06-expressions.md` 6.10), used by `print`. Each is exactly
+/// specified by the JDK, so the text is the same on every machine.
 public final class TextForms {
 
     private TextForms() {}

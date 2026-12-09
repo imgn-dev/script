@@ -7,7 +7,7 @@ test suite (`script/src/test/scripts/`), and `ScriptSuiteCoverageTest` checks th
 code.
 
 A diagnostic is shown on one line as `source:line:column: error CODE: message` (`Diagnostic.toString()`), or in a
-terminal with the source line and carets under the problem (`Diagnostic.render()`, DESIGN.md 3.6). The diagnostics of a
+terminal with the source line and carets under the problem (`Diagnostic.render()`, [design 3.6](design/03-06-diagnostics.md)). The diagnostics of a
 snippet have the source name `<snippet>`, and lines and columns within its text. Every list of diagnostics the API
 returns is in source order.
 
@@ -37,7 +37,7 @@ print("never closed);
 
 ### E0004
 
-`invalid escape sequence '\q'`: a backslash followed by a character that is not an escape (LANGUAGE.md 3.3).
+`invalid escape sequence '\q'`: a backslash followed by a character that is not an escape ([language 3.3](language/03-lexical-structure.md)).
 
 ### E0005
 
@@ -140,7 +140,7 @@ the VM nor a predeclared name. For a path such as `characters.current.MOD`, the 
 There are no implicit conversions. On Java references, only `==` and `!=` apply: between two declared class types of
 which one is assignable to the other (identity), between `string?` and `string` or `string?` (content), and between
 a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opaque values and `name == null` for a
-`name` that cannot be null are this error (LANGUAGE.md 6.3).
+`name` that cannot be null are this error ([language 6.3](language/06-expressions.md)).
 
 ### E0203
 
@@ -186,10 +186,10 @@ across several methods. A snippet compiles to one method, estimated like a funct
 
 `expected a value of type 'f32', found 'i32'`: a value of the wrong type where one type is required: an
 initialiser with a type annotation, an assigned value, a condition (`bool`). There are no implicit conversions: the
-value's type must be the required type or assignable to it (LANGUAGE.md 4.4), so a `Hero?` or `null` is not a `Hero`,
+value's type must be the required type or assignable to it ([language 4.4](language/04-types.md)), so a `Hero?` or `null` is not a `Hero`,
 and an `Entity` is not a `Hero`.
 A value stored in a Java field must have a type whose Java class the field's type accepts, and is `null` or a
-nullable value only for a nullable field (LANGUAGE.md 10.6). A Java parameter or field of type `short`, `byte` or
+nullable value only for a nullable field ([language 10.6](language/10-java-integration.md)). A Java parameter or field of type `short`, `byte` or
 `char` takes an argument form or a Java value of a type it accepts: `expected a value of type 'short', found 'i32'`.
 An `Ok` or `Err` pattern of `if let` matches a `Result` only, so on any other value, a nullable one included, it
 is `expected a value of type 'Result', found 'Hero?'`. Conversely a name or `_` pattern tests for `null`, so on a
@@ -309,10 +309,10 @@ that name. For a global namespace, the message names its path: `'character.curre
 members of milestone 1 are `i32.min`, `i32.max`, the constants of `f32` (`f32.nan`, `f32.infinity`, `f32.max`,
 `f32.min`, `f32.minPositive`, `f32.epsilon`), `isNaN()` and `isFinite()` on `f32` values, `length` and the string
 methods (`substring`, `contains`, `startsWith`, `endsWith`, `trim`) on `string` values, and the functions and
-constants of `math` (LANGUAGE.md 14.3). Milestone 2 adds the functions of `random`: `nextI32`, `nextF32` and
-`range` (LANGUAGE.md 14.5); scripts cannot seed the generator, so `random.seed(1)` is this error.
+constants of `math` ([language 14.3](language/14-standard-library.md)). Milestone 2 adds the functions of `random`: `nextI32`, `nextF32` and
+`range` ([language 14.5](language/14-standard-library.md)); scripts cannot seed the generator, so `random.seed(1)` is this error.
 For a declared Java class, the member is looked up among the visible members of the class and its declared
-supertypes (LANGUAGE.md 10.3): `'Monster' has no member 'create'`. A member that only an undeclared class declares
+supertypes ([language 10.3](language/10-java-integration.md)): `'Monster' has no member 'create'`. A member that only an undeclared class declares
 (`toString` or `getClass` of `Object`, a method of an undeclared superclass), a member the declaration hides or does
 not expose, and a member with a type scripts cannot use are not visible. A static method of a superclass is not a
 member of its subclasses: call it through the class that declares it. An opaque value has no members at all

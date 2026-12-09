@@ -1,6 +1,7 @@
 package be.imgn.script.internal.syntax;
 
-/// The binary operators the parser knows, with their precedence levels from LANGUAGE.md 6.1 (higher binds tighter).
+/// The binary operators the parser knows, with their precedence levels from `docs/language/06-expressions.md` 6.1
+/// (higher binds tighter).
 ///
 /// Comparison and equality operators are not associative: at most one of each level may appear in a row
 /// (`a < b < c` is an error), which [#isChainable()] tells the parser.
@@ -54,7 +55,8 @@ public enum BinaryOperator {
         return text == null ? name() : text;
     }
 
-    /// The precedence levels of LANGUAGE.md 6.1; level 5 is the range operators, which the parser handles itself.
+    /// The precedence levels of `docs/language/06-expressions.md` 6.1; level 5 is the range operators, which the
+    /// parser handles itself.
     private static final class Precedence {
         static final int OR = 1;
         static final int AND = 2;

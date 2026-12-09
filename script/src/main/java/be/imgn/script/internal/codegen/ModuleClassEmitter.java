@@ -16,11 +16,11 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import java.util.function.Consumer;
 
-/// Generates the class of a module (DESIGN.md 3.5): a public final class `script.<module>` with no fields and no
-/// constructor, whose static method `$initialize` runs the module's top-level statements, with one static method
-/// per function ([FunctionEmitter]), and one private static method `$init$<name>` per module variable that computes
-/// its initial value (design 2.4). State lives in the VM, never in the class: the code reaches the VM's objects
-/// through the unit's linkage list, built while the class is generated.
+/// Generates the class of a module (`docs/design/03-05-emitter.md` 3.5): a public final class `script.<module>`
+/// with no fields and no constructor, whose static method `$initialize` runs the module's top-level statements,
+/// with one static method per function ([FunctionEmitter]), and one private static method `$init$<name>` per module
+/// variable that computes its initial value (design 2.4). State lives in the VM, never in the class: the code
+/// reaches the VM's objects through the unit's linkage list, built while the class is generated.
 public final class ModuleClassEmitter {
 
     /// The package of every generated class.

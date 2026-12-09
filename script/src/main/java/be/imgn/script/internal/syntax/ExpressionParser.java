@@ -26,8 +26,8 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/// Parses expressions: precedence climbing for binary operators (LANGUAGE.md 16.1), then prefix operators, postfix
-/// calls and primaries.
+/// Parses expressions: precedence climbing for binary operators (`docs/language/16-grammar-summary.md` 16.1), then
+/// prefix operators, postfix calls and primaries.
 ///
 /// Each nesting level costs few stack frames (design 8.4): a parenthesis level is four ([#parseBinary(int)],
 /// [#parseUnary()], [#parsePrimary()], [#parseParenthesized()]), so that the deepest expression the nesting limit
@@ -43,7 +43,8 @@ final class ExpressionParser {
 
     private static final int LOWEST_PRECEDENCE = 1;
 
-    /// The level of `..` and `..=` (LANGUAGE.md 6.1): above comparisons, below the bitwise operators.
+    /// The level of `..` and `..=` (`docs/language/06-expressions.md` 6.1): above comparisons, below the bitwise
+    /// operators.
     private static final int RANGE_PRECEDENCE = 5;
 
     /// Below every precedence, for a token that is not a binary or range operator.

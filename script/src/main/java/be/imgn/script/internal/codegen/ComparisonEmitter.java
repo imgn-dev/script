@@ -9,7 +9,8 @@ import java.util.EnumMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// Emits comparisons and equality (LANGUAGE.md 6.3; string ordering, design 6.1), leaving `1` or `0` on the stack.
+/// Emits comparisons and equality (`docs/language/06-expressions.md` 6.3; string ordering, design 6.1), leaving `1`
+/// or `0` on the stack.
 ///
 /// `f32` comparisons need care with NaN. `fcmpl` pushes -1 and `fcmpg` pushes 1 when an operand is NaN, so `<` and
 /// `<=` use `fcmpg` (NaN then fails `< 0` and `<= 0`) and `>`, `>=`, `==`, `!=` use `fcmpl` (NaN fails `> 0`, `>= 0`

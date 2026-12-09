@@ -14,7 +14,8 @@ import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/// Binds expressions used as values: resolves names, checks operand types and resolves operators (LANGUAGE.md 6).
+/// Binds expressions used as values: resolves names, checks operand types and resolves operators
+/// (`docs/language/06-expressions.md` 6).
 ///
 /// One mistake gives one diagnostic: an expression with an error has the error type, and no diagnostic is ever
 /// reported about an expression of the error type (as an operand, a printed value, a callee or an initialiser).

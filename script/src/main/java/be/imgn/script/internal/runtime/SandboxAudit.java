@@ -43,8 +43,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
-/// Checks that a generated class references nothing outside the sandbox (DESIGN.md 5.4) of the engine it was compiled
-/// for (milestone 3 design 9.2).
+/// Checks that a generated class references nothing outside the sandbox
+/// (`docs/design/05-04-compiler-runtime-allowlist.md` 5.4) of the engine it was compiled for (milestone 3 design
+/// 9.2).
 ///
 /// It walks the class's constant pool, its bootstrap methods, its own declarations and its code, and reports every
 /// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type
@@ -239,8 +240,9 @@ public final class SandboxAudit {
         }
     }
 
-    /// Generated classes extend `Object` and implement nothing, so that they inherit no member and initialise no other
-    /// class, and they hold no state (DESIGN.md 5.2): no fields, no static initialiser, and no native methods.
+    /// Generated classes extend `Object` and implement nothing, so that they inherit no member and initialise no
+    /// other class, and they hold no state (`docs/design/05-02-generated-code-and-vm-state.md` 5.2): no fields, no
+    /// static initialiser, and no native methods.
     private void auditDeclarations() {
         var superclass = classModel.superclass().map(ClassEntry::asSymbol);
         if (!superclass.equals(Optional.of(ConstantDescs.CD_Object))) {

@@ -2,8 +2,9 @@ package be.imgn.script.internal.runtime.support;
 
 import org.jspecify.annotations.Nullable;
 
-/// String operations that create strings. Generated code creates strings only through this class, which is where the
-/// string-size cap and the allocation budget are enforced (DESIGN.md 5.7, milestone 8).
+/// String operations that create strings. Generated code creates strings only through this class, which is where
+/// the string-size cap and the allocation budget are enforced (`docs/design/05-07-resource-limits.md` 5.7,
+/// milestone 8).
 public final class Strings {
 
     private Strings() {}

@@ -8,10 +8,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/// The boundary types of an engine (milestone 3 design 2.4, DESIGN.md 5.4): the undeclared classes that the
-/// visible members mention and script code can access, which generated code may name in descriptors and class
-/// entries but never as the owner of a member reference. For an array type, its element type is the boundary
-/// type. [String] is a script type, not a boundary type.
+/// The boundary types of an engine (milestone 3 design 2.4, `docs/design/05-04-compiler-runtime-allowlist.md` 5.4):
+/// the undeclared classes that the visible members mention and script code can access, which generated code may
+/// name in descriptors and class entries but never as the owner of a member reference. For an array type, its
+/// element type is the boundary type. [String] is a script type, not a boundary type.
 final class BoundaryTypes {
 
     private BoundaryTypes() {}

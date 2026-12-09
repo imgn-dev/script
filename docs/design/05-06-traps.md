@@ -1,0 +1,139 @@
+### 5.6 Traps *(M0 minimal, M1, M2, M3, M8)*
+
+A trap is a `ScriptTrap` (a `RuntimeException`) with a `TrapKind`, a message, the module at fault, a script stack trace
+and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw
+them. The script stack trace is computed from the Java stack trace by keeping the frames whose class loader name marks
+a unit loader (5.3) and mapping them to module, function and line through the `SourceFile` and `LineNumberTable`
+attributes; a snippet's frames name `<snippet>` as module and function, and a module's `$initialize` and `$init$`
+methods `<module initialiser>`. Integer division and remainder compile to calls of small runtime helpers
+(`IntegerArithmetic.divide(int, int)`) that test for zero and trap before dividing; the JIT inlines them, the trap is
+precise, and the JVM's own `ArithmeticException` never occurs. `Strings.substring` checks its bounds the same way and
+traps with `index out of bounds` (M1), and `DeterministicRandom` its arguments, trapping with `invalid argument` (M2).
+
+**Host entries (M2).** Every way the host enters script code goes through one **host entry** wrapper
+(`HostEntry.wrap`): a module initialiser, a typed entry point (`Vm.function`), a boxed call (`Vm.call`), a snippet
+handle and `Vm.evaluate`. It is built from `MethodHandles` combinators (`catchException`), so no Java code catches the
+error it handles, and it is where M8 will reset per-call bookkeeping (budgets, iteration counts). A `ScriptTrap` passes
+through it unchanged. A host function that calls back into the VM makes a nested entry; nested entries share nothing
+in M2.
+
+**Call-depth fallback (M1).** Until M8 counts call depth (5.7), a `StackOverflowError` raised by script code is caught
+by the host entry, after the stack has unwound, and becomes a `call depth exceeded` trap (`CallDepth.trap`) whose
+cause is the error. The trap copies its cause's Java stack trace, so its script stack trace is the overflow's; the JVM
+keeps at most 1024 frames of it by default, so the outermost frames of a deep recursion may be missing. The fallback
+has two weaknesses that M8's counted limit removes: the depth at which recursion traps depends on the thread's stack
+size and on whether frames are interpreted or compiled, so it differs between machines; and the overflow can strike
+inside host code a script calls (the `PrintSink`, a host function), leaving host state half-updated. M8's limit must
+therefore be on by default and leave enough stack for host code.
+
+**Host functions (M2).** A host function's call site target (5.5) is wrapped by `HostCallAdapter`: a
+`java.lang.Exception` it throws becomes a `java exception` trap whose cause is the exception, and a `null` it returns
+for a `String` or a declared class (M3) a `java returned null` trap, raised right after the call, so no `null` reaches
+script code. A `ScriptTrap` it throws (a nested entry that trapped) passes through unchanged. JVM errors are not
+caught. These traps are created in the handler, while the script frames that called the host function are still on the
+stack, and take **their own** stack trace, so the innermost script frame is the calling line and the module at fault
+the caller's. The exception's own stack trace is not used: it can be empty (HotSpot throws preallocated exceptions
+without a trace in hot code, `OmitStackTraceInFastThrow`, and exceptions can disable their trace) or belong elsewhere
+(an exception created on another thread and rethrown). M3's Java calls produce the same traps (below). Only
+`call depth exceeded` takes its cause's trace, because it is created at the host entry after the stack has unwound.
+
+**Runtime warm-up (M1, M2, M3).** A `StackOverflowError` thrown while the JVM runs a class's static initialiser
+marks that class as failed for the rest of the process. A hostile script could recurse to near the end of the
+stack and then make the first call that initialises a class (a trap class, or the JDK's float formatting behind
+`Float.toString`). So the runtime support classes have no static initialisers (a test reads their class files to
+check it), and `RuntimeWarmUp` runs once per process, from the static initialiser of a holder class `WarmUp` that
+the first `VmRuntime` triggers, before any script runs: it calls every support method generated code can reach on
+every path (each `TextForms.of`, each `Strings` method on Latin-1 and UTF-16 strings, the `String` members of the
+allowlist, each `DeterministicMath` function, the trapping paths of the division helpers and `substring`, `print`
+through a `VmServices`, and the accessors of each cell class), and creates a trap of each kind, so that every class
+behind them, the JDK's included, is initialised and linked; `sin`, `cos` and `tan` also run on a large angle, whose
+reduction needs classes of its own. It then compiles a tiny module and installs it through a `VmRuntime` of its own,
+as a VM installs any module; the module prints, calls a function, reads and writes a module variable of each type, and
+traps, which links what only generated code reaches: the dynamic constants of the VM's services and of the cells (5.2),
+whose bootstrap links method handles, the variables' initialiser methods, and script stack traces with frames. Since
+M2 the module also reads and writes a global variable, draws from `random` and calls host functions (one that throws,
+one that returns `null`, one redefined while the module runs); the warm-up then calls an exported function through a
+typed entry point and a boxed call, and calls a snippet handle of each result shape and evaluates a snippet of each,
+before and after redefinitions invalidate the snippets' switch point, so that both relink paths run. What the warm-up
+cannot cover is done at the host's depth: a host function of a new call shape is pre-linked when it is defined (5.5),
+and a snippet's class is initialised when it is installed, not at a handle's first call. What remains is documented on
+`Vm` as the host's choice: compiling deep in a recursion (loading a module, evaluating a text no cache holds, a handle
+relinking after a definition it used was retired), and the first call of a `vm.function` proxy of a new method type.
+`RuntimeWarmUpTest` checks that every support method of the allowlist is called; `WarmUpCoverageTest` logs class
+initialisation in a child JVM and checks that, after the warm-up, calling every support method with extreme arguments
+(NaN, infinities, subnormals, huge angles, empty and UTF-16 strings, out-of-range indexes) and running an installed
+module that prints, calls functions, traps and overflows the stack initialises no class; nor does running, deep in
+a recursion, global variables, host functions of the warm-up's shapes and of new ones (VM and engine level, normal
+and trapping), host functions that call back into the module and call snippet handles of each result shape across an
+invalidation, and evaluations. A test in an interpreted-only child JVM finds the edge of the stack with calls that
+skip the helpers, then calls a script function that traps and calls every helper (with a module variable and a host
+function) from just above the edge downward, one depth at a time, so that the first call to reach the helpers runs them
+at the edge; it then checks that the VM and a new VM still run every helper and trap normally.
+
+*(M3)* Declared classes are initialised when the engine is built (5.15), on the host's thread. The warm-up's runtime
+comes from a VM of an internal engine that declares `WarmUpTarget` and its nested exception `Refusal`, a small
+class of the runtime support package (declared through the internal `declareRuntimeSupportClass`, which skips the
+export check for that package only; the public `declareClass` rejects it), with mappings of a `string` error and of a
+declared error. A module of Java calls constructs it, calls its instance and static methods, reads its
+`static final` field, takes an `Ok` and an `Err` of each kind of mapping, and uses a `ReferenceCell` variable; its
+exported functions, called with boxed calls, trap through an unmapped exception, an exception a mapped call does not
+match, and a `null` result. The support methods of M3 run on every path (each `JavaConversions` method in and out of
+range, `checkReturned`, `trap` with a trap and an exception, `messageOf` with and without a message, `matches`). The
+module writes no field, since main code has no public non-final field (1.2); field instructions call no support code,
+and `WarmUpCoverageTest` shows that construction, method calls, instance and static field reads, writes and compound
+assignments, `if let` over a nullable `ReferenceCell` variable, each conversion form, both kinds of mapping and the
+trapping paths (an unmapped exception, a `null` result, a conversion out of range, an exception a mapping does not
+match), first run deep in a recursion, initialise no class. The Java module takes the first `newVm` of a process from
+about 113 ms to 135 ms, and saves about 5 ms on the host's first module with Java calls (milestone 3 plan, amendment
+59).
+
+**Java boundary (M3).** Each call of a Java method or constructor is covered by its own exception-table entry emitted
+in the generated code, catching `java.lang.Exception` (3.5); the catch is never written in Java (1.3). The handler of
+an unmapped call is `JavaBoundary.trap(Exception)`, which returns the exception itself when it is a `ScriptTrap` (a
+nested entry that trapped passes through unchanged) and otherwise a new `java exception` trap whose cause is the
+exception, which the handler throws. The trap is created in the handler, inside the script method, while the script
+frames are on the stack, so its script stack trace is taken there, like a host function's (above), and its innermost
+frame is the line of the call. The handler of a mapped call (only as the scrutinee of an `if let`) first asks the
+member's `ExceptionMapping` (a linkage constant, 5.2) whether the exception is mapped, `matches` testing
+`isInstance` against the mapped classes, which may be undeclared, so generated code never names them; a mapped
+exception becomes the `Err` arm, any other goes to the same trapping sequence. `ExceptionMapping` holds the classes
+in an array, so `matches` uses no iterator class. A trap type can never be mapped: `mapException` rejects
+`ScriptTrap` and its supertypes (`RuntimeException`, `Exception`), so `matches` is false for a trap and it passes
+through. A value returned from Java, or read from a Java field, under a non-null declaration is checked right after
+the instruction by `JavaBoundary.checkReturned`, so a `null` never travels into script code. Field instructions have
+no handler: they cannot throw an `Exception`.
+
+JVM errors (`Error`) are not caught: generated code catches only `Exception`, and `StackOverflowError` becomes
+`call depth exceeded` only at the host entry, after the stack has unwound (above). So an `AssertionError` or
+`OutOfMemoryError` a host method throws, or an `ExceptionInInitializerError` or `NoClassDefFoundError` from a host
+class, reaches the host as it is, without a script stack or module attribution, and M8's fault counts will not see it.
+Catching `Throwable` would turn errors the VM may not survive into script traps; trapping the errors that are not
+`VirtualMachineError` or `LinkageError` would attribute more failures to modules, but some (an `AssertionError` of a
+broken host invariant) are not the script's fault either, so M8 revisits it with its fault hooks. **Until M8**, a
+hostile script can also recurse to near the end of the stack and then call a Java method whose code makes the first
+use of a host class that is not declared (a helper of a declared class): a `StackOverflowError` in its static
+initialiser breaks that class for the rest of the process. Declared classes are initialised when the engine is built
+for that reason (5.15), but their dependencies cannot all be found; M8's counted depth, which keeps a margin for host
+code, removes the problem.
+
+**Nested entries (M2, M3, M6).** Java code called by a script may call back into the VM (a host function, M2, a method
+of a declared class, M3, or a script function passed as a Java functional interface, M6). A `ScriptTrap` that crosses
+a Java call on its way out is rethrown unchanged by the boundary handler, never wrapped as a `java exception` trap, so
+it keeps its kind and module. A trap ends every script frame up to the Java code that called into the VM; if that Java
+code does not catch it (it is a `RuntimeException`), it continues through the enclosing script call, which ends too, up
+to the outermost host call. From M8, nested entries share the VM's execution budget, call depth count and transaction;
+per-call bookkeeping is reset when the outermost entry unwinds. A Java exception mapped to `Result<T, E>` has as `E`
+the first declared class on the superclass chain of the mapped type that is a supertype of every type mapped for that
+member, or else `string` (its message, or its class's simple name when it has none, from `JavaBoundary.messageOf`,
+whose own handler traps if the host's `getMessage()` throws).
+
+**State after a trap.** The VM stays consistent: every runtime structure finishes or undoes its own operation before
+a trap can be thrown, and per-call bookkeeping (iteration counts, 4.3; call depth) is reset when the call unwinds.
+
+**Transactional calls (M8)** must cost nothing when not used. Plan of record: a unit is compiled in a second, *logging*
+variant on first transactional use, in which every write to a cell or collection records the old value in the VM's undo
+log; a transactional call enters through the logging variants of the functions it reaches (they call each other's
+logging variants), and ordinary calls never execute a logging write. Writes made by Java code (to Java objects or
+host-owned arrays) are not undone. A `SwitchPoint` guard is rejected: starting a transaction would invalidate it and
+deoptimise every unit, and it cannot be reset. M8 measures the variant approach against a plain VM-field branch and
+records the numbers.
