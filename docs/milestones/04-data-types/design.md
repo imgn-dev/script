@@ -13,9 +13,13 @@ Milestone 4 gives scripts value types that never allocate. It delivers what the 
 7. **record mapping at the Java boundary**: Java records the host declares as structs, converted at each crossing
    (section 8).
 
-LANGUAGE.md (4, 5.4–5.7, 6.3, 8, 10.9, 14.4, 16) and DESIGN.md (3.4, 3.5, 4.1, 4.4, 5.2) already draft most of this.
-This document decides what they leave open and records where M4 departs from them; both are updated when the
-milestone is implemented (section 18).
+The language reference (`docs/language/04-types.md` 4, `docs/language/05-declarations.md` 5.4–5.7,
+`docs/language/06-expressions.md` 6.3, `docs/language/08-pattern-matching.md` 8, `docs/language/10-java-integration.md`
+10.9, `docs/language/14-standard-library.md` 14.4, `docs/language/16-grammar-summary.md` 16) and the design
+(`docs/design/03-04-lowering.md` 3.4, `docs/design/03-05-emitter.md` 3.5, `docs/design/04-data-layout.md` 4.1 and
+4.4, `docs/design/05-02-generated-code-and-vm-state.md` 5.2) already draft most of this. This document decides what
+they leave open and records where M4 departs from them; both are updated when the milestone is implemented (section
+18).
 
 **Scope cut with M5 and M6.** Struct arrays, columns, lists and maps are M5: M4 values live in locals, parameters,
 returns, module and global variables, and fields of other structs and sum types. Exporting types, importing them,
@@ -36,17 +40,17 @@ type               = named-type , [ "?" ] ;
 named-type         = identifier , [ "<" , type , { "," , type } , ">" ] ;
 ```
 
-LANGUAGE.md 5.4 changes in two places: fields come first, separated by commas with an optional trailing comma (as
-enum variants and arguments are), and a struct has at least one field (E0114). A struct is declared at the top level
-of a module only (E0110, also in a snippet); it is visible in the whole module, before and after its declaration, like
-a function. Its name follows the rules of top-level names (E0214 for a duplicate, E0215 for a predeclared name), and
-shares their namespace: a struct and a function cannot have the same name.
+`docs/language/05-declarations.md` 5.4 changes in two places: fields come first, separated by commas with an optional
+trailing comma (as enum variants and arguments are), and a struct has at least one field (E0114). A struct is declared
+at the top level of a module only (E0110, also in a snippet); it is visible in the whole module, before and after its
+declaration, like a function. Its name follows the rules of top-level names (E0214 for a duplicate, E0215 for a
+predeclared name), and shares their namespace: a struct and a function cannot have the same name.
 
 Field types: `i32`, `f32`, `bool`, `string`, `string?`, declared Java class types and their nullable forms, opaque
 types, other structs, sum types, `Option`, `Result` and the vector types. A default is a constant expression of the
-field's type (5.2 of LANGUAGE.md; E0226 otherwise), or `null` for a nullable field. Type arguments are written only
-on `Option` and `Result` (E0277 for a wrong count, or arguments on any other type); `>>` closing two type argument
-lists is split by the parser.
+field's type (`docs/language/05-declarations.md` 5.2; E0226 otherwise), or `null` for a nullable field. Type arguments
+are written only on `Option` and `Result` (E0277 for a wrong count, or arguments on any other type); `>>` closing two
+type argument lists is split by the parser.
 
 ### 1.2 Construction
 
@@ -58,19 +62,21 @@ field-initialiser = identifier , [ ":" , expression ] ;
 `Money { cents: 250 }`. Every field without a default is given (E0260 names the first missing one), no field twice
 (E0261), no unknown field (E0230). The initialisers are evaluated **in written order**, then the omitted fields take
 their defaults. The shorthand `Point { x, y }` reads the variables `x` and `y`. A construction is an expression; in a
-head expression it needs parentheses (LANGUAGE.md 16). The parser reads `path {` as a construction everywhere except
-in a head expression; this is the only new ambiguity, and the restriction already resolves it.
+head expression it needs parentheses (`docs/language/16-grammar-summary.md` 16). The parser reads `path {` as a
+construction everywhere except in a head expression; this is the only new ambiguity, and the restriction already
+resolves it.
 
 ### 1.3 Value semantics and equality
 
 A struct value is its fields. Assignment, argument passing, returning and storing copy it; nothing can observe two
 places sharing one value. There is no `null` struct and no `T?` of a struct (E0253, unchanged).
 
-`==` and `!=` compare field by field in declaration order, each with its own type's `==` (6.3 of LANGUAGE.md):
-`f32` fields with IEEE comparison (so a struct holding a NaN is not equal to itself), `string` by content, Java
-references by identity. They exist only when every field's type has `==`; otherwise E0202 names the field
-(`operator '==' cannot be applied to 'Spawn' and 'Spawn': field 'handle' has no '=='`). Equality evaluates every
-comparison (no short-circuit): the result is the same and the code has no branches for the JIT to mispredict.
+`==` and `!=` compare field by field in declaration order, each with its own type's `==`
+(`docs/language/06-expressions.md` 6.3): `f32` fields with IEEE comparison (so a struct holding a NaN is not equal to
+itself), `string` by content, Java references by identity. They exist only when every field's type has `==`; otherwise
+E0202 names the field (`operator '==' cannot be applied to 'Spawn' and 'Spawn': field 'handle' has no '=='`). Equality
+evaluates every comparison (no short-circuit): the result is the same and the code has no branches for the JIT to
+mispredict.
 
 ### 1.4 Fields and mutation
 
@@ -95,16 +101,16 @@ called on any value of the type, `money.dollars()`, including temporaries (`(a +
 operators share the struct's member namespace (E0214). A method cannot be called through the type (`Money.dollars`
 is E0231). Methods may be recursive and may call each other and the module's functions, which may call them.
 
-`fn toString(self) -> string` gives the type a text form: `print`, `string(...)` and interpolation call it (6.9 and
-6.10 of LANGUAGE.md). Any other signature for a method named `toString` is E0268. A struct without it has no text
-form (E0205, E0232).
+`fn toString(self) -> string` gives the type a text form: `print`, `string(...)` and interpolation call it
+(`docs/language/06-expressions.md` 6.9 and 6.10). Any other signature for a method named `toString` is E0268. A struct
+without it has no text form (E0205, E0232).
 
 ### 1.6 Strings and Java objects in structs
 
 A field of a reference type (`string`, `string?`, a Java class, nullable or not, an opaque type) holds a reference,
 copied with the struct: the Java object itself is shared, as it is between two variables. `==` on such fields follows
-LANGUAGE.md 6.3 (content for strings, identity for declared classes, none for opaque types). A non-null field never
-holds `null`: every value written to it comes from an expression of its non-null type.
+`docs/language/06-expressions.md` 6.3 (content for strings, identity for declared classes, none for opaque types). A
+non-null field never holds `null`: every value written to it comes from an expression of its non-null type.
 
 ### 1.7 Recursion and size limits
 
@@ -133,9 +139,9 @@ variant          = identifier , [ "{" , variant-field , { "," , variant-field } 
 variant-field    = identifier , ":" , type ;
 ```
 
-As LANGUAGE.md 5.5, with the declaration rules of 1.1. Variant fields have no defaults. Variant names are unique in
-the enum (E0214) and are not top-level names: they are reached through the enum (`Outcome.Hit`), so two enums may
-share variant names. The predeclared `Some`, `None`, `Ok` and `Err` cannot name a variant (E0215).
+As `docs/language/05-declarations.md` 5.5, with the declaration rules of 1.1. Variant fields have no defaults. Variant
+names are unique in the enum (E0214) and are not top-level names: they are reached through the enum (`Outcome.Hit`), so
+two enums may share variant names. The predeclared `Some`, `None`, `Ok` and `Err` cannot name a variant (E0215).
 
 ### 2.2 Construction
 
@@ -162,11 +168,12 @@ They stay **two types**:
 - `Option<T>` is the script's sum type `Some(T) | None`, for any `T`, references included. It is matched with
   `Some(p)` and `None`.
 
-No conversion between them is implicit, and neither pattern family applies to the other (E0210). The reasons: `T?`
-is free at the boundary (it is the Java reference), while `Option` has its own tag; unifying them would make `_` and
-name patterns mean "not null" in one type and "anything" in its alias, or would change M3's `if let` meaning; and
-`i32?`, which the unification would admit, would be a third spelling of the same thing. LANGUAGE.md recommends `T?`
-for values that come from Java and `Option<T>` for script values; `match x { null => None, v => Some(v) }` converts.
+No conversion between them is implicit, and neither pattern family applies to the other (E0210). The reasons: `T?` is
+free at the boundary (it is the Java reference), while `Option` has its own tag; unifying them would make `_` and name
+patterns mean "not null" in one type and "anything" in its alias, or would change M3's `if let` meaning; and `i32?`,
+which the unification would admit, would be a third spelling of the same thing. `docs/language/05-declarations.md` 5.6
+recommends `T?` for values that come from Java and `Option<T>` for script values;
+`match x { null => None, v => Some(v) }` converts.
 
 ### 3.2 `Result<T, E>` is a value
 
@@ -179,12 +186,12 @@ expected type (3.4).
 
 ### 3.3 Mapped Java calls
 
-A call of a Java method or constructor with mapped exceptions has type `Result<T, E>` (M3, LANGUAGE.md 10.7), and is
-now an ordinary expression of that type: it can be stored, passed, returned, matched with `match` (both outcomes of
-one call, the M3 deferral) or `if let`. At run time the result is materialised into its scalars by the call's own
-exception handler, without allocation (7.8). A void method gives `Result<unit, E>`, whose `Ok` matches only `Ok(_)`
-(E0256, unchanged); its type cannot be written, so it can be stored in a local but not declared as a parameter or a
-return type.
+A call of a Java method or constructor with mapped exceptions has type `Result<T, E>` (M3,
+`docs/language/10-java-integration.md` 10.7), and is now an ordinary expression of that type: it can be stored, passed,
+returned, matched with `match` (both outcomes of one call, the M3 deferral) or `if let`. At run time the result is
+materialised into its scalars by the call's own exception handler, without allocation (7.8). A void method gives
+`Result<unit, E>`, whose `Ok` matches only `Ok(_)` (E0256, unchanged); its type cannot be written, so it can be stored
+in a local but not declared as a parameter or a return type.
 
 M3's restrictions go:
 
@@ -215,7 +222,7 @@ used for these constructors only; every other expression keeps its own type, and
 
 A block, `if` or `match` whose end cannot be reached (it returns, or every branch does) has the internal type
 `never`, assignable to every type and shown as `never` in diagnostics; it cannot be written. This removes the
-placeholder value LANGUAGE.md 6.6 asks for:
+placeholder value `docs/language/06-expressions.md` 6.6 asks for:
 
 ```
 let amount = match Numbers.parse(text) {
@@ -229,7 +236,7 @@ placeholder stay valid (the placeholder is still reported as unreachable code, W
 
 ### 3.6 Searching and parsing
 
-The two operations LANGUAGE.md defers to `Option`:
+The two operations `docs/language/06-expressions.md` (6.5, 6.8) defers to `Option`:
 
 | Member                | Result        | Meaning                                                                         |
 |-----------------------|---------------|---------------------------------------------------------------------------------|
@@ -237,15 +244,15 @@ The two operations LANGUAGE.md defers to `Option`:
 | `i32.parse(s)`        | `Option<i32>` | `-`? ASCII digits, nothing else (no `+`, no spaces), within range; else `None`  |
 | `f32.parse(s)`        | `Option<f32>` | `-`? digits [`.` digits] [(`e`\|`E`) [`+`\|`-`] digits], or `NaN`, `Infinity`, `-Infinity`; the nearest `f32` (round half to even); else `None` |
 
-`f32.parse` accepts every text form of LANGUAGE.md 6.10, so `f32.parse(string(x))` gives `x` back for every `x`
-(bit for bit apart from NaN payloads). Both reject non-ASCII digits, which `Integer.parseInt` would accept by
-Unicode version. `f32("1.5")` stays E0232.
+`f32.parse` accepts every text form of `docs/language/06-expressions.md` 6.10, so `f32.parse(string(x))` gives `x` back
+for every `x` (bit for bit apart from NaN payloads). Both reject non-ASCII digits, which `Integer.parseInt` would accept
+by Unicode version. `f32("1.5")` stays E0232.
 
 ## 4. Pattern matching
 
 ### 4.1 Grammar
 
-LANGUAGE.md 16's pattern grammar, with these additions:
+`docs/language/16-grammar-summary.md` 16's pattern grammar, with these additions:
 
 ```
 match-expression = "match" , head-expression , "{" , [ arm , { arm-separator , arm } , [ "," ] ] , "}" ;
@@ -271,7 +278,7 @@ mismatch is E0210 (`expected a value of type 'Outcome', found a pattern of 'i32'
 | `1.5`, `-0.0`, `f32.nan`   | `f32`                                               | identity rule: NaN matches NaN, `-0.0` only `-0.0` |
 | `true`, `false`            | `bool`                                              | equal value                                 |
 | `"north"`                  | `string`, `string?`                                 | equal content                               |
-| `a..b`, `a..=b`            | `i32`, `f32`, `string`, `string?`                   | `a <= x < b`, `a <= x <= b` with LANGUAGE.md 6.3's comparisons (IEEE for `f32`: never NaN, `-0.0` inside `0.0..1.0`) |
+| `a..b`, `a..=b`            | `i32`, `f32`, `string`, `string?`                   | `a <= x < b`, `a <= x <= b` with `docs/language/06-expressions.md` 6.3's comparisons (IEEE for `f32`: never NaN, `-0.0` inside `0.0..1.0`) |
 | `null`                     | `T?`                                                | `null`                                      |
 | `Type name`, `Type _`      | a Java class type or `T?` of one, opaque types      | a non-null instance of the declared class `Type`, bound with that type |
 | `Direction.NORTH`          | a declared Java enum, or `T?` of one                | that constant (identity)                    |
@@ -291,7 +298,7 @@ Rules:
   names the first missing one). `x` alone is `x: x`. A positional variant pattern has one sub-pattern per field
   (E0273).
 - **Literals and ranges.** A range must contain a value (E0272 for `5..5`, `5..=4`, a NaN bound or an empty string
-  range). Integer literals follow 3.3 of LANGUAGE.md (`-2147483648` allowed).
+  range). Integer literals follow `docs/language/03-lexical-structure.md` 3.3 (`-2147483648` allowed).
 - **Type patterns** name a declared class (E0229 otherwise) that is a subtype or supertype of the expected class, or
   an interface (E0275 `a value of type 'Item' is never a 'Monster'` for two unrelated classes). They never match
   `null`. A pattern of the expected type itself is a non-null test.
@@ -302,11 +309,12 @@ Rules:
 
 ### 4.3 Nullable positions
 
-In a position of type `T?` (a scrutinee, a struct field, a variant field, an `Option` argument), **`_` and a name
-match only a non-null value**, and a name binds it as `T`. This is M3's `if let` rule (LANGUAGE.md 8.2, "a binding
-pattern in a nullable position narrows"), applied everywhere, so `null` is always handled explicitly: a `match` over
-a `T?` needs a `null` arm (`missing case: null`), and `Spawn { target, .. }` does not match a spawn whose `target` is
-`null`. To read a nullable field whatever its value, read the field (`spawn.target`) instead of destructuring it.
+In a position of type `T?` (a scrutinee, a struct field, a variant field, an `Option` argument), **`_` and a name match
+only a non-null value**, and a name binds it as `T`. This is M3's `if let` rule (`docs/language/08-pattern-matching.md`
+8.2, "a binding pattern in a nullable position narrows"), applied everywhere, so `null` is always handled explicitly: a
+`match` over a `T?` needs a `null` arm (`missing case: null`), and `Spawn { target, .. }` does not match a spawn whose
+`target` is `null`. To read a nullable field whatever its value, read the field (`spawn.target`) instead of
+destructuring it.
 
 ### 4.4 `match`
 
@@ -365,14 +373,14 @@ hostile script cannot stall a compilation. The decision tree (7.7) shares the bu
 
 ### 4.7 NaN and zeros
 
-Literal patterns use the identity rule (LANGUAGE.md 6.3): `f32.nan` matches every NaN, `0.0` does not match `-0.0`.
-Ranges use IEEE comparisons: no range matches NaN, `0.0..1.0` contains `-0.0`. Struct `==` uses IEEE for its `f32`
-fields. So `match p { vec2 { x: f32.nan, .. } => ... }` matches a NaN `x`, while `p == p` is false. Both are stated in
-LANGUAGE.md 8.2.
+Literal patterns use the identity rule (`docs/language/06-expressions.md` 6.3): `f32.nan` matches every NaN, `0.0` does
+not match `-0.0`. Ranges use IEEE comparisons: no range matches NaN, `0.0..1.0` contains `-0.0`. Struct `==` uses IEEE
+for its `f32` fields. So `match p { vec2 { x: f32.nan, .. } => ... }` matches a NaN `x`, while `p == p` is false. Both
+are stated in `docs/language/08-pattern-matching.md` 8.2.
 
 ## 5. Operator definitions
 
-LANGUAGE.md 5.7's grammar and rules, made precise:
+`docs/language/05-declarations.md` 5.7's grammar and rules, made precise:
 
 - **Shape.** Binary `+ - * / %` and `<` take two parameters, unary `-` one (E0265). One parameter is `self` (the
   declaring type) or the other is of the declaring type (E0264). `<` returns `bool` (E0266); the others return any
@@ -384,7 +392,7 @@ LANGUAGE.md 5.7's grammar and rules, made precise:
   (`'a * b' is ambiguous: both 'Meters' and 'Ratio' define it`). Unary `-` resolves in its operand's type.
 - **Derived comparisons.** `a > b` is `b < a`, `a <= b` is `!(b < a)`, `a >= b` is `!(a < b)`: the operands are
   evaluated left to right first (spilled to locals when swapped), then the call. These are the definitions for a total
-  order; a type whose `<` is not one gets what these formulas give, as LANGUAGE.md states.
+  order; a type whose `<` is not one gets what these formulas give, as `docs/language/05-declarations.md` 5.7 states.
 - **Compound assignment.** `a op= b` is `a = a op b`, allowed when the result type equals `a`'s (E0210 otherwise).
 - `==`, `!=`, logic, assignment, indexing, calls and member access cannot be defined (the grammar has no place for
   them). Operators are not values.
@@ -418,16 +426,16 @@ other types). Their names are predeclared types.
 | `q.rotate(v)`                               | `quat`, `vec3`                         | `vec3`                             |
 | `q.slerp(r, t)`                             | two `quat`, `f32`                      | `quat`                             |
 
-The computed members are methods (a call), unlike `string.length`, which reads a stored count. Vectors have a text
-form, `vec3(1.0, 2.0, 3.0)` with LANGUAGE.md 6.10's `f32` forms, so they print and interpolate. No other operators
-(`%`, `<`, `s / a`) are defined, and scripts cannot add operators to these types.
+The computed members are methods (a call), unlike `string.length`, which reads a stored count. Vectors have a text form,
+`vec3(1.0, 2.0, 3.0)` with `docs/language/06-expressions.md` 6.10's `f32` forms, so they print and interpolate. No other
+operators (`%`, `<`, `s / a`) are defined, and scripts cannot add operators to these types.
 
 ### 6.2 Exact definitions
 
-Every operation is defined as a sequence of `f32` operations, evaluated left to right with one rounding each, and
-calls of the deterministic math of LANGUAGE.md 14.3. JVM `float` arithmetic is IEEE 754 binary32 with
-round-to-nearest-even on every JVM since Java 17, and the JVM never contracts a multiply and an add into a fused one,
-so these are bit-identical everywhere. With `a = (ax, ay, az, aw)`:
+Every operation is defined as a sequence of `f32` operations, evaluated left to right with one rounding each, and calls
+of the deterministic math of `docs/language/14-standard-library.md` 14.3. JVM `float` arithmetic is IEEE 754 binary32
+with round-to-nearest-even on every JVM since Java 17, and the JVM never contracts a multiply and an add into a fused
+one, so these are bit-identical everywhere. With `a = (ax, ay, az, aw)`:
 
 - `dot`: `ax*bx + ay*by (+ az*bz (+ aw*bw))`; `lengthSquared()` is `a.dot(a)`; `length()` is
   `math.sqrt(a.lengthSquared())` (correctly rounded; it overflows to infinity beyond about `1.8E19`, with no scaling);
@@ -447,13 +455,14 @@ so these are bit-identical everywhere. With `a = (ax, ay, az, aw)`:
   `d > 0.9995`, `q.lerp(r, t).normalized()` (component-wise lerp of the four); else `θ = math.acos(d)`,
   `s = math.sin(θ)`, `a = math.sin((1.0 - t) * θ) / s`, `b = math.sin(t * θ) / s`, and each component `qc*a + rc*b`.
 
-These definitions go into LANGUAGE.md 14.4, and a Java test pins their bits (14).
+These definitions go into `docs/language/14-standard-library.md` 14.4, and a Java test pins their bits (14).
 
 ### 6.3 Quaternions in, matrices out
 
-LANGUAGE.md 14.4's decision stands: `quat` covers rotating and turning toward targets, the gameplay uses, and costs
-four scalars like a `vec4`; a `mat4` would cost sixteen in every local, parameter and register, and composing
-transforms is the host engine's work. A host exposes its matrix class as a declared Java class if scripts need one.
+`docs/language/14-standard-library.md` 14.4's decision stands: `quat` covers rotating and turning toward targets, the
+gameplay uses, and costs four scalars like a `vec4`; a `mat4` would cost sixteen in every local, parameter and register,
+and composing transforms is the host engine's work. A host exposes its matrix class as a declared Java class if scripts
+need one.
 
 ### 6.4 Java
 
@@ -503,9 +512,9 @@ locals have no entries, as in M1.
 
 ### 7.3 Parameters
 
-A parameter is passed as its scalars, in layout order, as DESIGN.md 4.1 states: `fn move(p: vec2, speed: f32)` is
-`move(FFF)`, `fn dollars(self)` of `Money` is `Money$dollars(I)`. The `MethodParameters` attribute names each slot as
-the `LocalVariableTable` does.
+A parameter is passed as its scalars, in layout order, as `docs/design/04-data-layout.md` 4.1 states:
+`fn move(p: vec2, speed: f32)` is `move(FFF)`, `fn dollars(self)` of `Money` is `Money$dollars(I)`. The
+`MethodParameters` attribute names each slot as the `LocalVariableTable` does.
 
 ### 7.4 Returns: return registers
 
@@ -514,12 +523,12 @@ A function returning a value of *n* > 1 scalars returns **the first scalar** as 
 type returns its tag, so a caller that only tests the variant reads nothing else.
 
 `ReturnRegisters` is a final class of the runtime support package, one instance per VM, reached through a new linkage
-entry (DESIGN.md 5.2), with three arrays of 127 entries (`int[]`, `float[]`, `Object[]`) and accessors the JIT inlines:
-`setInt(II)V`, `getInt(I)I`, `setFloat(IF)V`, `getFloat(I)F`, `setReference(ILjava/lang/Object;)V` and
-`takeReference(I)Ljava/lang/Object;`, which also clears the entry so that no host object stays reachable through it.
-Register *k* of a kind holds the *k*-th scalar of that kind after the first scalar; a reference read is followed by a
-`checkcast` to the slot's class. Generated code never touches the arrays (the audit's array rules are unchanged): the
-index is a constant operand of an accessor call.
+entry (`docs/design/05-02-generated-code-and-vm-state.md` 5.2), with three arrays of 127 entries (`int[]`, `float[]`,
+`Object[]`) and accessors the JIT inlines: `setInt(II)V`, `getInt(I)I`, `setFloat(IF)V`, `getFloat(I)F`,
+`setReference(ILjava/lang/Object;)V` and `takeReference(I)Ljava/lang/Object;`, which also clears the entry so that no
+host object stays reachable through it. Register *k* of a kind holds the *k*-th scalar of that kind after the first
+scalar; a reference read is followed by a `checkcast` to the slot's class. Generated code never touches the arrays (the
+audit's array rules are unchanged): the index is a constant operand of an accessor call.
 
 ```
 fn mid(a: vec2, b: vec2) -> vec2 { return (a + b) * 0.5; }
@@ -537,8 +546,9 @@ let m = mid(p, q);
 
 **Why it is safe.** A function evaluates its whole return value into locals before writing any register, then writes
 them and returns: no code runs between the last write and the caller's reads, so nested calls, host functions calling
-back into the VM, and recursion cannot overwrite registers in flight. A VM is confined to one thread (DESIGN.md 5.11)
-and registers are per VM. A caller that discards a result still takes its reference registers.
+back into the VM, and recursion cannot overwrite registers in flight. A VM is confined to one thread
+(`docs/design/05-11-threading-and-snapshots.md` 5.11) and registers are per VM. A caller that discards a result still
+takes its reference registers.
 
 **Costs.** One `ldc`, a constant, a store or load and an array bounds check per extra scalar on each side; the JIT
 inlines the accessors, but cannot remove the array stores, which are heap writes. No allocation. The convention is
@@ -546,14 +556,14 @@ the same for script functions, methods, operators, module variable initialisers 
 the support methods of 7.9 (which take the registers as their first argument), M6's function values (the target
 returns the first scalar) and the host adapters (8.4).
 
-**No inlining in M4.** DESIGN.md 4.1 planned to inline small struct-returning functions in the lowering. M4 does not:
-the JIT already inlines small static methods, inlining in the compiler would remove frames from trap stack traces
-and break line attribution, and the benchmark (15) measures what the registers cost against hand-written Java. If
-the cost matters, a later milestone adds inlining with frame metadata.
+**No inlining in M4.** `docs/design/04-data-layout.md` 4.1 planned to inline small struct-returning functions in the
+lowering. M4 does not: the JIT already inlines small static methods, inlining in the compiler would remove frames from
+trap stack traces and break line attribution, and the benchmark (15) measures what the registers cost against
+hand-written Java. If the cost matters, a later milestone adds inlining with frame metadata.
 
 ### 7.5 Lowering
 
-Struct and sum type values are taken apart in the lowering step (DESIGN.md 3.4). Its rules:
+Struct and sum type values are taken apart in the lowering step (`docs/design/03-04-lowering.md` 3.4). Its rules:
 
 1. **Operands are places.** Every struct or sum type operand that is not a place (a local, parameter, `self`, module
    or global variable, or a field of one) is first stored into hidden locals, by wrapping the expression where it
@@ -572,13 +582,13 @@ Struct and sum type values are taken apart in the lowering step (DESIGN.md 3.4).
 6. **Returns** of a struct or sum type become a store into hidden locals, the register writes, and the return of the
    first scalar.
 7. **Spilling.** Two kinds of node need an empty operand stack: a call whose exception handler resumes (a mapped Java
-   call, 7.8, since a handler starts with an empty stack) and a loop (HotSpot compiles a loop on-stack only when
-   nothing is pending under it, DESIGN.md 3.5). When such a node sits where operands are pending, the lowering
-   rewrites each enclosing operation `O(a₁, …, aₖ, n, …)` into `{ let $1 = a₁; …; let $k = aₖ; O($1, …, $k, n, …) }`,
-   up to the nearest position where the stack is empty. Pure operands (literals, constants, immutable locals, cell
-   loads) are moved after the node instead of stored; a module or global cell, or a Java receiver of a field store,
-   is loaded after its value. This replaces M3's position rule (E0249) and the binder's `stackEmpty` flag, and lifts
-   DESIGN.md 3.5's loop caveat.
+   call, 7.8, since a handler starts with an empty stack) and a loop (HotSpot compiles a loop on-stack only when nothing
+   is pending under it, `docs/design/03-05-emitter.md` 3.5). When such a node sits where operands are pending, the
+   lowering rewrites each enclosing operation `O(a₁, …, aₖ, n, …)` into
+   `{ let $1 = a₁; …; let $k = aₖ; O($1, …, $k, n, …) }`, up to the nearest position where the stack is empty.
+   Pure operands (literals, constants, immutable locals, cell loads) are moved after the node instead of stored; a
+   module or global cell, or a Java receiver of a field store, is loaded after its value. This replaces M3's position
+   rule (E0249) and the binder's `stackEmpty` flag, and lifts `docs/design/03-05-emitter.md` 3.5's loop caveat.
 
 ```
 print(1 + match Quests.parse(s) { Ok(n) => n, Err(_) => 0 });
@@ -588,23 +598,23 @@ print(1 + match Quests.parse(s) { Ok(n) => n, Err(_) => 0 });
 
 ### 7.6 Module and global variables
 
-A module or global variable of a struct or sum type is **one cell per scalar**, using M2/M3's cell classes
-(`I32Cell` for `int` scalars, `F32Cell`, `StringCell` for `string` fields, `ReferenceCell` for every other reference
-slot, sum type reference slots included since they hold `null` when unused). A read of `player.position.x` is one
-cell read, as for a scalar variable. Each cell is its own linkage entry, named by the variable and the scalar's path
-(`player$position$x`). Cells remain the identity of storage (DESIGN.md 5.2): M7 matches a struct variable's cells by
-field name, so adding a field to a struct keeps the others' values.
+A module or global variable of a struct or sum type is **one cell per scalar**, using M2/M3's cell classes (`I32Cell`
+for `int` scalars, `F32Cell`, `StringCell` for `string` fields, `ReferenceCell` for every other reference slot, sum type
+reference slots included since they hold `null` when unused). A read of `player.position.x` is one cell read, as for a
+scalar variable. Each cell is its own linkage entry, named by the variable and the scalar's path (`player$position$x`).
+Cells remain the identity of storage (`docs/design/05-02-generated-code-and-vm-state.md` 5.2): M7 matches a struct
+variable's cells by field name, so adding a field to a struct keeps the others' values.
 
 A global variable of a struct type is defined by the host with a record (8.4). The VM keeps one `GlobalEntry` per
-variable holding its cells; redefinition compares the struct type and the read-only flag (DESIGN.md 5.9); a new value
-is written to the existing cells.
+variable holding its cells; redefinition compares the struct type and the read-only flag
+(`docs/design/05-09-redefinition.md` 5.9); a new value is written to the existing cells.
 
 ### 7.7 Match compilation
 
-`match` and `if let` compile to a **decision tree** (DESIGN.md 4.4), built by Maranget's algorithm ("Compiling
-pattern matching to good decision trees", 2008) over the same matrix as 4.6, choosing at each step the leftmost column
-whose first row has a constructor. The scrutinee is first stored into hidden scalar locals, unless it is a `let`
-local, a parameter or `self`, whose scalars are read directly (a guard could otherwise change a `var` scrutinee
+`match` and `if let` compile to a **decision tree** (`docs/design/04-data-layout.md` 4.4), built by Maranget's algorithm
+("Compiling pattern matching to good decision trees", 2008) over the same matrix as 4.6, choosing at each step the
+leftmost column whose first row has a constructor. The scrutinee is first stored into hidden scalar locals, unless it is
+a `let` local, a parameter or `self`, whose scalars are read directly (a guard could otherwise change a `var` scrutinee
 through a block).
 
 Tests by type:
@@ -737,7 +747,7 @@ A struct value crosses the boundary **by copy**, as an instance of the record th
 Every constructor and accessor call is a Java call with M3's handler (7.5 of M3): a trap reports the line of the
 script call. Overload resolution treats a record parameter as its struct type: two overloads taking two records
 mapped to `vec3` are ambiguous (E0244). A field of a struct read from Java is not a place (E0263). The host avoids the
-allocation by offering methods with primitive parameters (brief; LANGUAGE.md 10.9).
+allocation by offering methods with primitive parameters (brief; `docs/language/10-java-integration.md` 10.9).
 
 ```
 hero.moveTo(target);                   // Hero.moveTo(Position), Position mapped to vec3
@@ -760,13 +770,13 @@ let p = hero.position();
 | `vm.call` result                             | the struct's **primary record**: the `declareStruct` record, or the first `mapRecord` of a built-in type |
 | typed snippets (`ScriptType.of(R)`)          | `R`                                                       |
 
-`ScriptType.of(R)` with a declared or mapped record names that struct type (resolved at the engine, like a class
-token). A host function's signature records its record classes, so two host functions may use two `vec3` records;
-redefining one with another record class is another signature (DESIGN.md 5.9). Host adapters (`HostCallAdapter`) build
-and take apart records with method handles of the constructor and accessors, and read return registers for script
-results. A script-declared struct has no record and cannot cross: `vm.function` and `vm.call` of an exported function
-that takes or returns one throw `IllegalArgumentException` naming it, and so does `vm.call` of a built-in vector type
-with no mapped record.
+`ScriptType.of(R)` with a declared or mapped record names that struct type (resolved at the engine, like a class token).
+A host function's signature records its record classes, so two host functions may use two `vec3` records; redefining one
+with another record class is another signature (`docs/design/05-09-redefinition.md` 5.9). Host adapters
+(`HostCallAdapter`) build and take apart records with method handles of the constructor and accessors, and read return
+registers for script results. A script-declared struct has no record and cannot cross: `vm.function` and `vm.call` of an
+exported function that takes or returns one throw `IllegalArgumentException` naming it, and so does `vm.call` of a
+built-in vector type with no mapped record.
 
 ### 8.4 The sandbox
 
@@ -797,11 +807,11 @@ that name as a struct.
 
 New in the runtime support package: `ReturnRegisters` (7.4), `VectorMath` (7.9), `Floats.identical(FF)Z` (the identity
 rule on two `float`s, kept in a helper so that `Float` stays off the allowlist, as M1 did for `isFinite`),
-`Numbers.parseI32` and `parseF32` (3.6, registers-first, returning the tag). `VmServices` is unchanged; DESIGN.md 5.2's
-note that registers live in the services object is replaced by their own linkage entry, so a unit that prints does not
-need registers and the reverse.
+`Numbers.parseI32` and `parseF32` (3.6, registers-first, returning the tag). `VmServices` is unchanged;
+`docs/design/05-02-generated-code-and-vm-state.md` 5.2's note that registers live in the services object is replaced by
+their own linkage entry, so a unit that prints does not need registers and the reverse.
 
-### 10.2 Allowlist additions (DESIGN.md 5.4)
+### 10.2 Allowlist additions (`docs/design/05-04-compiler-runtime-allowlist.md` 5.4)
 
 | Member                                                    | Why                                         | Milestone |
 |-----------------------------------------------------------|---------------------------------------------|-----------|
@@ -976,9 +986,10 @@ with `i32.parse`; a transcript test as for the other examples.
   class per layout (generated classes may not have fields), and is no cheaper than registers. **Packing two `float`s
   into a `long` return**: free for `vec2` only, a second convention for one type. **Escape analysis**: forbidden by
   the brief.
-- **Inlining struct-returning functions in the compiler** (DESIGN.md 4.1's plan): deferred (7.4) for stack traces and
-  because the JIT inlines; the benchmark decides whether it is needed.
-- **Registers in `VmServices`** (DESIGN.md 5.2's plan): a separate linkage entry keeps the two independent (10.1).
+- **Inlining struct-returning functions in the compiler** (`docs/design/04-data-layout.md` 4.1's plan): deferred (7.4)
+  for stack traces and because the JIT inlines; the benchmark decides whether it is needed.
+- **Registers in `VmServices`** (`docs/design/05-02-generated-code-and-vm-state.md` 5.2's plan): a separate linkage
+  entry keeps the two independent (10.1).
 - **One cell object per struct variable** holding arrays: one linkage entry instead of *n*, but a bounds check per
   access and a cell class per layout or boxed indices; per-scalar cells reuse M2's cells and give M7 field-level
   identity.
@@ -995,8 +1006,8 @@ with `i32.parse`; a transcript test as for the other examples.
 - **Mapping non-record host vector classes** (mutable classes with public fields, JOML style): needs per-class
   conversion code the host would describe; records are self-describing and immutable, and the brief names them.
 - **Struct records' own Java methods visible to scripts**: each call would build a record; script methods are free.
-- **`SwitchBootstraps` / pattern `invokedynamic`**: forbidden by DESIGN.md 4.4 (allocation, linkage cost, allowlist);
-  explicit trees are faster and auditable.
+- **`SwitchBootstraps` / pattern `invokedynamic`**: forbidden by `docs/design/04-data-layout.md` 4.4 (allocation,
+  linkage cost, allowlist); explicit trees are faster and auditable.
 - **Backtracking automata** instead of decision trees: no code duplication, but tests repeated at run time; trees
   with arm bodies emitted once keep duplication to tests, bounded by the budget.
 - **Constants in patterns by bare name** (Rust's rule): the meaning of a pattern would change when a host defines a
@@ -1010,28 +1021,47 @@ with `i32.parse`; a transcript test as for the other examples.
 - **M5** stores struct and sum type values in columns, one per scalar of 7.1's layout (the tag column a `byte[]` up to
   256 variants), with reference pools as typed columns; `for var` elements alias scalars like locals. Its generated
   per-layout operations use the registers convention for struct results.
-- **M6** exports and imports types (identity: module and name, 9), lets cross-module calls pass struct scalars and
-  read registers, and gives function values scalarised descriptors (DESIGN.md 5.12); a function value adds one
-  parameter slot, which the 255-slot limit must then leave room for.
+- **M6** exports and imports types (identity: module and name, 9), lets cross-module calls pass struct scalars and read
+  registers, and gives function values scalarised descriptors (`docs/design/05-12-function-values-events-coroutines.md`
+  5.12); a function value adds one parameter slot, which the 255-slot limit must then leave room for.
 - **M7** saves struct and sum type variables cell by cell, matched by field and variant names for schema evolution;
   layouts are deterministic, and unused slots are always neutral (7.1).
 - **M8** counts the record allocations of 8.2 as allocation points, and charges nothing for registers.
 - **M9** shows scalarised locals as values, using the layout metadata of 7.2.
 - **M10** stores a coroutine's struct locals as scalars in its frame object.
 
-## 18. Changes to LANGUAGE.md and DESIGN.md
+## 18. Changes to the language reference and the design
 
-- **LANGUAGE.md:** 3.2 (the M4 predeclared names are supported), 4.1 (struct, sum type, `Option`, `Result`, vector
-  rows; `never`), 4.2 (invariant type arguments), 5.1 (`let _`), 5.4 (field commas, at least one field, defaults,
-  evaluation order, fields of Java types, limits), 5.5 (variant forms, unit variants as values), 5.6 (expected types,
-  `T?` versus `Option`), 5.7 (resolution, derived comparisons, ambiguity), 6.3 (struct equality without
-  short-circuit), 6.5 (`indexOf`), 6.6 (`never` replaces the placeholder), 6.8 (`parse`), 6.9 and 6.10 (`toString`,
-  vector text forms), 7 (field places, `match` statements), 8 (rewritten: grammar, pattern table, nullable positions,
-  exhaustiveness precision, budget, `if let` refutability), 10.7 (restrictions until M4 removed; both outcomes with
-  `match`; discarding), 10.9 (record mapping, from section 8), 11.1 (struct globals and host functions), 14.4 (exact
-  definitions of 6.2, methods), 16 and 16.1 (grammar of structs, enums, types, patterns, `match`).
-- **DESIGN.md:** 2 (API table: `declareStruct`, `mapRecord`), 3.3 (type declaration pass, expected types), 3.4
-  (lowering rules of 7.5, spilling), 3.5 (JVM mapping of structs and `Result`; the loop caveat lifted; size
-  estimates), 4.1 (layouts with per-class reference pools, registers through accessors, no inlining), 4.4 (the test
-  table and binary type tests of 7.7), 5.2 (registers and per-scalar cells as linkage entries), 5.4 (allowlist rows
-  of 10.2), 5.6 (record crossings), 5.15 (struct records in the class model).
+No new chapter: every change fits an existing chapter file. When a section's title or milestone tag changes, its
+entry in the directory's `README.md` index changes with it.
+
+**Language reference (`docs/language/`):**
+
+- `03-lexical-structure.md`: 3.2 (the M4 predeclared names are supported).
+- `04-types.md`: 4.1 (struct, sum type, `Option`, `Result`, vector rows; `never`), 4.2 (invariant type arguments).
+- `05-declarations.md`: 5.1 (`let _`), 5.4 (field commas, at least one field, defaults, evaluation order, fields of
+  Java types, limits), 5.5 (variant forms, unit variants as values), 5.6 (expected types, `T?` versus `Option`), 5.7
+  (resolution, derived comparisons, ambiguity).
+- `06-expressions.md`: 6.3 (struct equality without short-circuit), 6.5 (`indexOf`), 6.6 (`never` replaces the
+  placeholder), 6.8 (`parse`), 6.9 and 6.10 (`toString`, vector text forms).
+- `07-statements.md`: 7 (field places, `match` statements).
+- `08-pattern-matching.md`: 8 (rewritten: grammar, pattern table, nullable positions, exhaustiveness precision,
+  budget, `if let` refutability).
+- `10-java-integration.md`: 10.7 (restrictions until M4 removed; both outcomes with `match`; discarding), 10.9
+  (record mapping, from section 8).
+- `11-scopes-snippets-and-modules.md`: 11.1 (struct globals and host functions).
+- `14-standard-library.md`: 14.4 (exact definitions of 6.2, methods).
+- `16-grammar-summary.md`: 16 and 16.1 (grammar of structs, enums, types, patterns, `match`).
+
+**Design (`docs/design/`):**
+
+- `02-public-api.md`: 2 (API table: `declareStruct`, `mapRecord`).
+- `03-03-binder-and-checker.md`: 3.3 (type declaration pass, expected types).
+- `03-04-lowering.md`: 3.4 (lowering rules of 7.5, spilling).
+- `03-05-emitter.md`: 3.5 (JVM mapping of structs and `Result`; the loop caveat lifted; size estimates).
+- `04-data-layout.md`: 4.1 (layouts with per-class reference pools, registers through accessors, no inlining), 4.4
+  (the test table and binary type tests of 7.7).
+- `05-02-generated-code-and-vm-state.md`: 5.2 (registers and per-scalar cells as linkage entries).
+- `05-04-compiler-runtime-allowlist.md`: 5.4 (allowlist rows of 10.2).
+- `05-06-traps.md`: 5.6 (record crossings).
+- `05-15-declared-java-classes.md`: 5.15 (struct records in the class model).
