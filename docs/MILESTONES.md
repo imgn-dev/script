@@ -10,7 +10,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 1  | Core language                              | complete    |        |              |
 | 2  | The VM                                     | complete    |        |              |
 | 3  | Java integration                           | complete    |        |              |
-| 4  | Data types                                 | in progress | design | 1            |
+| 4  | Data types                                 | in progress | design | 2            |
 | 5  | Collections and data layout                | not started |        |              |
 | 6  | Modules, functions as values, events       | not started |        |              |
 | 7  | Serialization and hot reload               | not started |        |              |
@@ -61,3 +61,4 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 3: implementation review round 1 done (three reviewers; 0 blockers, 5 should fix, 24 minor; all addressed); round 2 next.
 - Milestone 3: implementation review round 2 done (0 blockers, 1 should fix, 4 minor; all addressed). Milestone 3 complete (1881 tests green; 795 script files, 255 of them under `java/`). Deferred to milestone 8: auditing what exception handlers and reference-array stores do in hand-built classes, and converting Java `Error`s to traps. Deferred to milestone 4: both outcomes of one mapped call, and `if let` on a `Result` nested in an expression.
 - Milestone 4: design started.
+- Milestone 4: design review round 1 done (3 blockers, 16 should fix, 21 minor; all addressed); round 2 next.
