@@ -16,17 +16,14 @@ Milestone 4 gives scripts value types that never allocate. It delivers what the 
 The language reference (`docs/language/04-types.md` 4, `docs/language/05-declarations.md` 5.4–5.7,
 `docs/language/06-expressions.md` 6.3, `docs/language/08-pattern-matching.md` 8, `docs/language/10-java-integration.md`
 10.9, `docs/language/14-standard-library.md` 14.4, `docs/language/16-grammar-summary.md` 16) and the design
-(`docs/design/03-04-lowering.md` 3.4, `docs/design/03-05-emitter.md` 3.5, `docs/design/04-data-layout.md` 4.1 and
-4.4, `docs/design/05-02-generated-code-and-vm-state.md` 5.2) already draft most of this. This document decides what
-they leave open and records where M4 departs from them; both are updated when the milestone is implemented (section
-18).
+(`docs/design/03-04-lowering.md` 3.4, `docs/design/03-05-emitter.md` 3.5, `docs/design/04-data-layout.md` 4.1 and 4.4,
+`docs/design/05-02-generated-code-and-vm-state.md` 5.2) already draft most of this. This document decides what they
+leave open and records where M4 departs from them; both are updated when the milestone is implemented (section 18).
 
 **Scope cut with M5 and M6.** Struct arrays, columns, lists and maps are M5: M4 values live in locals, parameters,
-returns, module variables, constants, and fields of other structs and sum types. Exporting types, importing them,
-and cross-module struct parameters are M6: `export struct` and `export enum` stay E0108 (only functions can be
-exported). Function values (M6) and coroutines (M10) use the conventions of section 7. Host-defined global variables
-of struct types are not in M4 (8.3): the host passes struct values through Java members, host functions, exported
-functions and snippets.
+returns, module variables, global variables of struct types (8.3), constants, and fields of other structs and sum types.
+Exporting types, importing them, and cross-module struct parameters are M6: `export struct` and `export enum` stay E0108
+(only functions can be exported). Function values (M6) and coroutines (M10) use the conventions of section 7.
 
 ## 1. Structs
 
@@ -47,12 +44,14 @@ trailing comma (as enum variants and arguments are), and a struct has at least o
 at the top level of a module only (E0110, also in a snippet); it is visible in the whole module, before and after its
 declaration, like a function.
 
-Field types: `i32`, `f32`, `bool`, `string`, `string?`, declared Java class types and their nullable forms, opaque
-types, other structs, sum types, `Option`, `Result` and the vector types. A default is a constant expression of the
-field's type (1.8; E0226 otherwise), or `null` for a nullable field. Type arguments are written only on `Option` and
-`Result` (E0277 for a wrong count, or arguments on any other type). `()` (3.7) is written only as a type argument
-(E0280). In a type, the parser splits a token that begins with `>` (`>>`, `>>>`, `>=`, `>>=`, `>>>=`) when it closes a
-type argument list, so `Option<Option<i32>>` and `let x: Option<i32>= None;` parse.
+Field types: `i32`, `f32`, `bool`, `string`, `string?`, declared Java class types and their nullable forms, other
+structs, sum types, `Option`, `Result` and the vector types. Opaque types cannot be written
+(`docs/language/10-java-integration.md` 10.2), so they are never field types; they appear only in inferred types
+(`let o = Some(world.newHandle());`). A default is a constant expression of the field's type (1.8; E0226 otherwise), or
+`null` for a nullable field. Type arguments are written only on `Option` and `Result` (E0277 for a wrong count, or
+arguments on any other type). `()` (3.7) is written only as a type argument (E0280). In a type, the parser splits a
+token that begins with `>` (`>>`, `>>>`, `>=`, `>>=`, `>>>=`) when it closes a type argument list, so
+`Option<Option<i32>>` and `let x: Option<i32>= None;` parse.
 
 **Names.** A type's name follows the rules of top-level names (E0214 for a duplicate, E0215 for a predeclared name)
 and shares their namespace: a struct and a function cannot have the same name, and a local or parameter cannot be
@@ -71,8 +70,10 @@ field-initialiser = identifier , [ ":" , expression ] ;
 (E0261), no unknown field (E0230). The initialisers are evaluated **in written order**, then the omitted fields take
 their defaults. The shorthand `Point { x, y }` reads the variables `x` and `y`. A construction is an expression; in a
 head expression it needs parentheses (`docs/language/16-grammar-summary.md` 16). The parser reads `path {` as a
-construction everywhere except in a head expression; this is the only new ambiguity, and the restriction already
-resolves it.
+construction everywhere except in a head expression, where the restriction resolves the ambiguity. In a pattern,
+`path {` always starts a struct or variant pattern, including in `if let`: `if let text {` is read as the start of a
+struct pattern and fails inside its field list (13.3). A pattern has no head-expression restriction, since the `=` of
+`if let` and the `=>` of an arm end it.
 
 ### 1.3 Value semantics and equality
 
@@ -88,8 +89,8 @@ mispredict.
 
 ### 1.4 Fields and mutation
 
-`p.x` reads a field, at any depth (`body.position.x`). A field is a place when the struct is a `var` local or a module
-`var`, through any depth of struct fields:
+`p.x` reads a field, at any depth (`body.position.x`). A field is a place when the struct is a `var` local, a module
+`var` or a global variable that is not read-only (8.3), through any depth of struct fields:
 
 ```
 var hero = Hero { position: vec3(0.0, 0.0, 0.0), hp: 10 };
@@ -98,11 +99,12 @@ hero.hp -= 1;
 ```
 
 Assigning a field of a `let` local, a parameter or `self` is E0216 (`cannot assign to 'p.x' because 'p' is a 'let'
-variable`). A field of a struct read from a Java field or method (section 8) is not a place: `entity.position.x = 1.0`
-is E0263, since it would build a new record behind the script's back; `entity.position = v` (one construction) is
-allowed. Sum type fields are never places: a variant is changed by building a new value. A Java object held in a
-struct field is still a Java object: `spawn.target.hp = 1` writes the object's field, even when `spawn` is a `let`,
-since the struct itself does not change (as `let m = ...; m.hp = 1;` in M3).
+variable`), and a field of a read-only global variable is E0240. A field of a struct read from a Java field or method
+(section 8) is not a place: `entity.position.x = 1.0` is E0263, since it would build a new record behind the script's
+back; `entity.position = v` (one construction) is allowed. Sum type fields are never places: a variant is changed by
+building a new value. A Java object held in a struct field is still a Java object: `spawn.target.hp = 1` writes the
+object's field, even when `spawn` is a `let`, since the struct itself does not change (as `let m = ...; m.hp = 1;` in
+M3).
 
 ### 1.5 Methods
 
@@ -119,10 +121,10 @@ without it has no text form (E0205, E0232).
 
 ### 1.6 Strings and Java objects in structs
 
-A field of a reference type (`string`, `string?`, a Java class, nullable or not, an opaque type) holds a reference,
-copied with the struct: the Java object itself is shared, as it is between two variables. `==` on such fields follows
-`docs/language/06-expressions.md` 6.3 (content for strings, identity for declared classes, none for opaque types). A
-non-null field never holds `null`: every value written to it comes from an expression of its non-null type.
+A field of a reference type (`string`, `string?`, a Java class, nullable or not) holds a reference, copied with the
+struct: the Java object itself is shared, as it is between two variables. `==` on such fields follows
+`docs/language/06-expressions.md` 6.3 (content for strings, identity for declared classes). A non-null field never holds
+`null`: every value written to it comes from an expression of its non-null type.
 
 ### 1.7 Recursion and size limits
 
@@ -153,8 +155,18 @@ constants such as `const origin = vec3(0.0, 0.0, 0.0);`. Constant expressions (`
 
 Operators and methods on struct constants are not constant expressions (they are functions), and `==` between two
 constant structs is not folded. A struct or sum type constant folds into one constant per scalar at each use, so it
-costs nothing at run time. `null` is a constant expression only as the default of a nullable field, as in M3. Host
-constants stay scalar (`defineConstant` takes `i32`, `f32`, `bool` and `string`).
+costs nothing at run time. `null` is a constant expression as the default of a nullable field (as in M3) and as the
+initialiser of a nullable field inside a constant construction: `const lonely = Spawn { target: null };` is a constant,
+as `Spawn {}` is when `target` defaults to `null`. Host constants stay scalar (`defineConstant` takes `i32`, `f32`,
+`bool` and `string`).
+
+**Defaults and cycles.** A field default may use every top-level constant of the module, wherever it is declared (as a
+function may), and the global constants. Since a constant may construct a struct and so use its defaults, constants and
+defaults can now depend on each other in a cycle that E0225 does not catch:
+`struct Config { size: i32 = base.size } const base = Config {};`. The compiler folds constants and defaults on demand,
+remembering each one it is folding; reaching one again is E0281, reported once per cycle on the declaration that comes
+first in the source and naming the path (`'base' depends on itself through the default of 'Config.size'`). Every
+declaration of the cycle is then treated as an error value, so no further diagnostic follows from it.
 
 ## 2. Sum types
 
@@ -194,7 +206,8 @@ fields.
 They stay **two types**:
 
 - `T?` is the Java form: a nullable reference, only for Java class types, opaque types and `string` (M3). It is
-  matched with `null`, type, name and `_` patterns (4.3).
+  matched with `null`, type, name and `_` patterns, and, by its type, with string literals and ranges (`string?`) and
+  Java enum constants (`T?` of a Java enum) (4.2, 4.3).
 - `Option<T>` is the script's sum type `Some(T) | None`, for any `T`, references and nullable references included
   (`Option<Hero?>` is legal; its `Some(null)` is matched by `Some(null)`, `Some(_)` or `Some(h)`, 4.3). It is matched
   with `Some(p)` and `None`.
@@ -202,10 +215,10 @@ They stay **two types**:
 No conversion between them is implicit, and neither pattern family applies to the other (E0210). The reasons: `T?` is
 free at the boundary (it is the Java reference), while `Option` has its own tag; unifying them would make `_` and name
 patterns mean "not null" at the top of a pattern on one spelling and "anything" on the other; and `i32?`, which the
-unification would admit, would be a third spelling of the same thing. `docs/language/05-declarations.md` 5.6
-recommends `T?` for values that come from Java and `Option<T>` for script values;
-`match x { null => None, v => Some(v) }` converts. One boundary rule joins them: a Java position of a record type that
-may be `null` is an `Option` in scripts (8.2).
+unification would admit, would be a third spelling of the same thing. `docs/language/05-declarations.md` 5.6 recommends
+`T?` for values that come from Java and `Option<T>` for script values; `match x { null => None, v => Some(v) }`
+converts. One boundary rule joins them: a Java position of a record type that may be `null` is an `Option` in scripts
+(8.2).
 
 ### 3.2 `Result<T, E>` is a value
 
@@ -221,18 +234,28 @@ A call of a Java method or constructor with mapped exceptions has type `Result<T
 `docs/language/10-java-integration.md` 10.7), and is now an ordinary expression of that type: it can be stored, passed,
 returned, matched with `match` (both outcomes of one call, the M3 deferral) or `if let`. At run time the result is
 materialised into its scalars by the call's own exception handler, without allocation (7.8). A void method gives
-`Result<(), E>` (3.7), whose `Ok` matches only `Ok(_)` or `Ok()` (E0256, unchanged).
+`Result<(), E>` (3.7), whose `Ok` matches only `Ok(_)` or `Ok()` (E0256, 3.7).
 
 M3's restrictions go:
 
 - **E0249 is retired.** An `if let` or `match` over a mapped call may appear anywhere: the lowering spills pending
   operands before the call (7.5).
-- **E0248 is narrowed** to discarding: a `Result` value, from a Java call or a script function, that is discarded is
-  an error, since a mapped exception is an expected failure the script must handle. A value is discarded when it is
-  an expression statement, the value of an arm of a `match` or a branch of an `if` used as a statement, or the
-  trailing expression of a block whose value is discarded. The message keeps the exceptions for a Java call and names
-  the error type otherwise: `the result of 'parse' is discarded; it can fail with BadInputException or
-  QuietException`, `the result of 'load' is discarded; it can fail with 'string'`.
+- **E0248 is narrowed** to discarding: a call whose value is a `Result`, of a Java method or constructor or of a script
+  function, method or operator, must not have its value discarded, since a mapped exception is an expected failure the
+  script must handle. Discarding follows `docs/language/07-statements.md` 7's statement rule, which M4 extends to every
+  value that is thrown away: an expression statement, the trailing expression of a block used as a statement, and the
+  body of an arm of a `match` or of a branch of an `if` used as a statement. In each such position only a call (`new`
+  included), a block, an `if` or a `match` is allowed, and anything else is E0206 (`expression result is unused`), so
+  `match c { true => 1 + 2, false => 0 }` as a statement is E0206 on both arms. Constructions are not calls:
+  `Some(q.find(x));`, `Outcome.Heal(5);` and `Point { x, y };` are E0206 too. A call in such a position whose type is a
+  `Result` is E0248; a call whose type only contains one (a struct with a `Result` field, an `Option<Result<...>>`) is
+  not reported, since what it holds is the callee's data, already built. E0248 always names a call:
+  `the result of 'parse' is discarded; it can fail with BadInputException or QuietException` for a Java call,
+  `the result of 'load' is discarded; it can fail with 'string'` otherwise.
+- **An unread `Result` local is warning W0006.** A `let` or `var` local of a `Result` type that no expression reads
+  (`let r = q.find(x);` and nothing else) drops the error as surely as a discard: `'r' holds a Result that is never
+  read; its error is ignored`. Assignments to the local do not count as reads; a read in unreachable code does.
+  `let _ = ...` binds nothing and is the way to say the error is ignored on purpose.
 - **E0246 is retired**: every pattern of 4.1 is supported.
 
 `let _ = expression;` evaluates an expression and discards its value, any value. It is the explicit way to ignore a
@@ -241,19 +264,27 @@ M3's restrictions go:
 ### 3.4 Expected types
 
 `None`, `Ok(v)`, `Err(e)` and `Some(v)` take their type arguments from an **expected type** when there is one; without
-one, `Some(v)` has type `Option<type of v>` and the others are E0262 (`the type of 'None' cannot be inferred here; give
-it a type, for example by writing the variable's type`). Expected types come from:
+one, `Some(v)` has type `Option<type of v>` (`Some()` has `Option<()>`) and the others are E0262 (`the type of 'None'
+cannot be inferred here; store it in a typed variable first`). Expected types come from:
 
-- the written type of a variable, a parameter's type for an argument, a field's type in a construction, the
-  function's return type for `return`, the place's type for an assignment;
+- the written type of a variable, a parameter's type for an argument of a script function, method or operator call, a
+  field's type in a construction, the function's return type for `return`, the place's type for an assignment;
+- an argument of a Java method, constructor or host function: the parameter's type when every overload of that name
+  with that number of arguments has the same script type at that position (a nullable record parameter is an
+  `Option<S>`, 8.2); otherwise the argument has no expected type, and overload resolution (M3) runs on the types the
+  arguments have without one;
 - the other operand of `==` and `!=`, when its type does not itself need an expected type (`target == None`);
 - for an `if` or `match` used as a value, the expected type of the whole, else the type of its first branch whose type
   does not need one;
 - inside those: branches, blocks' trailing expressions, and the arguments of `Some`, `Ok` and `Err`, so
   `let r: Result<Option<i32>, string> = Ok(None);` and `let o: Option<Entity> = Some(hero);` work.
 
-Expected types are used for these constructors only; every other expression keeps its own type, and M3's rules for
-`null` (E0254) and `if` branches are unchanged.
+The operands of other operators (arithmetic, comparisons, user-defined operators) have no expected type: a user
+operator is chosen from its operands' types (5), so `money + None` is E0262. Expected types are used for these
+constructors only; every other expression keeps its own type, and M3's rules for `null` (E0254) and `if` branches are
+unchanged. One consequence, stated in `docs/language/05-declarations.md` 5.6: `if c { hero } else { rock }` widens to
+`Entity`, but `if c { Some(hero) } else { Some(rock) }` without an expected type is E0210 (the first branch makes the
+expected type `Option<Hero>`, and `Option` is invariant); `let o: Option<Entity> = if c { ... }` works.
 
 ### 3.5 The never type
 
@@ -299,10 +330,23 @@ fn buy(item: Item) -> Result<(), string> {
 }
 ```
 
-`()` is the type of no value: it is written only as a type argument (E0280 elsewhere; a function without a result
-still omits `->`), and its single value is written by omitting the argument: `Ok()`, `Err()`, `Some()`. In patterns,
-`Ok()` and `Ok(_)` both match it, and a name cannot bind it (E0256 for `Ok`, E0210 otherwise). It has no scalars (7.1).
-A void mapped Java method has type `Result<(), E>`, so its result can now be declared as a parameter or return type.
+`()` is the type of no value, the type M3 calls `unit` internally (a call of a function without a result, `print`, a
+`void` Java method). It is written only as a type argument (E0280 elsewhere; a function without a result still omits
+`->`). It has no scalars (7.1). Every case:
+
+- **Values.** The value is written by omitting the argument: `Ok()`, `Err()`, `Some()`. No other expression produces a
+  `()` that can be used: a call of a function without a result stays E0213 as an argument (`Some(log("x"))`), and
+  `()` is not an expression.
+- **Typing.** `Ok()` where a `Result<i32, string>` is expected is E0210 (`expected a value of type 'i32', found
+  '()'`). `Some()` without an expected type is an `Option<()>`; `Ok()` and `Err()` without one are E0262.
+- **Equality.** `()` has `==`, always `true`, so `Result<(), string>` and `Option<()>` have `==` and `print(r ==
+  Ok());` is valid.
+- **Patterns.** `Ok()` and `Ok(_)` (likewise for `Err` and `Some`) match it. A name cannot bind it: E0256 is
+  generalised to every `()` position, `'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'`
+  (for `if let Ok(x) = buyResult`, `if let Some(x) = c`, and M3's `if let Ok(nothing) = quests.launch(1)`).
+- **Java.** A void mapped Java method has type `Result<(), E>`, so its result can be stored, passed and returned.
+- **Spelling.** Diagnostics spell the type `()` everywhere, replacing M3's `'unit'`: `a value of type '()' cannot be
+  called`, `cannot print a value of type '()'`, `Result<(), RuleException>`. 13.3 lists the scripts that change.
 
 ## 4. Pattern matching
 
@@ -344,7 +388,7 @@ mismatch is E0210 with M3's wording, the pattern's type first: `expected a value
 | `"north"`                  | `string`, `string?`                                 | equal content                               |
 | `a..b`, `a..=b`            | `i32`, `f32`, `string`, `string?`                   | `a <= x < b`, `a <= x <= b` with `docs/language/06-expressions.md` 6.3's comparisons (IEEE for `f32`: never NaN, `-0.0` inside `0.0..1.0`) |
 | `null`                     | `T?`                                                | `null`                                      |
-| `Type name`, `Type _`      | a Java class type, `T?` of one, opaque types        | a non-null instance of the declared class `Type`, bound with that type |
+| `Type name`, `Type _`      | a Java class type, `T?` of one, an opaque type    | a non-null instance of the declared class `Type`, bound with that type |
 | `string s`, `string _`     | `string?`                                           | a non-null string, bound as `string`        |
 | `Direction.NORTH`          | a declared Java enum, or `T?` of one                | that constant (identity)                    |
 | `Point { x, y: 0.0, .. }`  | the struct                                          | every listed field's pattern                |
@@ -354,28 +398,37 @@ mismatch is E0210 with M3's wording, the pattern's type first: `expected a value
 
 Rules:
 
-- **Names and variants.** A single identifier that names a variant of the expected sum type is a variant pattern,
-  never a binding: a unit variant (`Miss`, `None`) matches it, and a variant with fields written bare (`Hit`, `Some`)
-  is E0278. The predeclared `Some`, `None`, `Ok` and `Err` are never bindings: on a type that is not `Option` or
-  `Result` they are E0210. Any other identifier is a binding. Warning W0005 flags a binding named like a constant in
-  scope (a module `const`, a global constant) or like a constant of the expected Java enum (`NORTH` on a
-  `Direction`): `'NORTH' binds a new name here; it does not compare with the constant 'Direction.NORTH'`.
+- **Names and variants.** A single identifier that names a variant of the expected sum type is a variant pattern, never
+  a binding: a unit variant (`Miss`, `None`) matches it, and a variant with fields written bare (`Hit`, `Some`) is
+  E0278. The predeclared `Some`, `None`, `Ok` and `Err` are never bindings: on a type that is not `Option` or `Result`
+  they are E0210. Any other identifier is a binding. Warning W0005 flags a binding named like a constant in scope (a
+  module `const`, a global constant) or like a constant of the expected Java enum (`NORTH` on a `Direction`): `'NORTH'
+  binds a new name here; it does not compare with the constant 'Direction.NORTH'`. It also flags a binding named like a
+  type in scope (a declared Java class, a struct, an enum, a built-in type), the likely slip for a type pattern: `match
+  e { Hero => 1, _ => 2 }` warns `'Hero' binds a new name here; to test the type, write 'Hero _'`. (A `let` or parameter
+  named like a type of the module or an engine struct type stays E0214, 1.1; declared Java classes only warn, since M3
+  scripts may already use such names for locals.)
 - **Qualified paths** name a variant of the expected sum type or a constant of the expected Java enum (E0210 for
   another type, E0230 for an unknown member).
 - **Fields.** A struct or named-variant pattern lists each field once (E0261), and either all of them or `..` (E0274
   names the first missing one). `x` alone is `x: x`. A positional variant pattern has one sub-pattern per field
-  (E0273).
+  (E0273). A struct, vectors included, has only the named form: `vec2(0.0, y)` as a pattern is E0278 (`'vec2' is a
+  struct; write 'vec2 { ... }'`).
 - **Literals and ranges.** Literals are those of `docs/language/03-lexical-structure.md` 3.3 (`-2147483648` allowed)
   and the numeric constants `i32.min`, `i32.max`, `f32.nan`, `f32.infinity` (also negated), `f32.max`, `f32.min`,
   `f32.minPositive` and `f32.epsilon`. Named constants of the script or the host are not patterns (16). A range must
   contain a value (E0272 for `5..5`, `5..=4`, a NaN bound or an empty string range).
-- **Type patterns** name a declared class (E0229 otherwise) that is a subtype or supertype of the expected class, or
-  an interface (E0275 `a value of type 'Item' is never a 'Monster'` for two provably disjoint classes, 7.7), or
-  `string` on a `string?`. They never match `null`. A pattern of the expected type itself is a non-null test.
+- **Type patterns** name a declared class or interface (E0229 otherwise), or `string` on a `string?`. A type pattern
+  is E0275 (`a value of type 'Item' is never a 'Monster'`) if and only if its type and the expected type are provably
+  disjoint (7.7); every other pairing is allowed. They never match `null`. A pattern of the expected type itself, or of
+  one of its supertypes, is a non-null test.
 - **Alternatives** bind the same names with the same types in every branch (E0270); a name is bound at most once in a
   pattern (E0271).
 - **Bindings** are immutable locals, in scope in the guard and the arm's body. A binding of a struct or sum type
-  binds a copy.
+  binds a copy. A binding may shadow a parameter (W0001, as any local) or an outer local.
+- **Errors.** A pattern with an error is reported once, at its first erroneous sub-pattern, and its arm is left out of
+  the analysis of 4.6; a `match` with such an arm is not checked for exhaustiveness. So one mistake gives one
+  diagnostic, never a W0004 or E0269 that follows from it.
 
 ### 4.3 `null` in patterns
 
@@ -400,12 +453,13 @@ So no M3 script changes meaning, `null` at the top is always explicit (a `match`
 guard is `true` runs. Guards run in arm order, only for arms whose pattern matched, and may have side effects.
 
 As a value, a `match` has the type of its arms under 6.6's rules for `if` (E0211, now also `'match' arms have
-different types`), with 3.5's `never` arms ignored. As a statement, arm values are discarded (E0248 for a `Result`,
-3.3) and arms may have any types; an arm is an expression or a block.
+different types`), with 3.5's `never` arms ignored. As a statement, arm values are discarded and arms may
+have any types; each arm body follows the statement rule of 3.3 (a call, block, `if` or `match`, else E0206; E0248 for
+a call of type `Result`).
 
-A `match` is exhaustive (E0269), whether used as a value or not:
-`this 'match' does not cover every value: missing case 'Outcome.Hit { critical: false, .. }'`. An unreachable arm or
-alternative is warning W0004 (`unreachable pattern`), reported on the pattern.
+A `match` is exhaustive (E0269), whether used as a value or not: `this 'match' does not cover every value: missing case
+'Outcome.Hit { critical: false, .. }'`. An unreachable arm or alternative is warning W0004 (`unreachable pattern`),
+reported on the pattern.
 
 ### 4.5 `if let`
 
@@ -419,11 +473,17 @@ Bindings are visible in the `if` arm only, as in M3. `while let` is not added.
 ### 4.6 Exhaustiveness and reachability
 
 The checker runs the **usefulness** algorithm of Maranget ("Warnings for pattern matching", 2007) on the matrix of
-the arms' patterns, alternatives expanded into rows, guarded rows excluded from coverage:
+the arms' patterns, one row per top-level alternative, guarded rows excluded from coverage:
 
-- an arm (or alternative) is unreachable if its pattern is not useful against the unguarded rows before it (W0004);
+- an arm (or top-level alternative) is unreachable if its pattern is not useful against the unguarded rows before it
+  (W0004);
 - the `match` is exhaustive if the **true wildcard** (matching every value, `null` included) is not useful after all
   unguarded rows; if it is, the algorithm's witness is the missing case (E0269).
+
+Alternatives nested inside a pattern (`F { a: true | false, .. }`) are expanded **lazily**, as in Maranget's
+algorithm: a row is split into one row per alternative only when the alternative reaches the head column of the matrix
+being specialised, and never before. A struct of 100 `bool` fields each written `true | false` therefore costs rows in
+proportion to the columns visited, not 2^100 up front, and every expansion is charged to the budget below.
 
 The user's `_` and names are the true wildcard, except at the top of a pattern on a `T?` column, where they are the
 *non-null* constructor with a true wildcard below (4.3). Constructors per type:
@@ -436,37 +496,89 @@ The user's `_` and names are the true wildcard, except at the top of a pattern o
 | `T?`                          | `null`, and *non-null* with a `T` sub-column    | both                                             |
 | `i32`                         | disjoint intervals split at every literal and range bound of the column | intervals covering `i32.min..=i32.max` |
 | declared Java enum            | its constants                                   | all constants, if every one is visible (M3 narrowing may hide some) |
-| declared Java class           | type patterns (below)                           | the leaves of the declared sealed hierarchy (below) |
-| `f32`, `string`, opaque types | each distinct literal and each distinct range   | never: a wildcard or name is required            |
+| declared Java class or interface, opaque type | the cells of the column (below) | always, by construction (below)          |
+| `f32`, `string`               | each distinct literal and each distinct range   | never: a wildcard or name is required            |
 
-**Java classes.** Class patterns overlap (subclasses, interfaces implemented by unrelated classes), so they are not
-disjoint constructors. Specialising the matrix by a class `C` keeps the rows whose pattern is `C`, a supertype of `C`
-or a wildcard (as wildcards below), keeps the rows whose class may overlap `C` (a subtype, or a type not provably
-disjoint from it, 7.7) with their own pattern, and drops the rows of classes provably disjoint from `C`. The
-**complete set** of a column of declared class `D`:
+**Java classes.** Type patterns overlap (a class and its subclasses; an interface and the unrelated classes that
+implement it), so they are not constructors themselves. Instead, a column whose (non-null) type is a declared class or
+interface `D` is split into **cells**, which are the constructors:
 
-- the class `D` itself, if `D` is not sealed (only a pattern of `D` or a supertype covers it);
-- if `D` is a sealed interface or a sealed abstract class whose permitted subclasses are all declared, the union of
-  the complete sets of its permitted subclasses, recursively;
-- if `D` is a sealed class that is **not abstract**, `D`'s own instances as one more constructor (witness `Shape _`),
-  plus its permitted subclasses as above: a plain `Shape` is a value no subclass pattern covers;
-- if a permitted subclass is not declared, `D` itself (a wildcard or a pattern of `D` is needed).
+1. **Named types.** Let `K` be `D` together with every type named by a type pattern in the column that is a proper
+   subtype of `D`. Patterns naming `D` or a supertype of `D` are wildcards; patterns naming a type that is neither a
+   subtype nor a supertype of `D` (an interface overlapping `D`) add nothing to `K`.
+2. **Sealed closure.** Repeatedly, for each `C` in `K` that is sealed and whose permitted subclasses are all declared
+   classes (a record declared as a struct, 8.4, counts as not declared), add the permitted subclasses to `K`.
+3. **Cells.** For each `C` in `K`, `cell(C)` is the set of instances of `C` that are not instances of another member of
+   `K` that is a proper subtype of `C`. A cell is **empty**, and dropped, when `C` is an interface or an abstract
+   class that is sealed and all of whose permitted subclasses are in `K`. A sealed class that is not abstract keeps its
+   cell: its own instances, which no subclass pattern covers (witness `Token _`). An open class or interface keeps its
+   cell: the instances of subclasses the engine does not know.
+
+Every non-null value of type `D` lies in at least one cell, so the cells are a complete set and no default matrix is
+needed. A type pattern `T` and a cell `cell(C)` relate in one of three ways:
+
+- `T` **covers** the cell if `C` is a subtype of `T` (every value of the cell is a `T`);
+- `T` is **disjoint** from the cell if `T` and `C` are provably disjoint (7.7), or `T` is a subtype of a member of `K`
+  that is a proper subtype of `C` (whose instances the cell excludes);
+- otherwise `T` **may match** the cell (an interface that some unknown subclass of `C` may implement).
+
+Specialising the matrix of earlier rows by a cell keeps the rows that cover it and the wildcard rows (the column is
+removed: a type pattern has no sub-patterns) and drops the others, including rows that only may match: such a row is
+never counted as covering, so exhaustiveness is sound. Specialising the row under test (the arm being checked, or the
+true wildcard) keeps it when it covers or may match the cell, so a row is reported unreachable only when every cell it
+could match is covered by earlier rows: a missed warning is possible, never a false one. A row of type pattern `T` is
+useful if it is useful in some cell it covers or may match; the true wildcard is useful if it is useful in some cell,
+and the first such cell gives the witness `C _`.
+
+A nullable column of type `D?` first splits into `null` and *non-null* (4.3); the non-null sub-column is the class
+column above. An opaque type's column is a class column whose `K` is the opaque class alone: only a wildcard covers its
+cell.
+
+Worked example. `Entity` is an open class, `Hero` a final subclass that does not implement the interface `Named`, and
+`Monster` a subclass of `Entity` that implements it:
+
+```
+match e {                 // e: Entity
+    Hero h => 1,
+    Named n => 2,
+    Entity _ => 3,
+}
+```
+
+`K` = {`Entity`, `Hero`} (`Named` is not a subtype of `Entity`); the cells are `cell(Hero)` and `cell(Entity)`, the
+entities that are not heroes. Row 1 covers `cell(Hero)` and is disjoint from `cell(Entity)`. Row 2 is disjoint from
+`cell(Hero)` (`Hero` is final and does not implement `Named`) and may match `cell(Entity)`; against row 1 alone,
+`cell(Entity)` is uncovered, so row 2 is reachable. Row 3 is a wildcard (`Entity` is `D`); in `cell(Entity)`, row 1 is
+dropped as disjoint and row 2 as only may-match, so row 3 is reachable. The true wildcard is not useful after row 3, so
+the `match` is exhaustive; without row 3, `cell(Entity)` is uncovered and the witness is `Entity _`. Had `Hero`
+implemented `Named`, row 2 would cover `cell(Hero)`, and a later `Hero h` row would be unreachable (W0004).
+
+With a sealed hierarchy: `sealed interface Shape permits Circle, Square` (both final and declared) gives `K` =
+{`Shape`, `Circle`, `Square`}, the cell of `Shape` is empty, and `Circle c => .., Square s => ..` is exhaustive. A
+non-abstract `sealed class Token permits Coin` gives the cells `cell(Token)` (exactly `Token`) and `cell(Coin)`, so
+`Coin c => ..` alone misses `Token _`.
 
 Precision: `i32` coverage and reachability are exact. For `f32` and `string`, a row is found unreachable only when the
 same literal or the same range appears earlier, or after a wildcard: a literal inside an earlier range is not reported
-(a missed warning, never a false one). For Java classes, a type pattern is unreachable after a pattern of the same
-class or a supertype, or once the earlier rows cover its complete set.
+(a missed warning, never a false one). For Java classes, precision is as stated above; cells of interfaces named in
+`K` may overlap other cells, which can only make the checker ask for a wildcard that a closed set of rows would not
+need, never accept a `match` that misses a value.
 
 The witness is printed as a pattern: the variant with its relevant fields and `..`, `null`, a Java enum constant, the
-smallest uncovered `i32` value, a missing class as `Villain _` (a non-abstract sealed class as `Shape _`), or `_` for
-an open type.
+smallest uncovered `i32` value, a cell as `Villain _` (a non-abstract sealed class as `Token _`), or `_` for `f32` and
+`string`.
 
-**Budget.** Usefulness is exponential in the worst case (wide rows of alternatives), and each step's cost grows with
-the matrix. Each specialisation charges the size of the matrix it builds (rows × columns); a `match` may spend
-1,000,000 units and a module 10,000,000, shared with the decision trees of 7.7, as `FoldingBudget` bounds constant
-folding. Past either, E0276 (`this 'match' is too complex to check; split it`, or `the matches of this module are too
-complex to check in total; split them`) is reported once, and later matches of the module are not checked or compiled.
-So neither one hostile `match` nor thousands of them stall a compilation.
+**Budget.** Usefulness is exponential in the worst case, and each step's cost grows with the matrix. The unit is one
+pattern cell of a matrix built: every specialisation (by a constructor, a cell or an interval), every default matrix
+and every lazy expansion of alternatives charges the number of rows it produces times the number of columns of the
+result. The decision-tree builder of 7.7 charges the same way for each node's matrix, so tests it duplicates across
+paths are counted. One `match` or `if let` may spend 1,000,000 units and a module 10,000,000, as `FoldingBudget` bounds
+constant folding. A `match` or `if let` past its own budget is E0276 (`this pattern match is too complex to check;
+split it`) on its scrutinee; it is not compiled, and checking goes on with the next one, each such match charging what
+it spent to the module's budget. Past the module's budget, E0276 is reported once more (`the pattern matches of this
+module are too complex to check in total; split them`) at the match that exceeds it, and later matches of the module
+are neither checked nor compiled. So neither one hostile `match` nor thousands of them stall a compilation, and a
+compilation reports at most one E0276 per match plus one for the module.
 
 ### 4.7 NaN and zeros
 
@@ -623,7 +735,7 @@ A parameter is passed as its scalars, in layout order, as `docs/design/04-data-l
 
 A script function returning a value of *n* > 1 scalars returns **the first scalar** as its JVM result, and writes the
 other *n* − 1 into the VM's **return registers** just before returning; the caller reads them right after the call. A
-sum type returns its tag, so a caller that only tests the variant reads nothing else.
+sum type returns its tag first.
 
 `ReturnRegisters` is a final class of the runtime support package, one instance per VM, reached through a new linkage
 entry (`docs/design/05-02-generated-code-and-vm-state.md` 5.2), with three arrays of 126 entries (`int[]`, `float[]`,
@@ -653,14 +765,29 @@ method, the support methods of 7.9 (which take the registers as their first argu
 itself (8.2), and the host reaches struct results only through generated bridge methods (8.3). So no adapter shared by
 several VMs, such as an engine host function's `ConstantCallSite`, ever touches a register.
 
+**A rule for later milestones.** The invariant holds only while nothing runs on a script-to-script return path. So no
+method-handle combinator, instrumentation or call-site wrapper (M6's cross-module `MutableCallSite`s, M8's metering,
+M9's per-module timing and breakpoints) may run code that can reach host or script code after a struct-returning
+target returns and before the caller's register reads. Such work wraps the call from the caller's side, around the call
+and its register reads together, or runs before the call. `docs/design/04-data-layout.md` 4.1 states this rule, and
+17 repeats it for each milestone concerned.
+
 **Why it is safe.** The invariant: *between a register write and the reads that consume it, no other code runs.* A
 function evaluates its whole return value into locals before writing any register, then writes them and returns; the
-caller's reads are the next instructions after the call, into locals. A caller that discards a result still takes its
-reference registers. No Java call (constructor, accessor, method, host function) sits between a write and its reads,
-in a function or in a bridge (8.3). So nested calls, host functions calling back into the VM and recursion cannot
-overwrite registers in flight, a trap cannot leave a stale reference behind (there is no instruction between a write
-and its read that could trap), and a VM is confined to one thread (`docs/design/05-11-threading-and-snapshots.md`
-5.11), with registers per VM.
+caller's reads are the next instructions after the call, into locals. **Every caller reads every register of the
+result**, whatever it uses: the JIT drops `int` and `float` reads whose values are dead (they have no effect), and
+reference reads clear their entries. No Java call (constructor, accessor, method, host function) sits between a write
+and its reads, in a function or in a bridge (8.3). So nested calls, host functions calling back into the VM and
+recursion cannot overwrite registers in flight, and a VM is confined to one thread
+(`docs/design/05-11-threading-and-snapshots.md` 5.11), with registers per VM.
+
+**Traps between a write and a read.** No instruction there can throw, except the JVM's own errors: until M8, a
+`StackOverflowError` is the call-depth mechanism (`docs/design/05-06-traps.md` 5.6), and it can strike inside an
+accessor call, after some `setReference` calls and before the caller's `takeReference` calls. The references written
+would then stay reachable until the next call of that shape overwrote them. So every host entry (`HostEntry`,
+`docs/design/05-06-traps.md` 5.6), when it turns an error into a trap or lets a trap or exception leave the VM, first
+calls `ReturnRegisters.clearReferences()`, which nulls the reference array; it is runtime code, never called from
+generated code, and costs nothing on the normal path. After any trap, no host object is reachable through the registers.
 
 **Costs.** One `ldc`, a constant, a store or load and an array bounds check per extra scalar on each side; the JIT
 inlines the accessors, but cannot remove the array stores, which are heap writes, and a reference register costs a GC
@@ -687,13 +814,12 @@ first:
 
 Rules, in this order:
 
-1. **Struct operands are immutable locals.** In every operation on struct or sum type values (component-wise
-   arithmetic, `==`, a field read of a temporary, an argument, a construction's initialiser), each struct or sum type
-   operand that is not an immutable local, and each scalar operand that is not pure, is first stored into hidden
-   locals, left to right, by wrapping the operation in a value block where it occurs:
-   `a * f()` on a module variable `a` becomes `{ let $1 = a; let $2 = f(); $1 * $2 }`. The block sits where the
-   expression was, so conditional evaluation (`&&`, `if`, arms) is kept, `f()` runs once, and a call's register reads
-   always follow it immediately.
+1. **Struct operands are immutable locals.** In every operation on struct or sum type values (component-wise arithmetic,
+   `==`, a field read of a temporary, an argument, a construction's initialiser), each struct or sum type operand that
+   is not an immutable local, and each scalar operand that is not pure, is first stored into hidden locals, left to
+   right, by wrapping the operation in a value block where it occurs: `a * f()` on a module variable `a` becomes
+   `{ let $1 = a; let $2 = f(); $1 * $2 }`. The block sits where the expression was, so conditional evaluation (`&&`,
+   `if`, arms) is kept, `f()` runs once, and a call's register reads always follow it immediately.
 2. **Component-wise expansion.** An operation whose operands are now immutable locals and pure scalars becomes one
    scalar expression per scalar: `$1 * $2` on `vec3` is three `f32` multiplications. Every operand is pure, so the
    order in which components read them is unobservable.
@@ -707,20 +833,54 @@ Rules, in this order:
    first scalar.
 7. **Spilling**, last, over the whole lowered tree, so that every needy node runs on an empty stack (below).
 
-**Spilling algorithm.** For each statement, `lower(S)` rewrites `S` into a list of statements; `spill(e, top)` returns
-a list of hidden-local statements `P` and a residual expression `r` such that running `P` then evaluating `r` is `e`,
-where `top` says that `e` itself sits on an empty stack (the whole value of an expression statement, of a `let`
-initialiser, of a `return`, of a plain `=` to a local, or a condition or scrutinee).
+**Spilling algorithm.** Spilled statements must run exactly when, and as often as, the expression they come from.
+So the algorithm places them by **evaluation point**: the statement list that runs once each time a sub-expression is
+evaluated. The evaluation points are the statements of a block, and the positions that are evaluated conditionally or
+repeatedly, each of which gets a statement list of its own:
+
+- the condition of every arm of an `if` after the first (evaluated only when the earlier conditions are false);
+- the right operand of `&&` and `||` (evaluated only when the left one does not decide);
+- the body of every branch of an `if` and every arm of a `match`, whether used as a value or a statement;
+- a guard (evaluated at its leaf of the decision tree, 7.7, only when the pattern matched);
+- the condition of a loop (evaluated before every iteration).
+
+A `for` loop's bounds are evaluated once, before the loop, and spill in front of it like any operand; its step
+statements are statements of their own. `lower(S)` rewrites a statement `S` into a list of statements;
+`spill(e, top)` returns a list of hidden-local statements `P` and a residual expression `r` such that running `P` then
+evaluating `r` is `e`, where `top` says that `e` itself sits on an empty stack (the whole value of an expression
+statement, of a `let` initialiser, of a `return`, of a plain `=` to a local, or a first condition or a scrutinee).
+
+Statements:
+
+- **Simple statements** (expression statement, `let`, `return`, assignment, `print`): `(P, r) = spill(e, top)` for
+  each expression in emission order (`spillOperands`, below), giving `P + [S(r)]`.
+- **`if` chain** `if c₁ { B₁ } else if c₂ { B₂ } … else { E }`: `(P₁, r₁) = spill(c₁, true)` goes before the `if`;
+  each branch block is `lower`ed in place. If a later condition `cₖ` contains a needy node, the chain is split before
+  it: arms `k…` become the `else` block `{ Pₖ; if rₖ { Bₖ } else if … else { E } }` of arm `k − 1`, with
+  `(Pₖ, rₖ) = spill(cₖ, true)`, and the rest of the chain is lowered the same way inside it.
+- **Loop** (`while`, and the lowered `Loop`): a condition without a needy node stays. Otherwise the loop becomes
+  `Loop(no condition, { P_c; if !r_c { break; } body }, step)` with `(P_c, r_c) = spill(c, true)`: the spilled
+  statements run before every test, and `continue`, which runs the step and goes back to the top, runs them again.
+- **`match`**: `(P_s, r_s) = spill(scrutinee, true)` goes before it; each arm body is `lower`ed in place as a block;
+  a guard `g` with a needy node becomes the **guard block** `{ P_g; r_g }` with `(P_g, r_g) = spill(g, true)`, which
+  stays at the guard's leaf.
+
+Expressions, `spill(e, top)`:
 
 - If `e` contains no needy node: `([], e)`.
 - **Value block** `{ S₁; …; Sₖ; v }`: `(lower(S₁) + … + lower(Sₖ) + Pᵥ, rᵥ)` with `(Pᵥ, rᵥ) = spill(v, top)`: its
-  statements, loops included, move to the enclosing statement list. Locals are symbols in the bound tree, so this
-  changes no name's meaning.
-- **Control node** (`if` or `match` used as a value, `&&`, `||`): its condition or scrutinee `c` gives
-  `(P_c, r_c) = spill(c, true)`; each branch becomes a block whose statements are `lower`ed with its value spilled as
-  `top` (a branch starts with an empty stack when its control node does: the condition is consumed by the branch
-  instruction, a scrutinee is stored before the tree). If `top`, the result is `(P_c, C')`; otherwise
-  `(P_c + [let $t = C'], $t)`, so that `C'` is itself on an empty stack.
+  statements, loops included, move to the statement list of the block's own evaluation point. Locals are symbols in
+  the bound tree, so this changes no name's meaning. The move never crosses an evaluation point: a value block inside
+  a guard, a branch, a later condition, a loop condition or the right operand of `&&`/`||` is flattened into that
+  position's own list, never into the enclosing statement.
+- **`a && b`, `a || b`**: if only `a` contains a needy node, `a` is spilled as the first operand of the operation
+  (`(P_a, r_a && b)`). If `b` does, the node is first rewritten as `if a { b } else { false }` (or
+  `if a { true } else { b }`), whose branch is an evaluation point, then handled as a control node.
+- **Control node** (`if`, `match` or a rewritten `&&`/`||` used as a value): its first condition or scrutinee gives
+  `(P_c, r_c) = spill(c, true)`; later conditions, branch bodies and guards are lowered as for statements, each branch
+  value being spilled as `top` at the end of its own block (a branch starts with an empty stack when its control node
+  does: a condition is consumed by the branch instruction, a scrutinee is stored before the tree). If `top`, the result
+  is `(P_c, C')`; otherwise `(P_c + [let $t = C'], $t)`, so that `C'` is itself on an empty stack.
 - **Needy call** with operands `a₁…aₙ`: `(P, a') = spillOperands(a₁…aₙ)`; the result is `(P, call(a'))` if `top`,
   else `(P + [let $t = call(a')], $t)`.
 - **Any other operation** `O` (operators, conversions, interpolation, calls, constructions, `new`, `print`, field
@@ -739,36 +899,61 @@ module and global stores (the cell), and `JavaEmitter.emitFieldStore` (the recei
 are pushed after the spilled statements; a receiver that is not pure is spilled like any operand. Register writes and
 record constructions of M4 take only immutable locals (rules 1 and 6), so they have no needy operand.
 
-**Why it is correct** (sketch, by induction on the tree). *Empty stack:* every needy node in the output is either the
-whole initialiser of a `let` in a statement list, or a `top` value of a statement, or inside a branch of a control
-node that itself sits on an empty stack; the statement lists of a function body, the top level, a snippet and such
-branches start with an empty stack (M1), and value blocks no longer hold statements that contain needy nodes, since
-they were moved out. *Left to right:* `spillOperands` appends `P₁, $t₁, P₂, $t₂, …, Pₘ` in operand order, and each
-`(Pᵢ, rᵢ)` evaluates `aᵢ` in order by induction; an operand left in place is either pure (no effect, a value no later
-operand can change) or after the last needy one (evaluated in its original position); control nodes keep their
-branches conditional. Every rewrite is a sequence of hidden `let`s, so a trap reports the same line.
+**Why it is correct** (sketch, by induction on the tree).
+
+- *Empty stack.* Every needy node in the output is the whole initialiser of a `let` in a statement list, or a `top`
+  value of a statement, of a guard block or of a branch, or a first condition or scrutinee. Each of these starts with
+  an empty stack: the statement lists of a function body, the top level and a snippet (M1); a branch block and an
+  `else` block holding a split chain (the condition was consumed by the jump); a loop body's first statement (the
+  loop's back edge carries nothing); a guard block at its leaf (the scrutinee and the bindings are in locals, 7.7).
+  Value blocks no longer hold statements that contain needy nodes, since they were moved out.
+- *Same evaluations.* Every `P` is placed in the statement list of the evaluation point of the expression it comes
+  from, immediately before the residual's use, and value blocks never move statements across an evaluation point.
+  So each spilled statement runs exactly when, and as many times as, its expression did: a later condition only when
+  the earlier ones failed, a loop condition before every iteration, a guard only at its leaf, the right operand of
+  `&&`/`||` only when needed.
+- *Left to right.* `spillOperands` appends `P₁, $t₁, P₂, $t₂, …, Pₘ` in operand order, and each `(Pᵢ, rᵢ)` evaluates
+  `aᵢ` in order by induction; an operand left in place is either pure (no effect, a value no later operand can change)
+  or after the last needy one (evaluated in its original position).
+
+Every rewrite is a sequence of hidden `let`s, `if`s and `break`s carrying the original spans, so a trap reports the
+same line.
 
 ```
 print(1 + match Quests.parse(s) { Ok(n) => n, Err(_) => 0 });
 // the services object and the literal 1 are pure and stay in place
-{ let $r = Quests.parse(s); print(1 + match $r { Ok(n) => n, Err(_) => 0 }) }
+let $r = Quests.parse(s); print(1 + match $r { Ok(n) => n, Err(_) => 0 });
 
 new Box(f(), match Quests.parse(s) { Ok(n) => n, Err(_) => 0 })
 // 'new Box; dup' is pushed after the spilled statements
-{ let $1 = f(); let $2 = Quests.parse(s); new Box($1, match $2 { ... }) }
+let $1 = f(); let $2 = Quests.parse(s); ... new Box($1, match $2 { ... }) ...
+
+if x > 0 { a() } else if 1 + match Q.parse(s) { Ok(n) => n, Err(_) => 0 } > 2 { b() }
+if x > 0 { a() } else { let $1 = Q.parse(s); let $2 = match $1 { ... }; if 1 + $2 > 2 { b() } }
+
+while n < match Q.parse(s) { Ok(v) => v, Err(_) => 0 } { n += 1; }      // n is a 'var'
+loop { let $1 = n; let $2 = Q.parse(s); let $3 = match $2 { ... }; if !($1 < $3) { break; } n += 1; }
+
+match o { Hit { damage, .. } if damage > match Q.parse(s) { ... } => A, _ => B }
+// the guard block stays at its leaf: { let $1 = Q.parse(s); let $2 = match $1 { ... }; damage > $2 }
 ```
 
-This replaces M3's position rule (E0249) and the binder's `stackEmpty` flag, and lifts
-`docs/design/03-05-emitter.md` 3.5's loop caveat.
+`SpillingTest` (14) has one case per evaluation point, observing through side effects that each spilled call runs
+exactly as often as the original.
 
-### 7.6 Module variables
+This replaces M3's position rule (E0249) and the binder's `stackEmpty` flag, and lifts `docs/design/03-05-emitter.md`
+3.5's loop caveat.
 
-A module variable of a struct or sum type is **one cell per scalar**, using M2/M3's cell classes (`I32Cell` for `int`
-scalars, `F32Cell`, `StringCell` for `string` fields, `ReferenceCell` for every other reference slot, sum type
-reference slots included since they hold `null` when unused). A read of `player.position.x` is one cell read, as for a
-scalar variable. Each cell is its own linkage entry, named by the variable and the scalar's path (`player$position$x`).
-Cells remain the identity of storage (`docs/design/05-02-generated-code-and-vm-state.md` 5.2); M7 matches them through
-the recorded layouts (7.1), by field and variant names, not by slot.
+### 7.6 Module and global variables
+
+A module variable of a struct or sum type, and a global variable of a struct type (8.3), is **one cell per scalar**,
+using M2/M3's cell classes (`I32Cell` for `int` scalars, `F32Cell`, `StringCell` for `string` fields, `ReferenceCell`
+for every other reference slot, sum type reference slots included since they hold `null` when unused). A read of
+`player.position.x` is one cell read, as for a scalar variable. Each cell is its own linkage entry, named by the
+variable and the scalar's path (`player$position$x`). A global variable's cells are created by `defineVariable` and
+named by its path and the scalar's path (`character.position$x`). Cells remain the identity of storage
+(`docs/design/05-02-generated-code-and-vm-state.md` 5.2); M7 matches them through the recorded layouts (7.1), by field
+and variant names, not by slot.
 
 ### 7.7 Match compilation
 
@@ -798,18 +983,20 @@ Type tests are binary nodes (Java classes overlap, interfaces cross): in the *ye
 supertype of the tested one lose their test, and rows whose class is provably disjoint from it are dropped; in the
 *no* branch, rows whose class is a subtype are dropped; all others keep their own test. Two declared types are
 **provably disjoint** when both are classes (not interfaces) and neither is a subclass of the other, or when one is a
-final class that does not implement the other, an interface. Interfaces are otherwise never disjoint.
+final class (records and enums included) that does not implement the other, an interface. Interfaces are otherwise
+never disjoint. The class tests of a column follow the cells of 4.6: on each path, once the earlier tests leave a
+single uncovered cell, it is taken without a test.
 
 Arm bodies are emitted **once each**, at a label; each leaf stores the arm's bindings (the same locals on every path
 to the arm, so stack maps agree) and jumps there. Alternatives are separate rows leading to the same arm. A guard is a
 leaf that evaluates the guard and on `false` continues with the tree of the remaining rows. Tree size (tests
 duplicated across paths) counts against 4.6's budget (E0276).
 
-A test over a complete set (a sum type, `bool`, a fully listed enum, or a declared sealed hierarchy as 4.6 defines its
-complete set, a non-abstract sealed class's own instances included) has no default path: the last case is taken
-without testing, so there is no trap and no dead code. Since a declared class is loaded once per engine, no Java enum
-constant or permitted subclass can appear at run time that the compiler did not see, and the JVM enforces `permits`.
-There is no `MatchException`, no `invokedynamic` and no `SwitchBootstraps`.
+A test over a complete set (a sum type, `bool`, a fully listed enum, or the cells of a class column as 4.6 defines them,
+a non-abstract sealed class's own cell included) has no default path: the last case is taken without testing, so there
+is no trap and no dead code. Since a declared class is loaded once per engine, no Java enum constant or permitted
+subclass can appear at run time that the compiler did not see, and the JVM enforces `permits`. There is no
+`MatchException`, no `invokedynamic` and no `SwitchBootstraps`.
 
 ```
 match o { Hit { damage, critical: true } => A, Hit { .. } => B, Heal(n) => C, Miss | Taunt(_) => D }
@@ -856,19 +1043,21 @@ and return the first component, like a script function. The text form lowers to 
 
 ### 7.10 Method names and stack traces
 
-Functions keep their names. A method `m` of type `T` is the static method `T$m`; an operator is
-`T$operator$name$k` with `name` one of `add`, `subtract`, `multiply`, `divide`, `remainder`, `negate`, `less`, and
-`k` its index among the type's operator definitions (two `*` definitions of `vec`-like types can have the same
-scalarised descriptor). A host bridge (8.3) is `f$host`. Script names never contain `$`, so no collision is possible.
-`ScriptStacks` shows them as `T.m`, `T.operator *` and `f`.
+Functions keep their names. A method `m` of type `T` is the static method `T$m`; an operator is `T$operator$name$k` with
+`name` one of `add`, `subtract`, `multiply`, `divide`, `remainder`, `negate`, `less`, and `k` its index among the type's
+operator definitions (two `*` definitions of `vec`-like types can have the same scalarised descriptor). A host bridge
+(8.3) is `f$host`. Script names never contain `$`, so no collision is possible. `ScriptStacks` shows them as `T.m`,
+`T.operator *` and `f`.
 
 ### 7.11 Size estimates
 
 `ModuleSizeCheck` weighs each lowered node by its scalars (a struct copy of *n* scalars counts *n* nodes), adds an
 allowance of 16 bytes per register transfer and per record component (8.2), counts decision-tree nodes from 7.7, and
-adds to the constant pool the registers entry (once), one cell entry per scalar of a module variable, and the members
-of record crossings. A method whose locals would exceed 65,535 slots is E0209. `CompilerLimitsTest` checks the
-allowances against real classes.
+adds to the constant pool the registers entry (once), one cell entry per scalar of a module variable, and the members of
+record crossings. Bridge methods `f$host` (8.3) count as methods of the module class, weighed like functions: 16 bytes
+per accessor call, register read and record component, one exception-table entry per Java call, and their constant-pool
+members. A method whose locals would exceed 65,535 slots is E0209. A global variable's bridge unit (8.3) is bounded by
+the 127-scalar limit and needs no check. `CompilerLimitsTest` checks the allowances against real classes.
 
 ## 8. Record mapping at the Java boundary
 
@@ -908,16 +1097,19 @@ record type the Java signature names:
   per struct and nested struct, per crossing. The constructor is Java code (a compact constructor may validate): its
   exception traps with `java exception`.
 - **Java to script** (a result, a Java field read, a host function result): the accessors are called, one per
-  component, recursively, and the scalars go into locals. No allocation by the script. A non-null `String` or
-  declared-class component gets M3's `checkReturned` after its accessor.
+  component, recursively, and the scalars go into locals. No allocation by the script. Every reference that Java hands
+  over in a non-null position is checked with M3's `checkReturned` before it is used: the record itself (a result, a
+  field read) and each non-null `String`, declared-class and **record** component after its accessor, at every depth.
+  So a `null` nested record is the `java returned null` trap (10.3), never a `NullPointerException` from the next
+  accessor.
 
-**Nullable records.** Nullability is taken from the Java side as in M3 (annotations, `nullMarked()`, unannotated
-means nullable). A record type in a position that may be `null` is `Option<S>` in scripts: from Java, `null` is
-`None` and a record is `Some` of its struct; to Java, `None` is `null` and `Some(s)` a new record, and at a Java
-argument or field write of that kind a plain `S` is accepted as well (the boundary conversion `S` to `Some(S)`, as M3
-widens `i32` to `long` there). A record component that may be `null` is a struct field of type `Option<S>`. In a position
-declared non-null, a `null` record is a broken contract and traps with `java returned null`. Host functions keep M2's
-rule that their types are non-null (`docs/language/11-scopes-snippets-and-modules.md` 11.1), so their records are `S`.
+**Nullable records.** Nullability is taken from the Java side as in M3 (annotations, `nullMarked()`, unannotated means
+nullable). A record type in a position that may be `null` is `Option<S>` in scripts: from Java, `null` is `None` and a
+record is `Some` of its struct; to Java, `None` is `null` and `Some(s)` a new record, and at a Java argument or field
+write of that kind a plain `S` is accepted as well (the boundary conversion `S` to `Some(S)`, as M3 widens `i32` to
+`long` there). A record component that may be `null` is a struct field of type `Option<S>`. In a position declared
+non-null, a `null` record is a broken contract and traps with `java returned null`. Host functions keep M2's rule that
+their types are non-null (`docs/language/11-scopes-snippets-and-modules.md` 11.1), so their records are `S`.
 
 Every constructor and accessor call is a Java call with M3's handler (M3 design 7.5): a trap reports the line of the
 script call. Overload resolution treats a record parameter as its struct type: two overloads taking two records
@@ -936,43 +1128,90 @@ let p = hero.position();
 
 **Host functions.** A host function's call-site type is its implementation's Java type as it is, records included
 (`spawnPoint()LPosition;`, `(LPosition;F)V`): generated code builds argument records before the `invokedynamic` and
-takes the result record apart after it, as for a Java method. M2/M3's adapters (`HostCallAdapter`: exception to trap,
-`null` result to `java returned null`) apply unchanged, the record being a reference result. No VM-specific state is
+takes the result record apart after it, as for a Java method. M2/M3's adapter `HostCallAdapter` turns an exception into
+a trap as before, and its `null` check, which M3 applies to `string` and declared-class results, is extended to record
+results (`java returned null`); the components are then checked by generated code as above. No VM-specific state is
 involved, so an engine-level host function's single `ConstantCallSite` serves every VM on every thread, and
 `HostCallShapes.ensureLinked` pre-links the shape erased as M3 erases declared classes (records to `Object`). A host
-function's signature records its record classes, so two host functions may use two `vec3` records; redefining one
-with another record class is another signature (`docs/design/05-09-redefinition.md` 5.9).
+function's signature records its record classes, so two host functions may use two `vec3` records; redefining one with
+another record class is another signature (`docs/design/05-09-redefinition.md` 5.9).
 
 ### 8.3 Crossing at the host entry
 
-The host calls into scripts through exported functions (`vm.function`, `vm.call`) and snippets. These cross structs
-through generated code too:
+The host reaches script values through exported functions (`vm.function`, `vm.call`), snippets and global variables.
+These cross structs through generated code too, under one discipline, that of 7.4: **read everything, then
+construct; call every accessor, then write.** No host code (a record's constructor or accessor) runs between two
+register reads or between two cell writes of one value.
+
+**Primary records.** Several records may map to one struct (8.1), so the host-facing forms need one record class per
+struct: its **primary record**, the record of `declareStruct`, or for a built-in vector type or `quat` the first
+record mapped to it by `mapRecord` in builder call order. `mapRecord`'s Javadoc and `docs/design/05-05-calls.md` 5.5
+say so, and that a host whose interfaces use another mapped record must map that one first.
+
+**Exported functions.**
 
 - **Bridges.** An exported function whose parameter and result types are M3's host types or struct types with a
   primary record, at least one of them a struct, gets a public static **bridge method** `f$host` in its module class,
   with the primary records in place of the structs' scalars. It calls every accessor of every record argument
-  (recursively; each a Java call with M3's handler), then calls `f`, then reads the result's registers into locals,
-  then constructs the result record: no host code runs between the function's register writes and the bridge's
-  reads (7.4). `vm.function` and `vm.call` bind to the bridge as they bind to a function today, so M2/M3's entry
-  checks, pre-linking of the erased shape and warm-up apply unchanged; a `null` record argument is rejected with
-  M3's `NullPointerException` naming the argument. An interface method whose record types are not the primary
-  records is rejected by `vm.function` with `IllegalArgumentException`.
+  (recursively; each a Java call with M3's handler, `checkReturned` on non-null reference components), then calls
+  `f`, then reads all the result's registers into locals, then constructs the result record. The VM-owned host call
+  site of the exported function (`docs/design/05-05-calls.md` 5.5) targets `f$host` instead of `f`, so `vm.function`
+  and `vm.call` bind to it as they bind to a function today, and M2/M3's entry checks, pre-linking of the erased
+  shape and warm-up apply unchanged; a `null` record argument is rejected with M3's `NullPointerException` naming the
+  argument. An interface method whose record types are not the primary records is rejected by `vm.function` with
+  `IllegalArgumentException` naming the parameter and the primary record.
 - **Not callable from the host:** an exported function whose signature contains a sum type, `Option`, `Result`, a
   script-declared struct, or a struct without a primary record (a built-in vector type nothing is mapped to). It stays
-  callable from scripts; `vm.function` and `vm.call` throw `IllegalArgumentException` naming the function and the
-  type.
-- **Snippets.** A typed snippet whose expected type is `ScriptType.of(R)` for a record `R` declared or mapped as a
-  struct returns `R`: `$snippet` constructs it from its value at the end, after reading any registers. An untyped
-  snippet (`vm.evaluate`) whose value is a struct with a primary record returns that record. A snippet whose value is
-  any other struct or sum type is E0279 (`a value of type 'Outcome' cannot be returned to the host`).
-- **Global variables of struct types are not supported in M4**: `defineVariable` with a struct type throws
-  `IllegalArgumentException`. Reading and writing them from the host would need host-side code that builds and takes
-  apart records outside generated code, at any stack depth, and that keeps a value consistent while host code runs
-  between two cell writes. A host exposes the same state through a Java object's record field, a host function, or a
-  Java method, all of which 8.2 covers.
+  callable from scripts, it has no bridge and no host call site, and `vm.function` and `vm.call` throw
+  `IllegalArgumentException` naming the function and the type.
+- Exported functions without struct types keep their M2 call site, targeting `f` itself.
 
-`ScriptType.of(R)` with a declared or mapped record names that struct type (resolved at the engine, like a class
-token); it is accepted by typed snippets and rejected by `defineVariable` and `defineConstant`.
+**Snippets.** A typed snippet whose expected type is `ScriptType.of(R)`, for a record `R` declared or mapped as a
+struct, returns an `R`: `$snippet` reads its value's registers, then constructs `R`. The record class is part of the
+expected result: `ExpectedResult` gains the case `Record(Type struct, Class<? extends Record> record)`, so it is part
+of the `SnippetKey` and of the snippet slot's method type, and `vm.snippet("spawn()", ScriptType.of(Position))` and
+`vm.snippet("spawn()", ScriptType.of(OtherVec))` are two cache entries returning two classes. An untyped snippet
+(`vm.evaluate`) whose value is a struct with a primary record returns that record. A snippet whose value is any other
+struct or sum type is E0279 (`a value of type 'Outcome' cannot be returned to the host`).
+
+**Global variables of struct types.** A host defines one with `vm.defineVariable(path, ScriptType.of(R), initial)` or
+`vm.defineReadOnlyVariable(...)`, for a record `R` declared or mapped as a struct; sum types, `Option`, `Result` and
+structs without a record stay `IllegalArgumentException`. The state lives in the VM: one cell per scalar (7.6), which
+scripts read and write like a module variable's (a field is a place unless the variable is read-only, 1.4).
+
+- **Bridge unit.** `defineVariable` compiles, on the VM's thread, a small generated unit for the definition, named
+  `script.$global` followed by a counter, in its own `ScriptClassLoader`, audited by the sandbox audit like every unit,
+  whose linkage table holds the definition's cells. It has two static methods: `get$host()R`, which reads every cell
+  into locals and then constructs `R` (nested records first), and `set$host(R)V`, which calls every accessor
+  (recursively, with `checkReturned` on non-null reference components) into locals and then writes every cell. The
+  `GlobalEntry` holds the unit, through two `MethodHandleProxies` instances of internal interfaces with the fixed shapes
+  `()Object` and `(Object)V`; nothing else references it.
+- **`GlobalVariable`.** `get()` returns a new `R` from `get$host`; `set(Object)` requires an `R` (`NullPointerException`
+  for `null`, `IllegalArgumentException` for another class, as for other types) and calls `set$host`. `getInt()`,
+  `setFloat(float)` and the other typed accessors throw `IllegalStateException`, as for a variable of another type.
+  `type()` is `ScriptType.of(R)`. An exception thrown by `R`'s constructor or an accessor (only unchecked exceptions:
+  a record's canonical constructor and accessors cannot declare checked ones) propagates to the host unchanged; from
+  `set`, no cell has been written. `defineVariable` sets the initial value through `set$host`, so an invalid initial
+  value leaves no definition behind.
+- **Read-only.** `defineReadOnlyVariable` is the same with scripts unable to assign the variable or any of its fields
+  (E0240); the host's `set` works as for any read-only variable.
+- **Redefinition** (`docs/design/05-09-redefinition.md` 5.9). The signature is the variable's `ScriptType`, which names
+  the record class, and its read-only flag. Redefining with the same signature keeps the definition, its cells, its
+  bridge unit and its handles, and sets the new initial value through `set$host`. A different signature, a record
+  mapped to the same struct included, follows 5.9's table: `IllegalStateException` if an installed module depends on
+  the definition, else retirement.
+- **Unloading.** Retiring the definition drops the `GlobalEntry`'s reference to the bridge unit, and handles of a
+  retired definition refuse every use (M2), so the unit's loader becomes unreachable and unloads, as a snippet unit
+  does (`docs/design/05-10-snippets.md` 5.10). It also unloads with its VM.
+- **Pre-linking and warm-up.** The host calls the bridges through the two fixed-shape interfaces, whatever `R` is,
+  so the proxy classes and the `asType` adaptation to `()Object` and `(Object)V` are the same for every record.
+  `RuntimeWarmUp` defines a struct global of `WarmUpTarget`'s record and calls `get` and `set` once, so no
+  `LambdaForm` is spun when a host first uses a struct global, at any depth. The bridges run no script code, so they
+  need no host entry and cannot trap.
+
+`ScriptType.of(R)` with a declared or mapped record names that struct type, seen through `R` (resolved at the engine,
+like a class token). It is accepted by typed snippets, `defineVariable` and `defineReadOnlyVariable`, and rejected by
+`defineConstant`.
 
 ### 8.4 The sandbox
 
@@ -981,7 +1220,9 @@ loader visibility, `StackMapHierarchy`, initialisation at `build()`), but its on
 are its canonical constructor and its accessors: no other method or field of the record is visible to scripts, and
 the engine-aware audit (M3 9.2) accepts exactly those member references. It is not a class type in scripts: `new
 Position(...)` and `Position p` patterns are E0229 (unknown type), and `Position` names nothing unless declared under
-that name as a struct.
+that name as a struct. For pattern matching, a struct record that a sealed class or interface permits counts as
+a permitted subclass that is not declared (4.6): the column keeps the sealed type's own cell, and the witness is that
+type (`Shape _`), never `Position _`, which a script cannot write.
 
 ## 9. VM, modules and snippets
 
@@ -992,8 +1233,8 @@ that name as a struct.
   from snapshots on any thread, never redefined. A VM cannot define types.
 - **Snippets** cannot declare types (E0110); they use engine and built-in types, and return structs to the host as
   8.3 says.
-- **Global variables** keep M3's types (8.3); host functions take and return engine struct types and vectors through
-  records (8.2).
+- **Global variables** may also have a struct type with a record (8.3), stored in per-scalar cells of the VM; host
+  functions take and return engine struct types and vectors through records (8.2).
 - **Background compilation** is unchanged: layouts are computed per compilation from declaration order, so the same
   source gives the same bytes; engine struct types are immutable inputs of the snapshot.
 
@@ -1025,19 +1266,21 @@ that a record's non-accessor method and a `ReturnRegisters` member outside the l
 
 **No new trap kind.** A `match` cannot fail (exhaustive, no default path, 7.7); `normalized` of a zero vector, parsing
 and searching return values; a record constructor's exception is `java exception` and a `null` record in a non-null
-position `java returned null`. Division in an operator traps as division does.
+position `java returned null`. Division in an operator traps as division does. The bridges of global variables
+(8.3) never trap: an exception of a record's code propagates to the host unchanged.
 
 ### 10.4 Warm-up
 
 `RuntimeWarmUp`'s module adds: a struct-returning function and method (every register kind), an operator, a sum type
-`match` (`tableswitch`), `i32` (`lookupswitch` and ranges), `string` (hash switch), `f32` (identity rule and NaN),
-Java type and enum patterns, a mapped call materialised as a `Result` on both paths, each `VectorMath` method on both
+`match` (`tableswitch`), `i32` (`lookupswitch` and ranges), `string` (hash switch), `f32` (identity rule and NaN), Java
+type and enum patterns, a mapped call materialised as a `Result` on both paths, each `VectorMath` method on both
 branches, `i32.parse`/`f32.parse` success and failure, `indexOf`, a struct module variable, record crossings in both
 directions (a Java method, a nullable result as `Option`, a host function) through a small record nested in
-`WarmUpTarget` (declared through the internal engine as in M3), and a bridge called through `vm.function` and
-`vm.call` and a struct-typed snippet. `WarmUpCoverageTest` extends to these paths, each first called deep in a
-recursion: no class is initialised and no `LambdaForm` is spun afterwards. Since every crossing is generated code or
-an M2/M3 entry over an erased shape, no new method-handle combinator needs pre-linking.
+`WarmUpTarget` (declared through the internal engine as in M3), and a bridge called through `vm.function` and `vm.call`,
+a struct-typed snippet, and `get` and `set` of a struct global variable (8.3). `WarmUpCoverageTest` extends to these
+paths, each first called deep in a recursion: no class is initialised and no `LambdaForm` is spun afterwards. Since
+every crossing is generated code, an M2/M3 entry over an erased shape, or one of the two fixed-shape proxies of struct
+globals warmed up here, no other method-handle combinator needs pre-linking.
 
 ## 11. Diagnostics
 
@@ -1055,7 +1298,7 @@ New codes (each with script tests and an entry in `docs/DIAGNOSTICS.md`):
 | E0259 | `'%s' nests types too deeply: %d levels, the limit is 32`                                                |
 | E0260 | `'%s' needs a value for '%s'` (construction)                                                             |
 | E0261 | `field '%s' is given twice`                                                                              |
-| E0262 | `the type of '%s' cannot be inferred here; give it a type, for example by writing the variable's type`   |
+| E0262 | `the type of '%s' cannot be inferred here; store it in a typed variable first`                         |
 | E0263 | `cannot assign to a field of '%s', a struct read from Java; assign the whole value`                      |
 | E0264 | `operator '%s' of '%s' needs a parameter of type '%s'`                                                   |
 | E0265 | `operator '%s' takes %s`                                                                                 |
@@ -1069,29 +1312,35 @@ New codes (each with script tests and an entry in `docs/DIAGNOSTICS.md`):
 | E0273 | `'%s' has %d fields, but the pattern gives %d`                                                           |
 | E0274 | `the pattern of '%s' does not mention '%s'; add it or '..'`                                              |
 | E0275 | `a value of type '%s' is never a '%s'`                                                                   |
-| E0276 | `this 'match' is too complex to check; split it`; `the matches of this module are too complex to check in total; split them` |
+| E0276 | `this pattern match is too complex to check; split it`; `the pattern matches of this module are too complex to check in total; split them` |
 | E0277 | `'%s' takes %s, found %d` (`one type argument`, `two type arguments`, `no type arguments`)              |
-| E0278 | `variant '%s' has %s; write '%s'`                                                                        |
+| E0278 | `variant '%s' has %s; write '%s'`; `'%s' is a struct; write '%s { ... }'`                                     |
 | E0279 | `a value of type '%s' cannot be returned to the host`                                                    |
 | E0280 | `'()' can only be a type argument`                                                                       |
+| E0281 | `'%s' depends on itself through %s` (a cycle of constants and field defaults, 1.8)                        |
 | W0004 | `unreachable pattern`                                                                                    |
-| W0005 | `'%s' binds a new name here; it does not compare with the constant '%s'`                                 |
+| W0005 | `'%s' binds a new name here; it does not compare with the constant '%s'`; `'%s' binds a new name here; to test the type, write '%s _'` |
+| W0006 | `'%s' holds a Result that is never read; its error is ignored` (3.3)                                       |
 
-Changed: E0247 (general refutability, 4.5), E0248 (discarding, wherever it happens, 3.3), E0211 (`match` arms too),
-E0234 (counts slots after scalarisation; message `function 'wide' needs 256 parameter slots, the limit is 255`),
-E0237 (no longer for `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Some`, `None`, `Ok`, `Err`). Reused: E0202
-(`==` on a struct without it, undefined operators), E0204, E0205 and E0232 (no text form), E0210 (pattern types, M3's
-wording), E0214 (duplicates, locals named like types), E0216 (fields of `let`, `self`), E0226 (defaults), E0229,
-E0230, E0231, E0244, E0253, E0256. **Retired:** E0246 and E0249, moved to "Retired codes". Exact wording may be
-adjusted in the plan.
+Changed: E0247 (general refutability, 4.5), E0248 (discarding, wherever it happens, 3.3), E0206 (also for arm and branch
+values of statements and for constructions used as statements, 3.3), E0211 (`match` arms too), E0256 (generalised to
+every `()` position: `'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'`, 3.7), E0240 (fields of
+read-only struct globals), every message naming the type of no value (`'()'` instead of `'unit'`: E0205, E0208, 3.7),
+E0234 (counts slots after scalarisation; message `function 'wide' needs 256 parameter slots, the limit is 255`), E0237
+(no longer for `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Some`, `None`, `Ok`, `Err`). Reused: E0202 (`==` on
+a struct without it, undefined operators), E0204, E0205 and E0232 (no text form), E0210 (pattern types, M3's wording),
+E0214 (duplicates, locals named like types), E0216 (fields of `let`, `self`), E0226 (defaults), E0229, E0230, E0231,
+E0244, E0253. **Retired:** E0246 and E0249, moved to "Retired codes". The messages above are final for the plan; the
+script tests pin them.
 
 ## 12. Public API summary
 
 `Engine.Builder.declareStruct(Class<? extends Record>)`, `declareStruct(Class<? extends Record>, String)`,
-`mapRecord(Class<? extends Record>, String)`; `ScriptType.of(Class)` accepting struct records (for typed snippets);
-`vm.call`, `vm.function` and snippets accepting and returning records through bridges (8.3); host functions and
-declared classes whose Java signatures use records (8.2). `defineVariable` rejects struct types. No new `TrapKind`.
-Nothing else changes shape.
+`mapRecord(Class<? extends Record>, String)` (its Javadoc states the primary-record rule, 8.3); `ScriptType.of(Class)`
+accepting struct records (typed snippets, global variables); `vm.call`, `vm.function` and snippets accepting and
+returning records through bridges (8.3); `defineVariable`, `defineReadOnlyVariable` and `GlobalVariable.get`/`set` for
+struct types with a record (8.3); host functions and declared classes whose Java signatures use records (8.2). No new
+`TrapKind`. Nothing else changes shape.
 
 ## 13. The script test suite
 
@@ -1108,49 +1357,69 @@ returning a `@Nullable Position`, and a primitive-parameter variant for the benc
 whose method returns `null` for a missing quest (M3's `Ok(x)` binding `null`).
 
 New setup forms: `// setup: struct RECORD [as NAME]` and `// setup: record RECORD as STRUCT`, which give the file an
-engine of its own; `// setup: function` accepts record types.
+engine of its own; `// setup: function` accepts record types; `// setup: variable NAME: RECORD = (v1, v2, ...)` and
+`// setup: readonly NAME: RECORD = (...)` define a struct global variable from its components in order, a nested
+record written as a parenthesised list.
 
 ### 13.2 Directories
 
-- `structs/`: declaration, construction and its evaluation order, defaults, constants (1.8), copies, equality, fields
-  and places, methods, `toString`, limits, cycles, names (1.1), struct module variables.
-- `enums/`, `options/`, `results/`: variants, `Some`/`None`/`Ok`/`Err` with expected types in each position of 3.4,
-  `()` (3.7), `let _`, E0248 in every discarding position, the never type in each branch form.
-- `patterns/`: every row of 4.2, `null` at the top and inside (4.3), alternatives, guards (order and side effects),
-  bindings, misspelled variants, W0005, numeric constants.
-- `match/`: values, statements, exhaustiveness and witnesses per type, unreachable arms, both budgets, NaN and zeros,
-  arm bodies and separators, `match` in a head expression.
-- `iflet/`: the general form, refutability.
+- `structs/`: declaration, construction and its evaluation order, defaults, constants (1.8) including `null` in a
+  constant construction and cycles through defaults (E0281), copies, equality, fields and places, methods,
+  `toString`, limits, cycles, names (1.1), struct and sum type module variables, struct-returning recursion, and
+  struct-returning calls nested as arguments of struct-returning calls.
+- `enums/`, `options/`, `results/`: variants, `Some`/`None`/`Ok`/`Err` with expected types in each position of 3.4
+  (Java arguments with one and several overloads, `==`, operators, branches), `let _`, E0248 and E0206 in every
+  discarding position (arm and branch values, constructions as statements), W0006, the never type in each branch form.
+- `unit/`: every case of 3.7: `Ok()`, `Err()`, `Some()` with and without an expected type, `Ok()` against a
+  `Result<i32, string>`, `==` on `()`, `Option<()>`, a void call as an argument, names in `()` positions (E0256), the
+  `()` spelling in messages, E0280.
+- `patterns/`: every row of 4.2, `null` at the top and inside (4.3), alternatives (nested ones expanded lazily),
+  guards (order and side effects), bindings (one shadowing a parameter, W0001), misspelled variants, W0005 for
+  constants and type names, numeric constants, `vec2(0.0, y)`, one diagnostic per erroneous pattern.
+- `match/`: values, statements, exhaustiveness and witnesses per type, unreachable arms, both budgets (a match past
+  its own and a module past its total), NaN and zeros, arm bodies and separators, `match` in a head expression.
+- `iflet/`: the general form, refutability, the budget on `if let`.
 - `operators/`: definitions, resolution, ambiguity, evaluation order of derived comparisons.
 - `vectors/`: each operation with exact expected text forms, `quat` printing.
 - `strings/` and `conversions/`: `indexOf`, `parse`.
 - `syntax/`: `>`-token splitting in types (`>>`, `>=`, `>>=`, `>>>`, `>>>=`), patterns, E0110–E0114.
-- `snippets/`: E0110 in a snippet, typed and untyped snippets returning structs, E0279.
-- `java/records/`: every crossing of 8.2 and 8.3, nullable records as `Option`, null and constructor traps,
-  ambiguity, host functions with records on an engine shared by two VMs.
-- `java/patterns/`: type patterns, `string s`, Java enums (including a constant hidden by narrowing), sealed
-  hierarchies with and without an undeclared permitted class, a non-abstract sealed root, `null`.
-- `java/results/`: mapped calls as values, both outcomes of one call, spilling in every M3 position and under
-  `new`, five-part interpolations and field stores, `Ok(x)` on a `null` result.
+- `snippets/`: E0110 in a snippet; `match`, struct constructions and `Ok()` inside snippets; typed and untyped
+  snippets returning structs, two records mapped to one struct requested from the same text; E0279.
+- `java/records/`: every crossing of 8.2 and 8.3, nullable records as `Option`, null and constructor traps (a `null`
+  nested record included), ambiguity, host functions with records on an engine shared by two VMs.
+- `java/globals/`: struct global variables read, written field by field and whole by scripts; read-only ones (E0240 on
+  a field); host `get` and `set` (from a host function too, while a script runs).
+- `java/patterns/`: type patterns, `string s`, Java enums (including a constant hidden by narrowing), the worked
+  example of 4.6, sealed hierarchies with and without an undeclared permitted class, a non-abstract sealed root, a
+  struct record permitted by a sealed interface, `null`.
+- `java/results/`: mapped calls as values, both outcomes of one call, spilling in every M3 position, under `new`,
+  five-part interpolations and field stores, and in each evaluation point of 7.5 (a later `else if` condition, a
+  loop condition, a guard, the right operand of `&&`), `Ok(x)` on a `null` result.
 
 Every new diagnostic has at least one file (`ScriptSuiteCoverageTest`).
 
 ### 13.3 Existing scripts that change
 
 No valid M3 script changes its result: 4.3 keeps M3's meaning of names and `_` at the top and inside `Ok`/`Err`, and
-the E0210 wording for pattern types is M3's. These files change:
+the E0210 wording for pattern types is M3's. W0006 cannot touch a valid M3 script, which could not store a `Result`.
+These files change (positions `at line:column` follow the parser's convention, just after the previous token):
 
 | File                                                   | Change                                                               |
 |--------------------------------------------------------|----------------------------------------------------------------------|
-| `java/results/resultNotMatched.script`                 | the three discards stay E0248 with the new message; storing is valid; printing is E0205, `.length` E0230, `+ "!"` E0202; passing to `Quests.parse(String)` and returning from `-> string` are E0210 |
-| `java/results/constructorResultNotMatched.script`      | storing becomes valid; a discard statement `new Quests(1);` keeps E0248 |
-| `java/results/resultNotMatchedNamesEveryException.script` | the store becomes a discard statement, E0248's new message        |
-| `java/results/nestedResultIfLet.script`                | every position becomes a valid run printing its value (E0249 retired) |
+| `java/results/resultNotMatched.script`                 | the three discards (two statements, one parenthesised) stay E0248 with the new message; `let place = ...` is valid with W0006; `print(...)` is E0205, `.length` E0230, `+ "!"` E0202; passing to `Quests.parse(String)` and returning from `-> string` are E0210; the header comment states the new rule |
+| `java/results/constructorResultNotMatched.script`      | `let quests = new Quests(1);` is valid with W0006; a new discard statement `new Quests(1);` is E0248; header comment |
+| `java/results/resultNotMatchedNamesEveryException.script` | the store becomes a discard statement `Quests.parse("1");`, E0248's new message |
+| `java/results/nestedResultIfLet.script`                | every position becomes a valid run printing its value (E0249 retired); header comment |
 | `java/results/allowedPositions.script`, `allowedPositionsInLoops.script` | still valid; their header comments no longer speak of an empty stack |
-| `java/iflet/unsupportedPatterns.script`                | rewritten (E0246 retired): `"a"` and `null` become valid cases; `-1`, `1..=5`, `0`, `Direction.NORTH`, `Hero hero`, `Some(text)`, `Hit(a, b)`, `Ok(a, b)`, `Ok(1)`, `Err(Some(text))`, `Ok(text) \| Err(text)` are E0210 against `string?`; `Point { .. }` is E0229; `a \| b` is E0270; `if let 5 {` is E0102 (`expected '='`) |
-| `java/results/okErrAreNotExpressions.script`           | `let made = Ok(1);` and `let failed = Err("no");` are E0262; a typed variant runs |
-| `java/results/bindingPatternOnResult.script`           | E0210 becomes E0247                                                  |
+| `java/iflet/unsupportedPatterns.script`                | rewritten (E0246 retired), header comment included: `"a"` and `null` become valid cases; `-1`, `1..=5`, `0`, `Direction.NORTH`, `Hero hero`, `Some(text)`, `Hit(a, b)`, `Ok(a, b)`, `Ok(1)`, `Err(Some(text))` and `Ok(text) \| Err(text)` are one E0210 each against `string?`; `Point { .. }` is E0229; `a \| b` is E0270 alone (an erroneous pattern gets no W0004, 4.2); `if let 5 {` is E0102 (`expected '='`) |
+| `java/iflet/ifLetSyntaxErrors.script`                  | `if let text {` now starts a struct pattern: E0102 at 4:10 `expected ':', ',' or '}', found '('` replaces the error at 3:12; `if let = maybe` is E0111 at 6:7 `expected a pattern, found '='`; the third line is unchanged |
+| `java/results/okErrAreNotExpressions.script`           | `let made = Ok(1);` and `let failed = Err("no");` are E0262; a typed `Ok` stored and matched runs; header comment |
+| `java/results/bindingPatternOnResult.script`           | E0210 becomes E0247 (`... this one matches every value of type 'Result<string, GameException>'`); header comment |
+| `java/results/okOfVoid.script`                         | E0256's new message: `'Ok' holds no value here, so it cannot bind 'nothing'; write 'Ok(_)' or 'Ok()'` |
 | `java/iflet/notNullable.script`                        | E0247's new message on each line, `if let nothing = null` included  |
+| `calls/callingAUnitValue.script`                       | `a value of type '()' cannot be called`                              |
+| `print/printUnitValue.script`                          | `cannot print a value of type '()'`                                  |
+| `strings/unknownStringMember.script`                   | `s.indexOf("b")` is valid now; the line uses `s.lastIndexOf("b")`, which stays E0230 |
 | `names/laterTypeName.script`                           | `let v: vec2 = 1;` is E0210                                          |
 | `names/laterVariant.script`                            | `print(None)` is E0262                                               |
 | `names/laterVariantCall.script`                        | `print(Some(1))` is E0205                                            |
@@ -1159,37 +1428,47 @@ the E0210 wording for pattern types is M3's. These files change:
 | `conversions/stringToFloat.script`                     | its comment points to `f32.parse`; the error is unchanged            |
 | `syntax/laterOperatorNotYetSupported.script`           | its comment no longer says `?` arrives with `Option` and `Result` (M4 adds no `?` operator); the error is unchanged |
 
-Checked and unchanged: `java/iflet/variantPatternWithoutResult.script` and
-`java/results/mappingOfOneOverloadNotResult.script` (E0210 keeps M3's wording), `java/results/okOfVoid.script` (E0256),
-`names/laterNamespace.script` and `laterNamespaceAsValue.script` (`events`).
+`CheckerTest` (Java) expects `'unit'` in one message and changes with the spelling. Checked and unchanged:
+`java/iflet/variantPatternWithoutResult.script` and `java/results/mappingOfOneOverloadNotResult.script` (E0210 keeps
+M3's wording), `names/laterNamespace.script` and `laterNamespaceAsValue.script` (`events`).
 
 ## 14. Java tests
 
 - `LayoutTest`: layouts and slot sharing of 7.1 (pools, reference classes, `Option`, `Result`, `()`, nesting), the
   limits of 1.7, cycles through `Option`, the recorded layout metadata.
 - `UsefulnessTest`: the algorithm of 4.6 on matrices per type (intervals, class specialisation, sealed hierarchies
-  abstract and not, nullable at the top and inside, witnesses), missed-but-never-false warnings for `f32` and
-  `string`, and both budgets on adversarial matrices and on a module of many matches.
+  abstract and not, open classes and interfaces, the worked example, a struct record in a sealed hierarchy, nullable
+  at the top and inside, witnesses), missed-but-never-false warnings for `f32`, `string` and classes, lazy expansion
+  of nested alternatives (a 100-field struct of `true | false` stays within budget), and both budgets on adversarial
+  matrices, on the decision-tree builder, and on a module of many matches.
 - `SpillingTest`: the lowering of 7.5 on bound trees: every needy node on an empty stack, evaluation order observed
-  through side effects for each emitter site that pushes before its operands, and pure operands left in place.
+  through side effects for each emitter site that pushes before its operands and for each evaluation point (later
+  `if` conditions, loop conditions with `continue`, guards, the right operand of `&&`/`||`, branch values), each
+  spilled call run exactly as often as the original, and pure operands left in place.
 - `MatchBytecodeTest`: the tests of 7.7 appear as specified (`tableswitch` on tags, `lookupswitch`, hash switch, no
   `invokedynamic`), and a complete `match` has no default path.
-- `NoAllocationTest`: generated code for struct, sum type, `Option`/`Result`, vector and `match` code contains no
-  `new`, `newarray`, `anewarray` or `multianewarray`, and no boxing call; and, measured with
+- `NoAllocationTest`: generated code for struct, sum type, `Option`/`Result`, vector and `match` code contains no `new`,
+  `newarray`, `anewarray` or `multianewarray`, and no boxing call; and, measured with
   `com.sun.management.ThreadMXBean.getThreadAllocatedBytes`, 100,000 calls of a warmed-up script function doing vector
-  arithmetic, struct returns, sum type matches, `Option` returns and a mapped call on its `Ok` path allocate less
-  than 1 KiB in total on the calling thread. A record crossing is measured too, and its allocation equals one record
-  per crossing.
+  arithmetic, struct returns, sum type matches, `Option` returns and a mapped call on its `Ok` path allocate less than
+  1 KiB in total on the calling thread. A record crossing is measured too, and its allocation equals one record per
+  crossing.
 - `ReturnRegistersTest`: re-entrancy (a struct-returning function whose return expression calls a host function that
   calls back into a struct-returning script function; a bridge whose record accessor calls back into the VM), reference
-  registers cleared after a call and after a discarded result, two VMs on two threads calling one engine-level host
-  function that returns a record.
+  registers cleared after a call, after a discarded result and after a `StackOverflowError` that strikes between a
+  write and a read (cleared by the host entry), two VMs on two threads calling one engine-level host function that
+  returns a record.
 - `VectorMathTest`: the bits of every operation of 6.2 on fixed inputs, including zero, infinite and NaN components,
   `slerp` on both branches, and agreement between the inline expansion and the definitions.
 - `NumbersTest`: `parse` grammars, bounds, non-ASCII digits, round trips of every text form.
 - `RecordMappingTest` (public API): every check of 8.1, each crossing of 8.2 and 8.3, nested and nullable records,
   bridges with primary and other records, `vm.call` and `vm.function` errors for functions with sum types or unmapped
-  structs, `defineVariable` rejecting struct types, typed snippets.
+  structs, the primary-record rule, typed snippets (two records mapped to one struct, one snippet text: two cache
+  entries, two classes).
+- `GlobalStructVariableTest` (public API): `defineVariable` and `defineReadOnlyVariable` with struct types, `get` and
+  `set` (typed accessors refused, wrong class, `null`, an accessor or constructor that throws: no cell written),
+  redefinition with the same signature (handles, cells and bridge unit kept), with another record (retired, or
+  refused when a module depends on it), unloading of a retired definition's bridge unit, and rejection of sum types.
 - `SandboxAuditTest`: a record's other members and unlisted `ReturnRegisters` members are rejected.
 - `CompilerLimitsTest`: the allowances of 7.11; `ScriptStacksTest`: method, operator and bridge frames (7.10);
   `LocalVariableTableTest`: the entries of 7.2.
@@ -1201,21 +1480,32 @@ as a sum type (`Idle`, `Tracking { target: Drone, since: f32 }`, `Cooling(f32)`)
 target's `vec3` position read from a host record, matches drones by type and state, and parses a configuration line
 with `i32.parse`; a transcript test as for the other examples.
 
-**Benchmarks**, recorded in `docs/milestones/04-data-types/benchmarks.md` with time and allocation (`-prof gc`), each
-with its acceptance threshold (time as the ratio of the script's score to Java's, on the same machine and run):
+**Benchmarks**, recorded in `docs/milestones/04-data-types/benchmarks.md` with time and allocation (`-prof gc`). Each
+Java baseline is what a game developer would write in plain Java 25: a `record Vec3(float x, float y, float z)` with
+methods returning new records (which the JIT scalarises when it inlines them), `Optional`, sealed interfaces of
+records with pattern `switch`, `try`/`catch`. The thresholds compare the script's time to the baseline's on the same
+machine and run:
 
 | Benchmark | Script | Java baseline | Threshold |
 |-----------|--------|---------------|-----------|
-| `VectorBenchmark.loop` | particle integration over `vec3` (add, scale, `normalized`, `length`) | the same loop on `float` locals | ≤ 1.10×, 0 B/op |
-| `VectorBenchmark.call` | a function returning `vec3` (two `float` registers) | a static method writing the same values to fields of a reused object | ≤ 1.50×, 0 B/op |
-| `ReturnBenchmark.references` | a function returning `Option<Hero>` and a sum type holding a `Hero` and a `string` (reference registers) | a static method returning a preallocated holder | ≤ 1.50×, 0 B/op |
-| `MatchBenchmark.sum` / `.strings` | `match` over a sum type, over `string` literals | `switch` on an `int`, on a `String` | ≤ 1.10×, 0 B/op |
-| `MatchBenchmark.types` | `match` with type patterns over three declared classes | an `instanceof` chain | ≤ 1.10×, 0 B/op |
+| `VectorBenchmark.loop` | particle integration over `vec3` (add, scale, `normalized`, `length`) | the same loop on `Vec3` records | ≤ 1.10×, 0 B/op; the loop on `float` locals is reported as a reference |
+| `VectorBenchmark.callSmall` | a small function returning `vec3` (two `float` registers) | a static method returning a `Vec3` (inlined and scalarised) | ≤ 1.50×, 0 B/op |
+| `VectorBenchmark.callLarge` | a function returning `vec3` whose body exceeds the JIT's inlining size | the same body in Java returning a `Vec3`, not inlined (the record escapes) | ≤ 1.10×, 0 B/op (Java's allocation is reported) |
+| `WideStructBenchmark` | copy and return of a 24-scalar struct (`f32` and `i32` fields) | a 24-component record returned by a static method | ≤ 1.50×, 0 B/op |
+| `ReturnBenchmark.references` | a function returning `Option<Hero>`, and one returning a sum type holding a `Hero` or a `string` (reference registers) | methods returning `Optional<Hero>` and a sealed interface of two records | ≤ 1.50×, 0 B/op |
+| `ModuleVariableBenchmark` | `position += velocity` on a `vec3` module variable, read and written each iteration | the same on a `static Vec3` field (which allocates), and on three `static float` fields | ≤ 1.10× against the `float` fields, 0 B/op |
+| `MatchBenchmark.sum` / `.strings` | `match` over a sum type, over `string` literals | `switch` with record patterns over a sealed interface; `switch` on a `String` | ≤ 1.10×, 0 B/op |
+| `MatchBenchmark.types` | `match` with type patterns over three declared classes | a `switch` with type patterns over the same classes | ≤ 1.10×, 0 B/op |
 | `ResultBenchmark` | a mapped call stored as a `Result` and matched, `Ok` path and `Err` path | `try`/`catch` around the same call | `Ok` ≤ 1.10× and 0 B/op; `Err` ≤ 1.10× (the exception is the host's allocation) |
-| `RecordBoundaryBenchmark` | a Java method taking a record mapped to `vec3` | its `float` overload | one record per call (24 B/op); the primitive form 0 B/op |
+| `RecordBoundaryBenchmark` | a Java method taking a record mapped to `vec3` | its `float` overload, called from Java | one record per call (24 B/op); the primitive form 0 B/op |
+| `BridgeBenchmark` | `vm.function` calling an exported function through `f$host`, taking and returning a `vec3` record | a direct Java call of a method taking and returning a `Vec3` | time ≤ 1.50 × (the same `vm.function` call of a function taking three `float`s and returning one, measured in the same run, + the baseline); exactly one record per call (the result) |
 
-A result above its threshold is a finding for the implementation review, which decides between a fix and a documented
-exception.
+**Noise rule.** Every benchmark runs with JMH in 3 forks of 5 warm-up and 5 measurement iterations of one second. A
+time threshold counts as missed only when it is missed with the 99.9% confidence intervals JMH reports taken in the
+script's favour: the lower bound of the script's score divided by the upper bound of the baseline's exceeds the
+threshold. When either interval is wider than 5% of its score, the pair is run again with 5 forks before judging. "0
+B/op" means a normalised allocation rate (`gc.alloc.rate.norm`) below 0.5 B/op. A missed threshold is a finding for
+the implementation review, which decides between a fix and a documented exception.
 
 ## 16. Alternatives considered
 
@@ -1236,7 +1526,13 @@ exception.
   taking records apart in generated code needs neither (8.2).
 - **Host-side record adapters** for `vm.call`, `vm.function`, globals and snippets (method handles of constructors and
   accessors): `LambdaForm`s spun at the depth of the first call, and host code running between register or cell
-  accesses; generated bridges (8.3) avoid both. **Struct-typed global variables** fall with them (8.3).
+  accesses; generated bridges (8.3) avoid both.
+- **Struct global variables kept out of M4**, the host keeping such state in its own Java objects: it would move game
+  state out of the VM, against the brief, and leave M7 a host codec to save it. Generated `get$host` and `set$host`
+  bridges solve it with the discipline of `f$host` (8.3). **One bridge per record class at the engine**, taking the
+  cells as arguments, would avoid compiling a unit per definition, but needs up to 127 parameters and a
+  per-arity invoker on the host side; definitions are rare, and a per-definition unit has the fixed shapes
+  `()Object` and `(Object)V`.
 - **One cell object per struct variable** holding arrays: one linkage entry instead of *n*, but a bounds check per
   access and a cell class per layout or boxed indices; per-scalar cells reuse M2's cells.
 - **Reference slots shared as `Object`** across classes: fewer slots, but a `checkcast` on every read and stack map
@@ -1273,20 +1569,34 @@ exception.
 
 ## 17. Interaction with later milestones
 
-- **M5** stores struct and sum type values in columns, one per scalar of 7.1's layout (the tag column a `byte[]`, 1.7),
-  with reference pools as typed columns; `for var` elements alias scalars like locals. Its generated per-layout
-  operations use the registers convention for struct results. Struct map keys need the identity rule
-  (`docs/language/06-expressions.md` 6.3), not struct `==`, which is IEEE for `f32` fields: M5 defines key equality
-  per scalar with it.
+Every milestone below keeps the register rule of 7.4: no combinator, instrumentation or call-site wrapper may run code
+that can reach host or script code after a struct-returning target returns and before the caller's register reads;
+such work wraps the call from the caller's side, around the call and its reads together.
+
+- **M5** stores struct and sum type values in columns. The layout recorded for M7 and M9 (7.1) is **logical**: per
+  field and per variant, with each scalar's kind, not tied to the per-class reference pools of locals. So M5 may give a
+  column per scalar of 7.1's layout, or merge reference pools of different classes into `Object` columns read with a
+  `checkcast`, without breaking the M7 or M9 metadata; the tag column is a `byte[]` (1.7). `for var` elements alias
+  scalars like locals. Its generated per-layout operations use the registers convention for struct results. Struct map
+  keys need the identity rule (`docs/language/06-expressions.md` 6.3), not struct `==`, which is IEEE for `f32` fields:
+  M5 defines key equality per scalar with it.
 - **M6** exports and imports types (identity: module and name, 9), lets cross-module calls pass struct scalars and read
   registers, and gives function values scalarised descriptors (`docs/design/05-12-function-values-events-coroutines.md`
   5.12). A function value adds the `FunctionValue` and the method handle to the invoked type, so function types are
-  limited to 253 parameter slots, which M6 checks.
-- **M7** saves struct and sum type variables cell by cell and matches them through the recorded layouts (7.1): by
-  variant name, not tag, and by field name, not slot, so reordering variants or adding a field keeps values. Layouts
-  are deterministic, and unused slots are always neutral (7.1).
-- **M8** counts the record allocations of 8.2 and 8.3 as allocation points, and charges nothing for registers.
-- **M9** shows scalarised locals as values, using the recorded layouts.
+  limited to 253 parameter slots, which M6 checks. An exported function with a bridge then has two VM-owned call sites:
+  M4's host call site targeting `f$host` (8.3), and M6's script call site targeting the scalarised `f`; an exported
+  function the host cannot call has only the latter. Cross-module call sites are `MutableCallSite`s whose targets are
+  the methods themselves, never wrapped (the register rule above). When a module publishes a struct-typed `var` into
+  the global scope, it uses the cells and bridges of 8.3.
+- **M7** saves struct and sum type variables, module and global, cell by cell and matches them through the recorded
+  layouts (7.1): by variant name, not tag, and by field name, not slot, so reordering variants or adding a field keeps
+  values. Layouts are deterministic, and unused slots are always neutral (7.1). Hot reload retargets both call sites of
+  a bridged exported function, and regenerates a struct global's bridge unit when its record or layout changes.
+- **M8** counts the record allocations of 8.2 and 8.3 as allocation points, and charges nothing for registers. Its
+  metering is emitted inline in the caller, never as a wrapper on a return path. With M8's own call-depth counter, the
+  `StackOverflowError` case of 7.4 disappears, and the host entry's clearing of reference registers stays as a guard.
+- **M9** shows scalarised locals, struct module variables and struct globals as values, using the recorded layouts;
+  `watch` of a struct path (`player.position`) reads its cells. Per-module timing wraps calls from the caller's side.
 - **M10** stores a coroutine's struct locals as scalars in its frame object. A struct result of a call that may
   suspend cannot come back through the registers, since other code runs before the caller resumes: it goes through
   the frame object.
@@ -1301,33 +1611,40 @@ entry in the directory's `README.md` index changes with it.
 - `03-lexical-structure.md`: 3.2 (the M4 predeclared names are supported).
 - `04-types.md`: 4.1 (struct, sum type, `Option`, `Result`, vector rows; `()`; `never`), 4.2 (invariant type
   arguments).
-- `05-declarations.md`: 5.1 (`let _`), 5.2 (constant expressions of 1.8), 5.3 (exported types move to M6;
-  reachability with `match` and `never`), 5.4 (field commas, at least one field, defaults, evaluation order, fields of
-  Java types, limits, names), 5.5 (variant forms, unit variants as values, variant limit), 5.6 (expected types, `T?`
-  versus `Option`, `()`), 5.7 (resolution, derived comparisons, ambiguity).
+- `05-declarations.md`: 5.1 (`let _`), 5.2 (constant expressions of 1.8, `null` in constant constructions, cycles
+  through defaults), 5.3 (exported types move to M6; reachability with `match` and `never`), 5.4 (field commas, at least
+  one field, defaults, evaluation order, fields of Java types, limits, names), 5.5 (variant forms, unit variants as
+  values, variant limit), 5.6 (expected types, `T?` versus `Option`, `()` and every case of 3.7, invariance with
+  branches of `Some`), 5.7 (resolution, derived comparisons, ambiguity).
 - `06-expressions.md`: 6.3 (struct equality without short-circuit), 6.5 (`indexOf`), 6.6 (`never` replaces the
   placeholder), 6.8 (`parse`), 6.9 and 6.10 (`toString`, vector and `quat` text forms).
-- `07-statements.md`: 7 (field places, `match` statements, discarded `Result`s).
+- `07-statements.md`: 7 (field places, `match` statements, the statement rule for arm and branch values and
+  constructions, discarded `Result`s, W0006).
 - `08-pattern-matching.md`: 8 (rewritten: grammar, pattern table, the `null` rule of 4.3, exhaustiveness and its
-  precision, budgets, `if let` refutability).
+  precision, the cells of class columns, budgets, `if let` refutability).
 - `10-java-integration.md`: 10.7 (restrictions until M4 removed; both outcomes with `match`; discarding; `()`), 10.9
   (record mapping, from section 8, nullable records as `Option`).
-- `11-scopes-snippets-and-modules.md`: 11.1 (host functions with records; no struct globals), 11.2 (snippets returning
-  structs).
+- `11-scopes-snippets-and-modules.md`: 11.1 (host functions with records; struct global variables), 11.2 (snippets
+  returning structs).
 - `14-standard-library.md`: 14.2 (numeric constants as patterns), 14.4 (exact definitions of 6.2, methods, the
   `length()` note).
 - `16-grammar-summary.md`: 16 and 16.1 (grammar of structs, enums, types, `()`, patterns, `match`).
 
 **Design (`docs/design/`):**
 
-- `02-public-api.md`: 2 (API table: `declareStruct`, `mapRecord`, record crossings at the host entry).
+- `02-public-api.md`: 2 (API table: `declareStruct`, `mapRecord`, record crossings at the host entry, struct global
+  variables).
 - `03-03-binder-and-checker.md`: 3.3 (type declaration pass, expected types, usefulness and budgets).
 - `03-04-lowering.md`: 3.4 (lowering rules of 7.5, the spilling algorithm).
 - `03-05-emitter.md`: 3.5 (JVM mapping of structs and `Result`; the loop caveat lifted; bridges; size estimates).
 - `04-data-layout.md`: 4.1 (layouts with per-class reference pools, registers through accessors and their invariant, no
-  inlining), 4.4 (the test table, binary type tests and disjointness of 7.7).
+  inlining, the rule for wrappers on return paths of 7.4 and 17), 4.4 (the test table, binary type tests and
+  disjointness of 7.7).
 - `05-02-generated-code-and-vm-state.md`: 5.2 (registers and per-scalar cells as linkage entries).
 - `05-04-compiler-runtime-allowlist.md`: 5.4 (allowlist rows of 10.2).
-- `05-05-calls.md`: 5.5 (host functions with records, bridges for `vm.call` and `vm.function`).
-- `05-06-traps.md`: 5.6 (record crossings).
+- `05-05-calls.md`: 5.5 (host functions with records, bridges for `vm.call` and `vm.function`, primary records).
+- `05-06-traps.md`: 5.6 (record crossings; the host entry clears reference registers).
+- `05-09-redefinition.md`: 5.9 (struct global variables: signature with the record class, bridge units).
+- `05-10-snippets.md`: 5.10 (the record class in the expected result and the snippet key; bridge units unload like
+  snippet units).
 - `05-15-declared-java-classes.md`: 5.15 (struct records in the class model).
