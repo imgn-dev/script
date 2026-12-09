@@ -82,10 +82,9 @@ places sharing one value. There is no `null` struct and no `T?` of a struct (E02
 
 `==` and `!=` compare field by field in declaration order, each with its own type's `==`
 (`docs/language/06-expressions.md` 6.3): `f32` fields with IEEE comparison (so a struct holding a NaN is not equal to
-itself), `string` by content, Java references by identity. They exist only when every field's type has `==`; otherwise
-E0202 names the field (`operator '==' cannot be applied to 'Spawn' and 'Spawn': field 'handle' has no '=='`). Equality
-evaluates every comparison (no short-circuit): the result is the same and the code has no branches for the JIT to
-mispredict.
+itself), `string` by content, Java references by identity. Every struct has them: every type a field can have has `==`
+(opaque types are never field types, 1.1). Equality evaluates every comparison (no short-circuit): the result is the
+same and the code has no branches for the JIT to mispredict.
 
 ### 1.4 Fields and mutation
 
@@ -195,7 +194,7 @@ Qualified in expressions: `Outcome.Hit { damage: 12, critical: false }` (with 1.
 ### 2.3 Semantics
 
 A sum type value is one variant with its fields, copied like a struct. `==` compares the variants, then the fields of
-the variant both have, with 1.3's rules; it exists when every field of every variant has `==`. Methods and
+the variant both have, with 1.3's rules; every sum type has it, as every struct does. Methods and
 `toString` as in 1.5; methods usually `match self`. There is no field access on a sum type: patterns read variant
 fields.
 
@@ -288,8 +287,10 @@ expected type `Option<Hero>`, and `Option` is invariant); `let o: Option<Entity>
 
 ### 3.5 The never type
 
-A block, `if` or `match` whose end cannot be reached (it returns, or every branch does) has the internal type
-`never`, assignable to every type and shown as `never` in diagnostics; it cannot be written. This removes the
+A block **without a trailing value** whose end cannot be reached (it returns, breaks or traps) has the internal type
+`never`, and so has an `if` or `match` every branch or arm of which has type `never`; `never` is assignable to every
+type and shown as `never` in diagnostics; it cannot be written. A block with a trailing value keeps that value's type,
+even when its end cannot be reached (`{ return 1; 2 }` is an `i32`). This removes the
 placeholder value `docs/language/06-expressions.md` 6.6 asks for:
 
 ```
@@ -602,7 +603,11 @@ are stated in `docs/language/08-pattern-matching.md` 8.2.
 - **Derived comparisons.** `a > b` is `b < a`, `a <= b` is `!(b < a)`, `a >= b` is `!(a < b)`: the operands are
   evaluated left to right first (spilled to locals when swapped), then the call. These are the definitions for a total
   order; a type whose `<` is not one gets what these formulas give, as `docs/language/05-declarations.md` 5.7 states.
-- **Compound assignment.** `a op= b` is `a = a op b`, allowed when the result type equals `a`'s (E0210 otherwise).
+- **Compound assignment.** `a op= b` is `a = a op b`, allowed when the result type equals `a`'s (otherwise E0202 on the
+  operator, as M3 reports for scalars: `operator '+=' cannot be applied to 'Meters' and 'Ratio'`), on every place: a
+  local, a field, a module or global variable, a Java field. The place is evaluated once: a receiver the place is
+  reached through (`x.next()` in `x.next().pos += v`) is stored in a hidden local first, then the place is read and
+  written through it.
 - `==`, `!=`, logic, assignment, indexing, calls and member access cannot be defined (the grammar has no place for
   them). Operators are not values.
 
@@ -637,7 +642,8 @@ other types, constants). Their names are predeclared types.
 
 The computed members are methods (a call): `v.length()` with parentheses, unlike `s.length`, which reads a string's
 stored count. `docs/language/14-standard-library.md` 14.4 says so next to the table, since writers will mix them up.
-Vectors and `quat` have a text form, `vec3(1.0, 2.0, 3.0)` and `quat(0.0, 0.0, 0.0, 1.0)` with
+Compound assignment (`position += velocity`, `v *= 2.0`) follows 5's rule for every operator of the table whose result
+has the place's type. Vectors and `quat` have a text form, `vec3(1.0, 2.0, 3.0)` and `quat(0.0, 0.0, 0.0, 1.0)` with
 `docs/language/06-expressions.md` 6.10's `f32` forms, so they print and interpolate. No other operators (`%`, `<`,
 `s / a`) are defined, and scripts cannot add operators to these types.
 
@@ -835,14 +841,17 @@ Rules, in this order:
    sum type, `Option` or `Result` gets **result locals**: hidden scalar locals, one per scalar of the type's layout,
    declared before the node with neutral values (`0`, `0.0f`, `null`) so that every path into a join assigns them.
    Each branch, arm or block that completes normally ends with a whole-value assignment (rule 4) of its value into
-   the result locals; a branch, arm or block of type `never` (3.5) gets none. The node then becomes a statement, and
+   the result locals; a branch, arm or block that cannot complete normally (a `never` one, or a placeholder such as
+   `{ return q; q }`) gets none. When no branch, arm or block completes, the node gets no result locals and is lowered
+   to its statement form, as M1 lowers a value that cannot complete. Otherwise the node becomes a statement, and
    its value is the result locals, read like an immutable local's scalars: the whole is the value block
    `{ let $r… = neutral; if c { …; $r = a } else { …; $r = b }; $r }`. Each assignment is the last statement of its
    branch's own statement list, so it stays in that branch's evaluation point; the spilling algorithm below treats
    the value block like any other, and the control node inside it is a statement on an empty stack, never wrapped in
    `let $t = C'`. A `match` uses the same result locals on every path to every arm, so stack map frames agree at the
    end label. A value of one scalar's type (`i32`, `f32`, `bool`, a reference) keeps M1's value-producing `if` and
-   block.
+   block, except an `if` with an `if let` condition (a pattern match, 7.7), which is lowered like a `match` value:
+   with result locals, one for a scalar type, the rest of an `else if` chain included.
 8. **Spilling**, last, over the whole lowered tree, so that every needy node runs on an empty stack (below).
 
 **Spilling algorithm.** Spilled statements must run exactly when, and as often as, the expression they come from.
@@ -1102,7 +1111,9 @@ a mapping.
 ### 8.2 Crossing in generated code
 
 Java members of declared classes and host functions cross structs **in generated code**, by copy, as instances of the
-record type the Java signature names:
+record type the Java signature names: a Java signature type that is a record declared or mapped as a struct is
+classified as such, before M3's rules for declared, seen-as-declared and opaque classes, so a struct record is never
+seen as a Java class type in scripts (not even as its declared sealed supertype):
 
 - **Script to Java** (an argument, a Java field write, a host function argument): `new R(...)` with the scalars,
   through the canonical constructor, nested records first. This is **the one place a struct allocates**: one record
@@ -1223,7 +1234,9 @@ scripts read and write like a module variable's (a field is a place unless the v
 
 `ScriptType.of(R)` with a declared or mapped record names that struct type, seen through `R` (resolved at the engine,
 like a class token). It is accepted by typed snippets, `defineVariable` and `defineReadOnlyVariable`, and rejected by
-`defineConstant`.
+`defineConstant`. Its nullable form, `ScriptType.of(R).nullable()`, would mean `Option<S>`, which the host cannot
+receive: a token belongs to no engine, so it is rejected where the engine resolves it (a typed snippet, a variable
+definition), with `IllegalArgumentException` naming the record.
 
 ### 8.4 The sandbox
 
@@ -1339,11 +1352,11 @@ values of statements and for constructions used as statements, 3.3), E0211 (`mat
 every `()` position: `'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'`, 3.7), E0240 (fields of
 read-only struct globals), every message naming the type of no value (`'()'` instead of `'unit'`: E0205, E0208, 3.7),
 E0234 (counts slots after scalarisation; message `function 'wide' needs 256 parameter slots, the limit is 255`), E0237
-(no longer for `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Some`, `None`, `Ok`, `Err`). Reused: E0202 (`==` on
-a struct without it, undefined operators), E0204, E0205 and E0232 (no text form), E0210 (pattern types, M3's wording),
-E0214 (duplicates, locals named like types), E0216 (fields of `let`, `self`), E0226 (defaults), E0229, E0230, E0231,
-E0244, E0253. **Retired:** E0246 and E0249, moved to "Retired codes". The messages above are final for the plan; the
-script tests pin them.
+(no longer for `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Some`, `None`, `Ok`, `Err`). Reused: E0202
+(undefined operators), E0204, E0205 and E0232 (no text form), E0210 (pattern types, M3's wording), E0214 (duplicates,
+locals named like types), E0216 (fields of `let`, `self`), E0226 (defaults), E0229, E0230, E0231, E0244, E0253.
+**Retired:** E0246 and E0249, moved to "Retired codes". The messages above are final for the plan; the script tests pin
+them.
 
 ## 12. Public API summary
 
