@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
 
 /// A field of a struct variable that an assignment stores into (milestone 4 design 1.4): the variable, then the
@@ -26,5 +27,11 @@ public record FieldPlace(PlaceRoot root, List<FieldSymbol> path) {
 
         /// A `var` module variable.
         record ModuleVariableRoot(ModuleVariableSymbol variable) implements PlaceRoot {}
+
+        /// A global variable that is not read-only (design 8.3).
+        ///
+        /// @param path its path
+        /// @param signature its signature, which gives its type
+        record GlobalVariableRoot(String path, VariableSignature signature) implements PlaceRoot {}
     }
 }

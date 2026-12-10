@@ -2279,11 +2279,15 @@ ones, and the test directives for them.
 
 - `internal.semantics`: `PlaceRoot.GlobalVariableRoot`; a field of a read-only struct global is E0240 (`cannot assign
   to 'character.position.x' because it is read-only`). Reads and writes lower to the scalar cells (`ScalarPlace`
-  gains the global cells). Compound assignment on a struct global (step 23's form) needs no hidden receiver.
+  gains the global cells). Compound assignment on a struct global (step 23's form) needs no hidden receiver. The
+  lowered forms are a `GlobalScalar(path, signature, index, scalarPath, type)`, its read
+  `BoundExpression.GlobalScalarRead` (a `Lowered` node) and its place `ScalarPlace.GlobalCellPlace`, made by
+  `internal.lowering.GlobalVariableScalars` (amendment 33).
 - `internal.vm`: a module that reads a struct global depends on its **path** once, as for any global (redefinition
   checks that dependency against the signature, step 32's phase 1); linkage is per scalar:
   `LinkageRequest.GlobalScalar(String path, VariableSignature signature, int scalar)` resolves to one cell of the
-  entry.
+  entry. A record's accessor that defines the same path while `defineVariable` writes the value makes that
+  definition fail (amendment 33).
 - Test host: `// setup: variable NAME: RECORD = (v1, v2, ...)` and `// setup: readonly NAME: RECORD = (...)`. Each
   component is written as for its type: a number, `true` or `false`, a quoted string, `null` for a nullable
   component, `Hero("Aria")` for a class-typed component (as in `// setup: object`), a nested record as a parenthesised
@@ -3588,3 +3592,44 @@ every value form.
       component (`java returned null`, no cell written), a failed first definition (nothing defined) and a failed
       same-signature redefinition (value kept). It observes the unit through a record whose accessor notes its
       caller's class loader (`StackWalker`). `SignatureTest` checks the record-class rule of the constructor.
+33. **Struct global variables: script side (step 33).**
+    - **Lowered forms.** One scalar of a struct global is a `semantics.GlobalScalar(path, signature, index,
+      scalarPath, type)`; lowering reads it with the `Lowered` node `BoundExpression.GlobalScalarRead` and stores into
+      it through `ScalarPlace.GlobalCellPlace`, so a store of one scalar field (`world.spawn.x = 1.0`) is a
+      `ScalarAssignment` of one target. `lowering.GlobalVariableScalars` makes them from `Layouts`, as
+      `ModuleVariableScalars` does for module variables. `ScalarExpansion` takes a `GlobalVariableRead` apart and
+      lowers a `GlobalVariableAssignment` of a struct type with `assignWhole`; the root of a field place is
+      `FieldPlace.PlaceRoot.GlobalVariableRoot(path, signature)`. `Purity.hasNoEffect` counts a `GlobalScalarRead`,
+      so a field read of a struct global reads only the field's cells. The emitter loads each cell through the
+      linkage constant `VariableEmitter.constantNameOf(path, scalarPath)` (`world$spawn$x`), which the bridge unit's
+      emitter now shares; `ModuleSizeCheck` counts each such constant and each global cell a `ScalarAssignment` writes.
+    - **E0240 on fields.** `AssignmentBinder.resolveStructField` reports a field of a read-only struct global, at any
+      depth, with the whole path (`cannot assign to 'placement.at.z' because it is read-only`).
+    - **Linkage.** `GlobalState.scalarCellOf(path, signature, scalar)` resolves `LinkageRequest.GlobalScalar`. The
+      dependency on the path is the one `BindingContext.resolveGlobal` already records for every global; nothing new
+      was needed for it.
+    - **Record code that defines the path itself.** An accessor run by `set$host` is host code and may call
+      `defineVariable` for the same path. Before this step, a first definition then failed in `table.add` with
+      "already defined" after the inner definition was installed, and a redefinition retired the inner definition's
+      table record and entry without marking the entry retired. Decided from 5.9's rule (the host sees a clear
+      exception and no half-installed definition): once the value is written, `GlobalState.defineStructVariable`
+      requires the path to still have the entry it had before (`null` for none), not retired, and runs the checks
+      again (dependants, `requireDefinable`); otherwise it throws `IllegalStateException` (`cannot define 'spawn': the
+      code of its record changed its definition while the initial value was being written`) and installs nothing,
+      so the definition the record's code made stays whole. The same applies to a same-signature redefinition whose
+      record's code replaced the definition. The Javadoc of `Vm.defineVariable` and `defineReadOnlyVariable` and
+      design 8.3 say so.
+    - **Test host.** `RecordValueParser` reads the tuple form and builds the record when the file is read (the
+      fixture records are immutable values; a class-typed component's object is made then too). `null` is accepted
+      only for a component annotated `@Nullable`. A record type is a fixture record's simple name; `Position?` and a
+      `constant` of a record type are rejected. `SetupDirectiveParser.tokens`, `valueOf` and `argumentValue` became
+      package-private for it.
+    - **Warm-up.** `RuntimeWarmUp` defines `warm.place` before installing its modules, and `JAVA_MODULE` writes a
+      field of it, then the whole value, and reads it; the host-side `get`/`set` stay at the end. In
+      `ClassInitialisationProbe`, path 1 writes a field of `probe.spot` and the whole value, then prints the sum of its
+      coordinates (`4.0`, added to `PATH_1_OUTPUT`), after `host.reenter`.
+    - **Tests beyond the step's list.** `GlobalStructVariableTest`: the three record-code redefinition cases (first
+      definition, another signature, same signature); `VmRuntimeTest.aGlobalScalarEntryResolvesToItsCell` also checks
+      that a module links only the cells it reads. `TestScriptParserTest.recordSetupDirectivesFailLoudly`. The scripts
+      also cover a declared struct global (`stats: Stats`), a struct global read in a snippet, and a redefinition
+      with the same signature between two modules (`readOnlyStructGlobalRead`).

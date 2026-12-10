@@ -14,6 +14,7 @@ import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.MappingConstant;
@@ -456,11 +457,11 @@ public final class ModuleSizeCheck {
         return count;
     }
 
-    /// Returns how many of `targets` are cells of module variables.
+    /// Returns how many of `targets` are cells of module or global variables.
     private static int cellCount(List<ScalarPlace> targets) {
         var count = 0;
         for (var target : targets) {
-            if (target instanceof ScalarPlace.CellPlace) {
+            if (!(target instanceof ScalarPlace.LocalPlace)) {
                 count++;
             }
         }
@@ -577,6 +578,10 @@ public final class ModuleSizeCheck {
                 Collections.newSetFromMap(new IdentityHashMap<ModuleVariableSymbol, Boolean>());
 
         private final Set<String> linkedGlobals = new HashSet<>();
+
+        /// The scalars of global variables of struct types whose cells the code uses, each a linkage constant.
+        private final Set<GlobalScalar> linkedGlobalScalars = new HashSet<>();
+
         private final Set<String> calledHostFunctions = new HashSet<>();
         private final Set<JavaMember> javaMembers = new HashSet<>();
 
@@ -633,6 +638,10 @@ public final class ModuleSizeCheck {
                 }
                 case BoundExpression.GlobalVariableRead read -> {
                     linkedGlobals.add(read.path());
+                    addClass(VariableEmitter.castClassOf(read.type()));
+                }
+                case BoundExpression.GlobalScalarRead read -> {
+                    linkedGlobalScalars.add(read.scalar());
                     addClass(VariableEmitter.castClassOf(read.type()));
                 }
                 case BoundExpression.HostFunctionCall call -> calledHostFunctions.add(call.path());
@@ -742,11 +751,13 @@ public final class ModuleSizeCheck {
             }
         }
 
-        /// Collects the module variables whose cells `targets` stores into.
+        /// Collects the module variables and the scalars of global variables whose cells `targets` stores into.
         private void collectCells(List<ScalarPlace> targets) {
             for (var target : targets) {
                 if (target instanceof ScalarPlace.CellPlace(var variable)) {
                     linkedVariables.add(variable);
+                } else if (target instanceof ScalarPlace.GlobalCellPlace(var scalar)) {
+                    linkedGlobalScalars.add(scalar);
                 }
             }
         }
@@ -802,7 +813,10 @@ public final class ModuleSizeCheck {
                     + otherCount
                     + (long) ENTRIES_PER_FUNCTION * initializerMethodCount
                     + (long) ENTRIES_PER_LINKAGE_CONSTANT
-                            * (linkedVariables.size() + linkedGlobals.size() + mappingConstants.size())
+                            * (linkedVariables.size()
+                                    + linkedGlobals.size()
+                                    + linkedGlobalScalars.size()
+                                    + mappingConstants.size())
                     + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
                     + (long) ENTRIES_PER_JAVA_MEMBER
                             * (javaMembers.size() + recordAccessors.size() + recordConstructors.size())

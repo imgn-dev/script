@@ -90,14 +90,20 @@ final class StatementEmitter {
     }
 
     /// Emits the assignment of a whole compound value (milestone 4 design 7.5, rule 4): every source is pushed, left
-    /// to right, each after the cell it goes to when its target is a module variable's, then each is stored into
-    /// its target, last first, so that no source reads a target already written.
+    /// to right, each after the cell it goes to when its target is a module or global variable's, then each is
+    /// stored into its target, last first, so that no source reads a target already written.
     private void emitScalarAssignment(BoundStatement.ScalarAssignment assignment) {
         var targets = assignment.targets();
         var sources = assignment.sources();
         for (var index = 0; index < targets.size(); index++) {
-            if (targets.get(index) instanceof ScalarPlace.CellPlace(var variable)) {
-                expressions.variables().loadCell(variable);
+            switch (targets.get(index)) {
+                case ScalarPlace.CellPlace(var variable) ->
+                    expressions.variables().loadCell(variable);
+                case ScalarPlace.GlobalCellPlace(var scalar) ->
+                    expressions.variables().loadScalarCell(scalar);
+                case ScalarPlace.LocalPlace _ -> {
+                    // A local takes its value from the stack alone.
+                }
             }
             expressions.emit(sources.get(index));
         }
@@ -111,6 +117,8 @@ final class StatementEmitter {
                                     context.slots().slotOf(variable));
                 case ScalarPlace.CellPlace(var variable) ->
                     expressions.variables().storeInLoadedCell(variable);
+                case ScalarPlace.GlobalCellPlace(var scalar) ->
+                    expressions.variables().storeInLoadedScalarCell(scalar);
             }
         }
     }

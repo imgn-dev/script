@@ -52,20 +52,20 @@ public final class ClassInitialisationProbe {
     /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
     /// they were defined), host functions that call back into the module (through the typed entry points and boxed
     /// calls of a function of scalars and of a function taking and returning a struct, called through its host
-    /// bridge, milestone 4 design 8.3) and run snippets, and a function and a
-    /// method returning a struct of every register kind, an operator definition returning one, and a struct module
-    /// variable updated field by field (milestone 4 design 5, 10.4), then matches the warm-up runs: on a sum type's
-    /// tags, on sparse `i32` literals and ranges with a shared guard, with a struct value, an `if let` with a
-    /// struct pattern, and on `f32` and `string` values (design 7.7), and runs the operations of the built-in
-    /// structs and prints their text form (design 7.9), and matches the `Option`s of `indexOf` and `parse` on both
-    /// paths (design 3.6); paths 2 to 5 end with the traps of host functions, from the warm-up's shapes and from
-    /// the new ones. Path 6 calls the declared class [ProbeGadget]
-    /// (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of
-    /// mapped calls with a `string` error and an error of a declared class, and matches of its nested types by type
-    /// and by enum constant, design 7.7, records it returns, a nullable one as an `Option` on both paths, and
-    /// records passed to it and to and from an engine's host functions, design 8.2); paths 7 to 10 end with its
-    /// traps: an exception no mapping covers, a `null` result, a conversion out of range, and an exception a mapped
-    /// call does not match.
+    /// bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a field and the
+    /// whole value written, then read), and a function and a method returning a struct of every register kind,
+    /// an operator definition returning one, and a struct module variable updated field by field (milestone 4
+    /// design 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and ranges
+    /// with a shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string`
+    /// values (design 7.7), and runs the operations of the built-in structs and prints their text form (design
+    /// 7.9), and matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6); paths 2 to 5 end with
+    /// the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls the declared
+    /// class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok`
+    /// and the `Err` of mapped calls with a `string` error and an error of a declared class, and matches of its
+    /// nested types by type and by enum constant, design 7.7, records it returns, a nullable one as an `Option` on
+    /// both paths, and records passed to it and to and from an engine's host functions, design 8.2); paths 7 to 10
+    /// end with its traps: an exception no mapping covers, a `null` result, a conversion out of range, and an
+    /// exception a mapped call does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -156,6 +156,9 @@ public final class ClassInitialisationProbe {
                     print(shared.scale("ab", 2.0, 0.5, true));
                     print(host.reenter(5));
                     print(host.same(host.token) == host.token);
+                    probe.spot.x += 1.0;
+                    probe.spot = ProbeSpot { x: probe.spot.y, y: probe.spot.x };
+                    print(probe.spot.x + probe.spot.y);
                     host.snippets();
                     let made = sampled(3);
                     print("${made.count} ${made.ratio} ${made.name} ${made.ready}");
@@ -273,8 +276,10 @@ public final class ClassInitialisationProbe {
 
     /// What path 1 prints, in order, before the snippets run: the global variable (defined as 1, which the first
     /// evaluation of the `void` snippet and path 1 each increment), `host.twice` before and after its redefinition,
-    /// the two new shapes, the calls back into the module, and the host function of a declared class.
-    private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true");
+    /// the two new shapes, the calls back into the module, the host function of a declared class, and the sum of
+    /// the coordinates of the struct global `probe.spot` after the module wrote it (1 + 2, plus the 1 it adds; the
+    /// host only swaps them).
+    private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true", "4.0");
 
     /// What path 1 prints last, in order: the struct a function returns, the struct module variable it updates,
     /// the struct a method returns, the count of the struct an operator definition returns, then the results of the

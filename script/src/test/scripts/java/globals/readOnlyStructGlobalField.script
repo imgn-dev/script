@@ -1,0 +1,8 @@
+// A read-only global variable of a struct type cannot be assigned, whole or field by field, at any depth.
+// setup: readonly world.spawn: Position = (1.0, 2.0, 3.0)
+// setup: readonly placement: Placement = ("gate", (1.0, 2.0, 3.0), null, null)
+world.spawn.x = 1.0; // expect error E0240: cannot assign to 'world.spawn.x' because it is read-only
+world.spawn.y += 1.0; // expect error E0240: cannot assign to 'world.spawn.y' because it is read-only
+world.spawn = vec3(0.0, 0.0, 0.0); // expect error E0240: cannot assign to 'world.spawn' because it is read-only
+placement.at.z = 0.0; // expect error E0240: cannot assign to 'placement.at.z' because it is read-only
+placement.label = "door"; // expect error E0240: cannot assign to 'placement.label' because it is read-only

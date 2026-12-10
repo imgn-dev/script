@@ -407,6 +407,16 @@ public sealed interface BoundExpression {
     /// @param type the type of the scalar the register holds
     record RegisterRead(ScalarKind kind, int index, Type type, SourceSpan span) implements Lowered {}
 
+    /// Reads the cell of one scalar of a global variable of a struct type (milestone 4 design 7.6), one of the reads
+    /// a read of the whole variable is taken apart into.
+    record GlobalScalarRead(GlobalScalar scalar, SourceSpan span) implements Lowered {
+
+        @Override
+        public Type type() {
+            return scalar.type();
+        }
+    }
+
     /// The value of the case of `cases` whose index is the value of `selector`, an `i32`; the last case is taken for
     /// any other value (milestone 4 design 7.5, rule 5). Only the case taken is evaluated, so lowering gives it
     /// only cases without effects.

@@ -1,0 +1,11 @@
+// The host sets a global variable of a struct type while a script runs: the script's next read sees the new value,
+// and a value it read before keeps the old one.
+// setup: variable world.spawn: Position = (1.0, 2.0, 3.0)
+// setup: function resetSpawn
+let before = world.spawn;
+resetSpawn();
+print(world.spawn); // expect: vec3(0.0, 0.0, 0.0)
+print(before); // expect: vec3(1.0, 2.0, 3.0)
+world.spawn.x = 5.0;
+resetSpawn();
+print(world.spawn.x); // expect: 0.0

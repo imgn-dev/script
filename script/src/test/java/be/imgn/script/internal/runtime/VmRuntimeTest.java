@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
@@ -15,6 +16,8 @@ import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
+import be.imgn.script.testsuite.fixtures.Position;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -157,13 +160,47 @@ class VmRuntimeTest {
         assertThat(first.registers()).isNotSameAs(second.registers());
     }
 
+    /// A unit that reads a field of a global variable of a struct type links to the cell of each scalar it
+    /// reads, which the VM owns (milestone 4 design 7.6).
+    @Test
+    void aGlobalScalarEntryResolvesToItsCell() {
+        var engineState = ApiAccess.factory()
+                .runtimeOf(Engine.builder()
+                        .mapRecord(Position.class, "vec3")
+                        .build()
+                        .newVm(_ -> {}))
+                .engineState();
+        var table = new ArrayList<Object>();
+        var runtime = runtimeRecordingLinkage(engineState, table);
+        var type = HostTypes.toType(ScriptType.of(Position.class), engineState.javaClasses());
+        var signature = new VariableSignature(type, false, Position.class);
+        var entry = runtime.defineVariable("world.spawn", signature, new Position(1, 2, 3));
+        var compiled = Compiler.compile(
+                Source.of("reader.script", "print(world.spawn.y);"),
+                "reader",
+                runtime.globals().scope());
+
+        runtime.install(compiled);
+
+        var index = compiled.linkage().indexOf(new LinkageRequest.GlobalScalar("world.spawn", signature, 1));
+        assertThat(index).isNotNegative();
+        assertThat(table.get(index)).isSameAs(entry.scalarCells().get(1));
+        assertThat(compiled.linkage()).doesNotContain(new LinkageRequest.GlobalScalar("world.spawn", signature, 0));
+    }
+
     /// Returns a runtime that defines units as a VM does, after adding their resolved linkage table to `table`.
     private static VmRuntime runtimeRecordingLinkage(List<Object> table) {
+        return runtimeRecordingLinkage(new EngineState(1), table);
+    }
+
+    /// Returns a runtime of an engine of state `engineState` that defines units as a VM does, after adding their
+    /// resolved linkage table to `table`.
+    private static VmRuntime runtimeRecordingLinkage(EngineState engineState, List<Object> table) {
         UnitDefiner unitDefiner = (compiled, linkageTable) -> {
             table.addAll(linkageTable);
             return ModuleInstaller.defineUnit(compiled, linkageTable, CompilerRuntime.loadableClasses());
         };
-        return new VmRuntime(new EngineState(1), _ -> {}, unitDefiner, GlobalState::addDependant);
+        return new VmRuntime(engineState, _ -> {}, unitDefiner, GlobalState::addDependant);
     }
 
     private static WeakReference<ScriptClassLoader> loadModuleAndForgetTheVm() {

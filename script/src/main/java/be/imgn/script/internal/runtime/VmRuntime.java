@@ -235,8 +235,9 @@ public final class VmRuntime {
 
     /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return registers,
     /// a new cell for each module variable, so that a module installed in two VMs, or installed again after its
-    /// initialiser failed, has cells of its own, the VM's cell of each global variable, the call site of each host
-    /// function, and the engine's exception mapping of each mapped Java member (milestone 3 design 7.5).
+    /// initialiser failed, has cells of its own, the VM's cell of each global variable, and of each scalar of
+    /// one of a struct type, the call site of each host function, and the engine's exception mapping of each
+    /// mapped Java member (milestone 3 design 7.5).
     private List<Object> resolveLinkage(List<LinkageRequest> requests) {
         var entries = new ArrayList<Object>();
         for (var request : requests) {
@@ -248,6 +249,8 @@ public final class VmRuntime {
                         case LinkageRequest.ModuleVariable variable -> Cells.newCell(variable.type());
                         case LinkageRequest.GlobalVariable variable ->
                             globals.cellOf(variable.path(), variable.signature());
+                        case LinkageRequest.GlobalScalar scalar ->
+                            globals.scalarCellOf(scalar.path(), scalar.signature(), scalar.scalar());
                         case LinkageRequest.GlobalFunction function ->
                             globals.callSiteOf(function.path(), function.signature());
                         case LinkageRequest.ExceptionMapping mapping ->

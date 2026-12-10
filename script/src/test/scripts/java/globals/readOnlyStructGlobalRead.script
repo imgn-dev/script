@@ -1,0 +1,7 @@
+// A read-only global variable of a struct type is read like any other; the host may still set it.
+// setup: readonly world.spawn: Position = (1.0, 2.0, 3.0)
+// module: before
+print(world.spawn.x + world.spawn.y + world.spawn.z); // expect: 6.0
+// setup: readonly world.spawn: Position = (4.0, 5.0, 6.0)
+// module: after
+print(world.spawn); // expect: vec3(4.0, 5.0, 6.0)

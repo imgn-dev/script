@@ -48,13 +48,14 @@ final class TestFixtures {
     /// Returns whether `name` is the name of a fixture.
     static boolean exists(String name) {
         return switch (name) {
-            case "add", "isEven", "log", "rollDie", "fail", "callingBack" -> true;
+            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn" -> true;
             default -> STATIC_FIXTURES.containsKey(name);
         };
     }
 
     /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, `rollDie(sides)` draws from
-    /// `vm`'s generator, as `random.range(1, sides)` does, and `callingBack` calls back into `vm`.
+    /// `vm`'s generator, as `random.range(1, sides)` does, `callingBack` calls back into `vm`, and `resetSpawn`
+    /// sets one of `vm`'s global variables.
     ///
     /// @throws IllegalArgumentException if `name` is not a fixture
     static void define(Vm vm, String name, String path, Consumer<String> output) {
@@ -65,6 +66,7 @@ final class TestFixtures {
                 vm.defineFunction(
                         path, IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
             case "fail" -> vm.defineFunction(path, Runnable.class, TestFixtures::fail);
+            case "resetSpawn" -> vm.defineFunction(path, Runnable.class, () -> resetSpawn(vm));
             case "callingBack" ->
                 vm.defineFunction(
                         path,
@@ -168,6 +170,12 @@ final class TestFixtures {
     /// `statsOf(i32) -> Stats`: the record `Stats(n, n * 2)`, which the script reads as the engine struct `Stats`.
     static Stats statsOf(int n) {
         return new Stats(n, n * 2);
+    }
+
+    /// `resetSpawn()`: sets the global variable `world.spawn` to `Position(0, 0, 0)` through its handle, while a
+    /// script runs (milestone 4 design 8.3).
+    static void resetSpawn(Vm vm) {
+        vm.variable("world.spawn").set(new Position(0, 0, 0));
     }
 
     /// `callingBack() -> Failing`: a [Failing] whose `callBack(module, function)` calls that function of `vm`.

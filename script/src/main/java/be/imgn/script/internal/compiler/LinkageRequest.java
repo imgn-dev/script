@@ -33,6 +33,13 @@ public sealed interface LinkageRequest {
     /// @param signature its signature when the unit was compiled, which installation has checked is still current
     record GlobalVariable(String path, VariableSignature signature) implements LinkageRequest {}
 
+    /// The cell of one scalar of a global variable of a struct type, which the VM owns (milestone 4 design 7.6).
+    ///
+    /// @param path the variable's path
+    /// @param signature its signature when the unit was compiled, which installation has checked is still current
+    /// @param scalar the scalar's index in the layout of the variable's type
+    record GlobalScalar(String path, VariableSignature signature, int scalar) implements LinkageRequest {}
+
     /// The call site of a host function, which the VM owns, or the engine for an engine's function (design 3.3).
     ///
     /// @param path the function's path

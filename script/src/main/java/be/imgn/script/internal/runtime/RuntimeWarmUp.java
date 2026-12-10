@@ -29,6 +29,7 @@ import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.runtime.support.WarmUpTarget;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -231,7 +232,8 @@ final class RuntimeWarmUp {
     /// without a test) and a Java enum by constant (a `getstatic` and an `if_acmpne`), each on both paths
     /// (milestone 4 design 7.7, 10.4). It reads a record that a method returns, and a nullable one as an `Option`
     /// on both paths, and passes records to methods, a non-null one and nullable ones as `None` and `Some`, and to
-    /// and from host functions (design 8.2). Its exported functions trap: through an exception no mapping covers,
+    /// and from host functions (design 8.2). It writes a field of the struct global `warm.place`, then the whole
+    /// value, and reads it (design 8.3). Its exported functions trap: through an exception no mapping covers,
     /// through one a mapped call does not match, and on a `null` result under a non-null type.
     private static final String JAVA_MODULE = """
             let target = new WarmUpTarget(1);
@@ -280,6 +282,9 @@ final class RuntimeWarmUp {
             target.aim(target.maybeSpot(true));
             print(spotX(target.kept()));
             print(warm.spotSum(warm.spot()));
+            warm.place.x += spot.y;
+            warm.place = Spot { x: warm.place.y, y: warm.place.x };
+            print(warm.place.x + warm.place.y);
             export fn fail() {
                 target.fail();
             }
@@ -348,6 +353,7 @@ final class RuntimeWarmUp {
                 runtime,
                 "warm.spotSum",
                 lookUp("spotSum", MethodType.methodType(float.class, WarmUpTarget.Spot.class)));
+        var structGlobal = defineStructGlobal(runtime);
         var frames = new ArrayList<ScriptStackFrame>();
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
@@ -355,7 +361,7 @@ final class RuntimeWarmUp {
         frames.addAll(runJavaModule(runtime));
         warmUpHostCalls(runtime, results);
         warmUpSnippets(runtime, results);
-        warmUpStructGlobal(runtime, results);
+        warmUpStructGlobal(structGlobal, results);
         return frames;
     }
 
@@ -459,14 +465,19 @@ final class RuntimeWarmUp {
         evaluateEach(snippets, results);
     }
 
-    /// Defines a global variable of the struct of [WarmUpTarget.Spot], which compiles its bridge unit and writes
-    /// its initial value through it, then reads and writes it through the proxies of its bridge, as a host's handle
-    /// does (milestone 4 design 8.3, 10.4): the proxies' classes and adaptations are the same for every record.
-    private static void warmUpStructGlobal(VmRuntime runtime, List<Object> results) {
+    /// Defines the global variable `warm.place` of the struct of [WarmUpTarget.Spot], which compiles its bridge
+    /// unit and writes its initial value through it (milestone 4 design 8.3), and which [#JAVA_MODULE] reads and
+    /// writes.
+    private static GlobalEntry defineStructGlobal(VmRuntime runtime) {
         var token = ScriptType.of(WarmUpTarget.Spot.class);
         var type = HostTypes.toType(token, runtime.engineState().javaClasses());
         var signature = new VariableSignature(type, false, WarmUpTarget.Spot.class);
-        var entry = runtime.defineVariable("warm.place", signature, new WarmUpTarget.Spot(1, 2));
+        return runtime.defineVariable("warm.place", signature, new WarmUpTarget.Spot(1, 2));
+    }
+
+    /// Reads and writes the struct global `entry` through the proxies of its bridge, as a host's handle does
+    /// (milestone 4 design 8.3, 10.4): the proxies' classes and adaptations are the same for every record.
+    private static void warmUpStructGlobal(GlobalEntry entry, List<Object> results) {
         var bridge = entry.structBridge();
         if (bridge == null) {
             throw new IllegalStateException("the warm-up's struct global has no bridge");

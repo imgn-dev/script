@@ -28,6 +28,7 @@ final class EmissionOperands {
             case BoundExpression.RecordConstruction construction -> construction.components();
             case BoundExpression.RegisterRead _,
                     BoundExpression.RecordAccessor _,
+                    BoundExpression.GlobalScalarRead _,
                     BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,

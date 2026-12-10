@@ -119,8 +119,9 @@ public final class Vm {
     ///     nullable
     /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
     ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
-    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
-    ///     changes the definition while an installed module uses it
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, if the redefinition
+    ///     changes the definition while an installed module uses it, or if the code of the record defines the path
+    ///     while the initial value is written; this definition then changes nothing
     /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
     ///     declares non-null is `null`; no definition changes
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
@@ -144,8 +145,9 @@ public final class Vm {
     ///     nullable
     /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
     ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
-    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
-    ///     changes the definition while an installed module uses it
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, if the redefinition
+    ///     changes the definition while an installed module uses it, or if the code of the record defines the path
+    ///     while the initial value is written; this definition then changes nothing
     /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
     ///     declares non-null is `null`; no definition changes
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes

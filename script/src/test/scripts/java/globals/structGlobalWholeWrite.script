@@ -1,0 +1,10 @@
+// A global variable of a struct type is assigned whole: every scalar is read before any cell is written, so a value
+// built from the variable itself sees its old fields.
+// setup: variable world.spawn: Position = (1.0, 2.0, 3.0)
+world.spawn = vec3(world.spawn.z, world.spawn.x, world.spawn.y);
+print(world.spawn); // expect: vec3(3.0, 1.0, 2.0)
+fn moved(by: f32) -> vec3 {
+    return vec3(world.spawn.x + by, world.spawn.y, world.spawn.z);
+}
+world.spawn = moved(10.0);
+print(world.spawn); // expect: vec3(13.0, 1.0, 2.0)

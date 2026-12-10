@@ -511,12 +511,15 @@ declaration order.
 
 `cannot assign to 'character.current.level' because it is read-only`: the host defined this global variable as
 read-only (`Vm.defineReadOnlyVariable`), so scripts can read it but not assign it; the host sets it.
+The fields of a read-only global variable of a struct type are read-only too, at any depth (`cannot assign to
+'character.position.x' because it is read-only`): the variable can only change as a whole, through the host.
 A field of a declared Java class is read-only too when writing it could break the host's types: its generic type
 mentions a type variable of its class or a parameterized type (`cannot assign to 'Escapes.item' because it is
 read-only`), unless the declaration allows erased parameters, or its type is a class that scripts cannot access.
 
 ```
 character.current.level += 1;
+character.position.x = 0.0;
 ```
 
 ### E0241

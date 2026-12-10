@@ -43,15 +43,12 @@ public final class GlobalBridgeEmitter {
     /// The name of the method that writes the variable.
     public static final String SETTER_NAME = "set$host";
 
-    /// Joins the variable's path and a scalar's path in the name of a cell's linkage constant.
-    private static final String PATH_SEPARATOR = "$";
-
     private static final int PUBLIC_STATIC = ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC;
 
     private final CodeBuilder code;
     private final Layouts layouts;
     private final List<Scalar> scalars;
-    private final String constantPrefix;
+    private final String path;
 
     /// The local slot of each scalar, by its index in the layout.
     private final List<Integer> scalarSlots = new ArrayList<>();
@@ -60,7 +57,7 @@ public final class GlobalBridgeEmitter {
         this.code = code;
         this.layouts = layouts;
         this.scalars = layouts.layoutOf(type).scalars();
-        this.constantPrefix = VariableEmitter.constantNameOf(path) + PATH_SEPARATOR;
+        this.path = path;
     }
 
     /// Returns the class `className` of the bridge unit of the global variable `path` of the struct `type`, which
@@ -299,7 +296,7 @@ public final class GlobalBridgeEmitter {
     }
 
     private String constantNameOf(Scalar scalar) {
-        return constantPrefix + scalar.path();
+        return VariableEmitter.constantNameOf(path, scalar.path());
     }
 
     private static boolean isNonNullReference(Type type) {

@@ -15,7 +15,8 @@ sealed interface SetupStep {
     /// `// setup: variable PATH: TYPE = VALUE` (`vm.defineVariable`), or `// setup: readonly PATH: TYPE = VALUE`
     /// (`vm.defineReadOnlyVariable`) when `readOnly`.
     ///
-    /// @param value the boxed value of the literal, or `null` for `null` under a nullable type
+    /// @param value the boxed value of the literal, `null` for `null` under a nullable type, or the record of a
+    ///     variable of a fixture record's type
     record DefineVariable(
             int line,
             String path,

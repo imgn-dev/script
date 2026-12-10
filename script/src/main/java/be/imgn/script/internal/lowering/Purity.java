@@ -20,9 +20,11 @@ final class Purity {
     }
 
     /// Returns whether evaluating `expression` has no effect, so that leaving it out changes nothing: a literal, or a
-    /// read of any local variable or of a module variable's cell.
+    /// read of any local variable, of a module variable's cell or of the cell of a global variable's scalar.
     static boolean hasNoEffect(BoundExpression expression) {
-        return isLocalReadOrLiteral(expression) || expression instanceof BoundExpression.ModuleVariableRead;
+        return isLocalReadOrLiteral(expression)
+                || expression instanceof BoundExpression.ModuleVariableRead
+                || expression instanceof BoundExpression.GlobalScalarRead;
     }
 
     /// Returns whether `expression` is a literal or a read of any local variable: its code is a constant or a local

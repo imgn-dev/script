@@ -72,6 +72,7 @@ final class ExpressionEmitter {
     private void emitLowered(BoundExpression.Lowered lowered) {
         switch (lowered) {
             case BoundExpression.RegisterRead read -> registerEmitter.emitRead(read);
+            case BoundExpression.GlobalScalarRead read -> variableEmitter.emitRead(read);
             case BoundExpression.RecordAccessor accessor -> javaEmitter.emitRecordAccessor(accessor);
             case BoundExpression.RecordConstruction construction -> javaEmitter.emitRecordConstruction(construction);
             case BoundExpression.SwitchValue switchValue ->

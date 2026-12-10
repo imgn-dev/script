@@ -20,6 +20,10 @@ public class GlobalStructVariableTest {
 
     private static final Duration MAXIMUM_WAIT = Duration.ofSeconds(5);
 
+    /// The refusal of a definition of `spawn` that the code of its record changed while it wrote the initial value.
+    private static final String REDEFINED_WHILE_WRITTEN = "cannot define 'spawn': the code of its record changed "
+            + "its definition while the initial value was being written";
+
     /// How long the collection loop sleeps between two collections, in milliseconds.
     private static final long COLLECTION_PAUSE = 10;
 
@@ -286,6 +290,81 @@ public class GlobalStructVariableTest {
         assertThat(vm.variable("spawn").get()).isEqualTo(new Position(4, 5, 6));
     }
 
+    /// A module that reads a struct global depends on it: a redefinition with another record is refused while the
+    /// module is installed, and the old definition keeps its value (design 4.1); scripts read and write its cells.
+    @Test
+    void aRedefinitionIsRefusedWhileAModuleReadsTheGlobal() {
+        var vm = newVm();
+        var spawn = vm.defineVariable("world.spawn", ScriptType.of(Position.class), new Position(1, 2, 3));
+        vm.load(Source.of("reader.script", "print(world.spawn.y);\nworld.spawn.x = 5.0;"));
+
+        assertThatThrownBy(() -> vm.defineVariable(
+                        "world.spawn", ScriptType.of(OtherPosition.class), new OtherPosition(4, 5, 6)))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("cannot redefine 'world.spawn' from 'vec3 (record " + Position.class.getName()
+                        + ")' to 'vec3 (record " + OtherPosition.class.getName() + ")': module 'reader' depends on it");
+        assertThat(printed).containsExactly("2.0");
+        assertThat(spawn.get()).isEqualTo(new Position(5, 2, 3));
+        vm.defineVariable("world.spawn", ScriptType.of(Position.class), new Position(7, 8, 9));
+        assertThat(spawn.get()).isEqualTo(new Position(7, 8, 9));
+    }
+
+    /// A first definition whose record's code defines the same path while the initial value is written is refused
+    /// once the value is written: the definition the record's code made stays, whole (plan amendment 33).
+    @Test
+    void aDefinitionThatItsRecordsCodeMakesFirstIsRefused() {
+        var vm = newVm();
+        Reentrant.setHook(() -> vm.defineVariable("spawn", ScriptType.of(Position.class), new Position(7, 8, 9)));
+        try {
+            assertThatThrownBy(() -> vm.defineVariable("spawn", ScriptType.of(Reentrant.class), new Reentrant(1)))
+                    .isExactlyInstanceOf(IllegalStateException.class)
+                    .hasMessage(REDEFINED_WHILE_WRITTEN);
+        } finally {
+            Reentrant.setHook(null);
+        }
+        assertThat(vm.variable("spawn").type()).isEqualTo(ScriptType.of(Position.class));
+        assertThat(vm.variable("spawn").get()).isEqualTo(new Position(7, 8, 9));
+    }
+
+    /// A redefinition with another signature whose record's code redefines the path is refused, and the
+    /// definition the record's code made stays current, not retired.
+    @Test
+    void aRedefinitionThatItsRecordsCodeReplacesIsRefused() {
+        var vm = newVm();
+        vm.defineVariable("spawn", ScriptType.of(Position.class), new Position(1, 2, 3));
+        var inner = new GlobalVariable[1];
+        Reentrant.setHook(() ->
+                inner[0] = vm.defineVariable("spawn", ScriptType.of(OtherPosition.class), new OtherPosition(7, 8, 9)));
+        try {
+            assertThatThrownBy(() -> vm.defineVariable("spawn", ScriptType.of(Reentrant.class), new Reentrant(1)))
+                    .isExactlyInstanceOf(IllegalStateException.class)
+                    .hasMessage(REDEFINED_WHILE_WRITTEN);
+        } finally {
+            Reentrant.setHook(null);
+        }
+        assertThat(inner[0].get()).isEqualTo(new OtherPosition(7, 8, 9));
+        assertThat(vm.variable("spawn").type()).isEqualTo(ScriptType.of(OtherPosition.class));
+        assertThat(entryOf(vm, "spawn").retired()).isFalse();
+    }
+
+    /// A redefinition with the same signature whose record's code replaces the definition is refused: the value
+    /// went to a definition that is no longer current.
+    @Test
+    void aCompatibleRedefinitionThatItsRecordsCodeReplacesIsRefused() {
+        var vm = newVm();
+        var first = vm.defineVariable("spawn", ScriptType.of(Reentrant.class), new Reentrant(1));
+        Reentrant.setHook(() -> vm.defineVariable("spawn", ScriptType.of(Position.class), new Position(7, 8, 9)));
+        try {
+            assertThatThrownBy(() -> vm.defineVariable("spawn", ScriptType.of(Reentrant.class), new Reentrant(2)))
+                    .isExactlyInstanceOf(IllegalStateException.class)
+                    .hasMessage(REDEFINED_WHILE_WRITTEN);
+        } finally {
+            Reentrant.setHook(null);
+        }
+        assertThatThrownBy(first::get).isExactlyInstanceOf(IllegalStateException.class);
+        assertThat(vm.variable("spawn").get()).isEqualTo(new Position(7, 8, 9));
+    }
+
     /// Only a record's own token names a struct: its nullable form would be an `Option`, and a record the engine
     /// neither declares nor maps names nothing. No token names a sum type.
     @Test
@@ -313,6 +392,7 @@ public class GlobalStructVariableTest {
                 .declareStruct(Flags.class)
                 .declareStruct(Fragile.class)
                 .declareStruct(Shifted.class)
+                .declareStruct(Reentrant.class)
                 .build();
         return engine.newVm(printed::add);
     }
@@ -430,6 +510,30 @@ public class GlobalStructVariableTest {
             Position at,
             @Nullable Owner owner,
             @Nullable Position target) {}
+
+    /// A record of a struct whose accessor runs [#hook], if set, before it returns: host code that a definition
+    /// runs while it writes the initial value.
+    @NullMarked
+    public record Reentrant(int value) {
+
+        private static @Nullable Runnable hook;
+
+        /// Sets the hook the next call of the accessor runs once, or clears it.
+        static void setHook(@Nullable Runnable next) {
+            hook = next;
+        }
+
+        /// Runs the hook, then returns the value.
+        @Override
+        public int value() {
+            var current = hook;
+            if (current != null) {
+                hook = null;
+                current.run();
+            }
+            return value;
+        }
+    }
 
     /// A record the engine neither declares nor maps.
     @NullMarked

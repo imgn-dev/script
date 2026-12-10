@@ -1250,6 +1250,10 @@ scripts read and write like a module variable's (a field is a place unless the v
   bridge unit and its handles, and sets the new initial value through `set$host`. A different signature, a record
   mapped to the same struct included, follows 5.9's table: `IllegalStateException` if an installed module depends on
   the definition, else retirement.
+  A record's accessors are host code, and may themselves define the same path while `set$host` writes the value:
+  the definition they make stays, whole, and the outer `defineVariable` then throws `IllegalStateException` and
+  installs nothing (plan amendment 33). A module that reads the variable depends on its path once, as for any
+  global, and links to each scalar's cell it uses (7.6).
 - **Unloading.** Retiring the definition drops the `GlobalEntry`'s reference to the bridge unit, and handles of a
   retired definition refuse every use (M2), so the unit's loader becomes unreachable and unloads, as a snippet unit
   does (`docs/design/05-10-snippets.md` 5.10). It also unloads with its VM.

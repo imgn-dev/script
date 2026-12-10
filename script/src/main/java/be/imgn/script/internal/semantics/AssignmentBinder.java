@@ -199,11 +199,12 @@ final class AssignmentBinder {
         };
     }
 
-    /// Returns the field of a struct that `access` names if it can be assigned: the struct is a `var` local or a
-    /// module `var`, through any depth of struct fields (milestone 4 design 1.4). Otherwise reports the place and
-    /// why its root cannot be assigned: `cannot assign to 'p.x' because 'p' is a 'let' variable`, or, for a struct
-    /// that a Java field read gives, that only the whole value can be assigned (E0263). An assignment's target is a
-    /// path, so no Java call can be its root.
+    /// Returns the field of a struct that `access` names if it can be assigned: the struct is a `var` local, a
+    /// module `var` or a global variable that is not read-only, through any depth of struct fields (milestone 4
+    /// design 1.4). Otherwise reports the place and why its root cannot be assigned: `cannot assign to 'p.x'
+    /// because 'p' is a 'let' variable`; for a read-only global variable, that the place is read-only (E0240);
+    /// for a struct that a Java field read gives, that only the whole value can be assigned (E0263). An
+    /// assignment's target is a path, so no Java call can be its root.
     private @Nullable AssignmentTarget resolveStructField(
             MemberResolver.FieldTarget.StructField target, Expression.MemberAccess access) {
         var path = new ArrayDeque<FieldSymbol>();
@@ -217,6 +218,11 @@ final class AssignmentBinder {
         var placeRoot = placeRootOf(root);
         if (placeRoot != null) {
             return new StructFieldTarget(new FieldPlace(placeRoot, List.copyOf(path)), read);
+        }
+        if (root instanceof BoundExpression.GlobalVariableRead global
+                && global.signature().readOnly()) {
+            context.report(DiagnosticCode.READ_ONLY_ASSIGNED, access.span(), ExpressionBinder.pathText(access));
+            return null;
         }
         if (root instanceof BoundExpression.JavaFieldRead) {
             // A struct read from Java is a copy of a record: writing a field of it would change nothing in Java.
@@ -242,6 +248,10 @@ final class AssignmentBinder {
         if (root instanceof BoundExpression.ModuleVariableRead read
                 && read.variable().mutable()) {
             return new FieldPlace.PlaceRoot.ModuleVariableRoot(read.variable());
+        }
+        if (root instanceof BoundExpression.GlobalVariableRead read
+                && !read.signature().readOnly()) {
+            return new FieldPlace.PlaceRoot.GlobalVariableRoot(read.path(), read.signature());
         }
         return null;
     }

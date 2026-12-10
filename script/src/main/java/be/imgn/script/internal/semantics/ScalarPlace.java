@@ -9,4 +9,7 @@ public sealed interface ScalarPlace {
 
     /// The cell of a scalar module variable, one of those a compound module variable is taken apart into (design 7.6).
     record CellPlace(ModuleVariableSymbol variable) implements ScalarPlace {}
+
+    /// The cell of one scalar of a global variable of a struct type (design 7.6).
+    record GlobalCellPlace(GlobalScalar scalar) implements ScalarPlace {}
 }

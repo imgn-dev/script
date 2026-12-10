@@ -20,9 +20,11 @@ import org.jspecify.annotations.Nullable;
 /// FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class.
 ///
 /// `TYPE` is `i32`, `f32`, `bool`, `string` or the name of a fixture class as the file's engine names it, followed by
-/// `?` for a nullable type (`string` and classes only). Values and arguments are read with the script lexer, so they
-/// have exactly the language's syntax and escapes: one literal token, with an optional `-` before a number. The path
-/// is checked by the VM when the step is performed. `// setup: class` directives are read by [ClassDirectiveParser].
+/// `?` for a nullable type (`string` and classes only). A variable may also be of a fixture record's type, its value
+/// a parenthesised list of components that [RecordValueParser] reads (milestone 4 design 8.3). Values and arguments
+/// are read with the script lexer, so they have exactly the language's syntax and escapes: one literal token, with an
+/// optional `-` before a number. The path is checked by the VM when the step is performed. `// setup: class`
+/// directives are read by [ClassDirectiveParser].
 final class SetupDirectiveParser {
 
     private static final Pattern DEFINITION =
@@ -101,6 +103,10 @@ final class SetupDirectiveParser {
         var typeName = definition.group(3);
         var nullable = typeName.endsWith("?");
         var baseName = nullable ? typeName.substring(0, typeName.length() - 1) : typeName;
+        var record = FixtureClasses.structRecord(baseName);
+        if (record != null) {
+            return parseRecordVariable(definition, record, nullable, line, classNames);
+        }
         var builtInType = TYPES.get(baseName);
         var type = typeOf(typeName, builtInType, classNames.get(baseName), nullable, line);
         var path = definition.group(2);
@@ -120,6 +126,24 @@ final class SetupDirectiveParser {
                 new SetupStep.DefineVariable(
                         line, path, type, variableValue(valueText, typeName, type, builtInType, line), false);
         };
+    }
+
+    /// Returns the step of `variable` or `readonly`, `PATH: RECORD = (v1, v2, ...)`, matched by `definition`, for the
+    /// fixture record `record` (milestone 4 design 8.3): a global variable of its struct, which is never nullable.
+    private static SetupStep parseRecordVariable(
+            Matcher definition,
+            Class<? extends Record> record,
+            boolean nullable,
+            int line,
+            Map<String, Class<?>> classNames) {
+        var kind = definition.group(1);
+        if (nullable || kind.equals("constant")) {
+            throw new TestScriptException("line " + line + ": a fixture record is the type of a variable, never "
+                    + "nullable and never a constant's, not '" + definition.group(3) + "' of a " + kind);
+        }
+        var value = RecordValueParser.parse(definition.group(4), record, line, classNames);
+        return new SetupStep.DefineVariable(
+                line, definition.group(2), ScriptType.of(record), value, kind.equals("readonly"));
     }
 
     /// Returns the type written `typeName`: the built-in type `builtInType` or the class `fixture`, whichever is not
@@ -180,7 +204,7 @@ final class SetupDirectiveParser {
     }
 
     /// Returns the value of one argument, the `tokens` of a literal of any type, with an optional `-` before a number.
-    private static Object argumentValue(List<Token> tokens, String text, int line) {
+    static Object argumentValue(List<Token> tokens, String text, int line) {
         var negative = !tokens.isEmpty() && tokens.getFirst().kind() == TokenKind.MINUS;
         var literal = tokens.subList(negative ? 1 : 0, tokens.size());
         Object value = null;
@@ -217,7 +241,7 @@ final class SetupDirectiveParser {
     }
 
     /// Returns the tokens of `text`, ending with the end of file, or fails saying that it is not `expected`.
-    private static List<Token> tokens(String text, int line, String expected) {
+    static List<Token> tokens(String text, int line, String expected) {
         var source = new SourceText("setup", text);
         var diagnostics = new DiagnosticBag(source);
         var tokens = Lexer.tokenize(source, diagnostics);
@@ -228,7 +252,7 @@ final class SetupDirectiveParser {
     }
 
     /// Returns the value of `token` as a literal of `type`, negated if `negative`, or `null` if it is not one.
-    private static @Nullable Object valueOf(Token token, ScriptType type, boolean negative) {
+    static @Nullable Object valueOf(Token token, ScriptType type, boolean negative) {
         if (type.equals(ScriptType.I32) || type.equals(ScriptType.F32)) {
             return numberValue(token, type, negative);
         }

@@ -75,6 +75,7 @@ final class ScalarExpansion {
     private final Layouts layouts;
     private final Lowerer lowerer;
     private final ModuleVariableScalars moduleVariables;
+    private final GlobalVariableScalars globalVariables;
     private final ResultLocals resultLocals;
     private final MatchLowering matches;
     private final RecordLowering records;
@@ -92,6 +93,7 @@ final class ScalarExpansion {
         this.layouts = layouts;
         this.lowerer = lowerer;
         this.moduleVariables = new ModuleVariableScalars(layouts);
+        this.globalVariables = new GlobalVariableScalars(layouts);
         this.resultLocals = new ResultLocals(this, lowerer, layouts);
         this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
         this.records = new RecordLowering(lowerer, this, resultLocals, layouts);
@@ -138,6 +140,8 @@ final class ScalarExpansion {
                 Layouts.isCompound(store.variable().type());
             case BoundStatement.ModuleVariableStore store ->
                 Layouts.isCompound(store.variable().type());
+            case BoundStatement.GlobalVariableStore store ->
+                Layouts.isCompound(store.signature().type());
             case BoundStatement.FieldStore _ -> true;
             case BoundStatement.ExpressionStatement discarded ->
                 Layouts.isCompound(discarded.expression().type());
@@ -157,6 +161,11 @@ final class ScalarExpansion {
             case BoundStatement.ModuleVariableDeclaration declaration -> lowerModuleVariableDeclaration(declaration);
             case BoundStatement.ModuleVariableAssignment assignment ->
                 assignWhole(moduleVariables.placesOf(assignment.variable()), assignment.value(), assignment.span());
+            case BoundStatement.GlobalVariableAssignment assignment ->
+                assignWhole(
+                        globalVariables.placesOf(assignment.path(), assignment.signature()),
+                        assignment.value(),
+                        assignment.span());
             case BoundStatement.FieldStore store -> lowerFieldStore(store);
             case BoundStatement.ExpressionStatement discarded ->
                 expand(discarded.expression()).discarded();
@@ -260,9 +269,9 @@ final class ScalarExpansion {
     /// Returns `compound`, an expression of a compound type, taken apart.
     Expansion expand(BoundExpression compound) {
         return switch (compound) {
-            case BoundExpression.LocalRead read -> Expansion.of(readsOf(scalarsOf(read.variable()), read.span()));
-            case BoundExpression.ModuleVariableRead read ->
-                Expansion.of(moduleVariables.readsOf(read.variable(), read.span()));
+            case BoundExpression.LocalRead _,
+                    BoundExpression.ModuleVariableRead _,
+                    BoundExpression.GlobalVariableRead _ -> Expansion.of(scalarReadsOf(compound));
             case BoundExpression.StructConstruction construction -> expandConstruction(construction);
             case BoundExpression.VariantConstruction construction -> expandVariantConstruction(construction);
             case BoundExpression.CompoundConstant constant ->
@@ -275,6 +284,19 @@ final class ScalarExpansion {
             case BoundExpression.JavaCall _, BoundExpression.JavaNew _, BoundExpression.HostFunctionCall _ ->
                 expandJavaCall(compound);
             default -> expandOperation(compound);
+        };
+    }
+
+    /// Returns the reads of the scalars of the variable `read` reads: a compound local's scalar locals, or the
+    /// cells of a compound module variable or of a global variable of a struct type.
+    private List<BoundExpression> scalarReadsOf(BoundExpression read) {
+        return switch (read) {
+            case BoundExpression.LocalRead local -> readsOf(scalarsOf(local.variable()), local.span());
+            case BoundExpression.ModuleVariableRead variable ->
+                moduleVariables.readsOf(variable.variable(), variable.span());
+            case BoundExpression.GlobalVariableRead global ->
+                globalVariables.readsOf(global.path(), global.signature(), global.span());
+            default -> throw new IllegalArgumentException("not a read of a variable: " + read);
         };
     }
 
@@ -522,7 +544,7 @@ final class ScalarExpansion {
     }
 
     /// `hero.position.x = value;`: a store in the scalars of the field, a slice of the root's, which are locals or the
-    /// cells of a module variable.
+    /// cells of a module variable or of a global variable.
     private List<BoundStatement> lowerFieldStore(BoundStatement.FieldStore store) {
         var place = store.place();
         var offset = 0;
@@ -544,6 +566,8 @@ final class ScalarExpansion {
                     case ScalarPlace.LocalPlace(var local) -> new BoundStatement.Assignment(local, value, store.span());
                     case ScalarPlace.CellPlace(var variable) ->
                         new BoundStatement.ModuleVariableAssignment(variable, value, store.span());
+                    case ScalarPlace.GlobalCellPlace global ->
+                        new BoundStatement.ScalarAssignment(List.of(global), List.of(value), store.span());
                 });
     }
 
@@ -551,6 +575,7 @@ final class ScalarExpansion {
         return switch (root) {
             case FieldPlace.PlaceRoot.LocalRoot(var local) -> local.type();
             case FieldPlace.PlaceRoot.ModuleVariableRoot(var variable) -> variable.type();
+            case FieldPlace.PlaceRoot.GlobalVariableRoot(var _, var signature) -> signature.type();
         };
     }
 
@@ -558,6 +583,8 @@ final class ScalarExpansion {
         return switch (root) {
             case FieldPlace.PlaceRoot.LocalRoot(var local) -> localPlaces(scalarsOf(local));
             case FieldPlace.PlaceRoot.ModuleVariableRoot(var variable) -> moduleVariables.placesOf(variable);
+            case FieldPlace.PlaceRoot.GlobalVariableRoot(var path, var signature) ->
+                globalVariables.placesOf(path, signature);
         };
     }
 

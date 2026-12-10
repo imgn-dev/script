@@ -1,5 +1,6 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,6 +16,7 @@ import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Hero;
 import be.imgn.script.testsuite.fixtures.Named;
 import be.imgn.script.testsuite.fixtures.NotFoundException;
+import be.imgn.script.testsuite.fixtures.Placement;
 import be.imgn.script.testsuite.fixtures.Position;
 import be.imgn.script.testsuite.fixtures.Probe;
 import be.imgn.script.testsuite.fixtures.Quests;
@@ -226,6 +228,49 @@ class TestScriptParserTest {
         assertFails("// setup: constant h: Hero? = null\nprint(1); // expect: 1", "a constant is of type i32");
         assertFails("// setup: constant s: string? = \"a\"\nprint(1); // expect: 1", "a constant is of type i32");
         assertFails("// setup: variable s: string? = 1\nprint(1); // expect: 1", "not a literal of type 'string'");
+    }
+
+    /// A variable of a fixture record's type takes a parenthesised list of its components: numbers, with a `-`,
+    /// strings, `null` for a nullable component, an object of a fixture class, a nested record as a list.
+    @Test
+    void readsRecordValuesInVariableSetupDirectives() {
+        var script = parse("""
+                // setup: variable world.spawn: Position = (1.0, -2.5, 3.0)
+                // setup: readonly stats: Stats = (-10, 5)
+                // setup: variable placement: Placement = ("gate", (1.0, 2.0, 3.0), Hero("Aria"), null)
+                // setup: variable aimed: Placement = ("tower", (0.0, 0.0, 0.0), null, (4.0, 5.0, 6.0))
+                print(1); // expect: 1""");
+
+        var setup = script.sections().getFirst().setup();
+        assertThat(setup.subList(0, 2))
+                .containsExactly(
+                        new SetupStep.DefineVariable(
+                                1, "world.spawn", ScriptType.of(Position.class), new Position(1, -2.5f, 3), false),
+                        new SetupStep.DefineVariable(2, "stats", ScriptType.of(Stats.class), new Stats(-10, 5), true));
+        var placement = (Placement) requireNonNull(((SetupStep.DefineVariable) setup.get(2)).value());
+        assertThat(placement.label()).isEqualTo("gate");
+        assertThat(placement.at()).isEqualTo(new Position(1, 2, 3));
+        assertThat(requireNonNull(placement.owner()).name()).isEqualTo("Aria");
+        assertThat(placement.target()).isNull();
+        var aimed = (SetupStep.DefineVariable) setup.get(3);
+        assertThat(aimed.type()).isEqualTo(ScriptType.of(Placement.class));
+        assertThat(aimed.value()).isEqualTo(new Placement("tower", new Position(0, 0, 0), null, new Position(4, 5, 6)));
+    }
+
+    @Test
+    void recordSetupDirectivesFailLoudly() {
+        assertFails("// setup: variable p: Position? = null\nprint(1); // expect: 1", "never nullable");
+        assertFails("// setup: constant p: Position = (1.0, 2.0, 3.0)\nprint(1); // expect: 1", "never nullable");
+        assertFails("// setup: variable p: Position = (1.0, 2.0)\nprint(1); // expect: 1", "not a value of the record");
+        assertFails("// setup: variable p: Position = (1, 2, 3)\nprint(1); // expect: 1", "not a value of the record");
+        assertFails("// setup: variable p: Position = null\nprint(1); // expect: 1", "not a value of the record");
+        assertFails(
+                "// setup: variable p: Placement = (\"a\", null, null, null)\nprint(1); // expect: 1",
+                "not a value of the record Placement");
+        assertFails(
+                "// setup: variable p: Placement = (\"a\", (1.0, 2.0, 3.0), Counter(1), null)\nprint(1); // expect: 1",
+                "'Counter' is not a fixture class of type Hero");
+        assertFails("// setup: variable s: Strict = (-1)\nprint(1); // expect: 1", "the constructor of Strict failed");
     }
 
     @Test

@@ -84,7 +84,13 @@ for a nullable type. A variable of a class type is either nullable and starts as
 setup: object PATH = CLASS(ARGS)` defines a variable of the fixture class `CLASS` holding a new object, made with
 the public constructor that takes the arguments `ARGS`, literals of `i32`, `f32`, `bool` and `string` separated by
 commas (`// setup: object hero = Hero("Aria")`, `// setup: object probe = Probe()`), and `// setup: readonly object
-PATH = CLASS(ARGS)` a read-only one. Constants are of type `i32`, `f32`, `bool` or `string` only. A definition the VM
+PATH = CLASS(ARGS)` a read-only one. Constants are of type `i32`, `f32`, `bool` or `string` only. A variable may also be
+of the type of a fixture record (see "Fixture records"), named by its simple name, never nullable (`Position?` is
+rejected), and its value is then a parenthesised list of the record's components in order, each written as for its
+type: a number, `true` or `false`, a quoted string, `null` for a component annotated `@Nullable`, `Hero("Aria")` for
+a component of a fixture class (as in `// setup: object`), and a nested record as a parenthesised list, or `null`
+when it is nullable: `// setup: variable placement: Placement = ("gate", (1.0, 2.0, 3.0), Hero("Aria"), null)`. The
+record is built when the file is read; the host defines the variable with `ScriptType.of(RECORD)`. A definition the VM
 rejects fails the test with the VM's exception. A directive is performed just before the module
 or snippet section that follows it runs, so it must come before the first line of code of its section, or between
 sections; in a file without section lines, all setup directives come before the code. A directive inside a
@@ -119,6 +125,7 @@ test. The fixtures are:
 | `offset(vec3, f32) -> vec3`  | the record `Position` of each component of its first argument, received as a `Position`, plus the second |
 | `nullPosition() -> vec3`     | returns `null` for a `Position` (a `java returned null` trap) |
 | `statsOf(i32) -> Stats`      | the record `Stats(n, n * 2)`                      |
+| `resetSpawn()`               | sets the global variable `world.spawn` to `Position(0, 0, 0)` through `vm.variable`'s handle, while the script runs |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
 under their simple names, except those marked as declared only on request, which an engine declares only when a
