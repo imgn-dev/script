@@ -1,0 +1,6 @@
+// A nullable Java field of a record type reads as an 'Option' of its struct: 'None' while it holds 'null'.
+let settings = new Settings();
+match settings.waypoint {
+    Some(waypoint) => print(waypoint),
+    None => print("no waypoint"), // expect: no waypoint
+}

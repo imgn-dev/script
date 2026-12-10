@@ -226,7 +226,8 @@ final class RuntimeWarmUp {
     /// `checkcast`), and matches both outcomes of a mapped call with `match` (milestone 4 design 7.8). It matches
     /// a sealed interface by type (an `instanceof`, a `checkcast` into the binding, and the last cell taken
     /// without a test) and a Java enum by constant (a `getstatic` and an `if_acmpne`), each on both paths
-    /// (milestone 4 design 7.7, 10.4). Its exported functions trap: through an exception no mapping covers,
+    /// (milestone 4 design 7.7, 10.4). It reads a record that a method returns, and a nullable one as an `Option`
+    /// on both paths (design 8.2). Its exported functions trap: through an exception no mapping covers,
     /// through one a mapped call does not match, and on a `null` result under a non-null type.
     private static final String JAVA_MODULE = """
             let target = new WarmUpTarget(1);
@@ -263,6 +264,12 @@ final class RuntimeWarmUp {
             }
             print(sides(WarmUpTarget.shape(0)) + sides(WarmUpTarget.shape(1)));
             print(power(WarmUpTarget.mode(0)) + power(WarmUpTarget.mode(1)));
+            let spot = target.spot();
+            print(spot.x + spot.y);
+            fn spotX(found: Option<Spot>) -> f32 {
+                return match found { Some(s) => s.x, None => 0.0 };
+            }
+            print(spotX(target.maybeSpot(true)) + spotX(target.maybeSpot(false)));
             export fn fail() {
                 target.fail();
             }
@@ -330,8 +337,8 @@ final class RuntimeWarmUp {
 
     /// Creates a runtime as a VM of the warm-up's engine has: the engine declares [WarmUpTarget], its exception
     /// [WarmUpTarget.Refusal] and the types of its matches through the internal entry that accepts the runtime
-    /// library's package, maps the exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it
-    /// returns `null`.
+    /// library's package, and the record [WarmUpTarget.Spot] as a struct through its counterpart for structs;
+    /// it maps the exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it returns `null`.
     private static VmRuntime newRuntime() {
         var builder = Engine.builder().snippetCacheCapacity(SNIPPET_CACHE_CAPACITY);
         var api = ApiAccess.factory();
@@ -340,6 +347,7 @@ final class RuntimeWarmUp {
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Round.class, _ -> {});
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Flat.class, _ -> {});
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Mode.class, _ -> {});
+        api.declareRuntimeSupportStruct(builder, WarmUpTarget.Spot.class);
         api.declareRuntimeSupportClass(
                 builder,
                 WarmUpTarget.class,

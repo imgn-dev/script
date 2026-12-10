@@ -1,0 +1,3 @@
+// A method declared to return a non-null record that returns null traps right after the call.
+let probe = new Probe();
+let position = probe.brokenPosition(); // expect trap: java returned null

@@ -59,8 +59,9 @@ public final class ClassInitialisationProbe {
     /// the new ones. Path 6 calls the declared class [ProbeGadget]
     /// (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of
     /// mapped calls with a `string` error and an error of a declared class, and matches of its nested types by type
-    /// and by enum constant, design 7.7); paths 7 to 10 end with its traps: an exception no mapping covers, a
-    /// `null` result, a conversion out of range, and an exception a mapped call does not match.
+    /// and by enum constant, design 7.7, and records it returns, a nullable one as an `Option` on both
+    /// paths, design 8.2); paths 7 to 10 end with its traps: an exception no mapping covers, a `null` result, a
+    /// conversion out of range, and an exception a mapped call does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -83,6 +84,12 @@ public final class ClassInitialisationProbe {
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
             fn sides(figure: Figure) -> i32 { return match figure { Round round => 1, Flat flat => 2 }; }
             fn power(mode: Mode) -> i32 { return match mode { Mode.ON => 1, Mode.OFF => 0 }; }
+            fn spots(gadget: ProbeGadget) -> string {
+                let spot = gadget.spot();
+                let some = match gadget.maybeSpot(true) { Some(s) => s.y, None => 0.0 };
+                let none = match gadget.maybeSpot(false) { Some(s) => s.y, None => -1.0 };
+                return "${spot.x} ${spot.y} ${some} ${none}";
+            }
             enum Shape { Circle(f32), Square(i32), Point }
             fn area(shape: Shape) -> f32 {
                 return match shape { Shape.Circle(r) => r * 2.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0 };
@@ -202,6 +209,7 @@ public final class ClassInitialisationProbe {
                     print(match gadget.parse("thirteen") { Ok(n) => "${n}", Err(e) => e });
                     let figures = sides(ProbeGadget.figure(0)) * 10 + sides(ProbeGadget.figure(1));
                     print("${figures} ${power(ProbeGadget.mode(0))} ${power(ProbeGadget.mode(1))}");
+                    print(spots(gadget));
                 }
                 if path == 7 {
                     let gadget = new ProbeGadget(0);
@@ -272,8 +280,8 @@ public final class ClassInitialisationProbe {
             TrapKind.JAVA_EXCEPTION, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_EXCEPTION);
 
     /// What path 6 prints, in order: the fields after their writes, the conversions, the `Ok` and the `Err` of
-    /// the mapped calls, the `string` error first, the arms of a `match` over a mapped call, then the results of
-    /// the type and enum matches.
+    /// the mapped calls, the `string` error first, the arms of a `match` over a mapped call, the results of the
+    /// type and enum matches, then the records read from Java: a result and both outcomes of a nullable one.
     private static final List<String> PATH_6_OUTPUT = List.of(
             "6 12 gadget!",
             "-2147483642",
@@ -285,7 +293,8 @@ public final class ClassInitialisationProbe {
             "7",
             "13",
             "For input string: \"thirteen\"",
-            "12 1 0");
+            "12 1 0",
+            "1.0 2.0 4.0 -1.0");
 
     /// The trap of each of the paths 7 to 10: an exception no mapping covers, a `null` result under a non-null
     /// type, a conversion out of range, and an exception that the call's mapping does not match.
@@ -330,6 +339,7 @@ public final class ClassInitialisationProbe {
                 .declareClass(ProbeGadget.Round.class)
                 .declareClass(ProbeGadget.Flat.class)
                 .declareClass(ProbeGadget.Mode.class)
+                .declareStruct(ProbeSpot.class)
                 .declareClass(
                         ProbeGadget.class,
                         gadget -> gadget.nullMarked()

@@ -6,6 +6,7 @@ import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import java.lang.reflect.Modifier;
@@ -27,6 +28,10 @@ final class JavaMemberBinder {
 
     private static final String STATIC = "a static";
     private static final String INSTANCE = "an instance";
+
+    /// Why a Java field of a record type cannot be assigned (E0216): records do not cross from scripts to Java yet
+    /// (milestone 4 design 8.2).
+    private static final String RECORD_FIELD_REASON = "it holds a record, which scripts cannot write to Java yet";
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
@@ -205,11 +210,17 @@ final class JavaMemberBinder {
         return null;
     }
 
-    /// Returns `field` as a place, or `null` after reporting that it is `final` (E0216) or read-only (E0240, plan
-    /// amendment 13). The diagnostics name it `Type.field`, `Type` being the receiver's type or class.
+    /// Returns `field` as a place, or `null` after reporting that it holds a record or is `final` (E0216), or
+    /// that it is read-only (E0240, plan amendment 13). The diagnostics name it `Type.field`, `Type` being the
+    /// receiver's type or class.
     private @Nullable JavaFieldPlace placeOf(
             JavaField field, @Nullable BoundExpression receiver, String receiverName, Expression.MemberAccess access) {
         var name = receiverName + "." + field.name();
+        if (field.type() instanceof JavaValueType.StructRecord) {
+            // Records cross from Java to scripts only, so far: a write would have to build the record.
+            context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), name, RECORD_FIELD_REASON);
+            return null;
+        }
         if (field.writable()) {
             return new JavaFieldPlace(field, receiver);
         }

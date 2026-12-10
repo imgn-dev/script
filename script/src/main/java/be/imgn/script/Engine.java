@@ -404,6 +404,19 @@ public final class Engine {
         public Builder declareStruct(Class<? extends Record> record, String scriptName) {
             requireNonNull(record, "record");
             requireNonNull(scriptName, "scriptName");
+            return defineStruct(record, scriptName, ExportCheck.EVERY_CLASS);
+        }
+
+        /// Declares `record` as a struct under its simple name, as [#declareStruct(Class)] does, except that a record
+        /// of the runtime library's package, which is not exported, is accepted: for the engine of the runtime
+        /// warm-up (milestone 4 design 10.4).
+        Builder declareRuntimeSupportStruct(Class<? extends Record> record) {
+            return defineStruct(record, record.getSimpleName(), ExportCheck.EXCEPT_RUNTIME_SUPPORT);
+        }
+
+        /// Checks the script name, then defines it and records the declaration of `record`, whose class `build()`
+        /// checks with `exportCheck`; nothing changes if a check fails.
+        private Builder defineStruct(Class<? extends Record> record, String scriptName, ExportCheck exportCheck) {
             GlobalPaths.validateName(scriptName, "script name for " + record.getName());
             if (classes.isScriptName(scriptName)) {
                 throw new IllegalArgumentException("cannot declare " + record.getName() + " as '" + scriptName
@@ -411,7 +424,7 @@ public final class Engine {
             }
             requireNoStructNamed(scriptName, record);
             definitions.declareStruct(scriptName);
-            structs.add(new StructDeclaration(record, StructDeclaration.Kind.STRUCT, scriptName));
+            structs.add(new StructDeclaration(record, StructDeclaration.Kind.STRUCT, scriptName, exportCheck));
             return this;
         }
 

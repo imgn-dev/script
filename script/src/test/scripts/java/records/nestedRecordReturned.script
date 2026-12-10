@@ -1,0 +1,13 @@
+// A record returned by Java is read component by component, a nested record, a nullable class and a nullable
+// record included.
+let probe = new Probe();
+let placement = probe.placement();
+print(placement.label); // expect: tower
+print(placement.at); // expect: vec3(1.0, 2.0, 3.0)
+if let owner = placement.owner {
+    print(owner.name()); // expect: Aria
+}
+match placement.target {
+    Some(target) => print(target), // expect: vec3(0.0, 1.0, 0.0)
+    None => print("no target"),
+}

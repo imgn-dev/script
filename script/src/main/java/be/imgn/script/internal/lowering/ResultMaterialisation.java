@@ -11,6 +11,7 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.semantics.ResultType;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -30,28 +31,37 @@ final class ResultMaterialisation {
 
     private final Lowerer lowerer;
     private final ScalarExpansion expansion;
+    private final RecordLowering records;
 
-    ResultMaterialisation(Lowerer lowerer, ScalarExpansion expansion) {
+    ResultMaterialisation(Lowerer lowerer, ScalarExpansion expansion, RecordLowering records) {
         this.lowerer = lowerer;
         this.expansion = expansion;
+        this.records = records;
     }
 
     /// Returns `call`, a mapped Java call, taken apart: its operands lowered, then the materialised call into fresh
     /// hidden locals, whose reads are its scalars; its error is stored only if `errorRead`. When an operand cannot
-    /// complete normally, the call is never made: only its operands up to that one remain.
+    /// complete normally, the call is never made: only its operands up to that one remain. When the value is a
+    /// record, the materialised `Result` holds the record object, whose components are then read
+    /// ([RecordLowering]).
     Expansion expand(BoundExpression call, boolean errorRead) {
         var lowered = lowerer.lowerExpression(call);
         var span = call.span();
         if (!completes(lowered)) {
             return Expansion.never(List.of(asStatement(lowered, span)));
         }
-        var result = new LocalVariable(RESULT_NAME, call.type(), LocalKind.HIDDEN, span);
+        var heldType = BoundStatement.MaterialisedCall.heldTypeOf(call);
+        var result = new LocalVariable(RESULT_NAME, heldType, LocalKind.HIDDEN, span);
         var targets = expansion.scalarsOf(result);
+        var materialised = new BoundStatement.MaterialisedCall(lowered, targets, errorRead, span);
+        var recordClass = RecordLowering.recordClassOf(call);
+        if (recordClass != null) {
+            return records.expandMaterialised(materialised, recordClass, (ResultType) call.type());
+        }
         var reads = new ArrayList<BoundExpression>();
         for (var target : targets) {
             reads.add(new BoundExpression.LocalRead(target, span));
         }
-        var materialised = new BoundStatement.MaterialisedCall(lowered, targets, errorRead, span);
         return new Expansion(List.of(materialised), reads, true);
     }
 

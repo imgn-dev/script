@@ -9,6 +9,7 @@ import be.imgn.script.testsuite.fixtures.Direction;
 import be.imgn.script.testsuite.fixtures.Entity;
 import be.imgn.script.testsuite.fixtures.Escapes;
 import be.imgn.script.testsuite.fixtures.Failing;
+import be.imgn.script.testsuite.fixtures.Faulty;
 import be.imgn.script.testsuite.fixtures.Flag;
 import be.imgn.script.testsuite.fixtures.GameException;
 import be.imgn.script.testsuite.fixtures.GarbledException;
@@ -94,7 +95,8 @@ final class FixtureClasses {
             StructDirective.struct(Stats.class),
             StructDirective.struct(Placement.class),
             StructDirective.struct(Strict.class),
-            StructDirective.struct(Pin.class));
+            StructDirective.struct(Pin.class),
+            StructDirective.struct(Faulty.class));
 
     /// The fixture classes, declared by default or on request, by their simple names.
     private static final SequencedMap<String, Class<?>> CLASSES = allOf(DECLARED, ON_REQUEST);

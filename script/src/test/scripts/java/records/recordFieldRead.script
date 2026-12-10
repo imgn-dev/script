@@ -1,0 +1,4 @@
+// A Java field of a record type reads as a value of its struct.
+let settings = new Settings();
+print(settings.origin); // expect: vec3(0.0, 0.0, 0.0)
+print(settings.origin.x + 1.0); // expect: 1.0

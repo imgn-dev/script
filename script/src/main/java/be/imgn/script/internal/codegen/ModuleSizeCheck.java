@@ -25,6 +25,7 @@ import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -55,7 +56,11 @@ public final class ModuleSizeCheck {
 
     /// The bytes a Java method or constructor call may emit beyond [#BYTES_PER_NODE] (milestone 3 design 7.7): its
     /// invoke instruction (five bytes for `invokeinterface`), the cast and the null check of its result, the jump
-    /// over its handler and the handler, at most 19 bytes in all (checked by `ModuleSizeCheckTest`).
+    /// over its handler and the handler, at most 19 bytes in all (checked by `ModuleSizeCheckTest`). The read of a
+    /// record component (milestone 4 design 8.2) is such a call (`invokevirtual`) with the load of the record
+    /// object, at most four bytes, before it: at most 21 bytes, which its node and this allowance cover. Each such
+    /// call has one exception-table entry, which needs no count of its own: a method's code budget lets it hold
+    /// far fewer than the 65535 entries a table may have.
     private static final int JAVA_CALL_ALLOWANCE = 16;
 
     /// The bytes a materialised call (milestone 4 design 7.8) emits besides its call's, whose allowance covers the
@@ -364,7 +369,8 @@ public final class ModuleSizeCheck {
     /// Returns the estimated size of the code of `expression` itself, without its operands.
     private static int estimateBytes(BoundExpression expression) {
         return switch (expression) {
-            case BoundExpression.JavaNew _, BoundExpression.JavaCall _ -> BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
+            case BoundExpression.JavaNew _, BoundExpression.JavaCall _, BoundExpression.RecordAccessor _ ->
+                BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
             case BoundExpression.RegisterRead _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
             case BoundExpression.SwitchValue switchValue ->
                 BYTES_PER_NODE
@@ -565,6 +571,9 @@ public final class ModuleSizeCheck {
         private final Set<String> calledHostFunctions = new HashSet<>();
         private final Set<JavaMember> javaMembers = new HashSet<>();
 
+        /// The record components whose accessors the code calls (milestone 4 design 8.2), each a member reference.
+        private final Set<RecordComponent> recordAccessors = new HashSet<>();
+
         /// The members of the compiler runtime that the tests of lowered matches call.
         private final Set<CompilerRuntime.RuntimeMember> runtimeMembers = new HashSet<>();
 
@@ -619,11 +628,19 @@ public final class ModuleSizeCheck {
                 case BoundExpression.JavaNew construction -> addJavaMember(construction.constructor());
                 case BoundExpression.JavaCall call -> {
                     addJavaMember(call.method());
-                    addClass(JavaEmitter.castClassOf(call.method().result().descriptor(), call.valueType()));
+                    addClass(JavaEmitter.castClassOf(call.method().result().descriptor(), call.heldValueType()));
                 }
                 case BoundExpression.JavaFieldRead read -> {
                     addJavaMember(read.field());
-                    addClass(JavaEmitter.castClassOf(read.field().descriptor(), read.type()));
+                    addClass(JavaEmitter.castClassOf(read.field().descriptor(), read.heldType()));
+                }
+                case BoundExpression.RecordAccessor accessor -> {
+                    var component = accessor.component();
+                    recordAccessors.add(component);
+                    classes.add(
+                            component.getDeclaringRecord().describeConstable().orElseThrow());
+                    var componentType = component.getType().describeConstable().orElseThrow();
+                    addClass(JavaEmitter.castClassOf(componentType, accessor.type()));
                 }
                 default -> collectConstant(expression, constants);
             }
@@ -771,7 +788,7 @@ public final class ModuleSizeCheck {
                     + (long) ENTRIES_PER_LINKAGE_CONSTANT
                             * (linkedVariables.size() + linkedGlobals.size() + mappingConstants.size())
                     + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
-                    + (long) ENTRIES_PER_JAVA_MEMBER * javaMembers.size()
+                    + (long) ENTRIES_PER_JAVA_MEMBER * (javaMembers.size() + recordAccessors.size())
                     + (long) ENTRIES_PER_RUNTIME_MEMBER * runtimeMembers.size()
                     + (long) ENTRIES_PER_CLASS * framedClasses().size()
                     + (long) ENTRIES_PER_LOCAL * localCount

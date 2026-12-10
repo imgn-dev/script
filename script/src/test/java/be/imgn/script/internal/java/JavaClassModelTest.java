@@ -586,10 +586,10 @@ class JavaClassModelTest {
     }
 
     /// A record declared or mapped as a struct is a struct record, never seen as a declared sealed type that permits
-    /// it (milestone 4 design 8.2); the members that take or return one are left out, until records cross the
-    /// boundary.
+    /// it (milestone 4 design 8.2); the members that return one and the fields of one are visible, those that take
+    /// one are left out, until records cross from scripts to Java.
     @Test
-    void structRecordsAreClassifiedAsSuchAndTheirMembersLeftOut() {
+    void structRecordsAreClassifiedAsSuchAndMembersTakingThemLeftOut() {
         var declarations = List.of(declare(Atlas.class), declare(Badge.class), declare(Medal.class));
         var structs = List.of(
                 new StructDeclaration(Ribbon.class, StructDeclaration.Kind.STRUCT, "Ribbon"),
@@ -611,9 +611,11 @@ class JavaClassModelTest {
         assertThat(withRecords.of(Spot.class, true)).isEqualTo(new JavaValueType.StructRecord(spot, true));
         assertThat(withoutRecords.of(Ribbon.class, false))
                 .isEqualTo(new JavaValueType.SeenAsDeclared(Ribbon.class, declaredClass(Badge.class), false));
-        assertThat(signatures(atlas)).containsExactly("Atlas.size()int");
+        assertThat(signatures(atlas)).containsExactly("Atlas.size()int", "Atlas.spot()Spot");
+        assertThat(resultOf(atlas, "spot")).isEqualTo(new JavaValueType.StructRecord(spot, false));
         assertThat(atlas.constructors()).hasSize(1);
-        assertThat(atlas.fields()).isEmpty();
+        assertThat(atlas.fields()).containsOnlyKeys("home");
+        assertThat(atlas.field("home").orElseThrow().type()).isEqualTo(new JavaValueType.StructRecord(spot, false));
         assertThat(classes.declaredClassOf(Ribbon.class)).isEmpty();
         assertThat(classes.reachableClasses()).containsValues(Ribbon.class, Spot.class);
         assertThat(classes.boundaryTypes()).doesNotContain(Ribbon.class, Spot.class);

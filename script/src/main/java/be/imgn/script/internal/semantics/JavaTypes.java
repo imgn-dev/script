@@ -39,6 +39,24 @@ public final class JavaTypes {
         return valueType instanceof JavaValueType.StructRecord ? type : withNullness(type, valueType);
     }
 
+    /// Returns the type of a value coming from Java as generated code holds it before lowering takes it apart: its
+    /// [#resultType], except that a record declared or mapped as a struct is the record object itself, an
+    /// opaque type of the record class, nullable when the value may be `null` (milestone 4 design 8.2). Lowering
+    /// stores that object in a hidden local, then reads its components through their accessors.
+    public static Type heldType(JavaValueType valueType) {
+        if (valueType instanceof JavaValueType.StructRecord structRecord) {
+            return recordObjectType(structRecord.javaClass(), structRecord.nullable());
+        }
+        return resultType(valueType);
+    }
+
+    /// Returns the type of a record object of `recordClass` held by generated code (milestone 4 design 8.2): an
+    /// opaque type of its class, nullable if `nullable`.
+    public static Type recordObjectType(Class<?> recordClass, boolean nullable) {
+        var type = new OpaqueType(recordClass);
+        return nullable ? new NullableType(type) : type;
+    }
+
     /// Returns the type a value going to Java must be assignable to: an argument. An undeclared class accepts every
     /// value whose Java class is assignable to it (design 2.4), as its opaque type does.
     public static Type parameterType(JavaValueType valueType) {
@@ -58,6 +76,15 @@ public final class JavaTypes {
     /// exceptions or `string`.
     public static Type callType(JavaMethod method) {
         var valueType = resultType(method.result());
+        var mapping = method.exceptionMapping();
+        return mapping == null ? valueType : new ResultType(valueType, resultType(mapping.errorType()));
+    }
+
+    /// Returns the type of a call of `method` as generated code holds it: its [#callType], with the [#heldType] of
+    /// its result in place of the result's script type, so that the `Result` of a mapped call returning a record
+    /// holds the record object (milestone 4 design 7.8).
+    public static Type heldCallType(JavaMethod method) {
+        var valueType = heldType(method.result());
         var mapping = method.exceptionMapping();
         return mapping == null ? valueType : new ResultType(valueType, resultType(mapping.errorType()));
     }

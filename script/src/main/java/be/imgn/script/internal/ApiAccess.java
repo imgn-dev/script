@@ -83,6 +83,12 @@ public final class ApiAccess {
         void declareRuntimeSupportClass(
                 Engine.Builder builder, Class<?> type, Consumer<ClassDeclaration> configuration);
 
+        /// Declares `record` on `builder` as a struct under its simple name, as
+        /// [Engine.Builder#declareStruct(Class)] does, except that a record of the runtime library's
+        /// package, which is not exported, is accepted: for the engine of the runtime warm-up (milestone 4
+        /// design 10.4).
+        void declareRuntimeSupportStruct(Engine.Builder builder, Class<? extends Record> record);
+
         /// Returns the Java class of a token made by [be.imgn.script.ScriptType#of(Class)], nullable or not, or
         /// `null` for a built-in type.
         @Nullable

@@ -714,6 +714,47 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
+    /// Records read from Java (milestone 4 design 8.2): results taken apart, a nested and a nullable component, a
+    /// nullable result, field reads, and a mapped call whose `Ok` is a record. The estimate must still cover their
+    /// real code: each accessor call weighs as a Java call.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let s = new Survey(); let m = s.mark(); print(m.x + s.mark().y); }",
+                "{ let s = new Survey(); let p = s.plot(); print(p.label); }",
+                "{ let s = new Survey(); print(match s.maybeMark() { Some(m) => m.z, None => 0.0 }); }",
+                "{ let s = new Survey(); if let Some(w) = s.waypoint { print(w.x + s.origin.y); } }",
+                "{ let s = new Survey(); print(match s.locate(\"a\") { Ok(m) => m.x, Err(_) => 0.0 }); }"
+            })
+    void theEstimateCoversTheRealCodeOfRecordsFromJava(String text) {
+        var globals = RecordFixtures.scope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Each accessor a module calls is a member reference of the constant pool, and each record class a class.
+    @Test
+    void theEstimateCoversTheConstantPoolOfRecordAccessors() {
+        var globals = RecordFixtures.scope();
+        var text = """
+                let survey = new Survey();
+                let plot = survey.plot();
+                let next = match plot.next { Some(m) => m.x, None => 0.0 };
+                let found = match survey.locate("a") { Ok(m) => m.y, Err(_) => 0.0 };
+                let maybe = match survey.maybeMark() { Some(m) => m.z, None => 0.0 };
+                print("${plot.label} ${next} ${found} ${survey.origin} ${maybe}");
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
     @Test
     void tooManyModuleVariablesForOneClassGetADiagnostic() {
         var text = new StringBuilder();

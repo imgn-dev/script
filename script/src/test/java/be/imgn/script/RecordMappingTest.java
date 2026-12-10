@@ -42,6 +42,42 @@ public class RecordMappingTest {
         assertThat(printed).containsExactly("2", "2.0");
     }
 
+    /// Records that Java methods return and Java fields hold are struct values in scripts (milestone 4 design 8.2):
+    /// nested records, and nullable ones as `Option`s.
+    @Test
+    void recordsFromJavaAreStructValues() {
+        var engine = Engine.builder()
+                .declareClass(Owner.class)
+                .declareClass(Surveyor.class)
+                .declareStruct(Placement.class)
+                .mapRecord(Position.class, "vec3")
+                .build();
+        var vm = engine.newVm(printed::add);
+
+        vm.load(Source.of("records.script", """
+                let surveyor = new Surveyor();
+                print(surveyor.here());
+                let placement = surveyor.placement();
+                print("${placement.label} ${placement.at.z} ${placement.owner == null}");
+                fn describe(found: Option<vec3>) -> string {
+                    return match found { Some(p) => "${p}", None => "none" };
+                }
+                print(describe(placement.target));
+                print(describe(surveyor.maybe(true)));
+                print(describe(surveyor.maybe(false)));
+                print(describe(Surveyor.NOWHERE));
+                """));
+
+        assertThat(printed)
+                .containsExactly(
+                        "vec3(1.0, 2.0, 3.0)",
+                        "gate 3.0 true",
+                        "vec3(0.0, 1.0, 0.0)",
+                        "vec3(4.0, 5.0, 6.0)",
+                        "none",
+                        "none");
+    }
+
     @Test
     void theRecordMustPassTheChecksOfADeclaredClass() {
         assertRejected(
@@ -275,6 +311,32 @@ public class RecordMappingTest {
 
         /// Creates an owner.
         public Owner() {}
+    }
+
+    /// A declared class whose members give records.
+    @NullMarked
+    public static final class Surveyor {
+
+        /// A nullable static field of a record type, `null`.
+        public static final @Nullable Position NOWHERE = null;
+
+        /// Creates a surveyor.
+        public Surveyor() {}
+
+        /// Returns the position `(1, 2, 3)`.
+        public Position here() {
+            return new Position(1, 2, 3);
+        }
+
+        /// Returns the position `(4, 5, 6)` if `present`, else `null`.
+        public @Nullable Position maybe(boolean present) {
+            return present ? new Position(4, 5, 6) : null;
+        }
+
+        /// Returns a placement labelled `gate`, at `(1, 2, 3)`, owned by no one, heading to `(0, 1, 0)`.
+        public Placement placement() {
+            return new Placement("gate", here(), null, new Position(0, 1, 0));
+        }
     }
 
     /// A record of the struct `Stats`.

@@ -280,8 +280,8 @@ public sealed interface BoundStatement {
     ///
     /// @param call the mapped call, a [BoundExpression.JavaCall] or [BoundExpression.JavaNew] of a [ResultType]
     ///     with its exception mapping, its operands lowered
-    /// @param targets the hidden locals that receive the scalars of the `Result`, in layout order, which this
-    ///     statement declares
+    /// @param targets the hidden locals that receive the scalars of the `Result` as [#heldType()] lays them out, in
+    ///     layout order, which this statement declares
     /// @param errorRead whether something reads the error
     record MaterialisedCall(BoundExpression call, List<LocalVariable> targets, boolean errorRead, SourceSpan span)
             implements Lowered {
@@ -304,6 +304,20 @@ public sealed interface BoundStatement {
                     ? javaCall.mapping()
                     : ((BoundExpression.JavaNew) call).mapping();
             return requireNonNull(mapping);
+        }
+
+        /// Returns the type of the `Result` as the call's handler and normal path store it, whose layout places
+        /// `targets`: the call's type, except that a record value is held as the record object, which lowering
+        /// then takes apart (milestone 4 design 7.8, 8.2).
+        public Type heldType() {
+            return heldTypeOf(call);
+        }
+
+        /// Returns the [#heldType()] of a materialised call of `call`, a mapped Java call.
+        public static Type heldTypeOf(BoundExpression call) {
+            return call instanceof BoundExpression.JavaCall javaCall
+                    ? JavaTypes.heldCallType(javaCall.method())
+                    : call.type();
         }
 
         @Override

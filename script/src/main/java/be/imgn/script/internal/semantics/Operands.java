@@ -64,10 +64,10 @@ public final class Operands {
     }
 
     /// Returns the operands of `lowered`, an expression only lowering creates: a switch's selector, then its cases;
-    /// a register read has none.
+    /// a register read and a record accessor have none.
     public static List<BoundExpression> of(BoundExpression.Lowered lowered) {
         return switch (lowered) {
-            case BoundExpression.RegisterRead _ -> List.of();
+            case BoundExpression.RegisterRead _, BoundExpression.RecordAccessor _ -> List.of();
             case BoundExpression.SwitchValue switchValue -> switchOperands(switchValue);
         };
     }

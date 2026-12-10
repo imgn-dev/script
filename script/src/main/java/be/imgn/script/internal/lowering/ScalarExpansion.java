@@ -54,6 +54,7 @@ import java.util.Map;
 ///   ([MatchLowering], design 7.7), whose value, compound or not, is in result locals.
 /// - A Java call that maps exceptions to results is materialised into the scalars of its `Result`
 ///   ([ResultMaterialisation], design 7.8).
+/// - A record that a Java call or field read gives is read component by component ([RecordLowering], design 8.2).
 /// - An operation of the built-in structs (`v + w`, `-v`, `v.dot(w)`, their text form) is expanded inline into `f32`
 ///   operations, and `v.normalized()` calls a support method that returns the value through the return registers
 ///   ([VectorLowering], design 7.9).
@@ -69,6 +70,7 @@ final class ScalarExpansion {
     private final ModuleVariableScalars moduleVariables;
     private final ResultLocals resultLocals;
     private final MatchLowering matches;
+    private final RecordLowering records;
     private final ResultMaterialisation materialisation;
     private final VectorLowering vectors;
     private final OptionCallLowering optionCalls;
@@ -85,7 +87,8 @@ final class ScalarExpansion {
         this.moduleVariables = new ModuleVariableScalars(layouts);
         this.resultLocals = new ResultLocals(this, lowerer, layouts);
         this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
-        this.materialisation = new ResultMaterialisation(lowerer, this);
+        this.records = new RecordLowering(lowerer, resultLocals, layouts);
+        this.materialisation = new ResultMaterialisation(lowerer, this, records);
         this.vectors = new VectorLowering(this, layouts);
         this.optionCalls = new OptionCallLowering(this, layouts);
     }
@@ -250,22 +253,30 @@ final class ScalarExpansion {
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
             case BoundExpression.IfValue ifValue -> expandIf(ifValue);
             case BoundExpression.MatchValue match -> matches.expandValue(match);
-            case BoundExpression.JavaCall _, BoundExpression.JavaNew _ -> materialisation.expand(compound, true);
+            case BoundExpression.JavaCall _, BoundExpression.JavaNew _ -> expandJavaCall(compound);
             default -> expandOperation(compound);
         };
     }
 
     /// Returns `compound`, an operation that gives a compound value, taken apart: a call of an operator definition
     /// (milestone 4 design 5), as the call of the operator's function it makes; an operation of the built-in
-    /// structs, expanded inline (design 7.9); a call of a built-in whose value is an `Option` (design 3.6).
+    /// structs, expanded inline (design 7.9); a call of a built-in whose value is an `Option` (design 3.6); a Java
+    /// field read of a record type (design 8.2).
     private Expansion expandOperation(BoundExpression compound) {
         return switch (compound) {
             case BoundExpression.VectorOperation operation -> vectors.expand(operation);
             case BoundExpression.OperatorCall call -> expandCall(callOf(call));
             case BoundExpression.UnaryOperatorCall call -> expandCall(callOf(call));
             case BoundExpression.BuiltinCall call -> optionCalls.expand(call);
+            case BoundExpression.JavaFieldRead read -> records.expand(read);
             default -> throw new IllegalStateException("not lowered: " + compound);
         };
+    }
+
+    /// Returns `call`, a Java call or construction of a compound type, taken apart: a mapped call as its `Result`
+    /// (design 7.8), else a call whose value is a record (design 8.2).
+    private Expansion expandJavaCall(BoundExpression call) {
+        return call.type() instanceof ResultType ? materialisation.expand(call, true) : records.expand(call);
     }
 
     /// Returns `call`, a mapped Java call, taken apart into the scalars of its `Result`, whose error is stored only

@@ -1,0 +1,10 @@
+// A nullable record that Java returns is an 'Option' of its struct: 'None' for 'null'.
+let probe = new Probe();
+fn describe(found: Option<vec3>) -> string {
+    return match found {
+        Some(position) => "at ${position}",
+        None => "nowhere",
+    };
+}
+print(describe(probe.maybePosition(true))); // expect: at vec3(4.0, 5.0, 6.0)
+print(describe(probe.maybePosition(false))); // expect: nowhere

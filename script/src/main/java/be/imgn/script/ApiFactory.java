@@ -47,6 +47,11 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
+    public void declareRuntimeSupportStruct(Engine.Builder builder, Class<? extends Record> record) {
+        builder.declareRuntimeSupportStruct(record);
+    }
+
+    @Override
     public @Nullable Class<?> javaClassOf(ScriptType scriptType) {
         return scriptType.javaClass();
     }

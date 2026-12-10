@@ -6,6 +6,7 @@ import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -257,6 +258,12 @@ public sealed interface BoundExpression {
         public Type valueType() {
             return JavaTypes.resultType(method.result());
         }
+
+        /// Returns the type of the method's result as generated code holds it: a record object for a record
+        /// declared or mapped as a struct, which lowering takes apart (milestone 4 design 8.2).
+        public Type heldValueType() {
+            return JavaTypes.heldType(method.result());
+        }
     }
 
     /// A call of the built-in `print` function.
@@ -416,6 +423,19 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// Calls the accessor of `component` on the record object that the hidden local `record` holds (milestone 4
+    /// design 8.2): one read of a component of a record that Java gave scripts. The accessor is Java code, so the
+    /// call has the handler of any Java call, and a trap reports the line of `span`, the script's call or
+    /// field read that gave the record. A value of a non-null reference type is checked for `null`, as a Java
+    /// result is.
+    ///
+    /// @param record the hidden local holding the record object, which is not `null`
+    /// @param component the component read
+    /// @param type the type of the value as generated code holds it: the component's struct field type for a
+    ///     scalar, or for a nested record, the record object ([JavaTypes#recordObjectType])
+    record RecordAccessor(LocalVariable record, RecordComponent component, Type type, SourceSpan span)
+            implements Lowered {}
+
     /// Reads a local variable.
     record LocalRead(LocalVariable variable, SourceSpan span) implements BoundExpression {
 
@@ -458,6 +478,12 @@ public sealed interface BoundExpression {
         @Override
         public Type type() {
             return JavaTypes.resultType(field.type());
+        }
+
+        /// Returns the type of the value as generated code holds it: a record object for a record declared or
+        /// mapped as a struct, which lowering takes apart (milestone 4 design 8.2).
+        public Type heldType() {
+            return JavaTypes.heldType(field.type());
         }
     }
 

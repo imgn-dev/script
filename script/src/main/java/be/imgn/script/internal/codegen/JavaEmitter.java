@@ -19,6 +19,7 @@ import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -35,6 +36,10 @@ import org.jspecify.annotations.Nullable;
 /// throws the trap `JavaBoundary.trap` returns (design 7.5); it is under the call's line, as is the call itself. The
 /// handler of a call that maps exceptions to results first tests the exception against the member's mapping, and
 /// when it is mapped, materialises the `Result` as the normal path does (milestone 4 design 7.8).
+///
+/// A value of a record declared or mapped as a struct stays the record object, checked for `null` in a non-null
+/// position, which lowering stores in a hidden local; the reads of its components are Java calls of their own, each
+/// with its handler (milestone 4 design 8.2).
 final class JavaEmitter {
 
     private final EmissionContext context;
@@ -97,8 +102,8 @@ final class JavaEmitter {
         context.markLine(call.nameSpan());
         var handler = invokeCovered(() -> invoke(method));
         // Stack: result, as the method's descriptor types it (nothing for a void method).
-        adaptResult(method.result().descriptor(), call.valueType());
-        // Stack: result, as the script types it.
+        adaptResult(method.result().descriptor(), call.heldValueType());
+        // Stack: result, as the script types it, or the record object of a record declared or mapped as a struct.
         return handler;
     }
 
@@ -122,7 +127,7 @@ final class JavaEmitter {
             case BoundExpression.JavaNew construction -> invokeConstructor(construction);
             default -> throw new IllegalStateException("not a mapped call: " + call);
         };
-        var layout = context.descriptors().layouts().layoutOf(call.type());
+        var layout = context.descriptors().layouts().layoutOf(materialised.heldType());
         var join = code.newLabel();
         // Stack: the call's value, as the script types it (nothing for a void method).
         storeOutcome(layout, BuiltinVariants.OK_TAG, targets);
@@ -242,7 +247,26 @@ final class JavaEmitter {
             // Stack: receiver -> value.
             code.getfield(owner, field.name(), field.descriptor());
         }
-        adaptResult(field.descriptor(), read.type());
+        adaptResult(field.descriptor(), read.heldType());
+    }
+
+    /// Emits the read of a component of a record that Java gave scripts (milestone 4 design 8.2): the record object
+    /// from its hidden local, then the `invokevirtual` of the accessor, covered by a handler of its own, as
+    /// any Java call, and under the line of the script's call or field read. A value of a non-null reference type,
+    /// a nested record included, is then checked for `null`.
+    void emitRecordAccessor(BoundExpression.RecordAccessor accessor) {
+        var component = accessor.component();
+        var code = context.code();
+        var owner = component.getDeclaringRecord().describeConstable().orElseThrow();
+        var componentType = component.getType().describeConstable().orElseThrow();
+        // Stack: record.
+        code.aload(context.slots().slotOf(accessor.record()));
+        context.markLine(accessor.span());
+        var handler =
+                invokeCovered(() -> code.invokevirtual(owner, component.getName(), MethodTypeDesc.of(componentType)));
+        // Stack: component, as the accessor's descriptor types it.
+        adaptResult(componentType, accessor.type());
+        emitHandler(handler);
     }
 
     /// Emits the store of a value in a Java field (design 4.1): its receiver, if any, then the value, and the field

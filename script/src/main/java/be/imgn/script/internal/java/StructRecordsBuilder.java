@@ -1,6 +1,5 @@
 package be.imgn.script.internal.java;
 
-import be.imgn.script.internal.java.DeclarableClasses.ExportCheck;
 import be.imgn.script.internal.java.StructDeclaration.Kind;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.layout.Limits;
@@ -111,7 +110,7 @@ final class StructRecordsBuilder {
     /// parameters, not declared as a class, nor declared or mapped twice.
     private void requireDeclarableRecord(StructDeclaration declaration) {
         var record = declaration.record();
-        DeclarableClasses.requireDeclarable(record, ExportCheck.EVERY_CLASS);
+        DeclarableClasses.requireDeclarable(record, declaration.exportCheck());
         if (!record.isRecord()) {
             throw invalid(declaration, "it is not a record class");
         }

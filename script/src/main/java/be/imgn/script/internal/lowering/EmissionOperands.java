@@ -25,6 +25,7 @@ final class EmissionOperands {
             case BoundExpression.JavaFieldRead read -> Operands.of(read);
             case BoundExpression.SwitchValue switchValue -> List.of(switchValue.selector());
             case BoundExpression.RegisterRead _,
+                    BoundExpression.RecordAccessor _,
                     BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,

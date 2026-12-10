@@ -1956,31 +1956,32 @@ generated code (design 8.2, Java to script), with nullable records as `Option<S>
   position and `Option<S>` in a nullable one, for results and field reads (the `StructRecord` value type of step 26).
   Interim rule until step 28: a method or constructor with a `StructRecord` parameter is left out of its overload set
   (a call that has no other candidate is M3's E0230 for an unknown member), and a write to a Java field of a record
-  type is E0216 (`cannot assign to 'settings.origin' because it holds a record, which scripts write to Java from step
-  28`; template of step 3). Step 28 removes both and changes the test below.
+  type is E0216 (`cannot assign to 'Settings.origin' because it holds a record, which scripts cannot write to Java
+  yet`; template of step 3). Step 28 removes both and changes the test below (amendment 27).
 - `internal.lowering.RecordLowering` (new), **from Java**: the result (or field value) stored into a hidden local
   after M3's `checkReturned` when the position is non-null, then one lowered-only `RecordAccessor(LocalVariable
-  record, RecordComponent component)` read per component, recursively, with `checkReturned` after each non-null
+  record, RecordComponent component, Type type, SourceSpan span)` read per component, recursively, with `checkReturned` after each non-null
   `String`, declared-class and record component; a nullable record becomes `Option`'s tag (`1` and neutral slots for
   `null`).
 - `internal.codegen.JavaEmitter`: emits accessor reads as Java calls with M3's unmapped handler (an exception traps
   with `java exception` at the script call's line). For a mapped call returning a record (7.8), the accessor calls
-  come after the mapped range, each with its own unmapped handler.
-- `ModuleSizeCheck`: 16 bytes per accessor, one exception-table entry per Java call, and the record members in the
-  constant pool.
+  come after the mapped range, under the test of the `Ok` tag, each with its own unmapped handler (amendment 27).
+- `ModuleSizeCheck`: an accessor weighs as a Java call; the accessors are member references and the records classes
+  in the constant pool (amendment 27).
 - Fixtures: `Probe` gains `position() -> Position` (`Position(1, 2, 3)`), `brokenPosition() -> Position` (returns
   `null` under a non-null type), `maybePosition(boolean) -> @Nullable Position`, `placement() -> Placement`,
   `brokenPlacement() -> Placement` (whose non-null `at` is `null`; the fixture method carries
   `@SuppressWarnings("NullAway")`, which test code allows), `stats() -> Stats`, `findPosition(String) -> Position`
   (`Position(1, 2, 3)`, or `NotFoundException` for `""`; files map it with `// setup: class Probe map findPosition:
-  NotFoundException`) and `faulty() -> Faulty`. New record fixture `Faulty(int value)`, declared as a struct in
+  NotFoundException`), `faulty() -> Faulty`, `rotation() -> Rotation` (mapped to `quat`) and `moveTo(Position)`
+  (for `recordToJavaNotYet`). New record fixture `Faulty(int value)`, declared as a struct in
   `STRUCTS`, whose explicit accessor `value()` throws `IllegalStateException`. `Settings` gains the fields `origin`
   (`Position`, initially `(0, 0, 0)`) and `waypoint` (`@Nullable Position`, initially `null`), with `@ScriptField`.
   README rows updated.
 - `RuntimeWarmUp`: `WarmUpTarget` gains a nested record `Spot(float x, float y)`, declared as a struct by the warm-up
   engine through a new internal entry `declareRuntimeSupportStruct` (in `ApiAccess.Factory`, `ApiFactory` and
   `Engine.Builder`, next to `declareRuntimeSupportClass`, since `internal.runtime.support` is not exported), and
-  methods `spot() -> Spot` and `maybeSpot(boolean) -> @Nullable Spot`; the module text reads both, the nullable one
+  methods `spot() -> Spot` and `maybeSpot(boolean) -> @Nullable Spot` (`spot()` or `null`); the module text reads both, the nullable one
   as `Option` on both paths. `ClassInitialisationProbe` uses the public API, so it cannot use `Spot`: a public record
   `ProbeSpot(float x, float y)` next to `ProbeGadget` (test package `internal.runtime`), declared as a struct by the
   probe's engine, and `ProbeGadget` methods `spot() -> ProbeSpot` and `maybeSpot(boolean) -> @Nullable ProbeSpot`
@@ -1988,7 +1989,10 @@ generated code (design 8.2, Java to script), with nullable records as `Option<S>
 
 **Tests.**
 
-- `JavaCallBytecodeTest`: 8.2's listing for a result (`checkReturned`, accessors in order, each under a handler).
+- `JavaCallBytecodeTest`: 8.2's listing for a result (`checkReturned`, accessors in order, each under a handler),
+  on the records of a new test fixture `internal.codegen.RecordFixtures`.
+- `ModuleSizeCheckTest`: the estimate covers the real code and the constant pool of records read from Java.
+- `JavaClassModelTest`: methods returning a record and fields of a record type are in the class model.
 - `RecordMappingTest`: results through the public API, nested and nullable records.
 - Scripts `java/records/`: `returnRecord`, `nestedRecordReturned`, `nullableRecordResult` (`Some` and `None`, printed
   through a `match`), `recordFieldRead`, `nullableRecordField` (`settings.waypoint` is `None`), `nullRecordTrap`
@@ -3356,3 +3360,35 @@ every value form.
       `simpleNameOfRenamedStruct`, `java/patterns/structRecordInSealedWithCatchAll` (the running half of
       `structRecordInSealed`); `FixtureClassesTest` (`Strict`, `Placement`); `SandboxAuditTest` accepts the
       canonical constructor and accessors (`GadgetRecord`).
+27. **Records from Java (step 27).**
+    - **Held types, no wrapper node.** A `JavaCall` or `JavaFieldRead` of a struct type stays in the lowered tree
+      only as the initialiser of a hidden local whose type is the record object's: `OpaqueType(record)`, or its
+      `NullableType` in a nullable position (`JavaTypes.heldType`, `recordObjectType`, `heldCallType`;
+      `JavaCall.heldValueType()`, `JavaFieldRead.heldType()`). `JavaEmitter` adapts the result to that held type,
+      and `ModuleSizeCheck` takes cast classes from it.
+    - **`RecordAccessor`** is `(LocalVariable record, RecordComponent component, Type type, SourceSpan span)`: the
+      script type of the component, and the line of the script's call (its `nameSpan`) or field read, which an
+      accessor's trap reports. It has no operands.
+    - **Mapped call returning a record.** `ResultMaterialisation` materialises a held `Result<record object, E>`
+      (`MaterialisedCall.heldType()`); `RecordLowering.expandMaterialised` then reads the components into the result
+      locals of the real `Result<S, E>` under `if tag == OK`, and copies the error in the `else` branch, placing
+      slots by `Layouts.fieldSlots`. The accessor calls therefore come after the join of the mapped range, not on
+      its normal path.
+    - **E0216 message.** The interim message names no step: `cannot assign to 'Settings.origin' because it holds a
+      record, which scripts cannot write to Java yet`; the field is named `Type.field`, as for a `final` field.
+    - **Size check.** An accessor weighs as a Java call: its node and `JAVA_CALL_ALLOWANCE` cover its at most 21
+      bytes. No separate exception-table count: one entry per Java call, and a method's code budget keeps the table
+      far below its 65535 entries. Each accessor is a member reference in the constant pool, its record a class.
+    - **Fixtures.** `Probe` also gains `rotation()` (for `quatRecordResult`) and `moveTo(Position)`, so that
+      `recordToJavaNotYet` shows a method left out of its overload set. The codegen tests use a new test fixture
+      `internal.codegen.RecordFixtures` (`Survey`, `Mark`, `Plot`) rather than `MemberFixtures`: a record's package
+      must be exported to script class loaders, and Surefire opens only the packages of the tests it runs.
+      `WarmUpTarget.maybeSpot(true)` returns `spot()`, as Checkstyle forbids other magic numbers in main code.
+    - **Probe.** The record reads of path 6 are in a helper function `spots`, since `deep` passed the size limit of
+      one function with them inline.
+    - **Builder.** `Engine.Builder.declareRuntimeSupportStruct` shares a private `defineStruct` with
+      `declareStruct`; `StructDeclaration` gains an `ExportCheck` component (a three-argument constructor keeps
+      `EVERY_CLASS`), which `StructRecordsBuilder` passes to `DeclarableClasses.requireDeclarable`.
+    - **Tests beyond the step's list.** `RecordMappingTest.recordsFromJavaAreStructValues` also reads a nullable
+      static field; `JavaCallBytecodeTest` covers nested and nullable records, and checks code reading records in
+      every position against the verifier and the audit.

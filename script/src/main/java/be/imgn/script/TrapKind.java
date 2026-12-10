@@ -26,9 +26,10 @@ public enum TrapKind {
     CALL_DEPTH_EXCEEDED("call depth exceeded"),
 
     /// A host function, or a method or constructor of a Java class the engine declares, threw an [Exception]
-    /// that the host did not map to a result. The trap's cause is the exception; its script stack trace is that
-    /// of the script call, whose line is the innermost frame, whatever the exception's own stack trace (which can
-    /// be empty).
+    /// that the host did not map to a result, or an accessor of a record that a Java method returned or a Java
+    /// field held threw one while the record was copied into a struct. The trap's cause is the exception; its
+    /// script stack trace is that of the script call or field read, whose line is the innermost frame, whatever
+    /// the exception's own stack trace (which can be empty).
     ///
     /// A [ScriptTrap] thrown by a host function or a Java method, such as one raised by script code it called, is
     /// not wrapped: it passes through unchanged. An [Error] is not caught: it reaches the host as it is, except a
@@ -38,8 +39,9 @@ public enum TrapKind {
     JAVA_EXCEPTION("java exception"),
 
     /// A host function returned `null` for a `string` or a Java class type, or a Java method returned `null`, or a
-    /// Java field held `null`, under a type declared non-null: no non-null script value can be `null`. The trap is
-    /// raised right after the call or the field read, at its line in the script.
+    /// Java field held `null`, under a type declared non-null, or a record from Java has a component that is
+    /// `null` although declared non-null: no non-null script value can be `null`. The trap is raised right after
+    /// the call, the field read or the component's accessor, at the line of the call or field read in the script.
     ///
     /// @since 0.1.0
     JAVA_RETURNED_NULL("java returned null"),

@@ -1,0 +1,5 @@
+// A record mapped to 'quat' is returned as a 'quat'.
+let probe = new Probe();
+let rotation = probe.rotation();
+print(rotation); // expect: quat(0.0, 0.0, 0.6, 0.8)
+print(rotation.w); // expect: 0.8

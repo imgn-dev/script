@@ -6,8 +6,9 @@ import org.jspecify.annotations.Nullable;
 /// A class [ClassInitialisationProbe]'s engine declares, for the Java calls its module makes deep in a
 /// recursion: construction, instance and static methods, instance and static fields read and written, the Java
 /// primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or that a
-/// mapping turns into an `Err` of a `string` or of the declared class [Refusal]; and its nested types [Figure],
-/// [Round], [Flat] and [Mode], which the probe's engine declares too, for matches by type and by enum constant.
+/// mapping turns into an `Err` of a `string` or of the declared class [Refusal]; records of [ProbeSpot], which the
+/// probe's engine declares as a struct, one of them nullable; and its nested types [Figure], [Round], [Flat] and
+/// [Mode], which the probe's engine declares too, for matches by type and by enum constant.
 /// Every exception it throws, and every object it returns, is of a class initialised before the probe's check
 /// starts: by the warm-up, or by the engine's `build()`, which initialises the declared classes.
 public final class ProbeGadget {
@@ -92,6 +93,16 @@ public final class ProbeGadget {
     /// Returns `null`, which the probe's engine declares non-null.
     public @Nullable String nothing() {
         return null;
+    }
+
+    /// Returns the spot `(1, 2)`.
+    public ProbeSpot spot() {
+        return new ProbeSpot(1, 2);
+    }
+
+    /// Returns the spot `(3, 4)` if `present`, else `null`.
+    public @Nullable ProbeSpot maybeSpot(boolean present) {
+        return present ? new ProbeSpot(3, 4) : null;
     }
 
     /// Returns a [Round] for `kind` 0 and a [Flat] otherwise.

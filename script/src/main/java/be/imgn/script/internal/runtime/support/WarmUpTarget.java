@@ -6,8 +6,8 @@ import org.jspecify.annotations.Nullable;
 /// once before any script does (milestone 3 design 10): a construction, instance and static calls, field reads, the
 /// Java primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or
 /// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal]. Its nested types [Shape],
-/// [Round], [Flat] and [Mode], which the engine declares too, are matched by type and by enum constant (milestone 4
-/// design 10.4).
+/// [Round], [Flat] and [Mode], which the engine declares too, are matched by type and by enum constant, and the
+/// record [Spot], which it declares as a struct, is read from Java (milestone 4 design 8.2, 10.4).
 ///
 /// It is not part of the runtime library generated code calls, and no other engine can declare it: its package is not
 /// exported, which the public `declareClass` checks, and only the warm-up's engine skips that check.
@@ -91,6 +91,17 @@ public final class WarmUpTarget {
         return null;
     }
 
+    /// Returns the spot `(1, 2)`, a record the warm-up's engine declares as a struct, which a script reads
+    /// through its accessors (milestone 4 design 8.2).
+    public Spot spot() {
+        return new Spot(1, 2);
+    }
+
+    /// Returns [#spot()] if `present`, else `null`, so that a script reads both outcomes of the `Option`.
+    public @Nullable Spot maybeSpot(boolean present) {
+        return present ? spot() : null;
+    }
+
     /// Returns a [Round] for `kind` 0 and a [Flat] otherwise, so that a `match` on the [Shape] takes each path.
     public static Shape shape(int kind) {
         if (kind == 0) {
@@ -130,6 +141,12 @@ public final class WarmUpTarget {
         ON,
         OFF
     }
+
+    /// A record the warm-up's engine declares as the struct `Spot`.
+    ///
+    /// @param x the first coordinate
+    /// @param y the second coordinate
+    public record Spot(float x, float y) {}
 
     /// The exception of [#refuse(int)], a declared class: the error of a mapped call is cast to it.
     public static final class Refusal extends RuntimeException {

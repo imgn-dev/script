@@ -1,0 +1,8 @@
+// A record that a Java method returns is a value of its struct: 'Position' is mapped to 'vec3', 'Stats' declared
+// as a struct.
+let probe = new Probe();
+let position = probe.position();
+print(position); // expect: vec3(1.0, 2.0, 3.0)
+print(probe.position().y); // expect: 2.0
+let stats = probe.stats();
+print("${stats.hp} ${stats.mana}"); // expect: 10 5
