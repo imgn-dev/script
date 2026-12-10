@@ -22,9 +22,10 @@ public final class JavaClasses implements ClassLookup {
 
     /// The table of an engine that declares no class.
     public static final JavaClasses EMPTY =
-            new JavaClasses(new LinkedHashMap<>(), List.of(), ReachableClasses.runtimeOnly());
+            new JavaClasses(new LinkedHashMap<>(), StructRecords.EMPTY, List.of(), ReachableClasses.runtimeOnly());
 
     private final SequencedMap<Class<?>, ClassModel> modelsByClass;
+    private final StructRecords structRecords;
     private final List<Class<?>> boundaryTypes;
     private final SortedMap<String, Class<?>> reachableClasses;
     private final StackMapHierarchy stackMapHierarchy;
@@ -32,12 +33,16 @@ public final class JavaClasses implements ClassLookup {
 
     JavaClasses(
             SequencedMap<Class<?>, ClassModel> modelsByClass,
+            StructRecords structRecords,
             List<Class<?>> boundaryTypes,
             SortedMap<String, Class<?>> reachableClasses) {
         this.modelsByClass = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(modelsByClass));
         this.boundaryTypes = List.copyOf(boundaryTypes);
+        this.structRecords = structRecords;
         this.reachableClasses = reachableClasses;
-        this.stackMapHierarchy = StackMapHierarchy.of(this.modelsByClass.keySet(), this.boundaryTypes);
+        var classes = new ArrayList<Class<?>>(this.modelsByClass.keySet());
+        classes.addAll(structRecords.byClass().keySet());
+        this.stackMapHierarchy = StackMapHierarchy.of(classes, this.boundaryTypes);
         this.exceptionMappings = exceptionMappingsOf(this.modelsByClass.values());
     }
 
@@ -47,7 +52,20 @@ public final class JavaClasses implements ClassLookup {
     /// @throws IllegalStateException if a declaration maps exceptions for a method or constructor that is not
     ///     visible, or if two classes scripts can reach have the same binary name
     public static JavaClasses of(List<DeclarationOptions> declarations) {
-        return declarations.isEmpty() ? EMPTY : JavaClassesBuilder.build(declarations);
+        return of(declarations, List.of());
+    }
+
+    /// Computes the table of the classes `declarations` declare and of the records `structDeclarations` declare
+    /// or map as structs (milestone 4 design 8.1), each in declaration order, and initialises those classes and
+    /// records.
+    ///
+    /// @throws IllegalArgumentException if a struct declaration is invalid
+    /// @throws IllegalStateException if a declaration maps exceptions for a method or constructor that is not
+    ///     visible, or if two classes scripts can reach have the same binary name
+    public static JavaClasses of(List<DeclarationOptions> declarations, List<StructDeclaration> structDeclarations) {
+        return declarations.isEmpty() && structDeclarations.isEmpty()
+                ? EMPTY
+                : JavaClassesBuilder.build(declarations, structDeclarations);
     }
 
     /// Returns the declared classes, in declaration order.
@@ -75,6 +93,11 @@ public final class JavaClasses implements ClassLookup {
     @Override
     public Optional<DeclaredClass> declaredClassOf(Class<?> javaClass) {
         return model(javaClass).map(ClassModel::declaredClass);
+    }
+
+    /// Returns the records the engine declares or maps as structs (milestone 4 design 8.1).
+    public StructRecords structRecords() {
+        return structRecords;
     }
 
     /// Returns the boundary types (design 2.4), sorted by name: the undeclared classes the visible members mention

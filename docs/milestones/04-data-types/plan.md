@@ -1935,7 +1935,8 @@ struct types as structs (construction, fields, patterns); no value crosses the J
   for `new Position(1.0, 2.0, 3.0)`), `newOnEngineStruct` (E0251 for `new Stats(1, 2)`), `recordTypePattern` (E0229),
   `structUnderOtherName` (`// setup: struct Stats as Points`), `moduleTypeHidesEngineStruct`, `mapRecordDirective` (`//
   setup: record Position as vec3`: the file runs `vec3` code under that engine). `java/patterns/structRecordInSealed`
-  (`match m { Flag f => ... }` misses `Marker _`, E0269; with `_` it runs).
+  (`match m { Flag f => ... }` misses `Marker _`, E0269) and `structRecordInSealedWithCatchAll` (with `_` it
+  runs; amendment 26).
 
 **Documents.** Suite README: the record fixtures, `STRUCTS`, the two directives.
 
@@ -3314,3 +3315,44 @@ every value form.
     - **Tests beyond the step's list.** `LowererTest` (the `parse` call and its register read; `indexOf`'s stored
       index and sign tests), `CompilerRuntimeTest.theParsersAndIndexOfAreListed`; `RegisterDiscipline` lists the
       two parsers as support callees (`int` and `float` register 0).
+26. **Engine struct types: `declareStruct` and `mapRecord` (step 26).**
+    - **When each check runs.** `declareStruct` checks its arguments and the script name at the call, as
+      `declareClass` does: an invalid name, or the name of a declared class or of another struct, is an
+      `IllegalArgumentException`; a constant or function at that path, or under it, an `IllegalStateException`
+      (`EngineDefinitions.Builder.declareStruct` reserves the path, and `add` rejects a definition at it or under
+      it). `declareClass` rejects a struct's name too. `mapRecord` checks only its arguments. Every check of
+      design 8.1 on the records themselves runs at `build()` (`StructRecordsBuilder`), in this order: M3's class
+      checks, a record class, no type parameters, not declared as a class nor declared or mapped twice; the
+      mapping targets; the component types; containment cycles; depth, then scalars (`Layouts`); last, the
+      mappings' fields.
+    - **Where the table lives.** `StructRecords` is held by `JavaClasses` (`structRecords()`), so that it travels
+      with every snapshot (`GlobalScope.javaClasses()`); `JavaClasses.of(declarations, structDeclarations)` builds
+      it before the class models, with `ValueTypes`. A builder can build several engines, so each `build()` makes
+      new `StructSymbol`s, and `EngineDefinitions.Builder.build(JavaClasses)` adds their `StructSignature`
+      definitions to a copy of the builder's table. The records of `declareStruct` come first in each struct's
+      list, so a record mapped to a declared struct before its `declareStruct` call is not its primary record.
+    - **Scope.** `BindingContext` declares the engine structs in a scope around the module's scope (`isAtTopLevel`
+      compares with the module scope), so every lookup that finds a module's struct finds them, and a local,
+      parameter, function, constant or module variable of that name is E0214. A type of the module is declared
+      with the new `checkTypeDeclarable`, which only looks in the module scope, so it hides the engine struct;
+      `TypeResolver` looks up a module type before the engine's `ClassSignature` or `StructSignature`.
+      `TypeContainment.measureType` measures an engine struct from its fields, as a built-in one.
+    - **Nullness.** `Nullness.isComponentNullable`: a JSpecify annotation on the component's type, else the
+      null-marked scope of its accessor (no `ClassDeclaration` options apply).
+    - **Class model.** `JavaTypes` maps `JavaValueType.StructRecord` to the struct, or `Option` of it when
+      nullable; `ClassModelBuilder` leaves out the constructors, methods and fields that mention one (so exposing
+      one by `Member` fails as for any member scripts cannot see). `ClassCells` needed no change: `JavaClasses`
+      never gives a struct record as a declared class.
+    - **Audit.** `JavaMemberAudit` accepts `new` of a struct record, `invokespecial` of its canonical constructor
+      and `invokevirtual` of its accessors, nothing else of it.
+    - **Test harness.** The list `STRUCTS` of `FixtureClasses` holds `StructDirective`s (line 0), the record that
+      `// setup: struct` and `// setup: record` directives produce (`StructDirectiveParser`); `TestScript` carries
+      them as `structDirectives`, and `TestEngines.forDirectives(classDirectives, structDirectives)` declares the
+      classes of `FixtureClasses.classes()`, then the standard records not replaced, then the directives' records.
+      `byName()` also indexes the records; class directives, `// setup: object` and setup types find classes only.
+      The public-API test `RecordMappingTest` is a public class (with an explicit constructor, which the compiler's
+      lint requires in an exported package), so that the records nested in it pass the export check.
+    - **Tests beyond the step's list.** Scripts `java/records/localNamedLikeEngineStruct`,
+      `simpleNameOfRenamedStruct`, `java/patterns/structRecordInSealedWithCatchAll` (the running half of
+      `structRecordInSealed`); `FixtureClassesTest` (`Strict`, `Placement`); `SandboxAuditTest` accepts the
+      canonical constructor and accessors (`GadgetRecord`).

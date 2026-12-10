@@ -66,7 +66,7 @@ final class ClassDirectiveParser {
 
     private ClassDirective directive() {
         var fixtureName = nextWord();
-        var named = FixtureClasses.byName().get(fixtureName);
+        var named = FixtureClasses.classes().get(fixtureName);
         if (named == null) {
             throw new TestScriptException("line " + line + ": unknown fixture class '" + fixtureName + "'");
         }

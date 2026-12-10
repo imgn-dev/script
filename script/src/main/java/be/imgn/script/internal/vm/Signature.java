@@ -4,6 +4,7 @@ import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.StructSymbol;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.invoke.MethodType;
 import java.util.List;
@@ -16,7 +17,7 @@ import java.util.StringJoiner;
 public sealed interface Signature {
 
     /// Returns how messages show the signature: `i32`, `read-only i32`, `const i32 = 5`,
-    /// `class com.example.Monster`.
+    /// `class com.example.Monster`, `struct Stats`.
     String describe();
 
     /// The signature of a global variable.
@@ -107,6 +108,18 @@ public sealed interface Signature {
         @Override
         public String describe() {
             return "class " + declaredClass.javaClass().getName();
+        }
+    }
+
+    /// The signature of an engine struct type (milestone 4 design 8.1), declared from a Java record: an
+    /// engine-level definition at a one-segment path, its script name, like a declared class.
+    ///
+    /// @param struct the struct, compared by identity
+    record StructSignature(StructSymbol struct) implements Signature {
+
+        @Override
+        public String describe() {
+            return "struct " + struct.name();
         }
     }
 }

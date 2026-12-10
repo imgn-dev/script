@@ -55,6 +55,19 @@ public sealed interface JavaValueType {
         }
     }
 
+    /// A record declared or mapped as a struct (milestone 4 design 8.2): never a declared class, nor seen as a
+    /// declared supertype or as opaque, even when a sealed declared type permits it.
+    ///
+    /// @param record the record and the struct it stands for
+    /// @param nullable whether the value may be `null`
+    record StructRecord(be.imgn.script.internal.java.StructRecord record, boolean nullable) implements JavaValueType {
+
+        @Override
+        public Class<?> javaClass() {
+            return record.record();
+        }
+    }
+
     /// A class that is not declared and has a declared supertype: a value coming from Java is seen as that
     /// supertype, the first declared class on the superclass chain, else the first declared interface found
     /// breadth first.

@@ -1,0 +1,5 @@
+// A file may map a record differently; here 'Position' is mapped again, last, so 'AltPosition' is the primary
+// record of 'vec3'. Scripts use 'vec3' as always.
+// setup: record Position as vec3
+let v = vec3(1.0, 2.0, 3.0) + vec3(1.0, 1.0, 1.0);
+print(v); // expect: vec3(2.0, 3.0, 4.0)

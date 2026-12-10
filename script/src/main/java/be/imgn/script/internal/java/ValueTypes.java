@@ -5,14 +5,18 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// Maps the erased Java types of member signatures to [JavaValueType]s (milestone 3 design 2.4): primitives,
-/// `string`, declared classes, and undeclared types seen as their nearest declared supertype or as opaque.
+/// `string`, records declared or mapped as structs (milestone 4 design 8.2), declared classes, and undeclared types
+/// seen as their nearest declared supertype or as opaque.
 final class ValueTypes {
 
     private final Map<Class<?>, DeclaredClass> declaredClasses;
+    private final Map<Class<?>, StructRecord> structRecords;
 
-    /// Creates the mapping for the engine whose declared classes are `declaredClasses`, by Java class.
-    ValueTypes(Map<Class<?>, DeclaredClass> declaredClasses) {
+    /// Creates the mapping for the engine whose declared classes are `declaredClasses` and whose struct records are
+    /// `structRecords`, by Java class.
+    ValueTypes(Map<Class<?>, DeclaredClass> declaredClasses, Map<Class<?>, StructRecord> structRecords) {
         this.declaredClasses = declaredClasses;
+        this.structRecords = structRecords;
     }
 
     /// Returns the value type of the erased Java type `type`, nullable if `nullable` and `type` is not primitive.
@@ -22,6 +26,15 @@ final class ValueTypes {
         }
         if (type == String.class) {
             return new JavaValueType.JavaString(nullable);
+        }
+        return classType(type, nullable);
+    }
+
+    private JavaValueType classType(Class<?> type, boolean nullable) {
+        // A struct record is never a declared class, nor seen as a sealed type that permits it.
+        var structRecord = structRecords.get(type);
+        if (structRecord != null) {
+            return new JavaValueType.StructRecord(structRecord, nullable);
         }
         var declaredClass = declaredClasses.get(type);
         if (declaredClass != null) {
@@ -44,9 +57,10 @@ final class ValueTypes {
         return new JavaValueType.Opaque(type, nearestAccessibleClass(type), nullable);
     }
 
-    /// Returns whether `type` is a declared class.
+    /// Returns whether `type` is a declared class or a struct record, which script code can reach without being a
+    /// boundary type.
     boolean isDeclared(Class<?> type) {
-        return declaredClasses.containsKey(type);
+        return declaredClasses.containsKey(type) || structRecords.containsKey(type);
     }
 
     /// Returns whether code in a script class loader can name `type` in a class entry without an

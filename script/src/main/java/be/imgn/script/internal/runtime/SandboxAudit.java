@@ -49,8 +49,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// It walks the class's constant pool, its bootstrap methods, its own declarations and its code, and reports every
 /// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type
-/// that is neither listed, nor declared on the engine, nor one of its boundary types; a member reference that is
-/// neither listed nor a visible member of a declared class; a Java member used the wrong way, a `new` of a class
+/// that is neither listed, nor declared on the engine (as a class or a struct record), nor one of its boundary
+/// types; a member reference that is neither listed, nor a visible member of a declared class, nor the canonical
+/// constructor or an accessor of a struct record (milestone 4 design 8.4); a Java member used the wrong way, a `new` of
+/// a class
 /// scripts cannot construct, or an exception handler of another type than `Exception` ([JavaMemberAudit]); a
 /// reference to an own field, or to an own method the class does not declare (either would reach an inherited
 /// member); a bootstrap method that is not a listed bootstrap; a listed member invoked the wrong way; a method
@@ -113,9 +115,10 @@ public final class SandboxAudit {
     /// Returns a description of every violation in `classBytes`, a class compiled for an engine whose Java classes
     /// are `javaClasses`; an empty list means the class is allowed.
     ///
-    /// Class entries and descriptors may name the declared classes and the boundary types (design 9.2), and
-    /// arrays of them. A declared class may own a reference to a member it declares that is visible, with its exact
-    /// name and descriptor; a boundary type never owns one.
+    /// Class entries and descriptors may name the declared classes, the struct records and the boundary types
+    /// (design 9.2), and arrays of them. A declared class may own a reference to a member it declares that is
+    /// visible, with its exact name and descriptor, and a struct record to its canonical constructor and its
+    /// accessors; a boundary type never owns one.
     public static List<String> violations(byte[] classBytes, JavaClasses javaClasses) {
         var audit = new SandboxAudit(ClassFile.of().parse(classBytes), javaClasses);
         audit.auditConstantPool();
@@ -354,10 +357,12 @@ public final class SandboxAudit {
         }
     }
 
-    /// Returns the declared classes and the boundary types of an engine.
+    /// Returns the declared classes, the struct records (milestone 4 design 8.4) and the boundary types of an engine.
     private static Set<ClassDesc> engineTypesOf(JavaClasses javaClasses) {
         var declaredClasses = javaClasses.declaredClasses().stream().map(DeclaredClass::javaClass);
-        return Stream.concat(declaredClasses, javaClasses.boundaryTypes().stream())
+        var structRecords = javaClasses.structRecords().byClass().keySet().stream();
+        return Stream.of(declaredClasses, structRecords, javaClasses.boundaryTypes().stream())
+                .flatMap(types -> types)
                 .map(type -> type.describeConstable().orElseThrow())
                 .collect(Collectors.toUnmodifiableSet());
     }

@@ -152,6 +152,33 @@ class BackgroundCompilationTest {
         assertThat(printed).containsExactly("Aria has 18 gold", "19.6", "true");
     }
 
+    /// An engine struct type is complete when the engine is built, and reached only through the engine's final
+    /// fields: a compilation on another thread sees it as the calling thread does (milestone 4 design 9).
+    @Test
+    void aModuleUsingAnEngineStructCompilesToTheSameBytesOnABackgroundThread() throws Exception {
+        var engine = Engine.builder()
+                .declareStruct(RecordMappingTest.Stats.class)
+                .mapRecord(RecordMappingTest.Position.class, "vec3")
+                .build();
+        var snapshot = engine.newVm(_ -> {}).definitions();
+        var source = Source.of("arena.script", """
+                fn heal(stats: Stats, amount: i32) -> Stats {
+                    return Stats { hp: stats.hp + amount, mana: stats.mana };
+                }
+                let healed = heal(Stats { hp: 1, mana: 2 }, 3);
+                print(healed.hp);
+                """);
+        var expected = classBytes(engine.compile(source, snapshot));
+
+        List<byte[]> actual;
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            actual = executor.submit(() -> classBytes(engine.compile(source, snapshot)))
+                    .get(1, TimeUnit.MINUTES);
+        }
+
+        assertSameBytes(actual, expected);
+    }
+
     private static void defineGlobals(Vm vm) {
         vm.defineVariable("character.current.gold", ScriptType.I32, 10);
         vm.defineReadOnlyVariable("character.current.level", ScriptType.I32, 3);

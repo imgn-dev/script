@@ -1,0 +1,4 @@
+// An engine struct is built by a construction, not by 'new', as a struct of the module is.
+fn make() {
+    let stats = new Stats(1, 2); // expect error E0251: 'Stats' cannot be constructed: it is a struct; write 'Stats { ... }'
+}

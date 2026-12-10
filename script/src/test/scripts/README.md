@@ -44,6 +44,8 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// setup: function FIXTURE [as PATH]`    | the host defines a fixture host function (`vm.defineFunction`) under its name or `PATH` (see below) |
 | `// setup: seed N`                        | the host seeds the VM's random generator (`vm.random().seed(N)`), `N` a decimal `long` |
 | `// setup: class CLASS OPTIONS`           | the file's engine declares the fixture class with these options (see below) |
+| `// setup: struct RECORD [as NAME]`       | the file's engine declares the fixture record as a struct, under its simple name or `NAME` (see below) |
+| `// setup: record RECORD as STRUCT`       | the file's engine maps the fixture record to the struct `STRUCT` (see below) |
 
 **Output.** Each call of `print` may print several lines: the printed text is split at every `\n`, empty lines
 included. `print("a\n")` prints `a` and an empty line. The expected lines are compared, in file order, with all the
@@ -143,7 +145,6 @@ the others they are non-null unless annotated `@Nullable`.
 | `Coin`                       | a final `Token`: `Coin(int value)` |
 | `Marker`                     | a sealed interface permitting the final class `Flag` and the record `Pin`, without members of its own |
 | `Flag`                       | a final `Marker`: `Flag(string label)`, `label()` |
-| `Pin`                        | a record `Pin(int x, int y)` implementing `Marker`, declared as a class |
 | `Triangle`                   | a final `Shape`: `Triangle(int size)`, `size()`; declared **only on request**, by `// setup: class Triangle` |
 
 **Class directives.** `// setup: class CLASS [as NAME] [expose m, ...] [hide m, ...] [nullable m, ...]
@@ -158,8 +159,30 @@ declaration the engine rejects (an unknown member name, a name taken) fails the 
 `map member: ExceptionFixture, ...` maps one of the exception fixtures (`GameException`, `NotFoundException`,
 `RuleException`, `BadInputException`, `QuietException`, `GarbledException`) to results, for every method of a name
 (`new` for the constructors), or for one method or constructor named with the simple names of its parameter types,
-separated by a comma only: `map pick(String): BadInputException`. Files without class directives share one standard
-engine, built once per test run.
+separated by a comma only: `map pick(String): BadInputException`. Files without class, struct or record directives
+share one standard engine, built once per test run.
+
+**Fixture records.** Every test engine also declares or maps these records of the fixture package as structs
+(milestone 4 design 8.1), after the classes, in this order (`STRUCTS` in `FixtureClasses`); no record is declared as
+a class, so scripts cannot name a record, call `new` on it or test for it in a pattern, only use its struct.
+
+| Record                       | What it is                                                                 |
+|------------------------------|----------------------------------------------------------------------------|
+| `Position`                   | `Position(float x, float y, float z)`, mapped to `vec3`, first: the primary record of `vec3` |
+| `AltPosition`                | `AltPosition(float x, float y, float z)`, mapped to `vec3` after `Position` |
+| `Rotation`                   | `Rotation(float x, float y, float z, float w)`, mapped to `quat`           |
+| `Stats`                      | `Stats(int hp, int mana)`, declared as the struct `Stats`                  |
+| `Placement`                  | `Placement(String label, Position at, @Nullable Hero owner, @Nullable Position target)`, declared as the struct `Placement` with fields `label: string`, `at: vec3`, `owner: Hero?` and `target: Option<vec3>` |
+| `Strict`                     | `Strict(int value)`, declared as the struct `Strict`; its compact constructor throws an `IllegalArgumentException` for a negative value |
+| `Pin`                        | `Pin(int x, int y)`, a record implementing `Marker`, declared as the struct `Pin`: to scripts no class, so a `match` over a `Marker` needs a catch-all |
+
+**Struct directives.** `// setup: struct RECORD [as NAME]` and `// setup: record RECORD as STRUCT` give the file an
+engine of its own, in which the fixture record `RECORD` is declared as a struct of its simple name or `NAME`
+(`declareStruct`), or mapped to the existing struct `STRUCT` (`mapRecord`), instead of its standard declaration:
+the engine declares the other records first, in the standard order, then those the directives name, in file order.
+So `// setup: record Position as vec3` makes `AltPosition` the primary record of `vec3`. Struct directives come
+before every section, every other setup directive and all code, at most one per record; a declaration the engine
+rejects fails the test.
 
 ## Rules
 

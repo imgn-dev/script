@@ -25,7 +25,8 @@ import java.util.TreeMap;
 /// generic type unless both its class's declaration and this one allow it (rule 5). The members of this class
 /// are the candidates of this class and of its declared supertypes (rule 2), except their static members and
 /// constructors, that this class's declaration selects too; the declarations of one method along the hierarchy
-/// (same name and erased parameter types) are one member.
+/// (same name and erased parameter types) are one member. A member whose signature mentions a record declared or
+/// mapped as a struct is left out: no record crosses the Java boundary yet (milestone 4 design 8.2).
 final class ClassModelBuilder {
 
     private final DeclarationOptions options;
@@ -73,7 +74,8 @@ final class ClassModelBuilder {
         }
         var constructors = new ArrayList<JavaMethod>();
         for (var constructor : DeclarationRules.publicConstructors(javaClass)) {
-            if (isCandidate(constructor, ClassMembers.CONSTRUCTORS, options)) {
+            var parameters = parameters(constructor, options);
+            if (isCandidate(constructor, ClassMembers.CONSTRUCTORS, options) && !mentionsStructRecord(parameters)) {
                 var declarations = List.<Member>of(constructor);
                 var result = new JavaValueType.Declared(options.declaredClass(), false);
                 var mapping = exceptionMappings.of(javaClass, ClassMembers.CONSTRUCTORS, declarations, Set.of(options));
@@ -81,7 +83,7 @@ final class ClassModelBuilder {
                         options.declaredClass(),
                         ConstantDescs.INIT_NAME,
                         JavaMethod.Kind.CONSTRUCTOR,
-                        parameters(constructor, options),
+                        parameters,
                         result,
                         mapping));
                 visibleExecutableDeclarations.add(declarations);
@@ -96,8 +98,12 @@ final class ClassModelBuilder {
             var name = overrides.getFirst().method().getName();
             var declarations =
                     overrides.stream().<Member>map(MethodDeclaration::method).toList();
-            if (selects(options, name, declarations)) {
-                methodsByName.computeIfAbsent(name, _ -> new ArrayList<>()).add(javaMethod(overrides, declarations));
+            if (!selects(options, name, declarations)) {
+                continue;
+            }
+            var method = javaMethod(overrides, declarations);
+            if (!mentionsStructRecord(method)) {
+                methodsByName.computeIfAbsent(name, _ -> new ArrayList<>()).add(method);
                 visibleExecutableDeclarations.add(declarations);
             }
         }
@@ -161,7 +167,10 @@ final class ClassModelBuilder {
                 var shadowed = !field.equals(DeclarationRules.resolveField(javaClass, field.getName()));
                 var inheritedStatic = inherited && DeclarationRules.isStatic(field);
                 if (!shadowed && !inheritedStatic && isFieldCandidate(field, declaring)) {
-                    fieldsByName.put(field.getName(), javaField(field, declaring));
+                    var javaField = javaField(field, declaring);
+                    if (!(javaField.type() instanceof JavaValueType.StructRecord)) {
+                        fieldsByName.put(field.getName(), javaField);
+                    }
                 }
             }
         }
@@ -245,6 +254,16 @@ final class ClassModelBuilder {
             parameters.add(valueTypes.of(parameterTypes[index], nullable));
         }
         return parameters;
+    }
+
+    /// Returns whether `method` takes or returns a struct record: scripts see no such member until records cross
+    /// the Java boundary (milestone 4 design 8.2).
+    private static boolean mentionsStructRecord(JavaMethod method) {
+        return method.result() instanceof JavaValueType.StructRecord || mentionsStructRecord(method.parameters());
+    }
+
+    private static boolean mentionsStructRecord(List<JavaValueType> types) {
+        return types.stream().anyMatch(JavaValueType.StructRecord.class::isInstance);
     }
 
     /// Returns this class's declaration, then those of its declared supertypes, nearest first.

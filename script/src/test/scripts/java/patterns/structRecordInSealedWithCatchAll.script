@@ -1,0 +1,8 @@
+// With a catch-all, a 'match' over a sealed interface that permits a struct record runs.
+fn label(marker: Marker) -> string {
+    return match marker {
+        Flag f => f.label(),
+        _ => "other",
+    };
+}
+print(label(new Flag("home"))); // expect: home

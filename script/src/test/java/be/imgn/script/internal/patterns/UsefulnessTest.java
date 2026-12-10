@@ -9,6 +9,8 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.Engine;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundPattern;
@@ -22,6 +24,9 @@ import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.testsuite.fixtures.Flag;
+import be.imgn.script.testsuite.fixtures.Marker;
+import be.imgn.script.testsuite.fixtures.Pin;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -313,6 +318,28 @@ class UsefulnessTest {
         check("fn f(x: Shape) -> i32 { return match x { " + arms + " }; }", CellFixtures.shapesWithoutTriangle());
 
         assertThat(diagnostics).containsExactly(notExhaustive("Shape _"));
+    }
+
+    /// The fixtures' `Marker` permits the record `Pin`, which the engine declares as a struct (design 8.4): the
+    /// engine's class lookup does not give it, so the closure stops at `Marker`, whose own cell a `match` must
+    /// cover, with the witness `Marker _`.
+    @Test
+    void aPermittedStructRecordKeepsTheSealedTypesCell() {
+        var engine = Engine.builder()
+                .declareClass(Marker.class)
+                .declareClass(Flag.class)
+                .declareStruct(Pin.class)
+                .build();
+        var scope =
+                ApiAccess.factory().runtimeOf(engine.newVm(_ -> {})).globals().scope();
+
+        check("fn f(x: Marker) -> i32 { return match x { Flag f => 1 }; }", scope);
+        var missing = diagnostics;
+        check("fn f(x: Marker) -> i32 { return match x { Flag f => 1, _ => 2 }; }", scope);
+
+        assertThat(scope.javaClasses().declaredClassOf(Pin.class)).isEmpty();
+        assertThat(missing).containsExactly(notExhaustive("Marker _"));
+        assertThat(diagnostics).isEmpty();
     }
 
     /// A type pattern is unreachable when every cell it covers or may match is covered by the arms before it. A row

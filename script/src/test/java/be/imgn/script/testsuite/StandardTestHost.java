@@ -49,7 +49,7 @@ final class StandardTestHost {
     ///
     /// @throws TestScriptException if a setup step fails, or a snippet section produces a Java object
     static Outcome run(TestScript script) {
-        var host = new StandardTestHost(TestEngines.forDirectives(script.classDirectives()));
+        var host = new StandardTestHost(TestEngines.forDirectives(script.classDirectives(), script.structDirectives()));
         for (var section : script.sections()) {
             section.setup().forEach(host::perform);
             var proceed = switch (section) {

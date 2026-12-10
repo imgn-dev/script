@@ -1,0 +1,7 @@
+// Two values of an engine struct are equal when their fields are.
+let a = Stats { hp: 1, mana: 2 };
+let b = Stats { hp: 1, mana: 2 };
+let c = Stats { hp: 1, mana: 3 };
+print(a == b); // expect: true
+print(a == c); // expect: false
+print(a != c); // expect: true

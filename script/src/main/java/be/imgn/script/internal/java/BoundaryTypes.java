@@ -43,8 +43,11 @@ final class BoundaryTypes {
                 addIfBoundary(opaque.javaClass(), valueTypes, boundaryTypes);
                 addIfBoundary(opaque.opaqueClass(), valueTypes, boundaryTypes);
             }
-            case JavaValueType.Primitive _, JavaValueType.JavaString _, JavaValueType.Declared _ -> {
-                // Script types and declared classes are not boundary types.
+            case JavaValueType.Primitive _,
+                    JavaValueType.JavaString _,
+                    JavaValueType.Declared _,
+                    JavaValueType.StructRecord _ -> {
+                // Script types, declared classes and struct records are not boundary types.
             }
         }
     }

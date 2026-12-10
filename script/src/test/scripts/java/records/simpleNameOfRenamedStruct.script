@@ -1,0 +1,5 @@
+// A record declared as a struct under another name is not known by its simple name.
+// setup: struct Stats as Points
+fn make() {
+    let stats = Stats { hp: 1, mana: 2 }; // expect error E0229: unknown type 'Stats'
+}

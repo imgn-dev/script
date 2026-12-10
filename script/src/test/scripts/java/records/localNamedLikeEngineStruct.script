@@ -1,0 +1,4 @@
+// A local cannot hide an engine struct, as it cannot hide a type of the module.
+fn f() {
+    let Stats = 1; // expect error E0214: 'Stats' is already defined in this scope
+}

@@ -15,6 +15,7 @@ import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.StructDeclaration;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.TypeFixtures;
 import java.lang.classfile.ClassFile;
@@ -40,6 +41,7 @@ class SandboxAuditTest {
     private static final ClassDesc SHAPE = describe(MemberFixtures.Shape.class);
     private static final ClassDesc HIDDEN = ClassDesc.of(MemberFixtures.class.getName() + "$Hidden");
     private static final JavaClasses MEMBERS = MemberFixtures.scope().javaClasses();
+    private static final ClassDesc GADGET = describe(GadgetRecord.class);
 
     @Test
     void rejectsGetClassOnObject() {
@@ -513,6 +515,62 @@ class SandboxAuditTest {
         assertRejectedWithMembers(code -> code.iconst_1().putstatic(BOX, "MAX", CD_int));
     }
 
+    /// A struct record is a class generated code may name, construct with its canonical constructor and read with
+    /// its accessors (milestone 4 design 8.4).
+    @Test
+    void acceptsTheCanonicalConstructorAndTheAccessorsOfAStructRecord() {
+        var javaClasses = withGadgetRecord();
+        var constructor = MethodTypeDesc.of(CD_void, CD_int, CD_String);
+
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.new_(GADGET)
+                                .dup()
+                                .iconst_1()
+                                .ldc("label")
+                                .invokespecial(GADGET, "<init>", constructor)
+                                .dup()
+                                .invokevirtual(GADGET, "count", MethodTypeDesc.of(CD_int))
+                                .pop()
+                                .invokevirtual(GADGET, "label", MethodTypeDesc.of(CD_String))
+                                .pop()),
+                        javaClasses))
+                .isEmpty();
+        assertThat(SandboxAudit.violations(probeClass(code -> code.new_(GADGET).pop()), MEMBERS))
+                .isNotEmpty();
+    }
+
+    /// No other member of a struct record is visible: neither its `toString` nor a static method, and its members
+    /// are used only the right way.
+    @Test
+    void rejectsTheOtherMembersOfAStructRecord() {
+        var javaClasses = withGadgetRecord();
+
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.aconst_null()
+                                .invokevirtual(GADGET, "toString", MethodTypeDesc.of(CD_String))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.iconst_1()
+                                .invokestatic(GADGET, "of", MethodTypeDesc.of(GADGET, CD_int))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.aconst_null()
+                                .invokestatic(GADGET, "count", MethodTypeDesc.of(CD_int))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.aconst_null()
+                                .invokevirtual(GADGET, "count", MethodTypeDesc.of(CD_long))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+    }
+
     @Test
     void rejectsAClassCompiledForALargerEngine() {
         // A table that grants more than the engine declares would be caught: the class audits clean against the
@@ -620,6 +678,11 @@ class SandboxAuditTest {
                                     body.accept(code);
                                     code.return_();
                                 }));
+    }
+
+    private static JavaClasses withGadgetRecord() {
+        return JavaClasses.of(
+                List.of(), List.of(new StructDeclaration(GadgetRecord.class, StructDeclaration.Kind.STRUCT, "Gadget")));
     }
 
     private static ClassDesc describe(Class<?> type) {

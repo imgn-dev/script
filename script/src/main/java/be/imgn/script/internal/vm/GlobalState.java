@@ -5,6 +5,7 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.StructSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
@@ -95,6 +96,7 @@ public final class GlobalState {
             case ConstantSignature _ -> "a constant";
             case FunctionSignature _ -> "a function";
             case ClassSignature _ -> "a class";
+            case StructSignature _ -> "a struct";
         };
         if (!kind.isEmpty()) {
             throw new IllegalArgumentException("'" + path + "' is not a global variable: it is " + kind);

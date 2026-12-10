@@ -15,9 +15,12 @@ import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Hero;
 import be.imgn.script.testsuite.fixtures.Named;
 import be.imgn.script.testsuite.fixtures.NotFoundException;
+import be.imgn.script.testsuite.fixtures.Position;
 import be.imgn.script.testsuite.fixtures.Probe;
 import be.imgn.script.testsuite.fixtures.Quests;
 import be.imgn.script.testsuite.fixtures.RuleException;
+import be.imgn.script.testsuite.fixtures.Stats;
+import be.imgn.script.testsuite.fixtures.Strict;
 import be.imgn.script.testsuite.fixtures.Triangle;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -356,6 +359,44 @@ class TestScriptParserTest {
         assertFails(
                 "// setup: class Hero hide tag\n// setup: class Hero hide name\nprint(1); // expect: 1",
                 "line 2: a second setup class directive for the fixture class Hero");
+    }
+
+    @Test
+    void readsStructSetupDirectivesApartFromTheSections() {
+        var script = parse("""
+                // setup: class Hero hide tag
+                // setup: struct Stats as Points
+                // setup: struct Strict
+                // setup: record Position as vec3
+                print(1); // expect: 1""");
+
+        assertThat(script.structDirectives())
+                .containsExactly(
+                        new StructDirective(2, Stats.class, false, "Points"),
+                        new StructDirective(3, Strict.class, false, null),
+                        new StructDirective(4, Position.class, true, "vec3"));
+        assertThat(script.classDirectives()).hasSize(1);
+        assertThat(script.sections().getFirst().setup()).isEmpty();
+    }
+
+    @Test
+    void malformedStructSetupDirectivesFail() {
+        assertFails("// setup: struct Dragon\nprint(1); // expect: 1", "line 1: unknown fixture record 'Dragon'");
+        assertFails("// setup: struct Hero\nprint(1); // expect: 1", "line 1: unknown fixture record 'Hero'");
+        assertFails("// setup: record Position\nprint(1); // expect: 1", "line 1: malformed setup struct directive");
+        assertFails("// setup: struct Stats as\nprint(1); // expect: 1", "line 1: malformed setup struct directive");
+    }
+
+    @Test
+    void structSetupDirectivesComeFirstAndOncePerRecord() {
+        var rule = "must come before every section, every other setup directive and all code";
+        assertFails(
+                "// setup: seed 1\n// setup: struct Stats as Points\nprint(1); // expect: 1",
+                "line 2: a setup struct directive " + rule);
+        assertFails("// module: first\n// setup: record Position as vec3\nprint(1); // expect: 1", rule);
+        assertFails(
+                "// setup: struct Stats\n// setup: record Stats as vec2\nprint(1); // expect: 1",
+                "line 2: a second setup struct directive for the fixture record Stats");
     }
 
     @Test

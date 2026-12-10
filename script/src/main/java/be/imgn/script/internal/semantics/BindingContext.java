@@ -45,6 +45,9 @@ final class BindingContext {
 
     private final ConstantFolder folder = new ConstantFolder(layouts);
     private final Deque<EnclosingLoop> loops = new ArrayDeque<>();
+    /// The scope of the module's own top-level names, inside the scope of the engine's struct types.
+    private final Scope moduleScope;
+
     private Scope scope;
     private boolean reachable = true;
     private @Nullable FunctionSymbol currentFunction;
@@ -67,7 +70,14 @@ final class BindingContext {
         this.diagnostics = diagnostics;
         this.globals = globals;
         this.types = new TypeResolver(diagnostics, globals);
-        this.scope = new Scope(null);
+        // The engine struct types are types of every module and snippet (milestone 4 design 8.1), in a scope around
+        // the module's, so that a type of the module hides one of the same name.
+        var engineScope = new Scope(null);
+        for (var struct : globals.javaClasses().structRecords().engineStructs()) {
+            engineScope.declare(struct);
+        }
+        this.moduleScope = new Scope(engineScope);
+        this.scope = moduleScope;
         // The built-in structs are types of every module and snippet, found where a module's own types are
         // (milestone 4 design 6.1).
         for (var struct : BuiltinStructs.all()) {
@@ -201,14 +211,14 @@ final class BindingContext {
 
     void exitScope() {
         var parent = scope.parent();
-        if (parent == null) {
+        if (scope == moduleScope || parent == null) {
             throw new IllegalStateException("exited the module scope");
         }
         scope = parent;
     }
 
     boolean isAtTopLevel() {
-        return scope.parent() == null;
+        return scope == moduleScope;
     }
 
     boolean reachable() {
@@ -344,8 +354,8 @@ final class BindingContext {
     }
 
     /// Checks that a name can be declared in the current scope: not predeclared, not already declared in this same
-    /// scope, and not the name of a type of the module, which no local may hide (milestone 4 design 1.1). Returns
-    /// whether it can. Shadowing a parameter is allowed, with a warning (design 2).
+    /// scope, and not the name of a type of the module or of the engine, which no local may hide (milestone 4
+    /// design 1.1). Returns whether it can. Shadowing a parameter is allowed, with a warning (design 2).
     boolean checkDeclarable(String name, SourceSpan nameSpan) {
         if (PredeclaredNames.lookup(name) != null) {
             report(DiagnosticCode.BUILT_IN_NAME_REDEFINED, nameSpan, name);
@@ -357,6 +367,21 @@ final class BindingContext {
         }
         if (scope.lookup(name) instanceof LocalVariable outer && outer.kind() == LocalVariable.LocalKind.PARAMETER) {
             report(DiagnosticCode.PARAMETER_SHADOWED, nameSpan, name);
+        }
+        return true;
+    }
+
+    /// Checks that a type of the module can be named `name`: not predeclared, and not the name of another top-level
+    /// name of the module. Returns whether it can. A type of the module hides an engine struct type of the same
+    /// name (milestone 4 design 8.1).
+    boolean checkTypeDeclarable(String name, SourceSpan nameSpan) {
+        if (PredeclaredNames.lookup(name) != null) {
+            report(DiagnosticCode.BUILT_IN_NAME_REDEFINED, nameSpan, name);
+            return false;
+        }
+        if (moduleScope.lookupHere(name) != null) {
+            report(DiagnosticCode.ALREADY_DEFINED, nameSpan, name);
+            return false;
         }
         return true;
     }

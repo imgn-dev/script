@@ -1,0 +1,4 @@
+// A record declared as a struct by the engine is a struct of every module: constructed and read as one.
+let stats = Stats { hp: 1, mana: 2 };
+print(stats.hp); // expect: 1
+print(stats.mana); // expect: 2

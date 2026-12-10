@@ -7,6 +7,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
+import be.imgn.script.internal.vm.Signature.StructSignature;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -14,8 +15,8 @@ import org.jspecify.annotations.Nullable;
 
 /// Resolves the types written in a module (milestone 4 design 1.1): of fields, parameters, returns, `let` and `const`
 /// annotations and module variables. A name is looked up as a built-in type, then a type of the module, then a Java
-/// class the engine declares (milestone 3 design 1.4), so that a module's type hides an engine definition of the
-/// same name. Local names never hide a type.
+/// class (milestone 3 design 1.4) or a struct type (milestone 4 design 8.1) the engine declares, so that a module's
+/// type hides an engine definition of the same name. Local names never hide a type.
 ///
 /// Type arguments are written only on `Option` and `Result`, one for `Option<T>` and two for `Result<T, E>` (design
 /// 3.1, 3.2); any other count, and any type argument on another type, is an error (E0277). `()` is written only as a
@@ -149,6 +150,20 @@ final class TypeResolver {
         return BuiltinType.ERROR;
     }
 
+    /// Returns the type the engine defines at the path `name`: a declared Java class or an engine struct type; `null`
+    /// for any other definition, or none.
+    private @Nullable Type engineType(String name) {
+        var definition = globals.lookup(name);
+        if (definition == null) {
+            return null;
+        }
+        return switch (definition.signature()) {
+            case ClassSignature(var declaredClass) -> new JavaClassType(declaredClass);
+            case StructSignature(var struct) -> struct.type();
+            default -> null;
+        };
+    }
+
     /// Returns the nullable form of `named`, written `type`, or reports and returns the error type for a type that
     /// cannot be nullable.
     private Type nullableFormOf(Type named, TypeSyntax.Named type) {
@@ -170,9 +185,9 @@ final class TypeResolver {
         if (moduleType != null) {
             return moduleType;
         }
-        var definition = globals.lookup(type.name());
-        if (definition != null && definition.signature() instanceof ClassSignature(var declaredClass)) {
-            return new JavaClassType(declaredClass);
+        var engineType = engineType(type.name());
+        if (engineType != null) {
+            return engineType;
         }
         var predeclared = PredeclaredNames.lookup(type.name());
         if (predeclared != null && !predeclared.available() && predeclared.kind() == NameKind.TYPE) {

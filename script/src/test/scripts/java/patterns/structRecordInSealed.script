@@ -1,0 +1,7 @@
+// A record that a sealed interface permits, declared as a struct, is no class to scripts: a 'match' over the
+// interface keeps the interface's own case, and needs a catch-all.
+fn label(marker: Marker) -> string {
+    return match marker { // expect error E0269: this 'match' does not cover every value: missing case 'Marker _'
+        Flag f => f.label(),
+    };
+}

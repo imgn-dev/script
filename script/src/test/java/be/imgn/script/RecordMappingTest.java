@@ -1,0 +1,399 @@
+package be.imgn.script;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.java.StructRecord;
+import be.imgn.script.internal.java.StructRecords;
+import be.imgn.script.internal.semantics.BuiltinStructs;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/// Records declared and mapped as structs on an engine (milestone 4 design 8.1): the checks `build()` makes, each
+/// failing with the record and the reason, the primary records, and the engine structs that scripts use. Public, so
+/// that the records nested in it can be declared.
+public class RecordMappingTest {
+
+    private final List<String> printed = new ArrayList<>();
+
+    /// Creates the test; public, as the class is.
+    public RecordMappingTest() {}
+
+    @Test
+    void aDeclaredStructIsATypeOfEveryModule() {
+        var engine = Engine.builder()
+                .declareClass(Owner.class)
+                .declareStruct(Stats.class)
+                .declareStruct(Placement.class, "Spot")
+                .mapRecord(Position.class, "vec3")
+                .build();
+        var vm = engine.newVm(printed::add);
+
+        vm.load(Source.of("first.script", "print(Stats { hp: 1, mana: 2 }.mana);"));
+        vm.load(Source.of("second.script", """
+                let spot = Spot { label: "gate", at: vec3(1.0, 2.0, 3.0), owner: null, target: None };
+                print(spot.at.y);
+                """));
+
+        assertThat(printed).containsExactly("2", "2.0");
+    }
+
+    @Test
+    void theRecordMustPassTheChecksOfADeclaredClass() {
+        assertRejected(
+                Engine.builder().declareStruct(Hidden.class),
+                "cannot declare " + Hidden.class.getName() + ": it is not public");
+    }
+
+    @Test
+    void theClassMustBeARecordClass() {
+        assertRejected(
+                Engine.builder().declareStruct(Record.class),
+                "cannot declare java.lang.Record as a struct: it is not a record class");
+    }
+
+    @Test
+    void theRecordMustHaveNoTypeParameters() {
+        assertRejected(
+                Engine.builder().declareStruct(Box.class),
+                "cannot declare " + Box.class.getName() + " as a struct: it has type parameters");
+    }
+
+    @Test
+    void aComponentMustBeOfATypeAStructFieldCanHave() {
+        assertRejected(
+                Engine.builder().declareStruct(Wide.class),
+                "cannot declare " + Wide.class.getName() + " as a struct: its component 'value' is of type long, "
+                        + "which is not int, float, boolean, String, a declared class, nor a record declared or "
+                        + "mapped as a struct");
+        assertRejected(
+                Engine.builder().declareStruct(Placement.class).mapRecord(Position.class, "vec3"),
+                "cannot declare " + Placement.class.getName() + " as a struct: its component 'owner' is of type "
+                        + Owner.class.getName() + ", which is not int, float, boolean, String, a declared class, "
+                        + "nor a record declared or mapped as a struct");
+    }
+
+    @Test
+    void aComponentOfADeclaredClassOrARecordFollowsItsNullness() {
+        var engine = Engine.builder()
+                .declareClass(Owner.class)
+                .declareStruct(Placement.class)
+                .mapRecord(Position.class, "vec3")
+                .build();
+
+        var placement = structRecords(engine).of(Placement.class).orElseThrow().struct();
+
+        assertThat(placement.fields())
+                .extracting(field -> field.name() + ": " + field.type().displayName())
+                .containsExactly("label: string", "at: vec3", "owner: Owner?", "target: Option<vec3>");
+    }
+
+    @Test
+    void aStructMustNotContainItself() {
+        assertRejected(
+                Engine.builder().declareStruct(Node.class),
+                "cannot declare " + Node.class.getName() + " as a struct: it contains itself through 'next' "
+                        + "(Option<Node>)");
+        assertRejected(
+                Engine.builder().declareStruct(Ping.class).declareStruct(Pong.class),
+                "cannot declare " + Ping.class.getName() + " as a struct: it contains itself through 'pong' (Pong), "
+                        + "then 'ping' (Option<Ping>)");
+    }
+
+    @Test
+    void aStructHasAtMost127Values() {
+        assertRejected(
+                Engine.builder().declareStruct(Sixteen.class).declareStruct(Big.class),
+                "cannot declare " + Big.class.getName() + " as a struct: it has too many values: 128, the limit is "
+                        + "127");
+    }
+
+    @Test
+    void aStructNestsTypesAtMost32LevelsDeep() {
+        var builder = Engine.builder();
+        for (var level : Levels.class.getClasses()) {
+            builder.declareStruct(level.asSubclass(Record.class));
+        }
+
+        assertRejected(
+                builder,
+                "cannot declare " + Levels.L17.class.getName() + " as a struct: it nests types too deeply: 33 "
+                        + "levels, the limit is 32");
+    }
+
+    @Test
+    void aRecordIsDeclaredOnce() {
+        var twice = "cannot declare " + Stats.class.getName() + " as a struct: it is declared or mapped more than "
+                + "once; a record stands for one struct";
+        assertRejected(Engine.builder().declareStruct(Stats.class).declareStruct(Stats.class, "Other"), twice);
+        assertRejected(Engine.builder().declareStruct(Stats.class).mapRecord(Stats.class, "Stats"), twice);
+        assertRejected(
+                Engine.builder().declareClass(Stats.class).declareStruct(Stats.class, "Other"),
+                "cannot declare " + Stats.class.getName() + " as a struct: it is declared as a class");
+    }
+
+    @Test
+    void aMappingNeedsAnExistingStruct() {
+        assertRejected(
+                Engine.builder().mapRecord(Position.class, "vec5"),
+                "cannot map " + Position.class.getName() + " to 'vec5': no built-in struct nor struct declared on "
+                        + "the engine is named 'vec5'");
+    }
+
+    @Test
+    void aMappingNeedsComponentsThatMatchTheFieldsInNameOrderAndType() {
+        assertRejected(
+                Engine.builder().mapRecord(Position.class, "vec2"),
+                "cannot map " + Position.class.getName() + " to 'vec2': its components (x: f32, y: f32, z: f32) do "
+                        + "not match the fields of 'vec2' (x: f32, y: f32) in name, order and type");
+        assertRejected(
+                Engine.builder().mapRecord(Swapped.class, "vec2"),
+                "cannot map " + Swapped.class.getName() + " to 'vec2': its components (y: f32, x: f32) do not "
+                        + "match the fields of 'vec2' (x: f32, y: f32) in name, order and type");
+        assertRejected(
+                Engine.builder().declareStruct(Stats.class).mapRecord(FloatStats.class, "Stats"),
+                "cannot map " + FloatStats.class.getName() + " to 'Stats': its components (hp: f32, mana: i32) do "
+                        + "not match the fields of 'Stats' (hp: i32, mana: i32) in name, order and type");
+    }
+
+    @Test
+    void theFirstRecordMappedToABuiltInTypeIsItsPrimaryRecord() {
+        var engine = Engine.builder()
+                .mapRecord(Position.class, "vec3")
+                .mapRecord(OtherPosition.class, "vec3")
+                .build();
+
+        var records = structRecords(engine).recordsOf(BuiltinStructs.VEC3);
+
+        assertThat(records).extracting(StructRecord::record).containsExactly(Position.class, OtherPosition.class);
+        assertThat(structRecords(engine).primaryRecord(BuiltinStructs.VEC3))
+                .map(StructRecord::record)
+                .contains(Position.class);
+    }
+
+    /// The record of `declareStruct` is the primary record of its struct, even after a record mapped to it.
+    @Test
+    void theRecordOfADeclaredStructIsItsPrimaryRecord() {
+        var engine = Engine.builder()
+                .mapRecord(OtherStats.class, "Stats")
+                .declareStruct(Stats.class)
+                .build();
+        var records = structRecords(engine);
+
+        var stats = records.of(OtherStats.class).orElseThrow().struct();
+
+        assertThat(records.engineStructs()).containsExactly(stats);
+        assertThat(records.recordsOf(stats))
+                .extracting(StructRecord::record)
+                .containsExactly(Stats.class, OtherStats.class);
+    }
+
+    // Passing null on purpose, to check that the public API rejects it.
+    @SuppressWarnings("NullAway")
+    @Test
+    void theArgumentsAreChecked() {
+        var builder = Engine.builder().declareClass(Owner.class).defineConstant("Taken", ScriptType.I32, 1);
+
+        assertThatThrownBy(() -> builder.declareStruct(null))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("record");
+        assertThatThrownBy(() -> builder.declareStruct(Stats.class, null))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("scriptName");
+        assertThatThrownBy(() -> builder.mapRecord(null, "vec3"))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("record");
+        assertThatThrownBy(() -> builder.mapRecord(Position.class, null))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("structName");
+        assertThatThrownBy(() -> builder.declareStruct(Stats.class, "not a name"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not a name");
+        assertThatThrownBy(() -> builder.declareStruct(Stats.class, "vec3"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("vec3");
+        assertThatThrownBy(() -> builder.declareStruct(Stats.class, "Owner"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot declare " + Stats.class.getName() + " as 'Owner': a class is declared under that "
+                        + "name");
+        assertThatThrownBy(() -> builder.declareStruct(Stats.class, "Taken"))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("'Taken' is already defined by this engine builder");
+    }
+
+    @Test
+    void aStructNameIsNotAvailableToAClassOrAnotherStructOrADefinition() {
+        var builder = Engine.builder().declareStruct(Stats.class);
+
+        assertThatThrownBy(() -> builder.declareStruct(OtherStats.class, "Stats"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot declare " + OtherStats.class.getName() + " as 'Stats': " + Stats.class.getName()
+                        + " is declared as a struct under that name");
+        assertThatThrownBy(() -> builder.declareClass(Owner.class, declaration -> declaration.name("Stats")))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot declare " + Owner.class.getName() + " as 'Stats': " + Stats.class.getName()
+                        + " is declared as a struct under that name");
+        assertThatThrownBy(() -> builder.defineConstant("Stats.max", ScriptType.I32, 1))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("cannot define 'Stats.max': 'Stats' is a struct, so it cannot be a namespace");
+    }
+
+    /// A builder can build several engines: each has structs of its own.
+    @Test
+    void aBuilderBuildsEnginesWithStructsOfTheirOwn() {
+        var builder = Engine.builder().declareStruct(Stats.class);
+
+        var first = structRecords(builder.build()).engineStructs();
+        var second = structRecords(builder.build()).engineStructs();
+
+        assertThat(first).hasSize(1);
+        assertThat(second).hasSize(1);
+        assertThat(first.getFirst()).isNotSameAs(second.getFirst());
+    }
+
+    private static StructRecords structRecords(Engine engine) {
+        return ApiAccess.factory()
+                .runtimeOf(engine.newVm(_ -> {}))
+                .globals()
+                .scope()
+                .javaClasses()
+                .structRecords();
+    }
+
+    private static void assertRejected(Engine.Builder builder, String message) {
+        assertThatThrownBy(builder::build)
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+    }
+
+    /// A declared class that a struct's component may name.
+    public static final class Owner {
+
+        /// Creates an owner.
+        public Owner() {}
+    }
+
+    /// A record of the struct `Stats`.
+    @NullMarked
+    public record Stats(int hp, int mana) {}
+
+    /// Another record of the same shape.
+    @NullMarked
+    public record OtherStats(int hp, int mana) {}
+
+    /// A record whose first component's type differs from `Stats`'s.
+    @NullMarked
+    public record FloatStats(float hp, int mana) {}
+
+    /// A record mapped to `vec3`.
+    @NullMarked
+    public record Position(float x, float y, float z) {}
+
+    /// Another record mapped to `vec3`.
+    @NullMarked
+    public record OtherPosition(float x, float y, float z) {}
+
+    /// A record whose components are `vec2`'s in the other order.
+    @NullMarked
+    public record Swapped(float y, float x) {}
+
+    /// A record that nests a vector, a nullable declared class and a nullable record.
+    @NullMarked
+    public record Placement(
+            String label,
+            Position at,
+            @Nullable Owner owner,
+            @Nullable Position target) {}
+
+    /// A record that is not public.
+    record Hidden(int value) {}
+
+    /// A generic record.
+    @NullMarked
+    public record Box<T>(@Nullable T value) {}
+
+    /// A record of a component type no struct field can have.
+    @NullMarked
+    public record Wide(long value) {}
+
+    /// A record that contains itself.
+    @NullMarked
+    public record Node(int value, @Nullable Node next) {}
+
+    /// A record that contains itself through [Pong].
+    @NullMarked
+    public record Ping(Pong pong) {}
+
+    /// A record that contains [Ping].
+    @NullMarked
+    public record Pong(@Nullable Ping ping) {}
+
+    /// A record of 16 values.
+    @NullMarked
+    public record Sixteen(
+            int a,
+            int b,
+            int c,
+            int d,
+            int e,
+            int f,
+            int g,
+            int h,
+            int i,
+            int j,
+            int k,
+            int l,
+            int m,
+            int n,
+            int o,
+            int p) {}
+
+    /// A record of 128 values.
+    @NullMarked
+    public record Big(Sixteen a, Sixteen b, Sixteen c, Sixteen d, Sixteen e, Sixteen f, Sixteen g, Sixteen h) {}
+
+    /// Records nested 33 levels deep: each holds an `Option` of the one before.
+    @NullMarked
+    public static final class Levels {
+
+        private Levels() {}
+
+        public record L1(int value) {}
+
+        public record L2(@Nullable L1 inner) {}
+
+        public record L3(@Nullable L2 inner) {}
+
+        public record L4(@Nullable L3 inner) {}
+
+        public record L5(@Nullable L4 inner) {}
+
+        public record L6(@Nullable L5 inner) {}
+
+        public record L7(@Nullable L6 inner) {}
+
+        public record L8(@Nullable L7 inner) {}
+
+        public record L9(@Nullable L8 inner) {}
+
+        public record L10(@Nullable L9 inner) {}
+
+        public record L11(@Nullable L10 inner) {}
+
+        public record L12(@Nullable L11 inner) {}
+
+        public record L13(@Nullable L12 inner) {}
+
+        public record L14(@Nullable L13 inner) {}
+
+        public record L15(@Nullable L14 inner) {}
+
+        public record L16(@Nullable L15 inner) {}
+
+        public record L17(@Nullable L16 inner) {}
+    }
+}

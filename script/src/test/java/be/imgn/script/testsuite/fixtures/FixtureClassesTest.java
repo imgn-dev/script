@@ -218,4 +218,21 @@ class FixtureClassesTest {
         assertThat(new Flag("start").label()).isEqualTo("start");
         assertThat(new Pin(1, 2)).isInstanceOf(Marker.class).isEqualTo(new Pin(1, 2));
     }
+
+    @Test
+    void aStrictRecordRejectsNegativeValues() {
+        assertThat(new Strict(0).value()).isZero();
+        assertThatThrownBy(() -> new Strict(-1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("negative value: -1");
+    }
+
+    @Test
+    void aPlacementMayHaveNoOwnerAndNoTarget() {
+        var placement = new Placement("tower", new Position(1, 2, 3), null, null);
+
+        assertThat(placement.at()).isEqualTo(new Position(1, 2, 3));
+        assertThat(placement.owner()).isNull();
+        assertThat(placement.target()).isNull();
+    }
 }

@@ -8,7 +8,8 @@ import java.util.Map;
 /// script sees of a Java result or field, and what it may pass as a Java argument.
 ///
 /// Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`, `void` is unit, and the other
-/// primitives are [JavaPrimitiveType]s. A reference type is nullable (`T?`) when its nullness says so.
+/// primitives are [JavaPrimitiveType]s. A reference type is nullable (`T?`) when its nullness says so. A record
+/// declared or mapped as a struct is its struct, or an `Option` of it when nullable (milestone 4 design 8.2).
 public final class JavaTypes {
 
     private static final Map<Class<?>, Type> PRIMITIVE_TYPES = Map.of(
@@ -33,8 +34,9 @@ public final class JavaTypes {
             case JavaValueType.Declared declared -> new JavaClassType(declared.declaredClass());
             case JavaValueType.SeenAsDeclared seenAs -> new JavaClassType(seenAs.declaredSupertype());
             case JavaValueType.Opaque opaque -> new OpaqueType(opaque.opaqueClass());
+            case JavaValueType.StructRecord structRecord -> structType(structRecord);
         };
-        return withNullness(type, valueType);
+        return valueType instanceof JavaValueType.StructRecord ? type : withNullness(type, valueType);
     }
 
     /// Returns the type a value going to Java must be assignable to: an argument. An undeclared class accepts every
@@ -46,8 +48,9 @@ public final class JavaTypes {
             case JavaValueType.Declared declared -> new JavaClassType(declared.declaredClass());
             case JavaValueType.SeenAsDeclared seenAs -> new OpaqueType(seenAs.javaClass());
             case JavaValueType.Opaque opaque -> new OpaqueType(opaque.javaClass());
+            case JavaValueType.StructRecord structRecord -> structType(structRecord);
         };
-        return withNullness(type, valueType);
+        return valueType instanceof JavaValueType.StructRecord ? type : withNullness(type, valueType);
     }
 
     /// Returns the type of a call of `method`, a Java method or constructor: the type of its result (design 4.4), or
@@ -57,6 +60,13 @@ public final class JavaTypes {
         var valueType = resultType(method.result());
         var mapping = method.exceptionMapping();
         return mapping == null ? valueType : new ResultType(valueType, resultType(mapping.errorType()));
+    }
+
+    /// Returns the struct a record declared or mapped as a struct stands for, or an `Option` of it when the value
+    /// may be `null` (milestone 4 design 8.2).
+    private static Type structType(JavaValueType.StructRecord structRecord) {
+        var type = structRecord.record().struct().type();
+        return structRecord.nullable() ? new OptionType(type) : type;
     }
 
     private static Type primitiveType(Class<?> javaClass) {

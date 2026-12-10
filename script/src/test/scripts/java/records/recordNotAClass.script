@@ -1,0 +1,4 @@
+// A record mapped to a struct is no class to scripts: 'new' cannot name it.
+fn make() {
+    let position = new Position(1.0, 2.0, 3.0); // expect error E0229: unknown type 'Position'
+}

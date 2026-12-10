@@ -8,6 +8,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.StructSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayDeque;
 import org.jspecify.annotations.Nullable;
@@ -26,6 +27,8 @@ final class GlobalPathResolver {
 
     private static final String CONSTANT_DESCRIPTION = "a constant";
     private static final String CLASS_DESCRIPTION = "a class";
+
+    private static final String STRUCT_DESCRIPTION = "a struct";
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
@@ -99,6 +102,10 @@ final class GlobalPathResolver {
                 context.report(DiagnosticCode.NOT_A_VALUE, span, path, CLASS_DESCRIPTION);
                 yield new BoundExpression.ErrorExpression(span);
             }
+            case StructSignature _ -> {
+                context.report(DiagnosticCode.NOT_A_VALUE, span, path, STRUCT_DESCRIPTION);
+                yield new BoundExpression.ErrorExpression(span);
+            }
         };
     }
 
@@ -145,6 +152,7 @@ final class GlobalPathResolver {
             case ConstantSignature _ -> context.reportNotAssignable(span, path, CONSTANT_DESCRIPTION);
             case FunctionSignature _ -> context.reportNotAssignable(span, path, NameKind.FUNCTION.description());
             case ClassSignature _ -> context.reportNotAssignable(span, path, CLASS_DESCRIPTION);
+            case StructSignature _ -> context.reportNotAssignable(span, path, STRUCT_DESCRIPTION);
         }
         return null;
     }

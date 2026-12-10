@@ -75,7 +75,7 @@ final class TypeDeclarationBinder {
         for (var declaration : declarations) {
             var symbol = createSymbol(declaration);
             symbols.add(symbol);
-            if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
+            if (context.checkTypeDeclarable(declaration.name(), declaration.nameSpan())) {
                 context.scope().declare(symbol);
                 context.types().declareModuleType(symbol.name(), symbol.type());
                 declared.add(symbol);

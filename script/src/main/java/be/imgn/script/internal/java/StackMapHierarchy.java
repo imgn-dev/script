@@ -17,10 +17,11 @@ import java.util.Set;
 /// where two paths meet never names an undeclared class.
 ///
 /// It describes the compiler-runtime operand classes, [Exception] and [Throwable] (handler frames and `athrow`),
-/// the declared classes and the boundary types, built from their `Class` objects. The superclass of each is its
-/// nearest superclass among them, else [Object]: a real supertype, so the JVM's verifier, which uses the real
-/// hierarchy, accepts every frame. Interfaces are reported as interfaces, which the API merges to [Object]. Any
-/// other class is unknown, and fails the compilation: the resolver never falls back to looking classes up.
+/// the declared classes, the struct records (milestone 4 design 8.4) and the boundary types, built from their `Class`
+/// objects. The superclass of each is its nearest superclass among them, else [Object]: a real supertype, so the
+/// JVM's verifier, which uses the real hierarchy, accepts every frame. Interfaces are reported as interfaces, which
+/// the API merges to [Object]. Any other class is unknown, and fails the compilation: the resolver never falls back
+/// to looking classes up.
 final class StackMapHierarchy {
 
     private final ClassHierarchyResolver resolver;
@@ -33,7 +34,8 @@ final class StackMapHierarchy {
         this.superclasses = Map.copyOf(superclasses);
     }
 
-    /// Returns the hierarchy of an engine that declares `declaredClasses`, whose boundary types are
+    /// Returns the hierarchy of an engine that declares `declaredClasses` (struct records included), whose boundary
+    /// types are
     /// `boundaryTypes`.
     static StackMapHierarchy of(Collection<Class<?>> declaredClasses, Collection<Class<?>> boundaryTypes) {
         var described = new LinkedHashSet<Class<?>>(CompilerRuntime.operandClasses());
