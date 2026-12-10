@@ -66,7 +66,8 @@ final class ExpressionParser {
         return parseBinary(LOWEST_PRECEDENCE);
     }
 
-    /// Parses the condition of an `if` or `while`, where a `{` at the outer level opens the body (design 5.2).
+    /// Parses a head expression: the condition of an `if` or `while`, the iterable of a `for` or the scrutinee of a
+    /// `match`, where a `{` at the outer level opens the body or the arms (design 5.2).
     Expression parseCondition() {
         var wasInCondition = tokens.setInCondition(true);
         try {
@@ -333,6 +334,7 @@ final class ExpressionParser {
             case LEFT_PARENTHESIS -> parseParenthesized();
             case LEFT_BRACE -> tokens.inCondition() ? reportExpectedExpression() : parseBlockExpression();
             case IF_KEYWORD -> statements.parseIf();
+            case MATCH_KEYWORD -> statements.parseMatch();
             case NEW_KEYWORD -> parseNew();
             default -> parseLiteral();
         };

@@ -7,6 +7,7 @@ import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.syntax.Block;
 import be.imgn.script.internal.syntax.IfCondition;
 import be.imgn.script.internal.syntax.Pattern;
+import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
@@ -27,6 +28,9 @@ final class IfConditionBinder {
 
     /// The name of the pattern that matches the value of a call that returned.
     private static final String OK_NAME = "Ok";
+
+    /// The variants milestone 3's patterns name: those of `Result`.
+    private static final Set<String> RESULT_VARIANT_NAMES = Set.of(OK_NAME, "Err");
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
@@ -89,11 +93,25 @@ final class IfConditionBinder {
 
     /// Binds `let pattern = scrutinee`. The scrutinee must have a value, or be a call that maps exceptions to
     /// results; a pattern that cannot match it is reported, and its binding, if any, gets the error type, so that
-    /// its uses report nothing more. A script `Option` or `Result` value cannot be matched yet: its patterns come
-    /// later in milestone 4 (E0246).
+    /// its uses report nothing more. Only milestone 3's patterns are bound yet: a name, `_`, and `Ok` or `Err`
+    /// around a name or `_`. Any other pattern is reported (E0246) and binds nothing; so is a script `Option` or
+    /// `Result` value, whatever the pattern: their patterns come later in milestone 4.
     private BoundCondition bindLet(IfCondition.LetCondition letCondition) {
         var stackEmpty = context.stackEmpty();
         var scrutinee = expressions.bindScrutinee(letCondition.head());
+        var pattern = letCondition.pattern();
+        if (!isMilestoneThreePattern(pattern)) {
+            context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, pattern.span());
+            var wildcard = new Pattern.WildcardPattern(pattern.span());
+            return nonNullMatch(context.requireValue(scrutinee), wildcard, BuiltinType.ERROR);
+        }
+        return bindMilestoneThreePattern(letCondition, scrutinee, stackEmpty);
+    }
+
+    /// Binds `let pattern = scrutinee` whose pattern is one of milestone 3's, `scrutinee` being already bound where
+    /// the operand stack is empty if `stackEmpty`.
+    private BoundCondition bindMilestoneThreePattern(
+            IfCondition.LetCondition letCondition, BoundExpression scrutinee, boolean stackEmpty) {
         var pattern = letCondition.pattern();
         if (MappedCalls.isMappedCall(scrutinee)
                 && scrutinee.type() instanceof ResultType resultType
@@ -114,6 +132,23 @@ final class IfConditionBinder {
         return nonNullMatch(head, pattern, matchedType);
     }
 
+    /// Returns whether `pattern` is one of milestone 3's: a name, `_`, or `Ok` or `Err` around a name or `_`.
+    private static boolean isMilestoneThreePattern(Pattern pattern) {
+        return switch (pattern) {
+            case Pattern.BindingPattern _, Pattern.WildcardPattern _ -> true;
+            case Pattern.VariantPattern variant ->
+                variant.path().size() == 1
+                        && RESULT_VARIANT_NAMES.contains(variant.path().getFirst())
+                        && variant.arguments().size() == 1
+                        && isNameOrWildcard(variant.arguments().getFirst());
+            default -> false;
+        };
+    }
+
+    private static boolean isNameOrWildcard(Pattern pattern) {
+        return pattern instanceof Pattern.BindingPattern || pattern instanceof Pattern.WildcardPattern;
+    }
+
     /// Returns the test of a nullable `head` against `pattern`, whose binding, if any, has the type `matchedType`.
     private static BoundCondition nonNullMatch(BoundExpression head, Pattern pattern, Type matchedType) {
         var scrutinee = new LocalVariable(SCRUTINEE_NAME, head.type(), LocalKind.HIDDEN, head.span());
@@ -125,9 +160,9 @@ final class IfConditionBinder {
     private BoundCondition bindResultMatch(
             BoundExpression head, ResultType resultType, Pattern.VariantPattern variant) {
         var member = MappedCalls.memberOf(head);
-        var isOk = variant.name().equals(OK_NAME);
+        var isOk = variant.path().getFirst().equals(OK_NAME);
         var boundType = isOk ? resultType.valueType() : resultType.errorType();
-        if (boundType == BuiltinType.UNIT && variant.inner() instanceof Pattern.BindingPattern binding) {
+        if (boundType == BuiltinType.UNIT && variant.arguments().getFirst() instanceof Pattern.BindingPattern binding) {
             context.report(DiagnosticCode.OK_OF_VOID, binding.span(), MappedCalls.displayName(member));
             boundType = BuiltinType.ERROR;
         }
@@ -173,7 +208,8 @@ final class IfConditionBinder {
             case Pattern.BindingPattern binding ->
                 new LocalVariable(binding.name(), type, LocalKind.LET, binding.span());
             case Pattern.WildcardPattern _ -> null;
-            case Pattern.VariantPattern variant -> bindingOf(variant.inner(), type);
+            case Pattern.VariantPattern variant -> bindingOf(variant.arguments().getFirst(), type);
+            default -> throw new IllegalArgumentException("not a pattern of milestone 3: " + pattern);
         };
     }
 }

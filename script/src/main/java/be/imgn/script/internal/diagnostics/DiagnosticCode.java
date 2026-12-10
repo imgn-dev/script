@@ -32,6 +32,7 @@ public enum DiagnosticCode {
     ONLY_FUNCTIONS_EXPORTED("E0108", "only functions can be exported"),
     RANGES_CHAINED("E0109", "ranges cannot be chained"),
     TYPE_NOT_AT_TOP_LEVEL("E0110", "types can only be declared at the top level of a module"),
+    EXPECTED_PATTERN("E0111", "expected a pattern, found %s"),
     METHOD_WITHOUT_SELF("E0112", "a method must take 'self' as its first parameter"),
     SELF_MISPLACED("E0113", "'self' can only be the first parameter of a method or a parameter of an operator"),
     TYPE_WITHOUT_MEMBERS("E0114", "'%s' needs at least one %s"),

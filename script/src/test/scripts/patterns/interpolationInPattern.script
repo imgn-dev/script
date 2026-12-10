@@ -1,0 +1,4 @@
+// A string pattern is a plain literal: a string with interpolations is not a pattern.
+let name = "Aria";
+let greeting: string? = "Hello Aria";
+if let "Hello ${name}" = greeting { } // expect error E0111: expected a pattern, found interpolated string

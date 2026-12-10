@@ -191,13 +191,13 @@ class ParserTest {
 
     @Test
     void laterOperatorsAndKeywordsAreSyntaxErrors() {
-        parse("print(1?);\nmatch x;\nprint(_);");
+        parse("print(1?);\nstart x;\nprint(_);");
 
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly(
                         "expected ')', found '?'",
-                        "expected an expression, found 'match'",
+                        "expected an expression, found 'start'",
                         "expected an expression, found '_'");
     }
 
@@ -631,30 +631,152 @@ class ParserTest {
     @CsvSource(
             delimiterString = " ~ ",
             value = {
-                "if let 1 = x { } ~ 8",
-                "if let a.b = x { } ~ 8",
-                "if let Some(y) = x { } ~ 8",
-                "if let Ok(y) | Err(y) = x { } ~ 8",
-                "if let Point { y, .. } = x { } ~ 8",
-                "if let 1 { } ~ 8"
+                "x ~ x",
+                "_ ~ _",
+                "1 ~ 1",
+                "-1 ~ -1",
+                "-2147483648 ~ -2147483648",
+                "0x10 ~ 16",
+                "1.5 ~ 1.5",
+                "-0.0 ~ -0.0",
+                "true ~ true",
+                "\"north\" ~ \"north\"",
+                "null ~ null",
+                "i32.max ~ i32.max",
+                "-f32.infinity ~ -f32.infinity",
+                "1..=5 ~ (1 ..= 5)",
+                "0.0..1.0 ~ (0.0 .. 1.0)",
+                "\"a\"..=\"m\" ~ (\"a\" ..= \"m\")",
+                "i32.min..-1 ~ (i32.min .. -1)",
+                "0..=i32.max ~ (0 ..= i32.max)",
+                "Hero hero ~ Hero hero",
+                "Hero _ ~ Hero _",
+                "string s ~ string s",
+                "Option<Option<i32>> o ~ Option<Option<i32>> o",
+                "Direction.NORTH ~ Direction.NORTH",
+                "a.b ~ a.b",
+                "Point { x, y: 0.0, .. } ~ Point {x, y: 0.0, ..}",
+                "Point { .. } ~ Point {..}",
+                "Point {} ~ Point {}",
+                "Outcome.Hit { damage, } ~ Outcome.Hit {damage}",
+                "Point { x: Some(Hero h), y } ~ Point {x: Some(Hero h), y}",
+                "Some(Some(x)) ~ Some(Some(x))",
+                "Ok() ~ Ok()",
+                "Hit(a, b,) ~ Hit(a, b)",
+                "Outcome.Heal(_) ~ Outcome.Heal(_)",
+                "a | b | c ~ (a | b | c)",
+                "Ok(text) | Err(text) ~ (Ok(text) | Err(text))",
+                "Some(1 | 2) ~ Some((1 | 2))",
+                "Line { head: Point { x: 0, .. }, .. } ~ Line {head: Point {x: 0, ..}, ..}"
             })
-    void anUnsupportedPatternIsReportedOnceAndItsStatementDropped(String source, int column) {
-        var module = parse(source + "\nprint(1);");
+    void everyPatternFormParses(String pattern, String expectedPattern) {
+        var module = parse("if let " + pattern + " = x { }");
 
-        assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
-            assertThat(diagnostic.code()).isEqualTo("E0246");
-            assertThat(diagnostic.location().column()).isEqualTo(column);
-        });
-        assertThat(module.items())
-                .singleElement()
-                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo("print(1);"));
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("if let " + expectedPattern + " = x {}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "match x { 1 => a, _ => b } ~ match x {1 => a, _ => b}",
+                "match x { 1 => a, _ => b, } ~ match x {1 => a, _ => b}",
+                "match x { 1 => { a } _ => { b } } ~ match x {1 => {a}, _ => {b}}",
+                "match x { 1 => { a }, _ => b } ~ match x {1 => {a}, _ => b}",
+                "match x { n if n > 0 => n, _ => 0 } ~ match x {n if (n > 0) => n, _ => 0}",
+                "match x { p if p == Point { x } => 1 } ~ match x {p if (p == Point {x}) => 1}",
+                "match x { Point { x, .. } => x } ~ match x {Point {x, ..} => x}",
+                "match x { } ~ match x {}",
+                "match (Point { x }) { _ => 1 } ~ match [Point {x}] {_ => 1}",
+                "match a + 1 { _ => 1 } ~ match (a + 1) {_ => 1}",
+                "match x { _ => match y { _ => 1 } } ~ match x {_ => match y {_ => 1}}",
+                "let v = match x { _ => 1 }; ~ let v = match x {_ => 1};",
+                "print(match x { _ => 1 }); ~ print(match x {_ => 1});",
+                "if match x { _ => true } { } ~ if match x {_ => true} {}",
+                "{ match x { _ => 1 } } ~ {match x {_ => 1}}",
+                "{ match x { _ => f() } print(1); } ~ {match x {_ => f()} print(1);}"
+            })
+    void matchExpressionsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(1);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
     }
 
     @Test
-    void aPatternWithoutEqualSignIsAMissingEqualSign() {
-        parse("if let x { y = 1; }");
+    void aMatchStartingAStatementIsAStatementWithoutSemicolon() {
+        var module = parse("match x { _ => f() }\nprint(1);");
 
-        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '=', found '{'");
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(2).first().isInstanceOf(Statement.MatchStatement.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "match x { _ => { a } + 1 } ~ expected a pattern, found '+'",
+                "match x { 1 => a 2 => b } ~ expected ',' or '}', found integer literal",
+                "match x { 1 a } ~ expected '=>', found identifier 'a'",
+                "match Point { x } { } ~ expected '=>', found '}'",
+                "match speed; ~ expected '{', found ';'",
+                "if let = x { } ~ expected a pattern, found '='",
+                "if let 1 { } ~ expected '=', found '{'",
+                "if let \"a${b}\" = x { } ~ expected a pattern, found interpolated string",
+                "if let -x = y { } ~ expected a number, found identifier 'x'",
+                "if let 2147483648 = y { } ~ integer literal '2147483648' is out of range for 'i32'",
+                "if let 1.. = y { } ~ expected a pattern, found '='",
+                "if let Hero<i32> = y { } ~ expected an identifier, found '='",
+                "if let Point { x y } = p { } ~ expected ':', ',' or '}', found identifier 'y'",
+                "if let Point { x: 1 y } = p { } ~ expected ',' or '}', found identifier 'y'",
+                "if let Point { 1 } = p { } ~ expected an identifier, '..' or '}', found integer literal",
+                "if let Point { .., x } = p { } ~ expected '}', found ','",
+                "if let Some(x = y { } ~ expected ')', found '='"
+            })
+    void malformedPatternsAndMatchesAreReportedOnce(String source, String message) {
+        parse(source);
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly(message);
+    }
+
+    @Test
+    void aMissingPatternIsReportedAfterThePreviousToken() {
+        parse("if let = x { }");
+
+        assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
+            assertThat(diagnostic.code()).isEqualTo("E0111");
+            assertThat(diagnostic.location().column()).isEqualTo(7);
+        });
+    }
+
+    @Test
+    void aBlockMistakenForAStructPatternIsSkippedToItsClosingBrace() {
+        var module = parse("if let text {\n    print(1);\n}\nprint(2);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ':', ',' or '}', found '('");
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo("print(2);"));
+    }
+
+    @Test
+    void aMatchWithAnErrorInItsArmsIsSkippedToItsClosingBrace() {
+        var module = parse("{\n    match x {\n        + => 1,\n        _ => { 2 }\n    }\n    print(1);\n}");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected a pattern, found '+'");
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo("{print(1);}"));
+    }
+
+    @Test
+    void patternsNestOnlyAsDeeplyAsTheNestingLimitAllows() {
+        var depth = TokenStream.MAXIMUM_NESTING_DEPTH + 1;
+        parse("if let " + "Some(".repeat(depth) + "x" + ")".repeat(depth) + " = y { }\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0105");
     }
 
     @Test
@@ -771,7 +893,7 @@ class ParserTest {
 
     @Test
     void aStatementStartingWithAnUnexpectedTokenIsSkippedWhole() {
-        var module = parse("match 1 + 2;\nprint(3);");
+        var module = parse("start 1 + 2;\nprint(3);");
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
         assertThat(module.items()).hasSize(1);

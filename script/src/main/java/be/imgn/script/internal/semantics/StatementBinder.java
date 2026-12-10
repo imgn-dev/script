@@ -61,11 +61,14 @@ final class StatementBinder {
                 context.isAtTopLevel() ? ConstantBinder.noCode(declaration) : constants.bindInBlock(declaration);
             case Statement.Assignment assignment -> assignments.bind(assignment);
             case Statement.IfStatement ifStatement -> bindIfStatement(ifStatement.ifExpression());
+            case Statement.MatchStatement matchStatement ->
+                new BoundStatement.ExpressionStatement(
+                        expressions.bindMatch(matchStatement.match()), matchStatement.span());
             case Statement.WhileStatement whileStatement -> bindWhile(whileStatement);
             case Statement.ForStatement forStatement -> bindFor(forStatement);
-            case Statement.BreakStatement _, Statement.ContinueStatement _ -> bindJump(statement);
             case Statement.BlockStatement block -> new BoundStatement.BlockStatement(bindStatementBlock(block.block()));
-            case Statement.ReturnStatement returnStatement -> bindReturn(returnStatement);
+            case Statement.BreakStatement _, Statement.ContinueStatement _, Statement.ReturnStatement _ ->
+                bindJump(statement);
         };
     }
 
@@ -264,9 +267,12 @@ final class StatementBinder {
         return new RangeBounds(error, error, false);
     }
 
-    /// Binds `break` or `continue`: it targets the innermost loop, which it may not reach by leaving a block or `if`
-    /// used as a value (design 5.4).
+    /// Binds `return` ([#bindReturn(Statement.ReturnStatement)]), or `break` or `continue`: it targets the innermost
+    /// loop, which it may not reach by leaving a block or `if` used as a value (design 5.4).
     private BoundStatement bindJump(Statement jump) {
+        if (jump instanceof Statement.ReturnStatement returnStatement) {
+            return bindReturn(returnStatement);
+        }
         var isBreak = jump instanceof Statement.BreakStatement;
         var keyword = isBreak ? "break" : "continue";
         var loop = context.innermostLoop();

@@ -1,7 +1,7 @@
-// A pattern without '=', or an '=' without a pattern, is a syntax error.
+// A pattern without '=' or an '=' without a pattern is a syntax error; 'text {' starts a struct pattern.
 let maybe: string? = "a";
-if let text { // expect error E0102 at 3:12: expected '=', found '{'
-    print(1);
+if let text {
+    print(1); // expect error E0102 at 4:10: expected ':', ',' or '}', found '('
 }
-if let = maybe { } // expect error E0102 at 6:7: expected an identifier, found '='
+if let = maybe { } // expect error E0111 at 6:7: expected a pattern, found '='
 if let Ok(text) maybe { } // expect error E0102 at 7:16: expected '=', found identifier 'maybe'

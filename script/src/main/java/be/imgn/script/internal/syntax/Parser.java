@@ -6,6 +6,8 @@ import be.imgn.script.internal.syntax.Expression.BlockExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.IfArm;
 import be.imgn.script.internal.syntax.Expression.IfExpression;
+import be.imgn.script.internal.syntax.Expression.MatchArm;
+import be.imgn.script.internal.syntax.Expression.MatchExpression;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
 import be.imgn.script.internal.syntax.FunctionDeclaration.Parameter;
 import be.imgn.script.internal.syntax.Statement.Assignment;
@@ -16,6 +18,7 @@ import be.imgn.script.internal.syntax.Statement.ContinueStatement;
 import be.imgn.script.internal.syntax.Statement.ExpressionStatement;
 import be.imgn.script.internal.syntax.Statement.ForStatement;
 import be.imgn.script.internal.syntax.Statement.IfStatement;
+import be.imgn.script.internal.syntax.Statement.MatchStatement;
 import be.imgn.script.internal.syntax.Statement.ReturnStatement;
 import be.imgn.script.internal.syntax.Statement.VariableDeclaration;
 import be.imgn.script.internal.syntax.Statement.WhileStatement;
@@ -49,7 +52,7 @@ public final class Parser {
         this.source = source;
         this.tokens = new TokenStream(source, tokens, diagnostics);
         this.expressions = new ExpressionParser(this.tokens, this);
-        this.patterns = new PatternParser(this.tokens);
+        this.patterns = new PatternParser(this.tokens, this);
     }
 
     /// Parses `tokens`, which must end with [TokenKind#END_OF_FILE], and reports syntax errors to `diagnostics`.
@@ -525,6 +528,7 @@ public final class Parser {
         return switch (tokens.currentKind()) {
             case CONST_KEYWORD, LET_KEYWORD, VAR_KEYWORD -> parseDeclaration();
             case IF_KEYWORD -> new IfStatement(parseIf());
+            case MATCH_KEYWORD -> new MatchStatement(parseMatch());
             case WHILE_KEYWORD -> parseWhile();
             case FOR_KEYWORD -> parseFor();
             case BREAK_KEYWORD -> new BreakStatement(parseJump());
@@ -597,7 +601,8 @@ public final class Parser {
 
     /// Parses `<type, ...>` into `arguments` and returns the span of its `>`, or `null` after a syntax error. A token
     /// that begins with `>` closes the list with its first character (see [TokenStream#splitGreater()]).
-    private @Nullable SourceSpan parseTypeArguments(List<TypeSyntax> arguments) {
+    @Nullable
+    SourceSpan parseTypeArguments(List<TypeSyntax> arguments) {
         tokens.advance();
         if (!tokens.enterNesting()) {
             tokens.reportNestedTooDeeply();
@@ -745,9 +750,88 @@ public final class Parser {
         }
         var keyword = tokens.advance();
         var pattern = patterns.parse();
+        if (tokens.statementHasError() && !tokens.at(TokenKind.EQUAL)) {
+            // Without its '=', what follows a broken pattern may be anything, such as the arm's block mistaken for
+            // the braces of a struct pattern: it is left to the statement's recovery rather than parsed.
+            var span = keyword.span().to(tokens.previous().span());
+            return new IfCondition.LetCondition(pattern, new ErrorExpression(span), span);
+        }
         tokens.expect(TokenKind.EQUAL);
         var scrutinee = expressions.parseCondition();
         return new IfCondition.LetCondition(pattern, scrutinee, keyword.span().to(scrutinee.span()));
+    }
+
+    /// Parses a `match` (milestone 4 design 4.1): its scrutinee, a head expression, then its arms between braces.
+    /// An arm whose body is a block ends at the block's `}` and may be followed by a `,`; any other body needs
+    /// a `,` unless the arm is the last. After a syntax error in its arms, the parser skips past the `}` that
+    /// closes them. The whole `match` is one level of nesting.
+    MatchExpression parseMatch() {
+        var keyword = tokens.advance();
+        if (!tokens.enterNesting()) {
+            tokens.reportNestedTooDeeply();
+            return new MatchExpression(new ErrorExpression(keyword.span()), List.of(), keyword.span());
+        }
+        try {
+            var scrutinee = expressions.parseCondition();
+            if (tokens.statementHasError()
+                    || tokens.expect(TokenKind.LEFT_BRACE).kind() != TokenKind.LEFT_BRACE) {
+                return new MatchExpression(scrutinee, List.of(), keyword.span().to(scrutinee.span()));
+            }
+            var wasInCondition = tokens.setInCondition(false);
+            try {
+                return parseMatchArms(keyword, scrutinee);
+            } finally {
+                tokens.setInCondition(wasInCondition);
+            }
+        } finally {
+            tokens.exitNesting();
+        }
+    }
+
+    /// Parses the arms of the `match` that starts with `keyword`, after its `{`, and its closing `}`.
+    private MatchExpression parseMatchArms(Token keyword, Expression scrutinee) {
+        var arms = new ArrayList<MatchArm>();
+        while (!tokens.at(TokenKind.RIGHT_BRACE) && !tokens.at(TokenKind.END_OF_FILE) && !tokens.statementHasError()) {
+            var arm = parseMatchArm();
+            arms.add(arm);
+            var blockBody = arm.body() instanceof BlockExpression;
+            if (tokens.at(TokenKind.COMMA)) {
+                tokens.advance();
+            } else if (!blockBody && !tokens.at(TokenKind.RIGHT_BRACE)) {
+                reportExpectedArmEnd();
+            }
+        }
+        if (tokens.statementHasError()) {
+            if (!tokens.abandoned()) {
+                tokens.skipRestOfBody();
+            }
+            return new MatchExpression(
+                    scrutinee, arms, keyword.span().to(tokens.previous().span()));
+        }
+        var closing = tokens.expect(TokenKind.RIGHT_BRACE);
+        return new MatchExpression(scrutinee, arms, keyword.span().to(closing.span()));
+    }
+
+    /// Parses `pattern [if guard] => body`. A body that starts with `{` is a block, which ends the arm.
+    private MatchArm parseMatchArm() {
+        var pattern = patterns.parse();
+        Expression guard = null;
+        if (tokens.at(TokenKind.IF_KEYWORD)) {
+            tokens.advance();
+            guard = expressions.parseExpression();
+        }
+        tokens.expect(TokenKind.FAT_ARROW);
+        var body = tokens.at(TokenKind.LEFT_BRACE) ? new BlockExpression(parseBlock()) : expressions.parseExpression();
+        return new MatchArm(pattern, guard, body, pattern.span().to(body.span()));
+    }
+
+    /// Reports that an arm whose body is not a block is followed by neither `,` nor the `}` of its `match`.
+    private void reportExpectedArmEnd() {
+        tokens.report(
+                DiagnosticCode.EXPECTED_TOKEN,
+                SourceSpan.emptyAt(tokens.previous().span().end()),
+                "',' or '}'",
+                tokens.current().describe());
     }
 
     /// Parses a block. An expression before the closing `}` without a `;`, and a block or `if` statement that ends the
@@ -798,10 +882,10 @@ public final class Parser {
     }
 
     /// Returns whether the statement just parsed, the last of its block, is the block's trailing expression: an
-    /// expression written without `;`, or a block or `if` statement.
+    /// expression written without `;`, or a block, `if` or `match` statement.
     private boolean endsBlockWithValue(Statement statement) {
         return switch (statement) {
-            case BlockStatement _, IfStatement _ -> true;
+            case BlockStatement _, IfStatement _, MatchStatement _ -> true;
             case ExpressionStatement _ -> tokens.previous().kind() != TokenKind.SEMICOLON;
             default -> false;
         };
@@ -811,6 +895,7 @@ public final class Parser {
         return switch (statement) {
             case BlockStatement block -> new BlockExpression(block.block());
             case IfStatement ifStatement -> ifStatement.ifExpression();
+            case MatchStatement matchStatement -> matchStatement.match();
             case ExpressionStatement expressionStatement -> expressionStatement.expression();
             default -> throw new IllegalArgumentException("not a trailing expression: " + statement);
         };

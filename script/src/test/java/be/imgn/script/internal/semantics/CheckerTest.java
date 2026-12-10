@@ -981,6 +981,53 @@ class CheckerTest {
                         new Dependency("gold", new VariableSignature(BuiltinType.I32, false)));
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "1",
+                "a.b",
+                "Some(y)",
+                "Ok(y) | Err(y)",
+                "Point { y, .. }",
+                "Hero hero",
+                "Ok(1)",
+                "Ok()",
+                "Ok(a, b)"
+            })
+    void anIfLetPatternBeyondMilestoneThreesIsNotSupportedYet(String pattern) {
+        check("let x: string? = \"a\";\nif let " + pattern + " = x { }");
+
+        assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
+            assertThat(diagnostic.code()).isEqualTo("E0246");
+            assertThat(diagnostic.location().line()).isEqualTo(2);
+            assertThat(diagnostic.location().column()).isEqualTo(8);
+        });
+    }
+
+    @Test
+    void theScrutineeOfAnUnsupportedIfLetPatternIsStillBound() {
+        check("if let 1 = missing { }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactlyInAnyOrder(
+                        tuple("E0246", "this pattern is not supported until milestone 4"),
+                        tuple("E0201", "unknown name 'missing'"));
+    }
+
+    @Test
+    void everyArmPatternOfAMatchIsNotSupportedYetAndItsScrutineeIsBound() {
+        check("let v = match missing { 1 => 2, _ => 3 };\nprint(v);");
+
+        assertThat(diagnostics)
+                .extracting(diagnostic -> diagnostic.location().column() + ": " + diagnostic.message())
+                .containsExactly(
+                        "15: unknown name 'missing'",
+                        "25: this pattern is not supported until milestone 4",
+                        "33: this pattern is not supported until milestone 4");
+    }
+
     private BoundModule check(String text) {
         return check(text, GlobalScope.EMPTY);
     }

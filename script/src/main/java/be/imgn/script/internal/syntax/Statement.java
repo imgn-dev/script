@@ -42,6 +42,15 @@ public sealed interface Statement extends TopLevelItem {
         }
     }
 
+    /// A `match` that starts a statement, which needs no `;`, as an `if` statement.
+    record MatchStatement(Expression.MatchExpression match) implements Statement {
+
+        @Override
+        public SourceSpan span() {
+            return match.span();
+        }
+    }
+
     record WhileStatement(Expression condition, Block body, SourceSpan span) implements Statement {}
 
     /// `for name in iterable { body }`; the checker requires the iterable to be a range.

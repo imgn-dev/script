@@ -18,7 +18,7 @@ public sealed interface Expression {
     /// A prefix or binary operator applied to operands.
     sealed interface Operation extends Expression {}
 
-    /// A block or an `if` used where an expression is expected.
+    /// A block, an `if` or a `match` used where an expression is expected.
     sealed interface ControlExpression extends Expression {}
 
     /// An `i32` literal, already negated when a `-` was written directly before it
@@ -65,6 +65,22 @@ public sealed interface Expression {
             arms = List.copyOf(arms);
         }
     }
+
+    /// `match scrutinee { arms }` (milestone 4 design 4.4): the scrutinee is evaluated once, then the arms are tried
+    /// in order. It is a control expression, like `if`, so that its arms and guards are positions of the operand
+    /// stack where the `match` stands.
+    record MatchExpression(Expression scrutinee, List<MatchArm> arms, SourceSpan span) implements ControlExpression {
+
+        public MatchExpression {
+            arms = List.copyOf(arms);
+        }
+    }
+
+    /// One arm of a [MatchExpression]: `pattern => body` or `pattern if guard => body`. A body written as a block is a
+    /// [BlockExpression].
+    ///
+    /// @param guard the `bool` expression after `if`, or `null` without one
+    record MatchArm(Pattern pattern, @Nullable Expression guard, Expression body, SourceSpan span) {}
 
     /// One arm of an [IfExpression]: a condition, a `bool` expression or an `if let` pattern, and the block that runs
     /// when it holds.

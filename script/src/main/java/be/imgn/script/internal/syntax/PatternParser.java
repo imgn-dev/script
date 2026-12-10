@@ -1,153 +1,364 @@
 package be.imgn.script.internal.syntax;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.syntax.Pattern.AlternativePattern;
 import be.imgn.script.internal.syntax.Pattern.BindingPattern;
+import be.imgn.script.internal.syntax.Pattern.FieldPattern;
+import be.imgn.script.internal.syntax.Pattern.LiteralPattern;
+import be.imgn.script.internal.syntax.Pattern.NullPattern;
+import be.imgn.script.internal.syntax.Pattern.NumericConstantPattern;
+import be.imgn.script.internal.syntax.Pattern.PathPattern;
+import be.imgn.script.internal.syntax.Pattern.RangePattern;
+import be.imgn.script.internal.syntax.Pattern.StructPattern;
+import be.imgn.script.internal.syntax.Pattern.TypePattern;
 import be.imgn.script.internal.syntax.Pattern.VariantPattern;
 import be.imgn.script.internal.syntax.Pattern.WildcardPattern;
-import java.util.EnumSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
-/// Parses the pattern of an `if let` (milestone 3 design 4.6): a name, `_`, or `Ok` or `Err` followed by one
-/// parenthesised name or `_`. Any other pattern of `docs/language/16-grammar-summary.md` 16 is reported as not
-/// supported until milestone 4 (E0246), and parsing resumes at the `=` after it.
+/// Parses patterns (milestone 4 design 4.1): alternatives of single patterns, which nest through the parentheses of
+/// variants and the fields of structs. The parser only builds the tree; what a name or a path means, and whether a
+/// pattern fits its value, is the binder's concern.
 ///
-/// The supported patterns are a few tokens long, so they are recognised by looking ahead before anything is consumed:
-/// what is not one of them can then be skipped up to its `=`, or left in place when no `=` follows.
+/// After a syntax error the pattern parsed so far is returned, or a [WildcardPattern] in place of the erroneous
+/// part: the statement that holds it has an error, so it is dropped and the pattern is never bound.
 final class PatternParser {
 
-    /// The variants a pattern can name in milestone 3: those of `Result`.
-    private static final Set<String> VARIANT_NAMES = Set.of("Ok", "Err");
+    /// The types whose numeric constants are patterns (`i32.max`, `f32.nan`).
+    private static final Set<String> NUMERIC_TYPE_NAMES = Set.of("i32", "f32");
 
-    /// The length in tokens of a variant pattern: its name, `(`, the inner name or `_`, and `)`.
-    private static final int VARIANT_PATTERN_LENGTH = 4;
+    /// The length in tokens of a numeric constant: the type's name, `.` and the constant's name.
+    private static final int NUMERIC_CONSTANT_LENGTH = 3;
 
-    /// The distance [#distanceToEqualSign()] returns when no `=` follows the pattern.
-    private static final int NOT_FOUND = -1;
+    /// The magnitude of `i32.min`, the one integer literal that is only valid directly after a `-`.
+    private static final long MINIMUM_I32_MAGNITUDE = 2_147_483_648L;
 
-    /// The tokens a pattern of `docs/language/16-grammar-summary.md` 16 is made of, besides brackets. The `=` after
-    /// an unsupported pattern is looked for through these only, so that the `=` of a later statement is never taken
-    /// for the pattern's.
-    private static final Set<TokenKind> PATTERN_TOKENS = EnumSet.of(
-            TokenKind.IDENTIFIER,
-            TokenKind.UNDERSCORE,
-            TokenKind.INTEGER_LITERAL,
-            TokenKind.FLOAT_LITERAL,
-            TokenKind.STRING_LITERAL,
-            TokenKind.TRUE_KEYWORD,
-            TokenKind.FALSE_KEYWORD,
-            TokenKind.NULL_KEYWORD,
-            TokenKind.MINUS,
-            TokenKind.DOT,
-            TokenKind.DOT_DOT,
-            TokenKind.DOT_DOT_EQUAL,
-            TokenKind.PIPE,
-            TokenKind.COMMA,
-            TokenKind.COLON);
+    /// How E0111 names a string literal with interpolations, which is not a pattern.
+    private static final String INTERPOLATED_STRING = "interpolated string";
+
+    /// What may follow a field name in a struct pattern.
+    private static final String AFTER_FIELD_NAME = "':', ',' or '}'";
+
+    /// What may follow a field's pattern in a struct pattern.
+    private static final String AFTER_FIELD_PATTERN = "',' or '}'";
+
+    /// What may start a field of a struct pattern, or end it.
+    private static final String FIELD_START = "an identifier, '..' or '}'";
 
     private final TokenStream tokens;
+    private final Parser parser;
 
-    PatternParser(TokenStream tokens) {
+    PatternParser(TokenStream tokens, Parser parser) {
         this.tokens = tokens;
+        this.parser = parser;
     }
 
-    /// Parses the pattern before the `=` of an `if let` and leaves the parser on that `=`, or where the `=` is
-    /// missing. A pattern that is not supported is reported and skipped; the statement then has an error and is
-    /// dropped, so the [WildcardPattern] returned in its place is never bound.
+    /// Parses a pattern, with its alternatives, and leaves the parser on the token after it. Each call is one level
+    /// of nesting.
     Pattern parse() {
-        var supportedLength = supportedPatternLength();
-        if (supportedLength > 0 && tokens.peek(supportedLength).kind() == TokenKind.EQUAL) {
-            return consumeSupported(supportedLength);
+        if (!tokens.enterNesting()) {
+            tokens.reportNestedTooDeeply();
+            return new WildcardPattern(tokens.current().span());
         }
-        var equalDistance = distanceToEqualSign();
-        if (equalDistance > 0) {
-            return skipUnsupported(equalDistance);
-        }
-        if (supportedLength > 0) {
-            // A supported pattern without its '=': the caller reports the missing '='.
-            return consumeSupported(supportedLength);
-        }
-        return reportMissingOrUnsupported(equalDistance);
-    }
-
-    /// Returns the length in tokens of the supported pattern at the current token, or 0 if there is none.
-    private int supportedPatternLength() {
-        if (isNameOrWildcard(tokens.peek(0)) && tokens.peek(1).kind() != TokenKind.LEFT_PARENTHESIS) {
-            return 1;
-        }
-        var isVariant = tokens.peek(0).kind() == TokenKind.IDENTIFIER
-                && VARIANT_NAMES.contains(tokens.peek(0).text())
-                && tokens.peek(1).kind() == TokenKind.LEFT_PARENTHESIS
-                && isNameOrWildcard(tokens.peek(2))
-                && tokens.peek(VARIANT_PATTERN_LENGTH - 1).kind() == TokenKind.RIGHT_PARENTHESIS;
-        return isVariant ? VARIANT_PATTERN_LENGTH : 0;
-    }
-
-    private static boolean isNameOrWildcard(Token token) {
-        return token.kind() == TokenKind.IDENTIFIER || token.kind() == TokenKind.UNDERSCORE;
-    }
-
-    /// Consumes the supported pattern of `length` tokens at the current token.
-    private Pattern consumeSupported(int length) {
-        if (length == 1) {
-            return nameOrWildcard(tokens.advance());
-        }
-        var name = tokens.advance();
-        tokens.advance();
-        var inner = nameOrWildcard(tokens.advance());
-        var closing = tokens.advance();
-        return new VariantPattern(name.text(), name.span(), inner, name.span().to(closing.span()));
-    }
-
-    private static Pattern nameOrWildcard(Token token) {
-        return token.kind() == TokenKind.UNDERSCORE
-                ? new WildcardPattern(token.span())
-                : new BindingPattern(token.text(), token.span());
-    }
-
-    /// Returns how many tokens ahead of the current one the `=` after a pattern is, skipping balanced brackets and the
-    /// tokens patterns are made of, or [#NOT_FOUND] if another token comes first.
-    private int distanceToEqualSign() {
-        var depth = 0;
-        for (var distance = 0; ; distance++) {
-            var kind = tokens.peek(distance).kind();
-            if (kind == TokenKind.EQUAL && depth == 0) {
-                return distance;
-            }
-            depth += bracketChange(kind);
-            var isPatternToken = PATTERN_TOKENS.contains(kind) || bracketChange(kind) != 0;
-            if (depth < 0 || !isPatternToken) {
-                return NOT_FOUND;
-            }
+        try {
+            return parseAlternatives();
+        } finally {
+            tokens.exitNesting();
         }
     }
 
-    private static int bracketChange(TokenKind kind) {
-        return switch (kind) {
-            case LEFT_PARENTHESIS, LEFT_BRACE, LEFT_BRACKET -> 1;
-            case RIGHT_PARENTHESIS, RIGHT_BRACE, RIGHT_BRACKET -> -1;
-            default -> 0;
+    private Pattern parseAlternatives() {
+        var first = parseSingle();
+        if (!tokens.at(TokenKind.PIPE)) {
+            return first;
+        }
+        var alternatives = new ArrayList<Pattern>();
+        alternatives.add(first);
+        while (tokens.at(TokenKind.PIPE) && !tokens.statementHasError()) {
+            tokens.advance();
+            alternatives.add(parseSingle());
+        }
+        return new AlternativePattern(
+                alternatives, first.span().to(alternatives.getLast().span()));
+    }
+
+    private Pattern parseSingle() {
+        var token = tokens.current();
+        return switch (token.kind()) {
+            case UNDERSCORE -> new WildcardPattern(tokens.advance().span());
+            case NULL_KEYWORD -> new NullPattern(tokens.advance().span());
+            case IDENTIFIER -> parseNamed();
+            case INTEGER_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE_KEYWORD, FALSE_KEYWORD, MINUS ->
+                parseRangeFrom(parseLiteral());
+            case STRING_START -> reportInterpolatedString();
+            default -> reportExpectedPattern();
         };
     }
 
-    /// Reports the unsupported pattern made of the `length` tokens at the current token, and skips it.
-    private Pattern skipUnsupported(int length) {
-        var span = tokens.current().span().to(tokens.peek(length - 1).span());
-        tokens.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, span);
-        for (var index = 0; index < length; index++) {
+    /// Parses a pattern that starts with a name: a type pattern, a numeric constant, or a path pattern.
+    private Pattern parseNamed() {
+        var next = tokens.peek(1).kind();
+        if (next == TokenKind.IDENTIFIER || next == TokenKind.UNDERSCORE || next == TokenKind.LESS) {
+            return parseTypePattern();
+        }
+        if (atNumericConstant()) {
+            return parseRangeFrom(parseNumericConstant(tokens.current(), false));
+        }
+        return parsePathPattern();
+    }
+
+    /// Parses a path, then the variant or struct pattern it starts, if any: a single name alone is a binding, a
+    /// longer path a path pattern.
+    private Pattern parsePathPattern() {
+        var first = tokens.current();
+        var path = parsePath();
+        if (!tokens.statementHasError() && tokens.at(TokenKind.LEFT_PARENTHESIS)) {
+            return parseVariant(path, first);
+        }
+        if (!tokens.statementHasError() && tokens.at(TokenKind.LEFT_BRACE)) {
+            return parseStruct(path, first);
+        }
+        var span = first.span().to(tokens.previous().span());
+        return path.size() == 1 ? new BindingPattern(first.text(), span) : new PathPattern(path, span);
+    }
+
+    /// Parses names separated by `.`, where the parser stands on the first; after a syntax error, returns the names
+    /// parsed before it.
+    private List<String> parsePath() {
+        var path = new ArrayList<String>();
+        path.add(tokens.advance().text());
+        while (tokens.at(TokenKind.DOT) && !tokens.statementHasError()) {
+            tokens.advance();
+            var name = tokens.expect(TokenKind.IDENTIFIER);
+            if (name.kind() == TokenKind.IDENTIFIER) {
+                path.add(name.text());
+            }
+        }
+        return path;
+    }
+
+    /// Returns whether the parser stands on a numeric constant: `i32` or `f32`, `.` and a name, which no `.`, `(`
+    /// or `{` follows.
+    private boolean atNumericConstant() {
+        var after = tokens.peek(NUMERIC_CONSTANT_LENGTH).kind();
+        return tokens.at(TokenKind.IDENTIFIER)
+                && NUMERIC_TYPE_NAMES.contains(tokens.current().text())
+                && tokens.peek(1).kind() == TokenKind.DOT
+                && tokens.peek(2).kind() == TokenKind.IDENTIFIER
+                && after != TokenKind.DOT
+                && after != TokenKind.LEFT_PARENTHESIS
+                && after != TokenKind.LEFT_BRACE;
+    }
+
+    /// Parses `i32.name` or `f32.name`, where the parser stands on the type's name; `start` is the first token of
+    /// the pattern, its `-` when `negated`.
+    private Pattern parseNumericConstant(Token start, boolean negated) {
+        var typeName = tokens.advance();
+        tokens.advance();
+        var constantName = tokens.advance();
+        return new NumericConstantPattern(
+                typeName.text(), constantName.text(), negated, start.span().to(constantName.span()));
+    }
+
+    /// Parses `Type name` or `Type _`, the type with its type arguments, if any.
+    private Pattern parseTypePattern() {
+        var name = tokens.advance();
+        var arguments = new ArrayList<TypeSyntax>();
+        var typeEnd = name.span();
+        if (tokens.at(TokenKind.LESS)) {
+            var closing = parser.parseTypeArguments(arguments);
+            if (closing == null) {
+                return new WildcardPattern(name.span().to(tokens.previous().span()));
+            }
+            typeEnd = closing;
+        }
+        var type =
+                new TypeSyntax.Named(name.text(), arguments, false, name.span().to(typeEnd));
+        if (tokens.at(TokenKind.UNDERSCORE)) {
+            return new TypePattern(type, null, name.span().to(tokens.advance().span()));
+        }
+        var binding = tokens.expect(TokenKind.IDENTIFIER);
+        if (binding.kind() != TokenKind.IDENTIFIER) {
+            return new WildcardPattern(type.span());
+        }
+        return new TypePattern(type, binding.text(), name.span().to(binding.span()));
+    }
+
+    /// Parses the parenthesised patterns of a variant pattern after its `path`, whose first token is `first`: any
+    /// number of patterns separated by `,`, with an optional trailing comma.
+    private Pattern parseVariant(List<String> path, Token first) {
+        tokens.advance();
+        var arguments = new ArrayList<Pattern>();
+        while (!tokens.at(TokenKind.RIGHT_PARENTHESIS) && !tokens.statementHasError()) {
+            arguments.add(parse());
+            if (!tokens.at(TokenKind.COMMA)) {
+                break;
+            }
             tokens.advance();
         }
+        var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
+        return new VariantPattern(path, arguments, first.span().to(closing.span()));
+    }
+
+    /// Parses the field patterns of a struct pattern after its `path`, whose first token is `first`, from its `{`:
+    /// fields separated by `,`, then optionally `..`, then `}`. After a syntax error inside the braces, the parser
+    /// skips past their `}`, so that recovery does not take it for the end of an enclosing block.
+    private Pattern parseStruct(List<String> path, Token first) {
+        tokens.advance();
+        var fields = new ArrayList<FieldPattern>();
+        var rest = false;
+        while (!tokens.at(TokenKind.RIGHT_BRACE) && !tokens.statementHasError()) {
+            if (tokens.at(TokenKind.DOT_DOT)) {
+                tokens.advance();
+                rest = true;
+                break;
+            }
+            var field = parseField();
+            if (field == null) {
+                break;
+            }
+            fields.add(field);
+            if (!tokens.at(TokenKind.COMMA)) {
+                if (!tokens.at(TokenKind.RIGHT_BRACE)) {
+                    reportExpected(field.pattern() == null ? AFTER_FIELD_NAME : AFTER_FIELD_PATTERN);
+                }
+                break;
+            }
+            tokens.advance();
+        }
+        if (!tokens.statementHasError()) {
+            var closing = tokens.expect(TokenKind.RIGHT_BRACE);
+            if (closing.kind() == TokenKind.RIGHT_BRACE) {
+                return new StructPattern(path, fields, rest, first.span().to(closing.span()));
+            }
+        }
+        if (!tokens.abandoned()) {
+            tokens.skipRestOfBody();
+        }
+        return new StructPattern(
+                path, fields, rest, first.span().to(tokens.previous().span()));
+    }
+
+    /// Parses a field of a struct pattern, `name` or `name: pattern`, or reports that none is there and returns
+    /// `null`.
+    private @Nullable FieldPattern parseField() {
+        if (!tokens.at(TokenKind.IDENTIFIER)) {
+            reportExpected(FIELD_START);
+            return null;
+        }
+        var name = tokens.advance();
+        if (!tokens.at(TokenKind.COLON)) {
+            return new FieldPattern(name.text(), name.span(), null);
+        }
+        tokens.advance();
+        return new FieldPattern(name.text(), name.span(), parse());
+    }
+
+    /// Returns `low` or, if `..` or `..=` follows it, the range from `low` to the bound after it.
+    private Pattern parseRangeFrom(Pattern low) {
+        var kind = tokens.currentKind();
+        if (kind != TokenKind.DOT_DOT && kind != TokenKind.DOT_DOT_EQUAL) {
+            return low;
+        }
+        tokens.advance();
+        var high = parseRangeBound();
+        return new RangePattern(
+                low, high, kind == TokenKind.DOT_DOT_EQUAL, low.span().to(high.span()));
+    }
+
+    /// Parses the upper bound of a range: a literal or a numeric constant.
+    private Pattern parseRangeBound() {
+        if (atNumericConstant()) {
+            return parseNumericConstant(tokens.current(), false);
+        }
+        return switch (tokens.currentKind()) {
+            case INTEGER_LITERAL, FLOAT_LITERAL, STRING_LITERAL, TRUE_KEYWORD, FALSE_KEYWORD, MINUS -> parseLiteral();
+            case STRING_START -> reportInterpolatedString();
+            default -> reportExpectedPattern();
+        };
+    }
+
+    /// Parses a literal, or `-` and a number or a numeric constant, where the parser stands on its first token,
+    /// which must be one of those [#parseSingle()] sends here.
+    private Pattern parseLiteral() {
+        var token = tokens.current();
+        return switch (token.kind()) {
+            case MINUS -> parseNegated();
+            case INTEGER_LITERAL -> parseIntegerLiteral();
+            case FLOAT_LITERAL -> new LiteralPattern(tokens.advance().floatValue(), token.span());
+            case STRING_LITERAL -> new LiteralPattern(tokens.advance().stringValue(), token.span());
+            default -> new LiteralPattern(tokens.advance().kind() == TokenKind.TRUE_KEYWORD, token.span());
+        };
+    }
+
+    /// Parses `-` followed by an integer, a float or a numeric constant: `-1`, `-2147483648`, `-0.0`,
+    /// `-f32.infinity`.
+    private Pattern parseNegated() {
+        var minus = tokens.advance();
+        if (atNumericConstant()) {
+            return parseNumericConstant(minus, true);
+        }
+        if (tokens.at(TokenKind.FLOAT_LITERAL)) {
+            var literal = tokens.advance();
+            return new LiteralPattern(-literal.floatValue(), minus.span().to(literal.span()));
+        }
+        var literal = tokens.expect(TokenKind.INTEGER_LITERAL);
+        if (literal.kind() != TokenKind.INTEGER_LITERAL) {
+            return new WildcardPattern(minus.span());
+        }
+        // Hexadecimal and binary literals carry their 32-bit value; negation wraps, as in expressions.
+        var negatedValue = (int) -literal.integerValue();
+        return new LiteralPattern(negatedValue, minus.span().to(literal.span()));
+    }
+
+    private Pattern parseIntegerLiteral() {
+        var token = tokens.advance();
+        if (token.integerValue() == MINIMUM_I32_MAGNITUDE) {
+            tokens.report(DiagnosticCode.INTEGER_LITERAL_OUT_OF_RANGE, token.span());
+            return new WildcardPattern(token.span());
+        }
+        return new LiteralPattern((int) token.integerValue(), token.span());
+    }
+
+    /// Reports a string literal with interpolations, which is not a pattern (E0111), on the whole string, and skips
+    /// it.
+    private Pattern reportInterpolatedString() {
+        var first = tokens.advance();
+        var openStrings = 1;
+        while (openStrings > 0
+                && !tokens.at(TokenKind.END_OF_FILE)
+                && !tokens.current().isUnterminatedString()) {
+            var kind = tokens.advance().kind();
+            if (kind == TokenKind.STRING_START) {
+                openStrings++;
+            } else if (kind == TokenKind.STRING_END) {
+                openStrings--;
+            }
+        }
+        var span = first.span().to(tokens.previous().span());
+        tokens.report(DiagnosticCode.EXPECTED_PATTERN, span, INTERPOLATED_STRING);
         return new WildcardPattern(span);
     }
 
-    /// Reports a pattern that is missing, before an `=` (`equalDistance` 0), or that is not supported and has no `=`
-    /// after it, at its first token, which is left in place for the head expression's parser.
-    private Pattern reportMissingOrUnsupported(int equalDistance) {
-        var span = tokens.current().span();
-        if (equalDistance == 0) {
-            tokens.reportExpected(TokenKind.IDENTIFIER);
-        } else {
-            tokens.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, span);
-        }
-        return new WildcardPattern(span);
+    /// Reports that a pattern was expected where the current token stands (E0111), at the end of the previous
+    /// token, and leaves the current token in place.
+    private Pattern reportExpectedPattern() {
+        var token = tokens.current();
+        tokens.report(
+                DiagnosticCode.EXPECTED_PATTERN,
+                SourceSpan.emptyAt(tokens.previous().span().end()),
+                token.describe());
+        return new WildcardPattern(token.span());
+    }
+
+    /// Reports that one of the tokens `expected` describes was due at the end of the previous token (E0102).
+    private void reportExpected(String expected) {
+        tokens.report(
+                DiagnosticCode.EXPECTED_TOKEN,
+                SourceSpan.emptyAt(tokens.previous().span().end()),
+                expected,
+                tokens.current().describe());
     }
 }

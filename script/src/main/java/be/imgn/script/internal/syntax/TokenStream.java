@@ -43,6 +43,7 @@ final class TokenStream {
             TokenKind.ENUM_KEYWORD,
             TokenKind.EXPORT_KEYWORD,
             TokenKind.IF_KEYWORD,
+            TokenKind.MATCH_KEYWORD,
             TokenKind.WHILE_KEYWORD,
             TokenKind.FOR_KEYWORD,
             TokenKind.RETURN_KEYWORD,
@@ -85,8 +86,9 @@ final class TokenStream {
     /// at the end of its line, so after reporting nothing more the parser resumes at the next line.
     private int unterminatedStringLine;
 
-    /// Whether the parser is in the condition of an `if` or `while`, at its outer level, where a `{` opens the body
-    /// rather than a block expression (design 5.2).
+    /// Whether the parser is in a head expression (the condition of an `if` or `while`, the iterable of a `for`, the
+    /// scrutinee of a `match`), at its outer level, where a `{` opens the body rather than a block expression
+    /// (design 5.2).
     private boolean inCondition;
 
     TokenStream(SourceText source, List<Token> tokens, DiagnosticBag diagnostics) {

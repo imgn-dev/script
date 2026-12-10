@@ -1,0 +1,8 @@
+// A mapped call is a valid 'match' scrutinee, as for 'if let': it is not reported as an unmatched result, only the
+// arm patterns are, which are not bound yet.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+match quests.find("dragon") {
+    Ok(place) => print(place), // expect error E0246: this pattern is not supported until milestone 4
+    Err(_) => print("none"), // expect error E0246: this pattern is not supported until milestone 4
+}

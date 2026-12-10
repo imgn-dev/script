@@ -138,6 +138,20 @@ fn f() {
 }
 ```
 
+### E0111
+
+`expected a pattern, found '+'`: a token that cannot start a pattern where one is due, in a `match` arm or after
+`if let`. It is reported just after the previous token. A string literal with interpolations is not a pattern
+either (`expected a pattern, found interpolated string`), reported on the whole string: a string pattern is a plain
+literal.
+
+```
+match n {
+    + => 1,
+    _ => 0,
+}
+```
+
 ### E0112
 
 `a method must take 'self' as its first parameter`: a `fn` in a struct body is a method, called on a value of the
@@ -553,13 +567,13 @@ let n = counter.asLong();
 
 ### E0246
 
-`this pattern is not supported until milestone 4`: the pattern of an `if let` is a name, `_`, or `Ok` or `Err`
-around a name or `_` (`if let Ok(amount) = ...`). Any other pattern of the full grammar (a literal, a range, `null`,
-a dotted path, a struct or variant with braces, alternatives, a Java type pattern, several positional sub-patterns,
-another name before parentheses, or another sub-pattern of `Ok` and `Err`) comes with `match` in milestone 4. The
-parser reports it, so the statement that holds it is dropped and nothing more is reported about it. An `if let`
-over an `Option`, or over a `Result` that is not the value of a mapped Java call, is reported too, whatever its
-pattern: their patterns come later in milestone 4.
+`this pattern is not supported until milestone 4`: the parser accepts every pattern of milestone 4, but the binder
+binds only milestone 3's patterns yet. The pattern of an `if let` is a name, `_`, or `Ok` or `Err` around a name or
+`_` (`if let Ok(amount) = ...`); any other pattern (a literal, a range, `null`, a dotted path, a struct or variant
+with braces, alternatives, a Java type pattern, several positional sub-patterns, another name before parentheses,
+or another sub-pattern of `Ok` and `Err`) is reported, and its `if let` binds nothing. An `if let` over an `Option`,
+or over a `Result` that is not the value of a mapped Java call, is reported too, whatever its pattern. The pattern
+of every arm of a `match` is reported; its scrutinee is still checked, and a mapped Java call there is not E0248.
 
 ```
 if let 0 = count { print("none"); }
@@ -580,10 +594,10 @@ if let named = hero { print(named.name()); }
 
 `the result of 'parse' must be matched with 'if let'; it can fail with BadInputException`: a call of a Java method
 or constructor that maps exceptions to results gives a `Result`, which for now can only be the scrutinee of an `if
-let`, directly. It cannot be stored, passed, returned, used as an operand or a receiver, nor discarded as a
-statement: a mapped exception is an expected failure, which the script must handle. The message names every
-exception type the member maps. Only such calls are reported: a `Result` the script holds, such as a parameter of a
-script function, is an ordinary value.
+let` or of a `match` (whose patterns are E0246 for now), directly. It cannot be stored, passed, returned, used as
+an operand or a receiver, nor discarded as a statement: a mapped exception is an expected failure, which the
+script must handle. The message names every exception type the member maps. Only such calls are reported: a
+`Result` the script holds, such as a parameter of a script function, is an ordinary value.
 
 ```
 let number = Quests.parse(text);

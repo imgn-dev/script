@@ -12,6 +12,8 @@ import be.imgn.script.internal.syntax.Expression.IfExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
 import be.imgn.script.internal.syntax.Expression.Literal;
+import be.imgn.script.internal.syntax.Expression.MatchArm;
+import be.imgn.script.internal.syntax.Expression.MatchExpression;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
 import be.imgn.script.internal.syntax.Expression.NewExpression;
@@ -27,7 +29,8 @@ import org.jspecify.annotations.Nullable;
 /// Prints syntax fully parenthesised, so that tests can state the tree a parse must produce in one line.
 ///
 /// Blocks print as `{s1; s2; value}`, with the trailing expression last and without `;`; an `if` prints as
-/// `if c {..} elif let p = c {..} else {..}`.
+/// `if c {..} elif let p = c {..} else {..}`, a `match` as `match s {p => v, p if g => {..}}`, and alternatives
+/// of a pattern in parentheses.
 final class SyntaxPrinter {
 
     private SyntaxPrinter() {}
@@ -71,6 +74,7 @@ final class SyntaxPrinter {
             case Statement.Assignment assignment ->
                 print(assignment.target()) + " " + assignment.operator().text() + " " + print(assignment.value()) + ";";
             case Statement.IfStatement ifStatement -> print(ifStatement.ifExpression());
+            case Statement.MatchStatement matchStatement -> print(matchStatement.match());
             case Statement.WhileStatement whileStatement ->
                 "while " + print(whileStatement.condition()) + " " + print(whileStatement.body());
             case Statement.ForStatement forStatement ->
@@ -144,6 +148,7 @@ final class SyntaxPrinter {
         return switch (control) {
             case BlockExpression block -> print(block.block());
             case IfExpression ifExpression -> printIf(ifExpression);
+            case MatchExpression match -> printMatch(match);
         };
     }
 
@@ -167,8 +172,64 @@ final class SyntaxPrinter {
         return switch (pattern) {
             case Pattern.BindingPattern binding -> binding.name();
             case Pattern.WildcardPattern _ -> "_";
-            case Pattern.VariantPattern variant -> variant.name() + "(" + printPattern(variant.inner()) + ")";
+            case Pattern.ValuePattern value -> printValuePattern(value);
+            case Pattern.TypePattern type -> printType(type.type()) + " " + printBinding(type.binding());
+            case Pattern.PathPattern path -> String.join(".", path.path());
+            case Pattern.StructPattern struct -> printStructPattern(struct);
+            case Pattern.VariantPattern variant ->
+                variant.arguments().stream()
+                        .map(SyntaxPrinter::printPattern)
+                        .collect(Collectors.joining(", ", String.join(".", variant.path()) + "(", ")"));
+            case Pattern.AlternativePattern alternative ->
+                alternative.alternatives().stream()
+                        .map(SyntaxPrinter::printPattern)
+                        .collect(Collectors.joining(" | ", "(", ")"));
         };
+    }
+
+    private static String printBinding(@Nullable String binding) {
+        return binding == null ? "_" : binding;
+    }
+
+    /// Prints a literal as [#printLiteral(Literal)] does, a numeric constant as written, and a range in parentheses.
+    private static String printValuePattern(Pattern.ValuePattern pattern) {
+        return switch (pattern) {
+            case Pattern.LiteralPattern literal ->
+                literal.value() instanceof String text
+                        ? "\"" + text + "\""
+                        : literal.value().toString();
+            case Pattern.NumericConstantPattern constant ->
+                (constant.negated() ? "-" : "") + constant.typeName() + "." + constant.constantName();
+            case Pattern.RangePattern range ->
+                "(" + printPattern(range.low()) + (range.inclusive() ? " ..= " : " .. ") + printPattern(range.high())
+                        + ")";
+            case Pattern.NullPattern _ -> "null";
+        };
+    }
+
+    /// Prints `Point {x, y: 0.0, ..}`, a shorthand field as its name alone.
+    private static String printStructPattern(Pattern.StructPattern struct) {
+        var fields = struct.fields().stream()
+                .map(field -> {
+                    var pattern = field.pattern();
+                    return pattern == null ? field.name() : field.name() + ": " + printPattern(pattern);
+                })
+                .collect(Collectors.toList());
+        if (struct.rest()) {
+            fields.add("..");
+        }
+        return String.join(".", struct.path()) + " {" + String.join(", ", fields) + "}";
+    }
+
+    /// Prints `match s {p => body, p if guard => body}`.
+    private static String printMatch(MatchExpression match) {
+        var arms = match.arms().stream().map(SyntaxPrinter::printArm).collect(Collectors.joining(", "));
+        return "match " + print(match.scrutinee()) + " {" + arms + "}";
+    }
+
+    private static String printArm(MatchArm arm) {
+        var guard = arm.guard();
+        return printPattern(arm.pattern()) + (guard == null ? "" : " if " + print(guard)) + " => " + print(arm.body());
     }
 
     private static String printDeclaration(

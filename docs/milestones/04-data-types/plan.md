@@ -1014,6 +1014,8 @@ design.md wins), `16-grammar-summary.md`, `docs/design/03-01-pipeline-lexer-and-
 - Changed (13.3): `lexical/keywordReserved` (`match speed;` is E0102 `expected '{'`), `java/iflet/ifLetSyntaxErrors`
   (E0102 at 4:10 and E0111 at 6:7, as 13.3 states), `java/iflet/unsupportedPatterns` (only `if let 5 {` changes: E0102
   `expected '='`; the other lines keep E0246, now from the binder, until step 12).
+- `java/results/matchOnMappedCall` (E0246 on each arm, no E0248 for the mapped scrutinee; amendment 10).
+- Recovery, error messages and binding details beyond this text: amendment 10.
 
 **Documents.** `docs/DIAGNOSTICS.md`: E0111; E0246 now reported by the binder. Suite README: `patterns/`, `match/`.
 
@@ -2736,3 +2738,27 @@ every value form.
      error type; field types of declared types are not measured again, their type's own check covering them.
      `SnippetBinder` measures from the start with an empty containment. `Some(v)` without an expected type measures
      the `Option` it forms and reports on the construction; an expected type was measured where it was written.
+10. **Pattern syntax and `match` parsing (step 10).**
+    - **Syntax.** `Pattern` groups `LiteralPattern`, `NumericConstantPattern`, `RangePattern` and `NullPattern` under
+      the sealed `Pattern.ValuePattern`. A name followed by a name, `_` or `<` starts a type pattern (`Hero h`,
+      `Hero _`, `Option<i32> o`; no `?`). `i32` or `f32`, `.` and a name that no `.`, `(` or `{` follows is a
+      numeric constant, whatever the name (the binder checks it). A `-` not followed by a number or a numeric
+      constant is E0102 `expected a number`. Struct and positional patterns accept a trailing comma, as
+      constructions and calls do. A single name is always a `BindingPattern` (the binder decides whether it names
+      a unit variant). E0111 is reported just after the previous token (`if let = x` at the end of `let`, design
+      13.3); for a string with interpolations it is `expected a pattern, found interpolated string`, on the whole
+      string. Inside a struct pattern, E0102 lists the tokens due: `expected ':', ',' or '}'` after a field name,
+      `',' or '}'` after a field's pattern, `an identifier, '..' or '}'` at a field's start; a missing arm
+      separator is `expected ',' or '}'`.
+    - **Recovery.** After a syntax error inside a struct pattern, the parser skips past its `}` by matching braces
+      (past `;`), so that `if let text { print(1); }` gives one error and its `}` closes nothing else; an `if let`
+      whose pattern is broken and not followed by `=` leaves the rest to the statement's recovery rather than
+      parsing a scrutinee. After a syntax error in its arms, a `match` skips past its own `}` the same way. `match`
+      joins the keywords where statement recovery stops at the start of a line.
+    - **Binding.** An `if let` with a pattern that is not one of milestone 3's binds nothing (its block is bound
+      without bindings). A `match` binds only its scrutinee (with `bindScrutinee`), not its guards nor arm bodies,
+      so that names its patterns would bind report nothing; `ExpressionBinder.bindMatch` serves the value and the
+      statement (an `ExpressionStatement` of the erroneous `match`).
+    - **Tests.** `java/results/matchOnMappedCall` exists from this step (E0246 on each arm of a `match` over a
+      mapped call, no E0248); step 12 rewrites it. `ParserTest`'s tests of keywords that have no feature yet use
+      `start` instead of `match`.

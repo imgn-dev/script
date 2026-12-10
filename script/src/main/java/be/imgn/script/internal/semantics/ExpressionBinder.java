@@ -87,8 +87,9 @@ final class ExpressionBinder {
     }
 
     /// Binds `expression` where no type is expected. A call that maps exceptions to results is valid only as the
-    /// scrutinee of an `if let` (milestone 3 design 6.3), which [#bindScrutinee(Expression)] binds: here it is
-    /// reported (E0248). Any other value of a `Result` type is an ordinary value (milestone 4 design 3.2).
+    /// scrutinee of an `if let` or a `match` (milestone 3 design 6.3), which [#bindScrutinee(Expression)] binds:
+    /// here it is reported (E0248). Any other value of a `Result` type is an ordinary value (milestone 4 design
+    /// 3.2).
     BoundExpression bind(Expression expression) {
         // Not a call of the overload below, which would add a stack frame per level of nesting.
         return rejectUnmatchedResult(bindAnywhere(expression, null));
@@ -102,8 +103,8 @@ final class ExpressionBinder {
         return rejectUnmatchedResult(bindAnywhere(expression, expected));
     }
 
-    /// Binds the scrutinee of an `if let`, the one place where a call that maps exceptions to results, of a
-    /// [ResultType], is valid (milestone 3 design 6.3).
+    /// Binds the scrutinee of an `if let` or a `match`, the one place where a call that maps exceptions to results,
+    /// of a [ResultType], is valid (milestone 3 design 6.3).
     BoundExpression bindScrutinee(Expression expression) {
         return bindAnywhere(expression, null);
     }
@@ -261,10 +262,22 @@ final class ExpressionBinder {
                     yield new BoundExpression.BlockValue(boundBlock, valueType(boundBlock));
                 }
                 case Expression.IfExpression ifExpression -> bindIfValue(ifExpression, expected);
+                case Expression.MatchExpression match -> bindMatch(match);
             };
         } finally {
             context.exitValue();
         }
+    }
+
+    /// Binds a `match`, used as a value or as a statement. Its scrutinee is bound as an `if let`'s is, so that its
+    /// own errors are reported and a mapped call there is not E0248; its arm patterns are not bound yet: each is
+    /// reported as not supported (E0246), and the `match` is erroneous, so that nothing more is reported about it.
+    BoundExpression bindMatch(Expression.MatchExpression match) {
+        bindScrutinee(match.scrutinee());
+        for (var arm : match.arms()) {
+            context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, arm.pattern().span());
+        }
+        return new BoundExpression.ErrorExpression(match.span());
     }
 
     /// Binds an `if` used as a value: it needs an `else`, and its branches must have one type, or types assignable to
