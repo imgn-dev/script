@@ -5,6 +5,7 @@ import static be.imgn.script.internal.semantics.TypeFixtures.ENTITY;
 import static be.imgn.script.internal.semantics.TypeFixtures.HERO;
 import static be.imgn.script.internal.semantics.TypeFixtures.NAMED;
 import static be.imgn.script.internal.semantics.TypeFixtures.VILLAIN;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -214,8 +215,8 @@ class UsefulnessTest {
                 .containsExactly(
                         "E0276 this pattern match is too complex to check; split it @s", notExhaustive("false"));
         assertThat(module.patterns().nodes())
-                .extracting(node -> module.patterns().get(node))
-                .containsExactly(new PatternResult(false), new PatternResult(true));
+                .extracting(node -> requireNonNull(module.patterns().get(node)).checked())
+                .containsExactly(false, true);
     }
 
     /// Past the module's budget, the match that passes it is reported, and no later match is checked.
@@ -235,12 +236,9 @@ class UsefulnessTest {
                 .containsExactly(
                         "E0276 the pattern matches of this module are too complex to check in total; split them @s");
         assertThat(reanalysed.results().nodes())
-                .extracting(node -> reanalysed.results().get(node))
-                .containsExactly(
-                        new PatternResult(true),
-                        new PatternResult(true),
-                        new PatternResult(false),
-                        new PatternResult(false));
+                .extracting(
+                        node -> requireNonNull(reanalysed.results().get(node)).checked())
+                .containsExactly(true, true, false, false);
     }
 
     /// A row as wide as the stack would not allow one recursion per column is searched with the search's own stack:

@@ -29,6 +29,9 @@ import java.util.List;
 /// - E0276 on the scrutinee of a match past its budget, and once at the match past the module's budget, after which
 ///   no match is checked ([PatternBudget]).
 ///
+/// It then builds the decision tree ([DecisionTreeBuilder]) of each `match` that covers every value and of each
+/// `if let` pattern that can fail, within the same budget, and records it in the match's [PatternResult].
+///
 /// The matches are analysed in source order. An arm whose pattern has an error is left out, and its `match` is
 /// not checked for exhaustiveness; a match whose scrutinee has the error type, or an `if let` whose pattern has an
 /// error, is not checked at all. A match's diagnostics are reported only once its analysis completes, so that a
@@ -36,6 +39,8 @@ import java.util.List;
 public final class PatternAnalysis {
 
     private static final String MATCH_KEYWORD = "match";
+
+    private static final PatternResult NOT_CHECKED = new PatternResult(false, null);
 
     private final DiagnosticBag diagnostics;
     private final Columns columns;
@@ -140,25 +145,25 @@ public final class PatternAnalysis {
         var analysable = !site.scrutinee().type().isError()
                 && !(site instanceof IfLetSite ifLet && ifLet.pattern() instanceof BoundPattern.Invalid);
         if (!analysable || !budget.startMatch()) {
-            results.put(site.node(), new PatternResult(false));
+            results.put(site.node(), NOT_CHECKED);
             return;
         }
         pending.clear();
-        boolean checked;
+        PatternResult result;
         try {
-            checked = switch (site) {
+            result = switch (site) {
                 case MatchSite match -> checkMatch(match);
                 case IfLetSite ifLet -> checkIfLet(ifLet);
             };
         } catch (PatternBudget.Exhausted exhausted) {
             reportExhausted(site, exhausted.module());
-            results.put(site.node(), new PatternResult(false));
+            results.put(site.node(), NOT_CHECKED);
             return;
         }
         for (var report : pending) {
             diagnostics.report(report.code(), report.span(), report.arguments().toArray());
         }
-        results.put(site.node(), new PatternResult(checked));
+        results.put(site.node(), result);
     }
 
     private void reportExhausted(Site site, boolean module) {
@@ -175,9 +180,9 @@ public final class PatternAnalysis {
         }
     }
 
-    /// Checks the arms of a `match` for reachability and, if none has an error, the `match` for exhaustiveness;
-    /// returns whether both were checked.
-    private boolean checkMatch(MatchSite match) {
+    /// Checks the arms of a `match` for reachability and, if none has an error, the `match` for exhaustiveness,
+    /// then builds its decision tree if it covers every value.
+    private PatternResult checkMatch(MatchSite match) {
         var type = match.scrutinee().type();
         var heads = new PatternHeads(columns);
         var arms = new ArrayList<BoundArm>();
@@ -196,29 +201,46 @@ public final class PatternAnalysis {
             }
         }
         if (arms.size() < match.arms().size()) {
-            return false;
+            return NOT_CHECKED;
         }
         var missing = usefulness.missingValue(matrixOf(match, unguardedRows));
         if (missing != null) {
             var start = match.span().start();
             var keyword = new SourceSpan(start, start + MATCH_KEYWORD.length());
             pending.add(new PendingReport(DiagnosticCode.MATCH_NOT_EXHAUSTIVE, keyword, List.of(missing.toPattern())));
+            return new PatternResult(true, null);
         }
-        return true;
+        var rows = new ArrayList<DecisionTreeBuilder.Row>(arms.size());
+        for (var index = 0; index < arms.size(); index++) {
+            var arm = arms.get(index);
+            rows.add(new DecisionTreeBuilder.Row(arm.pattern(), index, arm.guard() != null));
+        }
+        return new PatternResult(
+                true, treeBuilder(heads).build(match.scrutinee().type(), rows));
     }
 
-    /// Checks that the pattern of an `if let` can fail, and that each of its top-level alternatives is reachable.
-    private boolean checkIfLet(IfLetSite ifLet) {
+    /// Checks that the pattern of an `if let` can fail, and that each of its top-level alternatives is reachable,
+    /// then builds its decision tree if it can fail and is not one of milestone 3's conditions.
+    private PatternResult checkIfLet(IfLetSite ifLet) {
         var heads = new PatternHeads(columns);
-        heads.add(ifLet.pattern(), ifLet.scrutinee().type());
+        var type = ifLet.scrutinee().type();
+        heads.add(ifLet.pattern(), type);
         var usefulness = new Usefulness(heads, columns, budget);
         checkReachable(ifLet.pattern(), List.of(), usefulness, ifLet);
         if (usefulness.missingValue(matrixOf(ifLet, List.of(List.of(ifLet.pattern())))) == null) {
-            var type = ifLet.scrutinee().type();
             pending.add(new PendingReport(
                     DiagnosticCode.IF_LET_ALWAYS_MATCHES, ifLet.scrutinee().span(), List.of(type.displayName())));
+            return new PatternResult(true, null);
         }
-        return true;
+        if (!(ifLet.node() instanceof BoundCondition.PatternMatch)) {
+            return new PatternResult(true, null);
+        }
+        var row = new DecisionTreeBuilder.Row(ifLet.pattern(), 0, false);
+        return new PatternResult(true, treeBuilder(heads).build(type, List.of(row)));
+    }
+
+    private DecisionTreeBuilder treeBuilder(PatternHeads heads) {
+        return new DecisionTreeBuilder(heads, columns, columns.classCells(), budget);
     }
 
     /// Reports `pattern` as unreachable (W0004) if no value reaches it after `rowsBefore`; else each of its

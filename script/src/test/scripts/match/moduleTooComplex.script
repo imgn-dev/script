@@ -8,47 +8,55 @@ fn tooComplex(flags: Flags) -> i32 {
         Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, k: Some(true) | Some(false) | None } => 1,
     };
 }
-fn fits1(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 1 };
+struct Ten { a: Option<bool>, b: Option<bool>, c: Option<bool>, d: Option<bool>, e: Option<bool>, f: Option<bool>,
+    g: Option<bool>, h: Option<bool>, i: Option<bool>, j: Option<bool> }
+fn fits1(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 1 };
 }
-fn fits2(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 2 };
+fn fits2(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 2 };
 }
-fn fits3(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 3 };
+fn fits3(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 3 };
 }
-fn fits4(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 4 };
+fn fits4(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 4 };
 }
-fn fits5(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 5 };
+fn fits5(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 5 };
 }
-fn fits6(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 6 };
+fn fits6(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 6 };
 }
-fn fits7(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 7 };
+fn fits7(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 7 };
 }
-fn fits8(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 8 };
+fn fits8(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 8 };
 }
-fn fits9(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 9 };
+fn fits9(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 9 };
 }
-fn fits10(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 10 };
+fn fits10(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 10 };
 }
-fn fits11(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 11 };
+fn fits11(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 11 };
 }
-fn fits12(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 12 };
+fn fits12(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 12 };
 }
-fn passesTheModuleBudget(flags: Flags) -> i32 {
-    return match flags { // expect error E0276: the pattern matches of this module are too complex to check in total; split them
-        Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, .. } => 13,
+fn fits13(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 13 };
+}
+fn fits14(ten: Ten) -> i32 {
+    return match ten { Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 14 };
+}
+fn passesTheModuleBudget(ten: Ten) -> i32 {
+    return match ten { // expect error E0276: the pattern matches of this module are too complex to check in total; split them
+        Ten { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None } => 15,
     };
 }
 fn notChecked(flags: Flags) -> i32 {
-    return match flags { Flags { a: Some(true), .. } => 14 };
+    return match flags { Flags { a: Some(true), .. } => 16 };
 }

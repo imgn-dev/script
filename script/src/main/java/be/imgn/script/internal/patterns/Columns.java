@@ -97,6 +97,11 @@ final class Columns {
         };
     }
 
+    /// Returns the cells of the class columns, which share their sealed closures with the decision trees.
+    ClassCells classCells() {
+        return classCells;
+    }
+
     /// Returns whether the constructors `present` together match every value of a column of type `column`: they
     /// form a complete set or, on a column of a Java class, their type patterns cover every cell.
     boolean coverEveryValue(Collection<Constructor> present, Type column) {

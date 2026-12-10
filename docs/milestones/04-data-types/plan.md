@@ -1276,16 +1276,21 @@ trees" (2008).
 
 **Classes** (`internal.patterns`):
 
-- `Occurrence(List<Integer> path)`: a position in the scrutinee (field indices from the scrutinee down), resolved to
-  scalar indices of the scrutinee's layout by `Occurrences.scalars(Type, Occurrence)`; a class-tested occurrence also
-  carries the tested class for the binding's `checkcast`.
-- `DecisionTree` (sealed): `TagSwitch(Occurrence, List<Case> cases)` (one case per tag that has rows; the last case
-  is the default), `IntSwitch(Occurrence, SortedMap<Integer, DecisionTree> cases, @Nullable DecisionTree
-  otherwise)`, `IntRangeTest(Occurrence, int low, int high, DecisionTree inside, DecisionTree outside)`,
+- `Occurrence(List<Step> path)`: a position in the scrutinee, the steps from the scrutinee down, each a
+  `StructField(index)` or a `VariantField(tag, index)` (a variant's fields lie in slots that depend on its tag;
+  amendment 15), resolved to scalar indices of the scrutinee's layout by `Occurrences.scalars(Layouts, Type,
+  Occurrence)`; the class a type test established for a binding's `checkcast` is in its `BindingSource`.
+- `DecisionTree` (sealed): `TagSwitch(Occurrence, List<Case> cases, @Nullable DecisionTree
+  otherwise)` (`Case(int tag, DecisionTree tree)`, one per tag present in the column, in tag order; `otherwise`, the
+  default matrix's tree, is `null` when every tag has a case, the last case then being the default),
+  `IntSwitch(Occurrence, SortedMap<Integer, DecisionTree> cases, DecisionTree otherwise)` (a column of literals
+  only), `IntRangeTest(Occurrence, int low, int high, DecisionTree inside, DecisionTree outside)` (a binary search
+  over the column's disjoint intervals, each test bounded above only: `low` is `i32.min`),
   `BoolTest(Occurrence, DecisionTree whenTrue, DecisionTree whenFalse)`, `FloatTest(Occurrence, FloatCheck check,
   DecisionTree yes, DecisionTree no)` (`FloatCheck`: `Equals(float)`, `Identical(float)` for `0.0` and `-0.0`,
   `IsNaN`, `InRange(low, high, inclusive)`), `StringSwitch(Occurrence, SequencedMap<String, DecisionTree> cases,
-  DecisionTree otherwise)`, `StringRangeTest(...)`, `NullTest(Occurrence, DecisionTree whenNull, DecisionTree
+  DecisionTree otherwise)`, `StringRangeTest(Occurrence, String low, String high, boolean inclusive, DecisionTree inside, DecisionTree
+  outside)`, `NullTest(Occurrence, DecisionTree whenNull, DecisionTree
   otherwise)`, `TypeTest(Occurrence, DeclaredClass type, DecisionTree yes, DecisionTree no)`, `EnumTest(Occurrence,
   DeclaredClass enumClass, String constant, DecisionTree yes, DecisionTree no)`, `Leaf(int arm, List<BindingSource>
   bindings)`, `GuardLeaf(int arm, List<BindingSource> bindings, DecisionTree otherwise)` and `Fail()` (only in an
@@ -1293,7 +1298,10 @@ trees" (2008).
   cast)`.
 - `DecisionTreeBuilder`: Maranget 2008, choosing at each step the leftmost column whose first row has a constructor;
   type tests as binary nodes with 7.7's row rules; on a class column, once the earlier tests leave one uncovered cell,
-  it is taken without a test; a complete set gets no default. Each node's matrix charges rows × columns to the
+  it is taken without a test (amendment 15: a type pattern that covers every cell the path leaves is settled, one
+  disjoint from all of them dropped, without a test); a complete set gets no default; `f32` patterns and string
+  ranges are binary tests too, and string literals a `StringSwitch` whose `otherwise` keeps the ranges' rows.
+  Over its own `ClauseMatrix`, with an explicit stack of pending nodes. Each node's matrix charges rows × columns to the
   match's budget (so duplicated tests count); past it, E0276 as in step 13.
 - `PatternAnalysis` builds the tree of each checked match right after its usefulness check, with the same
   per-match budget, and stores it in its `PatternResult`, which gains the component `@Nullable DecisionTree tree`.
@@ -1347,15 +1355,16 @@ tree), 4.4 (semantics: scrutinee once, arms in order, guards), 10.4. **Read:** `
   which is pure or a call (whose registers are read), so nothing is left on the stack.
 - `Completion` and `LoweringInvariantTest`'s walker learn `LoweredMatch`: an arm of type `never` (a `return`, a
   `break`, a trap) must end in a statement that does not complete, and is never followed by a result assignment.
-- `internal.codegen.MatchEmitter` (new): emits a tree: `TagSwitch` as a `tableswitch` over the tags present, the last
-  case as the default; `IntSwitch` as a `tableswitch` when javac's cost rule prefers it (`tableCost = 4 + (high - low
-  + 1) + 3 * 3` against `lookupCost = 3 + 2 * n + 3 * n`, table when `tableCost <= lookupCost`), else a
-  `lookupswitch`; `IntRangeTest` as comparisons at the bounds (the builder already orders them as a binary search);
-  `BoolTest` as `ifeq`; `NullTest` as `ifnull`. Each leaf stores its bindings (the same locals on every path) and
-  jumps to its arm's label; arm bodies are emitted once each, then jump to the end label; a `GuardLeaf` evaluates the
-  guard and on `false` continues with `otherwise`. `TypeTest`, `EnumTest`, float and string nodes throw
-  `IllegalStateException("not supported until step 17")` (step 18 for float and string); no test of this step has
-  such a pattern.
+- `internal.codegen.MatchEmitter` (new): emits a tree: `TagSwitch` as a `tableswitch` over the tags present, its
+  `otherwise` as the default, or the last case when it has none (a tree may be thousands of nodes deep, amendment 15,
+  so the emitter walks it with its own stack); `IntSwitch` as a `tableswitch` when javac's cost rule prefers it
+  (`tableCost = 4 + (high - low + 1) + 3 * 3` against `lookupCost = 3 + 2 * n + 3 * n`, table when `tableCost <=
+  lookupCost`), else a `lookupswitch`; `IntRangeTest` as comparisons at the bounds (the builder already orders
+  them as a binary search); `BoolTest` as `ifeq`; `NullTest` as `ifnull`. Each leaf stores its bindings (the same
+  locals on every path) and jumps to its arm's label; arm bodies are emitted once each, then jump to the end label;
+  a `GuardLeaf` evaluates the guard and on `false` continues with `otherwise`. `TypeTest`, `EnumTest`, float and
+  string nodes throw `IllegalStateException("not supported until step 17")` (step 18 for float and string); no
+  test of this step has such a pattern.
 - `ModuleSizeCheck`: counts tree nodes (a switch weighs 8 bytes plus 8 per case, a test 8 bytes, a leaf 4 plus 4 per
   binding).
 - `internal.runtime.RuntimeWarmUp`: the module text gains a sum type `match` (`tableswitch`), an `i32` `match` with a
@@ -2888,7 +2897,8 @@ every value form.
       match past its budget reports only E0276; when one charge passes both budgets, the module's message is reported.
       Measured costs: a struct of `n` fields of `Option<bool>`, each `Some(true) | Some(false) | None`, costs 354,249
       units at `n = 10` and passes 1,000,000 at `n = 11`; one more field after them, left to `..`, makes `n = 10` cost
-      708,539 (`match/moduleTooComplex` relies on these figures).
+      708,539 (usefulness alone; amendment 15 gives the costs with decision trees, which `match/moduleTooComplex`
+      relies on).
     - **Reports.** E0247 is reported on the scrutinee, as in M3. W0004 is reported on the whole pattern when every
       top-level alternative of an arm is unreachable, else on each unreachable alternative; `if let` patterns get the
       same check of their top-level alternatives. E0269 is on the `match` keyword. Witnesses: `_` when the head
@@ -2935,3 +2945,43 @@ every value form.
       hierarchy `CellFixtures` (the worked example, `Shape`, `Token`, a nested sealed `Vehicle`, `Marker` with an
       undeclared record `Pin`) in `internal.patterns`; `TestScriptParserTest` and `StandardTestHostTest` for the
       on-request rule.
+15. **Decision trees (step 15).**
+    - **Occurrences.** A variant's fields lie in pool slots that depend on its tag, so an `Occurrence` is a list of
+      steps, `StructField(index)` and `VariantField(tag, index)`, not of field indices; a non-null value is at its
+      nullable value's occurrence. `Occurrences.scalars(Layouts, Type, Occurrence)` takes the compilation's
+      `Layouts`. The class a type test established is the `cast` of the `BindingSource`, not part of the
+      occurrence.
+    - **Shapes.** `TagSwitch` has cases (`Case(tag, tree)`) for the tags present only, in tag order, and an
+      `otherwise` (the default matrix's tree) that is `null` when every tag has a case, the last case then being
+      the default: the 7.7 example's `Miss | Taunt(_)` lists every tag. `IntSwitch` (a column of literals only)
+      always has an `otherwise`. A column with an `i32` range is a binary search of `IntRangeTest`s over its
+      disjoint intervals, each bounded above only (`low` is `i32.min`). `FloatCheck` nests `Equals`, `Identical`
+      (`0.0`, `-0.0`), `IsNaN` and `InRange`. A string column with literals is a `StringSwitch` over them in row
+      order, a range that contains a literal joining its case; its `otherwise` keeps the rows of ranges, which
+      `StringRangeTest`s then test. `f32` patterns and string ranges are binary tests of the first row's pattern,
+      with 7.7's row rules read as containment and disjointness (`ValueSets`): a row is dropped only when the
+      test surely rules it out.
+    - **Class columns.** The cells of a class column are computed when it is first tested, and each path keeps
+      those it leaves possible (`ClauseMatrix.CellState`). A type pattern that covers every remaining cell is
+      settled without a test, and one disjoint from all of them dropped without one: this takes the last cell
+      untested (7.7), and drops `Hero _` after `Hero h` without testing it again. Opaque columns get plain binary
+      type tests.
+    - **Guards.** A `GuardLeaf`'s `otherwise` holds the rows after the arm's, without the arm's other
+      alternatives: an arm's guard runs at most once (design 4.4), with the first matching alternative's bindings.
+    - **Results.** `PatternResult(boolean checked, @Nullable DecisionTree tree)`: no tree for a `match` with E0269,
+      an `if let` with E0247, M3's `NonNullMatch` and `ResultMatch`, and matches not checked or past a budget. Arms
+      are numbered by their index in the `match`; an `if let`'s `then` block is arm 0.
+    - **No recursion per node.** The builder keeps an explicit stack of pending nodes, each assembled from the trees
+      of its children (`DecisionTreeTest` builds 5,000 `bool` columns tested in turn on a 128 KiB stack); only the
+      binary search over `i32` intervals recurses, once per halving. Trees can be that deep, and a record's
+      `equals`, `hashCode` and `toString` recurse over them; the lowering and the emitter must walk trees with their
+      own stack.
+    - **Budget.** Tree building charges every matrix it builds, so a match costs more. Measured costs (usefulness
+      and tree) of a struct of `n` fields of `Option<bool>`, each `Some(true) | Some(false) | None`: 619,936 units
+      at `n = 10` and 1,859,958 at `n = 11`; with one more field left to `..`, 1,210,419 at `n = 10`, past the match
+      budget. `match/moduleTooComplex` now matches a struct `Ten` of exactly 10 such fields: after the over-budget
+      match, 14 matches fit and the 15th passes the module's budget.
+    - **Classes beyond the step's list.** `ClauseMatrix` (rows with their arm, guard flag and bindings; any column
+      can be tested, and is replaced in place by its argument columns), `ValueSets`, and `Columns.classCells()`, so
+      that the trees share the sealed closures of the usefulness check. `DecisionTreeTest` also checks
+      `Occurrences.scalars`.
