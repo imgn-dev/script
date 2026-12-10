@@ -22,7 +22,7 @@ public record FieldPlace(PlaceRoot root, List<FieldSymbol> path) {
     /// The variable at the root of a [FieldPlace]: one whose fields are places.
     public sealed interface PlaceRoot {
 
-        /// A `var` local.
+        /// A `var` local, or, in an [ElementPlace] only, a `for var` alias (milestone 5 design 3.1 rule 2).
         record LocalRoot(LocalVariable variable) implements PlaceRoot {}
 
         /// A `var` module variable.

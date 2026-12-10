@@ -733,7 +733,8 @@ public final class Parser {
     }
 
     /// Parses `for name in iterable { body }` and `for index, name in iterable { body }` (milestone 5 design 1.5),
-    /// each name an identifier or `_`. The iterable is parsed as a condition, since a `{` after it opens the body.
+    /// each name an identifier or `_`, after an optional `var`, which the binder accepts on the element only.
+    /// The iterable is parsed as a condition, since a `{` after it opens the body.
     private Statement parseFor() {
         var keyword = tokens.advance();
         var first = parseLoopName();
@@ -766,13 +767,19 @@ public final class Parser {
         }
     }
 
-    /// Parses the name of a loop variable, or `_`; reports anything else as a missing identifier and returns `null`.
+    /// Parses the name of a loop variable, or `_`, after an optional `var`; reports anything else as a missing
+    /// identifier and returns `null`.
     private @Nullable LoopName parseLoopName() {
+        var start = tokens.current().span();
+        var alias = tokens.at(TokenKind.VAR_KEYWORD);
+        if (alias) {
+            tokens.advance();
+        }
         if (tokens.at(TokenKind.UNDERSCORE)) {
-            return new LoopName(null, tokens.advance().span());
+            return new LoopName(null, alias, start.to(tokens.advance().span()));
         }
         var name = tokens.expect(TokenKind.IDENTIFIER);
-        return name.kind() == TokenKind.IDENTIFIER ? new LoopName(name.text(), name.span()) : null;
+        return name.kind() == TokenKind.IDENTIFIER ? new LoopName(name.text(), alias, start.to(name.span())) : null;
     }
 
     /// Parses `return`, with or without a value. A `return` whose value has a syntax error is kept, with an

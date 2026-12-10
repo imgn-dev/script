@@ -74,6 +74,18 @@ final class RuntimeCalls {
         return statement(onPinStack(CompilerRuntime.PIN_STACK_PROTECT, BuiltinType.UNIT, storage.span(), storage));
     }
 
+    /// Returns the pin stack's `pin(storage)`, for a collection on the path of a `for var` loop (design 3.2).
+    static BoundStatement pin(BoundExpression storage) {
+        return statement(onPinStack(CompilerRuntime.PIN_STACK_PIN, BuiltinType.UNIT, storage.span(), storage));
+    }
+
+    /// Returns `ColumnStorage.requireReplaceable(storage)`, the check before a store overwrites a place holding
+    /// `storage` (design 5.4 rule 3).
+    static BoundStatement requireReplaceable(BoundExpression storage) {
+        return statement(
+                call(CompilerRuntime.COLUMN_STORAGE_REQUIRE_REPLACEABLE, BuiltinType.UNIT, storage.span(), storage));
+    }
+
     /// Returns an integer literal: a line, a column number or an index.
     static BoundExpression integer(int value, SourceSpan span) {
         return new BoundExpression.IntegerLiteral(value, span);

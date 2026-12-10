@@ -2,7 +2,8 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.syntax.SourceSpan;
 
-/// A local variable: declared with `let` or `var`, a function parameter or a `for` loop variable. Each declaration is
+/// A local variable: declared with `let` or `var`, a function parameter, a `for` loop variable or a `for var` alias.
+/// Each declaration is
 /// its own variable, compared by identity, so that the code generator can map it to a JVM local slot.
 public final class LocalVariable implements Symbol {
 
@@ -60,6 +61,10 @@ public final class LocalVariable implements Symbol {
         VAR(""),
         PARAMETER("a parameter"),
         LOOP_VARIABLE("a loop variable"),
+
+        /// The element variable of a `for var` loop: an alias of the element at the loop's index, a place that can be
+        /// assigned, which has no JVM local of its own (milestone 5 design 3.1 rule 2, 5.2).
+        ALIAS("a 'for var' alias"),
 
         /// A variable that the compiler introduces, such as the end of a `for` range; it has no name in the script.
         HIDDEN("a hidden variable"),

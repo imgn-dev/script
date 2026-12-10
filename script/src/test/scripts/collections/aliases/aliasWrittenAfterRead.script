@@ -1,0 +1,20 @@
+// An operand that writes through the alias after an operand that read a collection on the loop's path would change
+// what the operation was lent: E0289. Reads of other places, reads that lend nothing, and writes in earlier
+// operands are allowed.
+fn show(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+
+struct Pair { a: List<i32>, b: List<i32> }
+
+var xs = [1, 2];
+var ys = [[1], [2]];
+var others = [3];
+for var x in xs {
+    print(show(xs, { x += 1; 0 })); // expect error E0289: 'x' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first
+    print(show(others, { x += 1; 0 }));
+    print({ x += 1; 0 } + show(xs, 0));
+}
+for var row in ys[0] {
+    let p = Pair { a: ys[0], b: { row = 3; [] } }; // expect error E0289: 'row' is written in an operand after 'ys[0]', which its loop iterates, was read: compute that operand in a 'let' first
+    let q = Pair { a: ys[1], b: { row = 3; [] } };
+    print(ys[0].length + { row += 1; 0 });
+}

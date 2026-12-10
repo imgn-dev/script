@@ -178,7 +178,8 @@ final class ElementPlaces {
 
     /// Evaluates the indices of `place`'s path into `statements`, each once (step 1), and returns them, or `null` when
     /// one cannot complete normally.
-    private @Nullable List<BoundExpression> indices(ElementPlace place, List<BoundStatement> statements) {
+    @Nullable
+    List<BoundExpression> indices(ElementPlace place, List<BoundStatement> statements) {
         var indices = new ArrayList<BoundExpression>();
         for (var step : place.steps()) {
             if (step instanceof PlaceStep.ElementStep element) {
@@ -251,6 +252,31 @@ final class ElementPlaces {
     /// without resolving it, each index checked, and returns their reads.
     private List<BoundExpression> readPlace(
             ElementPlace place, List<BoundExpression> indices, List<BoundStatement> statements, SourceSpan span) {
+        var holder = follow(place, indices, statements, span);
+        var current = new ArrayList<BoundExpression>();
+        var scalars = layouts.layoutOf(place.type()).scalars();
+        for (var position = 0; position < scalars.size(); position++) {
+            var scalarType = scalars.get(position).type();
+            var read = holder.read(holder.offset() + position, scalarType, span);
+            current.add(CollectionLowering.hidden(CURRENT_NAME, scalarType, statements, read, span));
+        }
+        return current;
+    }
+
+    /// Reads the collection `place` is into a hidden local declared in `statements`, following its path without
+    /// resolving it, each index checked, and returns its read: the entry of a `for var` loop, which ends there when
+    /// the collection is empty (design 5.2).
+    BoundExpression readCollection(
+            ElementPlace place, List<BoundExpression> indices, List<BoundStatement> statements, SourceSpan span) {
+        var holder = follow(place, indices, statements, span);
+        var type = (CollectionType) place.type();
+        return CollectionLowering.hidden(PATH_NAME, type, statements, holder.read(holder.offset(), type, span), span);
+    }
+
+    /// Follows the path of `place` into `statements` without resolving it, each index checked, and returns the
+    /// holder of the place it reaches, with the offset of its first scalar.
+    private Holder follow(
+            ElementPlace place, List<BoundExpression> indices, List<BoundStatement> statements, SourceSpan span) {
         Holder holder = Holder.Root.of(this, place.root(), span);
         var type = rootTypeOf(place.root());
         var offset = 0;
@@ -271,14 +297,17 @@ final class ElementPlaces {
                 }
             }
         }
-        var current = new ArrayList<BoundExpression>();
-        var scalars = layouts.layoutOf(type).scalars();
-        for (var position = 0; position < scalars.size(); position++) {
-            var scalarType = scalars.get(position).type();
-            var read = holder.read(offset + position, scalarType, span);
-            current.add(CollectionLowering.hidden(CURRENT_NAME, scalarType, statements, read, span));
-        }
-        return current;
+        return holder.at(offset);
+    }
+
+    /// Resolves the place of a `for var` loop, a collection, into `statements` (design 2.4), and returns the
+    /// storages on its path, root first, each made unique: those the loop pins, the last the one it iterates.
+    List<BoundExpression> resolvePath(
+            ElementPlace place, List<BoundExpression> indices, List<BoundStatement> statements, SourceSpan span) {
+        var resolved = new ArrayList<BoundExpression>();
+        var holder = resolve(place, indices, place.steps().size(), statements, span, resolved);
+        resolved.add(unique(holder, holder.offset(), (CollectionType) place.type(), statements, span));
+        return resolved;
     }
 
     /// Resolves the first `stepCount` steps of `place`'s path (step 4) into `statements`, and returns the holder of
@@ -289,6 +318,18 @@ final class ElementPlaces {
             int stepCount,
             List<BoundStatement> statements,
             SourceSpan span) {
+        return resolve(place, indices, stepCount, statements, span, new ArrayList<>());
+    }
+
+    /// Resolves as [#resolve(ElementPlace, List, int, List, SourceSpan)] does, adding to `resolved` each storage on
+    /// the path, made unique, root first.
+    private Holder resolve(
+            ElementPlace place,
+            List<BoundExpression> indices,
+            int stepCount,
+            List<BoundStatement> statements,
+            SourceSpan span,
+            List<BoundExpression> resolved) {
         Holder holder = Holder.Root.of(this, place.root(), span);
         var type = rootTypeOf(place.root());
         var offset = 0;
@@ -301,6 +342,7 @@ final class ElementPlaces {
                 }
                 case PlaceStep.ElementStep(var collection, var _) -> {
                     var storage = unique(holder, offset, collection, statements, span);
+                    resolved.add(storage);
                     var index = collections.checkedIndex(storage, indices.get(nextIndex++), statements, span);
                     holder = new Holder.Element(storage, index, collections.columnsOf(collection.elementType()));
                     type = collection.elementType();
@@ -338,13 +380,17 @@ final class ElementPlaces {
     }
 
     /// Writes `value`, of type `type`, at the place `holder` reaches (step 5): the collections it holds replace
-    /// those held there, which are released after the store (R2).
+    /// those held there, each checked replaceable before the first store (design 5.4 rule 3), and released after
+    /// the store (R2).
     private void write(Holder holder, Type type, Evaluated value, List<BoundStatement> statements, SourceSpan span) {
         var olds = new ArrayList<BoundExpression>();
         for (var position : lowerer.ownership().collectionPositions(type)) {
             var oldType = value.scalars().get(position).type();
             var old = holder.read(holder.offset() + position, oldType, span);
             olds.add(CollectionLowering.hidden(OLD_NAME, oldType, statements, old, span));
+        }
+        for (var old : olds) {
+            statements.add(RuntimeCalls.requireReplaceable(old));
         }
         writeScalars(holder, value, statements, span);
         clearOwners(value, statements, span);
@@ -426,7 +472,16 @@ final class ElementPlaces {
         /// The scalars of the root variable of a path.
         record Root(List<ScalarPlace> places, List<BoundExpression> reads, int offset) implements Holder {
 
-            static Root of(ElementPlaces owner, FieldPlace.PlaceRoot root, SourceSpan span) {
+            /// Returns the holder of the scalars of `root`: its locals or cells, or, for a `for var` alias, the
+            /// element it is, at its loop's counter.
+            static Holder of(ElementPlaces owner, FieldPlace.PlaceRoot root, SourceSpan span) {
+                if (root instanceof FieldPlace.PlaceRoot.LocalRoot(var local)) {
+                    var alias = owner.collections.aliases().of(local);
+                    if (alias != null) {
+                        var storage = RuntimeCalls.read(alias.storage(), span);
+                        return new Element(storage, RuntimeCalls.read(alias.index(), span), alias.columns());
+                    }
+                }
                 return new Root(owner.expansion.placesOfRoot(root), owner.expansion.readsOfRoot(root, span), 0);
             }
 

@@ -662,6 +662,9 @@ public final class Lowerer {
             case BoundExpression.ControlValue control -> lowerControlValue(control);
             case BoundExpression.Compound compound -> expansion.lowerScalarValue(compound);
             case BoundExpression.JavaFieldRead read -> lowerJavaFieldRead(read);
+            case BoundExpression.LocalRead read
+            when Aliases.isAliasRead(read) ->
+                collections.aliases().readsOf(read).getFirst();
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,

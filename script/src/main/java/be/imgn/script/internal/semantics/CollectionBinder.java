@@ -221,10 +221,10 @@ final class CollectionBinder {
         };
     }
 
-    /// Returns the place that `value`, bound from `syntax`, reads, for `change`: a `var` local or module
-    /// variable, then fields and elements. Returns `null` after reporting why it is not one: E0216 when its
-    /// root is a variable or constant that cannot be changed, E0240 for a read-only global variable, E0284
-    /// (for a method) or E0107 (for an assignment) when it reads no variable.
+    /// Returns the place that `value`, bound from `syntax`, reads, for `change`: a `var` local, a `for var` alias
+    /// or a `var` module variable, then fields and elements. Returns `null` after reporting why it is not one:
+    /// E0216 when its root is a variable or constant that cannot be changed, E0240 for a read-only global
+    /// variable, E0284 (for a method or a `for var` loop) or E0107 (for an assignment) when it reads no variable.
     @Nullable
     ElementPlace placeOf(BoundExpression value, Expression syntax, Change change) {
         var steps = new ArrayDeque<PlaceStep>();
@@ -254,6 +254,7 @@ final class CollectionBinder {
     private static FieldPlace.@Nullable PlaceRoot rootOf(BoundExpression root) {
         if (root instanceof BoundExpression.LocalRead read
                 && (read.variable().kind() == LocalKind.VAR
+                        || read.variable().kind() == LocalKind.ALIAS
                         || read.variable().type().isError())) {
             return new FieldPlace.PlaceRoot.LocalRoot(read.variable());
         }
@@ -281,11 +282,8 @@ final class CollectionBinder {
             default -> {
                 if (rootName != null && context.scope().lookup(rootName) instanceof ConstantSymbol) {
                     reportNotChangeable(rootName, "a constant", syntax);
-                } else if (change.method() != null) {
-                    context.report(
-                            DiagnosticCode.CHANGE_NEEDS_PLACE,
-                            syntax.span(),
-                            "'" + change.method().memberName() + "' changes its collection");
+                } else if (change.needsPlace() != null) {
+                    context.report(DiagnosticCode.CHANGE_NEEDS_PLACE, syntax.span(), change.needsPlace());
                 } else {
                     context.report(DiagnosticCode.ONLY_VARIABLE_ASSIGNABLE, syntax.span());
                 }
@@ -315,11 +313,18 @@ final class CollectionBinder {
         }
     }
 
-    /// What changes a place: a changing method, or an assignment when `method` is `null`.
-    record Change(@Nullable CollectionMember method) {
+    /// What changes a place: a changing method, a `for var` loop, or an assignment.
+    ///
+    /// @param needsPlace why the change needs a place, as E0284 says it; `null` for an assignment, which E0107
+    ///     reports
+    record Change(@Nullable String needsPlace) {
 
         static Change method(CollectionMember method) {
-            return new Change(method);
+            return new Change("'" + method.memberName() + "' changes its collection");
+        }
+
+        static Change forVar() {
+            return new Change("'for var' changes the elements it iterates");
         }
 
         static Change assignment() {

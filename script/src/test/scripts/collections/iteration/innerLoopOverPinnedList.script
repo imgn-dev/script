@@ -1,0 +1,18 @@
+// A loop without 'var' over the list an enclosing 'for var' iterates is live: each 'inner' is the element as it is
+// when the loop reaches it, and holds a count, so 'outer.add' copies that element once and 'inner' keeps the length
+// it had at the start of its iteration.
+// setup: function check as invariants.check
+var lists = [[1], [1, 1]];
+for var outer in lists {
+    for inner in lists {
+        outer.add(2);
+        invariants.check();
+        print(inner.length);
+    }
+}
+// expect: 1
+// expect: 2
+// expect: 3
+// expect: 3
+print("${lists[0].length} ${lists[1].length}"); // expect: 3 4
+invariants.check();

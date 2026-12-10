@@ -2,13 +2,16 @@ package be.imgn.script.internal.runtime.support;
 
 import org.jspecify.annotations.Nullable;
 
-/// The pin stack of a VM (milestone 5 design 3.2): every protection of the running calls, so that each operation or
-/// loop undoes its own at its end, and a host entry undoes those of the calls a trap unwound.
+/// The pin stack of a VM (milestone 5 design 3.2): every pin, loan and counting protection of the running calls, so
+/// that each loop or operation undoes its own at its end, and a host entry undoes those of the calls a trap unwound.
 ///
-/// Generated code reads the [#depth()] into a hidden local before an operation or a loop that will push entries,
-/// pushes them, and unwinds to that depth at every end of the operation or loop ([#unwindTo(int)]). An entry is a
-/// storage and the counter its push incremented; a **counting protection** incremented `holders`, so undoing it is a
-/// release (design 2.3, R3).
+/// Generated code reads the [#depth()] into a hidden local before a loop or an operation that will push entries,
+/// pushes them, and unwinds to that depth at every end of the loop or operation ([#unwindTo(int)]). An entry is a
+/// storage and the counter its push incremented:
+///
+/// - a **pin** ([#pin(ColumnStorage)]) incremented `pins`: a `for var` loop whose path passes through the storage;
+/// - a **loan** incremented `lends`: a protection of a pinned storage, which then traps every change (3.1 rule 5);
+/// - a **counting protection** incremented `holders`, so undoing it is a release (design 2.3, R3).
 ///
 /// Each push grows the arrays first and increments the storage's counter last, with no call or allocation between,
 /// and each pop removes the entry before it undoes it (R8): an `Error` can never leave an increment without its entry,
@@ -18,6 +21,12 @@ public final class PinStack {
 
     /// The kind of an entry that incremented `holders`.
     public static final byte COUNTING = 0;
+
+    /// The kind of an entry that incremented `lends`.
+    public static final byte LENDING = 1;
+
+    /// The kind of an entry that incremented `pins`.
+    public static final byte PINNING = 2;
 
     /// The number of entries the arrays hold at first; they double each time a push finds them full.
     private static final int FIRST_CAPACITY = 16;
@@ -34,20 +43,42 @@ public final class PinStack {
         return depth;
     }
 
-    /// Protects `storage`, an operand that code between its read and its last use could release (R3): pushes it, then
-    /// adds a holder. Does nothing for `null`, an unused sum-type slot.
+    /// Pins `storage`, a collection on the path of a `for var` loop that resolved its place (design 3.1 rule 2):
+    /// pushes it, then adds a pin. Traps with `collection is borrowed`, before anything changes, if it is lent.
+    public void pin(ColumnStorage storage) {
+        RuntimeHooks.reach(RuntimeHooks.PIN);
+        if (storage.lends() > 0) {
+            throw Traps.collectionBorrowed();
+        }
+        push(storage, PINNING);
+        storage.addPin();
+    }
+
+    /// Protects `storage`, an operand that code between its read and its last use could release or change
+    /// (R3): pushes it, then lends it if it is pinned (3.1 rule 5), or adds a holder otherwise. Does nothing for
+    /// `null`, an unused sum-type slot.
     public void protect(@Nullable ColumnStorage storage) {
         RuntimeHooks.reach(RuntimeHooks.PROTECT);
         if (storage == null) {
             return;
         }
+        if (storage.pins() > 0) {
+            push(storage, LENDING);
+            storage.addLend();
+        } else {
+            push(storage, COUNTING);
+            storage.addHolder();
+        }
+    }
+
+    /// Pushes the entry `storage` of `kind`, growing the arrays first if they are full.
+    private void push(ColumnStorage storage, byte kind) {
         if (depth == storages.length) {
             grow();
         }
         storages[depth] = storage;
-        kinds[depth] = COUNTING;
+        kinds[depth] = kind;
         depth++;
-        storage.addHolder();
     }
 
     private void grow() {
@@ -61,15 +92,20 @@ public final class PinStack {
         kinds = grownKinds;
     }
 
-    /// Pops and undoes the entries above `targetDepth`, the most recent first, each popped before it is undone. Does
-    /// nothing if the stack is at or below that depth already, so that every exit of an operation may unwind.
+    /// Pops and undoes the entries above `targetDepth`, the most recent first, each popped before it is undone: a pin
+    /// or a loan is removed, a counting protection released. Does nothing if the stack is at or below that depth
+    /// already, so that every exit of a loop or an operation may unwind.
     public void unwindTo(int targetDepth) {
         RuntimeHooks.reach(RuntimeHooks.UNWIND);
         while (depth > targetDepth) {
             depth--;
             var storage = (ColumnStorage) storages[depth];
             storages[depth] = null;
-            ColumnStorage.release(storage);
+            switch (kinds[depth]) {
+                case PINNING -> storage.removePin();
+                case LENDING -> storage.removeLend();
+                default -> ColumnStorage.release(storage);
+            }
         }
     }
 
@@ -78,7 +114,8 @@ public final class PinStack {
         return storages[index];
     }
 
-    /// Returns the kind of entry `index`, counted from the bottom: [#COUNTING]; for the runtime's checks.
+    /// Returns the kind of entry `index`, counted from the bottom: [#COUNTING], [#LENDING] or [#PINNING]; for the
+    /// runtime's checks.
     public byte kindAt(int index) {
         return kinds[index];
     }

@@ -168,8 +168,9 @@ final class CompoundOwnership {
     }
 
     /// Returns the statements that store `value` into `targets`, the places of a value of a type holding
-    /// collections (design 2.6, changes of places): the value owned, the old collection scalars read, the new value
-    /// stored and moved, then the old ones released (R2).
+    /// collections (design 2.6, changes of places): the value owned, the old collection scalars read, those of a
+    /// module variable checked replaceable (design 5.4 rule 3), the new value stored and moved, then the old ones
+    /// released (R2). A local's need no check: E0285 rejects the replacement of a local a `for var` loop pins.
     List<BoundStatement> replace(List<ScalarPlace> targets, BoundExpression value, SourceSpan span) {
         var owned = owned(value);
         var statements = new ArrayList<>(owned.prelude());
@@ -179,8 +180,12 @@ final class CompoundOwnership {
         var olds = new ArrayList<BoundExpression>();
         for (var position : collectionPositions(value.type())) {
             var target = targets.get(position);
-            olds.add(CollectionLowering.hidden(
-                    OLD_NAME, owned.scalars().get(position).type(), statements, readOf(target, span), span));
+            var old = CollectionLowering.hidden(
+                    OLD_NAME, owned.scalars().get(position).type(), statements, readOf(target, span), span);
+            olds.add(old);
+            if (!(target instanceof ScalarPlace.LocalPlace)) {
+                statements.add(RuntimeCalls.requireReplaceable(old));
+            }
         }
         statements.add(new BoundStatement.ScalarAssignment(targets, owned.scalars(), span));
         addClears(statements, owned, span);

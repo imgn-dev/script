@@ -50,7 +50,7 @@ public final class Compiler {
         var diagnostics = new DiagnosticBag(sourceText);
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parse(sourceText, tokens, diagnostics);
-        var boundModule = Checker.check(syntax, moduleName, globals, diagnostics);
+        var boundModule = Checker.check(syntax, moduleName, globals, diagnostics, settings.aliasWriteCheck());
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
@@ -88,7 +88,7 @@ public final class Compiler {
         var diagnostics = new DiagnosticBag(sourceText);
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parseSnippet(sourceText, tokens, diagnostics);
-        var boundSnippet = Checker.checkSnippet(syntax, expected, globals, diagnostics);
+        var boundSnippet = Checker.checkSnippet(syntax, expected, globals, diagnostics, settings.aliasWriteCheck());
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }

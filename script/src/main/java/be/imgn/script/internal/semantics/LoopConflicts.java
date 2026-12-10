@@ -9,17 +9,25 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// Reports the changes that the body of a loop without `var` makes to the collection it iterates (W0007, milestone 5
-/// design 3.1 rule 7): the loop iterates the value its collection had when it began, so such a change copies the
-/// whole collection, and an index the loop gives may no longer name the element it named.
+/// Reports the conflicts that the body of a collection loop, its own statements and not the functions they call,
+/// makes with the collection it iterates (milestone 5 design 3.1 rule 7, 2.6):
+///
+/// - **W0007**, in the body of a loop without `var`, for each change of the collection: the loop iterates the value
+///   its collection had when it began, so such a change copies the whole collection, and an index the loop gives may
+///   no longer name the element it named;
+/// - **E0285**, in the body of a `for var` loop, for each assignment or changing method whose target is the loop's
+///   place or on its path: it would replace a pinned collection or change its length, which always traps;
+/// - **E0289**, in the body of a `for var` loop, for each operation in which an operand reads a collection on the
+///   loop's path and a later operand writes through the loop's alias: the collection is lent to the operation, and
+///   an alias write is a plain store that no loan sees.
 ///
 /// The loop's collection is a place when it is a variable, then fields and elements, at any depth. A change is one
-/// that R3 counts (design 2.3): an assignment or a compound assignment, a store into a field or an element, or a
-/// changing method, made by the body's own statements, not by the functions they call. It conflicts with the loop
-/// when its target names the same root, and, along the steps both paths have, the same fields and the same indices:
-/// two indices are the same when they are the same literal or reads of the same immutable local. So a change of the
-/// loop's place, of a place on its path (`squads` for `squads[i].members`) or inside it (`list[0].hp` for `list`) is
-/// reported; any other change is not, whatever indices it takes at run time.
+/// that R3 counts (design 2.3): an assignment or a compound assignment, a store into a field or an element, a
+/// changing method, or a `for var` loop. Its target names a place on the loop's path, or the loop's place itself,
+/// when it names the same root and the same fields, and each of its indices is the same as the loop's: the same
+/// integer literal or a read of the same immutable local. So any other target is checked at run time, whatever
+/// indices it takes then. W0007 also reports a target inside the loop's place (`list[0].hp` for `list`). E0289
+/// compares the indices of the read and of the path as possibly equal: only two different integer literals differ.
 final class LoopConflicts {
 
     private LoopConflicts() {}
@@ -35,6 +43,116 @@ final class LoopConflicts {
                 statement -> check(place, changeOf(statement), collection, context),
                 expression -> check(place, changeOf(expression), collection, context));
         walker.walk(new BoundStatement.BlockStatement(body));
+    }
+
+    /// Reports, in `context`, each assignment and changing method of `body`, the body of a `for var` loop over
+    /// `place` whose alias is `alias` (or `null` for `_`), whose target is on the loop's path (E0285), and each
+    /// operation in it that reads a collection on that path before an operand that writes through the
+    /// alias (E0289).
+    static void reportForVar(
+            ElementPlace place, @Nullable LocalVariable alias, BoundBlock body, BindingContext context) {
+        var loopPlace = new Path(place.root(), place.steps());
+        var walker = new BoundTreeWalker(
+                statement -> checkReplacement(loopPlace, statement, context),
+                expression -> checkForVar(loopPlace, alias, expression, context));
+        walker.walk(new BoundStatement.BlockStatement(body));
+    }
+
+    private static void checkReplacement(Path loopPlace, BoundStatement statement, BindingContext context) {
+        var change = changeOf(statement);
+        if (change != null && !(statement instanceof BoundStatement.CollectionFor)) {
+            reportIfOnPath(loopPlace, change, "assign", context);
+        }
+    }
+
+    private static void checkForVar(
+            Path loopPlace, @Nullable LocalVariable alias, BoundExpression expression, BindingContext context) {
+        var change = changeOf(expression);
+        if (change != null) {
+            reportIfOnPath(loopPlace, change, "change the length of", context);
+        }
+        if (alias != null && context.aliasWriteCheck()) {
+            checkOperands(loopPlace, alias, operandsOf(expression), context);
+        }
+    }
+
+    /// Reports E0285 for `change` if its target is `loopPlace` or on its path: `cannot <verb> '<target>'`.
+    private static void reportIfOnPath(Path loopPlace, Change change, String verb, BindingContext context) {
+        var target = change.target();
+        if (target.steps().size() <= loopPlace.steps().size() && overlaps(loopPlace, target)) {
+            context.reportOnce(DiagnosticCode.CHANGED_DURING_FOR_VAR, change.span(), verb, describe(target, context));
+        }
+    }
+
+    /// Reports E0289 if one of `operands`, in evaluation order, reads a collection on the path of `loopPlace` and a
+    /// later one writes through `alias`.
+    private static void checkOperands(
+            Path loopPlace, LocalVariable alias, List<BoundExpression> operands, BindingContext context) {
+        for (var index = 0; index < operands.size(); index++) {
+            var read = placeOf(operands.get(index));
+            if (read == null || !possiblyOnPath(loopPlace, read)) {
+                continue;
+            }
+            for (var later : operands.subList(index + 1, operands.size())) {
+                var write = aliasWriteIn(later, alias);
+                if (write != null) {
+                    context.reportOnce(
+                            DiagnosticCode.ALIAS_WRITTEN_AFTER_READ, write, alias.name(), describe(read, context));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Returns the operands of `expression`, in evaluation order: those of a call, a construction, a collection
+    /// expression, a binary operation or an interpolation; none for any other expression.
+    private static List<BoundExpression> operandsOf(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.Invocation invocation -> Operands.of(invocation);
+            case BoundExpression.Compound compound -> Operands.of(compound);
+            case BoundExpression.CollectionExpression collection -> Operands.of(collection);
+            case BoundExpression.Binary binary -> List.of(binary.left(), binary.right());
+            case BoundExpression.Interpolation interpolation -> interpolation.parts();
+            default -> List.of();
+        };
+    }
+
+    /// Returns whether `read` may be the place `loopPlace` or on its path: the same root, at most as many steps, the
+    /// same fields, and indices that are not two different integer literals.
+    private static boolean possiblyOnPath(Path loopPlace, Path read) {
+        if (!loopPlace.root().equals(read.root())
+                || read.steps().size() > loopPlace.steps().size()) {
+            return false;
+        }
+        for (var index = 0; index < read.steps().size(); index++) {
+            if (!possiblySameStep(loopPlace.steps().get(index), read.steps().get(index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean possiblySameStep(PlaceStep first, PlaceStep second) {
+        return switch (first) {
+            case PlaceStep.FieldStep(var field) ->
+                second instanceof PlaceStep.FieldStep(var other) && field.equals(other);
+            case PlaceStep.ElementStep(var _, var index) ->
+                second instanceof PlaceStep.ElementStep(var _, var other) && !differentLiterals(index, other);
+        };
+    }
+
+    private static boolean differentLiterals(BoundExpression first, BoundExpression second) {
+        return first instanceof BoundExpression.IntegerLiteral(var value, var _)
+                && second instanceof BoundExpression.IntegerLiteral(var other, var _)
+                && value != other;
+    }
+
+    /// Returns the span of the first write through `alias` in `operand`: a store or a changing method whose place
+    /// is rooted at it, or a `for var` loop over such a place; `null` if there is none.
+    private static @Nullable SourceSpan aliasWriteIn(BoundExpression operand, LocalVariable alias) {
+        var finder = new AliasWriteFinder(alias);
+        finder.walker.walk(operand);
+        return finder.found;
     }
 
     private static void check(
@@ -83,8 +201,8 @@ final class LoopConflicts {
             case BoundStatement.ModuleVariableCompoundAssignment assignment ->
                 rootChange(new PlaceRoot.ModuleVariableRoot(assignment.variable()), assignment.span());
             case BoundStatement.FieldStore store -> fieldChange(store.place(), store.span());
-            case BoundStatement.ElementStore store ->
-                new Change(new Path(store.place().root(), store.place().steps()), store.span());
+            case BoundStatement.ElementStore store -> placeChange(store.place(), store.span());
+            case BoundStatement.CollectionFor loop -> forVarChange(loop);
             default -> null;
         };
     }
@@ -95,6 +213,16 @@ final class LoopConflicts {
             return new Change(new Path(change.place().root(), change.place().steps()), change.span());
         }
         return null;
+    }
+
+    /// Returns the change a `for var` loop makes to the place it iterates, or `null` for a loop without `var`.
+    private static @Nullable Change forVarChange(BoundStatement.CollectionFor loop) {
+        var place = loop.place();
+        return place == null ? null : placeChange(place, loop.collection().span());
+    }
+
+    private static Change placeChange(ElementPlace place, SourceSpan span) {
+        return new Change(new Path(place.root(), place.steps()), span);
     }
 
     private static Change localChange(LocalVariable variable, SourceSpan span) {
@@ -180,4 +308,43 @@ final class LoopConflicts {
 
     /// A change the body makes to the place `target`, written at `span`.
     private record Change(Path target, SourceSpan span) {}
+
+    /// Walks a bound tree and records the span of its first write through an alias.
+    private static final class AliasWriteFinder {
+
+        private final LocalVariable alias;
+        private final BoundTreeWalker walker = new BoundTreeWalker(this::visit, this::visit);
+        private @Nullable SourceSpan found;
+
+        AliasWriteFinder(LocalVariable alias) {
+            this.alias = alias;
+        }
+
+        private void visit(BoundStatement statement) {
+            switch (statement) {
+                case BoundStatement.ElementStore store -> note(store.place(), store.span());
+                case BoundStatement.CollectionFor loop -> {
+                    var place = loop.place();
+                    if (place != null) {
+                        note(place, loop.collection().span());
+                    }
+                }
+                default -> {
+                    // Writes through no alias.
+                }
+            }
+        }
+
+        private void visit(BoundExpression expression) {
+            if (expression instanceof BoundExpression.CollectionChange change) {
+                note(change.place(), change.span());
+            }
+        }
+
+        private void note(ElementPlace place, SourceSpan span) {
+            if (found == null && place.root() instanceof PlaceRoot.LocalRoot(var variable) && variable == alias) {
+                found = span;
+            }
+        }
+    }
 }

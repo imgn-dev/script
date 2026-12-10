@@ -1,5 +1,7 @@
 package be.imgn.script.internal.runtime;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.ScriptTrap;
@@ -133,8 +135,10 @@ final class RuntimeWarmUp {
     /// read by a `match`, `Some` and `None` (design 3.6). Collection module variables of `i32`, `string`, a struct
     /// with a `bool`, a sum type and a nested list, and an `Array`, are made by literals (`[]` included), read and
     /// written element by element, grown, shrunk, copied on write, passed as a protected argument and read from an
-    /// owned value; the trap comes from a function holding counted locals and a protection, which its cleanup
-    /// handler and the host entry release (milestone 5 design 8.7).
+    /// owned value, iterated by `for var` loops, over a module variable, a local and a nested place, around a live
+    /// loop, a loan to a call and the store of a pinned list, which copies it; the trap comes from a function
+    /// holding counted locals and a protection, which its cleanup handler and the host entry release (milestone 5
+    /// design 8.7).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
@@ -290,6 +294,31 @@ final class RuntimeWarmUp {
                 return sum;
             }
             print(summed(grid) + scanned());
+            // warm-up: for-var
+            fn shifted() -> i32 {
+                var sum = 0;
+                for var cell in cells { cell += 1; sum += cell; }
+                for i, var bag in bags { bag.n += i; }
+                for var value in grid[1] { value *= 2; }
+                for var word in words { word = "${word}!"; }
+                var local = [1, 2];
+                for var value in local { value -= sum; }
+                return sum + local[0];
+            }
+            // warm-up: live-loop
+            fn pulled() -> i32 {
+                var sum = 0;
+                for var row in grid { for other in grid { row.add(other.length); sum += other.length; } }
+                return sum;
+            }
+            // warm-up: loan
+            // warm-up: pinned-store-copy
+            fn lent() -> i32 {
+                var sum = 0;
+                for var cell in cells { sum += total(cells, cell); let kept = cells; sum += kept.length; }
+                return sum;
+            }
+            print(shifted() + pulled() + lent());
             // warm-up: trap-with-counted-locals
             fn held(rows: List<List<i32>>, n: i32) -> i32 {
                 var local = rows;
@@ -297,6 +326,13 @@ final class RuntimeWarmUp {
                 return total(cells, inverse(n));
             }
             print(held(grid, 0));
+            """;
+
+    /// A module that traps inside a `for var` loop, so that its cleanup handler and the host entry unwind the pin.
+    private static final String FOR_VAR_TRAP_MODULE = """
+            var items = [1, 2];
+            // warm-up: trap-in-for-var
+            for var item in items { item += 10 / (item - 1); }
             """;
 
     /// A module whose host function throws a [StackOverflowError], which no handler of the adapter or of the
@@ -417,6 +453,12 @@ final class RuntimeWarmUp {
     /// The elements [#warmUpStorages(List)] appends to a storage of capacity 1: it grows to 8, then doubles.
     private static final int GROWN_LENGTH = 8;
 
+    /// More linkage constants than the JDK resolves through one bootstrap method handle before it customizes the
+    /// handle, spinning a `LambdaForm` class (`java.lang.invoke.MethodHandle.CUSTOMIZE_THRESHOLD`, 127 by default),
+    /// with a margin. The JVM resolves the bootstrap `Linkage.entry` to one handle for every unit, so without them
+    /// the customization would come with the constants of later modules, at any depth of the stack.
+    private static final int LINKAGE_CONSTANTS = 256;
+
     /// More protections than the pin stack holds at first, so that it grows.
     private static final int PROTECTIONS = 17;
 
@@ -465,6 +507,7 @@ final class RuntimeWarmUp {
         var structGlobal = defineStructGlobal(runtime);
         var frames = new ArrayList<ScriptStackFrame>();
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
+        frames.add(installToTrap(runtime, MODULE_NAME + "ForVar", FOR_VAR_TRAP_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "Overflowing", OVERFLOWING_HOST_FUNCTION_MODULE));
         // The `call depth exceeded` trap above marked the counts dirty: installing the next module recounts them
         // first.
@@ -472,6 +515,7 @@ final class RuntimeWarmUp {
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "NullResult", NULL_RESULT_MODULE));
         frames.addAll(runJavaModule(runtime));
+        resolveLinkageConstants(runtime);
         warmUpHostCalls(runtime, results);
         warmUpSnippets(runtime, results);
         warmUpStructGlobal(structGlobal, results);
@@ -522,6 +566,16 @@ final class RuntimeWarmUp {
             throw new IllegalStateException("the warm-up function " + functionName + " did not trap");
         }
         return frames;
+    }
+
+    /// Installs a module of [#LINKAGE_CONSTANTS] module variables, each written by the module's code, so that each
+    /// one's linkage constant is resolved.
+    private static void resolveLinkageConstants(VmRuntime runtime) {
+        var text = new StringBuilder();
+        for (var index = 0; index < LINKAGE_CONSTANTS; index++) {
+            text.append("var v").append(index).append(" = 0;\nv").append(index).append(" += 1;\n");
+        }
+        runtime.install(compile(runtime, MODULE_NAME + "Linkage", text.toString()));
     }
 
     /// Compiles and installs the module `text`, which must trap; returns the innermost frame of its trap.
@@ -752,6 +806,7 @@ final class RuntimeWarmUp {
         results.add(ColumnStorage.release(copy) == null);
         warmUpCounting(shape, elementShape, results);
         warmUpPinStack(elementShape, results);
+        warmUpPins(shape, elementShape, results);
         warmUpBorrowChecks(elementShape, results);
     }
 
@@ -822,6 +877,83 @@ final class RuntimeWarmUp {
         results.add(pinStack.depth());
     }
 
+    /// Pins a storage holding a nested one and lends it, as a `for var` loop and a call in its body do: a retain of
+    /// it copies it, and the copy copies the pinned nested storage; a replacement check passes for `null` and an
+    /// unpinned storage; every check of a pinned storage and of a lent one traps, each length change, a
+    /// replacement, a detach and a pin; then the pin stack unwinds each kind of entry.
+    private static void warmUpPins(ColumnShape shape, ColumnShape elementShape, List<Object> results) {
+        var storage = ColumnStorage.create(shape, 2);
+        var nested = ColumnStorage.create(elementShape, 1);
+        storage.reserveSlot();
+        storage.referenceColumn(1)[0] = nested;
+        storage.appendSlot();
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        ColumnStorage.requireReplaceable(null);
+        ColumnStorage.requireReplaceable(storage);
+        pinStack.pin(storage);
+        pinStack.pin(nested);
+        var copy = requireNonNull(ColumnStorage.retain(storage));
+        results.add(copy != storage && copy.referenceColumn(1)[0] != nested);
+        ColumnStorage.release(copy);
+        warmUpPinnedTraps(storage, results);
+        pinStack.protect(storage);
+        warmUpPinnedTraps(storage, results);
+        try {
+            storage.detach();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            pinStack.pin(storage);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        pinStack.unwindTo(depth);
+        results.add(pinStack.depth());
+        ColumnStorage.release(storage);
+    }
+
+    /// Calls each check that traps for `storage`, pinned or lent: each method that changes its length, and the
+    /// replacement check.
+    private static void warmUpPinnedTraps(ColumnStorage storage, List<Object> results) {
+        try {
+            storage.reserveSlot();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.insertSlot(0);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.removeAt(0);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.swapRemove(0);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.removeLast();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.clear();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            ColumnStorage.requireReplaceable(storage);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
     /// Runs each check of the borrow checker passing, then failing for a released storage and a changed one.
     private static void warmUpBorrowChecks(ColumnShape elementShape, List<Object> results) {
         var storage = ColumnStorage.create(elementShape, 0);
@@ -831,6 +963,7 @@ final class RuntimeWarmUp {
         BorrowChecks.held(storage, 1);
         BorrowChecks.changed(storage);
         BorrowChecks.changed(null);
+        BorrowChecks.check(storage, BorrowChecks.LIVE_VERSION, 1, 1);
         try {
             BorrowChecks.check(storage, version, 1, 1);
         } catch (AssertionError changed) {

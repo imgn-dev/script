@@ -366,6 +366,7 @@ final class SyntaxPrinter {
 
     private static String printLoopName(Statement.LoopName name) {
         var text = name.name();
-        return text == null ? "_" : text;
+        var printed = text == null ? "_" : text;
+        return name.alias() ? "var " + printed : printed;
     }
 }

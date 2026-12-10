@@ -243,32 +243,63 @@ final class StatementBinder {
     }
 
     /// Binds a `for` loop over a range or over an array or a list (milestone 5 design 1.5). A loop over any other
-    /// value is E0228, and an erroneous statement once its body is bound.
+    /// value is E0228, and an erroneous statement once its body is bound. A `for var` loop needs its collection to
+    /// be a place (E0284, E0216), and its element variable is an alias; `var` before the index is E0287.
     private BoundStatement bindFor(Statement.ForStatement forStatement) {
         var iterable = forStatement.iterable();
         if (ExpressionBinder.withoutParentheses(iterable) instanceof Expression.RangeExpression range) {
             return bindRangeFor(forStatement, range);
         }
+        var indexName = forStatement.index();
+        rejectAliasIndex(indexName);
         var collection = expressions.bindValue(iterable);
-        var collectionType = collection.type() instanceof CollectionType type ? type : null;
-        if (collectionType == null && !collection.type().isError()) {
+        var collectionType = iteratedType(collection);
+        var aliasing = forStatement.element().alias();
+        var place = collectionType != null && aliasing
+                ? expressions.collections().placeOf(collection, iterable, CollectionBinder.Change.forVar())
+                : null;
+        var elementType = collectionType == null ? BuiltinType.ERROR : collectionType.elementType();
+        var index = loopVariable(indexName, BuiltinType.I32, LocalKind.LOOP_VARIABLE);
+        var elementKind = aliasing ? LocalKind.ALIAS : LocalKind.LOOP_VARIABLE;
+        var element = loopVariable(forStatement.element(), elementType, elementKind);
+        var target = new LoopTarget();
+        var headCompletes = ExpressionCompletion.completesNormally(collection);
+        var body = bindLoopBody(forStatement, target, headCompletes, declared(index, element));
+        var span = forStatement.span();
+        if (collectionType == null || (aliasing && place == null)) {
+            return new BoundStatement.ExpressionStatement(new BoundExpression.ErrorExpression(span), span);
+        }
+        if (place == null) {
+            LoopConflicts.report(collection, body, context);
+        } else {
+            LoopConflicts.reportForVar(place, element, body, context);
+        }
+        return new BoundStatement.CollectionFor(target, index, element, collection, place, body, span);
+    }
+
+    /// Reports E0287 if `index`, the index variable of a loop over a collection, is written with `var`.
+    private void rejectAliasIndex(Statement.@Nullable LoopName index) {
+        if (index != null && index.alias()) {
+            context.report(
+                    DiagnosticCode.WRONG_LOOP_VARIABLES,
+                    index.span(),
+                    "'var' applies to the element: write 'for i, var e in c'");
+        }
+    }
+
+    /// Returns the type of `collection` if a loop can iterate it, an array or a list; otherwise `null`, after
+    /// reporting E0228 unless its type is erroneous.
+    private @Nullable CollectionType iteratedType(BoundExpression collection) {
+        if (collection.type() instanceof CollectionType type) {
+            return type;
+        }
+        if (!collection.type().isError()) {
             context.report(
                     DiagnosticCode.NOT_ITERABLE,
                     collection.span(),
                     collection.type().displayName());
         }
-        var elementType = collectionType == null ? BuiltinType.ERROR : collectionType.elementType();
-        var index = loopVariable(forStatement.index(), BuiltinType.I32);
-        var element = loopVariable(forStatement.element(), elementType);
-        var target = new LoopTarget();
-        var headCompletes = ExpressionCompletion.completesNormally(collection);
-        var body = bindLoopBody(forStatement, target, headCompletes, declared(index, element));
-        var span = forStatement.span();
-        if (collectionType == null) {
-            return new BoundStatement.ExpressionStatement(new BoundExpression.ErrorExpression(span), span);
-        }
-        LoopConflicts.report(collection, body, context);
-        return new BoundStatement.CollectionFor(target, index, element, collection, body, span);
+        return null;
     }
 
     /// Binds `for i in a..b` or `a..=b`, whose bounds are `i32`s; a range has one loop variable (E0287), which `_`
@@ -284,7 +315,10 @@ final class StatementBinder {
                     index.span().to(element.span()),
                     "a range has one loop variable");
         }
-        var variable = loopVariable(element, BuiltinType.I32);
+        if (element.alias()) {
+            context.report(DiagnosticCode.WRONG_LOOP_VARIABLES, element.span(), "a range's variable cannot be 'var'");
+        }
+        var variable = loopVariable(element, BuiltinType.I32, LocalKind.LOOP_VARIABLE);
         var counter = variable == null
                 ? new LocalVariable(HIDDEN_COUNTER_NAME, BuiltinType.I32, LocalKind.HIDDEN, element.span())
                 : variable;
@@ -320,13 +354,13 @@ final class StatementBinder {
         }
     }
 
-    /// Returns the loop variable `name` declares, of type `type`, or `null` for `_` or no name.
-    private static @Nullable LocalVariable loopVariable(Statement.@Nullable LoopName name, Type type) {
+    /// Returns the loop variable of `kind` that `name` declares, of type `type`, or `null` for `_` or no name.
+    private static @Nullable LocalVariable loopVariable(Statement.@Nullable LoopName name, Type type, LocalKind kind) {
         if (name == null) {
             return null;
         }
         var text = name.name();
-        return text == null ? null : new LocalVariable(text, type, LocalKind.LOOP_VARIABLE, name.span());
+        return text == null ? null : new LocalVariable(text, type, kind, name.span());
     }
 
     /// Returns those of `first` and `second` that are not `null`, in order.

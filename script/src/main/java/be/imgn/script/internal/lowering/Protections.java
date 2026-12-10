@@ -18,8 +18,8 @@ import org.jspecify.annotations.Nullable;
 ///   changes it while it is in scope.
 /// - A read of a `var` local is protected when a later operand changes that local: an assignment, or a change of a
 ///   place rooted at it, at any depth. No callee reaches the caller's locals.
-/// - A read of any other place, a module variable, is protected when a later operand may have an effect, or the
-///   operation runs script code.
+/// - A read of any other place, a module variable or a `for var` alias, is protected when a later operand may have
+///   an effect, or the operation runs script code.
 /// - Any other operand gives an owned value, which needs no protection.
 final class Protections {
 
@@ -33,7 +33,7 @@ final class Protections {
         STABLE,
         /// A `var` local.
         VAR_LOCAL,
-        /// A module variable, which code the operation runs may change.
+        /// A module variable or a `for var` alias, which code the operation runs may change.
         SHARED
     }
 
@@ -41,11 +41,20 @@ final class Protections {
     /// of a variable, at any depth, comes from that variable.
     static Source sourceOf(BoundExpression operand) {
         return switch (rootOf(operand)) {
-            case BoundExpression.LocalRead read ->
-                read.variable().kind() == LocalKind.VAR ? Source.VAR_LOCAL : Source.STABLE;
+            case BoundExpression.LocalRead read -> sourceOfLocal(read.variable());
             case BoundExpression.ModuleVariableRead _, BoundExpression.GlobalVariableRead _ -> Source.SHARED;
             case BoundExpression.EmptyCollection _ -> Source.STABLE;
             default -> Source.OWNED;
+        };
+    }
+
+    /// Returns where the value of a local comes from: a `for var` alias is an element of a collection that code the
+    /// operation runs may change, as a module variable is.
+    private static Source sourceOfLocal(LocalVariable variable) {
+        return switch (variable.kind()) {
+            case VAR -> Source.VAR_LOCAL;
+            case ALIAS -> Source.SHARED;
+            default -> Source.STABLE;
         };
     }
 
@@ -102,7 +111,7 @@ final class Protections {
     }
 
     /// Returns whether `body`, the body of a loop, changes the local `variable`: assigns it, or changes a place rooted
-    /// at it, at any depth.
+    /// at it, at any depth, a `for var` loop over one included.
     static boolean bodyChanges(BoundBlock body, LocalVariable variable) {
         var finder = new ChangeFinder(variable);
         finder.walker.walk(new BoundStatement.BlockStatement(body));
@@ -112,7 +121,8 @@ final class Protections {
     /// Returns whether `body`, the body of a loop, may have an effect on a place that is not one of its function's
     /// locals (milestone 4 design 7.5 rule 1): a call of any kind, which may run script code, a changing method, an
     /// interpolation or an equality that may call script code, or a store into a module, global or Java variable or
-    /// field, or into a field or an element of one.
+    /// field, or into a field or an element of one. A write through a `for var` alias, which changes an element
+    /// of a collection, and a `for var` loop over a place that is not a local, count too.
     static boolean bodyHasEffect(BoundBlock body) {
         var finder = new EffectFinder();
         finder.walker.walk(new BoundStatement.BlockStatement(body));
@@ -122,6 +132,13 @@ final class Protections {
     /// Returns the local at the root of `place`, if it is one.
     static @Nullable LocalVariable rootLocal(FieldPlace.PlaceRoot root) {
         return root instanceof FieldPlace.PlaceRoot.LocalRoot(var local) ? local : null;
+    }
+
+    /// Returns whether a change of a place rooted at `root` may change what is not one of its function's locals: a
+    /// place rooted at a module or global variable, or at a `for var` alias.
+    static boolean changesShared(FieldPlace.PlaceRoot root) {
+        var local = rootLocal(root);
+        return local == null || local.kind() == LocalKind.ALIAS;
     }
 
     /// Walks a bound tree and records whether it changes one local.
@@ -143,6 +160,10 @@ final class Protections {
                 case BoundStatement.ElementStore store -> found |= changes(store.place());
                 case BoundStatement.FieldStore store ->
                     found |= rootLocal(store.place().root()) == variable;
+                case BoundStatement.CollectionFor loop -> {
+                    var place = loop.place();
+                    found |= place != null && changes(place);
+                }
                 default -> {
                     // Changes no local.
                 }
@@ -171,9 +192,14 @@ final class Protections {
                 case BoundStatement.ModuleVariableStore _,
                         BoundStatement.GlobalVariableStore _,
                         BoundStatement.JavaFieldStore _ -> true;
-                case BoundStatement.FieldStore store -> rootLocal(store.place().root()) == null;
+                case BoundStatement.FieldStore store ->
+                    changesShared(store.place().root());
                 case BoundStatement.ElementStore store ->
-                    rootLocal(store.place().root()) == null;
+                    changesShared(store.place().root());
+                case BoundStatement.CollectionFor loop -> {
+                    var place = loop.place();
+                    yield place != null && changesShared(place.root());
+                }
                 default -> false;
             };
         }
@@ -184,7 +210,7 @@ final class Protections {
                         BoundExpression.Interpolation _,
                         BoundExpression.CompoundEquality _ -> true;
                 case BoundExpression.CollectionChange change ->
-                    rootLocal(change.place().root()) == null;
+                    changesShared(change.place().root());
                 default -> false;
             };
         }

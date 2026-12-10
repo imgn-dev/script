@@ -372,9 +372,16 @@ public final class CompilerRuntime {
     public static final RuntimeMember COLUMN_STORAGE_RELEASE = new RuntimeMember(
             COLUMN_STORAGE, "release", MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
 
+    /// The replacement check of a store over a collection (milestone 5 design 5.4 rule 3).
+    public static final RuntimeMember COLUMN_STORAGE_REQUIRE_REPLACEABLE = new RuntimeMember(
+            COLUMN_STORAGE, "requireReplaceable", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
     /// The methods of the VM's pin stack (milestone 5 design 3.2), called on the stack, a linkage entry.
     public static final RuntimeMember PIN_STACK_DEPTH =
             new RuntimeMember(PIN_STACK, "depth", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_PIN =
+            new RuntimeMember(PIN_STACK, "pin", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember PIN_STACK_PROTECT = new RuntimeMember(
             PIN_STACK, "protect", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.INSTANCE_METHOD);
@@ -510,7 +517,9 @@ public final class CompilerRuntime {
                             COLUMN_STORAGE_CLEAR,
                             COLUMN_STORAGE_RETAIN,
                             COLUMN_STORAGE_RELEASE,
+                            COLUMN_STORAGE_REQUIRE_REPLACEABLE,
                             PIN_STACK_DEPTH,
+                            PIN_STACK_PIN,
                             PIN_STACK_PROTECT,
                             PIN_STACK_UNWIND_TO,
                             BORROW_CHECKS_READ,

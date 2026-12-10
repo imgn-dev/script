@@ -1,0 +1,30 @@
+// A 'for var' over a nested place pins every collection on its path: the alias writes into the inner list in place,
+// and the elements of the outer list stay writable, including the one holding the pinned list.
+// setup: function check as invariants.check
+struct Member { hp: i32 }
+struct Squad { name: string, hp: i32, members: List<Member> }
+
+var squads = [
+    Squad { name: "a", hp: 5, members: [Member { hp: 1 }, Member { hp: 2 }] },
+    Squad { name: "b", hp: 6, members: [Member { hp: 3 }] },
+];
+let kept = squads;
+let i = 0;
+for var member in squads[i].members {
+    member.hp *= 10;
+    squads[1].hp = 1;
+    squads[i].hp += member.hp;
+    squads[1].members[0].hp = 7;
+    invariants.check();
+}
+print("${squads[0].members[0].hp} ${squads[0].members[1].hp} ${squads[0].hp}"); // expect: 10 20 35
+print("${squads[1].hp} ${squads[1].members[0].hp}"); // expect: 1 7
+print("${kept[0].members[0].hp} ${kept[0].hp} ${kept[1].members[0].hp}"); // expect: 1 5 3
+var grid = [[1, 2], [3]];
+for var row in grid {
+    for var cell in row {
+        cell += row.length;
+    }
+}
+print("${grid[0][0]} ${grid[0][1]} ${grid[1][0]}"); // expect: 3 4 4
+invariants.check();

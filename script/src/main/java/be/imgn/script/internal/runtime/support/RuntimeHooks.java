@@ -28,6 +28,9 @@ public final class RuntimeHooks {
     /// Reached when a protection is called, before it changes anything.
     public static final String PROTECT = "protect";
 
+    /// Reached when a `for var` loop pins a storage, before it changes anything.
+    public static final String PIN = "pin";
+
     /// Reached when the pin stack is unwound, before it changes anything.
     public static final String UNWIND = "unwind";
 

@@ -2,9 +2,13 @@ package be.imgn.script.internal.lowering;
 
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
@@ -44,6 +48,8 @@ final class OwnershipFrames {
     private static final String VERSION_NAME = "version";
 
     private static final String RESULT_NAME = "result";
+
+    private static final String LIVE_NAME = "live";
 
     private final Deque<Frame> frames = new ArrayDeque<>();
 
@@ -146,13 +152,78 @@ final class OwnershipFrames {
         return new Choice(owned, frame.depth);
     }
 
+    /// Returns the pin of `storage`, a collection on the path of a `for var` loop (design 3.2), which the innermost
+    /// frame, the loop's, undoes when it ends.
+    BoundStatement pin(BoundExpression storage) {
+        recordDepth(innermost());
+        return RuntimeCalls.pin(storage);
+    }
+
+    /// Adds to `statements` the capture of `value`, the borrowed storage of a loop without `var` that may be live
+    /// (design 3.1 rule 4, 5.2): its read into a hidden local, then the identity test against `pinned`, the
+    /// storages the enclosing `for var` loops pinned. When the storage is one of them, the loop is live and takes
+    /// nothing; otherwise it is protected when `protect`. With the borrow checker, its version is recorded and
+    /// checked when the frame ends, a live loop's as [BorrowChecks#LIVE_VERSION], since the enclosing alias writes
+    /// change it.
+    /// Returns the local holding the storage and the one holding whether the loop is live.
+    LiveCapture captureLive(
+            BoundExpression value,
+            boolean protect,
+            List<LocalVariable> pinned,
+            List<BoundStatement> statements,
+            SourceSpan span) {
+        var frame = innermost();
+        var held = hoisted(frame, HELD_NAME, value.type(), span);
+        statements.add(new BoundStatement.Assignment(held, value, span));
+        var heldRead = RuntimeCalls.read(held, span);
+        BoundExpression identical = null;
+        for (var storage : pinned) {
+            var test = new BoundExpression.Binary(
+                    BoundBinaryOperator.REFERENCE_EQUAL,
+                    heldRead,
+                    RuntimeCalls.read(storage, span),
+                    BuiltinType.BOOL,
+                    span,
+                    span);
+            identical = identical == null
+                    ? test
+                    : new BoundExpression.Binary(
+                            BoundBinaryOperator.BOOL_OR, identical, test, BuiltinType.BOOL, span, span);
+        }
+        var live = new LocalVariable(LIVE_NAME, BuiltinType.BOOL, LocalKind.HIDDEN, span);
+        statements.add(new BoundStatement.VariableDeclaration(
+                live, identical == null ? new BoundExpression.BooleanLiteral(false, span) : identical, span));
+        var liveRead = RuntimeCalls.read(live, span);
+        if (protect) {
+            recordDepth(frame);
+            var notLive =
+                    new BoundExpression.Unary(BoundUnaryOperator.BOOL_NOT, liveRead, BuiltinType.BOOL, span, span);
+            statements.add(ifThen(notLive, RuntimeCalls.protect(heldRead), span));
+        }
+        if (borrowChecks) {
+            var version = addVersionCheck(statements, held, span);
+            var sentinel = RuntimeCalls.integer(BorrowChecks.LIVE_VERSION, span);
+            statements.add(ifThen(liveRead, new BoundStatement.Assignment(version, sentinel, span), span));
+        }
+        return new LiveCapture(held, live);
+    }
+
+    private static BoundStatement ifThen(BoundExpression condition, BoundStatement statement, SourceSpan span) {
+        var block = new BoundBlock(List.of(statement), null, true, span);
+        return new BoundStatement.If(List.of(new BoundIfArm(condition, block)), null, true, span);
+    }
+
+    private static void recordDepth(Frame frame) {
+        if (frame.depth == null) {
+            frame.depth = new LocalVariable(DEPTH_NAME, BuiltinType.I32, LocalKind.PIN_DEPTH, frame.span);
+        }
+    }
+
     /// Returns the statements that read `value`, a borrowed storage, into a hidden local and protect it, the
     /// protection undone when the innermost frame ends; and the read of that local.
     Captured protect(BoundExpression value, SourceSpan span) {
         var frame = innermost();
-        if (frame.depth == null) {
-            frame.depth = new LocalVariable(DEPTH_NAME, BuiltinType.I32, LocalKind.PIN_DEPTH, frame.span);
-        }
+        recordDepth(frame);
         var held = hoisted(frame, HELD_NAME, value.type(), span);
         var statements = new ArrayList<BoundStatement>();
         statements.add(new BoundStatement.Assignment(held, value, span));
@@ -171,8 +242,8 @@ final class OwnershipFrames {
     }
 
     /// Adds to `statements` the record of the version of the storage `held` holds, read at `span`, and makes the
-    /// innermost frame check it when it ends.
-    void addVersionCheck(List<BoundStatement> statements, LocalVariable held, SourceSpan span) {
+    /// innermost frame check it when it ends; returns the local holding the version.
+    LocalVariable addVersionCheck(List<BoundStatement> statements, LocalVariable held, SourceSpan span) {
         var frame = innermost();
         var version = hoisted(frame, VERSION_NAME, BuiltinType.I32, span);
         var read = RuntimeCalls.read(held, span);
@@ -186,6 +257,7 @@ final class OwnershipFrames {
                 RuntimeCalls.read(version, span),
                 RuntimeCalls.integer(lineOf(span), span),
                 RuntimeCalls.integer(lineOf(frame.span), frame.span))));
+        return version;
     }
 
     /// Returns the borrow checker's check, at its last use on the line of `span`, that the storage `value` holds is
@@ -390,6 +462,10 @@ final class OwnershipFrames {
             return new BoundExpression.BlockValue(new BoundBlock(statements, read, true, span), local.type());
         }
     }
+
+    /// The capture of the storage of a loop that may be live: the local holding it, and the `bool` local holding
+    /// whether the loop is live.
+    record LiveCapture(LocalVariable held, LocalVariable live) {}
 
     /// What a `match` or an `if let` runs once an arm is chosen or its match fails (design 2.6): the release of the
     /// owned values its scrutinee holds, and the unwinding to `depth` of its protections, if any.

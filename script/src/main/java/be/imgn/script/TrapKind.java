@@ -61,7 +61,24 @@ public enum TrapKind {
     /// `i32.toChar` of an `i32` outside the range of a Java `short`, `byte` or `char`.
     ///
     /// @since 0.1.0
-    CONVERSION_OUT_OF_RANGE("conversion out of range");
+    CONVERSION_OUT_OF_RANGE("conversion out of range"),
+
+    /// A collection that a `for var` loop iterates was about to change its length or be replaced: `add`,
+    /// `removeLast` or another method that changes the length, an assignment to the variable or field that
+    /// holds it, or the store of an element or a field that would replace it, while a `for var` loop pins it.
+    /// Writing its elements is allowed. The trap is raised before anything changes, at the line of the change,
+    /// which may be in a function that the loop's body called.
+    ///
+    /// @since 0.1.0
+    COLLECTION_MODIFIED_DURING_ITERATION("collection modified during iteration"),
+
+    /// A collection that a `for var` loop iterates, lent to a function, a loop or another operation for its
+    /// duration instead of being copied, was about to change: an element write, a method that changes it, an
+    /// assignment, a change of a collection inside it, or the start of a `for var` loop over it that is not empty.
+    /// The trap is raised before anything changes, at the line of the change.
+    ///
+    /// @since 0.1.0
+    COLLECTION_BORROWED("collection is borrowed");
 
     private final String description;
 

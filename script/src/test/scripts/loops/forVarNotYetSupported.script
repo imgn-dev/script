@@ -1,3 +1,0 @@
-// A loop variable is a plain name; patterns such as 'var i' come later.
-for var i in 0..3 { // expect error E0102: expected an identifier, found 'var'
-}

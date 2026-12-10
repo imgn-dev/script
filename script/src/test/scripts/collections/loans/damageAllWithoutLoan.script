@@ -1,0 +1,19 @@
+// A 'for var' in a function the body of another calls pins the same list again: both aliases write in place, and the
+// outer alias reads its element as the inner loop left it.
+// setup: function check as invariants.check
+var enemies = [10, 20];
+
+fn damageAll() {
+    for var e in enemies {
+        e -= 1;
+    }
+    invariants.check();
+}
+
+for var x in enemies {
+    damageAll();
+    print(x);
+}
+// expect: 9
+// expect: 18
+print("${enemies[0]} ${enemies[1]}"); // expect: 8 18

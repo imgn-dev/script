@@ -270,6 +270,11 @@ class ParserTest {
                 "for _, e in a.b { } ~ for _, e in a.b {}",
                 "for i, _ in make() { } ~ for i, _ in make() {}",
                 "for _ in 0..3 { } ~ for _ in (0 .. 3) {}",
+                "for var e in items { e += 1; } ~ for var e in items {e += 1;}",
+                "for i, var e in items { } ~ for i, var e in items {}",
+                "for var _ in a.b { } ~ for var _ in a.b {}",
+                "for var i, e in items { } ~ for var i, e in items {}",
+                "for var i in 0..2 { } ~ for var i in (0 .. 2) {}",
                 "while true { break; } ~ while true {break;}",
                 "while true { continue; } ~ while true {continue;}",
                 "let r = 0..1 < 2; ~ let r = ((0 .. 1) < 2);",
@@ -670,17 +675,21 @@ class ParserTest {
     }
 
     @Test
-    void aForLoopVariableIsAName() {
-        parse("for var i in 0..2 { }");
+    void aForLoopVariableIsANameOrUnderscoreAfterAnOptionalVar() {
+        parse("for var var in items { }");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an identifier, found 'var'");
     }
 
     @Test
-    void varBeforeTheElementOfAnIndexedLoopIsNotYetParsed() {
-        parse("for i, var e in items { }");
+    void theVarOfALoopVariableMarksItAsAnAlias() {
+        var module = parse("for i, var e in items { }");
 
-        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an identifier, found 'var'");
+        var loop = (Statement.ForStatement) module.items().getFirst();
+        assertThat(loop.element().alias()).isTrue();
+        assertThat(loop.element().name()).isEqualTo("e");
+        assertThat(loop.element().span().start()).isEqualTo(7);
+        assertThat(requireNonNull(loop.index()).alias()).isFalse();
     }
 
     @Test

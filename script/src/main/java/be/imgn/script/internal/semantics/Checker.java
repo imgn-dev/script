@@ -42,7 +42,19 @@ public final class Checker {
     /// `diagnostics`.
     public static BoundModule check(
             ModuleSyntax module, String moduleName, GlobalScope globals, DiagnosticBag diagnostics) {
-        return check(module, moduleName, new BindingContext(diagnostics, globals));
+        return check(module, moduleName, globals, diagnostics, true);
+    }
+
+    /// Checks `module` as [#check(ModuleSyntax, String, GlobalScope, DiagnosticBag)] does, with E0289 reported only
+    /// if `aliasWriteCheck` (milestone 5 plan refinement 6: off only so that a test can see the borrow checker
+    /// catch what E0289 rejects).
+    public static BoundModule check(
+            ModuleSyntax module,
+            String moduleName,
+            GlobalScope globals,
+            DiagnosticBag diagnostics,
+            boolean aliasWriteCheck) {
+        return check(module, moduleName, new BindingContext(diagnostics, globals, aliasWriteCheck));
     }
 
     /// Checks `module` with `context`, which tests can inspect afterwards.
@@ -115,7 +127,18 @@ public final class Checker {
     /// design 6.1), and returns its bound tree; problems are reported to `diagnostics`.
     public static BoundSnippet checkSnippet(
             SnippetSyntax snippet, ExpectedResult expected, GlobalScope globals, DiagnosticBag diagnostics) {
-        return new SnippetBinder(new BindingContext(diagnostics, globals)).bind(snippet, expected);
+        return checkSnippet(snippet, expected, globals, diagnostics, true);
+    }
+
+    /// Checks `snippet` as [#checkSnippet(SnippetSyntax, ExpectedResult, GlobalScope, DiagnosticBag)] does, with
+    /// E0289 reported only if `aliasWriteCheck`.
+    public static BoundSnippet checkSnippet(
+            SnippetSyntax snippet,
+            ExpectedResult expected,
+            GlobalScope globals,
+            DiagnosticBag diagnostics,
+            boolean aliasWriteCheck) {
+        return new SnippetBinder(new BindingContext(diagnostics, globals, aliasWriteCheck)).bind(snippet, expected);
     }
 
     /// Binds the top-level statements, variable declarations included, in source order.

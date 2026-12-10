@@ -314,10 +314,13 @@ final class ScalarExpansion {
         return scalars;
     }
 
-    /// Returns the reads of the scalars of the variable `read` reads: a compound local's scalar locals, or the
-    /// cells of a compound module variable or of a global variable of a struct type.
+    /// Returns the reads of the scalars of the variable `read` reads: a compound local's scalar locals, the columns
+    /// of the element a `for var` alias is, or the cells of a compound module variable or of a global variable of a
+    /// struct type.
     private List<BoundExpression> scalarReadsOf(BoundExpression read) {
         return switch (read) {
+            case BoundExpression.LocalRead local
+            when Aliases.isAliasRead(local) -> lowerer.collections().aliases().readsOf(local);
             case BoundExpression.LocalRead local -> readsOf(scalarsOf(local.variable()), local.span());
             case BoundExpression.ModuleVariableRead variable ->
                 moduleVariables.readsOf(variable.variable(), variable.span());
@@ -812,6 +815,11 @@ final class ScalarExpansion {
         var to = from + scalarCount(type);
         if (root instanceof BoundExpression.ElementRead element) {
             return lowerer.collections().readFields(element, from, to);
+        }
+        if (root instanceof BoundExpression.LocalRead alias && Aliases.isAliasRead(alias)) {
+            // The field's columns alone, at the loop's counter (milestone 5 design 5.2).
+            var columns = Expansion.of(lowerer.collections().aliases().readsOf(alias, from, to));
+            return lowerer.ownership().borrowed(read, columns);
         }
         var rooted = Protections.isVariableRead(root);
         var operands = new ScalarOperands();

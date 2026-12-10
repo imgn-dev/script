@@ -1,0 +1,28 @@
+// In the body of a 'for var', a changing method or an assignment whose target is the loop's place, or a place on
+// its path, always traps: it is E0285. Places whose indices may differ are checked at run time instead.
+struct Squad { hp: i32, members: List<i32> }
+
+var list = [1, 2];
+var squads = [Squad { hp: 1, members: [1] }];
+fn other() -> i32 { return 0; }
+for var e in list {
+    list.add(e); // expect error E0285: cannot change the length of 'list' while a 'for var' loop iterates it
+    list = []; // expect error E0285: cannot assign 'list' while a 'for var' loop iterates it
+    list[0] = 3;
+}
+fn change(i: i32) {
+    for var m in squads[i].members {
+        squads.removeLast(); // expect error E0285: cannot change the length of 'squads' while a 'for var' loop iterates it
+        squads[i].members.add(1); // expect error E0285: cannot change the length of 'squads[i].members' while a 'for var' loop iterates it
+        squads[i] = Squad { hp: 2, members: [] }; // expect error E0285: cannot assign 'squads[i]' while a 'for var' loop iterates it
+        squads[i].members = []; // expect error E0285: cannot assign 'squads[i].members' while a 'for var' loop iterates it
+        squads[other()] = Squad { hp: 2, members: [] };
+        squads[0].members.add(1);
+        squads[i].hp = 2;
+        m += 1;
+    }
+    for var m in squads[0].members {
+        squads[0].members.removeLast(); // expect error E0285: cannot change the length of 'squads[0].members' while a 'for var' loop iterates it
+        squads[1].members.removeLast();
+    }
+}

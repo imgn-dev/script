@@ -127,8 +127,9 @@ class CompilerRuntimeTest {
                         "removeLast",
                         "clear",
                         "retain",
-                        "release");
-        assertThat(namesOf(CompilerRuntime.PIN_STACK)).containsExactlyInAnyOrder("depth", "protect", "unwindTo");
+                        "release",
+                        "requireReplaceable");
+        assertThat(namesOf(CompilerRuntime.PIN_STACK)).containsExactlyInAnyOrder("depth", "pin", "protect", "unwindTo");
         assertThat(namesOf(CompilerRuntime.BORROW_CHECKS))
                 .containsExactlyInAnyOrder("read", "check", "held", "changed");
         assertThat(CompilerRuntime.operandClasses())

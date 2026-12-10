@@ -6,7 +6,7 @@ import java.util.List;
 /// from it to the place, `squads[i].members[j].hp` being the root `squads` and the steps `[i]`, `.members`, `[j]`,
 /// `.hp`. An assignment stores into it, and a changing method changes the collection it is.
 ///
-/// @param root the variable the path starts from: a `var` local or module variable
+/// @param root the variable the path starts from: a `var` local, a `for var` alias or a `var` module variable
 /// @param steps the fields and elements from the root's value to the place; none when the place is the root itself,
 ///     the collection a method changes
 /// @param type the type of the place's value

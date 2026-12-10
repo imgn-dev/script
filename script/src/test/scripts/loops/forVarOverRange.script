@@ -1,0 +1,3 @@
+// A range's variable is a value, not an element: 'for var' applies to arrays and lists only.
+for var i in 0..3 { // expect error E0287: a range's variable cannot be 'var'
+}

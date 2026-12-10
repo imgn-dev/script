@@ -12,6 +12,10 @@ import org.jspecify.annotations.Nullable;
 /// Production code is compiled without it, and contains none of these calls.
 public final class BorrowChecks {
 
+    /// The version a live loop records for the storage it iterates (design 3.1 rule 4), which the alias writes of
+    /// the enclosing `for var` change by design: [#check(ColumnStorage, int, int, int)] accepts any version for it.
+    public static final int LIVE_VERSION = Integer.MIN_VALUE;
+
     private BorrowChecks() {}
 
     /// Returns the version of `storage`, read with a borrowed reference to it; `0` for `null`.
@@ -20,7 +24,8 @@ public final class BorrowChecks {
     }
 
     /// Checks, at the last use on line `useLine` of a borrowed reference to `storage` read on line `readLine` at
-    /// version `version`, that the storage is still held and unchanged. Does nothing for `null`.
+    /// version `version`, that the storage is still held and unchanged (any version passes for [#LIVE_VERSION]).
+    /// Does nothing for `null`.
     ///
     /// @throws AssertionError if the storage has no holder left, or its version changed
     public static void check(@Nullable ColumnStorage storage, int version, int readLine, int useLine) {
@@ -33,7 +38,7 @@ public final class BorrowChecks {
                     .concat(" was released before its use on line ")
                     .concat(Integer.toString(useLine)));
         }
-        if (storage.version() != version) {
+        if (version != LIVE_VERSION && storage.version() != version) {
             throw new AssertionError("borrow check: the collection read on line "
                     .concat(Integer.toString(readLine))
                     .concat(" was changed before its use on line ")

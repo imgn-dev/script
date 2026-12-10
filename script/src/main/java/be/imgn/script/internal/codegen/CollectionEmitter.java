@@ -89,20 +89,20 @@ final class CollectionEmitter {
         };
     }
 
-    /// Emits the write of one scalar of an element: the column, the index, the value, then the array store.
+    /// Emits the write of one scalar of an element: the column, hoisted by the enclosing loop over the storage or
+    /// fetched, the index, the value, then the array store.
     void emitColumnWrite(BoundStatement.ColumnWrite write) {
         var code = context.code();
-        emitColumnAndIndex(write.storage(), write.column(), write.index(), false);
+        var hoisted = context.hoistedColumn(write.storage(), write.column());
+        if (hoisted == EmissionContext.NOT_HOISTED) {
+            emitColumn(write.storage(), write.column());
+        } else {
+            code.aload(hoisted);
+        }
+        emitIndex(write.storage(), write.index(), false);
         expressions.emit(write.value());
         // Stack: column, index, value.
         code.arrayStore(arrayKindOf(write.column().kind()));
-    }
-
-    /// Pushes the column `column` of `storage`, then `index`.
-    private void emitColumnAndIndex(
-            BoundExpression storage, BoundExpression.ColumnAccess column, BoundExpression index, boolean checks) {
-        emitColumn(storage, column);
-        emitIndex(storage, index, checks);
     }
 
     /// Pushes the column `column` of `storage`, fetched by its accessor.

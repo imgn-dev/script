@@ -52,6 +52,7 @@ final class CollectionLowering {
     private final ScalarExpansion expansion;
     private final OwnershipFrames frames;
     private final Layouts layouts;
+    private final Aliases aliases;
     private final ElementPlaces places;
     private final CollectionLoops loops;
 
@@ -64,6 +65,7 @@ final class CollectionLowering {
         this.expansion = expansion;
         this.frames = frames;
         this.layouts = expansion.layouts();
+        this.aliases = new Aliases(layouts);
         this.places = new ElementPlaces(lowerer, expansion, frames, this);
         this.loops = new CollectionLoops(lowerer, expansion, frames, this);
     }
@@ -74,6 +76,11 @@ final class CollectionLowering {
 
     ElementPlaces places() {
         return places;
+    }
+
+    /// Returns the `for var` aliases whose loops are being lowered.
+    Aliases aliases() {
+        return aliases;
     }
 
     /// Returns the lowering of loops over collections.
@@ -251,6 +258,9 @@ final class CollectionLowering {
     /// reads it, and whether it is owned.
     Value value(BoundExpression expression) {
         return switch (expression) {
+            case BoundExpression.LocalRead read
+            when Aliases.isAliasRead(read) ->
+                Value.borrowed(aliases.readsOf(read).getFirst(), Protections.Source.SHARED);
             case BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _ ->
@@ -315,7 +325,7 @@ final class CollectionLowering {
     }
 
     /// Returns `variable = value;` for a module variable of a collection type, whose cell is a counted reference: the
-    /// new value stored first, then the old one released (R2).
+    /// old value checked replaceable (design 5.4 rule 3), the new value stored, then the old one released (R2).
     List<BoundStatement> assignModuleVariable(BoundStatement.ModuleVariableAssignment assignment) {
         var span = assignment.span();
         var variable = assignment.variable();
@@ -327,6 +337,7 @@ final class CollectionLowering {
         var old = new LocalVariable(OLD_NAME, variable.type(), LocalKind.HIDDEN, span);
         statements.add(new BoundStatement.VariableDeclaration(
                 old, new BoundExpression.ModuleVariableRead(variable, span), span));
+        statements.add(RuntimeCalls.requireReplaceable(RuntimeCalls.read(old, span)));
         statements.add(new BoundStatement.ModuleVariableAssignment(variable, owned.read(), span));
         addClear(statements, owned, span);
         statements.add(RuntimeCalls.releaseValue(RuntimeCalls.read(old, span)));
@@ -841,8 +852,8 @@ final class CollectionLowering {
     ///
     /// @param prelude the statements that compute it; when it cannot complete normally, they end with the one that
     ///     cannot
-    /// @param read the expression that reads it after the prelude: a read of a local, of a module variable or the
-    ///     empty storage
+    /// @param read the expression that reads it after the prelude: a read of a local, of a module variable, of the
+    ///     element a `for var` alias is, or the empty storage
     /// @param owner the counted local that holds it, for an owned value
     /// @param completes whether its evaluation completes normally
     /// @param source where it comes from

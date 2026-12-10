@@ -56,7 +56,8 @@ public sealed interface Statement extends TopLevelItem {
 
     record WhileStatement(Expression condition, Block body, SourceSpan span) implements Statement {}
 
-    /// `for name in iterable { body }`, or `for index, name in iterable { body }` (milestone 5 design 1.5): a range
+    /// `for name in iterable { body }`, or `for index, name in iterable { body }`, either name possibly after `var`
+    /// (milestone 5 design 1.5): a range
     /// takes one name, an array or a list the element's and, before it, the index's.
     ///
     /// @param index the name of the index variable, or `null` when only one name is written
@@ -67,7 +68,9 @@ public sealed interface Statement extends TopLevelItem {
     /// A name of a `for` loop variable, or `_`, which takes no variable.
     ///
     /// @param name the name, or `null` for `_`
-    record LoopName(@Nullable String name, SourceSpan span) {}
+    /// @param alias whether `var` precedes it: the element of a `for var` loop is an alias (milestone 5 design 3.1)
+    /// @param span where it is written, `var` included
+    record LoopName(@Nullable String name, boolean alias, SourceSpan span) {}
 
     record BreakStatement(SourceSpan span) implements Statement {}
 

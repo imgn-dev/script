@@ -1,0 +1,42 @@
+// A pinned list passed directly is lent; passed through a branch value or inside a construction, it is copied at
+// each iteration. All three see the alias writes made before the call.
+// setup: function check as invariants.check
+struct Enemy { id: i32, pos: f32 }
+struct Context { all: List<Enemy>, me: i32 }
+
+var enemies = [Enemy { id: 0, pos: 1.0 }, Enemy { id: 1, pos: 4.0 }];
+var allies: List<Enemy> = [];
+var flee = false;
+
+fn nearest(list: List<Enemy>, pos: f32) -> i32 {
+    var best = -1;
+    var distance = 1000.0;
+    for other in list {
+        let d = if other.pos > pos { other.pos - pos } else { pos - other.pos };
+        if d > 0.0 && d < distance {
+            best = other.id;
+            distance = d;
+        }
+    }
+    return best;
+}
+
+fn pick(context: Context) -> i32 {
+    invariants.check();
+    return context.all.length + context.me;
+}
+
+for var e in enemies {
+    e.pos += 1.0;
+    print(nearest(enemies, e.pos));
+    print(nearest(if flee { allies } else { enemies }, e.pos));
+    print(pick(Context { all: enemies, me: e.id }));
+}
+// expect: 1
+// expect: 1
+// expect: 2
+// expect: 0
+// expect: 0
+// expect: 3
+print("${enemies[0].pos} ${enemies[1].pos}"); // expect: 2.0 5.0
+invariants.check();

@@ -355,9 +355,10 @@ message names the whole place and its variable: `cannot assign to 'p.x' because 
 because 'body' is a parameter`; `self`, in a method, is a parameter. A struct constant is a value, not a variable:
 `cannot assign to 'origin.x' because it is not a variable`.
 
-An element of an array or a list, at any depth, follows the same rule, and so does a method that changes its
-collection in place: both change the collection, and the message says so, naming the variable at the root of the
-place: `cannot change 'values' because it is a 'let' variable`, for `values[0] = 3` and for `values.add(3)`.
+An element of an array or a list, at any depth, follows the same rule, and so do a method that changes its
+collection in place and a `for var` loop: all change the collection, and the message says so, naming the variable at
+the root of the place: `cannot change 'values' because it is a 'let' variable`, for `values[0] = 3`, for
+`values.add(3)` and for `for var v in values`.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -1064,10 +1065,41 @@ fn make() -> List<i32> { return [1]; }
 make().add(2);
 ```
 
+The same holds for a `for var` loop, which changes the elements it iterates: `'for var' changes the elements it
+iterates, so it needs a variable or field that can be assigned`.
+
+```
+for var e in make() { e += 1; }
+```
+
+### E0285
+
+`cannot change the length of 'enemies' while a 'for var' loop iterates it`, or `cannot assign 'enemies' while a 'for
+var' loop iterates it`: a `for var` loop pins its collection and every collection on the path of its place
+(`squads[i].members` pins both `squads` and that `members`), so a change of the length of one of them, or an
+assignment that would replace it, always traps (`collection modified during iteration`). The error is reported in the
+loop's body, for each changing method or assignment whose target is the loop's place or a place on its path: the same
+variable, the same fields, and the same indices (the same integer literal, or the same local that cannot be
+assigned). Other places, and changes made by called functions, are checked when they run. Writing elements, through
+the alias or any other place, is allowed.
+
+```
+var enemies = [1, 2];
+for var e in enemies { enemies.add(e); }
+```
+
 ### E0287
 
 `a range has one loop variable`: a loop over a range has its counter as its one variable; only arrays and lists also
 have an index variable, as in `for i, e in list`.
+
+Two forms concern `var`: `a range's variable cannot be 'var'`, since a range's counter is a value, not an element;
+and `'var' applies to the element: write 'for i, var e in c'`, since the index of an element is not changed in place.
+
+```
+for var i in 0..3 { }
+for var i, e in list { }
+```
 
 ```
 for i, j in 0..3 { }
@@ -1081,6 +1113,21 @@ have elements. An array a Java method returns is an opaque value in scripts.
 ```
 let s = "abc";
 print(s[0]);
+```
+
+### E0289
+
+`'x' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first`:
+in the body of a `for var` loop, an operation (a call, a construction, a collection literal, an operator or an
+interpolation) whose operand reads a collection on the path of the loop's place lends it, or holds it, until the
+operation runs, and a later operand that writes through the loop's alias would change it under that operand. Alias
+writes are not checked at run time, so this order is rejected; the read is compared with the loop's place as for
+E0285, except that two indices are taken as possibly the same unless they are different integer literals.
+
+```
+fn show(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+var xs = [1, 2];
+for var x in xs { print(show(xs, { x += 1; 0 })); }
 ```
 
 ## Warnings
@@ -1139,11 +1186,12 @@ let place = quests.find("dragon");
 `the loop iterates the value 'items' had when it began, and its body changes 'items': write 'for var' to change
 elements in place`: a loop without `var` iterates a snapshot of its collection, the value it had when the loop began,
 so a change its body makes to the collection is not seen by the loop, and the change copies the collection once per
-loop. The warning is reported at each change, in the body, of the loop's place, of a place on its path or of a place
-inside it: the same variable and, where both name them, the same fields and the same indices (the same integer
-literal, or the same local that cannot be assigned). Changes through a called function are not seen. The second
-name is the changed place. An index variable that stands for the old value is a mistake too: removing an element by
-it removes the wrong one once an earlier element was removed.
+loop. A `for var` loop in the body changes the place it iterates. The warning is reported at each change, in the
+body, of the loop's place, of a place on its path or of a place inside it: the same variable and, where both name
+them, the same fields and the same indices (the same integer literal, or the same local that cannot be assigned).
+Changes through a called function are not seen. The second name is the changed place. An index variable that stands
+for the old value is a mistake too: removing an element by it removes the wrong one once an earlier element was
+removed.
 
 ```
 var items = [1, 2];

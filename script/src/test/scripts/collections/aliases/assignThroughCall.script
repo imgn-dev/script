@@ -1,0 +1,11 @@
+// Replacing a pinned list traps at the assignment: the alias would write into a list nobody holds any more.
+var list = [1, 2];
+
+fn reset() {
+    list = []; // expect trap: collection modified during iteration
+}
+
+for var e in list {
+    e += 1;
+    reset();
+}

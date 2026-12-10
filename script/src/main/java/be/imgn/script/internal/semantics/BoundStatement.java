@@ -523,16 +523,21 @@ public sealed interface BoundStatement {
 
     /// `for element in collection { body }` or `for index, element in collection { body }` over an array or a list
     /// (milestone 5 design 1.5), which lowering turns into a [CollectionLoop]. The collection is evaluated
-    /// once; the loop iterates the value it has then (design 3.1 rule 6). It completes normally when its
+    /// once; a loop without `var` iterates the value it has then (design 3.1 rule 6), and a `for var` loop the
+    /// place it is, pinned, its element an alias of each element in turn (rule 2). It completes normally when its
     /// collection does, since the collection may be empty.
     ///
     /// @param index the index variable, or `null` when the loop has none or names it `_`
-    /// @param element the element variable, or `null` when the loop names it `_`
+    /// @param element the element variable, or `null` when the loop names it `_`; that of a `for var` loop is an
+    ///     [LocalVariable.LocalKind#ALIAS]
+    /// @param place the place a `for var` loop iterates, whose path holds the indices `collection` reads; `null`
+    ///     for a loop without `var`
     record CollectionFor(
             LoopTarget target,
             @Nullable LocalVariable index,
             @Nullable LocalVariable element,
             BoundExpression collection,
+            @Nullable ElementPlace place,
             BoundBlock body,
             SourceSpan span)
             implements Looping {

@@ -229,8 +229,21 @@ final class AssignmentBinder {
         return switch (expressions.members().resolveFieldTarget(access)) {
             case null -> null;
             case MemberResolver.FieldTarget.JavaField field -> new JavaFieldTarget(field.place());
+            case MemberResolver.FieldTarget.StructField field
+            when ofAlias(field) ->
+                // The fields of an alias are those of the element it is: written in place (milestone 5 design 5.2).
+                resolveElementTarget(access, access);
             case MemberResolver.FieldTarget.StructField field -> resolveStructField(field, access);
         };
+    }
+
+    /// Returns whether `target` is a field of a `for var` alias, through any depth of struct fields.
+    private static boolean ofAlias(MemberResolver.FieldTarget.StructField target) {
+        var root = target.receiver();
+        while (root instanceof BoundExpression.FieldRead read) {
+            root = read.target();
+        }
+        return root instanceof BoundExpression.LocalRead read && read.variable().kind() == LocalKind.ALIAS;
     }
 
     /// Returns the field of a struct that `access` names if it can be assigned: the struct is a `var` local, a
@@ -325,10 +338,15 @@ final class AssignmentBinder {
         return null;
     }
 
-    /// A local can be assigned if it is a `var`.
+    /// A local can be assigned if it is a `var`, or a `for var` alias, whose element is the place (milestone 5
+    /// design 3.1 rule 2).
     private @Nullable AssignmentTarget resolveLocal(LocalVariable variable, Expression.NameExpression target) {
         if (variable.kind() == LocalKind.VAR || variable.type().isError()) {
             return new LocalTarget(variable);
+        }
+        if (variable.kind() == LocalKind.ALIAS) {
+            var place = new ElementPlace(new FieldPlace.PlaceRoot.LocalRoot(variable), List.of(), variable.type());
+            return new ElementTarget(place, target.span());
         }
         context.reportNotAssignable(
                 target.span(), target.name(), variable.kind().description());

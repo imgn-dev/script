@@ -11,8 +11,9 @@ import java.util.HashMap;
 import java.util.List;
 
 /// Emits a collection loop (milestone 5 design 5.2) as a plain counted loop, which C2 recognises: the storage's
-/// length and the columns the body reads at the loop's index are read once into hidden locals, then the index runs
-/// from 0 while it is below the length, the body's reads of those columns load the hoisted arrays, and `continue`
+/// length and the columns the body reads or writes at the loop's index are read once into hidden locals, then the index
+/// runs
+/// from 0 while it is below the length, the body's uses of those columns load the hoisted arrays, and `continue`
 /// goes to the index's `iinc`.
 ///
 /// ```
@@ -27,7 +28,8 @@ import java.util.List;
 /// exit:
 /// ```
 ///
-/// The hoisted columns stay valid for the whole loop: lowering keeps the storage unchanged while it runs.
+/// The hoisted columns stay valid for the whole loop: lowering keeps the storage unchanged while it runs, or, for a
+/// `for var` loop, pins it, so that its columns are never replaced (milestone 5 design 3.2).
 final class CollectionLoopEmitter {
 
     private final EmissionContext context;
@@ -83,22 +85,39 @@ final class CollectionLoopEmitter {
         slots.exitBlock();
     }
 
-    /// Returns the columns of the loop's storage that its body reads at the loop's index, in the order of their
-    /// first read: those the loop hoists.
+    /// Returns the columns of the loop's storage that its body reads or writes at the loop's index, in the order of
+    /// their first use: those the loop hoists. A `for var` loop writes through its alias.
     static List<BoundExpression.ColumnAccess> hoistedColumns(BoundStatement.CollectionLoop loop) {
         var columns = new ArrayList<BoundExpression.ColumnAccess>();
-        var walker = new BoundTreeWalker(_ -> {}, expression -> {
-            if (expression instanceof BoundExpression.ColumnRead read
-                    && read.storage() instanceof BoundExpression.LocalRead storage
-                    && storage.variable() == loop.storage()
-                    && read.index() instanceof BoundExpression.LocalRead index
-                    && index.variable() == loop.index()
-                    && !columns.contains(read.column())) {
-                columns.add(read.column());
-            }
-        });
+        var walker = new BoundTreeWalker(
+                statement -> {
+                    if (statement instanceof BoundStatement.ColumnWrite write) {
+                        addIfAtIndex(loop, write.storage(), write.index(), write.column(), columns);
+                    }
+                },
+                expression -> {
+                    if (expression instanceof BoundExpression.ColumnRead read) {
+                        addIfAtIndex(loop, read.storage(), read.index(), read.column(), columns);
+                    }
+                });
         walker.walk(new BoundStatement.BlockStatement(loop.body()));
         return columns;
+    }
+
+    /// Adds `column` to `columns` if it is not there yet, and the use of it is of the loop's storage at its index.
+    private static void addIfAtIndex(
+            BoundStatement.CollectionLoop loop,
+            BoundExpression storage,
+            BoundExpression index,
+            BoundExpression.ColumnAccess column,
+            List<BoundExpression.ColumnAccess> columns) {
+        if (storage instanceof BoundExpression.LocalRead storageRead
+                && storageRead.variable() == loop.storage()
+                && index instanceof BoundExpression.LocalRead indexRead
+                && indexRead.variable() == loop.index()
+                && !columns.contains(column)) {
+            columns.add(column);
+        }
     }
 
     /// Returns whether the body of `loop` holds a `continue` of it.

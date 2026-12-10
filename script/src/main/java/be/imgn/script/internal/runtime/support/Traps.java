@@ -25,6 +25,14 @@ final class Traps {
         return ApiAccess.factory().newScriptTrap(TrapKind.CONVERSION_OUT_OF_RANGE);
     }
 
+    static ScriptTrap collectionModifiedDuringIteration() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.COLLECTION_MODIFIED_DURING_ITERATION);
+    }
+
+    static ScriptTrap collectionBorrowed() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.COLLECTION_BORROWED);
+    }
+
     /// Returns a `java exception` trap caused by `exception`, whose script frames are those of the stack where it is
     /// created.
     static ScriptTrap javaException(Exception exception) {

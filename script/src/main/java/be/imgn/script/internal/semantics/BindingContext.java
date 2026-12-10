@@ -67,8 +67,16 @@ final class BindingContext {
     /// one (design 5.4).
     private int valueDepth;
 
+    /// Whether E0289 is reported (milestone 5 plan refinement 6).
+    private final boolean aliasWriteCheck;
+
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
+        this(diagnostics, globals, true);
+    }
+
+    BindingContext(DiagnosticBag diagnostics, GlobalScope globals, boolean aliasWriteCheck) {
         this.diagnostics = diagnostics;
+        this.aliasWriteCheck = aliasWriteCheck;
         this.globals = globals;
         this.types = new TypeResolver(diagnostics, globals);
         // The engine struct types are types of every module and snippet (milestone 4 design 8.1), in a scope around
@@ -84,6 +92,11 @@ final class BindingContext {
         for (var struct : BuiltinStructs.all()) {
             scope.declare(struct);
         }
+    }
+
+    /// Returns whether E0289 is reported: always, except in a test of the borrow checker.
+    boolean aliasWriteCheck() {
+        return aliasWriteCheck;
     }
 
     /// Returns the global definition of `path`, used at `span`, recording it as a dependency of the module unless the

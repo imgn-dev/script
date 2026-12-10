@@ -24,7 +24,8 @@ import java.util.Set;
 ///   references found.
 /// - [#checkMidCall(Vm)], between statements of a running script: each storage's `holders` is at least its
 ///   references from the roots plus the pin stack's counting protections of it (counted locals are invisible from
-///   here), `pins` and `lends` are what the pin stack's entries say, and no storage reaches itself.
+///   here), `pins` and `lends` are the numbers of the pin stack's pins and loans of it, and no storage reaches
+///   itself.
 ///
 /// A failure throws an [AssertionError] that names each storage by its path from its root.
 public final class VmInvariants {
@@ -81,13 +82,18 @@ public final class VmInvariants {
             references.put(found.storage(), found.references());
         }
         var pinStack = state.pinStack();
+        var pins = new HashMap<ColumnStorage, Integer>();
+        var lends = new HashMap<ColumnStorage, Integer>();
         for (var index = 0; index < pinStack.depth(); index++) {
             if (pinStack.storageAt(index) instanceof ColumnStorage storage) {
-                if (pinStack.kindAt(index) != PinStack.COUNTING) {
-                    violations.add(
-                            "entry " + index + " of the pin stack has the unknown kind " + pinStack.kindAt(index));
+                var kind = pinStack.kindAt(index);
+                switch (kind) {
+                    case PinStack.COUNTING -> references.merge(storage, 1, Integer::sum);
+                    case PinStack.LENDING -> lends.merge(storage, 1, Integer::sum);
+                    case PinStack.PINNING -> pins.merge(storage, 1, Integer::sum);
+                    default -> violations.add("entry " + index + " of the pin stack has the unknown kind " + kind);
                 }
-                references.merge(storage, 1, Integer::sum);
+                references.putIfAbsent(storage, 0);
                 paths.putIfAbsent(storage, "the storage of entry " + index + " of the pin stack");
             }
         }
@@ -95,7 +101,7 @@ public final class VmInvariants {
             var storage = entry.getKey();
             var path = paths.getOrDefault(storage, "?");
             checkHolders(storage, entry.getValue(), true, path, violations);
-            checkPinsAndLends(storage, 0, 0, path, violations);
+            checkPinsAndLends(storage, pins.getOrDefault(storage, 0), lends.getOrDefault(storage, 0), path, violations);
         }
         checkAcyclic(List.copyOf(references.keySet()), paths, violations);
         failOn(violations);

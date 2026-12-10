@@ -124,8 +124,13 @@ public enum DiagnosticCode {
     NEVER_TYPE_NOT_INFERRED(
             "E0282", "the type of '%s' cannot be inferred: its initialiser never completes; write the variable's type"),
     CHANGE_NEEDS_PLACE("E0284", "%s, so it needs a variable or field that can be assigned"),
+    CHANGED_DURING_FOR_VAR("E0285", "cannot %s '%s' while a 'for var' loop iterates it"),
     WRONG_LOOP_VARIABLES("E0287", "%s"),
     NOT_INDEXABLE("E0288", "cannot index a value of type '%s'"),
+    ALIAS_WRITTEN_AFTER_READ(
+            "E0289",
+            "'%s' is written in an operand after '%s', which its loop iterates, was read: compute that operand in a "
+                    + "'let' first"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),

@@ -63,14 +63,16 @@ public final class ClassInitialisationProbe {
     /// shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string` values
     /// (design 7.7), and runs the operations of the built-in structs and prints their text form (design 7.9), and
     /// matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6), then makes, reads, changes,
-    /// copies and passes collections of each kind (milestone 5 design 8.7); paths 2 to 5 end with the traps of
+    /// copies, passes and iterates collections of each kind, with `for var` loops, a live loop, a loan and the
+    /// store of a pinned list (milestone 5 design 8.7); paths 2 to 5 end with the traps of
     /// host functions (path 2 in a function holding counted locals and a protection), from the warm-up's shapes
     /// and from the new ones. Path 6 calls the declared class [ProbeGadget] (construction, methods, fields,
     /// conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of mapped calls with a `string` error
     /// and an error of a declared class, and matches of its nested types by type and by enum constant, design
     /// 7.7, records it returns, a nullable one as an `Option` on both paths, and records passed to it and to and
     /// from an engine's host functions, design 8.2); paths 7 to 10 end with its traps: an exception no mapping
-    /// covers, a `null` result, a conversion out of range, and an exception a mapped call does not match.
+    /// covers, a `null` result, a conversion out of range, and an exception a mapped call does not match. Path 11
+    /// traps inside a `for var` loop, whose cleanup handler and host entry unwind its pin.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -278,8 +280,21 @@ public final class ClassInitialisationProbe {
                     for cell in cells { looped += cell + grown(); }
                     for value in nested()[1] { looped += value; }
                     print(looped);
+                    // warm-up: for-var
+                    for var cell in cells { cell += 1; looped += cell; }
+                    for i, var bag in bags { bag.n += i; }
+                    for var value in grid[1] { value *= 2; }
+                    for var word in words { word = "${word}!"; }
+                    // warm-up: live-loop
+                    for var row in grid { for other in grid { row.add(other.length); looped += other.length; } }
+                    // warm-up: loan
+                    // warm-up: pinned-store-copy
+                    for var cell in cells { looped += counted(cells, cell); let kept = cells; looped += kept.length; }
+                    print(looped > 0);
                 }
                 if path == 2 { print(holding(grid)); }
+                // warm-up: trap-in-for-var
+                if path == 11 { for var cell in cells { cell += 10 / (cell - cell); } }
                 if path == 3 { print(host.nothing()); }
                 if path == 4 { print(host.describe(0.5, 2.0, "", false)); }
                 if path == 5 { print(shared.scale("", -1.0, 0.0, false)); }
@@ -331,7 +346,7 @@ public final class ClassInitialisationProbe {
 
     private static final int LAST_MODE = 5;
 
-    private static final int LAST_PATH = 10;
+    private static final int LAST_PATH = 11;
 
     /// How deep `deep` recurses before it runs a path.
     private static final int DEPTH = 256;
@@ -566,6 +581,8 @@ public final class ClassInitialisationProbe {
         // So does path 6.
         expectedOutcomes.add(DEPTH);
         expectedOutcomes.addAll(JAVA_PATH_TRAPS);
+        // Path 11 traps inside a `for var` loop.
+        expectedOutcomes.add(TrapKind.INTEGER_DIVISION_BY_ZERO);
         if (!outcomes.equals(expectedOutcomes)) {
             throw new IllegalStateException("the paths ended with " + outcomes + ", not " + expectedOutcomes);
         }
@@ -771,11 +788,41 @@ public final class ClassInitialisationProbe {
         BorrowChecks.held(copy, 2);
         BorrowChecks.changed(copy);
         pinStack.unwindTo(depth);
+        pins(copy, results);
         results.add(copy.tagColumn(0).length + copy.boolColumn(0).length + copy.intColumn(0).length);
         results.add(copy.floatColumn(0).length + copy.length());
         copy.clear();
         ColumnStorage.release(copy);
         ColumnStorage.release(storage);
+    }
+
+    /// Pins `storage` and lends it, then runs each check that traps, a retain that copies, and replacement checks.
+    private static void pins(ColumnStorage storage, List<Object> results) {
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        ColumnStorage.requireReplaceable(storage);
+        pinStack.pin(storage);
+        results.add(ColumnStorage.release(ColumnStorage.retain(storage)) == null);
+        for (var lent = 0; lent < 2; lent++) {
+            try {
+                storage.removeLast();
+            } catch (ScriptTrap trap) {
+                results.add(trap.kind());
+            }
+            try {
+                ColumnStorage.requireReplaceable(storage);
+            } catch (ScriptTrap trap) {
+                results.add(trap.kind());
+            }
+            pinStack.protect(storage);
+        }
+        try {
+            pinStack.pin(storage);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        BorrowChecks.check(storage, BorrowChecks.LIVE_VERSION, 1, 2);
+        pinStack.unwindTo(depth);
     }
 
     private static void strings(List<Object> results, String s, String t) {

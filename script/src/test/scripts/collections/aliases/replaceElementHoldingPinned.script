@@ -1,0 +1,20 @@
+// Overwriting the element that holds a pinned list traps when its index is that of the loop's path at run time, and
+// is allowed otherwise.
+// setup: function check as invariants.check
+struct Squad { hp: i32, members: List<i32> }
+
+var squads = [Squad { hp: 1, members: [1] }, Squad { hp: 2, members: [2] }];
+print(replaced(0, 1)); // expect: 1
+print("${squads[0].members[0]} ${squads[1].hp} ${squads[1].members.length}"); // expect: 2 9 0
+print(replaced(0, 0));
+
+fn replaced(i: i32, j: i32) -> i32 {
+    var count = 0;
+    for var m in squads[i].members {
+        m += 1;
+        invariants.check();
+        squads[j] = Squad { hp: 9, members: [] }; // expect trap: collection modified during iteration
+        count += 1;
+    }
+    return count;
+}

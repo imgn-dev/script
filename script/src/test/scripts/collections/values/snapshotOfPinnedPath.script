@@ -1,0 +1,18 @@
+// Storing a pinned list copies it, and a copy of a list whose element holds a pinned list copies that list too: the
+// copy keeps the values the alias writes change.
+// setup: function check as invariants.check
+struct Member { hp: i32 }
+struct Squad { members: List<Member> }
+
+var squads = [Squad { members: [Member { hp: 5 }, Member { hp: 6 }] }];
+var snaps: List<List<Squad>> = [];
+for var m in squads[0].members {
+    let snap = squads;
+    m.hp = 0;
+    snaps.add(snap);
+    invariants.check();
+}
+print("${squads[0].members[0].hp} ${squads[0].members[1].hp}"); // expect: 0 0
+print("${snaps[0][0].members[0].hp} ${snaps[0][0].members[1].hp}"); // expect: 5 6
+print("${snaps[1][0].members[0].hp} ${snaps[1][0].members[1].hp}"); // expect: 0 6
+invariants.check();
