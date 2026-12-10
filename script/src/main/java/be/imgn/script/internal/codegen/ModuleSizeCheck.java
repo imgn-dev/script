@@ -5,6 +5,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundCondition;
@@ -26,8 +27,10 @@ import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -83,6 +86,36 @@ public final class ModuleSizeCheck {
     /// The bytes each case of a switch value emits beyond its node: its jump offset in the `tableswitch` and its
     /// `goto` to the end, 7 bytes.
     private static final int SWITCH_CASE_ALLOWANCE = 8;
+
+    /// The bytes a lowered `match` (milestone 4 design 7.7) emits for a test of its decision tree: at most two
+    /// comparisons, each a load (four bytes with `wide`), a constant (three with `ldc_w`) and a jump (three), or a
+    /// `null` or `bool` test: at most 20 bytes.
+    private static final int TREE_TEST_BYTES = 24;
+
+    /// The bytes of a switch of a decision tree besides its entries: the load of its value, at most 3 bytes of
+    /// padding, and the default, the bounds or the count, 4 bytes each: at most 19 bytes.
+    private static final int TREE_SWITCH_BYTES = 24;
+
+    /// The bytes of each tag of a tag switch's range: its jump offset in the `tableswitch`.
+    private static final int TAG_ENTRY_BYTES = 4;
+
+    /// The bytes of each case of a switch on `i32` literals: 8 for its pair in a `lookupswitch`, or, since javac's
+    /// rule picks a `tableswitch` only when its range is at most about five times the case count, up to 20 for its
+    /// share of the table's offsets.
+    private static final int INT_CASE_BYTES = 24;
+
+    /// The bytes of a leaf of a decision tree besides its bindings: its `goto` (five bytes as `goto_w`); and of a
+    /// guarded leaf, the store of its index for a shared guard (five) and the guard's `ifne` (three).
+    private static final int TREE_LEAF_BYTES = 16;
+
+    /// The bytes of each scalar a leaf binds: its load and its store (four bytes each with `wide`) and a
+    /// `checkcast` (three).
+    private static final int BINDING_SCALAR_BYTES = 12;
+
+    /// The bytes of each arm of a lowered `match` and of its failed path: the `goto` to the end (five bytes as
+    /// `goto_w`); and for an arm whose guard leaves share, the load of the index and its `tableswitch` (at most 20
+    /// bytes besides its entries, four bytes each, counted with the leaves).
+    private static final int TREE_ARM_BYTES = 32;
 
     /// The most local slots a JVM method can use (JVMS 4.7.3, `max_locals`).
     private static final int MAXIMUM_LOCAL_SLOTS = 65_535;
@@ -230,6 +263,7 @@ public final class ModuleSizeCheck {
         return switch (statement) {
             case BoundStatement.VariableDeclaration declaration -> slotSize(declaration.variable());
             case BoundStatement.If ifStatement -> bindingSlots(ifStatement.arms());
+            case BoundStatement.LoweredMatch match -> matchSlots(match);
             default -> 0;
         };
     }
@@ -250,6 +284,23 @@ public final class ModuleSizeCheck {
             var binding = arm.condition().binding();
             if (binding != null) {
                 slots += slotSize(binding);
+            }
+        }
+        return slots;
+    }
+
+    /// Returns the slots of the locals a lowered `match` declares: the scalars of its arms' bindings, and the index of
+    /// the leaf of each guarded arm.
+    private static long matchSlots(BoundStatement.LoweredMatch match) {
+        var slots = 0L;
+        for (var arm : match.arms()) {
+            for (var binding : arm.bindings()) {
+                for (var scalar : binding.scalars()) {
+                    slots += slotSize(scalar);
+                }
+            }
+            if (arm.guard() != null) {
+                slots++;
             }
         }
         return slots;
@@ -322,10 +373,57 @@ public final class ModuleSizeCheck {
         return switch (statement) {
             case BoundStatement.If ifStatement -> BYTES_PER_NODE + armBytes(ifStatement.arms());
             case BoundStatement.RegisterWrite _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
+            case BoundStatement.LoweredMatch match -> BYTES_PER_NODE + matchBytes(match);
             case BoundStatement.ScalarAssignment assignment ->
                 BYTES_PER_NODE + CELL_STORE_ALLOWANCE * cellCount(assignment.targets());
             default -> BYTES_PER_NODE;
         };
+    }
+
+    /// Returns the bytes a lowered `match` emits beyond the nodes of its guards and blocks: the code of each node of
+    /// its decision tree, walked with a stack of its own since a tree may be thousands of nodes deep, and the jumps
+    /// of its arms.
+    private static int matchBytes(BoundStatement.LoweredMatch match) {
+        var bytes = TREE_ARM_BYTES * (match.arms().size() + 1);
+        Deque<DecisionTree> pending = new ArrayDeque<>();
+        pending.push(match.tree());
+        while (!pending.isEmpty()) {
+            var tree = pending.pop();
+            bytes += treeNodeBytes(tree, match);
+            for (var child : tree.children()) {
+                pending.push(child);
+            }
+        }
+        return bytes;
+    }
+
+    /// Returns the bytes of the code of `tree`'s own node in `match`.
+    private static int treeNodeBytes(DecisionTree tree, BoundStatement.LoweredMatch match) {
+        return switch (tree) {
+            case DecisionTree.TagSwitch tagSwitch -> TREE_SWITCH_BYTES + TAG_ENTRY_BYTES * tagRange(tagSwitch);
+            case DecisionTree.IntSwitch intSwitch ->
+                TREE_SWITCH_BYTES + INT_CASE_BYTES * intSwitch.cases().size();
+            case DecisionTree.Leaf leaf -> TREE_LEAF_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
+            case DecisionTree.GuardLeaf leaf ->
+                TREE_LEAF_BYTES + TAG_ENTRY_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
+            case DecisionTree.Fail _ -> TREE_LEAF_BYTES;
+            default -> TREE_TEST_BYTES;
+        };
+    }
+
+    /// Returns the number of tags from the lowest to the highest of `tagSwitch`'s cases.
+    private static int tagRange(DecisionTree.TagSwitch tagSwitch) {
+        var cases = tagSwitch.cases();
+        return cases.getLast().tag() - cases.getFirst().tag() + 1;
+    }
+
+    /// Returns the number of scalars the bindings of arm `arm` of `match` hold.
+    private static int bindingScalars(BoundStatement.LoweredMatch match, int arm) {
+        var count = 0;
+        for (var binding : match.arms().get(arm).bindings()) {
+            count += binding.scalars().size();
+        }
+        return count;
     }
 
     /// Returns how many of `targets` are cells of module variables.
@@ -483,6 +581,7 @@ public final class ModuleSizeCheck {
                 case BoundStatement.ScalarAssignment assignment -> collectCells(assignment.targets());
                 case BoundStatement.RegisterWrite _ -> usesRegisters = true;
                 case BoundStatement.If ifStatement -> collectArms(ifStatement.arms());
+                case BoundStatement.LoweredMatch match -> collectMatch(match);
                 default -> {
                     // Other statements add no entries of their own.
                 }
@@ -532,6 +631,28 @@ public final class ModuleSizeCheck {
                     if (isError && binding != null && binding.type() instanceof JavaClassType errorType) {
                         classes.add(JvmTypes.descriptorOf(errorType));
                     }
+                }
+            }
+        }
+
+        /// Collects the variables the arms of a lowered `match` bind, and the bounds its range tests load, which may
+        /// be constants of the pool.
+        private void collectMatch(BoundStatement.LoweredMatch match) {
+            for (var arm : match.arms()) {
+                for (var binding : arm.bindings()) {
+                    binding.scalars().forEach(this::addLocal);
+                }
+            }
+            Deque<DecisionTree> pending = new ArrayDeque<>();
+            pending.push(match.tree());
+            while (!pending.isEmpty()) {
+                var tree = pending.pop();
+                if (tree instanceof DecisionTree.IntRangeTest rangeTest) {
+                    constants.add(rangeTest.low());
+                    constants.add(rangeTest.high());
+                }
+                for (var child : tree.children()) {
+                    pending.push(child);
                 }
             }
         }

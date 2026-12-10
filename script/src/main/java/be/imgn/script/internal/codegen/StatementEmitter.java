@@ -13,11 +13,13 @@ final class StatementEmitter {
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
     private final ControlFlowEmitter controlFlow;
+    private final MatchEmitter matches;
 
     StatementEmitter(EmissionContext context) {
         this.context = context;
         this.expressions = new ExpressionEmitter(context, this);
         this.controlFlow = new ControlFlowEmitter(context, this, expressions);
+        this.matches = new MatchEmitter(context, expressions, controlFlow);
     }
 
     ExpressionEmitter expressions() {
@@ -82,6 +84,7 @@ final class StatementEmitter {
         switch (lowered) {
             case BoundStatement.ScalarAssignment assignment -> emitScalarAssignment(assignment);
             case BoundStatement.RegisterWrite write -> expressions.registers().emitWrite(write);
+            case BoundStatement.LoweredMatch match -> matches.emit(match);
         }
     }
 

@@ -6,5 +6,4 @@ fn describe(count: i32) -> string {
         1 => "one", // expect warning W0004: unreachable pattern
     };
 }
-print(describe(1));
-let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'
+print(describe(1)); // expect: some

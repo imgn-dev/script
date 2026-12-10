@@ -1,0 +1,15 @@
+// An arm's body may be a block: its statements run, and its final expression is the arm's value.
+fn weigh(n: i32) -> i32 {
+    return match n {
+        0 => 0,
+        _ => {
+            let doubled = n * 2;
+            print("weighing ${n}");
+            doubled + 1
+        }
+    };
+}
+print(weigh(0)); // expect: 0
+print(weigh(4));
+// expect: weighing 4
+// expect: 9

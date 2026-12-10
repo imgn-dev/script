@@ -1,0 +1,17 @@
+// In a 'match' statement, an arm's value may be a variant: it is evaluated and discarded.
+enum Outcome { Hit(i32), Miss }
+fn note(n: i32) -> Outcome {
+    print("noted ${n}");
+    return Outcome.Hit(n);
+}
+fn run(flag: bool) {
+    match flag {
+        true => Outcome.Miss,
+        false => note(3),
+    }
+    print("done");
+}
+run(true); // expect: done
+run(false);
+// expect: noted 3
+// expect: done

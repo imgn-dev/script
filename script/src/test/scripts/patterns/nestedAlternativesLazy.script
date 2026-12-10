@@ -1,0 +1,25 @@
+// Alternatives inside a pattern are not multiplied out: a struct of many fields, each 'true | false', compiles
+// quickly and matches every value.
+struct Flags {
+    a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool,
+    i: bool, j: bool, k: bool, l: bool, m: bool, n: bool, o: bool, p: bool,
+    q: bool, r: bool, s: bool, t: bool, u: bool, v: bool, w: bool, x: bool
+}
+fn check(flags: Flags) -> string {
+    return match flags {
+        Flags {
+            a: true | false, b: true | false, c: true | false, d: true | false,
+            e: true | false, f: true | false, g: true | false, h: true | false,
+            i: true | false, j: true | false, k: true | false, l: true | false,
+            m: true | false, n: true | false, o: true | false, p: true | false,
+            q: true | false, r: true | false, s: true | false, t: true | false,
+            u: true | false, v: true | false, w: true | false, x: true | false
+        } => "matched",
+    };
+}
+let all = Flags {
+    a: true, b: false, c: true, d: false, e: true, f: false, g: true, h: false,
+    i: true, j: false, k: true, l: false, m: true, n: false, o: true, p: false,
+    q: true, r: false, s: true, t: false, u: true, v: false, w: true, x: false
+};
+print(check(all)); // expect: matched

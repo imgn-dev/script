@@ -1,0 +1,10 @@
+// The names an 'if let' binds are in scope in its block only: after it, a name refers to what it did before.
+let n = 100;
+fn show(value: Option<i32>) -> i32 {
+    if let Some(n) = value {
+        return n;
+    }
+    return n;
+}
+print(show(Some(1))); // expect: 1
+print(show(None)); // expect: 100

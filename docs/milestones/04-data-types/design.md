@@ -991,9 +991,9 @@ and variant names, not by slot.
 
 `match` and `if let` compile to a **decision tree** (`docs/design/04-data-layout.md` 4.4), built by Maranget's algorithm
 ("Compiling pattern matching to good decision trees", 2008) over the same matrix as 4.6, choosing at each step the
-leftmost column whose first row has a constructor. The scrutinee is first stored into hidden scalar locals, unless it is
-a `let` local, a parameter or `self`, whose scalars are read directly (a guard could otherwise change a `var` scrutinee
-through a block).
+leftmost column whose first row has a constructor. The scrutinee is first stored into hidden scalar locals, except the
+scalars that read a `let` local, a parameter, `self` or a hidden local, which are read directly (a guard could
+otherwise change a `var` scrutinee through a block).
 
 Tests by type:
 
@@ -1021,8 +1021,10 @@ single uncovered cell, it is taken without a test.
 
 Arm bodies are emitted **once each**, at a label; each leaf stores the arm's bindings (the same locals on every path
 to the arm, so stack maps agree) and jumps there. Alternatives are separate rows leading to the same arm. A guard is a
-leaf that evaluates the guard and on `false` continues with the tree of the remaining rows. Tree size (tests
-duplicated across paths) counts against 4.6's budget (E0276).
+leaf that evaluates the guard and on `false` continues with the tree of the remaining rows. A guard is emitted once:
+when several leaves reach it, each stores its index in a hidden local before jumping to it, and a `tableswitch` on that
+index after it leads each to its own remaining tree. Tree size (tests duplicated across paths) counts against 4.6's
+budget (E0276).
 
 A test over a complete set (a sum type, `bool`, a fully listed enum, or the cells of a class column as 4.6 defines them,
 a non-abstract sealed class's own cell included) has no default path: the last case is taken without testing, so there

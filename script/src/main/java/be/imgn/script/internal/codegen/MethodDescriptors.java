@@ -18,6 +18,11 @@ final class MethodDescriptors {
         this.layouts = layouts;
     }
 
+    /// Returns the layouts of the unit being generated.
+    Layouts layouts() {
+        return layouts;
+    }
+
     /// Returns the type of the static method `function` compiles to.
     MethodTypeDesc of(FunctionSymbol function) {
         var parameters = new ArrayList<ClassDesc>();

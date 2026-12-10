@@ -12,6 +12,7 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -26,6 +27,10 @@ import java.util.List;
 /// becomes its statement form, so that no read of them follows it.
 ///
 /// A block made of its value alone is that value, taken apart directly.
+///
+/// [MatchLowering] gives the arms of a `match` value, and the blocks of an `if let` value, result locals the same
+/// way, through [#resultLocals] and [#lowerBranch], even when the value is a scalar: one local then, and none for
+/// `()` and for a value that cannot complete normally.
 final class ResultLocals {
 
     /// The name of the result locals; hidden variables are never shown, so it is only for reading lowered trees.
@@ -79,8 +84,7 @@ final class ResultLocals {
 
     /// Returns the expansion whose prelude declares `results` with neutral values and runs `statements`, and whose
     /// scalars are the reads of `results`; or, when `statements` cannot complete normally, theirs alone.
-    private static Expansion withResults(
-            List<LocalVariable> results, List<BoundStatement> statements, boolean completes) {
+    static Expansion withResults(List<LocalVariable> results, List<BoundStatement> statements, boolean completes) {
         if (!completes) {
             return Expansion.never(statements);
         }
@@ -95,26 +99,47 @@ final class ResultLocals {
         return new Expansion(prelude, reads, true);
     }
 
-    /// Lowers `block`, a branch of a compound value, into a statement block that ends with the assignment of its value
-    /// into `results`, when its value is reached.
-    private BoundBlock lowerBranch(BoundBlock block, List<LocalVariable> results) {
+    /// Lowers `block`, a branch of a value, into a statement block that ends with the assignment of its value into
+    /// `results`, when its value is reached.
+    BoundBlock lowerBranch(BoundBlock block, List<LocalVariable> results) {
         var statements = new ArrayList<>(lowerer.lowerStatements(block.statements()));
         var value = block.value();
-        if (value == null || !allComplete(block.statements())) {
-            return new BoundBlock(statements, null, block.completesNormally(), block.span());
+        if (value != null && Completion.endsNormally(statements)) {
+            statements.addAll(assignValue(value, results));
         }
-        var places = new ArrayList<ScalarPlace>();
-        for (var result : results) {
-            places.add(new ScalarPlace.LocalPlace(result));
-        }
-        statements.addAll(expansion.assignWhole(places, value, value.span()));
-        var completes = statements.isEmpty() || statements.getLast().completesNormally();
+        var completes = block.completesNormally() && Completion.endsNormally(statements);
         return new BoundBlock(statements, null, completes, block.span());
     }
 
-    /// Returns one hidden local per scalar of `type`, which the branches assign.
-    private List<LocalVariable> resultLocals(Type type, SourceSpan span) {
+    /// Returns the statements that assign `value` to `results`: a whole-value assignment of a compound value, the
+    /// assignment of a scalar one, or, without result locals or for a value that cannot complete normally, the
+    /// statement that evaluates it.
+    private List<BoundStatement> assignValue(BoundExpression value, List<LocalVariable> results) {
+        var span = value.span();
+        if (Layouts.isCompound(value.type())) {
+            var places = new ArrayList<ScalarPlace>();
+            for (var result : results) {
+                places.add(new ScalarPlace.LocalPlace(result));
+            }
+            return expansion.assignWhole(places, value, span);
+        }
+        var lowered = lowerer.lowerExpression(value);
+        if (results.isEmpty() || !Completion.completes(lowered)) {
+            return List.of(asStatement(lowered, span));
+        }
+        return List.of(new BoundStatement.Assignment(results.getFirst(), lowered, span));
+    }
+
+    /// Returns one hidden local per scalar of `type`, which the branches assign: one for a scalar type, none for
+    /// `()` and `never`.
+    List<LocalVariable> resultLocals(Type type, SourceSpan span) {
         var locals = new ArrayList<LocalVariable>();
+        if (!Layouts.isCompound(type)) {
+            if (type != BuiltinType.UNIT && type != NeverType.NEVER) {
+                locals.add(new LocalVariable(RESULT_NAME, type, LocalKind.HIDDEN, span));
+            }
+            return locals;
+        }
         for (var scalar : layouts.layoutOf(type).scalars()) {
             locals.add(new LocalVariable(RESULT_NAME, scalar.type(), LocalKind.HIDDEN, span));
         }
@@ -134,15 +159,6 @@ final class ResultLocals {
             return new BoundExpression.BooleanLiteral(false, span);
         }
         return new BoundExpression.NullLiteral(span);
-    }
-
-    private static boolean allComplete(List<BoundStatement> statements) {
-        for (var statement : statements) {
-            if (!statement.completesNormally()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static boolean anyCompletes(List<BoundIfArm> arms) {

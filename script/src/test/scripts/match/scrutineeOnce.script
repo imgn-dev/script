@@ -1,0 +1,14 @@
+// The scrutinee is evaluated once, however many arms and guards test it.
+var calls = 0;
+fn next() -> i32 {
+    calls += 1;
+    return calls * 10;
+}
+let label = match next() {
+    0 => "zero",
+    n if n > 100 => "big",
+    5 | 7 => "odd",
+    n => "value ${n}",
+};
+print(label); // expect: value 10
+print(calls); // expect: 1

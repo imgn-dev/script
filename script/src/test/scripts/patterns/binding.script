@@ -1,0 +1,7 @@
+// A name matches every value and binds it for the guard and the body.
+fn twice(n: i32) -> i32 {
+    return match n {
+        value => value * 2,
+    };
+}
+print(twice(21)); // expect: 42

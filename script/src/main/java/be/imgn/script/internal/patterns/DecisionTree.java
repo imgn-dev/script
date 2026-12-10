@@ -1,6 +1,7 @@
 package be.imgn.script.internal.patterns;
 
 import be.imgn.script.internal.java.DeclaredClass;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +22,9 @@ import org.jspecify.annotations.Nullable;
 /// it: a stage that walks it keeps its own stack.
 public sealed interface DecisionTree {
 
+    /// Returns the trees this node goes on with, in the order of its branches; none for a leaf.
+    List<DecisionTree> children();
+
     /// Switches on the tag of the sum type, `Option` or `Result` at `occurrence`.
     ///
     /// @param cases a case per tag that some row matches, in ascending tag order
@@ -33,6 +37,18 @@ public sealed interface DecisionTree {
 
         public TagSwitch {
             cases = List.copyOf(cases);
+        }
+
+        @Override
+        public List<DecisionTree> children() {
+            var children = new ArrayList<DecisionTree>(cases.size() + 1);
+            for (var tagCase : cases) {
+                children.add(tagCase.tree());
+            }
+            if (otherwise != null) {
+                children.add(otherwise);
+            }
+            return children;
         }
     }
 
@@ -52,20 +68,45 @@ public sealed interface DecisionTree {
         public IntSwitch {
             cases = Collections.unmodifiableSortedMap(new TreeMap<>(cases));
         }
+
+        @Override
+        public List<DecisionTree> children() {
+            var children = new ArrayList<DecisionTree>(cases.values());
+            children.add(otherwise);
+            return children;
+        }
     }
 
     /// Tests whether the `i32` at `occurrence` lies from `low` to `high`, both included. A bound equal to
     /// `i32.min` or `i32.max` needs no comparison: the builder orders the tests of a column of ranges as a binary
     /// search over its disjoint intervals, each test bounded on one side only.
     record IntRangeTest(Occurrence occurrence, int low, int high, DecisionTree inside, DecisionTree outside)
-            implements DecisionTree {}
+            implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(inside, outside);
+        }
+    }
 
     /// Tests the `bool` at `occurrence`.
-    record BoolTest(Occurrence occurrence, DecisionTree whenTrue, DecisionTree whenFalse) implements DecisionTree {}
+    record BoolTest(Occurrence occurrence, DecisionTree whenTrue, DecisionTree whenFalse) implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(whenTrue, whenFalse);
+        }
+    }
 
     /// Tests the `f32` at `occurrence` against a literal or a range.
     record FloatTest(Occurrence occurrence, FloatCheck check, DecisionTree yes, DecisionTree no)
-            implements DecisionTree {}
+            implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(yes, no);
+        }
+    }
 
     /// Switches on the content of the `string` at `occurrence`.
     ///
@@ -76,6 +117,13 @@ public sealed interface DecisionTree {
 
         public StringSwitch {
             cases = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(cases));
+        }
+
+        @Override
+        public List<DecisionTree> children() {
+            var children = new ArrayList<DecisionTree>(cases.values());
+            children.add(otherwise);
+            return children;
         }
     }
 
@@ -89,24 +137,53 @@ public sealed interface DecisionTree {
             boolean inclusive,
             DecisionTree inside,
             DecisionTree outside)
-            implements DecisionTree {}
+            implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(inside, outside);
+        }
+    }
 
     /// Tests whether the value at `occurrence`, of a nullable type, is `null`.
-    record NullTest(Occurrence occurrence, DecisionTree whenNull, DecisionTree otherwise) implements DecisionTree {}
+    record NullTest(Occurrence occurrence, DecisionTree whenNull, DecisionTree otherwise) implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(whenNull, otherwise);
+        }
+    }
 
     /// Tests whether the non-null value at `occurrence` is an instance of `type` (`instanceof`).
     record TypeTest(Occurrence occurrence, DeclaredClass type, DecisionTree yes, DecisionTree no)
-            implements DecisionTree {}
+            implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(yes, no);
+        }
+    }
 
     /// Tests whether the value at `occurrence` is the constant `constant` of the Java enum `enumClass`.
     record EnumTest(Occurrence occurrence, DeclaredClass enumClass, String constant, DecisionTree yes, DecisionTree no)
-            implements DecisionTree {}
+            implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(yes, no);
+        }
+    }
 
     /// Runs arm `arm`, with its bindings stored from `bindings` (an `if let`'s `then` block is arm 0).
     record Leaf(int arm, List<BindingSource> bindings) implements DecisionTree {
 
         public Leaf {
             bindings = List.copyOf(bindings);
+        }
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of();
         }
     }
 
@@ -118,10 +195,21 @@ public sealed interface DecisionTree {
         public GuardLeaf {
             bindings = List.copyOf(bindings);
         }
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of(otherwise);
+        }
     }
 
     /// No pattern matches: the `else` path of an `if let`.
-    record Fail() implements DecisionTree {}
+    record Fail() implements DecisionTree {
+
+        @Override
+        public List<DecisionTree> children() {
+            return List.of();
+        }
+    }
 
     /// How a [FloatTest] compares its value.
     sealed interface FloatCheck {

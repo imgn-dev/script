@@ -1,0 +1,9 @@
+// An 'if let' in the middle of an 'else if' chain used as a value: the rest of the chain gives the value when its
+// pattern does not match.
+fn describe(n: i32, o: Option<i32>) -> string {
+    return if n > 10 { "big" } else if let Some(x) = o { "some ${x}" } else if n < 0 { "negative" } else { "plain" };
+}
+print(describe(20, None)); // expect: big
+print(describe(1, Some(3))); // expect: some 3
+print(describe(-1, None)); // expect: negative
+print(describe(1, None)); // expect: plain

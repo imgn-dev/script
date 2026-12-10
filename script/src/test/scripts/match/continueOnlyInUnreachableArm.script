@@ -1,0 +1,12 @@
+// A 'continue' in an arm that no value reaches never runs: the loop's step is reached only through the other arms.
+fn count(limit: i32) -> i32 {
+    for i in 0..limit {
+        match i {
+            _ => { return i; }
+            0 => { continue; } // expect warning W0004: unreachable pattern
+        }
+    }
+    return -1;
+}
+print(count(3)); // expect: 0
+print(count(0)); // expect: -1

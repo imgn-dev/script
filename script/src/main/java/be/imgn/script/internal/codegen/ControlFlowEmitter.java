@@ -5,6 +5,7 @@ import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.LoopJumps;
 import java.lang.classfile.Label;
 import java.lang.classfile.instruction.SwitchCase;
 import java.util.ArrayList;
@@ -105,7 +106,8 @@ final class ControlFlowEmitter {
             }
             case BoundCondition.NonNullMatch match -> emitNonNullArm(match, arm.block(), next);
             case BoundCondition.ResultMatch match -> emitResultArm(match, arm.block(), next);
-            case BoundCondition.PatternMatch match -> throw new IllegalStateException("not lowered: " + match);
+            case BoundCondition.PatternMatch _ ->
+                throw new IllegalStateException("an 'if let' tested by a decision tree is lowered to a lowered match");
         }
     }
 
@@ -169,7 +171,7 @@ final class ControlFlowEmitter {
             code.ifeq(labels.exit());
         }
         emitBlock(loop.body());
-        if (loop.body().completesNormally() || loop.target().hasReachableContinue()) {
+        if (loop.body().completesNormally() || hasContinue(loop)) {
             code.labelBinding(labels.continueLabel());
             for (var step : loop.step()) {
                 statements.emit(step);
@@ -179,6 +181,12 @@ final class ControlFlowEmitter {
         if (loop.completesNormally()) {
             code.labelBinding(labels.exit());
         }
+    }
+
+    /// Returns whether the body of `loop` holds a `continue` of it. The checker records one it can reach, but a
+    /// `continue` only in an arm of a `match` that no pattern reaches is gone from the lowered body.
+    private static boolean hasContinue(BoundStatement.Loop loop) {
+        return loop.target().hasReachableContinue() && LoopJumps.continues(loop.body(), loop.target());
     }
 
     void emitJump(BoundStatement.Jump jump) {

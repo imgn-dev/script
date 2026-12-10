@@ -1,0 +1,14 @@
+// A 'match' can be an operand, an argument or a condition, like any expression.
+fn sign(n: i32) -> i32 {
+    return match n { 0 => 0, positive if positive > 0 => 1, _ => -1 };
+}
+var total = 10 + match 3 { 3 => 5, _ => 0 };
+print(total); // expect: 15
+print(sign(match total { 15 => -4, _ => 4 })); // expect: -1
+if match total { 15 => true, _ => false } {
+    print("fifteen"); // expect: fifteen
+}
+while match sign(total) { 1 => total > 13, _ => false } {
+    total -= 1;
+}
+print(total); // expect: 13

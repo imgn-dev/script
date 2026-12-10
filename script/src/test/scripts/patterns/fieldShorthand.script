@@ -1,0 +1,8 @@
+// A field written alone binds a variable of the field's name.
+struct Point { x: i32, y: i32 }
+fn sum(p: Point) -> i32 {
+    return match p {
+        Point { x, y } => x + y,
+    };
+}
+print(sum(Point { x: 3, y: 4 })); // expect: 7

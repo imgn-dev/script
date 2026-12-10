@@ -47,11 +47,13 @@ public final class ClassInitialisationProbe {
     /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
     /// they were defined), host functions that call back into the module and run snippets, and a function and a
     /// method returning a struct of every register kind and a struct module variable updated field by field
-    /// (milestone 4 design 10.4); paths 2 to 5 end with the traps of host functions, from the warm-up's shapes and
-    /// from the new ones. Path 6 calls the declared class [ProbeGadget] (construction, methods, fields, conversion
-    /// forms, a `ReferenceCell` variable, and the `Ok` and the `Err` of mapped calls with a `string` error and an
-    /// error of a declared class); paths 7 to 10 end with its traps: an exception no mapping covers, a `null`
-    /// result, a conversion out of range, and an exception a mapped call does not match.
+    /// (milestone 4 design 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and
+    /// ranges with a shared guard, with a struct value, and an `if let` with a struct pattern (design 7.7); paths 2
+    /// to 5 end with the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls
+    /// the declared class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell`
+    /// variable, and the `Ok` and the `Err` of mapped calls with a `string` error and an error of a declared
+    /// class); paths 7 to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out
+    /// of range, and an exception a mapped call does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -69,6 +71,18 @@ public final class ClassInitialisationProbe {
             fn twice(n: i32) -> i32 { return n * 2; }
             fn sampled(n: i32) -> Sample { return Sample { count: n, ratio: 0.25, name: "n", ready: true }; }
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
+            enum Shape { Circle(f32), Square(i32), Point }
+            fn area(shape: Shape) -> f32 {
+                return match shape { Shape.Circle(r) => r * 2.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0 };
+            }
+            fn bucket(n: i32) -> i32 {
+                return match n {
+                    0 | 1000 | 100000 => 0,
+                    2..=9 | 20..=99 if n > total => 1,
+                    i32.min..=-1 => 2,
+                    _ => 3,
+                };
+            }
             export fn run(mode: i32) -> i32 {
                 if mode == 0 { return 0; }
                 print(twice(mode));
@@ -112,6 +126,11 @@ public final class ClassInitialisationProbe {
                     print("${sample.count} ${sample.name}");
                     let doubled = made.doubled();
                     print("${doubled.count} ${doubled.ready}");
+                    print("${area(Shape.Circle(1.5))} ${area(Shape.Square(2))} ${bucket(1000)} ${bucket(-4)}");
+                    let picked = match bucket(100000) { 0 => made, _ => doubled };
+                    if let Sample { count: 3, name, .. } = picked {
+                        print(name);
+                    }
                 }
                 if path == 2 { host.fail(); }
                 if path == 3 { print(host.nothing()); }
@@ -181,8 +200,9 @@ public final class ClassInitialisationProbe {
     private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true");
 
     /// What path 1 prints last, in order: the struct a function returns, the struct module variable it updates,
-    /// then the struct a method returns.
-    private static final List<String> PATH_1_STRUCT_OUTPUT = List.of("3 0.25 n true", "3 n", "6 false");
+    /// the struct a method returns, then the results of the matches and the binding of the `if let`.
+    private static final List<String> PATH_1_STRUCT_OUTPUT =
+            List.of("3 0.25 n true", "3 n", "6 false", "3.0 4.0 0 2", "n");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(

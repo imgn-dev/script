@@ -1,0 +1,9 @@
+// 'null' matches only the null value of a nullable type.
+fn describe(name: string?) -> string {
+    return match name {
+        null => "nobody",
+        found => "named ${found}",
+    };
+}
+print(describe(null)); // expect: nobody
+print(describe("Aria")); // expect: named Aria

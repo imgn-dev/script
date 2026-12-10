@@ -73,8 +73,12 @@ final class RuntimeWarmUp {
     /// exported function; a variable's initialiser method runs; and a trap raised under script frames builds script
     /// stack frames. A struct module variable, one cell per scalar, is initialised by a method that returns it
     /// through the return registers and updated field by field, and a function and a method return a struct of
-    /// every register kind, whose result is read (milestone 4 design 10.4).
+    /// every register kind, whose result is read (milestone 4 design 10.4). A `match` on a sum type's tags (a
+    /// `tableswitch`), one on sparse `i32` literals and ranges (a `lookupswitch` and comparisons) with a guard
+    /// two paths share, a `match` whose value is a struct, and an `if let` with a struct pattern run the code of
+    /// decision trees (milestone 4 design 7.7).
     private static final String MODULE = """
+            enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
                 fn doubled(self) -> Sample {
@@ -115,6 +119,27 @@ final class RuntimeWarmUp {
             print(warm.twice(2));
             print(random.nextI32(6) + random.range(1, 6) + random.range(i32.min, i32.max));
             print(random.nextF32() + random.range(0.0, 1.0));
+            fn area(shape: Shape) -> f32 {
+                return match shape {
+                    Shape.Circle(r) => r * r * 3.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0,
+                };
+            }
+            fn bucket(n: i32) -> i32 {
+                return match n {
+                    0 | 1000 | 100000 => 0,
+                    2..=9 | 20..=99 if n > calls => 1,
+                    i32.min..=-1 => 2,
+                    _ => 3,
+                };
+            }
+            print("${area(Shape.Circle(1.5))} ${area(Shape.Square(2))} ${bucket(1000)} ${bucket(5)} ${bucket(-4)}");
+            let picked = match bucket(7) {
+                1 => made,
+                _ => Sample { count: 0, ratio: 0.0, name: "none", ready: false },
+            };
+            if let Sample { count: 2, name, .. } = picked {
+                print(name);
+            }
             print(inverse(0));
             """;
 

@@ -1330,9 +1330,10 @@ tree), 4.4 (semantics: scrutinee once, arms in order, guards), 10.4. **Read:** `
 
 - `internal.lowering.MatchLowering` (new), called by `ScalarExpansion`'s walk with the `PatternResults` of the
   module: a `MatchValue`, `MatchStatement` or `PatternMatch` becomes the lowered-only statement `LoweredMatch(
-  List<LocalVariable> scrutinee, DecisionTree tree, List<BoundBlock> arms, List<@Nullable BoundExpression> guards,
-  @Nullable BoundBlock otherwise, SourceSpan span)`. The scrutinee's scalars are stored into hidden locals first,
-  unless the scrutinee is a `let` local, a parameter or `self`, whose scalar locals are used directly. An `if let`'s
+  Type scrutineeType, List<LocalVariable> scrutinee, DecisionTree tree, List<MatchArm> arms, @Nullable BoundBlock
+  otherwise, boolean completesNormally, SourceSpan span)` (amendment 16), which leaves out the bodies and guards no
+  path reaches. The scrutinee's scalars are stored into hidden locals first, except those that read a `let` local, a
+  parameter, `self` or a hidden local, which are used directly (amendment 16). An `if let`'s
   `then` block is arm 0 and its `else` block `otherwise`; in an `else if` chain whose middle condition is an `if
   let`, that condition's `otherwise` is the rest of the chain, lowered as an `if` (or a further `LoweredMatch`) in its
   own block. A `match` used as a value follows design 7.5 rule 7: a value of one scalar's type is the value of each
@@ -1362,11 +1363,13 @@ tree), 4.4 (semantics: scrutinee once, arms in order, guards), 10.4. **Read:** `
   lookupCost`), else a `lookupswitch`; `IntRangeTest` as comparisons at the bounds (the builder already orders
   them as a binary search); `BoolTest` as `ifeq`; `NullTest` as `ifnull`. Each leaf stores its bindings (the same
   locals on every path) and jumps to its arm's label; arm bodies are emitted once each, then jump to the end label;
-  a `GuardLeaf` evaluates the guard and on `false` continues with `otherwise`. `TypeTest`, `EnumTest`, float and
-  string nodes throw `IllegalStateException("not supported until step 17")` (step 18 for float and string); no
-  test of this step has such a pattern.
-- `ModuleSizeCheck`: counts tree nodes (a switch weighs 8 bytes plus 8 per case, a test 8 bytes, a leaf 4 plus 4 per
-  binding).
+  a `GuardLeaf` evaluates the guard and on `false` continues with `otherwise`; each guard is emitted once, the
+  leaves that share it dispatching back by index (amendment 16). `TypeTest`, `EnumTest`, float and string nodes
+  throw `IllegalStateException` (step 17, and step 18 for float and string); no test of this step has such a
+  pattern.
+- Lowered completion (amendment 16): the lowering judges completion from what it keeps (`Completion.endsNormally`,
+  `LoopJumps`), since left-out arms may hold the only `break` or the only way to the end.
+- `ModuleSizeCheck`: counts tree nodes with the weights of amendment 16.
 - `internal.runtime.RuntimeWarmUp`: the module text gains a sum type `match` (`tableswitch`), an `i32` `match` with a
   `lookupswitch` and ranges, a compound `match` value, and an `if let` with a struct pattern;
   `ClassInitialisationProbe` runs each deep in its recursion.
@@ -2985,3 +2988,40 @@ every value form.
       can be tested, and is replaced in place by its argument columns), `ValueSets`, and `Columns.classCells()`, so
       that the trees share the sealed closures of the usefulness check. `DecisionTreeTest` also checks
       `Occurrences.scalars`.
+16. **Match compilation: script types and `if let` (step 16).**
+    - **`LoweredMatch`'s shape.** `LoweredMatch(Type scrutineeType, List<LocalVariable> scrutinee, DecisionTree tree,
+      List<MatchArm> arms, @Nullable BoundBlock otherwise, boolean completesNormally, SourceSpan span)`, where
+      `MatchArm(List<ArmBinding> bindings, @Nullable BoundExpression guard, @Nullable BoundBlock body)` and
+      `ArmBinding(LocalVariable variable, List<LocalVariable> scalars)`: the emitter needs the scrutinee's type for
+      `Occurrences.scalars`, and the scalar locals of each binding to store them. `DecisionTree.children()` lets the
+      lowering, the emitter and the size check walk a tree with their own stack.
+    - **Lowered completion.** The checker's completion counts every arm, but a lowered `match` leaves out what no
+      path of its tree reaches: the bodies of arms no leaf takes (an arm after one that covers it, W0004) and
+      everything after a guard that cannot complete normally, and `otherwise` when no path fails. So
+      `match x { _ if { return 1; true } => 2, _ => 3 }` cannot complete normally once lowered, while the bound
+      tree says it can. The Class-File API rejects dead code, so the lowering now judges completion from the lowered
+      result wherever it builds a block: statements after one that cannot complete are dropped
+      (`Completion.endsNormally`), `if` and block values, result-local branches (`ResultLocals.lowerBranch`) and
+      `while true` loops (whose `break` may sit in a left-out arm: `LoopJumps.breaksOut`) take their completion
+      from their lowered parts, and the emitter emits a loop's step only when a `continue` survives the lowering
+      (`LoopJumps.continues`). Scripts `match/guardThatReturns`, `breakOnlyInUnreachableArm` and
+      `continueOnlyInUnreachableArm` cover it.
+    - **Scrutinee.** Each scalar of the scrutinee is read directly when it is a read of a `let` local, a parameter
+      (`self` included) or a hidden local, which nothing assigns while the tree runs (`Purity.isPure`); any other
+      scalar, a `var`'s included, is stored into a hidden local first. A compound scrutinee may so mix both.
+    - **Guards once.** A guard is emitted once per arm, at the first leaf that reaches it. When several leaves reach
+      it (alternatives, or rows split by earlier tests), each stores its index in a hidden `i32` local and jumps to
+      the guard, which is followed on `false` by a `tableswitch` on that index to the `otherwise` of each leaf. This
+      keeps guard code from being duplicated per path, which a deep tree could multiply.
+    - **Result locals** for a scalar value: one local, none for `()` and for a value that cannot complete normally.
+    - **Unsupported tests.** `TypeTest`, `EnumTest`, float and string nodes throw `IllegalStateException("no code
+      for this test yet: ...")`.
+    - **Size check.** `ModuleSizeCheck` counts a lowered `match` with bounds measured from the emitter's code: a
+      test 24 bytes, a switch 24 plus 4 per tag of its range (tags) or 24 per case (`i32`), a leaf 16 plus 12 per
+      binding scalar (a guarded leaf 4 more), and 32 per arm and for the failed path; its locals are the binding
+      scalars and one index per guarded arm; range bounds count as pool constants.
+    - **Tests beyond the step's list.** `CompilerStackTest` gains nested `match` values and nested `match`
+      statements; the auxiliary error is removed from `match/unreachableAlternative`, `match/unreachableArm`,
+      `patterns/bindingLooksLikeConstant` and `patterns/bindingLooksLikeType` (a name, not a type test), and kept in
+      `match/allPermittedDeclared`, `match/nullOrTypeCovers` and `patterns/bindingLooksLikeEnumConstant` until step
+      17.

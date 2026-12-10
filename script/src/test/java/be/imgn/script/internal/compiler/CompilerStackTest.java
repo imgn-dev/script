@@ -70,7 +70,9 @@ class CompilerStackTest {
                 depth -> "print(" + "f32(".repeat(depth) + "1.5" + ")".repeat(depth) + ");",
                 depth -> "const c = " + "string(".repeat(depth) + "1" + ")".repeat(depth) + ";",
                 depth -> "print(" + "\"${".repeat(depth) + "1" + "}\"".repeat(depth) + ");",
-                depth -> "fn f() -> i32 { " + mixed(depth) + " return 0; }\nprint(f());");
+                depth -> "fn f() -> i32 { " + mixed(depth) + " return 0; }\nprint(f());",
+                depth -> "print(" + "match 1 { _ => ".repeat(depth) + "1" + " }".repeat(depth) + ");",
+                depth -> "match 1 { 0 => { } _ => { ".repeat(depth) + "print(1);" + " } }".repeat(depth));
     }
 
     /// Statements nested `depth` times (blocks, `if`, `while` and `for` in turn) around a `print` whose argument nests

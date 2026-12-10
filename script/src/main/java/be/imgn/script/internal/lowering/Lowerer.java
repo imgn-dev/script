@@ -9,6 +9,7 @@ import static be.imgn.script.internal.lowering.Completion.sequence;
 
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundCondition;
@@ -23,7 +24,9 @@ import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.semantics.LoopJumps;
 import be.imgn.script.internal.semantics.Operands;
+import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +45,8 @@ import org.jspecify.annotations.Nullable;
 ///   of the operands evaluated up to that one, and a statement made of such an expression keeps only that block, so
 ///   that no code follows what cannot complete: the emitter never emits dead code, which the Class-File API
 ///   rejects;
-/// - values of compound types are taken apart into their scalars by [ScalarExpansion] (milestone 4 design 7.5).
+/// - values of compound types are taken apart into their scalars by [ScalarExpansion] (milestone 4 design 7.5);
+/// - a `match`, and an `if let` that a decision tree tests, become lowered matches ([MatchLowering], design 7.7).
 ///
 /// The lowered tree uses the bound tree's types; the code generator rejects the nodes lowering removes.
 ///
@@ -53,14 +57,14 @@ public final class Lowerer {
 
     private final ScalarExpansion expansion;
 
-    private Lowerer() {
-        this.expansion = new ScalarExpansion(new Layouts(), this);
+    private Lowerer(PatternResults patterns) {
+        this.expansion = new ScalarExpansion(new Layouts(), this, patterns);
     }
 
     /// Lowers a checked module: a function's compound parameters become their scalars (milestone 4 design 7.3), and the
     /// initialiser of each compound module variable becomes a function of its own, after the module's functions.
     public static BoundModule lower(BoundModule module) {
-        var lowerer = new Lowerer();
+        var lowerer = new Lowerer(module.patterns());
         var functions = new ArrayList<BoundFunction>();
         for (var function : module.functions()) {
             var parameters = lowerer.expansion.parameters(function.parameters());
@@ -80,7 +84,7 @@ public final class Lowerer {
 
     /// Lowers a checked snippet: its body like a block's.
     public static BoundSnippet lower(BoundSnippet snippet) {
-        var lowerer = new Lowerer();
+        var lowerer = new Lowerer(snippet.patterns());
         return new BoundSnippet(
                 snippet.source(),
                 lowerer.lowerBlock(snippet.body()),
@@ -90,20 +94,27 @@ public final class Lowerer {
     }
 
     /// Lowers the statements of a block; a statement of a compound value becomes several, whose hidden locals are
-    /// declared in the block.
+    /// declared in the block. Lowering stops after a statement that cannot complete normally once lowered, which
+    /// the checker may count as one that can: a `match` whose arms that complete no path reaches (see
+    /// [MatchLowering]).
     List<BoundStatement> lowerStatements(List<BoundStatement> statements) {
         var lowered = new ArrayList<BoundStatement>();
         for (var statement : statements) {
-            if (ScalarExpansion.handles(statement)) {
-                lowered.addAll(expansion.lowerStatement(statement));
-            } else {
-                lowered.add(lowerStatement(statement));
-            }
-            if (!statement.completesNormally()) {
+            var part = lowerOne(statement);
+            lowered.addAll(part);
+            if (!statement.completesNormally() || !Completion.endsNormally(part)) {
                 break;
             }
         }
         return lowered;
+    }
+
+    /// Lowers `statement` into the statements it becomes.
+    private List<BoundStatement> lowerOne(BoundStatement statement) {
+        if (ScalarExpansion.handles(statement)) {
+            return expansion.lowerStatement(statement);
+        }
+        return List.of(lowerStatement(statement));
     }
 
     /// Lowers the top-level statements of a module, as [#lowerStatements(List)] does, except that the statements a
@@ -113,8 +124,9 @@ public final class Lowerer {
     private List<BoundStatement> lowerTopLevelStatements(List<BoundStatement> statements) {
         var lowered = new ArrayList<BoundStatement>();
         for (var statement : statements) {
-            addTogether(lowered, lowerStatements(List.of(statement)), statement.span());
-            if (!statement.completesNormally()) {
+            var part = lowerStatements(List.of(statement));
+            addTogether(lowered, part, statement.span());
+            if (!statement.completesNormally() || !Completion.endsNormally(part)) {
                 break;
             }
         }
@@ -150,8 +162,11 @@ public final class Lowerer {
 
     private BoundStatement lowerBranching(BoundStatement.Branching branching) {
         return switch (branching) {
-            case BoundStatement.If ifStatement -> lowerIf(ifStatement);
-            case BoundStatement.MatchStatement match -> throw notLowered(match);
+            case BoundStatement.If ifStatement ->
+                MatchLowering.hasPatternMatch(ifStatement.arms())
+                        ? expansion.matches().lowerIfStatement(ifStatement)
+                        : lowerIf(ifStatement);
+            case BoundStatement.MatchStatement match -> expansion.matches().lowerStatement(match);
         };
     }
 
@@ -338,7 +353,8 @@ public final class Lowerer {
             elseBlock = conditionAsElse(arms.get(cut));
             arms = arms.subList(0, cut);
         }
-        return new BoundStatement.If(arms, elseBlock, ifStatement.completesNormally(), ifStatement.span());
+        var completes = ifStatement.completesNormally() && ExpressionCompletion.ifCompletesNormally(arms, elseBlock);
+        return new BoundStatement.If(arms, elseBlock, completes, ifStatement.span());
     }
 
     private BoundStatement lowerLoop(BoundStatement.Looping loop) {
@@ -348,13 +364,12 @@ public final class Lowerer {
                 if (condition != null && !completes(condition)) {
                     yield asStatement(condition, whileLoop.span());
                 }
+                var body = lowerBlock(whileLoop.body());
+                // A loop without condition ends only through a break, which may be gone from the lowered body.
+                var completesNormally = whileLoop.completesNormally()
+                        && (condition != null || LoopJumps.breaksOut(body, whileLoop.target()));
                 yield new BoundStatement.Loop(
-                        whileLoop.target(),
-                        condition,
-                        lowerBlock(whileLoop.body()),
-                        List.of(),
-                        whileLoop.completesNormally(),
-                        whileLoop.span());
+                        whileLoop.target(), condition, body, List.of(), completesNormally, whileLoop.span());
             }
             case BoundStatement.For forLoop -> lowerFor(forLoop);
             case BoundStatement.Loop lowered -> lowered;
@@ -415,7 +430,7 @@ public final class Lowerer {
                 operator, new BoundExpression.LocalRead(variable, span), right, type, span, span);
     }
 
-    /// Lowers the head of `condition`. A pattern match is not lowered yet.
+    /// Lowers the head of `condition`; a pattern match is lowered with its `if` by [MatchLowering].
     BoundCondition lowerCondition(BoundCondition condition) {
         if (condition instanceof BoundCondition.PatternMatch) {
             throw notLowered(condition);
@@ -435,20 +450,17 @@ public final class Lowerer {
     /// computed, and a value that cannot complete normally becomes the block's last statement.
     BoundBlock lowerBlock(BoundBlock block) {
         var statements = new ArrayList<>(lowerStatements(block.statements()));
-        var allComplete = true;
-        for (var statement : block.statements()) {
-            allComplete &= statement.completesNormally();
-        }
         var value = block.value();
         BoundExpression loweredValue = null;
-        if (value != null && allComplete) {
+        if (value != null && Completion.endsNormally(statements)) {
             loweredValue = lowerExpression(value);
             if (!completes(loweredValue)) {
                 statements.add(asStatement(loweredValue, loweredValue.span()));
                 loweredValue = null;
             }
         }
-        return new BoundBlock(statements, loweredValue, block.completesNormally(), block.span());
+        var completesNormally = block.completesNormally() && Completion.endsNormally(statements);
+        return new BoundBlock(statements, loweredValue, completesNormally, block.span());
     }
 
     /// Lowers an expression of a scalar type; [ScalarExpansion] lowers those of compound types where they are used.
@@ -602,8 +614,12 @@ public final class Lowerer {
         return switch (control) {
             case BoundExpression.BlockValue block ->
                 new BoundExpression.BlockValue(lowerBlock(block.block()), block.type());
-            case BoundExpression.IfValue ifValue -> lowerIfValue(ifValue);
-            case BoundExpression.MatchValue match -> throw notLowered(match);
+            case BoundExpression.IfValue ifValue ->
+                MatchLowering.hasPatternMatch(ifValue.arms())
+                        ? scalarValueOf(expansion.matches().expandIfValue(ifValue), ifValue.type(), ifValue.span())
+                        : lowerIfValue(ifValue);
+            case BoundExpression.MatchValue match ->
+                scalarValueOf(expansion.matches().expandValue(match), match.type(), match.span());
         };
     }
 
@@ -622,8 +638,16 @@ public final class Lowerer {
         return new BoundExpression.IfValue(arms, elseBlock, ifValue.type(), ifValue.span());
     }
 
-    /// Returns the error for a node that lowering does not handle: one that only lowering produces, or a `match`,
-    /// which it does not take apart.
+    /// Returns `value`, a value of a scalar type, `()` or `never` taken apart, as one expression: a value block of its
+    /// prelude and its scalar, if any.
+    private static BoundExpression scalarValueOf(Expansion value, Type type, SourceSpan span) {
+        if (value.completes() && value.scalars().isEmpty()) {
+            return new BoundExpression.BlockValue(new BoundBlock(value.prelude(), null, true, span), type);
+        }
+        return value.scalarValue(type, span);
+    }
+
+    /// Returns the error for a node that lowering does not handle: one that only lowering produces.
     private static IllegalStateException notLowered(Object node) {
         return new IllegalStateException("not lowered: " + node);
     }

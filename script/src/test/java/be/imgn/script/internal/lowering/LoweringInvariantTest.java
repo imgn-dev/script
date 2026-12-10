@@ -76,7 +76,22 @@ class LoweringInvariantTest {
                         + " return P { x: 0, y: 0.0 }; }; return p; }",
                 "struct P { x: i32 } fn f(c: bool) -> P { let p: P = { return P { x: 1 }; }; }",
                 "fn f(c: bool) -> i32 { let o = if c { Some(1) } else { return 0; };"
-                        + " let w = Some({ return 2; }); return 3; }"
+                        + " let w = Some({ return 2; }); return 3; }",
+                "fn f(x: i32) -> i32 { return match ({ return 1; x }) { _ => 2 }; }",
+                "fn f(x: i32) -> i32 { return match x { _ if { return 1; true } => 2, _ => 3 }; }",
+                "fn f(x: i32) -> i32 { let v = match x { 0 => { return 1; } _ => 2 }; return v; }",
+                "fn f(x: i32) -> i32 { match x { 0 => { return 1; } _ => { return 2; } } }",
+                "fn f(x: i32) -> i32 { print(1 + match x { 0 => { return 1; } _ => 2 }); return 3; }",
+                "fn f(x: i32) -> i32 { while true { match x { _ => { return 1; } 0 => { break; } } } return 2; }",
+                "fn f(x: i32) -> i32 { match x { 1 if x > 0 => print(1), _ if { return 2; true } => print(3),"
+                        + " _ => print(4) }"
+                        + " return 4; }",
+                "fn f(o: Option<i32>) -> i32 { let v = if let Some(n) = ({ return 1; o }) { n } else { 2 };"
+                        + " return v; }",
+                "struct P { x: i32, y: i32 } fn f(x: i32) -> P { let p = match x { 0 => P { x: 0, y: 0 },"
+                        + " _ => { return P { x: 1, y: 1 }; } }; return p; }",
+                "fn f(c: bool, o: Option<i32>) -> i32 { if c { return 0; } else if let Some(n) = o { return n; }"
+                        + " else { return 2; } }"
             })
     void nothingFollowsWhatCannotCompleteNormally(String text) {
         var walker = new InvariantWalker();
@@ -196,7 +211,7 @@ class LoweringInvariantTest {
                         BoundStatement.GlobalVariableCompoundAssignment _,
                         BoundStatement.JavaFieldCompoundAssignment _ -> violations.add("not lowered: " + statement);
                 case BoundStatement.Store store -> top(store.value());
-                case BoundStatement.Lowered lowered -> Operands.of(lowered).forEach(this::operand);
+                case BoundStatement.Lowered lowered -> lowered(lowered);
                 case BoundStatement.ModuleVariableStore _,
                         BoundStatement.GlobalVariableStore _,
                         BoundStatement.JavaFieldAssignment _ -> storeOutsideLocals(statement);
@@ -234,6 +249,29 @@ class LoweringInvariantTest {
             }
             block(loop.body());
             statements(loop.step());
+        }
+
+        private void lowered(BoundStatement.Lowered lowered) {
+            if (lowered instanceof BoundStatement.LoweredMatch match) {
+                match(match);
+            } else {
+                Operands.of(lowered).forEach(this::operand);
+            }
+        }
+
+        /// A lowered `match`: its scrutinee is in locals already, its guards are tops, its bodies are blocks.
+        private void match(BoundStatement.LoweredMatch match) {
+            for (var arm : match.arms()) {
+                optionalTop(arm.guard());
+                var body = arm.body();
+                if (body != null) {
+                    block(body);
+                }
+            }
+            var otherwise = match.otherwise();
+            if (otherwise != null) {
+                block(otherwise);
+            }
         }
 
         private void arms(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {

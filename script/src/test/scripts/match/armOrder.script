@@ -1,0 +1,11 @@
+// Arms are tried in order: the first arm whose pattern matches runs, even when a later one matches too.
+fn classify(n: i32) -> string {
+    return match n {
+        0 => "zero",
+        0..=9 => "digit",
+        _ => "large",
+    };
+}
+print(classify(0)); // expect: zero
+print(classify(5)); // expect: digit
+print(classify(42)); // expect: large

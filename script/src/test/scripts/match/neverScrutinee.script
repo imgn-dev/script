@@ -1,0 +1,8 @@
+// A scrutinee that cannot complete normally ends the 'match': its arms are never reached.
+fn first(x: i32) -> i32 {
+    return match ({ return 1; x }) { // expect warning W0002: unreachable code
+        0 => 2,
+        _ => 3,
+    };
+}
+print(first(0)); // expect: 1

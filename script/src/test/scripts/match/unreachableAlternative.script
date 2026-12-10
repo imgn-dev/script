@@ -4,5 +4,4 @@ fn describe(flag: bool) -> string {
         true | false | true => "known", // expect warning W0004: unreachable pattern
     };
 }
-print(describe(true));
-let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'
+print(describe(true)); // expect: known

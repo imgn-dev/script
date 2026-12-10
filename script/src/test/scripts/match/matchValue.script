@@ -1,0 +1,15 @@
+// A 'match' used as a value has the value of the arm that runs.
+enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss, Taunt(string, f32) }
+fn describe(outcome: Outcome) -> string {
+    return match outcome {
+        Outcome.Hit { damage, critical: true } => "critical ${damage}",
+        Outcome.Hit { damage, .. } => "hit ${damage}",
+        Outcome.Heal(amount) => "heal ${amount}",
+        Outcome.Miss | Outcome.Taunt(_, _) => "nothing",
+    };
+}
+print(describe(Outcome.Hit { damage: 12, critical: true })); // expect: critical 12
+print(describe(Outcome.Hit { damage: 3, critical: false })); // expect: hit 3
+print(describe(Outcome.Heal(5))); // expect: heal 5
+print(describe(Outcome.Miss)); // expect: nothing
+print(describe(Outcome.Taunt("boo", 1.5))); // expect: nothing

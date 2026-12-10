@@ -1,0 +1,12 @@
+// A variant can be written with its sum type's name.
+enum Light { Red, Amber, Green }
+fn action(light: Light) -> string {
+    return match light {
+        Light.Red => "stop",
+        Light.Amber => "slow",
+        Light.Green => "go",
+    };
+}
+print(action(Light.Red)); // expect: stop
+print(action(Light.Amber)); // expect: slow
+print(action(Light.Green)); // expect: go

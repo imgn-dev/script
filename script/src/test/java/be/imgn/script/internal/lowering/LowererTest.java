@@ -505,6 +505,100 @@ class LowererTest {
     }
 
     @Test
+    void aCompoundMatchValueAssignsItsResultLocalsInEveryArmThatCompletes() {
+        var statements = functionBody(POINT
+                + "fn f(n: i32, q: Point) -> Point { let p = match n { 0 => Point { x: 1, y: 2 }, _ => { return q; } };"
+                + " return p; }");
+
+        var results = statements.subList(0, 2).stream()
+                .map(BoundStatement.VariableDeclaration.class::cast)
+                .map(BoundStatement.VariableDeclaration::variable)
+                .toList();
+        assertThat(results).allSatisfy(result -> assertThat(result.kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN));
+        var match = loweredMatchIn(statements);
+        var assignment = (BoundStatement.ScalarAssignment)
+                requireNonNull(match.arms().getFirst().body()).statements().getLast();
+        assertThat(assignment.targets())
+                .extracting(target -> ((ScalarPlace.LocalPlace) target).variable())
+                .containsExactlyElementsOf(results);
+        var neverArm = requireNonNull(match.arms().getLast().body());
+        assertThat(neverArm.completesNormally()).isFalse();
+        assertThat(neverArm.statements()).noneMatch(BoundStatement.ScalarAssignment.class::isInstance);
+    }
+
+    @Test
+    void anIfLetValueOfAScalarTypeAssignsOneResultLocalInBothBranches() {
+        var statements =
+                functionBody("fn f(o: Option<i32>) -> i32 { let v = if let Some(x) = o { x } else { 0 }; return v; }");
+
+        var initializer = ((BoundStatement.VariableDeclaration) statements.getFirst()).initializer();
+        var value = ((BoundExpression.BlockValue) initializer).block();
+        var result = ((BoundStatement.VariableDeclaration) value.statements().getFirst()).variable();
+        assertThat(result.kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN);
+        assertThat(result.type()).isEqualTo(BuiltinType.I32);
+        assertThat(value.value()).isEqualTo(new BoundExpression.LocalRead(result, result.declarationSpan()));
+        var match = loweredMatchIn(value.statements());
+        var thenAssignment = (BoundStatement.Assignment)
+                requireNonNull(match.arms().getFirst().body()).statements().getLast();
+        var elseAssignment = (BoundStatement.Assignment)
+                requireNonNull(match.otherwise()).statements().getLast();
+        assertThat(thenAssignment.variable()).isSameAs(result);
+        assertThat(elseAssignment.variable()).isSameAs(result);
+    }
+
+    @Test
+    void anIfLetInTheMiddleOfAnElseIfChainTakesTheRestOfTheChainAsItsOtherwise() {
+        var statements = functionBody("fn f(c: bool, d: bool, o: Option<i32>) -> i32 {"
+                + " if c { return 0; } else if let Some(n) = o { return n; }"
+                + " else if d { return 2; } else { return 3; } }");
+
+        var ifStatement = (BoundStatement.If) statements.getFirst();
+        assertThat(ifStatement.arms()).hasSize(1);
+        var match = loweredMatchIn(requireNonNull(ifStatement.elseBlock()).statements());
+        var rest = (BoundStatement.If)
+                requireNonNull(match.otherwise()).statements().getFirst();
+        assertThat(rest.arms()).hasSize(1);
+        assertThat(rest.elseBlock()).isNotNull();
+        assertThat(match.completesNormally()).isFalse();
+    }
+
+    @Test
+    void aMatchNoArmOfWhichCompletesIsItsStatementFormWithoutResultLocals() {
+        var statements = functionBody(POINT
+                + "fn f(n: i32, q: Point) -> Point { let p = match n { 0 => { return q; } _ => { return q; } };"
+                + " return p; }");
+
+        assertThat(statements).hasSize(1);
+        assertThat(statements.getFirst().completesNormally()).isFalse();
+        assertThat(loweredMatchIn(statements).completesNormally()).isFalse();
+    }
+
+    @Test
+    void aScrutineeThatIsNotALocalIsStoredOnceInAHiddenLocal() {
+        var statements =
+                functionBody("fn g() -> i32 { return 1; } fn f() { match g() { 0 => print(0), n if n > 1 => print(n),"
+                        + " _ => print(1) } }");
+
+        var block = ((BoundStatement.BlockStatement) statements.getFirst()).block();
+        var stored = (BoundStatement.VariableDeclaration) block.statements().getFirst();
+        assertThat(stored.variable().kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN);
+        assertThat(loweredMatchIn(statements).scrutinee()).containsExactly(stored.variable());
+    }
+
+    @Test
+    void theArmsAfterAGuardThatCannotCompleteAreLeftOut() {
+        var statements =
+                functionBody("fn f(x: i32) -> i32 { return match x { _ if { return 1; true } => 2, _ => 3 }; }");
+
+        var match = loweredMatchIn(statements);
+        assertThat(match.arms().getFirst().guard()).isNotNull();
+        assertThat(match.arms().getFirst().body()).isNull();
+        assertThat(match.arms().getLast().body()).isNull();
+        assertThat(match.otherwise()).isNull();
+        assertThat(match.completesNormally()).isFalse();
+    }
+
+    @Test
     void aSwitchNeedsAtLeastTwoCases() {
         var span = SourceSpan.emptyAt(0);
         var selector = new BoundExpression.IntegerLiteral(0, span);
@@ -526,6 +620,19 @@ class LowererTest {
     /// Returns the lowered statements of the body of the last function of `text`.
     private static List<BoundStatement> functionBody(String text) {
         return lower(text).functions().getLast().body().statements();
+    }
+
+    /// Returns the first lowered `match` in `statements`, looking into their blocks.
+    private static BoundStatement.LoweredMatch loweredMatchIn(List<BoundStatement> statements) {
+        for (var statement : statements) {
+            if (statement instanceof BoundStatement.LoweredMatch match) {
+                return match;
+            }
+            if (statement instanceof BoundStatement.BlockStatement block) {
+                return loweredMatchIn(block.block().statements());
+            }
+        }
+        throw new AssertionError("no lowered match in " + statements);
     }
 
     /// Returns the lowered argument of the `print` that ends the block of `text`.

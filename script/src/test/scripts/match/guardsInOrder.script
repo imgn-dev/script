@@ -1,0 +1,27 @@
+// Guards run in arm order, and only for the arms whose pattern matched; the first guard that is true wins.
+fn check(label: string, result: bool) -> bool {
+    print(label);
+    return result;
+}
+fn pick(n: i32) -> string {
+    return match n {
+        0 if check("zero guard", false) => "zero",
+        x if check("first guard", x > 10) => "big",
+        5 if check("five guard", true) => "five",
+        x if check("second guard", x > 3) => "medium",
+        _ => "small",
+    };
+}
+print(pick(5));
+// expect: first guard
+// expect: five guard
+// expect: five
+print(pick(4));
+// expect: first guard
+// expect: second guard
+// expect: medium
+print(pick(0));
+// expect: zero guard
+// expect: first guard
+// expect: second guard
+// expect: small

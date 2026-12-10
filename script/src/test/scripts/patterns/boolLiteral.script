@@ -1,0 +1,9 @@
+// 'true' and 'false' together cover every 'bool'.
+fn name(flag: bool) -> string {
+    return match flag {
+        true => "yes",
+        false => "no",
+    };
+}
+print(name(true)); // expect: yes
+print(name(false)); // expect: no

@@ -1,0 +1,21 @@
+// Alternatives separated by '|' match when any of them matches; each binds the same names.
+enum Shape { Circle(i32), Square(i32), Point }
+fn size(shape: Shape) -> i32 {
+    return match shape {
+        Shape.Circle(s) | Shape.Square(s) => s,
+        Shape.Point => 0,
+    };
+}
+fn kind(n: i32) -> string {
+    return match n {
+        1 | 3 | 5 | 7 | 9 => "odd digit",
+        0 | 2 | 4 | 6 | 8 => "even digit",
+        _ => "not a digit",
+    };
+}
+print(size(Shape.Circle(4))); // expect: 4
+print(size(Shape.Square(9))); // expect: 9
+print(size(Shape.Point)); // expect: 0
+print(kind(7)); // expect: odd digit
+print(kind(4)); // expect: even digit
+print(kind(12)); // expect: not a digit

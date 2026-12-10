@@ -1,0 +1,14 @@
+// A struct pattern matches each field with its own pattern.
+struct Point { x: i32, y: i32 }
+fn where(p: Point) -> string {
+    return match p {
+        Point { x: 0, y: 0 } => "origin",
+        Point { x: 0, y: height } => "on the y axis at ${height}",
+        Point { x: width, y: 0 } => "on the x axis at ${width}",
+        Point { x: a, y: b } => "at ${a}, ${b}",
+    };
+}
+print(where(Point { x: 0, y: 0 })); // expect: origin
+print(where(Point { x: 0, y: 3 })); // expect: on the y axis at 3
+print(where(Point { x: 4, y: 0 })); // expect: on the x axis at 4
+print(where(Point { x: 1, y: 2 })); // expect: at 1, 2

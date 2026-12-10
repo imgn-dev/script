@@ -1,0 +1,13 @@
+// When a guard is false, matching goes on with the arms after it, even for the same value.
+enum Shape { Circle(i32), Square(i32) }
+fn describe(shape: Shape) -> string {
+    return match shape {
+        Shape.Circle(r) if r > 10 => "big circle",
+        Shape.Square(s) if s > 10 => "big square",
+        Shape.Circle(_) | Shape.Square(_) => "small",
+    };
+}
+print(describe(Shape.Circle(20))); // expect: big circle
+print(describe(Shape.Circle(2))); // expect: small
+print(describe(Shape.Square(20))); // expect: big square
+print(describe(Shape.Square(2))); // expect: small

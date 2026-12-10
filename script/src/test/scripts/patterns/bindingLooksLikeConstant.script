@@ -12,6 +12,5 @@ fn bonusOf(n: i32) -> i32 {
         bonus => bonus, // expect warning W0005: 'bonus' binds a new name here; it does not compare with the constant 'bonus'
     };
 }
-print(describe(1));
-print(bonusOf(1));
-let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'
+print(describe(1)); // expect: limit
+print(bonusOf(1)); // expect: 1

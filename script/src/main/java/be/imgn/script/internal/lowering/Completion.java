@@ -40,6 +40,12 @@ final class Completion {
         return ifValue.elseBlock().completesNormally();
     }
 
+    /// Returns whether running the lowered `statements` in order can reach their end: nothing follows a lowered
+    /// statement that cannot complete normally, so only the last one decides.
+    static boolean endsNormally(List<BoundStatement> statements) {
+        return statements.isEmpty() || statements.getLast().completesNormally();
+    }
+
     /// Returns `operation`, made of the lowered `operands` evaluated in order, or a [#sequence] of the operands when
     /// one of them cannot complete normally: the operation itself is then never reached.
     static BoundExpression orNever(BoundExpression operation, List<BoundExpression> operands) {

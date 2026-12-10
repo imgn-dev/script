@@ -1,0 +1,9 @@
+// '_' matches every value and binds nothing.
+fn describe(n: i32) -> string {
+    return match n {
+        1 => "one",
+        _ => "anything else",
+    };
+}
+print(describe(1)); // expect: one
+print(describe(-7)); // expect: anything else

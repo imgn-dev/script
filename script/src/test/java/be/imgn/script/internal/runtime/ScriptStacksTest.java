@@ -78,6 +78,30 @@ class ScriptStacksTest {
                         new ScriptStackFrame("split", "split.script", "<module initialiser>", 7));
     }
 
+    /// A trap in an arm of a `match` reports the arm's line, not the line of the `match` or of its decision tree.
+    @Test
+    void aTrapInAnArmOfAMatchShowsTheArmsLine() {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                fn share(n: i32, parts: i32) -> i32 {
+                    return match n {
+                        0 => 0,
+                        x if x > 100 => x / 100,
+                        x => x / parts,
+                    };
+                }
+                print(share(7, 0));
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("share.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("share", "share.script", "share", 5),
+                        new ScriptStackFrame("share", "share.script", "<module initialiser>", 8));
+    }
+
     /// A method `m` of a type `T` is the static method `T$m`, whose frame names it `T.m` (milestone 4 design 7.10).
     @Test
     void aTrapInAMethodShowsTheMethodThroughItsType() {

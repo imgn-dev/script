@@ -1,0 +1,17 @@
+// Patterns nest: a variant inside a variant inside an 'Option' is tested level by level.
+enum Inner { Small(i32), Large(i32) }
+enum Outer { Wrapped(Inner), Empty }
+fn describe(value: Option<Outer>) -> string {
+    return match value {
+        Some(Outer.Wrapped(Inner.Small(n))) => "small ${n}",
+        Some(Outer.Wrapped(Inner.Large(n))) if n > 100 => "huge ${n}",
+        Some(Outer.Wrapped(Inner.Large(n))) => "large ${n}",
+        Some(Outer.Empty) => "empty",
+        None => "nothing",
+    };
+}
+print(describe(Some(Outer.Wrapped(Inner.Small(1))))); // expect: small 1
+print(describe(Some(Outer.Wrapped(Inner.Large(500))))); // expect: huge 500
+print(describe(Some(Outer.Wrapped(Inner.Large(50))))); // expect: large 50
+print(describe(Some(Outer.Empty))); // expect: empty
+print(describe(None)); // expect: nothing

@@ -1,0 +1,7 @@
+// A binding with the name of a parameter shadows it in its arm.
+fn describe(n: i32) -> i32 {
+    return match n + 1 {
+        n => n * 10, // expect warning W0001: 'n' shadows a parameter
+    };
+}
+print(describe(1)); // expect: 20

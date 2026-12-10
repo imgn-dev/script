@@ -25,7 +25,7 @@ public final class BoundTreeWalker {
             case BoundStatement.GlobalVariableStore store -> walk(store.value());
             case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
             case BoundStatement.FieldStore store -> walk(store.value());
-            case BoundStatement.Lowered lowered -> walkAll(Operands.of(lowered));
+            case BoundStatement.Lowered lowered -> walkLowered(lowered);
             case BoundStatement.Branching branching -> walkBranching(branching);
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);
@@ -61,6 +61,28 @@ public final class BoundTreeWalker {
         var value = block.value();
         if (value != null) {
             walk(value);
+        }
+    }
+
+    /// Walks a statement only lowering creates: its operands, or the guards and blocks of a lowered `match`.
+    private void walkLowered(BoundStatement.Lowered lowered) {
+        if (!(lowered instanceof BoundStatement.LoweredMatch match)) {
+            walkAll(Operands.of(lowered));
+            return;
+        }
+        for (var arm : match.arms()) {
+            var guard = arm.guard();
+            if (guard != null) {
+                walk(guard);
+            }
+            var body = arm.body();
+            if (body != null) {
+                walk(body);
+            }
+        }
+        var otherwise = match.otherwise();
+        if (otherwise != null) {
+            walk(otherwise);
         }
     }
 

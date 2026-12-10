@@ -47,11 +47,13 @@ public final class Operands {
     }
 
     /// Returns the operands of `lowered`, a statement only lowering creates: the sources of a scalar assignment, in
-    /// order, or the value written into a register.
+    /// order, or the value written into a register. A lowered `match` has none: its scrutinee is in locals, and its
+    /// guards and blocks are not operands.
     public static List<BoundExpression> of(BoundStatement.Lowered lowered) {
         return switch (lowered) {
             case BoundStatement.ScalarAssignment assignment -> assignment.sources();
             case BoundStatement.RegisterWrite write -> List.of(write.value());
+            case BoundStatement.LoweredMatch _ -> List.of();
         };
     }
 

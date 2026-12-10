@@ -5,5 +5,4 @@ fn describe(entity: Entity) -> string {
         Hero => "hero", // expect warning W0005: 'Hero' binds a new name here; to test the type, write 'Hero _'
     };
 }
-print(describe(new Hero("Aria")));
-let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'
+print(describe(new Hero("Aria"))); // expect: hero

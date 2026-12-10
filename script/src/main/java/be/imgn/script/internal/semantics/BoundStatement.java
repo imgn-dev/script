@@ -2,6 +2,7 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.layout.ScalarKind;
+import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
@@ -244,6 +245,74 @@ public sealed interface BoundStatement {
         @Override
         public boolean completesNormally() {
             return true;
+        }
+    }
+
+    /// A `match`, or an `if let` with its `else`, compiled from its decision tree (milestone 4 design 7.7),
+    /// which only lowering creates. The scrutinee is already in locals: the tree tests their values, each leaf
+    /// stores its arm's bindings from them and runs the arm, and a [DecisionTree.Fail] runs `otherwise`.
+    ///
+    /// Lowering leaves out what no path of the tree reaches: the body of an arm no leaf takes (an arm after an arm
+    /// that covers it, or reached only after a guard that cannot complete normally), the guard of an arm no leaf
+    /// reaches, and `otherwise` when the tree has no reachable [DecisionTree.Fail].
+    ///
+    /// @param scrutineeType the type of the scrutinee, whose layout places the values the tree's occurrences name
+    /// @param scrutinee the locals that hold the scalars of the scrutinee, in layout order
+    /// @param tree the decision tree, whose leaves number the arms from 0 (an `if let`'s block is arm 0)
+    /// @param arms the arms, in source order
+    /// @param otherwise the block a failed match runs: the `else` of an `if let`, or the rest of its chain; `null`
+    ///     when it has none, a failed match then going on after this statement, or when no path fails
+    /// @param completesNormally whether a path of the tree reaches the end of an arm, or of `otherwise`
+    record LoweredMatch(
+            Type scrutineeType,
+            List<LocalVariable> scrutinee,
+            DecisionTree tree,
+            List<MatchArm> arms,
+            @Nullable BoundBlock otherwise,
+            boolean completesNormally,
+            SourceSpan span)
+            implements Lowered {
+
+        public LoweredMatch {
+            scrutinee = List.copyOf(scrutinee);
+            arms = List.copyOf(arms);
+        }
+
+        /// An arm of a lowered `match`.
+        ///
+        /// @param bindings the variables its pattern binds, with their scalar locals; none when no leaf reaches
+        ///     it
+        /// @param guard its lowered guard; `null` when it has none, or when no leaf reaches it
+        /// @param body its lowered body; `null` when no path reaches it
+        public record MatchArm(
+                List<ArmBinding> bindings,
+                @Nullable BoundExpression guard,
+                @Nullable BoundBlock body) {
+
+            public MatchArm {
+                bindings = List.copyOf(bindings);
+            }
+
+            /// Returns the scalar locals of `binding`, one of this arm's variables.
+            ///
+            /// @throws IllegalArgumentException if this arm does not bind `binding`
+            public List<LocalVariable> scalarsOf(LocalVariable binding) {
+                for (var armBinding : bindings) {
+                    if (armBinding.variable() == binding) {
+                        return armBinding.scalars();
+                    }
+                }
+                throw new IllegalArgumentException("the arm does not bind " + binding);
+            }
+        }
+
+        /// A variable an arm binds and the locals of its scalars, in layout order: the variable itself for a scalar
+        /// type.
+        public record ArmBinding(LocalVariable variable, List<LocalVariable> scalars) {
+
+            public ArmBinding {
+                scalars = List.copyOf(scalars);
+            }
         }
     }
 

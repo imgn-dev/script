@@ -108,6 +108,28 @@ class NoAllocationTest {
             print(step());
             """;
 
+    private static final String MATCH_MODULE = """
+            struct Vec { x: f32, y: f32 }
+            enum Move { Walk { to: Vec, speed: f32 }, Jump(f32), Rest }
+            fn next(move: Move, n: i32) -> Move {
+                let chosen = match move {
+                    Move.Walk { to: Vec { x, .. }, speed } if speed > 1.0 => Move.Jump(x),
+                    Move.Walk { to, .. } => Move.Walk { to: to, speed: 2.0 },
+                    Move.Jump(_) | Move.Rest => match n { 0 => Move.Rest, 1..=9 => Move.Jump(1.0), _ => move },
+                };
+                return chosen;
+            }
+            fn step(held: Option<Vec>) -> f32 {
+                let at = if let Some(Vec { x, .. }) = held { x } else { 1.0 };
+                match next(Move.Rest, 3) {
+                    Move.Jump(height) => print(height + at),
+                    _ => print(at),
+                }
+                return at;
+            }
+            print(step(Some(Vec { x: 1.0, y: 0.0 })));
+            """;
+
     @Test
     void structCodeAllocatesNothing() {
         var methods = new ArrayList<String>();
@@ -132,6 +154,15 @@ class NoAllocationTest {
         var allocations = allocationsOf(OPTION_MODULE, methods);
 
         assertThat(methods).contains("wrapped", "passed", "same", "step", "$init$held");
+        assertThat(allocations).isEmpty();
+    }
+
+    @Test
+    void matchCodeAllocatesNothing() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(MATCH_MODULE, methods);
+
+        assertThat(methods).contains("next", "step");
         assertThat(allocations).isEmpty();
     }
 

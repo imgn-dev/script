@@ -1,0 +1,13 @@
+// 'if let' with a literal or a range tests the value.
+fn describe(n: i32) -> string {
+    if let 0 = n {
+        return "zero";
+    }
+    if let 1..=9 = n {
+        return "digit";
+    }
+    return "other";
+}
+print(describe(0)); // expect: zero
+print(describe(7)); // expect: digit
+print(describe(70)); // expect: other

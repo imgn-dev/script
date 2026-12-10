@@ -1,0 +1,4 @@
+// A snippet's value can be a 'match', here over a global variable.
+// setup: variable level: i32 = 3
+// snippet: string
+match level { 0 => "start", 1..=5 => "early", _ => "late" } // expect: early

@@ -5,6 +5,7 @@ import static be.imgn.script.internal.lowering.Completion.completes;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
@@ -48,6 +49,8 @@ import java.util.Map;
 ///   returns the value as a function does.
 /// - A compound value crosses a return through the return registers ([RegisterTransfers], rule 6).
 /// - A block or an `if` whose value is compound assigns it to result locals ([ResultLocals], rule 7).
+/// - A `match`, and an `if` with an `if let` condition that a decision tree tests, become a lowered match
+///   ([MatchLowering], design 7.7), whose value, compound or not, is in result locals.
 final class ScalarExpansion {
 
     /// Joins a local's name and a scalar's path in the name of a scalar local, as the JVM forbids `.` in local names.
@@ -57,6 +60,7 @@ final class ScalarExpansion {
     private final Lowerer lowerer;
     private final ModuleVariableScalars moduleVariables;
     private final ResultLocals resultLocals;
+    private final MatchLowering matches;
 
     /// The initialiser functions of the compound module variables lowered so far, in declaration order.
     private final List<BoundFunction> initializers = new ArrayList<>();
@@ -64,11 +68,18 @@ final class ScalarExpansion {
     /// The scalar locals of each compound local, made at its first use. Only looked up, never iterated.
     private final Map<LocalVariable, List<LocalVariable>> scalarLocals = new HashMap<>();
 
-    ScalarExpansion(Layouts layouts, Lowerer lowerer) {
+    ScalarExpansion(Layouts layouts, Lowerer lowerer, PatternResults patterns) {
         this.layouts = layouts;
         this.lowerer = lowerer;
         this.moduleVariables = new ModuleVariableScalars(layouts);
         this.resultLocals = new ResultLocals(this, lowerer, layouts);
+        this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
+    }
+
+    /// Returns the lowering of `match` and `if let` (milestone 4 design 7.7), which takes their compound values
+    /// apart through this expansion.
+    MatchLowering matches() {
+        return matches;
     }
 
     /// Returns `parameters` with each one of a compound type replaced by its scalars, in layout order (design 7.3).
@@ -173,7 +184,11 @@ final class ScalarExpansion {
             case BoundExpression.FieldRead read -> expandFieldRead(read);
             case BoundExpression.Call call -> expandCall(call);
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
-            case BoundExpression.IfValue ifValue -> resultLocals.expandIf(ifValue);
+            case BoundExpression.IfValue ifValue ->
+                MatchLowering.hasPatternMatch(ifValue.arms())
+                        ? matches.expandIfValue(ifValue)
+                        : resultLocals.expandIf(ifValue);
+            case BoundExpression.MatchValue match -> matches.expandValue(match);
             default -> throw new IllegalStateException("not lowered: " + compound);
         };
     }
@@ -458,7 +473,7 @@ final class ScalarExpansion {
     }
 
     /// Returns the scalar locals of the compound local `compound`, made at the first call.
-    private List<LocalVariable> scalarsOf(LocalVariable compound) {
+    List<LocalVariable> scalarsOf(LocalVariable compound) {
         var known = scalarLocals.get(compound);
         if (known != null) {
             return known;

@@ -1,0 +1,11 @@
+// A numeric constant such as 'i32.max' can be a pattern.
+fn name(n: i32) -> string {
+    return match n {
+        i32.max => "max",
+        i32.min => "min",
+        _ => "other",
+    };
+}
+print(name(i32.max)); // expect: max
+print(name(i32.min)); // expect: min
+print(name(5)); // expect: other

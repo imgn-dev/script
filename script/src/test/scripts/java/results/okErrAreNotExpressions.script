@@ -1,4 +1,11 @@
-// 'Ok' and 'Err' build a 'Result' only where the type of its other side is known: stored in an untyped variable, the
-// type of the 'Result' cannot be inferred.
+// 'Ok' and 'Err' build a 'Result' only where the type of its other side is known: stored in a typed variable, the
+// 'Result' can be matched; stored in an untyped variable, its type cannot be inferred.
+// module: typed
+let typed: Result<i32, string> = Ok(1);
+match typed {
+    Ok(n) => print(n), // expect: 1
+    Err(message) => print(message),
+}
+// module: untyped
 let made = Ok(1); // expect error E0262: the type of 'Ok' cannot be inferred here; store it in a typed variable first
 let failed = Err("no"); // expect error E0262: the type of 'Err' cannot be inferred here; store it in a typed variable first
