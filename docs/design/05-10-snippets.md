@@ -1,10 +1,20 @@
-### 5.10 Snippets *(M2)*
+### 5.10 Snippets *(M2, M4)*
 
-A snippet ([language 11.2](../language/11-scopes-snippets-and-modules.md)) is compiled in the global scope against the VM's definitions, with an expected result
-(`ExpectedResult`: a type, the unit type for `void`, or any), into a unit of its own: a class `script.$snippet` with
-one public static method `$snippet` returning the result's JVM type, defined in its own unit loader `script:<snippet>`
-and initialised when it is installed (5.3). Snippets in a module's scope, seeing its private names, need access to
-another unit's cells and private functions, which M6 builds for imports; the console path of M9 adds them.
+A snippet ([language 11.2](../language/11-scopes-snippets-and-modules.md)) is compiled in the global scope against the
+VM's definitions, with an expected result (`ExpectedResult`: a type, `()` for `void`, any, or a struct record), into a
+unit of its own: a class `script.$snippet` with one public static method `$snippet` returning the result's JVM type,
+defined in its own unit loader `script:<snippet>` and initialised when it is installed (5.3). Snippets in a module's
+scope, seeing its private names, need access to another unit's cells and private functions, which M6 builds for imports;
+the console path of M9 adds them.
+
+*(M4)* A typed snippet whose expected type is the token of a record declared or mapped as a struct returns an instance
+of that record: its expected result is `ExpectedResult.AsRecord(struct, record)`, so the record class is part of the
+`SnippetKey` and of the snippet method's type, and two records of one struct are two cache entries returning two
+classes. An untyped snippet (`vm.evaluate`) whose value is a struct with a primary record returns that record, the
+binder recording it as the snippet's result record; a snippet whose value is any other compound value is E0279. The
+lowering builds the record from the value's scalars as the block's value, so `$snippet` returns it, and a
+constructor's trap reports the line of the snippet's value (5.16). Snippets cannot declare types (E0110): they use
+built-in and engine struct types.
 
 **Caches.** Two caches, both keyed by the snippet's text and expected result (`SnippetKey`), both evicting the least
 recently used entry beyond the engine's `snippetCacheCapacity` (default 1024):
@@ -41,7 +51,8 @@ events, so deoptimising snippet code then costs nothing that matters, and the co
 **Unloading.** An installed snippet is reachable only from the VM cache and the slots of the handles that target it,
 and slots relink away from invalidated snippets. When the VM cache evicts it and no handle targets it, its loader,
 class and linkage table are collected: evaluating thousands of distinct one-off conditions keeps at most
-`snippetCacheCapacity` snippet classes alive, plus those the host still holds handles to.
+`snippetCacheCapacity` snippet classes alive, plus those the host still holds handles to. The bridge units of struct
+global variables unload the same way once their definition is retired (5.3).
 
 **Cold cost.** Milestone 2 measured a new dialogue condition at about 80 µs (median) to compile, define and run once
 the JIT has compiled the compiler, and about 1 ms for the first one in a fresh JVM; a cached handle costs 0.7 ns more

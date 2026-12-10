@@ -1,4 +1,4 @@
-### 3.5 Emitter *(M0, functions and locals M1, Java calls M3)*
+### 3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4)*
 
 Translates the lowered tree with `java.lang.classfile`. The emitter is organised by script construct
 (`emitBinaryArithmetic`, `emitPrintCall`, `emitStringConcatenation`...), each method commenting the operand stack where
@@ -10,7 +10,7 @@ variable has a `LocalVariableTable` entry with its script name, its JVM descript
 and the code range of its scope; locals the lowering introduces (the end bound of a `for`) are not listed. A local's
 scope-end label is always bound, even after code that cannot complete, since the Class-File API rejects an entry with
 an unbound label. Slots are allocated in stack order and reused after their block ends; every M1 value takes one
-slot.
+slot, and a compound local one per scalar, each with its own entry (`p$x`, 4.1).
 
 Mapping of the script types to the JVM:
 
@@ -20,20 +20,26 @@ Mapping of the script types to the JVM:
 | `f32`                | `float`                                                               |
 | `bool`               | `boolean` (`int` 0/1 on the stack)                                    |
 | `string`             | `java.lang.String` (never `null`)                                     |
-| struct, sum type     | one JVM value per scalar component (4.1), never an object            |
+| `()`, `never`        | no value: `void` as a result, nothing on the stack                    |
+| struct, sum type, `Option`, `Result` | one JVM value per scalar of its layout (4.1), never an object |
 | `Array<T>`, `List<T>`, `Map<K,V>` | runtime library classes (M5); struct elements as columns (4.2) |
 | function value       | a VM-owned runtime object (`FunctionValue`), never a generated class (5.12) |
 | declared Java class  | that class (M3)                                                       |
 | `T?`                 | the JVM class of `T`; `string?` is a `String` that may be `null` (M3) |
 | opaque type          | its Java class, or the nearest accessible class it is seen as (M3)    |
 | Java `long`, `double`, `short`, `byte`, `char` | only on the operand stack, never in a local or a field (M3) |
-| `Result<T, E>`       | never a value: the decision of an `if let` (M3; M4's sum type)        |
 
 Each module compiles to one class; its top-level functions become `static` methods, its initialiser a static method
 `$initialize`. Generated classes are never instantiated and have no static state (5.2). A function's method is named
-after the function, has the JVM types of its parameters and its return type (`void` for unit), is `public` if the
+after the function, has the JVM types of its parameters and its return type (`void` for `()`), is `public` if the
 function is exported and `private` otherwise, and has a `MethodParameters` attribute with the parameter names. A call
-within the module is an `invokestatic` of that method (5.5).
+within the module is an `invokestatic` of that method (5.5). *(M4)* A compound parameter is passed as its scalars and a
+compound result returns its first scalar, the others going through the return registers (4.1), so the descriptor is
+the scalars' (`MethodDescriptors`, with its own `Layouts`). A method `m` of a type `T` is the static method `T$m`; an
+operator definition is `T$operator$name$k`, with `name` one of `add`, `subtract`, `multiply`, `divide`, `remainder`,
+`negate` and `less`, and `k` its index among the type's operator definitions (two definitions can have the same
+scalarised descriptor); an exported function's host bridge is `f$host` (5.16). Script names never contain `$`, so no
+collision is possible, and script stack traces show them as `T.m`, `T.operator *` and `f` (5.6).
 
 *(M2)* Each module variable's initialiser compiles to a private static method `$init$name` returning its value, which
 the initialiser calls and stores into the variable's cell at the declaration's place in source order, so that M7's
@@ -44,13 +50,16 @@ and an `invokevirtual` of its `get`, a write the same with `set` (5.2); a call o
 `invokedynamic` (5.5); a call of `random` loads the generator's constant and calls its method. Dynamic constants and
 call sites are named after the script name with `.` replaced by `$` (`character$current$MOD`), which class-file
 names allow and script identifiers never contain. A snippet compiles to a class `script.$snippet` with one public
-static method `$snippet` returning its result (5.10).
+static method `$snippet` returning its result (5.10). *(M4)* A compound module variable is one cell per scalar, each its
+own linkage constant named by the scalar's path (`player$position$x`); its `$init$name` is a function the lowering
+makes, returning the value through the registers, whose scalars the initialiser stores into the cells. A struct
+global's cells are linkage constants named `path$scalarPath` with `.` replaced by `$` (`world$spawn$x`).
 
 **Loops under pending operands.** HotSpot cannot compile a loop on-stack (OSR) while values sit on the operand stack
-beneath it, so a long loop inside a value block with a pending operand (`1 + { while ... { } 2 }`) runs interpreted
-until its method is compiled as a whole (about ten times slower for a loop in code that runs once). Hot functions are
-compiled whole and are not affected; module initialisers and, from M2, cold snippets are. Writing the loop as a
-statement before the expression avoids it; the operand spilling planned with `match` (M4) removes the cause.
+beneath it, so a long loop inside a value block with a pending operand (`1 + { while ... { } 2 }`) would run
+interpreted until its method is compiled as a whole (about ten times slower for a loop in code that runs once). The
+lowering's spilling (3.4) moves every loop out of a value block to a statement list, with what was pending evaluated
+before it into hidden locals, so every loop starts on an empty stack and is compiled on-stack.
 
 **Java calls and fields (M3).** A construction is `new`, `dup`, the arguments, `invokespecial <init>`; a method call
 `invokevirtual`, `invokeinterface` or `invokestatic` (with the interface flag when its owner is an interface); a field
@@ -77,16 +86,47 @@ popped with `pop2`. Variables of Java class, nullable and opaque types are refer
 `aload`/`astore`, `LocalVariableTable` descriptors naming their class; module and global variables of these types use a
 `ReferenceCell` (5.2).
 
-**`if let` (M3).** An arm over a nullable value stores the scrutinee in a hidden local, tests it with `ifnull` to the
-next arm, and stores it in the binding, whose `LocalVariableTable` scope is the arm's block. An arm over a `Result`
-compiles the call with its normal path storing the `Ok` binding (or popping the value) and jumping to the arm or past
-it, and its handler testing the mapping: `dup`, `ldc` of the member's `ExceptionMapping` (5.2), `swap`,
-`invokevirtual ExceptionMapping.matches(Exception)Z`, `ifeq` to the trapping sequence; then it converts the exception
-to the error type (`checkcast` to a declared class, or `JavaBoundary.messageOf(Exception)String`, whose own
-exception-table entry leads to the same trapping sequence, since it runs the host's `getMessage()`), stores it in the
-`Err` binding or pops it, and jumps the other way. The `Result` never exists as a value: this is the decision tree
-M4's `match` produces for a call in scrutinee position. A handler starts with an empty operand stack, which is why the
-checker allows an `if let` over a `Result` only where nothing is pending (3.3).
+**Data types (M4).** The emitter sees only scalar values and the lowered-only nodes of 3.4:
+
+- `RegisterWrite` and `RegisterRead` (`RegisterEmitter`): an `ldc` of the registers' linkage constant, the register's
+  index as a constant, and the accessor's `invokevirtual`; a reference read is followed by a `checkcast` to the
+  scalar's class. A compound-returning support method (`VectorMath`, `Numbers`) takes the registers as its first
+  argument, which the emitter pushes before the other operands.
+- `ScalarAssignment` pushes every source, then stores into the targets in reverse order: locals, cells of module
+  variables (`VariableEmitter.loadCell` and `storeInLoadedCell`) and cells of struct globals.
+- `GlobalScalarRead` reads the cell of one scalar of a struct global, a linkage constant, as any cell is read.
+- `SwitchValue` is a `tableswitch` on a tag selecting one case's value.
+- `LoweredMatch` is emitted by `MatchEmitter`, with `ValueTestEmitter` for the `f32` and `string` tests: the code of
+  its decision tree, each arm's body once at its label, then the block of a failed match (4.4).
+- `RecordAccessor` loads the record object's hidden local and calls the component's accessor, and
+  `RecordConstruction` is `new R`, `dup`, the components and `invokespecial` of the canonical constructor (its
+  descriptor from the record's components): each a Java call with its own handler, and a non-null `String`,
+  declared-class or record component checked with `checkReturned` (5.16).
+- `MaterialisedCall` emits a mapped Java call whose normal path and handler write the `Result`'s scalars into hidden
+  locals, then join; the handler is M3's, with the mapping test and the conversion of the error:
+
+```
+let r = Quests.parse(text);           // Result<i32, GameException>: tag, int0, ref0: GameException?
+
+    aload text
+Ls: invokestatic Quests.parse(Ljava/lang/String;)I
+Le: istore r$int0; aconst_null; astore r$ref0; iconst_0; istore r$tag; goto Lj
+Lh: dup; ldc #Quests$parse; swap; invokevirtual ExceptionMapping.matches(Ljava/lang/Exception;)Z; ifeq Lt
+    checkcast GameException; astore r$ref0; iconst_0; istore r$int0; iconst_1; istore r$tag; goto Lj
+Lt: invokestatic JavaBoundary.trap(Ljava/lang/Exception;)Ljava/lang/Exception; athrow
+Lj:
+    exception table: [Ls, Le) -> Lh, java/lang/Exception
+```
+
+The mapped range covers the invoke instruction only. A non-null result is checked (`checkReturned`) on the normal path
+before its stores. A `string` error is `JavaBoundary.messageOf(Exception)String`, whose own exception-table entry leads
+to the trapping sequence, since it runs the host's `getMessage()`; an error that no pattern reads is popped and `null`
+stored instead. `if let Ok(x) = call(...)` is this, then a tag test: the JIT removes the stores the test makes dead. A
+handler starts with an empty operand stack, which is why every mapped call runs on one (the spilling, 3.4).
+
+The **host bridge** `f$host` of an exported function is a lowered function of the module (5.16), emitted by
+`FunctionEmitter` like any other. A struct global's **bridge unit** has no source: `GlobalBridgeEmitter` generates its
+class directly with the Class-File API (5.16), reusing the emitter's cell and record code.
 
 **Class hierarchy for stack maps.** Generating stack map frames needs the superclass chain of every reference type
 that meets at a branch merge. Given the real hierarchy, the Class-File API would record the nearest common ancestor,
@@ -104,30 +144,52 @@ resource, and an unknown class fails at compilation rather than at class load. I
 resolver describes the runtime classes only.
 
 **JVM limits.** A method has at most 255 parameter slots and 64 KiB of code, and a class at most 65535 constant-pool
-entries. The compiler reports a diagnostic, never a JVM error, when a script function's scalarised parameters exceed
-the slot limit; it splits large module initialisers into one method per statement group and large decision trees into
-helper methods, so that ordinary scripts never reach the code-size limit. Milestones 0 to 2 implement the parts that
-apply to them in `ModuleSizeCheck`, which runs on the lowered tree. It estimates code generously, as 16 bytes per node
-(more than any node emits: the largest, a string ordering, emits eleven, which `ModuleSizeCheckTest` checks against
-real classes). Initialisers are split into methods of at most about 32,000 estimated bytes and 1,000 statements; each
-function is estimated separately, and a statement or function too large for one method is error `E0209`, naming the
-function. The constant-pool estimate (budget 60,000 entries) counts, besides a fixed allowance, each initialiser part,
-each function's name, descriptor and method reference, the name and descriptor of each `LocalVariableTable` entry
-(which `MethodParameters` shares) and each string constant; a module beyond it, which also covers a module with more
-functions than a class can hold, is `E0209`, as is a module whose distinct string constants (literals and folded
-constants) exceed 8 MiB of modified UTF-8. Since M2 the estimate also counts each module variable's `$init$` method,
-each linkage constant (a dynamic constant, its name-and-type and its bootstrap specifier) and five entries per distinct
-host function called; a snippet's method is estimated like a function, and a snippet too large is `E0209` at its
-start. Since M3 a Java call or construction is estimated at 16 bytes more than other nodes (its invoke, cast, null
-check, jump and handler emit at most 19), each `if let` arm at 20 more, and each arm over a `Result` at 24 more again
-(its mapping test, conversion, store and jump emit at most 21), all checked against real classes by
-`ModuleSizeCheckTest`; the constant-pool estimate counts five entries per distinct Java member referenced, two per
-distinct class cast to, owning a member or held by a value, parameter or local (stack map frames name it), and two
-per superclass of such a class in the restricted hierarchy of milestone 3 design 8.1 (a frame where two paths meet
-names their nearest common one), the binding of each `if let` as a local, and each exception-mapping constant as a
-linkage constant. A function with more than 255 parameters is `E0234` (every type a variable or parameter can have
-takes one slot). A string literal or folded
-constant over the 65535-byte constant limit is error `E0010`; and a safety net turns any limit the Class-File API still
-rejects into `E0209`. Code is limited to 256 levels of nesting (`E0105`, [language 6.1](../language/06-expressions.md)), which also bounds the
-recursion of every compiler stage; `CompilerStackTest` compiles the deepest accepted programs on a 512 KiB thread
-stack.
+entries. The compiler reports a diagnostic, never a JVM error, when a script function's scalarised parameters exceed the
+slot limit; it splits large module initialisers into one method per statement group, so that ordinary scripts never
+reach the code-size limit. Milestones 0 to 2 implement the parts that apply to them in `ModuleSizeCheck`, which runs on
+the lowered tree. It estimates code generously, as 16 bytes per node (more than any node emits: the largest, a string
+ordering, emits eleven, which `ModuleSizeCheckTest` checks against real classes). Initialisers are split into methods of
+at most about 32,000 estimated bytes and 1,000 statements; each function is estimated separately, and a statement or
+function too large for one method is error `E0209`, naming the function. The constant-pool estimate (budget 60,000
+entries) counts, besides a fixed allowance, each initialiser part, each function's name, descriptor and method
+reference, the name and descriptor of each `LocalVariableTable` entry (which `MethodParameters` shares) and each string
+constant; a module beyond it, which also covers a module with more functions than a class can hold, is `E0209`, as is a
+module whose distinct string constants (literals and folded constants) exceed 8 MiB of modified UTF-8. Since M2 the
+estimate also counts each module variable's `$init$` method, each linkage constant (a dynamic constant, its
+name-and-type and its bootstrap specifier) and five entries per distinct host function called; a snippet's method is
+estimated like a function, and a snippet too large is `E0209` at its start. Since M3 a Java call or construction is
+estimated at 16 bytes more than other nodes (its invoke, cast, null check, jump and handler emit at most 19), checked
+against real classes by `ModuleSizeCheckTest`; the constant-pool estimate counts five entries per distinct Java member
+referenced, two per distinct class cast to, owning a member or held by a value, parameter or local (stack map frames
+name it), and two per superclass of such a class in the restricted hierarchy of milestone 3 design 8.1 (a frame where
+two paths meet names their nearest common one), and each exception-mapping constant as a linkage constant.
+
+*(M4)* The lowered tree is scalar, so a struct copy of *n* scalars counts *n* nodes and the 16 bytes per node still
+bound most code; the nodes whose code depends on a layout or a tree are weighed by bounds of what they emit, each
+measured on real classes. A register transfer counts 16 bytes beyond its node (its `ldc`, index, accessor call, cast and
+local access emit at most 15). A record accessor or construction weighs as a Java call (an accessor with the load of its
+record emits at most 21, a construction 14 besides its components, which are nodes of their own). A store of a whole
+value into a module variable's cells counts 8 bytes per scalar beyond its source, and a `SwitchValue` 16 plus 8 per
+case. A `MaterialisedCall` is 24 bytes (its mapping test, the conversion or the `pop` and `aconst_null` of an unread
+error, and the handler's jump: at most 17) plus 12 per target (a push and a store on each path), besides its call. A
+`LoweredMatch` is its tree and its jumps: 24 bytes per test (28 for a string range), 24 per switch plus 4 per tag of its
+range or 24 per `i32` case or 28 per `string` literal, 8 per leaf and failed path, 16 per guarded leaf, 12 per binding
+scalar, 8 per arm and for the failed path, and 24 for an arm whose guard several leaves share; its bindings and one
+index per guarded arm count as locals, its range bounds and literals as constants, and each runtime member a test calls
+(`Floats.identical`, `String.equals`, `String.hashCode`, `String.compareTo`) as six constant-pool entries. The constant
+pool also counts the registers' linkage constant and accessors once per unit that transfers a scalar, one linkage
+constant per cell of a compound module variable and per struct-global cell a unit uses, each record class and accessor
+or constructor referenced, the class a type test names and the static field an enum test reads. A host bridge `f$host`
+is weighed as a function of the module. The estimate is deliberately generous: three to six times the real code of
+struct copies, compound-returning calls, record crossings and decision trees, so `CompilerLimitsTest` checks per kind
+that a function of nearly as many repetitions as the check allows verifies and fills more than a sixteenth of the code
+limit, and that one whose real code would be twice the limit gets `E0209` rather than a class-file failure. A function
+or snippet whose locals, counted as the sum over every local it declares (one slot per scalar, two for a Java `long` or
+`double`), would exceed 65,535 slots is `E0209`; a function whose parameters' scalars exceed 255 slots is `E0234`, which
+the checker reports (a parameter whose type has an error counts one). A struct global's bridge unit (5.16) is bounded by
+the 127-scalar limit and needs no check.
+
+A string literal or folded constant over the 65535-byte constant limit is error `E0010`; and a safety net turns any
+limit the Class-File API still rejects into `E0209`. Code is limited to 256 levels of nesting (`E0105`, [language
+6.1](../language/06-expressions.md)), which also bounds the recursion of every compiler stage; `CompilerStackTest`
+compiles the deepest accepted programs on a 512 KiB thread stack.

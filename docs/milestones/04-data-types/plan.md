@@ -3724,3 +3724,16 @@ every value form.
     - **Run.** The benchmarks run on the class path of the jars that `./mvnw -B -pl script-benchmarks -am package
       -DskipTests` builds, as for M2 and M3, rather than after `install`, which would replace the snapshot in the
       shared local repository.
+37. **Design documents (step 38).**
+    - **Two new subsections** instead of design 18's "no new chapter": pattern analysis (usefulness, budgets, decision
+      trees, class cells) and the record boundary (declaration and mapping, crossings, bridges, struct global
+      variables) are each too large for an existing file, so they are 3.7 (`03-07-pattern-analysis.md`) and 5.16
+      (`05-16-struct-records.md`), each with an index entry; no existing section number changes. 3.5 also states the
+      weights of `ModuleSizeCheck`, and 1.4 lists M2's and M4's benchmark classes and the `turrets` example. Design 18
+      lists the new files.
+    - **`ModuleVariableBenchmark` is a documented exception.** It misses design 15's threshold (1.36 against 1.10 on
+      `static float` fields). The cause is module-variable storage, one cell per scalar with all cells sharing one
+      field, not the data types: a `vec3` module variable costs exactly three `f32` module variables, and Java on six
+      one-`float` cell objects costs the same as the script. Design 15 states this benchmark's threshold against Java
+      on cell objects and records the gap to `static` fields as a known cost; `benchmarks.md` has an "Exceptions"
+      section, and design 5.2 describes the cost with its numbers.

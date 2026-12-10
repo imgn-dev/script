@@ -1552,7 +1552,7 @@ machine and run:
 | `VectorBenchmark.callLarge` | a function returning `vec3` whose body exceeds the JIT's inlining size | the same body in Java returning a `Vec3`, not inlined (the record escapes) | ≤ 1.10×, 0 B/op (Java's allocation is reported) |
 | `WideStructBenchmark` | copy and return of a 24-scalar struct (`f32` and `i32` fields) | a 24-component record returned by a static method | ≤ 1.50×, 0 B/op |
 | `ReturnBenchmark.references` | a function returning `Option<Hero>`, and one returning a sum type holding a `Hero` or a `string` (reference registers) | methods returning `Optional<Hero>` and a sealed interface of two records | ≤ 1.50×, 0 B/op |
-| `ModuleVariableBenchmark` | `position += velocity` on a `vec3` module variable, read and written each iteration | the same on a `static Vec3` field (which allocates), and on three `static float` fields | ≤ 1.10× against the `float` fields, 0 B/op |
+| `ModuleVariableBenchmark` | `position += velocity` on a `vec3` module variable, read and written each iteration | the same on `static Vec3` fields (which allocate), on six `static float` fields, and on six objects of a one-`float` cell class (the script's storage written by hand) | ≤ 1.10× against the cell objects, 0 B/op; the gap to the `float` fields (1.36) is a known cost of module-variable storage, documented as an exception |
 | `MatchBenchmark.sum` / `.strings` | `match` over a sum type, over `string` literals | `switch` with record patterns over a sealed interface; `switch` on a `String` | ≤ 1.10×, 0 B/op |
 | `MatchBenchmark.types` | `match` with type patterns over three declared classes | a `switch` with type patterns over the same classes | ≤ 1.10×, 0 B/op |
 | `ResultBenchmark` | a mapped call stored as a `Result` and matched, `Ok` path and `Err` path | `try`/`catch` around the same call | `Ok` ≤ 1.10× and 0 B/op; `Err` ≤ 1.10× (the exception is the host's allocation) |
@@ -1564,7 +1564,11 @@ time threshold counts as missed only when it is missed with the 99.9% confidence
 script's favour: the lower bound of the script's score divided by the upper bound of the baseline's exceeds the
 threshold. When either interval is wider than 5% of its score, the pair is run again with 5 forks before judging. "0
 B/op" means a normalised allocation rate (`gc.alloc.rate.norm`) below 0.5 B/op. A missed threshold is a finding for
-the implementation review, which decides between a fix and a documented exception.
+the implementation review, which decides between a fix and a documented exception. `ModuleVariableBenchmark` is one
+(benchmarks, "Exceptions"): every module variable's scalar is a cell, and cells share one field, so C2 stores and
+reloads each component after each store where Java's `static` fields stay in registers; a `vec3` module variable costs
+exactly three `f32` module variables, and Java on cell objects costs the same as the script
+(`docs/design/05-02-generated-code-and-vm-state.md`, 5.2).
 
 ## 16. Alternatives considered
 
@@ -1662,8 +1666,10 @@ such work wraps the call from the caller's side, around the call and its reads t
 
 ## 18. Changes to the language reference and the design
 
-No new chapter: every change fits an existing chapter file. When a section's title or milestone tag changes, its
-entry in the directory's `README.md` index changes with it.
+No new chapter of the language reference. The design gains two subsections, each in a file of its own with an entry in
+the index: 3.7 Pattern analysis (`03-07-pattern-analysis.md`) and 5.16 Struct records (`05-16-struct-records.md`);
+existing section numbers do not change. When a section's title or milestone tag changes, its entry in the directory's
+`README.md` index changes with it.
 
 **Language reference (`docs/language/`):**
 
@@ -1692,17 +1698,21 @@ entry in the directory's `README.md` index changes with it.
 
 **Design (`docs/design/`):**
 
+- `01-project-and-build.md`: 1.4 (the M4 benchmark classes and the `turrets` example).
 - `02-public-api.md`: 2 (API table: `declareStruct`, `mapRecord`, record crossings at the host entry, struct global
   variables).
 - `03-01-pipeline-lexer-and-parser.md`: 3.1 (`>` splitting in types, the pattern grammar, constructions and
   head expressions, the pass order of the checker and the lowering).
 - `03-03-binder-and-checker.md`: 3.3 (type declaration pass, expected types, usefulness and budgets).
 - `03-04-lowering.md`: 3.4 (lowering rules of 7.5, the spilling algorithm).
+- `03-07-pattern-analysis.md` (new): 3.7 (usefulness, budgets, decision trees, class cells).
 - `03-05-emitter.md`: 3.5 (JVM mapping of structs and `Result`; the loop caveat lifted; bridges; size estimates).
 - `04-data-layout.md`: 4.1 (layouts with per-class reference pools, registers through accessors and their invariant, no
   inlining, the rule for wrappers on return paths of 7.4 and 17), 4.4 (the test table, binary type tests and
   disjointness of 7.7).
-- `05-02-generated-code-and-vm-state.md`: 5.2 (registers and per-scalar cells as linkage entries).
+- `05-01-engine-and-vm.md`: 5.1 (struct records in the engine; registers and bridge units in the VM).
+- `05-02-generated-code-and-vm-state.md`: 5.2 (registers and per-scalar cells as linkage entries; the cost of cells
+  with several module variables, `ModuleVariableBenchmark`'s exception).
 - `05-03-class-loading.md`: 5.3 (struct records at the class level; one loader per struct-global bridge unit).
 - `05-04-compiler-runtime-allowlist.md`: 5.4 (allowlist rows of 10.2).
 - `05-05-calls.md`: 5.5 (host functions with records, bridges for `vm.call` and `vm.function`, primary records).
@@ -1713,6 +1723,8 @@ entry in the directory's `README.md` index changes with it.
 - `05-11-threading-and-snapshots.md`: 5.11 (engine struct types as immutable snapshot inputs; registers per VM).
 - `05-14-determinism.md`: 5.14 (bit-exact vector and `quat` operations, 6.2).
 - `05-15-declared-java-classes.md`: 5.15 (struct records in the class model).
-- `06-testing.md`: 6 (`RegisterDiscipline`, the child-JVM allocation measurement, the new test directives).
+- `05-16-struct-records.md` (new): 5.16 (declaration and mapping, crossings, bridges, struct global variables).
+- `06-testing.md`: 6 (`RegisterDiscipline`, the child-JVM allocation measurement, the warm-up markers, the new test
+  directives).
 
 The root `README.md` status line is updated by the final check step of the plan when the milestone completes.

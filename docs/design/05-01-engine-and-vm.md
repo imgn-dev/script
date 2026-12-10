@@ -1,12 +1,13 @@
 ## 5. Runtime model
 
-### 5.1 Engine and VM *(M0 minimal, M2, M3)*
+### 5.1 Engine and VM *(M0 minimal, M2, M3, M4)*
 
 **Engine** (immutable, thread-safe, shared by many VMs): settings (the snippet cache capacity), the **engine-level
-definitions** (constants and host functions every VM of the engine starts with and cannot redefine, M2), the cache
-of compiled snippets (5.10), and the declared Java classes with their visible members, the immutable `JavaClasses`
-table computed when the engine is built (M3, 5.15); later record mappings, codecs, event declarations and limits
-defaults. The engine compiles on any thread (5.11). The internal `EngineState` holds what it shares with its VMs.
+definitions** (constants and host functions every VM of the engine starts with and cannot redefine, M2), the cache of
+compiled snippets (5.10), and the declared Java classes with their visible members, the immutable `JavaClasses` table
+computed when the engine is built (M3, 5.15), which also holds the engine struct types and the records declared or
+mapped as structs (M4, 5.16); later codecs, event declarations and limits defaults. The engine compiles on any thread
+(5.11). The internal `EngineState` holds what it shares with its VMs.
 
 There is no engine cache of compiled modules: a `CompiledModule` is itself independent of any VM, and the host can
 install it into every VM of the engine. The snippet cache is keyed by the text and the expected result type; each
@@ -23,8 +24,9 @@ signatures.
 
 **VM** (mutable, one thread at a time, not checked): the state of everything scripts can see that outlives a call —
 module variables, the global definitions, installed modules and their linkage, the cache of installed snippets, the
-random generator and the print sink (M2); later struct lists and collections, registered event handlers, stored
-function values, suspended coroutines, limits and fault counters. Several VMs can use one engine; each VM defines its
-own classes from a compiled unit's bytes, since a unit's linkage table binds its classes to one VM's state (5.2). The
-public `Vm` is a checking facade: it validates the host's arguments and documents the API, and the internal
-`VmRuntime` (with `GlobalState` and `VmSnippets`) holds the state and applies the rules.
+random generator and the print sink (M2), the return registers and the bridge units of struct global variables (M4);
+later struct lists and collections, registered event handlers, stored function values, suspended coroutines, limits and
+fault counters. Several VMs can use one engine; each VM defines its own classes from a compiled unit's bytes, since a
+unit's linkage table binds its classes to one VM's state (5.2). The public `Vm` is a checking facade: it validates the
+host's arguments and documents the API, and the internal `VmRuntime` (with `GlobalState` and `VmSnippets`) holds the
+state and applies the rules.

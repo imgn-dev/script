@@ -1,4 +1,4 @@
-### 5.5 Calls *(M1, M2, M3, M6)*
+### 5.5 Calls *(M1, M2, M3, M4, M6)*
 
 - Within a module: `invokestatic` of the module class's own methods (direct, inlinable).
 - Across modules (M6): `invokedynamic` linked to a `MutableCallSite` owned by the VM for that function, like the call
@@ -10,19 +10,18 @@
   (3.5), so the JIT inlines Java code into scripts as into Java; no reflection, method handle or boxing.
 
 **Host functions (M2).** Each host function has a call site whose type is its script signature in JVM types: a
-`MutableCallSite` owned by the VM for a function the VM defines, a `ConstantCallSite` owned by the engine and shared
-by its VMs for one the engine defines. A script call compiles to an `invokedynamic` of that type, named after the
+`MutableCallSite` owned by the VM for a function the VM defines, a `ConstantCallSite` owned by the engine and shared by
+its VMs for one the engine defines. A script call compiles to an `invokedynamic` of that type, named after the
 function's path, whose bootstrap `Linkage.callSite` returns the linkage entry, the call site itself; several call
 instructions of a unit share it. The JIT inlines through a `MutableCallSite` as through a constant until it is
-retargeted, and through a `ConstantCallSite` always. A redefinition with the same signature retargets the VM's call
-site (`setTarget`), so running and future calls of every unit use the new implementation from their next call. The
-call site's target is the implementation adapted to the script semantics by `HostCallAdapter`: an exception becomes a
-trap (5.6) through `MethodHandles.catchException`, and a `null` returned for a `String` or a declared class (M3) traps
-through a check folded over the result (`filterReturnValue` of `foldArguments(identity, check)`, which adds no
-downcast, so its forms depend only on the erased
-shape). Arguments and results are never boxed. The implementation is a `MethodHandle`, or an instance of
-a host functional interface (section 2) whose method's handle, from `MethodHandles.publicLookup()`, is bound to the
-instance.
+retargeted, and through a `ConstantCallSite` always. A redefinition with the same signature retargets the VM's call site
+(`setTarget`), so running and future calls of every unit use the new implementation from their next call. The call
+site's target is the implementation adapted to the script semantics by `HostCallAdapter`: an exception becomes a trap
+(5.6) through `MethodHandles.catchException`, and a `null` returned for a `String`, a declared class (M3) or a record
+(M4) traps through a check folded over the result (`filterReturnValue` of `foldArguments(identity, check)`, which adds
+no downcast, so its forms depend only on the erased shape). Arguments and results are never boxed. The implementation is
+a `MethodHandle`, or an instance of a host functional interface (section 2) whose method's handle, from
+`MethodHandles.publicLookup()`, is bound to the instance.
 
 **Shape pre-linking.** The first execution of an `invokedynamic` whose call site has a method type of a new erased
 **shape** (`(ILjava/lang/Object;)I`, say) makes the JDK spin and initialise hidden `LambdaForm` classes at the depth
@@ -56,6 +55,21 @@ boxed argument against its type (section 2), and the entry point of `vm.function
 parameter of a non-null type with a null check (`filterArguments`), which throws a `NullPointerException` naming the
 argument, the function and the module before script code runs; the JVM already guarantees the class of a non-null
 argument, since the proxy's method takes the declared class.
+
+
+*(M4)* Calls pass compound values as their scalars and return them through the return registers (4.1): a call within
+the module is still one `invokestatic`, followed by the reads of its registers. Java methods and host functions take
+and return structs as records, built and taken apart by generated code around the call (5.16); a host function's
+call-site type names its record classes, its shape is pre-linked erased with records as `Object`, and its signature,
+on an engine builder, is computed at `build()` against the engine's struct records. An exported function whose
+compound types are all structs with a primary record is called from the host through its bridge `f$host`, which its
+call site targets instead of `f`, so `vm.function` and `vm.call` bind to it as above: the interface's method type
+must equal the bridge's, with the primary records in place of the structs, and an interface method naming another
+record is rejected with `IllegalArgumentException` naming the parameter and the primary record; a `null` record
+argument is rejected with a `NullPointerException` naming it, and `vm.call` requires each record argument to be an
+instance of the primary record. An exported function with any other compound type has no host call site, and
+`vm.function` and `vm.call` throw `IllegalArgumentException` naming the function and the type. M6's cross-module call
+sites will target the scalarised `f` itself, never a wrapper (4.1).
 
 Generated adapter classes, one per (interface, function type) in their own unit loader, would save the proxy's few
 nanoseconds; they need the host's interface to be a declared class of the engine (5.4), and M9's

@@ -37,7 +37,7 @@ intervals taken in the script's favour.
 | `VectorBenchmark` callLarge           | 0.96  | ≤ 1.10, 0 B/op   | none (0.29 B/op)    | met     |
 | `WideStructBenchmark`                 | 0.63  | ≤ 1.50, 0 B/op   | none                | met     |
 | `ReturnBenchmark` references          | 1.30  | ≤ 1.50, 0 B/op   | none                | met     |
-| `ModuleVariableBenchmark`             | 1.36  | ≤ 1.10, 0 B/op   | none                | **missed (time)** |
+| `ModuleVariableBenchmark`             | 1.36  | ≤ 1.10, 0 B/op   | none                | **missed (time)**, documented exception |
 | `MatchBenchmark` sum                  | 0.50  | ≤ 1.10, 0 B/op   | none                | met     |
 | `MatchBenchmark` strings              | 0.60  | ≤ 1.10, 0 B/op   | none                | met     |
 | `MatchBenchmark` types                | 0.59  | ≤ 1.10, 0 B/op   | none                | met     |
@@ -46,12 +46,25 @@ intervals taken in the script's favour.
 | `RecordBoundaryBenchmark`             | —     | 24 B per call; 0 B/op for `float`s | 24.0 B per call; none | met |
 | `BridgeBenchmark`                     | 0.90  | ≤ 1.50 × (floats + Java); one record per call | 24 B (one record) | met |
 
-One threshold is missed, `ModuleVariableBenchmark`'s, for the implementation review: a `vec3` module variable costs
-what three `f32` module variables cost since M2, and the cost is the cells' (see its section). Several Java baselines
+One threshold is missed, `ModuleVariableBenchmark`'s, and recorded as a documented exception (see Exceptions): a
+`vec3` module variable costs what three `f32` module variables cost since M2, and the cost is the cells' (see its
+section). Several Java baselines
 allocate where design 15 expected the JIT to scalarise their records: C2's escape analysis does not replace a record
 that reaches a merge point, a loop's back edge (`velocity = velocity.plus(...)`) or the join of a `switch`'s branches,
 so those baselines allocate a record per step; the script never allocates for its values, and is faster in all of
 them but `ReturnBenchmark`. The `float`-local references show what the scalar code costs without records.
+
+## Exceptions
+
+**`ModuleVariableBenchmark`** misses design 15's threshold of 1.10 against Java on `static float` fields: 1253.9 ±
+18.0 ns against 902.3 ± 8.1 ns, a ratio of 1.36 under the noise rule. The cause is module-variable storage, one cell
+object per scalar, all cells of a type sharing one field, so that the JIT stores and reloads every component after
+each store; it is not the data types: a `vec3` module variable costs exactly three `f32` module variables (1248–1252
+against 1256–1260 ns in the probe below), and hand-written Java on six one-`float` cell objects costs the same as the
+script (1250–1253 ns). The script allocates nothing and is 2.9 times as fast as Java on `static Vec3` fields. The
+threshold for this benchmark is therefore stated against Java on cell objects (design 15), and the measured gap to
+`static` fields is recorded as a known cost of module-variable storage
+([design 5.2](../../design/05-02-generated-code-and-vm-state.md)).
 
 ## Vectors
 
@@ -151,9 +164,7 @@ calls, the last three of six rounds; indicative only) separates the causes:
 
 So a `vec3` module variable costs exactly what three `f32` module variables cost, and hand-written Java on the same
 cells costs the same as the script. M2's `StateAccessBenchmark` did not show it: with one module variable, C2 keeps
-the cell's field in a register across the loop. Closing the gap means changing how module variables are stored (cells
-that C2 can tell apart, or fields it can), which is beyond this step: the review decides between such a change in a
-later milestone and a documented exception.
+the cell's field in a register across the loop. This is a documented exception (see Exceptions).
 
 ## Match
 

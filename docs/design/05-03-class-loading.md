@@ -1,12 +1,14 @@
-### 5.3 Class definition, loading and unloading *(M0, M2, M3)*
+### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4)*
 
 Each compiled unit installed into a VM gets its own **unit class loader** (`ScriptClassLoader`), which defines the
 unit's classes as ordinary classes in the package `script` (a module `combat` compiles to `script.combat`) and holds the
 unit's linkage table. The loader is named after the unit (`script:combat`), and stack trace elements carry that name,
 which is how script frames are recognised. A snippet's class is `script.$snippet` in a loader named `script:<snippet>`,
-and the linker unit of a host-function shape (5.5) `script.$linker` in `script:<linker>`; neither name is an
-identifier, so no module can have it. A snippet's class is initialised when it is installed, not at its first call,
-which a host function may make deep in a recursion (5.6).
+and the linker unit of a host-function shape (5.5) `script.$linker` in `script:<linker>`; neither name is an identifier,
+so no module can have it. A snippet's class is initialised when it is installed, not at its first call, which a host
+function may make deep in a recursion (5.6). *(M4)* Each struct global variable's bridge unit (5.16) is a class
+`script.$global` followed by a counter, in a loader of its own named `script:<global path>` (`script:<global
+world.spawn>`), whose linkage table holds the variable's cells.
 
 - **Why not hidden classes.** Hidden classes (`Lookup.defineHiddenClass`) would give per-class unloading and class
   data for free, but the JVM leaves their frames out of exception stack traces unless a diagnostic flag is set
@@ -42,6 +44,16 @@ which a host function may make deep in a recursion (5.6).
   (public, its package exported to the probe), or it is replaced by an accessible supertype (5.15). The warm-up's own
   engine declares a class of the runtime support package itself, which only an internal entry
   (`declareRuntimeSupportClass`) accepts (5.6).
+- **Struct records (M4).** A record declared or mapped as a struct (5.16) is a declared class for every rule at the
+  class level: `JavaClasses.reachableClasses()` includes it, so a unit loader resolves it by name, its package must be
+  exported to the probe module, it counts in the binary-name collision check, it is in the restricted stack-map
+  hierarchy (3.5), and `build()` initialises it at the host's depth. Only its canonical constructor and accessors are
+  visible to generated code (5.4).
+- **Bridge units (M4).** A struct global's bridge unit is reachable only through the `GlobalEntry` of its definition,
+  which holds its two proxies (5.16). Retiring the definition drops that reference, and handles of a retired
+  definition refuse every use, so the unit's loader, class and linkage table are collected as a snippet's are; they
+  also go with their VM. One loader per definition makes each unloadable on its own, at the cost of one small class
+  per struct global definition.
 
 Alternatives considered: hidden classes (above); one loader per engine holding every unit's classes (no unloading of
 individual units); defining classes in `be.imgn.script`'s own loader (cannot see host classes from another loader,

@@ -1,4 +1,4 @@
-### 5.9 Incremental definition and redefinition *(M2)*
+### 5.9 Incremental definition and redefinition *(M2, M4)*
 
 The host defines global variables, read-only variables, constants and host functions on a VM, and constants and host
 functions on an engine builder, at any time, even from a host function while scripts run. Every global definition is
@@ -24,6 +24,19 @@ Compiled code records the signatures of the definitions it depends on (3.3). Ins
 So installed module code never sees a definition change type, and a compatible redefinition invalidates nothing. An
 `f32` constant's value compares by `Float.floatToIntBits` (`Float.equals`), so every NaN is one value and `-0.0`
 differs from `0.0`. Snippets never block a redefinition; they are compiled again at their next use instead.
+
+*(M4)* A host function's signature includes its implementation's JVM type, which names the record class through which
+each struct crosses, and a struct global variable's signature its record class (`VariableSignature(type, readOnly,
+record)`), so redefining either with another record mapped to the same struct is another signature and follows the
+table. A struct global (5.16) is defined in three phases, so that a failure leaves the old definition as it was: the
+checks (the engine's definitions, the old definition's dependants, the path), then the new cells, the new bridge unit
+and the initial value written through its `set$host`, where an exception of the record's code propagates unchanged,
+and last the installation of the new entry and the retirement of the old one. A redefinition with the same signature
+keeps the definition, its cells, its bridge unit and its handles, and sets the new value through `set$host`. A
+record's accessors are host code and may themselves define the same path while `set$host` writes the value: once the
+value is written, the path must still have the definition it had (none for a first definition), not retired, and the
+checks are run again; otherwise the definition throws `IllegalStateException` and installs nothing, so the definition
+the record's code made stays whole. Engine struct types are engine definitions (`StructSignature`), never redefined.
 
 The VM keeps its global definitions in **definition order**: a new path is added at the end, a compatible
 redefinition keeps the definition's place, and a retiring redefinition removes the old definition and adds the new one

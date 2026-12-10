@@ -62,6 +62,11 @@ descriptor:
 | `JavaBoundary.messageOf(Exception)String`       | the `string` error of a mapped exception (3.5)               | M3        |
 | `ExceptionMapping.matches(Exception)Z`          | the handler of a call with mapped exceptions (3.5)           | M3        |
 | `JavaConversions.fromLong(J)I`, `toShort(I)S`, `toByte(I)B`, `toChar(I)C` | the checked conversions of [language 10.5](../language/10-java-integration.md) | M3 |
+| `String.indexOf(String)I`                       | `s.indexOf(t)`, whose index the lowering turns into an `Option`; allocates nothing | M4 |
+| `ReturnRegisters.setInt(II)V`, `getInt(I)I`, `setFloat(IF)V`, `getFloat(I)F`, `setReference(ILObject;)V`, `takeReference(I)Object` | compound returns through the return registers (4.1); `clearReferences` is not listed, only host entries call it | M4 |
+| `Floats.identical(FF)Z`                         | the `f32` literal patterns `0.0` and `-0.0` (the identity rule, 4.4), kept in a helper so that `Float` stays off the list | M4 |
+| `VectorMath.normalized2`, `normalized3`, `normalized4` (the registers, then the components; returning the first) | `normalized()` of the built-in vectors and `quat`, which branches | M4 |
+| `Numbers.parseI32(ReturnRegisters, String)I`, `parseF32(ReturnRegisters, String)I` | `i32.parse` and `f32.parse`, returning the tag and the value in a register | M4 |
 | `MethodHandle.invokeExact` (any descriptor)     | calling a function value's VM-owned target (signature-polymorphic) | M6  |
 | `Object.<init>()V`                              | constructors of generated adapter classes (5.5), added by the milestone that first generates them | M6+ |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
@@ -72,11 +77,13 @@ and `Strings`; the members `Linkage.entry` (bootstrap only), `VmServices.print`,
 `IntegerArithmetic.divide` and `remainder`, `Strings.concat` and `String.equals`. Milestone 1 adds the support class
 `DeterministicMath` and the members of the M1 rows above. Milestone 2 adds the bootstrap-only types `MethodType` and
 `CallSite`, the support classes `I32Cell`, `F32Cell`, `BoolCell`, `StringCell` and `DeterministicRandom` (all in
-`be.imgn.script.internal.runtime.support`), and the members of the M2 rows above. Milestone 3 adds the type
-`Exception`, the verifier-only `Throwable`, the support classes `ReferenceCell`, `JavaBoundary`, `JavaConversions` and
-`ExceptionMapping` (the type of the exception-mapping linkage constants, 5.2), and the members of the M3 rows above;
-it generates no adapter class, so `Object.<init>` is not listed. The other rows are added by the milestones that need
-them.
+`be.imgn.script.internal.runtime.support`), and the members of the M2 rows above. Milestone 3 adds the type `Exception`,
+the verifier-only `Throwable`, the support classes `ReferenceCell`, `JavaBoundary`, `JavaConversions` and
+`ExceptionMapping` (the type of the exception-mapping linkage constants, 5.2), and the members of the M3 rows above; it
+generates no adapter class, so `Object.<init>` is not listed. Milestone 4 adds the support classes `ReturnRegisters`,
+`Floats`, `VectorMath` and `Numbers`, and the members of the M4 rows above (`String.hashCode` included);
+`DeterministicMath`'s `sqrt`, `sin`, `cos` and `acos`, already listed, also serve the vector operations. The other rows
+are added by the milestones that need them.
 Every addition to the list is a reviewed change to `CompilerRuntime` and to this table. Scripts can never obtain a
 `Class`, `Lookup` or `MethodHandle`, and can never name any class of this list unless the host also declared it.
 
@@ -94,18 +101,20 @@ rejected, since either could only resolve to an inherited member.
 
 *(M3)* For the declared classes, `JavaMemberAudit` holds the visible members by owner, name, descriptor and kind of
 reference (`Methodref`, `InterfaceMethodref`, `Fieldref`), and checks that a member reference names a declared class
-that **declares** that visible member, with its exact name and descriptor, invoked the right way: `invokestatic` for
-a static method (with the interface flag when its owner is an interface), `invokeinterface` for an instance method of
-an interface, `invokevirtual` for one of a class, `invokespecial` only for a constructor (checked by owner and
-descriptor: the verifier already ties it to an object of that class created by `new`), `get`/`put` of the right
-staticness, and `putfield`/`putstatic` only for a writable field. `new` may only name a declared class with a visible
-constructor, so no script code can trigger a boundary type's static initialiser, and every exception-table entry
-must catch `java/lang/Exception`, the only type generated code catches. The audit also rejects the instructions the
-compiler never emits and that could reach state outside the class: `monitorenter` and `monitorexit` (a script could
-otherwise hold the lock of a host object), every array load and the array stores of primitives, `arraylength`,
-`newarray`, `multianewarray`, and `anewarray` of another type than `String` (the interpolation array). It cannot tell
-an `aastore` into the `String` array the class created from one into a host-owned reference array the script holds
-as an opaque value without a data-flow analysis, so `aastore` stays allowed.
+that **declares** that visible member, with its exact name and descriptor, invoked the right way: `invokestatic` for a
+static method (with the interface flag when its owner is an interface), `invokeinterface` for an instance method of an
+interface, `invokevirtual` for one of a class, `invokespecial` only for a constructor (checked by owner and descriptor:
+the verifier already ties it to an object of that class created by `new`), `get`/`put` of the right staticness, and
+`putfield`/`putstatic` only for a writable field. `new` may only name a declared class with a visible constructor, so no
+script code can trigger a boundary type's static initialiser, and every exception-table entry must catch
+`java/lang/Exception`, the only type generated code catches. *(M4)* Of a record declared or mapped as a struct (5.16),
+the audit accepts exactly `new`, the `invokespecial` of its canonical constructor and the `invokevirtual` of its
+accessors, nothing else of it: a struct record's other methods and fields are never visible to generated code. The audit
+also rejects the instructions the compiler never emits and that could reach state outside the class: `monitorenter` and
+`monitorexit` (a script could otherwise hold the lock of a host object), every array load and the array stores of
+primitives, `arraylength`, `newarray`, `multianewarray`, and `anewarray` of another type than `String` (the
+interpolation array). It cannot tell an `aastore` into the `String` array the class created from one into a host-owned
+reference array the script holds as an opaque value without a data-flow analysis, so `aastore` stays allowed.
 
 The audit checks each handler's catch type, not what the handler does: a hand-built class could catch a `ScriptTrap`
 thrown by a nested call and go on, which compiled code never does (its handlers rethrow a trap, and a trap type cannot

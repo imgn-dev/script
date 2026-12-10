@@ -1,4 +1,4 @@
-### 5.15 Declared Java classes *(M3)*
+### 5.15 Declared Java classes *(M3, M4)*
 
 The host makes a Java class usable by scripts with `Engine.Builder.declareClass` (section 2). A declared class is an
 **engine-level definition** of the kind *class* at a one-segment path of the global scope, its script name (the
@@ -125,3 +125,13 @@ class, have the same binary name but are different `Class` objects (5.3).
 **Host definitions.** Once declared, a class can type the host's global variables (`T`, `T?`), host functions, host
 interfaces and snippet results (section 2), on a builder only after the class's own `declareClass`. Constants stay
 `i32`, `f32`, `bool` and `string`, since a constant is folded into the bytes.
+
+**Struct records (M4).** A record declared or mapped as a struct (5.16) is classified, wherever a visible member's
+signature names it, as `JavaValueType.StructRecord` before the rules above: it is that struct, or an `Option` of it
+where its type is nullable by the rules of "Nullness", never a declared class, a declared supertype it is seen as, or
+an opaque type, even when a declared sealed type permits it. Members that take or return struct records are visible
+like any other; for overload resolution a record parameter is its struct, so two overloads differing only by records
+of one struct are ambiguous (E0244). A declared class or struct record counts as reachable when the engine decides
+whether a member has a parameter scripts cannot give (`DeclarationRules.hasInaccessibleParameter`). A record class is
+declared once: as a class, a struct, or a mapping, and `declareClass` rejects the script name of a struct. Struct
+records are initialised at `build()` with the declared classes, and take part in the binary-name collision check.

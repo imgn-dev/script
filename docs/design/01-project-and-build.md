@@ -74,21 +74,31 @@ the Central bundle (`excludeArtifacts` of the `central-publishing-maven-plugin`)
 deploys the whole reactor, publishes only `parent` and `script`. Each was added when it first had content: the
 benchmarks in M1, the examples in M2 (when a VM with state exists). JMH never becomes a dependency of `script`.
 
-The benchmark module exists since M1. Its JMH benchmarks (`SpringBenchmark`, a hot script function against the same
-code in Java, and `CallOverheadBenchmark`, a call from Java into a script) run on the class path, in the unnamed
-module, and call exported script functions through the public `Vm.function` (M2). `JavaCallBenchmark` (M3) compares
-script loops calling an instance getter and setter, a static method and a method with a mapped exception of a
-declared class (5.15) with the same loops in Java. JMH's version is not managed by the parent and is set in the
-benchmark POM. `ci.yml` builds the module as part of `verify`; each milestone records its figures in its
-`benchmarks.md`.
+The benchmark module exists since M1. Its JMH benchmarks (`SpringBenchmark`, a hot script function against the same code
+in Java, and `CallOverheadBenchmark`, a call from Java into a script) run on the class path, in the unnamed module, and
+call exported script functions through the public `Vm.function` (M2). `JavaCallBenchmark` (M3) compares script loops
+calling an instance getter and setter, a static method and a method with a mapped exception of a declared class (5.15)
+with the same loops in Java. M2's `HostFunctionBenchmark`, `StateAccessBenchmark` and `SnippetBenchmark` measure host
+function calls, module and global variable access, and snippets. M4 adds, each against what a game developer would write
+in plain Java (records, `Optional`, sealed interfaces with pattern `switch`, `try`/`catch`): `VectorBenchmark` (vector
+arithmetic in a loop, and small and large functions returning a `vec3`), `WideStructBenchmark` (a 24-scalar struct
+copied and returned), `ReturnBenchmark` (returns through reference registers), `ModuleVariableBenchmark` (a `vec3`
+module variable updated in a loop), `MatchBenchmark` (`match` over a sum type, `string` literals and Java type
+patterns), `ResultBenchmark` (a mapped call as a `Result`, on both paths), `RecordBoundaryBenchmark` (a record passed to
+Java) and `BridgeBenchmark` (an exported function called through its bridge), with the record `Vec3` and the host class
+`BoundaryHost` they share. JMH's version is not managed by the parent and is set in the benchmark POM. `ci.yml` builds
+the module as part of `verify`; each milestone records its figures in its `benchmarks.md`.
 
-The examples module exists since M2. It holds the brief's `examples/` directory: game scripts as resources and a
-minimal Java host per example, which runs on the class path and uses only the public API. Its first example,
+The examples module exists since M2. It holds the brief's `examples/` directory: game scripts as resources and a minimal
+Java host per example, which runs on the class path and uses only the public API. Its first example,
 `be.imgn.script.examples.dialogue`, is a dialogue tree whose lines carry condition snippets, evaluated against a VM in
 which the host defined read-only globals for the current character and a `roll` function drawing from the VM's
-generator, and a quest module the host calls. A test runs each example with a fixed seed and compares its output with
-a committed transcript, so the examples cannot rot; the module's `README.md` explains what each one shows. The second,
+generator, and a quest module the host calls. A test runs each example with a fixed seed and compares its output with a
+committed transcript, so the examples cannot rot; the module's `README.md` explains what each one shows. The second,
 `be.imgn.script.examples.guards` (M3), is a piece of AI logic: a script steers the guards of a host `World` through
-declared classes, calling their methods and reading their constants every tick, testing a `@Nullable` result with
-`if let`, and handling the mapped exception of a host parser. The other examples of the brief come with their
-features: entities and events (M5, M6), save and resume (M7).
+declared classes, calling their methods and reading their constants every tick, testing a `@Nullable` result with `if
+let`, and handling the mapped exception of a host parser. The third, `be.imgn.script.examples.turrets` (M4), shows data
+types: turrets that defend a base against drones keep their state in structs, a sum type, vectors and quaternions, match
+drones by type and state, parse their configuration with `i32.parse`, and exchange values with the host through its own
+records, mapped to `vec3` and `quat`, a record declared as a struct for a struct global variable, and a bridged exported
+function. The other examples of the brief come with their features: entities and events (M5, M6), save and resume (M7).

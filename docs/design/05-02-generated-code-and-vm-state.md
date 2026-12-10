@@ -1,4 +1,4 @@
-### 5.2 How generated code reaches VM state *(M0, M2, M3)*
+### 5.2 How generated code reaches VM state *(M0, M2, M3, M4)*
 
 State lives in VM-owned objects, never in static fields or instances of generated classes. Each compiled unit (a
 module version or a snippet) carries a **symbolic linkage list**: what it needs from the VM, by name and type.
@@ -10,10 +10,12 @@ source gives the same bytes. The kinds (`internal.compiler.LinkageRequest`):
 |-----------------------------------------|----------------------------------------------------------|----------------------|
 | VM services                             | the VM's `VmServices` (only if the unit prints)          | `print`              |
 | random generator                        | the VM's `DeterministicRandom` (5.14)                    | `random.*`           |
-| module variable `name: type`            | a new cell, created for this installation of the module  | reads and writes     |
+| return registers (M4)                   | the VM's `ReturnRegisters` (only if the unit transfers a scalar through them, 4.1) | compound returns |
+| module variable `name: type`            | a new cell, created for this installation of the module; one per scalar of a compound variable (M4) | reads and writes |
 | global variable `path: signature`       | the VM's cell for that global                            | reads and writes     |
+| global scalar `path: signature, index` (M4) | the VM's cell of one scalar of a struct global (5.16) | reads and writes     |
 | host function `path: signature`         | the function's call site: the VM's `MutableCallSite`, or the engine's `ConstantCallSite` (5.5) | calls |
-| exception mapping `class, member, descriptor` (M3) | the engine's `ExceptionMapping` for that member, shared by its VMs (immutable) | `if let` over a `Result` (3.5) |
+| exception mapping `class, member, descriptor` (M3) | the engine's `ExceptionMapping` for that member, shared by its VMs (immutable) | calls with mapped exceptions (3.5) |
 
 An exception-mapping entry is keyed by the declared class the member is **seen through** (the receiver's class; the
 declaring class for statics and constructors), since the mappings of a member seen through a class add up those of
@@ -21,8 +23,11 @@ the classes declaring it (5.15), and by the member's name and erased descriptor.
 `Class$member` after that class's script name (`new` for constructors), with `$n`, the overload's index in
 descriptor order, only when the overloads of that name differ in their mappings.
 
-Later milestones add call sites for cross-module calls and other units' cells (M6), and the return registers and
-limit counters of the services object (M4, M8).
+The return registers are an entry of their own rather than part of the services object, so a unit that prints needs
+no registers and the reverse. A compound module variable is one scalar module variable per scalar of its layout, named
+`name$path` (`player$position$x`), each linked by its own entry; a struct global is one cell per scalar too, and a
+unit links only the cells of the scalars it reads or writes. Later milestones add call sites for cross-module calls and
+other units' cells (M6), and the limit counters of the services object (M8).
 
 Generated code loads a linkage object with an `ldc` of a **dynamic constant** whose bootstrap,
 `Linkage.entry(Lookup, String, Class, int)` in the runtime support library, returns entry *n* of the linkage table of
@@ -40,15 +45,30 @@ break the parent's Checkstyle rules): `I32Cell`, `F32Cell`, `BoolCell` and `Stri
 no `checkcast` and `Object` stays out of the allowlisted descriptors). Variables of Java class, nullable and opaque
 types, `string?` included, use a `ReferenceCell` (M3) holding an `Object` (`get()Object`, `set(Object)V`), whose reads
 are followed by a `checkcast` to the variable's class (none for `Object`); M5 and M6 will use it for collections and
-function values. Writing is a single field store; for watched values (M9), it may go through a call site that can
-be switched to a notifying setter. Cell types are fixed per variable type, so a cell can be handed to a new class
-version on hot reload (M7) and to snippets compiled later: **the cell is the identity of a variable's storage in the
-VM**, independent of the code that uses it. A module's cells belong to one installation in one VM: a module installed
-in two VMs has two sets of cells. A redefinition of a global variable with another type is rejected while an installed
-module uses it, because its classes hold the old cell (5.9). Cells of `i32`, `f32`, `bool` and `string` start with a
-neutral value (`0`, `0.0`, `false`, `""`); a `ReferenceCell` starts `null`. No script can observe a cell before
-its initialiser ran, by two rules: the compile-time initialisation check ([language 2](../language/02-source-files-and-modules.md)), and **all-or-nothing
-installation** (5.11): a module's functions become reachable (`vm.function`, `vm.call`, later call sites and function
-values) only when its installation, initialiser included, completes. If the initialiser traps, the module is not
-installed: its cells and registrations (later subscriptions and coroutines it started) are dropped, and the VM is as
-before except for effects on other state made through global variables and host functions, which a trap never undoes.
+function values. *(M4)* Each scalar of a compound variable has the cell of its scalar's type: `I32Cell` for an `i32`
+field, a tag and an `int` pool slot, `BoolCell` for a `bool` field, `F32Cell` for an `f32` field and a `float` pool
+slot, `StringCell` for a non-null `string` field, and `ReferenceCell` for every other reference slot, those of sum types
+included, since they hold `null` when unused. Writing is a single field store; for watched values (M9), it may go
+through a call site that can be switched to a notifying setter. Cell types are fixed per variable type, so a cell can be
+handed to a new class version on hot reload (M7) and to snippets compiled later: **the cell is the identity of a
+variable's storage in the VM**, independent of the code that uses it. A module's cells belong to one installation in one
+VM: a module installed in two VMs has two sets of cells. A redefinition of a global variable with another type is
+rejected while an installed module uses it, because its classes hold the old cell (5.9). Cells of `i32`, `f32`, `bool`
+and `string` start with a neutral value (`0`, `0.0`, `false`, `""`); a `ReferenceCell` starts `null`. No script can
+observe a cell before its initialiser ran, by two rules: the compile-time initialisation check ([language
+2](../language/02-source-files-and-modules.md)), and **all-or-nothing installation** (5.11): a module's functions become
+reachable (`vm.function`, `vm.call`, later call sites and function values) only when its installation, initialiser
+included, completes. If the initialiser traps, the module is not installed: its cells and registrations (later
+subscriptions and coroutines it started) are dropped, and the VM is as before except for effects on other state made
+through global variables and host functions, which a trap never undoes.
+
+**Cost of cells with several variables (M4).** All cells of one class share one field, so when a loop updates several
+module variables, C2 cannot prove that a store into one cell leaves another's value unchanged: at every step it stores
+each value and loads it again from memory, where Java's distinct `static` fields stay in registers. One variable alone
+is not affected, since C2 keeps its cell's field in a register across the loop (M2's `StateAccessBenchmark`). Measured
+by `ModuleVariableBenchmark` (milestone 4 benchmarks): `position += velocity` for 1000 steps on two `vec3` module
+variables, six `F32Cell`s, takes 1253.9 ± 18.0 ns against 902.3 ± 8.1 ns on six `static float` fields in Java, a ratio
+of 1.36 under the noise rule; the same loop on six `f32` module variables takes the same time, and so does hand-written
+Java on six objects of a one-`float` cell class (about 1250 ns). It allocates nothing, and runs 2.9 times as fast as
+Java on two `static Vec3` fields, which allocate a record per step. This is a known cost of module-variable storage, not
+of structs, and a documented exception to that benchmark's threshold of 1.10.
