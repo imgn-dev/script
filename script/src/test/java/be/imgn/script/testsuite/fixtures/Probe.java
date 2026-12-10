@@ -44,6 +44,29 @@ public final class Probe {
         received.add(position == null ? "aimed at nothing" : "aimed at " + text(position));
     }
 
+    /// Records `aimed at (x, y, z) with n`, or `aimed at nothing with n` for `null`: one of two overloads whose
+    /// first parameter has the same script type, `Option<vec3>`, which gives a script's argument its expected type.
+    public void aimWith(@Nullable Position position, int strength) {
+        received.add(aimText(position) + " with " + strength);
+    }
+
+    /// Records `aimed at (x, y, z) with label`, or `aimed at nothing with label` for `null`: the other overload of
+    /// [#aimWith(Position, int)].
+    public void aimWith(@Nullable Position position, String label) {
+        received.add(aimText(position) + " with " + label);
+    }
+
+    /// Records `marked (x, y, z)`, or `marked nothing` for `null`: one of two overloads whose parameters differ in
+    /// script type, so a script's argument gets no expected type from them.
+    public void mark(@Nullable Position position) {
+        received.add(position == null ? "marked nothing" : "marked " + text(position));
+    }
+
+    /// Records `marked number n`: the other overload of [#mark(Position)].
+    public void mark(int number) {
+        received.add("marked number " + number);
+    }
+
     /// Records `placed label at (x, y, z), owned by name, heading to (x, y, z)`, with `nobody` and `nowhere` for
     /// `null`: a method that takes a record nesting records.
     public void place(Placement placement) {
@@ -126,6 +149,10 @@ public final class Probe {
     /// Returns a [Faulty] record, whose accessor throws.
     public Faulty faulty() {
         return new Faulty(1);
+    }
+
+    private static String aimText(@Nullable Position position) {
+        return position == null ? "aimed at nothing" : "aimed at " + text(position);
     }
 
     private static String text(Position position) {

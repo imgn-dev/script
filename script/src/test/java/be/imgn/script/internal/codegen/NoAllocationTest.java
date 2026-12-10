@@ -2,11 +2,13 @@ package be.imgn.script.internal.codegen;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.Engine;
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.support.VectorMath;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
+import java.io.File;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Instruction;
@@ -14,15 +16,25 @@ import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /// Struct values live in locals, parameters, return registers and cells, one per scalar: the code that builds,
 /// copies, passes, returns, stores and compares them allocates nothing, neither an object or an array nor a boxed
-/// scalar (milestone 4 design 7).
+/// scalar (milestone 4 design 7), as the bytecode of each kind of code shows and a measurement of warmed-up code
+/// confirms (design 14).
 class NoAllocationTest {
 
     private static final Set<Opcode> ALLOCATIONS =
@@ -37,6 +49,11 @@ class NoAllocationTest {
             ClassDesc.of("java.lang.Short"),
             ClassDesc.of("java.lang.Byte"),
             ClassDesc.of("java.lang.Character"));
+
+    private static final long ONE_KIB = 1024;
+
+    /// The size of the smallest object with a field, a header and the field: a bound below the size of a record.
+    private static final long SMALLEST_OBJECT = 16;
 
     private static final String MODULE = """
             struct Vec { x: f32, y: f32 }
@@ -238,6 +255,23 @@ class NoAllocationTest {
         assertThat(allocations).isEmpty();
     }
 
+    /// Warmed-up script code allocates nothing at run time either, whether or not escape analysis removes what it
+    /// could (plan refinement 9): 100,000 calls of a function of vector arithmetic, struct returns, sum type
+    /// matches, `Option` returns and a mapped call on its `Ok` path allocate less than 1 KiB on the calling thread;
+    /// and 100,000 records passed to Java allocate what 100,000 records built by Java do, within 1 KiB. Measured
+    /// by [AllocationProbe] in a JVM of its own.
+    @ParameterizedTest
+    @ValueSource(strings = {"-XX:+DoEscapeAnalysis", "-XX:-DoEscapeAnalysis"})
+    void warmedUpCodeAllocatesOnlyTheRecordsItPassesToJava(String escapeAnalysis, @TempDir Path directory)
+            throws IOException, InterruptedException, URISyntaxException {
+        var measured = measureInChildJvm(escapeAnalysis, directory.resolve("allocation.txt"));
+        var recordBytes = bytesOf(measured, AllocationProbe.JAVA);
+
+        assertThat(bytesOf(measured, AllocationProbe.STEP)).isLessThan(ONE_KIB);
+        assertThat(recordBytes).isGreaterThanOrEqualTo((long) AllocationProbe.MEASURED_CALLS * SMALLEST_OBJECT);
+        assertThat(bytesOf(measured, AllocationProbe.CROSSING)).isBetween(recordBytes - ONE_KIB, recordBytes + ONE_KIB);
+    }
+
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.
     private static List<String> allocationsOf(String module, List<String> methods) {
         return allocationsOf(module, GlobalScope.EMPTY, methods);
@@ -276,5 +310,40 @@ class NoAllocationTest {
         return instruction instanceof InvokeInstruction invoke
                 && invoke.name().equalsString("valueOf")
                 && WRAPPERS.contains(invoke.owner().asSymbol());
+    }
+
+    /// Runs [AllocationProbe] in a JVM of its own with the option `escapeAnalysis`, on a class path of the build's
+    /// own classes only, and returns what it measured, by name, which it writes to `file`.
+    private static Map<String, Long> measureInChildJvm(String escapeAnalysis, Path file)
+            throws IOException, InterruptedException, URISyntaxException {
+        var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        var classPath = locationOf(AllocationProbe.class) + File.pathSeparator + locationOf(Engine.class);
+        var process = new ProcessBuilder(
+                        java, escapeAnalysis, "-cp", classPath, AllocationProbe.class.getName(), file.toString())
+                .redirectErrorStream(true)
+                .start();
+        var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(process.waitFor()).as(output).isZero();
+        var measured = new HashMap<String, Long>();
+        for (var line : Files.readAllLines(file)) {
+            var separator = line.indexOf('=');
+            var name = separator < 0 ? line : line.substring(0, separator);
+            if (List.of(AllocationProbe.STEP, AllocationProbe.CROSSING, AllocationProbe.JAVA)
+                    .contains(name)) {
+                measured.put(name, Long.parseLong(line.substring(separator + 1)));
+            }
+        }
+        assertThat(measured).as(output).hasSize(3);
+        return measured;
+    }
+
+    private static long bytesOf(Map<String, Long> measured, String name) {
+        return Objects.requireNonNull(measured.get(name), name);
+    }
+
+    private static String locationOf(Class<?> type) throws URISyntaxException {
+        return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI())
+                .toString();
     }
 }

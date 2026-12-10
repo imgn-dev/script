@@ -1,0 +1,14 @@
+// Constants of a Java enum match a nullable value of the enum too: with a 'null' arm, an arm per constant covers
+// every value.
+fn turn(direction: Direction?) -> string {
+    return match direction {
+        null => "nowhere",
+        Direction.NORTH => "up",
+        Direction.SOUTH => "down",
+        Direction.EAST | Direction.WEST => "sideways",
+    };
+}
+print(turn(Direction.NORTH)); // expect: up
+print(turn(Direction.WEST)); // expect: sideways
+print(turn(Direction.SOUTH)); // expect: down
+print(turn(null)); // expect: nowhere

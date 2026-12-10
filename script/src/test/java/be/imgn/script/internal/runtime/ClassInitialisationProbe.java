@@ -69,9 +69,11 @@ public final class ClassInitialisationProbe {
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
+                // warm-up: struct-method
                 fn doubled(self) -> Sample {
                     return Sample { count: self.count * 2, ratio: self.ratio, name: self.name, ready: !self.ready };
                 }
+                // warm-up: operator
                 operator +(self, other: Sample) -> Sample {
                     return Sample { count: self.count + other.count, ratio: self.ratio, name: other.name, ready: true };
                 }
@@ -84,28 +86,37 @@ public final class ClassInitialisationProbe {
             var maybe: string? = null;
             var held: ProbeGadget? = null;
             fn twice(n: i32) -> i32 { return n * 2; }
+            // warm-up: struct-return
             fn sampled(n: i32) -> Sample { return Sample { count: n, ratio: 0.25, name: "n", ready: true }; }
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
+            // warm-up: match-java-type
             fn sides(figure: Figure) -> i32 { return match figure { Round round => 1, Flat flat => 2 }; }
+            // warm-up: match-java-enum
             fn power(mode: Mode) -> i32 { return match mode { Mode.ON => 1, Mode.OFF => 0 }; }
+            // warm-up: record-from-java
             fn spots(gadget: ProbeGadget) -> string {
                 let spot = gadget.spot();
+                // warm-up: nullable-record
                 let some = match gadget.maybeSpot(true) { Some(s) => s.y, None => 0.0 };
                 let none = match gadget.maybeSpot(false) { Some(s) => s.y, None => -1.0 };
                 return "${spot.x} ${spot.y} ${some} ${none}";
             }
+            // warm-up: record-to-java
             fn passedSpots(gadget: ProbeGadget) -> f32 {
                 let spot = gadget.spot();
                 let aimed = gadget.aim(None) + gadget.aim(Some(spot)) + gadget.aim(gadget.maybeSpot(true));
                 return gadget.move(spot) + aimed;
             }
+            // warm-up: record-host-function
             fn sharedSpots() -> f32 {
                 return shared.spotSum(shared.spot());
             }
             enum Shape { Circle(f32), Square(i32), Point }
+            // warm-up: match-tag
             fn area(shape: Shape) -> f32 {
                 return match shape { Shape.Circle(r) => r * 2.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0 };
             }
+            // warm-up: match-int
             fn bucket(n: i32) -> i32 {
                 return match n {
                     0 | 1000 | 100000 => 0,
@@ -114,9 +125,11 @@ public final class ClassInitialisationProbe {
                     _ => 3,
                 };
             }
+            // warm-up: match-float
             fn sign(x: f32) -> i32 {
                 return match x { 0.0 => 0, -0.0 => 1, f32.nan => 2, 0.5..=1.0 => 3, 2.5 => 4, 3.0..4.0 => 5, _ => 6 };
             }
+            // warm-up: match-string
             fn word(s: string) -> i32 {
                 return match s { "north" => 0, "south" => 1, "Aa" | "BB" => 2, "a".."n" => 3, _ => 4 };
             }
@@ -156,12 +169,14 @@ public final class ClassInitialisationProbe {
                     print(shared.scale("ab", 2.0, 0.5, true));
                     print(host.reenter(5));
                     print(host.same(host.token) == host.token);
+                    // warm-up: struct-global
                     probe.spot.x += 1.0;
                     probe.spot = ProbeSpot { x: probe.spot.y, y: probe.spot.x };
                     print(probe.spot.x + probe.spot.y);
                     host.snippets();
                     let made = sampled(3);
                     print("${made.count} ${made.ratio} ${made.name} ${made.ready}");
+                    // warm-up: struct-module-variable
                     sample.count += made.count;
                     sample.name = made.name;
                     print("${sample.count} ${sample.name}");
@@ -177,6 +192,7 @@ public final class ClassInitialisationProbe {
                     print("${zeros} ${sign(0.75)} ${sign(2.5)} ${sign(3.5)} ${sign(9.0)}");
                     let early = word("south") + word("BB") * 10 + word("cat") * 100;
                     print(early + word("zebra") * 1000 + word("Ab") * 10000);
+                    // warm-up: vector-math
                     let product = vec3(1.0, 2.0, 3.0) * vec3(2.0, 2.0, 2.0) / vec3(1.0, 1.0, 4.0);
                     let scaled = 0.5 * (product - vec3(1.0, 1.0, 1.0));
                     print("${scaled / 0.5} ${-quat(0.0, 0.0, 0.0, 1.0)}");
@@ -189,8 +205,10 @@ public final class ClassInitialisationProbe {
                     print("${product.normalized()} ${vec2(0.0, 0.0).normalized()} ${unit}");
                     let turned = (turn * near).conjugate().rotate(product);
                     print("${product.dot(product)} ${product.cross(vec3(0.0, 0.0, 1.0))} ${turned}");
+                    // warm-up: index-of
                     let at = match "probe".indexOf("ob") { Some(i) => i, None => -1 };
                     let missing = match "probe".indexOf("x") { Some(i) => i, None => -1 };
+                    // warm-up: parse
                     let number = match i32.parse("-34") { Some(n) => n, None => 0 };
                     let notNumber = match i32.parse("3x") { Some(n) => n, None => 0 };
                     let real = match f32.parse("1.5e1") { Some(x) => x, None => 0.0 };
@@ -221,6 +239,7 @@ public final class ClassInitialisationProbe {
                     if let Err(message) = gadget.parse("twelve") { print(message); }
                     if let Ok(code) = gadget.refuse(0) { print(code); }
                     if let Err(refusal) = gadget.refuse(7) { print(refusal.code()); }
+                    // warm-up: mapped-call-result
                     print(match gadget.parse("13") { Ok(n) => "${n}", Err(e) => e });
                     print(match gadget.parse("thirteen") { Ok(n) => "${n}", Err(e) => e });
                     let figures = sides(ProbeGadget.figure(0)) * 10 + sides(ProbeGadget.figure(1));
@@ -393,6 +412,7 @@ public final class ClassInitialisationProbe {
                 vm.snippet(BOOL_SNIPPET, BooleanSupplier.class),
                 vm.snippet(STRING_SNIPPET, StringSnippet.class),
                 vm.snippet(VOID_SNIPPET, Runnable.class),
+                // warm-up: record-snippet
                 vm.snippet(SPOT_SNIPPET, SpotSnippet.class));
         // Evaluating a text for the first time compiles it; the evaluations deep in the recursion find it cached.
         for (var text : SNIPPETS) {
@@ -782,7 +802,9 @@ public final class ClassInitialisationProbe {
         int reenter(int value) {
             var boxed = (Integer) requireNonNull(vm.call("probe", "identity", value));
             var spot = new ProbeSpot(value, -value);
+            // warm-up: bridge-function
             var flippedSpot = requireNonNull(flipped).flip(spot);
+            // warm-up: bridge-call
             var boxedSpot = vm.call("probe", "flipped", spot);
             var expected = new ProbeSpot(-value, value);
             if (!flippedSpot.equals(expected) || !expected.equals(boxedSpot)) {

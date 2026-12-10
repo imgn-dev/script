@@ -52,7 +52,9 @@ import org.jspecify.annotations.Nullable;
 /// every such class is already initialised and linked. Each support method added to [CompilerRuntime] must be called
 /// here, which `RuntimeWarmUpTest` checks; `WarmUpCoverageTest` checks that calling them with extreme arguments, and
 /// running generated code, afterwards initialises no class, so a path that needs a class of its own (such as the
-/// large angles of `sin`) must be run here too.
+/// large angles of `sin`) must be run here too. Each path of milestone 4 design 10.4 is marked by a comment
+/// `// warm-up: <path>`, in the modules' texts or beside the host's call, here and in the test's probe, which
+/// `WarmUpCoverageTest` checks.
 ///
 /// It runs from the static initialiser of [WarmUp], before the first [VmRuntime] is created, and installs its modules
 /// through a [VmRuntime] of its own, as a VM installs any module: the runtime of a VM of an internal engine that
@@ -128,13 +130,16 @@ final class RuntimeWarmUp {
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
+                // warm-up: struct-method
                 fn doubled(self) -> Sample {
                     return Sample { count: self.count * 2, ratio: self.ratio, name: self.name, ready: !self.ready };
                 }
+                // warm-up: operator
                 operator +(self, other: Sample) -> Sample {
                     return Sample { count: self.count + other.count, ratio: self.ratio, name: other.name, ready: true };
                 }
             }
+            // warm-up: struct-module-variable
             var sample = Sample { count: 1, ratio: 0.5, name: "warm", ready: false };
             var calls = 0;
             var ratio = 0.5;
@@ -150,6 +155,7 @@ final class RuntimeWarmUp {
                 maybe = label;
                 return 1 / n;
             }
+            // warm-up: struct-return
             fn sampled(n: i32) -> Sample {
                 return Sample { count: n, ratio: 0.25, name: "sampled", ready: true };
             }
@@ -170,11 +176,13 @@ final class RuntimeWarmUp {
             print(warm.twice(2));
             print(random.nextI32(6) + random.range(1, 6) + random.range(i32.min, i32.max));
             print(random.nextF32() + random.range(0.0, 1.0));
+            // warm-up: match-tag
             fn area(shape: Shape) -> f32 {
                 return match shape {
                     Shape.Circle(r) => r * r * 3.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0,
                 };
             }
+            // warm-up: match-int
             fn bucket(n: i32) -> i32 {
                 return match n {
                     0 | 1000 | 100000 => 0,
@@ -191,14 +199,17 @@ final class RuntimeWarmUp {
             if let Sample { count: 2, name, .. } = picked {
                 print(name);
             }
+            // warm-up: match-float
             fn sign(x: f32) -> i32 {
                 return match x { 0.0 => 0, -0.0 => 1, f32.nan => 2, 0.5..=1.0 => 3, 2.5 => 4, 3.0..4.0 => 5, _ => 6 };
             }
+            // warm-up: match-string
             fn word(s: string) -> i32 {
                 return match s { "north" => 0, "south" => 1, "Aa" | "BB" => 2, "a".."n" => 3, _ => 4 };
             }
             print("${sign(0.0)} ${sign(-0.0)} ${sign(f32.nan)} ${sign(0.75)} ${sign(2.5)} ${sign(3.5)} ${sign(9.0)}");
             print(word("south") + word("BB") * 10 + word("cat") * 100 + word("zebra") * 1000 + word("Ab") * 10000);
+            // warm-up: vector-math
             var drift = vec3(1.0, 2.0, 3.0);
             drift += 0.5 * (drift * vec3(2.0, 2.0, 2.0) / vec3(1.0, 1.0, 4.0) - drift) / 0.5;
             print("${-drift} ${-quat(0.0, 0.0, 0.0, 1.0)}");
@@ -210,7 +221,9 @@ final class RuntimeWarmUp {
             print("${drift.normalized()} ${vec2(0.0, 0.0).normalized()} ${vec4(1.0, 2.0, 2.0, 4.0).normalized()}");
             print("${drift.dot(drift)} ${drift.cross(vec3(0.0, 0.0, 1.0))} ${(turn * near).conjugate().rotate(drift)}");
             fn found(at: Option<i32>) -> i32 { return match at { Some(i) => i, None => -1 }; }
+            // warm-up: parse
             fn parsed(text: string) -> f32 { return match f32.parse(text) { Some(x) => x, None => 0.0 }; }
+            // warm-up: index-of
             print("${found("warm".indexOf("rm"))} ${found("warm".indexOf("x"))} ${found(i32.parse("-12"))}");
             print("${found(i32.parse("12x"))} ${parsed("2.5e1")} ${parsed("x")}");
             print(inverse(0));
@@ -231,10 +244,11 @@ final class RuntimeWarmUp {
     /// a sealed interface by type (an `instanceof`, a `checkcast` into the binding, and the last cell taken
     /// without a test) and a Java enum by constant (a `getstatic` and an `if_acmpne`), each on both paths
     /// (milestone 4 design 7.7, 10.4). It reads a record that a method returns, and a nullable one as an `Option`
-    /// on both paths, and passes records to methods, a non-null one and nullable ones as `None` and `Some`, and to
-    /// and from host functions (design 8.2). It writes a field of the struct global `warm.place`, then the whole
-    /// value, and reads it (design 8.3). Its exported functions trap: through an exception no mapping covers,
-    /// through one a mapped call does not match, and on a `null` result under a non-null type.
+    /// on both paths, and passes records to methods, a non-null one, and nullable ones as `None` and `Some` to
+    /// [WarmUpTarget.Sight], and to and from host functions (design 8.2). It writes a field of the struct global
+    /// `warm.place`, then the whole value, and reads it (design 8.3). Its exported functions trap: through an
+    /// exception no mapping covers, through one a mapped call does not match, and on a `null` result under a
+    /// non-null type.
     private static final String JAVA_MODULE = """
             let target = new WarmUpTarget(1);
             var kept: WarmUpTarget? = null;
@@ -260,28 +274,35 @@ final class RuntimeWarmUp {
             if let Err(refusal) = target.refuse(9) {
                 print(refusal.code());
             }
+            // warm-up: mapped-call-result
             print(match target.parse("9") { Ok(n) => "${n}", Err(e) => e });
             print(match target.parse("nine") { Ok(n) => "${n}", Err(e) => e });
+            // warm-up: match-java-type
             fn sides(shape: Shape) -> i32 {
                 return match shape { Round round => 1, Flat flat => 2 };
             }
+            // warm-up: match-java-enum
             fn power(mode: Mode) -> i32 {
                 return match mode { Mode.ON => 1, Mode.OFF => 0 };
             }
             print(sides(WarmUpTarget.shape(0)) + sides(WarmUpTarget.shape(1)));
             print(power(WarmUpTarget.mode(0)) + power(WarmUpTarget.mode(1)));
+            // warm-up: record-from-java
             let spot = target.spot();
             print(spot.x + spot.y);
             fn spotX(found: Option<Spot>) -> f32 {
                 return match found { Some(s) => s.x, None => 0.0 };
             }
             print(spotX(target.maybeSpot(true)) + spotX(target.maybeSpot(false)));
+            // warm-up: record-to-java
             target.move(spot);
-            target.aim(None);
-            target.aim(Some(spot));
-            target.aim(target.maybeSpot(true));
+            // warm-up: nullable-record
+            let aimed = spotX(Sight.aimed(None)) + spotX(Sight.aimed(Some(spot)));
+            print(aimed + spotX(Sight.aimed(target.maybeSpot(true))));
             print(spotX(target.kept()));
+            // warm-up: record-host-function
             print(warm.spotSum(warm.spot()));
+            // warm-up: struct-global
             warm.place.x += spot.y;
             warm.place = Spot { x: warm.place.y, y: warm.place.x };
             print(warm.place.x + warm.place.y);
@@ -368,7 +389,10 @@ final class RuntimeWarmUp {
     /// Creates a runtime as a VM of the warm-up's engine has: the engine declares [WarmUpTarget], its exception
     /// [WarmUpTarget.Refusal] and the types of its matches through the internal entry that accepts the runtime
     /// library's package, and the record [WarmUpTarget.Spot] as a struct through its counterpart for structs;
-    /// it maps the exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it returns `null`.
+    /// it maps the exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it returns `null`,
+    /// and the results of `maybeSpot` and `kept` nullable: by options, not by annotations, since JSpecify, which
+    /// the library requires statically only, may be missing at run time. [WarmUpTarget.Sight] is declared without
+    /// options, so that its nullable record parameter is nullable either way.
     private static VmRuntime newRuntime() {
         var builder = Engine.builder().snippetCacheCapacity(SNIPPET_CACHE_CAPACITY);
         var api = ApiAccess.factory();
@@ -377,12 +401,14 @@ final class RuntimeWarmUp {
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Round.class, _ -> {});
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Flat.class, _ -> {});
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Mode.class, _ -> {});
+        api.declareRuntimeSupportClass(builder, WarmUpTarget.Sight.class, _ -> {});
         api.declareRuntimeSupportStruct(builder, WarmUpTarget.Spot.class);
         api.declareRuntimeSupportClass(
                 builder,
                 WarmUpTarget.class,
                 target -> target.nullMarked()
                         .nonNull("nothing")
+                        .nullable("maybeSpot", "kept")
                         .mapException("parse", NumberFormatException.class)
                         .mapException("refuse", WarmUpTarget.Refusal.class));
         return api.runtimeOf(builder.build().newVm(_ -> {}));
@@ -436,8 +462,10 @@ final class RuntimeWarmUp {
                 runtime.function(moduleName, "identity", IntUnaryOperator.class).applyAsInt(1));
         results.add(String.valueOf(runtime.call(moduleName, "identity", new Object[] {1})));
         var spot = new WarmUpTarget.Spot(1, 2);
+        // warm-up: bridge-function
         var flipped = runtime.function(moduleName, "flipped", SpotFunction.class, spotFunctionMethod());
         results.add(flipped.apply(spot));
+        // warm-up: bridge-call
         results.add(String.valueOf(runtime.call(moduleName, "flipped", new Object[] {spot})));
     }
 
@@ -454,6 +482,7 @@ final class RuntimeWarmUp {
                 snippets.handle(BOOL_SNIPPET, ExpectedResult.of(BuiltinType.BOOL), BooleanSupplier.class),
                 snippets.handle(STRING_SNIPPET, ExpectedResult.of(BuiltinType.STRING), StringSnippet.class),
                 snippets.handle(VOID_SNIPPET, ExpectedResult.of(BuiltinType.UNIT), Runnable.class),
+                // warm-up: record-snippet
                 snippets.handle(SPOT_SNIPPET, spotResult(runtime), SpotSnippet.class));
         handles.callEach(results);
         evaluateEach(snippets, results);

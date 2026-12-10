@@ -1,0 +1,9 @@
+// In an 'if' used as a statement, a branch's trailing value is discarded, so it must be a call, a block, an 'if' or
+// a 'match', as an expression statement must.
+fn run(c: bool) {
+    if c {
+        1 + 2 // expect error E0206: expression result is unused
+    } else {
+        print("no");
+    }
+}

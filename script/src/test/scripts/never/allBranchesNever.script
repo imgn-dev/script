@@ -1,0 +1,15 @@
+// An 'if' or 'match' every branch of which returns has the type 'never', assignable to every type, so it can stand
+// where a value is expected; nothing after it can run.
+fn sign(n: i32) -> string {
+    let text: string = if n < 0 { return "negative"; } else { return "not negative"; };
+}
+fn size(n: i32) -> i32 {
+    let value: i32 = match n {
+        0 => { return 0; }
+        _ => { return 1; }
+    };
+}
+print(sign(-1)); // expect: negative
+print(sign(2)); // expect: not negative
+print(size(0)); // expect: 0
+print(size(9)); // expect: 1

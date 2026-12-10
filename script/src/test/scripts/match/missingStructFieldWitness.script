@@ -1,0 +1,8 @@
+// A 'match' over a struct whose field patterns leave a case names it, with the fields that matter.
+struct Flags { a: bool, b: bool }
+fn count(flags: Flags) -> i32 {
+    return match flags { // expect error E0269: this 'match' does not cover every value: missing case 'Flags { a: false, b: false }'
+        Flags { a: true, .. } => 1,
+        Flags { a: false, b: true } => 2,
+    };
+}

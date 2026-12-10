@@ -1,0 +1,13 @@
+// A single name in a pattern binds a local, and no local may be named like a struct or sum type of the module or
+// an engine struct: unlike a declared Java class, which only warns (W0005), such a name is an error.
+struct Point { x: i32, y: i32 }
+enum Outcome { Hit(i32), Miss }
+fn point(n: i32) -> i32 {
+    return match n { Point => 1 }; // expect error E0214: 'Point' is already defined in this scope
+}
+fn outcome(n: i32) -> i32 {
+    return match n { Outcome => 2 }; // expect error E0214: 'Outcome' is already defined in this scope
+}
+fn stats(n: i32) -> i32 {
+    return match n { Stats => 3 }; // expect error E0214: 'Stats' is already defined in this scope
+}

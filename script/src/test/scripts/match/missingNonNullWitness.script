@@ -1,0 +1,8 @@
+// A 'match' over a nullable enum value that covers 'null' but not every constant names the constant it misses.
+fn turn(direction: Direction?) -> string {
+    return match direction { // expect error E0269: this 'match' does not cover every value: missing case 'Direction.WEST'
+        null => "nowhere",
+        Direction.NORTH | Direction.SOUTH => "straight",
+        Direction.EAST => "right",
+    };
+}

@@ -1,0 +1,17 @@
+// When the first branch or arm returns, the 'if' or 'match' takes its type from a later one: 'text' is a 'string'
+// and 'doubled' an 'i32'.
+fn label(n: i32) -> string {
+    let text = if n < 0 { return "negative"; } else { "n=${n}" };
+    return text + "!";
+}
+fn twice(n: i32) -> i32 {
+    let doubled = match n {
+        0 => { return -1; }
+        _ => n * 2,
+    };
+    return doubled + 1;
+}
+print(label(-3)); // expect: negative
+print(label(4)); // expect: n=4!
+print(twice(0)); // expect: -1
+print(twice(5)); // expect: 11

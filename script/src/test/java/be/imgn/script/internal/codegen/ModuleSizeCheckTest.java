@@ -44,6 +44,14 @@ class ModuleSizeCheckTest {
     /// more) and of its owner class (the class and its name), as `ModuleSizeCheck` counts them.
     private static final int ENTRIES_OF_A_MEMBER_AND_ITS_OWNER = 7;
 
+    /// The types and the function the struct and sum type cases use: a struct of every register kind, and a sum
+    /// type whose variants share the pools.
+    private static final String STRUCT_DECLARATIONS = """
+            struct Wide { a: i32, b: f32, c: string, d: bool }
+            enum Event { Miss(i32), Hit { at: f32, by: string }, Idle }
+            fn made(n: i32) -> Wide { return Wide { a: n, b: f32(n), c: "${n}", d: n > 0 }; }
+            """;
+
     /// The nodes with the largest code: the estimate must still cover the real code of each.
     @ParameterizedTest
     @ValueSource(
@@ -795,6 +803,67 @@ class ModuleSizeCheckTest {
         var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
 
         assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Struct and sum type code (milestone 4 design 7.11): copies and comparisons weighed by their scalars, calls
+    /// whose results are read from the return registers, constructions, matches on tags (a `tableswitch`) and on
+    /// sparse `i32` literals and ranges (a `lookupswitch` and comparisons), an `if let` on an `Option` of a struct,
+    /// and vector operations expanded inline. The estimate must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ var w = Wide { a: 1, b: 1.5, c: \"c\", d: true }; let v = w; w.a += 1; print(w == v || w != v); }",
+                "{ let w = made(1); let v = made(w.a); print(\"${w.c}${v.b}\"); }",
+                "{ let e = Event.Hit { at: 1.5, by: \"b\" }; print(match e { Event.Miss(n) => n,"
+                        + " Event.Hit { at, .. } => i32(at), Event.Idle => 0 }); }",
+                "{ let e = Event.Miss(2); let f = if e == Event.Idle { e } else { Event.Hit { at: 0.5, by: \"x\" } };"
+                        + " print(f != e); }",
+                "{ let n = 7; print(match n { 0 | 1000 | 100000 => 0, 2..=9 | 20..=99 if n > 3 => 1,"
+                        + " i32.min..=-1 => 2, _ => 3 }); }",
+                "{ let o: Option<Wide> = Some(made(2)); if let Some(Wide { a, c, .. }) = o { print(\"${a}${c}\"); } }",
+                "{ let v = vec3(1.0, 2.0, 3.0); let q = quat(0.0, 0.0, 0.0, 1.0);"
+                        + " print(q.rotate(v).normalized() + v.cross(v) * v.dot(v) - -v / 2.0); }"
+            })
+    void theEstimateCoversTheRealCodeOfStructsAndSumTypes(String text) {
+        var module = STRUCT_DECLARATIONS + text;
+        var statement = lower(module).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement)).isGreaterThanOrEqualTo(initializerCodeLength(module));
+    }
+
+    /// A function returning a struct writes each of its scalars to the return registers (milestone 4 design 7.4):
+    /// the estimate of its body must still cover its real code.
+    @Test
+    void theEstimateCoversTheRealCodeOfAStructReturn() {
+        var function = lower(STRUCT_DECLARATIONS).functions().getFirst();
+        var body = new BoundStatement.BlockStatement(function.body());
+
+        assertThat(function.symbol().name()).isEqualTo("made");
+        assertThat(ModuleSizeCheck.estimateBytes(body))
+                .isGreaterThanOrEqualTo(methodCodeLength(STRUCT_DECLARATIONS, GlobalScope.EMPTY, "made"));
+    }
+
+    /// Each scalar of a struct module variable has a cell, a linkage constant of the class (milestone 4 design
+    /// 7.6): the estimate must still cover the real constant pool of many of them.
+    @Test
+    void theEstimateCoversTheConstantPoolOfStructModuleVariables() {
+        var text = new StringBuilder(STRUCT_DECLARATIONS);
+        for (var index = 0; index < 50; index++) {
+            text.append("var w").append(index).append(" = made(").append(index).append(");\n");
+            text.append("var e")
+                    .append(index)
+                    .append(" = Event.Miss(")
+                    .append(index)
+                    .append(");\n");
+        }
+        text.append("print(w49.c + \"${e49 == Event.Idle}\");\n");
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text.toString(), GlobalScope.EMPTY))
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 

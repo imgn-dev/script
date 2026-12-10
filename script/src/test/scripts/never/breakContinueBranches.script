@@ -1,0 +1,16 @@
+// Branches and arms that 'break' or 'continue' leave or restart the loop around their 'if' or 'match', which is a
+// statement here: a branch used as a value cannot jump out of it (E0218).
+fn sum(limit: i32) -> i32 {
+    var total = 0;
+    var i = 0;
+    while true {
+        i += 1;
+        if i > limit { break; } else if i == 2 { continue; } else { total += i; }
+        match i {
+            3 => { continue; }
+            _ => { total += 100; }
+        }
+    }
+    return total;
+}
+print(sum(5)); // expect: 313

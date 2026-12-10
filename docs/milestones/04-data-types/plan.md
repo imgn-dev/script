@@ -2320,8 +2320,9 @@ classes, and audit that design 13.2's directories, 14's Java tests and 10.4's wa
 
 **Classes and tests.**
 
-- `NoAllocationTest` gains the measured part, run in a child JVM started as `WarmUpCoverageTest` starts its own, with
-  `-XX:-DoEscapeAnalysis` so that the result does not depend on escape analysis (refinement 9). After 200,000 warm-up
+- `NoAllocationTest` gains the measured part, run by `AllocationProbe` in a child JVM whose class path holds only the
+  build's classes, once with `-XX:-DoEscapeAnalysis`, so that the result does not depend on escape analysis
+  (refinement 9), and once with `-XX:+DoEscapeAnalysis`, as hosts run. After 200,000 warm-up
   calls, 100,000 calls of an exported function doing vector arithmetic, struct returns, sum type matches, `Option`
   returns and a mapped call on its `Ok` path allocate less than 1 KiB in total on the calling thread, measured with
   `com.sun.management.ThreadMXBean.getThreadAllocatedBytes`; the measured figure is the minimum of three runs.
@@ -3633,3 +3634,53 @@ every value form.
       that a module links only the cells it reads. `TestScriptParserTest.recordSetupDirectivesFailLoudly`. The scripts
       also cover a declared struct global (`stats: Stats`), a struct global read in a snippet, and a redefinition
       with the same signature between two modules (`readOnlyStructGlobalRead`).
+34. **Allocation measurement and coverage audit (step 34).**
+    - **Measurement.** `AllocationProbe` (test package `internal.codegen`) is the child JVM's main class;
+      `NoAllocationTest.warmedUpCodeAllocatesOnlyTheRecordsItPassesToJava` starts it twice, with
+      `-XX:-DoEscapeAnalysis` and with `-XX:+DoEscapeAnalysis` (the default hosts run), on a class path of the
+      build's own classes only (`target/classes` and `target/test-classes`, as `CompilerStackTest` does), and reads
+      its figures from a file named by its argument (Error Prone's `SystemOut` forbids printing). The tests' module
+      does not read `java.management` at compile time either, so the probe finds the `ThreadMXBean` reflectively and
+      calls `getThreadAllocatedBytes(long)` through a method-handle proxy, which boxes nothing. The mapped call is a
+      static `Gauge.level(String)` nested in the probe; `AllocationSink` lives beside the probe (no suite file uses
+      it). The warm-up is 200,000 calls each of `step`, of `keepAll(1)` and of the Java loop with a count of 1; the
+      crossing is measured as one call of `keepAll(100000)`, whose script loop calls the sink 100,000 times, against
+      the Java loop of 100,000. Measured with Temurin 25: 0 bytes for `step`, 2,400,000 bytes (24 per record) for
+      both the crossing and the Java loop, with and without escape analysis.
+    - **Bug: the warm-up needed JSpecify at run time.** `RuntimeWarmUp` declared `WarmUpTarget` with `nullMarked()`
+      and relied on `@Nullable` for `maybeSpot`, `kept` and the parameter of `aim`. JSpecify is a static
+      dependency: without it on the class path the annotations are dropped, the warm-up's module failed to compile,
+      and the first VM of the process failed with `ExceptionInInitializerError`. `WarmUpCoverageTest` gains
+      `theWarmUpRunsWithoutJSpecify` (`BareClassPathProbe`, on the build's classes only). The engine now declares
+      `nullable("maybeSpot", "kept")`, and `WarmUpTarget.aim` is replaced by the static
+      `WarmUpTarget.Sight.aimed(@Nullable Spot) -> @Nullable Spot`, declared without options (a parameter's nullness
+      has no option of the declaration), so that its parameter and result are nullable with or without the
+      annotations.
+    - **Markers.** Script paths are marked by script comments in the module texts, the host-side ones
+      (`bridge-function`, `bridge-call`, `record-snippet`) by Java comments beside the host's call. The test finds the
+      sources through a new Surefire property, `script.source.root` (`script/src`).
+    - **Size allowances.** The estimate is three to six times the real code of struct copies, struct-returning
+      calls, record crossings and decision trees (16 bytes per node, by design). `CompilerLimitsTest` therefore
+      checks, per kind, that a function of nearly as many repetitions as the check allows verifies and has more than
+      a sixteenth of the code limit, and that one whose real code would be twice the limit gets E0209 rather than a
+      class-file failure. `ModuleSizeCheckTest` gains the per-statement cases M4 lacked: struct copies and
+      comparisons, struct-returning calls, sum type constructions and tag matches, `i32` matches with a guard, an
+      `if let` on an `Option` of a struct, vector operations, a struct return's body, and the constant pool of
+      struct and sum type module variables.
+    - **Design 13.2 audit.** Every directory and the three snippet files exist. Files added for the items no file
+      covered: `options/expectedTypeFromOverloads`, `noExpectedTypeFromDifferingOverloads`,
+      `overloadChosenByOptionType`, `expectedTypeFromScriptMethod`, `expectedTypeInMatchArms`;
+      `results/nonCallIfBranchValue`; `never/neverFirstBranch`, `neverInElseIfChain`, `allBranchesNever`,
+      `breakContinueBranches`; `patterns/enumConstantOnNullable`, `typePatternOnOpaqueType`,
+      `bindingLooksLikeStructName`; `match/stringRangeOnNullable`, `missingNoneWitness`, `missingErrWitness`,
+      `missingStructFieldWitness`, `missingNonNullWitness`; `java/globals/hostGetsStructGlobal`;
+      `java/results/guardCallRunsPerTry`. New fixtures: `Probe.aimWith` (two overloads with the same script type in
+      first position), `Probe.mark` (two overloads that differ there) and the host function `spawnText`, which reads
+      `world.spawn` through `GlobalVariable.get`. Left to Java tests, since the suite has no directive for them:
+      host functions with records on an engine shared by two VMs (`HostFunctionsTest`) and the bridges of exported
+      functions through `vm.function` and `vm.call` (`RecordMappingTest`); no fixture has a record-taking Java
+      constructor.
+    - **Design corrected.** Design 4.2 said W0005 flags a pattern binding named like a struct, a sum type or a
+      built-in type. A binding is a local, so such a name is E0214 (a module type or engine struct, 1.1) or E0215 (a
+      built-in type), as `DIAGNOSTICS.md` says; only declared Java classes warn. Design 3.5 now says that `break` and
+      `continue` make a block `never` only where the block is not used as a value (elsewhere they are E0218).

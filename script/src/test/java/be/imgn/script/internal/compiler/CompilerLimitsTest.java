@@ -12,15 +12,23 @@ import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringJoiner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /// Hostile or merely huge scripts must get diagnostics, never a JVM error (`docs/design/03-05-emitter.md` 3.5).
 /// These sources are generated because as script files they would be megabytes; the smaller cases are also in the
 /// script suite.
 class CompilerLimitsTest {
+
+    /// The largest code a JVM method may have, in bytes.
+    private static final int MAX_CODE_LENGTH = 65_535;
 
     @Test
     void deeplyNestedParenthesesGetADiagnostic() {
@@ -361,6 +369,62 @@ class CompilerLimitsTest {
         assertThat(vm.call("wide", "widest", arguments.toArray())).isEqualTo(sixteen(14));
     }
 
+    /// The allowances of milestone 4 design 7.11 against real classes. For each kind of code they weigh, a function
+    /// repeating it `count` times passes the check, verifies, and has more than a sixteenth of a method's code
+    /// limit, so that the estimate is not so generous that real functions cannot be written; and a function
+    /// repeating it enough times that its real code would be twice the limit gets the diagnostic, not a failure
+    /// to build the class file.
+    @ParameterizedTest
+    @MethodSource("weighedCode")
+    void theAllowancesOfStructsAndRecordsMatchTheRealSizeOfTheirCode(WeighedCode code) {
+        var runtime = ApiAccess.factory()
+                .runtimeOf(Engine.builder()
+                        .declareStruct(Sixteen.class)
+                        .defineFunction("host.same", MethodHandles.identity(Sixteen.class))
+                        .build()
+                        .newVm(_ -> {}));
+        var globals = runtime.globals().scope();
+
+        var fits = Compiler.compile(Source.of("fits.script", code.function(code.count())), "fits", globals);
+        assertThat(fits.diagnostics()).isEmpty();
+        var bytes = fits.classes().getFirst().classBytes();
+        var length = codeLengthOf(bytes, "many");
+        var tooMany = code.count() * (2 * MAX_CODE_LENGTH / length + 1);
+        var tooLarge = Compiler.compile(Source.of("large.script", code.function(tooMany)), "large", globals);
+
+        assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
+                .isEmpty();
+        assertThat(length).isGreaterThan(MAX_CODE_LENGTH / 16);
+        assertThat(tooLarge.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: function 'many' generates too much code");
+    }
+
+    /// The kinds of code of milestone 4 design 7.11, each with nearly as many repetitions as a function can hold:
+    /// copies of structs (weighed per scalar), calls returning a struct (their transfers through the return
+    /// registers), records passed to and returned by a host function (their components and accessor calls), and
+    /// matches on a sum type (their decision trees: a tag switch, sub-patterns, a guard and alternatives).
+    static List<WeighedCode> weighedCode() {
+        return List.of(
+                new WeighedCode("struct copies", "copy = other; other.a += #;", 140),
+                new WeighedCode("struct returns", "copy = made(#);", 55),
+                new WeighedCode("record crossings", "crossed = host.same(crossed);", 34),
+                new WeighedCode(
+                        "decision trees",
+                        "total += match event { Event.Miss(# | 7) => 1, Event.Miss(2..=9) => 2, Event.Hit { at, .. }"
+                                + " if at > 1.0 => 3, Event.Push(1, n) | Event.Push(n, 1) => n, _ => # };",
+                        36));
+    }
+
+    private static int codeLengthOf(byte[] bytes, String methodName) {
+        for (var method : ClassFile.of().parse(bytes).methods()) {
+            if (method.methodName().equalsString(methodName)) {
+                return method.findAttribute(Attributes.code()).orElseThrow().codeLength();
+            }
+        }
+        throw new AssertionError("no method " + methodName);
+    }
+
     /// Returns a record of 16 values, `first` then the 15 next integers.
     private static Sixteen sixteen(int first) {
         var n = first;
@@ -377,5 +441,40 @@ class CompilerLimitsTest {
         return Compiler.compile(Source.of("limits.script", source), "limits", GlobalScope.EMPTY).diagnostics().stream()
                 .map(Diagnostic::code)
                 .toList();
+    }
+
+    /// A kind of code that `ModuleSizeCheck` weighs: a statement whose `#` is replaced by the index of its
+    /// repetition, of which a function of `count` repetitions fits in a method.
+    record WeighedCode(String name, String statement, int count) {
+
+        /// The types the statements use: a struct of every register kind and a sum type, besides the engine's
+        /// struct `Sixteen`.
+        private static final String DECLARATIONS = """
+                struct Wide { a: i32, b: f32, c: string, d: bool, e: i32, f: f32, g: string, h: bool }
+                enum Event { Miss(i32), Hit { at: f32, by: string }, Push(i32, i32), Idle }
+                fn made(n: i32) -> Wide {
+                    return Wide { a: n, b: 1.5, c: "c", d: true, e: n, f: 2.5, g: "g", h: false };
+                }
+                """;
+
+        /// Returns a module of the declarations and of the function `many`, which repeats the statement
+        /// `repetitions` times.
+        String function(int repetitions) {
+            var text = new StringBuilder(DECLARATIONS);
+            text.append("fn many(wide: Wide, sixteen: Sixteen, event: Event) -> i32 {\n");
+            text.append("    var copy = wide;\n    var other = wide;\n    var crossed = sixteen;\n");
+            text.append("    var total = 0;\n");
+            for (var index = 0; index < repetitions; index++) {
+                text.append("    ")
+                        .append(statement.replace("#", Integer.toString(index)))
+                        .append('\n');
+            }
+            return text.append("    return total + copy.a + crossed.a;\n}\n").toString();
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 }

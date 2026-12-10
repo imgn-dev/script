@@ -42,7 +42,8 @@
   <build>
     <plugins>
       <!-- The script test suite finds its files and the documents it checks
-           (docs/DIAGNOSTICS.md) through these properties. -->
+           (docs/DIAGNOSTICS.md) through these properties, and WarmUpCoverageTest
+           the sources whose warm-up markers it checks. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
@@ -50,6 +51,7 @@
           <systemPropertyVariables>
             <script.suite.root>${project.basedir}/src/test/scripts</script.suite.root>
             <script.docs.root>${project.basedir}/../docs</script.docs.root>
+            <script.source.root>${project.basedir}/src</script.source.root>
           </systemPropertyVariables>
         </configuration>
       </plugin>

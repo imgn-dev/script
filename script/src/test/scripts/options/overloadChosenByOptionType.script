@@ -1,0 +1,6 @@
+// Without an expected type, 'Some(v)' has the type 'Option<type of v>', which chooses among the overloads of a Java
+// method: 'Some' of a 'vec3' picks the overload of a nullable position, an 'i32' the other one.
+// setup: object probe = Probe()
+probe.mark(Some(vec3(1.0, 2.0, 3.0)));
+probe.mark(7);
+print(probe.received()); // expect: marked (1.0, 2.0, 3.0), marked number 7

@@ -298,11 +298,12 @@ expected type `Option<Hero>`, and `Option` is invariant); `let o: Option<Entity>
 
 ### 3.5 The never type
 
-A block **without a trailing value** whose end cannot be reached (it returns, breaks or traps) has the internal type
-`never`, and so has an `if` or `match` every branch or arm of which has type `never`; `never` is assignable to every
-type and shown as `never` in diagnostics; it cannot be written. A block with a trailing value keeps that value's type,
-even when its end cannot be reached (`{ return 1; 2 }` is an `i32`). This removes the
-placeholder value `docs/language/06-expressions.md` 6.6 asks for:
+A block **without a trailing value** whose end cannot be reached (it returns, breaks or traps; `break` and
+`continue` only where the block is not used as a value, E0218) has the internal type `never`, and so has an `if` or
+`match` every branch or arm of which has type `never`; `never` is assignable to every type and shown as `never` in
+diagnostics; it cannot be written. A block with a trailing value keeps that value's type, even when its end cannot be
+reached (`{ return 1; 2 }` is an `i32`). This removes the placeholder value `docs/language/06-expressions.md` 6.6 asks
+for:
 
 ```
 let amount = match Numbers.parse(text) {
@@ -416,10 +417,10 @@ Rules:
   they are E0210. Any other identifier is a binding. Warning W0005 flags a binding named like a constant in scope (a
   module `const`, a global constant) or like a constant of the expected Java enum (`NORTH` on a `Direction`): `'NORTH'
   binds a new name here; it does not compare with the constant 'Direction.NORTH'`. It also flags a binding named like a
-  type in scope (a declared Java class, a struct, an enum, a built-in type), the likely slip for a type pattern: `match
-  e { Hero => 1, _ => 2 }` warns `'Hero' binds a new name here; to test the type, write 'Hero _'`. (A `let` or parameter
-  named like a type of the module or an engine struct type stays E0214, 1.1; declared Java classes only warn, since M3
-  scripts may already use such names for locals.)
+  declared Java class, the likely slip for a type pattern: `match e { Hero => 1, _ => 2 }` warns `'Hero' binds a new
+  name here; to test the type, write 'Hero _'`. (A binding, like a `let` or parameter, named like a type of the module
+  or an engine struct type is E0214, 1.1, and one named like a built-in type E0215; declared Java classes only warn,
+  since M3 scripts may already use such names for locals.)
 - **Qualified paths** name a variant of the expected sum type or a constant of the expected Java enum (E0210 for
   another type, E0230 for an unknown member).
 - **Fields.** A struct or named-variant pattern lists each field once (E0261), and either all of them or `..` (E0274

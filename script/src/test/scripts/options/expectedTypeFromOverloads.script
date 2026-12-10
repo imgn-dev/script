@@ -1,0 +1,7 @@
+// A Java argument takes the parameter's type as its expected type when every overload of that name with that number
+// of arguments has the same script type at that position: both 'aimWith' overloads take an 'Option<vec3>' first.
+// setup: object probe = Probe()
+probe.aimWith(None, 1);
+probe.aimWith(None, "x");
+probe.aimWith(Some(vec3(1.0, 2.0, 3.0)), "y");
+print(probe.received()); // expect: aimed at nothing with 1, aimed at nothing with x, aimed at (1.0, 2.0, 3.0) with y

@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 /// Java primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or
 /// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal]. Its nested types [Shape],
 /// [Round], [Flat] and [Mode], which the engine declares too, are matched by type and by enum constant, and the
-/// record [Spot], which it declares as a struct, is read from Java and passed to it (milestone 4 design 8.2,
-/// 10.4).
+/// record [Spot], which it declares as a struct, is read from Java and passed to it, also as an `Option` through
+/// [Sight] (milestone 4 design 8.2, 10.4).
 ///
 /// It is not part of the runtime library generated code calls, and no other engine can declare it: its package is not
 /// exported, which the public `declareClass` checks, and only the warm-up's engine skips that check.
@@ -111,12 +111,7 @@ public final class WarmUpTarget {
         kept = spot;
     }
 
-    /// Keeps `spot`, which is `null` for a script's `None`, so that a script passes both outcomes of an `Option`.
-    public void aim(@Nullable Spot spot) {
-        kept = spot;
-    }
-
-    /// Returns the last spot a script gave, or `null` if none or if it gave `None` last.
+    /// Returns the last spot a script gave, or `null` if none.
     public @Nullable Spot kept() {
         return kept;
     }
@@ -166,6 +161,21 @@ public final class WarmUpTarget {
     /// @param x the first coordinate
     /// @param y the second coordinate
     public record Spot(float x, float y) {}
+
+    /// A class with a nullable record parameter, which the warm-up's engine declares without `nullMarked`: a
+    /// parameter's nullness has no option of the declaration, and JSpecify, which the library requires statically
+    /// only, may be missing at run time, and its annotations with it. Then its parameter and result are nullable,
+    /// as its annotations say where they are present.
+    public static final class Sight {
+
+        private Sight() {}
+
+        /// Returns `spot`, which is `null` for a script's `None`, so that a script passes both outcomes of an
+        /// `Option` to Java and reads both back.
+        public static @Nullable Spot aimed(@Nullable Spot spot) {
+            return spot;
+        }
+    }
 
     /// The exception of [#refuse(int)], a declared class: the error of a mapped call is cast to it.
     public static final class Refusal extends RuntimeException {

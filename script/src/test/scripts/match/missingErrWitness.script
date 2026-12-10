@@ -1,0 +1,6 @@
+// A 'match' over a 'Result' without an 'Err' arm names it as the missing case, its error discarded.
+fn value(outcome: Result<i32, string>) -> i32 {
+    return match outcome { // expect error E0269: this 'match' does not cover every value: missing case 'Err(_)'
+        Ok(n) => n,
+    };
+}

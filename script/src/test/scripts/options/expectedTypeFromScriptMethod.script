@@ -1,0 +1,17 @@
+// A parameter of a struct method gives the argument its expected type, so 'None', 'Ok' and 'Err' need no other.
+struct Slot {
+    value: i32,
+
+    fn take(self, given: Option<i32>) -> i32 {
+        return match given { Some(n) => n, None => self.value };
+    }
+
+    fn settle(self, outcome: Result<i32, string>) -> string {
+        return match outcome { Ok(n) => "ok ${n + self.value}", Err(e) => "error ${e}" };
+    }
+}
+let slot = Slot { value: 3 };
+print(slot.take(None)); // expect: 3
+print(slot.take(Some(5))); // expect: 5
+print(slot.settle(Ok(1))); // expect: ok 4
+print(slot.settle(Err("lost"))); // expect: error lost

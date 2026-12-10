@@ -48,14 +48,14 @@ final class TestFixtures {
     /// Returns whether `name` is the name of a fixture.
     static boolean exists(String name) {
         return switch (name) {
-            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn" -> true;
+            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn", "spawnText" -> true;
             default -> STATIC_FIXTURES.containsKey(name);
         };
     }
 
     /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, `rollDie(sides)` draws from
-    /// `vm`'s generator, as `random.range(1, sides)` does, `callingBack` calls back into `vm`, and `resetSpawn`
-    /// sets one of `vm`'s global variables.
+    /// `vm`'s generator, as `random.range(1, sides)` does, `callingBack` calls back into `vm`, `resetSpawn`
+    /// sets one of `vm`'s global variables and `spawnText` reads one.
     ///
     /// @throws IllegalArgumentException if `name` is not a fixture
     static void define(Vm vm, String name, String path, Consumer<String> output) {
@@ -67,6 +67,11 @@ final class TestFixtures {
                         path, IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
             case "fail" -> vm.defineFunction(path, Runnable.class, TestFixtures::fail);
             case "resetSpawn" -> vm.defineFunction(path, Runnable.class, () -> resetSpawn(vm));
+            case "spawnText" ->
+                vm.defineFunction(
+                        path,
+                        handle("spawnText", MethodType.methodType(String.class, Vm.class))
+                                .bindTo(vm));
             case "callingBack" ->
                 vm.defineFunction(
                         path,
@@ -176,6 +181,12 @@ final class TestFixtures {
     /// script runs (milestone 4 design 8.3).
     static void resetSpawn(Vm vm) {
         vm.variable("world.spawn").set(new Position(0, 0, 0));
+    }
+
+    /// `spawnText() -> string`: the text form of the record the global variable `world.spawn` holds, read through
+    /// its handle while a script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]`.
+    static String spawnText(Vm vm) {
+        return String.valueOf(vm.variable("world.spawn").get());
     }
 
     /// `callingBack() -> Failing`: a [Failing] whose `callBack(module, function)` calls that function of `vm`.
