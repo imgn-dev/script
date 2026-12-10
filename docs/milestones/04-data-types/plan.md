@@ -2385,10 +2385,11 @@ with records of its own mapped to `vec3`), whose methods make each record escape
 static sink, as step 34's `AllocationSink`), so that escape analysis cannot hide the allocation the thresholds expect;
 the test fixtures of `script` are not visible to `script-benchmarks`.
 
-**Run.** `./mvnw -B -Pfast install`, then each benchmark with `-f 3 -wi 5 -i 5 -w 1s -r 1s -prof gc`. A threshold is
-missed only when the lower bound of the script's 99.9% interval divided by the upper bound of the baseline's exceeds
-it; when either interval is wider than 5% of its score, the pair is rerun with `-f 5` before judging. A threshold on a
-sum of baselines compares the script's lower bound with the sum of the baselines' upper bounds. "0 B/op" means
+**Run.** `./mvnw -B -pl script-benchmarks -am package -DskipTests`, then each benchmark on the class path of
+the built jars, as M2 and M3 do (amendment 36), with `-f 3 -wi 5 -i 5 -w 1s -r 1s -prof gc`. A threshold is missed only
+when the lower bound of the script's 99.9% interval divided by the upper bound of the baseline's exceeds it; when
+either interval is wider than 5% of its score, the pair is rerun with `-f 5` before judging. A threshold on a sum of
+baselines compares the script's lower bound with the sum of the baselines' upper bounds. "0 B/op" means
 `gc.alloc.rate.norm` below 0.5.
 
 **Documents.** `benchmarks.md`: machine, JDK, command lines, a table per benchmark (score, error, allocation, ratio,
@@ -3704,3 +3705,22 @@ every value form.
       host also passes to the bridged `aimPoint(vec3) -> vec3`. `World.turn(name, quat)` takes each turret's facing
       as an `Orientation`, whose heading the host prints. `TurretsExampleTest` also checks that a `match` on a `Drone`
       without the `Tank` arm is E0269 and that `new Vector3(...)` is E0229.
+36. **Benchmarks (step 36).**
+    - **Method names.** Each benchmark class holds the script and its Java baseline as `scriptX` and `javaX`, as the
+      earlier benchmarks do: `VectorBenchmark.scriptLoop`/`javaLoop` (`loop`), `scriptLoopFloats`/`javaLoopFloats`
+      (the references on `f32` and `float` locals, both measured), `scriptCallSmall`/`javaCallSmall`,
+      `scriptCallLarge`/`javaCallLarge`; `WideStructBenchmark.script`/`java`; `ReturnBenchmark.scriptReferences`/
+      `javaReferences`; `ModuleVariableBenchmark.script`, `javaRecordFields` and `javaFloatFields`;
+      `MatchBenchmark.scriptSum`, `scriptStrings`, `scriptTypes` and their `java` forms; `ResultBenchmark.scriptOk`,
+      `scriptErr` and their `java` forms; `RecordBoundaryBenchmark.scriptRecord`, `scriptFloats`, `javaRecord` and
+      `javaFloats` (the script and Java each call both overloads); `BridgeBenchmark.scriptRecords`, `scriptFloats` and
+      `java`.
+    - **Host classes.** One top-level record, `Vec3`, serves as the Java baselines' vector and as the record that
+      `RecordBoundaryBenchmark` and `BridgeBenchmark` map to `vec3` (its primary record there); `BoundaryHost` is
+      top-level and keeps records and `float`s in static fields. `BenchShape` and its three classes, the words and
+      shapes the `match` loops read (`BenchWords`, `BenchShapes`, whose `at` results are annotated `@NonNull`, since
+      the benchmarks' package is not null-marked), `Hero` and the mapped-exception class are nested in their
+      benchmark classes, as `JavaCallBenchmark`'s are.
+    - **Run.** The benchmarks run on the class path of the jars that `./mvnw -B -pl script-benchmarks -am package
+      -DskipTests` builds, as for M2 and M3, rather than after `install`, which would replace the snapshot in the
+      shared local repository.
