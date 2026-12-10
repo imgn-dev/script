@@ -1,4 +1,4 @@
-## 15. Runtime errors *(M0 for division, M1, M2; M3, M5, M8)*
+## 15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M8)*
 
 A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
 
@@ -6,8 +6,8 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 |-----------------------------------------|----------------------------------------------------------------|-----------|
 | `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
 | `index out of bounds`                   | `substring` outside the string (M1); array or list index outside `0..length` (M5) | M1, M5    |
-| `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7) | M2, M3 |
-| `java returned null`                    | `null` returned by a host function for a `string` (M2) or a Java class (M3), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6) | M2, M3 |
+| `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9) | M2, M3, M4 |
+| `java returned null`                    | `null` returned by a host function for a `string` (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a `null` record, or a `null` component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1) | M2, M3, M4 |
 | `invalid argument`                      | a function of `random` called outside its domain (14.5)        | M2        |
 | `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5) | M3 |
 | `collection modified during iteration`  | length change of a list iterated with `for var` (9.5)          | M5        |

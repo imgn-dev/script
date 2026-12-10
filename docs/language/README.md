@@ -6,7 +6,7 @@ script can observe. The architecture behind it is in the [design documents](../d
 **Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
 design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
 milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
-change in its design document. Sections tagged *(M0)*, *(M1)*, *(M2)* or *(M3)* describe what works today.
+change in its design document. Sections tagged *(M0)* to *(M4)* describe what works today.
 
 ## Contents
 
@@ -81,6 +81,6 @@ One file per chapter, with its subsections listed below it.
   - 14.3 Deterministic math *(M1)*
   - 14.4 Vectors and quaternions *(M4)*
   - 14.5 Randomness *(M2)*
-- [15. Runtime errors *(M0 for division, M1, M2; M3, M5, M8)*](15-runtime-errors.md)
+- [15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M8)*](15-runtime-errors.md)
 - [16. Grammar summary](16-grammar-summary.md)
   - 16.1 Implemented subset

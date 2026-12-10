@@ -14,7 +14,8 @@ visible throughout the module regardless of order. Top-level variables and const
 and in top-level code (top-level statements and the initialisers of top-level variables and constants) only after
 their declaration: using one earlier is a compile error (`'limit' is used before its declaration`).
 
-*(M1, M2)* A module body holds functions (5.3), constants (5.2), module variables (5.1) and statements:
+*(M1, M2)* A module body holds functions (5.3), constants (5.2), module variables (5.1), *(M4)* structs and sum types
+(5.4, 5.5), and statements:
 
 ```
 const rounds = 3;

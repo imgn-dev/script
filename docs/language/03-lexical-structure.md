@@ -28,12 +28,12 @@ A keyword is never a name, so a Java member named like one (`start`, `wait`, `ma
 from a script: `hero.wait()` is a syntax error. A host exposes such a member under another name, through a method of
 its own.
 
-The built-in type names `i32`, `f32`, `bool`, `string`,
-`vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`, `List`, `Map`, `Subscription` and `Coroutine`, the
-built-in function `print`, the namespaces `math`, `random` and `events`, and the variants `Some`, `None`, `Ok` and
-`Err` are not keywords but **predeclared names**: no function, constant, variable or parameter may be declared with one
-of them. Every one is reserved now, also those whose feature comes in a later milestone; using one of those before its
-milestone is a compile error saying it is not supported yet.
+The built-in type names `i32`, `f32`, `bool`, `string`, `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`,
+`List`, `Map`, `Subscription` and `Coroutine`, the built-in function `print`, the namespaces `math`, `random` and
+`events`, and the variants `Some`, `None`, `Ok` and `Err` are not keywords but **predeclared names**: no function,
+constant, variable, parameter, pattern binding, type or variant may be declared with one of them. `Array`, `List`,
+`Map`, `Subscription`, `Coroutine` and `events` are reserved for the milestones that bring their features (M5, M6, M10):
+using one before then is a compile error saying it is not supported yet.
 
 ### 3.3 Literals
 

@@ -17,15 +17,25 @@ var name = "Ada";             // string
 
 With a type annotation, the initialiser must be assignable to that type (4.4). The types that can be written are
 `i32`, `f32`, `bool`, `string`, the Java classes the engine declares, by their script names, and `T?` for a declared
-class or `string` *(M3)*:
+class or `string` *(M3)*; *(M4)* the structs and sum types of the module and the engine's struct types (5.4, 5.5,
+10.9), `vec2`, `vec3`, `vec4` and `quat` (14.4), and `Option<T>` and `Result<T, E>` (5.6):
 
 ```
 let leader: Entity = new Hero("Aria");     // a Hero is an Entity
 var target: Monster? = null;
+let spawn: Option<vec3> = None;
 ```
 
 An initialiser that produces no value (a call of a function without a return type) is a compile error. Only a `var`
 can be assigned (7).
+
+*(M4)* `let _ = expression;` evaluates an expression and discards its value, whatever its type: it declares nothing.
+It takes no type annotation (`let _: i32 = 1;` is a syntax error), only `let` takes `_`, and its expression must
+produce a value. It is the way to ignore a `Result` on purpose (7):
+
+```
+let _ = quests.find("dragon");      // a mapped call: its error is dropped on purpose
+```
 
 A local variable is visible from the end of its declaration (so `let x = x + 1;` reads an outer `x`) to the end of the
 enclosing block. A declaration may shadow a variable of an outer block, a parameter, a constant or a function, but not
@@ -66,15 +76,28 @@ constant-declaration = "const" , identifier , [ ":" , type ] , "=" , constant-ex
 
 `const` declares a **compile-time constant**, at the top level or in a block. Its value is computed when the module is
 compiled, and every use compiles to that value: a constant has no storage. The initialiser must be a **constant
-expression**, or the declaration is a compile error: literals, interpolated strings whose parts are constant,
-constants visible at that point (global constants the host defines included, 11.1), `i32.min`, `i32.max`, the `f32` constants (14.2), `math.pi`, `math.tau`, parentheses,
-every prefix and binary operator applied to constant operands, and the conversions `i32(...)`, `f32(...)` and
-`string(...)` of a constant. Variables (module or global) and calls (host functions and `random` included) are not
-constant. Later milestones may add forms.
+expression**, or the declaration is a compile error: literals, interpolated strings whose parts are constant, constants
+visible at that point (global constants the host defines included, 11.1), `i32.min`, `i32.max`, the `f32` constants
+(14.2), `math.pi`, `math.tau`, parentheses, every prefix and binary operator applied to constant operands, and the
+conversions `i32(...)`, `f32(...)` and `string(...)` of a constant. Variables (module or global) and calls (host
+functions and `random` included) are not constant. *(M4)* Constant expressions also include:
+
+- a construction of a struct or of a vector type (`Point { x: 1, y: 2 }`, `vec3(0.0, 1.0, 0.0)`) whose values are
+  constant expressions, `null` included as the value of a nullable field;
+- a variant of a sum type whose values are constant expressions, a unit variant, `None`, and `Some`, `Ok` and `Err` of
+  a constant expression (`Ok()` included);
+- a field of a constant struct (`origin.x`).
+
+Operators and methods applied to structs call functions, and `==` between two structs is not folded: neither is a
+constant expression. Later milestones may add forms.
 
 ```
 const maxHealth = 100;
 const title: string = "Level ${maxHealth / 10}";
+const origin = vec3(0.0, 0.0, 0.0);
+const up: vec3 = vec3 { x: 0.0, y: 1.0, z: 0.0 };
+const height = up.y;                        // 1.0
+const none: Option<i32> = None;
 ```
 
 A constant means exactly what its expression would mean at run time (wrapping `i32`, IEEE `f32`, the text forms of
@@ -83,13 +106,20 @@ A constant means exactly what its expression would mean at run time (wrapping `i
 error, since a constant has no run time at which to trap. Ordinary expressions are not folded: `print(1 / 0);` traps.
 
 A top-level constant is visible in every function, and in top-level code only after its declaration (section 2), so
-constants cannot depend on each other in a cycle; a constant in a block follows the rules of local variables. A
-constant cannot be assigned. Folding is bounded, because compilation runs inside the game: a folded string longer than
-65535 bytes in modified UTF-8, the limit of a class-file constant, is a compile error, and so is more than 1 MiB of
-string work (strings built and compared) by all the constant expressions of one module.
+constants cannot depend on each other in a cycle; *(M4)* a constant may construct a struct and so use the defaults of
+its fields, which may use any constant of the module (5.4), and a chain of constants and defaults that leads back to
+where it started is a compile error (`'base' depends on itself through the default of 'Config.size'`); a constant in a
+block follows the rules of local variables. A constant cannot be assigned. Folding is bounded, because compilation runs
+inside the game: a folded string longer than 65535 bytes in modified UTF-8, the limit of a class-file constant, is a
+compile error, and so is more than 1 MiB of string work (strings built and compared) by all the constant expressions of
+one module.
 
-Because the code that uses a constant folds its value, the value is part of the constant's signature ([design 5.9](../design/05-09-redefinition.md)):
-redefining a global constant with another value is a signature change, handled like a change of type (11.1).
+*(M4)* A constant of a struct or sum type has no storage either: each use compiles to the constant values of its
+fields. The global constants the host defines are scalar (`i32`, `f32`, `bool` or `string`, 11.1).
+
+Because the code that uses a constant folds its value, the value is part of the constant's signature ([design
+5.9](../design/05-09-redefinition.md)): redefining a global constant with another value is a signature change, handled
+like a change of type (11.1).
 
 ### 5.3 Functions *(M1)*
 
@@ -100,87 +130,200 @@ parameter            = identifier , ":" , type ;
 ```
 
 Functions are declared at the top level only (`fn` inside a block is a compile error) and are visible throughout the
-module. Parameters are immutable bindings; a function has at most 255 parameters. Functions may be recursive and
-mutually recursive. Overloading by parameter types is not allowed within a module: one name, one function. A function
-is not a value: it can only be called (function values are M6).
+module. Parameters are immutable bindings. A function's parameters take at most 255 slots: one per parameter, or *(M4)*
+for a parameter of a struct, sum type, `Option`, `Result` or vector type, one per value it holds (5.4). Functions may be
+recursive and mutually recursive. Overloading by parameter types is not allowed within a module: one name, one function.
+A function is not a value: it can only be called (function values are M6).
 
 A call passes one argument per parameter, each assignable to the parameter's type (4.4; no implicit conversion). The
 arguments are evaluated left to right, then the function runs.
 
 A function with a return type `-> T` returns with `return expression;`, whose value must be assignable to `T`, and must
 return on every path: the end of its body must be unreachable, or it is a compile error. Reachability follows Java's
-rules: `return`, `break` and `continue` do not complete normally; a block does not if one of its statements does not;
-an `if` with an `else` does not when none of its branches does; a `while` whose condition is a constant expression with
-the value `true` does not, unless a reachable `break` leaves it; every other statement does, `for` included, unless
-an expression it always evaluates cannot complete normally. Such an expression is a block or an `if` used as a value
-that cannot complete (`let v = { return 1; 0 };`), or an expression that always evaluates one; the right operand of
-`&&` and `||` does not count, since it may not run. The statements after it are unreachable code. A body that ends with
-an expression without `;` does not return it: that is a compile error that says to use `return`. A function without a
-return type returns with `return;` or by reaching the end of its body.
+rules: `return`, `break` and `continue` do not complete normally; a block does not if one of its statements does not; an
+`if` with an `else` does not when none of its branches does; *(M4)* a `match` does not when none of its arms does (an
+arm completes normally when its guard, if any, and its body do); a `while` whose condition is a constant expression with
+the value `true` does not, unless a reachable `break` leaves it; every other statement does, `for` included, unless an
+expression it always evaluates cannot complete normally. Such an expression is a block, an `if` or a `match` used as a
+value that cannot complete (`let v = { return 1; 0 };`), or an expression that always evaluates one; the right operand
+of `&&` and `||` does not count, since it may not run. The statements after it are unreachable code. A body that ends
+with an expression without `;` does not return it: that is a compile error that says to use `return`. A function without
+a return type returns with `return;` or by reaching the end of its body.
 
-An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. *(M2)* The host can
-call any exported function of an installed module, and only those ([design 5.5](../design/05-05-calls.md)); a module's functions become
-callable once its initialiser has returned (section 2). `export` before anything but `fn` is a compile error until
-the milestones that export variables (M6) and types (M4).
+An **entry point** is an exported function the host calls, such as `export fn update(dt: f32)`. *(M2)* The host can call
+any exported function of an installed module, and only those ([design 5.5](../design/05-05-calls.md)); a module's
+functions become callable once its initialiser has returned (section 2). *(M4)* An exported function whose parameters or
+result include a struct, sum type, `Option` or `Result` can be called by the host only when each of them is a struct
+with a primary record (10.9); otherwise only scripts call it. `export` before anything but `fn` is a compile error until
+M6, which exports variables and types.
 
 ### 5.4 Structs *(M4)*
 
 ```
-struct-declaration = [ "export" ] , "struct" , identifier , "{" , struct-member , { struct-member } , "}" ;
-struct-member      = field , "," | method | operator-definition ;
+struct-declaration = "struct" , identifier , "{" , field , { "," , field } , [ "," ] ,
+                     { method | operator-definition } , "}" ;
 field              = identifier , ":" , type , [ "=" , constant-expression ] ;
+method             = "fn" , identifier , "(" , "self" , { "," , parameter } , ")" , [ "->" , type ] , block ;
 ```
 
-A struct is a value type with named fields. Fields may have constant default values. Methods and operators are
-declared in the struct body:
+A struct is a value type with named fields. Its fields come first, separated by commas, with an optional trailing
+comma; a struct has at least one field. Methods (below) and operator definitions (5.7) follow the fields:
 
 ```
 struct Money {
     cents: i32,
+    currency: string = "EUR",
 
     fn dollars(self) -> f32 {
         return f32(self.cents) / 100.0;
     }
 
     operator +(self, other: Money) -> Money {
-        return Money { cents: self.cents + other.cents };
+        return Money { cents: self.cents + other.cents, currency: self.currency };
     }
 }
 ```
 
-- **Construction:** `Money { cents: 250 }`. Every field without a default must be given; order is free.
-- **Value semantics:** assignment and argument passing copy. `==` and `!=` compare field by field, each field with its
-  own type's `==` (see 6.3); they are defined for a struct only if every field type has `==`. There is no reference
-  equality and no null struct.
-- **Field update:** a field of a `var` struct can be assigned: `money.cents += 5;`.
-- **Methods** take `self` by value and cannot modify it; they return new values. Methods are called with
-  `value.method(arguments)`.
-- A struct cannot contain itself, directly or through other structs or sum types (it would have infinite size); use a
-  `List` for recursive data.
+A struct is declared at the top level of a module only: a `struct` in a block, a function or a snippet is a compile
+error. It is visible in the whole module, before and after its declaration, like a function, and only in that module;
+`export struct` is a compile error until modules can export types (M6).
+
+**Field types.** A field may have any type that can be written except `()`: `i32`, `f32`, `bool`, `string`,
+`string?`, a declared Java class or its nullable form, another struct, a sum type, `Option`, `Result`, or a vector
+type. A field of a reference type holds a reference, copied with the struct: the Java object or string itself is
+shared, as it is between two variables. A field that is not nullable never holds `null`.
+
+**Names.** A struct's name follows the rules of the module's top-level names (5.3): functions, constants, module
+variables and types share one namespace, and a predeclared name (3.2) cannot name a type. No local, parameter or
+pattern binding may be named like a type of the module or a struct type of the engine (10.9), so `Point` always names
+the type. A type of the module named like a declared Java class or an engine struct type hides it in that module.
+Fields, methods and operators share the struct's member namespace: a method cannot be named like a field.
+
+**Construction.** `Money { cents: 250 }` builds a value. Every field without a default is given, none twice, and
+no unknown field; the order is free. The values are evaluated **in the order they are written**, then the omitted
+fields take their defaults. `Point { x, y }` is short for `Point { x: x, y: y }`. Each value must be assignable to
+its field's type (4.4).
+
+```
+struct Triple { a: i32, b: i32, c: i32 }
+
+fn noted(label: string, value: i32) -> i32 {
+    print(label);
+    return value;
+}
+
+let t = Triple { c: noted("c", 3), a: noted("a", 1), b: noted("b", 2) };   // prints c, a, b
+```
+
+In the condition of an `if` or a `while`, the range of a `for` and the scrutinee of a `match`, a construction needs
+parentheses: `if (p == Point { x: 0, y: 0 }) { ... }` (16). `new Point(...)` is a compile error that says to write
+`Point { ... }`.
+
+**Defaults.** A field's default is a constant expression of the field's type (5.2), or `null` for a nullable field.
+It may use every constant of the module, wherever it is declared, and the global constants. The field's type is the
+default's expected type (5.6), so `target: Option<Hero> = None` is valid.
+
+**Value semantics.** A struct value is its fields. Assignment, argument passing, returning and storing in a field
+copy it; nothing can observe two places sharing one value. There is no `null` struct, and a struct type cannot be
+nullable (`Point?` is a compile error): use `Option<Point>` (5.6). `==` and `!=` compare two values of one struct
+field by field, each field with its own type's `==` (6.3); every struct has them.
+
+**Fields and mutation.** `p.x` reads a field, at any depth (`body.position.x`), of any value, a call's result
+included. A field is a place (7) when the struct is held in a `var` local, a module `var` or a global variable that
+is not read-only (11.1), through any depth of struct fields:
+
+```
+var hero = Hero { position: vec3(0.0, 0.0, 0.0), hp: 10 };
+hero.position.x += 1.0;
+hero.hp -= 1;
+hero.position = vec3(2.0, 0.0, 0.0);
+```
+
+Assigning a field of a `let` variable, a parameter or `self` is a compile error (`cannot assign to 'p.x' because 'p'
+is a 'let' variable`), and so is assigning a field of a struct constant or of a read-only global variable. A struct
+read from a Java field is a copy of the record the field holds, so its fields are not places either (10.9). A Java
+object held in a field is still a Java object: `spawn.target.health = 1;` writes the object's field even when `spawn`
+is a `let`, since the struct itself does not change.
+
+**Methods.** A method is a function declared in a struct's body whose first parameter is `self`, of the struct's
+type. `self` is immutable, like every parameter: a method returns new values rather than changing the one it is
+called on. A method is called on any value of the type, temporaries included: `wallet.dollars()`,
+`(a + b).dollars()`. It cannot be called through its type (`Money.dollars(m)` is a compile error) nor used without
+being called. A `fn` in a struct's body whose first parameter is not `self` is a compile error, and so is `self`
+anywhere but as the first parameter of a method or a parameter of an operator definition. Methods may be recursive,
+and may call each other and the module's functions, which may call them. In a trap's stack trace, a method's frame is
+named with its type, `Money.dollars`.
+
+**Text form.** A method `fn toString(self) -> string` gives the type a text form: `print`, `string(...)` and
+interpolation call it (6.9, 6.10). A method named `toString` with any other signature is a compile error. A struct
+without it has no text form.
+
+```
+struct Point {
+    x: i32,
+    y: i32,
+
+    fn toString(self) -> string {
+        return "(${self.x}, ${self.y})";
+    }
+}
+
+print("at ${Point { x: 1, y: 2 }}");    // at (1, 2)
+```
+
+**Limits.** These hold for every struct and sum type, and for every `Option` and `Result` type, whether written or
+formed by `Some(v)`:
+
+- A type cannot contain itself, through any chain of fields, variants and type arguments, since its values would have
+  infinite size: `struct Node { value: i32, next: Option<Node> }` is a compile error that names the path
+  (`'Node' contains itself through 'next' (Option<Node>)`). Recursive data waits for lists (M5).
+- A value holds at most **127 scalar values**: each `i32`, `f32`, `bool` and reference field counts one, a field of a
+  struct type counts the values of that struct, and a sum type counts one for its tag plus the values its variants
+  need, variants sharing the slots of one kind. A `vec3` field counts three.
+- Types nest at most **32 levels** deep, counted through structs, sum types, `Option` and `Result`.
+- A function's parameters take at most 255 slots, one per value they hold, `self` included (5.3).
 
 ### 5.5 Sum types *(M4)*
 
 ```
-enum-declaration = [ "export" ] , "enum" , identifier , "{" , variant , { "," , variant } , [ "," ] ,
+enum-declaration = "enum" , identifier , "{" , variant , { "," , variant } , [ "," ] ,
                    { method | operator-definition } , "}" ;
-variant          = identifier , [ "{" , fields , "}" | "(" , types , ")" ] ;
+variant          = identifier , [ "{" , variant-field , { "," , variant-field } , [ "," ] , "}"
+                                | "(" , type , { "," , type } , [ "," ] , ")" ] ;
+variant-field    = identifier , ":" , type ;
 ```
 
-An `enum` is a closed set of variants, each with its own fields: named (`Hit { damage: i32 }`), positional
-(`Heal(i32)`), or none (`Miss`). Sum types are values with the same semantics as structs.
+An `enum` is a closed set of **variants**, each with its own fields: named (`Hit { damage: i32 }`), positional
+(`Heal(i32)`), or none (`Miss`, a unit variant). A variant's braces or parentheses hold at least one field: `Hit { }`
+and `Heal()` are syntax errors. Variant fields have no defaults. Methods and operator definitions follow the variants,
+with or without a comma after the last one. A sum type is declared, named and limited as a struct is (5.4), with at
+most **256 variants**.
 
 ```
-enum AttackOutcome {
+enum Outcome {
     Hit { damage: i32, critical: bool },
     Heal(i32),
     Miss,
-}
 
-let outcome = AttackOutcome.Hit { damage: 12, critical: false };
+    fn isMiss(self) -> bool {
+        return self == Outcome.Miss;
+    }
+}
 ```
 
-Variants are written qualified by the enum name in expressions. In patterns whose scrutinee has a known enum type,
-the variant name may be written unqualified.
+Variant names are unique within their enum, and are not names of the module: they are reached through the enum
+(`Outcome.Hit`), so two enums may have variants of the same name. `Some`, `None`, `Ok` and `Err` cannot name a
+variant.
+
+**Construction.** In an expression, a variant is written with its enum's name, in the form it is declared with:
+`Outcome.Hit { damage: 12, critical: false }`, with the rules of a struct construction (5.4);
+`Outcome.Heal(5)`, one argument per field, evaluated left to right; and `Outcome.Miss`, a value of its own. Another
+form is a compile error that says which one to write (`variant 'Miss' has no fields; write 'Outcome.Miss'`).
+
+**Semantics.** A sum type value is one variant with its fields, copied like a struct. `==` and `!=` compare the
+variants, then the fields of the variant both have, as structs do; every sum type has them. A sum type has no field
+access (`outcome.damage` is a compile error): patterns read a variant's fields (8). Methods, operator definitions and
+`toString` work as for structs; a method usually `match`es `self`.
 
 ### 5.6 Option and Result *(M4)*
 
@@ -191,28 +334,124 @@ enum Option<T> { Some(T), None }
 enum Result<T, E> { Ok(T), Err(E) }
 ```
 
-Their variants are predeclared unqualified: `Some(3)`, `None`, `Ok(value)`, `Err("not enough gold")`. `None` needs an
-expected type to infer `T`. These are the only generic types besides `Array`, `List` and `Map`; scripts cannot declare
-their own generic types or functions.
+Their variants are predeclared and written unqualified: `Some(3)`, `None`, `Ok(value)`, `Err("not enough gold")`.
+`Option` takes one type argument and `Result` two, of any type, Java classes and their nullable forms included:
+`Option<Hero?>` is valid, and its `Some(null)` differs from `None`. These are the only generic types besides `Array`,
+`List` and `Map` (M5); scripts cannot declare generic types or functions.
+
+**`Option<T>` and `T?`.** They are two types. `T?` is the Java form: a nullable reference to a Java object or a
+string, which is free at the boundary with Java, matched with `null` and with names and type patterns (8.2).
+`Option<T>` is the script form, for any `T`, matched with `Some` and `None`. Neither converts to the other implicitly,
+and neither's patterns apply to the other: write `T?` for values that come from Java and `Option<T>` for values that
+scripts make. `match x { null => None, v => Some(v) }` converts one way. A Java record that may be `null` is the one
+exception: scripts see it as an `Option` of its struct (10.9).
+
+**`Result<T, E>`** is an ordinary value: a script function may take and return one, a variable or a struct field may
+hold one, and a mapped Java call gives one (10.7). Its error is an expected failure, so a script must not drop it
+unread: a call whose `Result` is discarded is a compile error, and a local holding a `Result` that is never read gets
+a warning (7).
+
+**Expected types.** `None`, `Ok(v)`, `Err(e)` and `Some(v)` take their type arguments from the type **expected**
+where they stand. Without one, `Some(v)` is an `Option` of the type of `v` (`Some()` is an `Option<()>`), and `None`,
+`Ok(v)`, `Err(e)` and `Some(null)` are compile errors: `the type of 'None' cannot be inferred here; store it in a
+typed variable first`. A type is expected
+
+- by the written type of a variable or constant, the type of a field for its value in a construction and for its
+  default, the type of a parameter for an argument of a script function, method, host function or variant, the
+  return type for `return`, and the type of the place for an assignment;
+- by the type of a Java method's or constructor's parameter, for its argument, when every overload of that name with
+  that number of arguments has the same script type at that position; otherwise the argument has no expected type,
+  and the overload is chosen from the types the arguments have without one (10.4);
+- by the other operand of `==` and `!=`, when its own type needs no expected type (`target == None`);
+- for the branches of an `if` and the arms of a `match` used as a value: the type expected of the whole, or else the
+  type of its first branch whose value needs no expected type and is not `never` (6.6);
+- inside those positions: by a block for its trailing expression, and by `Some`, `Ok` and `Err` for their argument,
+  so `let r: Result<Option<i32>, string> = Ok(None);` is valid.
+
+An expected type of the wrong kind counts as none: one that is not an `Option` for `Some` and `None`, one that is not
+a `Result` for `Ok` and `Err`. So `let n: i32 = None;` cannot infer the type of `None`, and `let s: i32 = Some(1);`
+is a type error (`expected a value of type 'i32', found 'Option<i32>'`). The operands of other operators
+(arithmetic, comparisons, operator definitions) and the argument of `print` expect no type: `1 + None` is a compile
+error.
+
+```
+let target: Option<Entity> = Some(hero);       // a Hero in an Option<Entity>
+let missing: Option<i32> = None;
+print(missing == None);                         // true
+let r: Result<i32, string> = if ok { Ok(1) } else { Err("no") };
+```
+
+Expected types apply to these constructions only; every other expression keeps its own type. Since type arguments are
+invariant (4.2), `if c { Some(hero) } else { Some(rock) }` without an expected type is a compile error: the first
+branch makes it an `Option<Hero>`, which `Some(rock)` is not. With one, `let o: Option<Entity> = if c { Some(hero) }
+else { Some(rock) };` is valid.
+
+**The empty type `()`.** A `Result` whose success carries nothing is a `Result<(), E>`:
+
+```
+fn buy(price: i32) -> Result<(), string> {
+    if gold < price {
+        return Err("cannot afford");
+    }
+    gold -= price;
+    return Ok();
+}
+```
+
+`()` is written only as a type argument (4.1). Its one value is written by leaving the argument out: `Ok()`, `Err()`,
+`Some()`. Nothing else produces a `()` that can be used: `Some(log("x"))`, for a function `log` without a result, is
+a compile error. `Ok()` where a `Result<i32, string>` is expected is a type error (`expected a value of type 'i32',
+found '()'`). `()` is always equal to itself, so `r == Ok()` is valid for a `Result<(), string>`. A pattern matches
+it with `Ok()` or `Ok(_)`; a name cannot bind it (8.2). A mapped Java method without a result gives a
+`Result<(), E>` (10.7).
 
 ### 5.7 Operator definitions *(M4)*
 
 ```
-operator-definition = "operator" , overloadable-operator , "(" , operator-parameters , ")" , "->" , type , block ;
+operator-definition   = "operator" , overloadable-operator , "(" , operator-parameter ,
+                        [ "," , operator-parameter ] , ")" , "->" , type , block ;
 overloadable-operator = "+" | "-" | "*" | "/" | "%" | "<" ;
-operator-parameters = operator-parameter , [ "," , operator-parameter ] ;
-operator-parameter  = "self" | parameter ;
-method              = "fn" , identifier , "(" , "self" , { "," , parameter } , ")" , [ "->" , type ] , block ;
+operator-parameter    = "self" | parameter ;
 ```
 
-`self` may stand in either position of an operator, so `operator *(self, scale: f32)` and
-`operator *(scale: f32, self)` are both valid.
+A struct or enum may define, in its body, the binary arithmetic operators `+ - * / %`, unary `-` (one parameter), and
+`<`; any other operator is a syntax error. The return type is required. Built-in types (the vector types included)
+and Java classes cannot get definitions.
 
-A struct or enum may define the binary arithmetic operators `+ - * / %`, unary `-` (one parameter), and `<`. Defining
-`<` also defines `>`, `<=` and `>=` in terms of it. `==` and `!=` are always field-wise and cannot be redefined.
-Assignment, logic, indexing, member access and calls cannot be overloaded, and no new operators can be invented.
-At least one parameter must be of the declaring type; the other may be any type, which allows `vector * scale` and
-`scale * vector` as two definitions. Compound assignment `a += b` is defined whenever `a + b` is and has type `a`.
+- **Parameters.** Binary operators take two parameters, unary `-` one. One of them is `self` or has the declaring
+  type; the other may have any type. `self` may stand in either position, so `operator *(self, scale: f32)` and
+  `operator *(scale: f32, self)` are two definitions, for `meters * 2.0` and `2.0 * meters`. Two definitions of one
+  operator with the same parameter types in one type are a compile error.
+- **Results.** `<` returns `bool`; the others may return any type.
+- **Resolution.** For `a op b` where either operand is a struct or a sum type, the candidates are the definitions of
+  `op` in the operands' types whose parameter types are exactly the operands' types (for a parameter of a Java class,
+  assignable to it, 4.4). One candidate is called; none is a compile error (`operator '*' cannot be applied to
+  'Money' and 'Money'`); a candidate in each operand's type is ambiguous (`'m * r' is ambiguous: both 'Meters' and
+  'Ratio' define it`). Unary `-` is looked for in its operand's type.
+- **Derived comparisons.** Defining `<` also defines `>`, `<=` and `>=`: `a > b` is `b < a`, `a <= b` is `!(b < a)`
+  and `a >= b` is `!(a < b)`, the operands being evaluated left to right first. These are the definitions for a total
+  order; a type whose `<` is not one gets what the formulas give.
+- **Equality.** `==` and `!=` are always field-wise (5.4, 6.3) and cannot be defined, nor can assignment, logic,
+  indexing, member access and calls. No new operators can be invented.
+- **Compound assignment.** `a op= b` is `a = a op b`, valid when the result has `a`'s type (otherwise
+  `operator '+=' cannot be applied to 'Meters' and 'Ratio'`), on every place: a local, a field, a module or global
+  variable, a Java field. The place is evaluated once.
+
+```
+struct Rank {
+    value: i32,
+
+    operator <(self, other: Rank) -> bool {
+        return self.value < other.value;
+    }
+}
+
+print(Rank { value: 1 } >= Rank { value: 2 });    // false: !(1 < 2)
+```
+
+An operator definition is a function: it may recurse and call functions, and a trap inside it shows in the stack
+trace as `Money.operator +`. It is not a value, and an operation that calls one is still an operation, not a call:
+`a + b;` as a statement is a compile error (7).
 
 ### 5.8 Event handlers and coroutines
 

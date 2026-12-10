@@ -12,14 +12,29 @@ handler-declaration   = "on" , identifier , "(" , identifier , ")" , block ;
 coroutine-declaration = [ export-modifier ] , "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;
 (function, struct, enum and variable declarations may start with an export-modifier at top level)
 
+struct-declaration = "struct" , identifier , "{" , field , { "," , field } , [ "," ] ,
+                     { method | operator-definition } , "}" ;
+field              = identifier , ":" , type , [ "=" , expression ] ;      (a constant expression, 5.2)
+enum-declaration   = "enum" , identifier , "{" , variant , { "," , variant } , [ "," ] ,
+                     { method | operator-definition } , "}" ;
+variant            = identifier , [ "{" , variant-field , { "," , variant-field } , [ "," ] , "}"
+                                  | "(" , type , { "," , type } , [ "," ] , ")" ] ;
+variant-field      = identifier , ":" , type ;
+method             = "fn" , identifier , "(" , "self" , { "," , parameter } , ")" , [ "->" , type ] , block ;
+operator-definition = "operator" , ( "+" | "-" | "*" | "/" | "%" | "<" ) , "(" , operator-parameter ,
+                      [ "," , operator-parameter ] , ")" , "->" , type , block ;
+operator-parameter = "self" | parameter ;
+
 type               = named-type , [ "?" ]
+                   | "(" , ")"                                          (only as a type argument)
                    | "fn" , "(" , [ type , { "," , type } ] , ")" , [ "->" , type ] ;
 named-type         = identifier , [ "<" , type , { "," , type } , ">" ] ;
 path               = identifier , { "." , identifier } ;
 
-statement          = variable-declaration | constant-declaration | assignment | expression-statement | if-statement
-                   | while-statement | for-statement | break-statement | continue-statement
-                   | return-statement | wait-statement | block ;
+statement          = variable-declaration | constant-declaration | discard-statement | assignment
+                   | expression-statement | if-statement | match-expression | while-statement | for-statement
+                   | break-statement | continue-statement | return-statement | wait-statement | block ;
+discard-statement  = "let" , "_" , "=" , expression , ";" ;
 assignment         = place , assignment-operator , expression , ";" ;
 place              = identifier , { "." , identifier | "[" , expression , "]" } ;
 assignment-operator = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" ;
@@ -56,57 +71,77 @@ map-literal        = "[" , ":" , "]" | "[" , expression , ":" , expression ,
                      { "," , expression , ":" , expression } , [ "," ] , "]" ;
 arguments          = expression , { "," , expression } , [ "," ] ;
 
-pattern            = alternative-pattern ;
-alternative-pattern = single-pattern , { "|" , single-pattern } ;
-single-pattern     = "_" | identifier | literal-pattern | range-pattern | "null"
-                   | path                                               (enum variant, Java enum constant, `None`)
-                   | path , "(" , pattern , { "," , pattern } , ")"      (positional variant)
-                   | path , "{" , [ field-pattern , { "," , field-pattern } ] , [ "," , ".." | ".." ] , "}"
-                   | named-type , identifier ;                          (Java type pattern)
+pattern            = single-pattern , { "|" , single-pattern } ;
+single-pattern     = "_" | identifier | "null" | literal-pattern | range-pattern
+                   | path                                               (a variant, a Java enum constant)
+                   | path , "(" , [ pattern , { "," , pattern } , [ "," ] ] , ")"
+                   | path , "{" , [ field-patterns ] , "}"
+                   | identifier , ( identifier | "_" ) ;                 (a type pattern)
+field-patterns     = ".." | field-pattern , [ "," , [ field-patterns ] ] ;
 field-pattern      = identifier , [ ":" , pattern ] ;
-literal-pattern    = [ "-" ] , ( integer-literal | float-literal ) | bool-literal | string-literal | "f32" , "." , "nan" ;
+literal-pattern    = [ "-" ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+                   | string-literal ;                                   (without interpolations)
+numeric-constant   = ( "i32" | "f32" ) , "." , identifier ;
 range-pattern      = literal-pattern , ( ".." | "..=" ) , literal-pattern ;
-match-expression   = "match" , head-expression , "{" , arm , { "," , arm } , [ "," ] , "}" ;
-arm                = pattern , [ "if" , expression ] , "=>" , ( expression | block ) ;
+match-expression   = "match" , head-expression , "{" , [ arm , { arm-separator , arm } , [ "," ] ] , "}" ;
+arm                = pattern , [ "if" , expression ] , "=>" , ( block | expression ) ;
+arm-separator      = "," | (nothing, after an arm whose body is a block) ;
 ```
 
-`wait until` and `wait next` use contextual words (`until`, `next` are not reserved). **Construction restriction:** in
-a `head-expression` (the condition of `if` and `while`, the collection of `for`, the scrutinee of `match`), a
-construction `Name { ... }` is not allowed anywhere outside parentheses, brackets or a call's argument list, so that
-`while i < n { ... }` and `if flag { ... }` are unambiguous; write `if (point == Point { x: 0.0, y: 0.0 }) { ... }`.
-For the same reason a block is not allowed in a `head-expression` outside parentheses, a call's argument list, an
+`wait until` and `wait next` use contextual words (`until`, `next` are not reserved). A `match` that starts a statement
+is a statement, like a block or an `if`, and needs no `;`; an arm whose body is a block ends at its `}`. **Construction
+restriction:** in a `head-expression` (the condition of `if` and `while`, the collection of `for`, the scrutinee of
+`match`), a construction `Name { ... }` is not allowed anywhere outside parentheses, brackets or a call's argument list,
+so that `while i < n { ... }` and `if flag { ... }` are unambiguous; write `if (point == Point { x: 0.0, y: 0.0 }) { ...
+}`. For the same reason a block is not allowed in a `head-expression` outside parentheses, a call's argument list, an
 interpolation or another block: write `if ({ ... }) { ... }`.
 
 ### 16.1 Implemented subset
 
-Milestones 0 to 3 implement this subset:
+Milestones 0 to 4 implement this subset:
 
 ```
 module-body          = { top-level-item } ;
 snippet              = { statement } , [ expression ] ;
-top-level-item       = function-declaration | statement ;      (a top-level let or var declares a module variable)
+top-level-item       = function-declaration | struct-declaration | enum-declaration | statement ;
+                                                   (a top-level let or var declares a module variable)
 function-declaration = [ "export" ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;
-type                 = identifier , [ "?" ] ;                  (a built-in type or a declared Java class; "?" M3)
+struct-declaration   = "struct" , identifier , "{" , field , { "," , field } , [ "," ] ,
+                       { method | operator-definition } , "}" ;                                        (M4)
+field                = identifier , ":" , type , [ "=" , expression ] ;
+enum-declaration     = "enum" , identifier , "{" , variant , { "," , variant } , [ "," ] ,
+                       { method | operator-definition } , "}" ;                                        (M4)
+variant              = identifier , [ "{" , variant-field , { "," , variant-field } , [ "," ] , "}"
+                                    | "(" , type , { "," , type } , [ "," ] , ")" ] ;
+variant-field        = identifier , ":" , type ;
+method               = "fn" , identifier , "(" , "self" , { "," , parameter } , ")" , [ "->" , type ] , block ;
+operator-definition  = "operator" , ( "+" | "-" | "*" | "/" | "%" | "<" ) , "(" , operator-parameter ,
+                       [ "," , operator-parameter ] , ")" , "->" , type , block ;
+operator-parameter   = "self" | parameter ;
+type                 = identifier , [ "<" , type , { "," , type } , ">" ] , [ "?" ] | "(" , ")" ;
+                                                   ("?" M3; type arguments and "()" M4)
 
-statement            = constant-declaration | variable-declaration | assignment | if-statement
-                     | while-statement | for-statement | "break" , ";" | "continue" , ";"
-                     | "return" , [ expression ] , ";" | block | expression , ";" ;
+statement            = constant-declaration | variable-declaration | discard-statement | assignment
+                     | if-statement | match-expression | while-statement | for-statement
+                     | "break" , ";" | "continue" , ";" | "return" , [ expression ] , ";" | block
+                     | expression , ";" ;
 constant-declaration = "const" , identifier , [ ":" , type ] , "=" , expression , ";" ;
 variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
+discard-statement    = "let" , "_" , "=" , expression , ";" ;                                         (M4)
 assignment           = path , assignment-operator , expression , ";" ;
 path                 = identifier , { "." , identifier } ;
 assignment-operator  = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" ;
 if-statement         = "if" , condition , block , [ "else" , ( if-statement | block ) ] ;
 condition            = head-expression | "let" , pattern , "=" , head-expression ;          ("let": M3)
-pattern              = "_" | identifier | ( "Ok" | "Err" ) , "(" , ( "_" | identifier ) , ")" ;     (M3)
 while-statement      = "while" , head-expression , block ;
 for-statement        = "for" , identifier , "in" , head-expression , block ;     (its head-expression is a range)
 block                = "{" , { statement } , [ expression ] , "}" ;
 
 expression           = or-expression ;
-head-expression      = expression ;                (no block outside parentheses, arguments, interpolations, blocks)
+head-expression      = expression ;           (no construction or block outside parentheses, arguments, interpolations,
+                                               blocks)
 or-expression        = and-expression , { "||" , and-expression } ;
 and-expression       = equality , { "&&" , equality } ;
 equality             = comparison , [ ( "==" | "!=" ) , comparison ] ;
@@ -119,17 +154,37 @@ shift                = additive , { ( "<<" | ">>" | ">>>" ) , additive } ;
 additive             = multiplicative , { ( "+" | "-" ) , multiplicative } ;
 multiplicative       = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary                = ( "-" | "!" | "~" ) , unary | postfix ;
-postfix              = primary , { "." , identifier | "(" , [ arguments ] , ")" } ;
+postfix              = primary , { "." , identifier | "(" , [ arguments ] , ")" | "{" , [ field-initialisers ] , "}" } ;
+                                                   (the braces of a construction, after a path: M4)
+field-initialisers   = field-initialiser , { "," , field-initialiser } , [ "," ] ;
+field-initialiser    = identifier , [ ":" , expression ] ;
 primary              = integer-literal | float-literal | bool-literal | string-literal
                      | "null" | identifier | "(" , expression , ")" | block | if-expression
-                     | "new" , identifier , "(" , [ arguments ] , ")" ;              ("null", "new": M3)
+                     | match-expression | "new" , identifier , "(" , [ arguments ] , ")" ;
+                                                   ("null", "new": M3; match-expression: M4)
 if-expression        = "if" , condition , block , "else" , ( if-expression | block ) ;
 arguments            = expression , { "," , expression } , [ "," ] ;
+
+pattern              = single-pattern , { "|" , single-pattern } ;                                   (M4)
+single-pattern       = "_" | identifier | "null" | literal-pattern | range-pattern | path
+                     | path , "(" , [ pattern , { "," , pattern } , [ "," ] ] , ")"
+                     | path , "{" , [ field-patterns ] , "}"
+                     | identifier , ( identifier | "_" ) ;
+field-patterns       = ".." | field-pattern , [ "," , [ field-patterns ] ] ;
+field-pattern        = identifier , [ ":" , pattern ] ;
+literal-pattern      = [ "-" ] , ( integer-literal | float-literal | numeric-constant ) | bool-literal
+                     | string-literal ;
+numeric-constant     = ( "i32" | "f32" ) , "." , identifier ;
+range-pattern        = literal-pattern , ( ".." | "..=" ) , literal-pattern ;
+match-expression     = "match" , head-expression , "{" , [ arm , { arm-separator , arm } , [ "," ] ] , "}" ;
+arm                  = pattern , [ "if" , expression ] , "=>" , ( block | expression ) ;
+arm-separator        = "," | (nothing, after an arm whose body is a block) ;
 ```
 
-A statement that starts with `{` or `if` is a block or `if` statement, never the start of an expression statement;
-when it ends its enclosing block without a `;`, it is that block's trailing expression (6.6), as is an expression
-before the closing `}` without a `;`. `fn` inside a block or a snippet and `export` before anything but `fn` are
-errors. A string literal may contain interpolations (3.3). Comments, all literal forms, every operator of 6.1 except
-`[]`, and the statements of section 7 work as described above, with the restrictions stated there for M1 to M3. The
-path of an assignment may end with fields of Java objects (7), and the patterns of `if let` are those of 8.4.
+A statement that starts with `{`, `if` or `match` is a block, `if` or `match` statement, never the start of an
+expression statement; when it ends its enclosing block without a `;`, it is that block's trailing expression (6.6),
+as is an expression before the closing `}` without a `;`. `fn` inside a block or a snippet, `struct` and `enum`
+anywhere but at the top level of a module, and `export` before anything but `fn` are errors. A string literal may
+contain interpolations (3.3). Comments, all literal forms, every operator of 6.1 except `[]`, and the statements of
+section 7 work as described above, with the restrictions stated there. The path of an assignment may end with fields
+of structs and of Java objects (7).

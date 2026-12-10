@@ -54,7 +54,11 @@ bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
 - `string`: `==` and `!=` compare by content (code unit by code unit). *(M1)* `< <= > >=` order lexicographically by
   UTF-16 code unit, as Java's `String.compareTo` does: a string comes before every longer string it is a prefix of, and
   `""` before every other string. This order is the same on every machine and does not depend on locale.
-- Structs and sum types: `==` and `!=` field-wise (M4); `<` and the others only if the type defines `<`.
+- *(M4)* Structs, sum types, `Option`, `Result` and the vector types: `==` and `!=` compare two values of one type
+  field by field, in declaration order (a sum type compares the variants, then the fields of the variant both have),
+  each field with its own type's `==`: a struct holding a NaN is not equal to itself, `0.0` equals `-0.0`, strings
+  compare by content and Java references by identity. Every field is compared, without short-circuit. `()` is always
+  equal to itself. `< <= > >=` apply only to a type that defines `<` (5.7).
 - Arrays, lists and maps (M5): `==` and `!=` element by element (maps: same keys with equal values, in any order),
   defined when the element types have `==`.
 - Java references *(M3)*: `==` and `!=` compare identity, as Java's `==` does, and only between two declared class
@@ -90,10 +94,18 @@ use interpolation. *(M1)* Strings have these members:
 | `s.contains(t)`            | `bool`   | whether `t` occurs in `s`                                                  |
 | `s.startsWith(t)`, `s.endsWith(t)` | `bool` | whether `s` starts or ends with `t`                                |
 | `s.trim()`                 | `string` | `s` without its leading and trailing characters at or below U+0020         |
+| `s.indexOf(t)` *(M4)*      | `Option<i32>` | the code-unit index of the first occurrence of `t` in `s`, or `None`; `Some(0)` for an empty `t` |
 
 `length` is a property, the others are methods: calling `length`, or using a method without calling it, is a compile
-error. Every member works on UTF-16 code units only, so its result is the same on every machine. Searching for a
-position (`indexOf`) comes with `Option` (M4), so that "not found" is a value rather than `-1`.
+error. Every member works on UTF-16 code units only, so its result is the same on every machine. `indexOf` gives an
+`Option`, so that "not found" is a value rather than `-1`:
+
+```
+let at = match line.indexOf(":") {
+    Some(index) => index,
+    None => line.length,
+};
+```
 
 **No case mapping.** The language has no `toUpperCase` or `toLowerCase`: the JDK's case mappings follow the Unicode
 version of the running Java release, which changes between releases, so they could differ between two players'
@@ -110,20 +122,37 @@ let larger = if a > b { a } else { b };
 ```
 
 An `if` used as a value must have an `else` branch, and all its branches must have the same type, or *(M3)* types
-assignable to the widest of them (4.4), which is then the type of the value: a `Hero` branch and an `Entity` branch
-give an `Entity`, a `Hero` and a `Hero?` give a `Hero?`. The type comes from the branches alone, never from where the
-value goes, and `null` is assignable only to a nullable type: so `if ok { "a" } else { null }` is a compile error, even
-as the initialiser of a `string?`, since neither `string` nor `null` is assignable to the other. Give one branch the
-nullable type (a `string?` variable, or a nullable result from Java). A block without a trailing expression has no
-value, and using it as a value is a compile error. A `break` or `continue` inside a block or
-`if` used as a value cannot leave it for a loop outside: `let x = { break; 1 };` is a compile error; `return` can.
-A branch that returns still needs a value of the branch's type until a type for values that never exist arrives (M4):
-`if x < 0 { return -1; 0 } else { x }`, where the placeholder `0` is reported as unreachable code.
+assignable to the widest of them (4.4), which is then the type of the value: a `Hero` branch and an `Entity` branch give
+an `Entity`, a `Hero` and a `Hero?` give a `Hero?`. *(M4)* The arms of a `match` used as a value follow the same rule
+(8.1). The type comes from the branches alone, never from where the value goes (apart from the constructions of `Option`
+and `Result`, which take the type expected of the whole, 5.6), and `null` is assignable only to a nullable type: so `if
+ok { "a" } else { null }` is a compile error, even as the initialiser of a `string?`, since neither `string` nor `null`
+is assignable to the other. Give one branch the nullable type (a `string?` variable, or a nullable result from Java). A
+block without a trailing expression has no value, and using it as a value is a compile error. A `break` or `continue`
+inside a block or `if` used as a value cannot leave it for a loop outside: `let x = { break; 1 };` is a compile error;
+`return` can.
 
-A block or `if` that starts a statement is a statement, and needs no `;` (7). When it is the last item of its
-enclosing block and no `;` follows it, it is that block's trailing expression: its value is the block's value when the
-block is used as a value, and is discarded otherwise. So `let v = { let t = f(); if t > 0 { t } else { 0 } };` gives
-`v` the value of the `if`.
+*(M4)* **`never`.** A block without a trailing value whose end cannot be reached (it returns, or loops forever; `break`
+and `continue` only where the block is not used as a value) has the type `never`, and so has an `if` or a `match`
+every branch or arm of which has that type. `never` is assignable to every type (4.4), and a branch of type `never` is
+left out when the type of an `if` or `match` value is computed, so a branch that returns needs no value:
+
+```
+let amount = if enabled { 10 } else { return 0; };      // an i32
+let value = match parsed {
+    Some(n) => n,
+    None => { return -1; }
+};
+```
+
+A block with a trailing value keeps that value's type even when its end cannot be reached: in
+`if x < 0 { return -1; 0 } else { x }`, the `0` is valid, and reported as unreachable code. `let v = { return 1; };`
+gives `v` the type `never`; the statements after it are unreachable.
+
+A block, `if` or *(M4)* `match` that starts a statement is a statement, and needs no `;` (7). When it is the last item
+of its enclosing block and no `;` follows it, it is that block's trailing expression: its value is the block's value
+when the block is used as a value, and is discarded otherwise. So `let v = { let t = f(); if t > 0 { t } else { 0 } };`
+gives `v` the value of the `if`.
 
 ### 6.7 Calls and member access
 
@@ -135,8 +164,11 @@ evaluation order of every expression is left to right.
 *(M1, M2, M3)* The callable names are the module's functions, `print`, the conversions (6.8), the functions of `math`
 (14.3) and `random` (14.5), and the host functions of the global scope (11.1); the members are those of strings (6.5)
 and numbers (14.2), those of the namespaces `math`, `random` and the global scope's, and the visible members of the
-declared Java classes (10.3). A `.` directly after the digits of an integer literal is read as a decimal point, so
-`1.isNaN()` is a malformed number literal: a member of an integer literal needs parentheses, as in `(1).member`.
+declared Java classes (10.3). *(M4)* So are the fields and methods of structs (5.4), the methods of sum types (5.5), the
+members of the vector types (14.4), and `i32.parse` and `f32.parse` (6.8). A struct is built with `Point { x: 1, y: 2
+}`, a vector also with `vec3(x, y, z)`, and a variant with `Outcome.Hit { ... }`, `Outcome.Heal(5)` or `Outcome.Miss`
+(5.5). A `.` directly after the digits of an integer literal is read as a decimal point, so `1.isNaN()` is a malformed
+number literal: a member of an integer literal needs parentheses, as in `(1).member`.
 
 ### 6.8 Conversions *(M1)*
 
@@ -152,16 +184,31 @@ These are the Java conversions `(float)`, `(int)` and the canonical text forms, 
 machine. `math.round`, `math.floor` and `math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
 
 Converting a value to its own type is allowed and does nothing. Every other conversion (`i32(true)`, `f32("1.5")`) is a
-compile error: parsing a number from text arrives with `Option` (M4).
+compile error. *(M4)* A number is read from text with a parse function, which gives `None` when the text is not a
+number of the required form:
+
+| Expression     | Result        | Meaning                                                                          |
+|----------------|---------------|----------------------------------------------------------------------------------|
+| `i32.parse(s)` | `Option<i32>` | `s` is an optional `-` and ASCII digits, nothing else (no `+`, no spaces), within the range of `i32`; leading zeros are allowed |
+| `f32.parse(s)` | `Option<f32>` | `s` is an optional `-`, ASCII digits, optionally `.` and digits, optionally `e` or `E`, an optional sign and digits; or exactly `NaN`, `Infinity` or `-Infinity`. The value is the nearest `f32` (round half to even): too large a value gives an infinity, too small a value zero |
+
+Both accept only ASCII digits, so their results do not depend on the machine's Unicode version. `f32.parse` reads
+every text form of 6.10, so `f32.parse(string(x))` gives `x` back, bit for bit apart from the payload of a NaN.
+
+```
+if let Some(count) = i32.parse(input) {
+    total += count;
+}
+```
 
 ### 6.9 String interpolation *(M1)*
 
 `"hp: ${hp}/${maxHp}"` evaluates each embedded expression, converts it with the rules of `string(...)`, and
-concatenates. Only `i32`, `f32`, `bool` and `string` can be interpolated, plus types that define a
-`fn toString(self) -> string` method (M4); an expression without a value is a compile error, and so is an empty
-`${}`. A Java object and a `string?` have no text form (6.10): test a `string?` with `if let` first (8.4). An embedded
-expression may be any expression, strings and interpolations included, so `"${ if ok { "yes" } else { "no" } }"` is
-valid. The whole literal lies on one line (3.3).
+concatenates. Only the values that have a text form (6.10) can be interpolated: `i32`, `f32`, `bool` and `string`, and
+*(M4)* the vector types and the structs and sum types that define `toString`. An expression without a value is a compile
+error, and so is an empty `${}`. A Java object and a `string?` have no text form (6.10): test a `string?` with `if let`
+first (8.4). An embedded expression may be any expression, strings and interpolations included, so `"${ if ok { "yes" }
+else { "no" } }"` is valid. The whole literal lies on one line (3.3).
 
 ### 6.10 Text form of values *(M0)*
 
@@ -172,7 +219,13 @@ valid. The whole literal lies on one line (3.3).
   `1.0`, `0.1`, `1.0E10`, `-0.0`, `NaN`, `Infinity`, `-Infinity`.
 - `bool`: `true` or `false`.
 - `string`: the string itself.
+- *(M4)* a struct or sum type that declares `fn toString(self) -> string` (5.4): the string its `toString` returns,
+  called by `print`, `string(...)` and interpolation alike.
+- *(M4)* `vec2`, `vec3`, `vec4` and `quat`: the type's name and its components in order, each in the form of an `f32`:
+  `vec3(1.0, 0.1, 1.0E10)`, `quat(0.0, 0.0, 0.0, 1.0)`.
 
+*(M4)* Other structs and sum types, `Option`, `Result` and `()` have no text form: `print(Some(1))` is a compile
+error.
 *(M3)* Java references have no text form, nullable or not, and neither has a `string?`: they cannot be printed,
 interpolated or converted with `string(...)`. A Java object's `toString()` is not visible unless its class redeclares
 it, and its result could depend on identity hash codes. A host that wants a text form exposes a method that returns a
@@ -194,7 +247,7 @@ only calls it) does not allocate: the compiler inlines it or passes its captures
 
 `new Type(arguments)` constructs a declared Java class. `value.method(...)` and `value.field` use its visible
 instance members, `Type.method(...)` and `Type.FIELD` its static ones, enum constants included. A value of a nullable
-type `T?` has no members until it is checked, with `if let` (8.4; `match` comes in M4). See section 10.
+type `T?` has no members until it is checked, with `if let` (8.4) or *(M4)* `match` (8.1). See section 10.
 
 ```
 let counter = new Counter(1);

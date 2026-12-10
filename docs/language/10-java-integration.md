@@ -6,14 +6,15 @@ JVM instructions Java code would use, without reflection or boxing. Nothing else
 
 ### 10.1 Declared classes
 
-Only the classes the host declared on the engine are visible, under the name the host chose, by default the simple
-class name. Scripts cannot write a fully qualified Java name; there is no syntax for it. A class name is used in three
-places: as a **type** (`let target: Monster? = null;`), in **`new`** (`new Monster(3)`), and as the receiver of a
-**static member** (`Monster.create()`, `Direction.NORTH`). Type names are looked up among the built-in types, then
-the declared classes. As a receiver, the name follows the ordinary lookup of 11.1, so a local named `Monster` hides
-the class's static members, as it would hide a global; the class remains usable as a type and in `new`. A class
-name is not a value (`'Monster' is a class, not a value`) and cannot be assigned. It takes a one-segment path of the
-global scope, so no global definition can have that name or extend it (11.1).
+Only the classes the host declared on the engine are visible, under the name the host chose, by default the simple class
+name. Scripts cannot write a fully qualified Java name; there is no syntax for it. A class name is used in three places:
+as a **type** (`let target: Monster? = null;`), in **`new`** (`new Monster(3)`), and as the receiver of a **static
+member** (`Monster.create()`, `Direction.NORTH`). Type names are looked up among the built-in types, then the declared
+classes; *(M4)* the module's own structs and sum types come before the declared classes and the engine's struct types
+(10.9), and hide them. As a receiver, the name follows the ordinary lookup of 11.1, so a local named `Monster` hides the
+class's static members, as it would hide a global; the class remains usable as a type and in `new`. A class name is not
+a value (`'Monster' is a class, not a value`) and cannot be assigned. It takes a one-segment path of the global scope,
+so no global definition can have that name or extend it (11.1).
 
 By default a script sees every public member of a declared class, as section 10.3 defines them. The host can narrow
 that to a selection (`expose`) or remove members (`hide`), by name or one overload exactly. A hidden member is hidden
@@ -96,7 +97,8 @@ generic types (10.8). The host's `hide` and `expose` apply on top (10.1).
   parameterized type (10.8) or is a class scripts cannot access. An object is shared, not copied: a field assigned
   through a `let` variable or a parameter is the object's field, which every holder of the object, Java included,
   sees.
-- A value of a nullable type `T?` has no members until it is tested with `if let` (8.4), which gives it the type `T`.
+- A value of a nullable type `T?` has no members until it is tested with `if let` (8.4) or *(M4)* `match` (8.1), which
+  gives it the type `T`.
 
 ### 10.4 Overload resolution
 
@@ -183,10 +185,10 @@ API, and a host opts in to convenience with `nullMarked()`. A Java `String` foll
 present at run time for that, in the class loader of the declared class; without it every type counts as
 unannotated.
 
-A nullable parameter accepts `T`, `T?` and `null`; a non-null one accepts only `T`, so a script cannot pass `null`
-where Java said it must not. A nullable result is a `T?`, tested with `if let`. A non-null result, and a non-null
-field read, is checked right after the call or the read: a `null` there traps with `java returned null` at that
-line, so it never travels into script code.
+A nullable parameter accepts `T`, `T?` and `null`; a non-null one accepts only `T`, so a script cannot pass `null` where
+Java said it must not. A nullable result is a `T?`, tested with `if let` or `match`; *(M4)* a nullable record is an
+`Option` of its struct instead (10.9). A non-null result, and a non-null field read, is checked right after the call or
+the read: a `null` there traps with `java returned null` at that line, so it never travels into script code.
 
 ### 10.7 Exceptions
 
@@ -199,49 +201,34 @@ becomes the `call depth exceeded` trap (15). Reading or writing a field cannot t
 **Mapped exceptions.** The host can map an exception type, with its subclasses, to a result for a method or
 constructor (every overload of a name, or one overload). A call of it then has the type `Result<T, E>`:
 
-- `T` is the method's result type; a method without a result gives no value, so its success can only be `Ok(_)`;
+- `T` is the method's result type; *(M4)* a method without a result gives `()` (5.6), so its success is matched with
+  `Ok()` or `Ok(_)`;
 - `E` is the first declared class on the superclass chain of the mapped exception type that is a supertype of every
   exception type mapped for that method, or else `string`: the exception's message, or the simple name of its class
   when it has no message (an exception thrown while reading the message traps as `java exception`).
 
-A mapped exception that is thrown is an `Err`; any other exception still traps. A `Result` is matched with
-`if let Ok(...)` and `if let Err(...)` (8.4):
+A mapped exception that is thrown is an `Err`; any other exception still traps. *(M4)* The `Result` is an ordinary
+value (5.6), with no restriction on where the call stands: a `match` handles both outcomes of one call, an `if let`
+one of them, and the value can be stored, passed, returned and compared like any other:
 
 ```
-if let Ok(amount) = Numbers.parse(text) {        // parse maps NumberFormatException
-    gold += amount;
-} else {
-    print("not a number");
+match Numbers.parse(text) {                     // parse maps NumberFormatException
+    Ok(amount) => { gold += amount; }
+    Err(problem) => print(problem),
 }
 if let Err(problem) = Route.parse(orders) {
     print(problem);
 }
+let found = quests.find(name);                  // stored, and matched later
 ```
 
-**Restrictions until M4.** `Result` becomes an ordinary value with M4's sum types. Until then a `Result` can only be
-**the scrutinee of an `if let`, directly**: storing it, passing it, returning it, using it as an operand or a
-receiver, and discarding it as a statement are compile errors, so a script always handles a mapped exception, which
-is an expected failure.
-
-When a mapped exception is caught, the JVM drops the values pending on the operand stack, so an `if let` over a
-`Result` is also allowed only where nothing is pending: a statement (of a function, of the top level, of a block), a
-condition or branch of an `if` or `while`, the body or a bound of a `for`, the whole initialiser of a local, the whole
-value of a `return` or of a plain `=` assignment to a local, and a statement of a block or `if` used as a value in one
-of those places. Anywhere else (an operand, an argument, a receiver, an interpolation, a compound assignment, the
-value of an assignment to a module or global variable or a field, a module variable's initialiser, an argument of
-`print` or of a conversion) it is a compile error: assign it to a local first. An `if let` over a nullable value is
-allowed everywhere.
-
-```
-let parsed = if let Ok(n) = Numbers.parse(text) { n } else { 0 };   // allowed: the whole initialiser of a local
-print(1 + parsed);                                                  // not 1 + if let ...
-```
-
-**Both outcomes of one call need M4.** An `if let` tests one variant, and its `else` has no access to the other's
-value: a script that needs the value on success and the error on failure calls the method twice, as
-`if let Ok(...) = ... { } else if let Err(...) = ... { }`, and the method's side effects then run twice. M4's
-`match` handles both on one call. Until then, hosts should map exceptions on methods that are safe to call twice, such
-as parsers without side effects.
+- A mapped exception is an expected failure, which the script handles: a call whose `Result` is discarded as a statement
+  is a compile error (`the result of 'find' is discarded; it can fail with NotFoundException`), and a local holding a
+  `Result` that is never read gets a warning (7). `let _ = quests.find(name);` ignores the error on purpose.
+- A `string` error is the exception's message, read when the `Result` is stored, passed or bound whole, or when a
+  pattern tests or binds the error. A `match` or `if let` directly over the call that never looks inside `Err`
+  (`Err(_) => ...`, or `if let Ok(n) = ...`), and `let _ = ...`, do not read it: an exception whose message cannot be
+  read then traps only when the message is needed.
 
 A trapped Java call leaves the VM as every trap does (15): what the script wrote before stays, and what the Java
 method did before throwing is the host's to undo.
@@ -267,5 +254,81 @@ every value seen as that class: a script can widen a value of a declared subclas
 
 ### 10.9 Records *(M4)*
 
-A struct mapped to a Java record converts at the call boundary in both directions ([design 4.1](../design/04-data-layout.md)). In M3 a declared
-record is a declared class like any other, whose accessors are its methods.
+A host can give scripts its Java records as **struct values**: a script works on them as on its own structs (5.4),
+and they cross to Java and back by copy.
+
+```java
+Engine.builder()
+    .declareStruct(Stats.class)                 // the struct 'Stats': its fields are the record's components
+    .declareStruct(SpawnPoint.class, "Spawn")   // the struct 'Spawn'
+    .mapRecord(Position.class, "vec3")          // Position(float x, float y, float z) is a vec3
+    .declareClass(Hero.class)                   // whose methods take and return Position and Stats
+```
+
+- `declareStruct` makes a record an **engine struct type**: a struct of every module and snippet of the engine's VMs,
+  named by the record's simple name or the name given, whose fields are the record's components, in order. Scripts
+  build it with a construction (`Stats { hp: 10, mana: 5 }`), never with `new`. A type a module declares with the same
+  name hides it in that module.
+- `mapRecord` maps another record to an existing struct: a vector type, `quat`, or a struct declared with
+  `declareStruct`. Its components match the struct's fields exactly, in name, order and type. Several records may map
+  to one struct, so a host can keep its own vector class, or use two libraries' ones.
+- A component's type is `int`, `float`, `boolean` or `String` (`i32`, `f32`, `bool`, and `string` or `string?` by the
+  nullness rules of 10.6), a declared class or Java enum (`T` or `T?`), or a record declared or mapped as a struct (its
+  struct, or an `Option` of it when nullable). The limits of 5.4 hold. A record class is declared once: as a class,
+  as a struct or as a mapping. The engine checks all this when it is built.
+- A struct's **primary record** is the record of its `declareStruct`, or for a vector type or `quat` the first record
+  mapped to it. The host receives and gives that record wherever it handles a script's struct value: exported
+  functions, snippets and global variables (below, 11.1, 11.2).
+
+**Records are not classes to scripts.** A record declared or mapped as a struct is never a Java class type in scripts:
+`new Position(1.0, 2.0, 3.0)` and the type pattern `Position p` name an unknown type, and none of the record's methods
+is visible. Scripts see only its struct.
+
+**Crossing.** Wherever the signature of a visible Java member, or of a host function, names such a record, scripts
+see its struct:
+
+- **from Java** (a result, a field read): the record's accessors are called, one per component, at every depth, and
+  the struct holds their values. Nothing is allocated.
+- **to Java** (an argument, a field write): a new record is built through its canonical constructor, nested records
+  first. This is the one place a struct allocates: one record per struct and nested struct, per crossing. A host that
+  wants to avoid it offers methods with primitive parameters.
+
+```
+let probe = new Probe();
+probe.moveTo(vec3(1.0, 2.0, 3.0));        // Probe.moveTo(Position) receives a new Position
+let position = probe.position();          // Probe.position() returns a Position: a vec3 in the script
+print(position.y);
+```
+
+A record's constructor and accessors are Java code: an exception one of them throws traps with `java exception` at the
+line of the script call (15). A record that is `null` where Java declares it non-null, the record itself or one of
+its components, traps with `java returned null` there.
+
+**Nullable records.** A record type in a position that may be `null` (10.6) is an `Option` of its struct in scripts:
+from Java, `null` is `None` and a record is `Some` of its struct; to Java, `None` is `null` and `Some(s)` a new record.
+A Java parameter or field of such a type also accepts a plain struct, as `Some` of it (4.3). A nullable record
+component is a field of type `Option<S>`.
+
+```
+probe.aim(None);                          // Probe.aim(@Nullable Position)
+probe.aim(vec3(1.0, 2.0, 3.0));           // the same as Some(vec3(1.0, 2.0, 3.0))
+match probe.maybePosition(true) {         // returns @Nullable Position
+    Some(position) => print(position),
+    None => print("nowhere"),
+}
+```
+
+**Fields read from Java.** A struct read from a Java field is a copy of the record the field holds, so its fields are
+not places: `settings.origin.x = 1.0;` is a compile error (`cannot assign to a field of 'vec3', a struct read from
+Java; assign the whole value`), and so is `settings.origin.x += 1.0;`. Assign the whole field, which builds a new
+record: `settings.origin = vec3(1.0, settings.origin.y, settings.origin.z);` or `settings.origin += v;`.
+
+**Overloads.** Overload resolution (10.4) treats a record parameter as its struct: two overloads that differ only by
+two records mapped to `vec3` are ambiguous for a `vec3` argument.
+
+**The host's side.** The host calls an exported function (`vm.function`, `vm.call`) whose parameters and result are
+scalar types, declared classes or structs with a primary record, passing and receiving the primary records. An
+exported function whose signature holds a sum type, an `Option`, a `Result`, a struct declared by a script, or a struct
+without a primary record (a vector type no record is mapped to) cannot be called by the host, which gets an
+`IllegalArgumentException` naming the type; scripts still call it. Host functions take and return records (11.1),
+snippets return them (11.2), and global variables may hold them (11.1).

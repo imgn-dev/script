@@ -4,8 +4,8 @@
 
 `print(value)` writes the text form of an `i32`, `f32`, `bool` or `string` value (6.10) to the VM's print sink, which
 the host provides, as one call of the sink. The text may itself contain line breaks (`print("a\nb")`). Java
-references and `string?` values have no text form and cannot be printed (6.10). From M4 `print` also accepts any type
-with a `toString` method.
+references and `string?` values have no text form and cannot be printed (6.10). *(M4)* `print` also prints the vector
+types, and the structs and sum types that define `toString`.
 
 ### 14.2 Numbers *(M1)*
 
@@ -19,8 +19,9 @@ with a `toString` method.
 | `f32.minPositive`      | the smallest positive normal value, `1.1754944E-38`                         |
 | `f32.epsilon`          | the difference between 1.0 and the next larger `f32`, 2⁻²³ (`1.1920929E-7`) |
 
-These are constants, not functions: `i32.max()` is a compile error. On an `f32` value, `x.isNaN()` returns whether `x`
-is NaN, and `x.isFinite()` whether it is neither infinite nor NaN.
+These are constants, not functions: `i32.max()` is a compile error. *(M4)* They are also patterns, negated or not (8.2):
+`i32.max` and `-f32.infinity` match those values. `i32.parse` and `f32.parse` read numbers from text (6.8).
+On an `f32` value, `x.isNaN()` returns whether `x` is NaN, and `x.isFinite()` whether it is neither infinite nor NaN.
 
 No operation exposes the sign or payload bits of a NaN: comparisons treat every NaN alike, `string(...)` gives `NaN`,
 and there is no bit-level conversion.
@@ -49,16 +50,77 @@ bit for bit) evaluated in double precision and rounded once to `f32`.
 
 ### 14.4 Vectors and quaternions *(M4)*
 
-`vec2`, `vec3`, `vec4` are built-in structs of `f32` fields `x`, `y`, `z`, `w`. Construction `vec3(1.0, 2.0, 3.0)`;
-component-wise `+ - * /`, scaling by `f32` on either side, unary `-`, `dot`, `cross` (`vec3`), `length`,
-`lengthSquared`, `normalized`, `distance`, `lerp`.
+`vec2`, `vec3` and `vec4` (fields `x`, `y`, `z`, `w`, in that order) and `quat` (fields `x`, `y`, `z`, `w`) are
+built-in structs of `f32` fields. Everything of 5.4 applies to them: their fields are places in a `var`, `==`
+compares them with IEEE comparisons, they have struct patterns (`vec2 { x: 0.0, .. }`), they may be fields of other
+types and constants. Their names are predeclared types (3.2), and scripts cannot add methods or operators to them.
 
-**Quaternions are included, matrices are not.** `quat` (fields `x`, `y`, `z`, `w`) is a built-in struct with
-construction from an axis and angle, multiplication, `conjugate`, `normalized`, rotation of a `vec3`, and `slerp`:
-rotating and turning things toward targets is everyday gameplay logic, and a quaternion is four `f32` that scalarise
-as cheaply as a `vec4`. Matrices are left out: composing transforms is the host engine's work, a `mat4` would be
-sixteen scalars in every local, parameter and column, and a host that wants matrix operations in scripts can expose
-them as Java methods on its own matrix class.
+| Form                                            | Types                              | Result                                    |
+|-------------------------------------------------|------------------------------------|-------------------------------------------|
+| `vec3(x, y, z)`, `vec3 { x: .., y: .., z: .. }` | `f32` values (likewise each type)  | construction                              |
+| `a + b`, `a - b`, `a * b`, `a / b`              | two vectors of one size            | component by component                    |
+| `a * s`, `s * a`, `a / s`                       | a vector and an `f32`              | each component times, or divided by, `s`  |
+| `-a`                                            | a vector or a `quat`               | each component negated                    |
+| `a.dot(b)`                                      | two vectors of one size            | `f32`                                     |
+| `a.cross(b)`                                    | two `vec3`                         | `vec3`                                    |
+| `a.lengthSquared()`, `a.length()`               | a vector                           | `f32`                                     |
+| `a.normalized()`                                | a vector or a `quat`               | the same type                             |
+| `a.distance(b)`                                 | two vectors of one size            | `f32`                                     |
+| `a.lerp(b, t)`                                  | two vectors of one size, an `f32`  | the same type                             |
+| `quat.fromAxisAngle(axis, angle)`               | a `vec3`, an `f32` (radians)       | `quat`                                    |
+| `q * r`                                         | two `quat`                         | the Hamilton product                      |
+| `q.conjugate()`                                 | a `quat`                           | `quat`                                    |
+| `q.rotate(v)`                                   | a `quat`, a `vec3`                 | `vec3`                                    |
+| `q.slerp(r, t)`                                 | two `quat`, an `f32`               | `quat`                                    |
+
+The computed members are methods, called with parentheses: `v.length()`, unlike a string's `s.length`, which reads its
+stored count (`v.length` alone is a compile error). Compound assignment works for every operator of the table whose
+result has the place's type: `position += velocity * dt;`, `v *= 2.0;`, `q *= r;`. No other operator is defined: not
+`%`, `<` or `s / a`, and on a `quat` only `-q` and `q * r`. The text form is the type's name and its components,
+`vec3(1.0, 2.0, 3.0)` (6.10), so vectors print and interpolate.
+
+```
+var position = vec2(1.0, 1.0);
+position += vec2(0.5, -1.0) * 2.0;
+print(position);                                  // vec2(2.0, -1.0)
+print(vec3(3.0, 4.0, 0.0).length());              // 5.0
+let quarterTurn = quat.fromAxisAngle(vec3(0.0, 0.0, 1.0), math.pi / 2.0);
+print(quarterTurn.rotate(vec3(1.0, 2.0, 3.0)));   // vec3(-1.9999998, 1.0000001, 3.0)
+```
+
+**Exact definitions.** Every operation is a sequence of `f32` operations, each rounded once and evaluated left to
+right, and calls of the functions of 14.3, so every result is the same, bit for bit, on every machine. Sums associate
+to the left: `p + q + r` is `(p + q) + r`. With `ac`, `bc` the components of `a` and `b`:
+
+- `a + b`, `a - b`, `a * b`, `a / b`: per component `ac + bc`, `ac - bc`, `ac * bc`, `ac / bc`; `a * s` is `ac * s`,
+  `s * a` is `s * ac`, `a / s` is `ac / s`, and `-a` is `-ac`.
+- `dot(b)`: `ax*bx + ay*by` for `vec2`, `ax*bx + ay*by + az*bz` for `vec3`, `ax*bx + ay*by + az*bz + aw*bw` for
+  `vec4` (and for the four components of `quat`, in `slerp`).
+- `lengthSquared()` is `a.dot(a)`; `length()` is `math.sqrt(a.lengthSquared())`, correctly rounded, with no scaling,
+  so it overflows to infinity beyond about `1.8E19`; `distance(b)` is `(a - b).length()`.
+- `normalized()`: with `l = a.length()`, `a` itself if `l == 0.0`, else each component divided by `l` (a NaN or
+  infinite length gives what the divisions give). For a `quat`, the length is that of its four components.
+- `lerp(b, t)`: per component `ac + (bc - ac) * t`, as `math.lerp`.
+- `cross(b)`: `(ay*bz - az*by, az*bx - ax*bz, ax*by - ay*bx)`.
+- `quat.fromAxisAngle(v, angle)`: `h = angle * 0.5`, `s = math.sin(h)`, then `(vx*s, vy*s, vz*s, math.cos(h))`. The
+  axis is used as given, and should have length one.
+- `q * r`: `x = qw*rx + qx*rw + qy*rz - qz*ry`, `y = qw*ry - qx*rz + qy*rw + qz*rx`,
+  `z = qw*rz + qx*ry - qy*rx + qz*rw`, `w = qw*rw - qx*rx - qy*ry - qz*rz`.
+- `conjugate()`: `(-qx, -qy, -qz, qw)`.
+- `rotate(v)`, for a unit `q`: `t = ((qy*vz - qz*vy) * 2.0, (qz*vx - qx*vz) * 2.0, (qx*vy - qy*vx) * 2.0)`, then
+  `v + t * qw + (qy*tz - qz*ty, qz*tx - qx*tz, qx*ty - qy*tx)`, component by component.
+- `slerp(r, t)`: `d` is the four-component dot product of `q` and `r`; if `d < 0.0`, `r` becomes `-r` and `d`
+  becomes `-d`; if `d > 0.9995`, the result is the component-wise `lerp` of the four components of `q` and `r`,
+  normalized; else `θ = math.acos(d)`, `s = math.sin(θ)`, `a = math.sin((1.0 - t) * θ) / s`,
+  `b = math.sin(t * θ) / s`, and each component is `qc*a + rc*b`.
+
+A host keeps its own vector classes: a Java record whose components match a vector type is mapped to it, and crosses
+as that vector (10.9).
+
+**Quaternions are included, matrices are not.** Rotating and turning things toward targets is everyday gameplay
+logic, and a quaternion is four `f32` that cost no more than a `vec4`. Matrices are left out: composing transforms is
+the host engine's work, a `mat4` would be sixteen values in every local, parameter and field, and a host that wants
+matrix operations in scripts can expose them as Java methods on its own matrix class.
 
 ### 14.5 Randomness *(M2)*
 

@@ -13,13 +13,15 @@ sees. There are four kinds:
 | host function         | `vm.defineFunction`, `Engine.Builder`         | call it                                          |
 
 Definitions made on the engine are shared by every VM of the engine, and a VM cannot redefine them. *(M3)* The Java
-classes the engine declares (10.1) are engine definitions too, each at the one-segment path of its script name: no
-other definition can take that path or extend it (`Monster.x`).
+classes the engine declares (10.1) are engine definitions too, each at the one-segment path of its script name, *(M4)*
+and so are its struct types (10.9): no other definition can take that path or extend it (`Monster.x`).
 
 The types of constants are `i32`, `f32`, `bool` and `string`. Variables may also have a declared Java class type, its
-nullable form, or `string?` *(M3)*; a variable of a nullable type may hold `null`, the others never do. The parameter
-and return types of host functions are `i32`, `f32`, `bool`, `string` and *(M3)* declared Java classes, all non-null:
-a Java method type says nothing about `null`, so a host function never takes or returns a nullable value.
+nullable form, or `string?` *(M3)*, or *(M4)* the type of a record declared or mapped as a struct (10.9), which scripts
+see as that struct; a variable of a nullable type may hold `null`, the others never do. The parameter and return types
+of host functions are `i32`, `f32`, `bool`, `string`, *(M3)* declared Java classes and *(M4)* records declared or mapped
+as structs, all non-null: a Java method type says nothing about `null`, so a host function never takes or returns a
+nullable value, and its records are plain structs, never `Option`s.
 
 **Paths and namespaces.** A definition's name is a **path**: one or more identifiers separated by `.`, such as `gold`,
 `character.current.MOD` or `dice.roll`. No segment may be a keyword or `_`, and the first may not be a predeclared name
@@ -49,6 +51,18 @@ hides them. A snippet (11.2) has no module scope: it sees its own locals, then t
 'character.current.level' because it is read-only`). A global variable's value is VM state: every module and snippet
 sees the same variable, and a value one assigns is what the next one reads.
 
+*(M4)* **Variables of struct types.** The host defines one with the type of a record declared or mapped as a struct
+(`vm.defineVariable("world.spawn", ScriptType.of(Position.class), new Position(1, 2, 3))`), and reads and writes it
+as a record of that class. Scripts see its struct: they read it whole or field by field, and assign it whole or, when
+it is not read-only, field by field at any depth. The fields of a read-only one are read-only too (`cannot assign to
+'world.spawn.x' because it is read-only`).
+
+```
+world.spawn.y = 7.5;                    // world.spawn: vec3, through the record Position
+world.spawn += vec3(1.0, 0.0, 0.0);
+let copy = world.spawn;
+```
+
 **Constants.** Each use of a global constant compiles to its value, as for a script's `const`, so it may appear in a
 constant expression (5.2) and costs nothing at run time. An `f32` constant is compared by its bits (every NaN is one
 value, and `-0.0` differs from `0.0`) when the host redefines it.
@@ -59,10 +73,13 @@ a value (`let f = dice.roll;` is a compile error), and a call of it is not a con
 call back into the VM, for example to call a script function; a trap in that nested call passes through the host
 function unchanged. An exception it throws traps with `java exception` at the line of the script call, and a `null`
 it returns for a `string` or a Java class traps with `java returned null` there, so no `null` reaches script code
-(section 15).
+(section 15). *(M4)* A struct argument goes to the host function as a new record, and a record it returns
+is read into a struct, as for a Java method (10.9); a `null` record it returns traps with `java returned null`, and
+an exception thrown by a record's constructor or accessor traps with `java exception`, at the line of the call.
 
 **Redefinition.** The host may define a path again while scripts run. With the same kind and signature (a variable's
-type and read-only flag, a constant's type and value, a function's parameter and return types), the definition is
+type and read-only flag, a constant's type and value, a function's parameter and return types; *(M4)* for a struct
+type, the record class that the host uses for it is part of the type), the definition is
 kept: a variable gets the new value, and a function's calls, from code installed before or after, go to the new
 implementation from the next call. Any other redefinition is rejected while an installed module uses the path, so
 installed code never sees a definition change type. When no module uses it, the old definition is retired and the
@@ -84,8 +101,8 @@ roll("1d20") + character.current.MOD >= 12
 A snippet is compiled in the global scope (11.1): it sees the global definitions, the predeclared names (`print`,
 `math`, `random`...) and its own locals, but no module's top-level names (a snippet in a module's scope comes with the
 console, M9). Its `let`, `var` and `const` declare locals of the snippet, which end with it. Every rule of a block
-applies unchanged: `fn` is a compile error, and so are `return` (a snippet is not a function) and `break` or `continue`
-outside a loop.
+applies unchanged: `fn` is a compile error, and so are *(M4)* `struct` and `enum` (a snippet uses the engine's struct
+types and the vector types), `return` (a snippet is not a function) and `break` or `continue` outside a loop.
 
 As in a block, every statement of a snippet ends with `;`, the last one included; only the trailing expression goes
 without. An assignment is a statement, not an expression, so a console line that only adds gold needs its `;`:
@@ -97,16 +114,19 @@ gold += 100     // error: expected ';', found end of file
 
 **Result.** The host states the type of result it expects:
 
-- a type: `i32`, `f32`, `bool` or `string`, and *(M3)* a declared Java class or the nullable form of one or of
-  `string`. The snippet must end with a trailing expression of a type assignable to it (4.4), which gives its result.
-  Another type is a compile error at the trailing expression (`the snippet must produce a value of type 'bool' but
-  produces 'i32'`), and a snippet without a trailing expression, or whose trailing expression has no value (a call of
-  `print`), is one at the end of its text (`... but produces no value`).
-- no value (`void`): the snippet is a block used as a statement, so its trailing expression must be a call, a block or
-  an `if`, and its value is discarded (6.6, 7).
+- a type: `i32`, `f32`, `bool` or `string`, *(M3)* a declared Java class or the nullable form of one or of `string`, or
+  *(M4)* a record declared or mapped as a struct (10.9), whose struct the snippet produces and which the host receives
+  as a new instance of that record class. The snippet must end with a trailing expression of a type assignable to it
+  (4.4), which gives its result. Another type is a compile error at the trailing expression (`the snippet must produce a
+  value of type 'bool' but produces 'i32'`), and a snippet without a trailing expression, or whose trailing expression
+  has no value (a call of `print`), is one at the end of its text (`... but produces no value`).
+- no value (`void`): the snippet is a block used as a statement, so its trailing expression must be a call, a block,
+  an `if` or *(M4)* a `match`, and its value is discarded (6.6, 7).
 - no stated type: a trailing expression with a value gives the result, whatever its type; otherwise, and for a trailing
   `if` without `else`, the snippet has no value. A value that is `null` alone has no type to give, and is E0254, as for
-  a variable without a type. A console evaluates `gold += 100; gold` this way.
+  a variable without a type. *(M4)* A struct with a primary record (10.9) is returned as a new instance of that
+  record; any other struct or sum type, an `Option` or a `Result` is a compile error at the trailing expression (`a
+  value of type 'Option<i32>' cannot be returned to the host`). A console evaluates `gold += 100; gold` this way.
 
 A snippet is evaluated as often as the host likes; it is compiled against the VM's definitions as they are when it is
 first evaluated. After the host retires a definition it uses (11.1), its next evaluation compiles it again, so a
