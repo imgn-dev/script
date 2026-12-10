@@ -3,13 +3,19 @@ package be.imgn.script.internal.codegen;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.lowering.Lowerer;
+import be.imgn.script.internal.patterns.CellFixtures;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
+import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.semantics.MemberFixtures;
@@ -41,6 +47,14 @@ class ModuleSizeCheckTest {
     /// The constant-pool entries of a Java member referenced (its reference, name and type, name, descriptor and one
     /// more) and of its owner class (the class and its name), as `ModuleSizeCheck` counts them.
     private static final int ENTRIES_OF_A_MEMBER_AND_ITS_OWNER = 7;
+
+    /// The types and the function the struct and sum type cases use: a struct of every register kind, and a sum
+    /// type whose variants share the pools.
+    private static final String STRUCT_DECLARATIONS = """
+            struct Wide { a: i32, b: f32, c: string, d: bool }
+            enum Event { Miss(i32), Hit { at: f32, by: string }, Idle }
+            fn made(n: i32) -> Wide { return Wide { a: n, b: f32(n), c: "${n}", d: n > 0 }; }
+            """;
 
     /// The nodes with the largest code: the estimate must still cover the real code of each.
     @ParameterizedTest
@@ -558,6 +572,448 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
+    /// `match` over calls that map exceptions to results (milestone 4 design 7.8): both outcomes bound, an unread
+    /// error, a declared error, a method without a result, a constructor, and guards, one of which several leaves
+    /// share. The estimate must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ if let Ok(l) = new Lookup(1) { print(match l.parse(\"x\") { Ok(n) => n, Err(_) => 0 }); } }",
+                "{ if let Ok(l) = new Lookup(1) { print(match l.parse(\"x\") { Ok(n) => n, Err(m) => m.length }); } }",
+                "{ if let Ok(l) = new Lookup(1) { match l.find(1) { Ok(b) if b.size > 1 => print(1), Ok(_) => print(2),"
+                        + " Err(e) => print(e.code()) } } }",
+                "{ if let Ok(l) = new Lookup(1) { match l.find(1) { Ok(_) | Err(_) if l.pick(1) == \"1\" => print(1),"
+                        + " _ => print(2) } } }",
+                "{ if let Ok(l) = new Lookup(1) { match l.check(1) { Ok() => print(1), Err(e) => print(e.code()) } } }",
+                "{ match new Lookup(2) { Ok(m) => print(m.pick(1)), Err(_) => print(0) } }",
+                "{ let o: Option<i32> = Some(1); let c = o != None;"
+                        + " print(match o { Some(1) | None if c => 1, _ => 2 }); }"
+            })
+    void theEstimateCoversTheRealCodeOfMatchOverResults(String text) {
+        var globals = MemberFixtures.mappingScope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Mapped calls whose `Result` is an ordinary value (milestone 4 design 3.3): stored and compared, discarded with
+    /// `let _` (an unread error), passed to a script function, and the operand of an equality. The estimate must
+    /// still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ if let Ok(l) = new Lookup(1) { let r = l.parse(\"x\"); print(r == Ok(1)); } }",
+                "{ if let Ok(l) = new Lookup(1) { let _ = l.parse(\"x\"); let _ = l.check(1);"
+                        + " let _ = new Lookup(2); } }",
+                "fn orZero(r: Result<i32, string>) -> i32 { return 0; }\n"
+                        + "{ if let Ok(l) = new Lookup(1) {"
+                        + " print(orZero(l.parse(\"x\")) + orZero(l.parse(\"y\"))); } }",
+                "{ if let Ok(l) = new Lookup(1) { print(1 + l.pick(1).length + if l.parse(\"x\") != Ok(1) { 1 }"
+                        + " else { 2 }); } }"
+            })
+    void theEstimateCoversTheRealCodeOfMappedCallsAsValues(String text) {
+        var globals = MemberFixtures.mappingScope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// A function that returns a mapped call's `Result` writes its scalars to the return registers after the call's
+    /// materialisation (milestone 4 design 7.4, 7.8). The estimate of its body must still cover its real code.
+    @Test
+    void theEstimateCoversTheRealCodeOfAReturnedMappedCall() {
+        var globals = MemberFixtures.mappingScope();
+        var text = "fn parse(l: Lookup, s: string) -> Result<i32, string> { return l.parse(s); }";
+        var function = lower(text, globals).functions().getFirst();
+        var body = new BoundStatement.BlockStatement(function.body());
+
+        assertThat(ModuleSizeCheck.estimateBytes(body))
+                .isGreaterThanOrEqualTo(methodCodeLength(text, globals, "parse"));
+    }
+
+    /// Matches by type and by Java enum constant (milestone 4 design 7.7): `instanceof` tests, bindings cast to
+    /// their class, the constants' static fields. The estimate must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let s: Shape = new Circle(); print(match s { Circle c => 1, Square q => 2, Triangle t => 3 }); }",
+                "{ let c = Compass.NORTH; print(match c { Compass.NORTH => 1, Compass.SOUTH => 2 }); }",
+                "{ let o: Option<Shape> = Some(new Square()); if let Some(Square q) = o { print(1); } }"
+            })
+    void theEstimateCoversTheRealCodeOfTypeAndEnumTests(String text) {
+        var globals = javaPatternScope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// The classes type tests name and the enum constants enum tests read are entries of the constant pool.
+    @Test
+    void theEstimateCoversTheConstantPoolOfTypeAndEnumTests() {
+        var globals = javaPatternScope();
+        var text = """
+                fn sides(shape: Shape) -> i32 {
+                    return match shape { Circle c => 1, Square q => 2, Triangle t => 3 };
+                }
+                fn turn(compass: Compass) -> i32 {
+                    return match compass { Compass.NORTH => 1, Compass.SOUTH => 2 };
+                }
+                print(sides(new Triangle()) + turn(Compass.SOUTH));
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Matches on `f32` and `string` values (milestone 4 design 7.7): comparisons, calls of `Floats.identical`,
+    /// chains of `equals` tests, switches on hash codes and `compareTo` at range bounds. The estimate must still
+    /// cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let x = 1.5; print(match x { 0.0 => 1, -0.0 => 2, f32.nan => 3, 2.0..3.0 => 4, _ => 0 }); }",
+                "{ let x = 1.5; print(match x { 1.5 => 1, 2.5 => 2, 3.0..=4.0 => 3, _ => 0 }); }",
+                "{ let s = \"a\"; print(match s { \"a\" => 1, \"b\" => 2, _ => 0 }); }",
+                "{ let s = \"a\"; print(match s { \"Aa\" => 1, \"BB\" => 2, \"c\" => 3, \"d\" => 4, _ => 0 }); }",
+                "{ let s = \"a\"; print(match s { \"a\"..\"n\" => 1, \"n\"..=\"z\" => 2, _ => 0 }); }",
+                "{ let s: string? = \"a\"; print(match s { null => 0, \"a\" => 1, \"b\" => 2, \"c\" => 3, _ => 4 }); }"
+            })
+    void theEstimateCoversTheRealCodeOfFloatAndStringTests(String text) {
+        var statement = lower(text).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement)).isGreaterThanOrEqualTo(initializerCodeLength(text));
+    }
+
+    /// The literals and bounds of `f32` and `string` patterns are constants of the pool, which no other code of
+    /// the module loads.
+    @Test
+    void theEstimateCoversTheConstantPoolOfFloatAndStringPatterns() {
+        var text = new StringBuilder("fn word(s: string) -> i32 {\n    return match s {\n");
+        for (var index = 0; index < 50; index++) {
+            text.append("        \"w")
+                    .append(index)
+                    .append("\" => ")
+                    .append(index)
+                    .append(",\n");
+            text.append("        \"r")
+                    .append(index)
+                    .append("a\"..\"r")
+                    .append(index)
+                    .append("b\" => 0,\n");
+        }
+        text.append("        _ => -1,\n    };\n}\nfn ratio(x: f32) -> i32 {\n    return match x {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("        ")
+                    .append(index)
+                    .append(".25 => ")
+                    .append(index)
+                    .append(",\n");
+        }
+        text.append("        _ => -1,\n    };\n}\nprint(word(\"w1\") + ratio(1.25));\n");
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text.toString(), GlobalScope.EMPTY))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Records read from Java (milestone 4 design 8.2): results taken apart, a nested and a nullable component, a
+    /// nullable result, field reads, and a mapped call whose `Ok` is a record. The estimate must still cover their
+    /// real code: each accessor call weighs as a Java call.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let s = new Survey(); let m = s.mark(); print(m.x + s.mark().y); }",
+                "{ let s = new Survey(); let p = s.plot(); print(p.label); }",
+                "{ let s = new Survey(); print(match s.maybeMark() { Some(m) => m.z, None => 0.0 }); }",
+                "{ let s = new Survey(); if let Some(w) = s.waypoint { print(w.x + s.origin.y); } }",
+                "{ let s = new Survey(); print(match s.locate(\"a\") { Ok(m) => m.x, Err(_) => 0.0 }); }"
+            })
+    void theEstimateCoversTheRealCodeOfRecordsFromJava(String text) {
+        var globals = RecordFixtures.scope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Each accessor a module calls is a member reference of the constant pool, and each record class a class.
+    @Test
+    void theEstimateCoversTheConstantPoolOfRecordAccessors() {
+        var globals = RecordFixtures.scope();
+        var text = """
+                let survey = new Survey();
+                let plot = survey.plot();
+                let next = match plot.next { Some(m) => m.x, None => 0.0 };
+                let found = match survey.locate("a") { Ok(m) => m.y, Err(_) => 0.0 };
+                let maybe = match survey.maybeMark() { Some(m) => m.z, None => 0.0 };
+                print("${plot.label} ${next} ${found} ${survey.origin} ${maybe}");
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Records built for Java (milestone 4 design 8.2): arguments of a method, a constructor and a mapped call,
+    /// nested and nullable records, a tag known or not, and field writes. The estimate must still cover their real
+    /// code: each construction weighs as a Java call, its components as nodes.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let s = new Survey(); s.moveTo(vec3(1.0, 2.0, 3.0)); }",
+                "{ let a = vec3(1.0, 2.0, 3.0); let s = new Survey(a); "
+                        + "s.survey(Plot { label: \"p\", at: a, next: Some(a) }); }",
+                "{ let s = new Survey(); let o: Option<vec3> = None; s.aim(o); s.aim(None); s.aim(s.origin); }",
+                "{ let s = Survey.at(vec3(1.0, 2.0, 3.0)); s.origin = s.mark(); "
+                        + "s.waypoint = s.origin; s.origin += s.mark(); }",
+                "{ let s = new Survey(); print(match s.settle(s.origin) { Ok(x) => x, Err(_) => 0.0 }); }"
+            })
+    void theEstimateCoversTheRealCodeOfRecordsToJava(String text) {
+        var globals = RecordFixtures.scope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Each record constructor a module calls is a member reference of the constant pool, and each record class a
+    /// class.
+    @Test
+    void theEstimateCoversTheConstantPoolOfRecordConstructors() {
+        var globals = RecordFixtures.scope();
+        var text = """
+                let at = vec3(1.0, 2.0, 3.0);
+                let survey = new Survey(at);
+                survey.survey(Plot { label: "p", at: at, next: Some(at) });
+                survey.aim(at);
+                survey.waypoint = None;
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Struct and sum type code (milestone 4 design 7.11): copies and comparisons weighed by their scalars, calls
+    /// whose results are read from the return registers, constructions, matches on tags (a `tableswitch`) and on
+    /// sparse `i32` literals and ranges (a `lookupswitch` and comparisons), an `if let` on an `Option` of a struct,
+    /// and vector operations expanded inline. The estimate must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ var w = Wide { a: 1, b: 1.5, c: \"c\", d: true }; let v = w; w.a += 1; print(w == v || w != v); }",
+                "{ let w = made(1); let v = made(w.a); print(\"${w.c}${v.b}\"); }",
+                "{ let e = Event.Hit { at: 1.5, by: \"b\" }; print(match e { Event.Miss(n) => n,"
+                        + " Event.Hit { at, .. } => i32(at), Event.Idle => 0 }); }",
+                "{ let e = Event.Miss(2); let f = if e == Event.Idle { e } else { Event.Hit { at: 0.5, by: \"x\" } };"
+                        + " print(f != e); }",
+                "{ let n = 7; print(match n { 0 | 1000 | 100000 => 0, 2..=9 | 20..=99 if n > 3 => 1,"
+                        + " i32.min..=-1 => 2, _ => 3 }); }",
+                "{ let o: Option<Wide> = Some(made(2)); if let Some(Wide { a, c, .. }) = o { print(\"${a}${c}\"); } }",
+                "{ let v = vec3(1.0, 2.0, 3.0); let q = quat(0.0, 0.0, 0.0, 1.0);"
+                        + " print(q.rotate(v).normalized() + v.cross(v) * v.dot(v) - -v / 2.0); }"
+            })
+    void theEstimateCoversTheRealCodeOfStructsAndSumTypes(String text) {
+        var module = STRUCT_DECLARATIONS + text;
+        var statement = lower(module).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement)).isGreaterThanOrEqualTo(initializerCodeLength(module));
+    }
+
+    /// A function returning a struct writes each of its scalars to the return registers (milestone 4 design 7.4):
+    /// the estimate of its body must still cover its real code.
+    @Test
+    void theEstimateCoversTheRealCodeOfAStructReturn() {
+        var function = lower(STRUCT_DECLARATIONS).functions().getFirst();
+        var body = new BoundStatement.BlockStatement(function.body());
+
+        assertThat(function.symbol().name()).isEqualTo("made");
+        assertThat(ModuleSizeCheck.estimateBytes(body))
+                .isGreaterThanOrEqualTo(methodCodeLength(STRUCT_DECLARATIONS, GlobalScope.EMPTY, "made"));
+    }
+
+    /// Each scalar of a struct module variable has a cell, a linkage constant of the class (milestone 4 design
+    /// 7.6): the estimate must still cover the real constant pool of many of them.
+    @Test
+    void theEstimateCoversTheConstantPoolOfStructModuleVariables() {
+        var text = new StringBuilder(STRUCT_DECLARATIONS);
+        for (var index = 0; index < 50; index++) {
+            text.append("var w").append(index).append(" = made(").append(index).append(");\n");
+            text.append("var e")
+                    .append(index)
+                    .append(" = Event.Miss(")
+                    .append(index)
+                    .append(");\n");
+        }
+        text.append("print(w49.c + \"${e49 == Event.Idle}\");\n");
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text.toString(), GlobalScope.EMPTY))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// The host bridge `f$host` of an exported function taking or returning structs (milestone 4 design 8.3, 7.11)
+    /// is weighed as a function: each accessor call and record construction as a Java call, each register read as
+    /// a transfer. The estimate must still cover its real code, and the constant-pool entries of a module of
+    /// bridged functions: nested and nullable records, scalars beside records, a record result and a scalar one.
+    @Test
+    void theEstimateCoversTheRealCodeAndConstantPoolOfBridges() {
+        var globals = RecordFixtures.scope();
+        var text = """
+                export fn moved(plot: Plot, by: vec3, steps: i32) -> Plot {
+                    return Plot { label: plot.label, at: plot.at + by * f32(steps), next: plot.next };
+                }
+                export fn sum(at: vec3) -> f32 { return at.x + at.y + at.z; }
+                export fn origin() -> vec3 { return vec3(0.0, 0.0, 0.0); }
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+        var bridges = new ArrayList<String>();
+        for (var function : lower(text, globals).functions()) {
+            var name = function.symbol().name();
+            if (name.endsWith(ScriptStacks.HOST_BRIDGE_SUFFIX)) {
+                bridges.add(name);
+                assertThat(ModuleSizeCheck.estimateBytes(new BoundStatement.BlockStatement(function.body())))
+                        .as(name)
+                        .isGreaterThanOrEqualTo(codeLength(model, name));
+            }
+        }
+
+        assertThat(bridges).containsExactly("moved$host", "sum$host", "origin$host");
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// The code that scalar expansion multiplies, which `CodeSizeEstimate` weighs exactly (milestone 4 design 7.11):
+    /// local declarations, assignments and whole-value assignments; literals, local, cell and register reads,
+    /// arithmetic, comparisons, the equality of structs, conversions, calls and block values as their operands;
+    /// cell writes; and the switches, range tests, leaves and trivial arms of decision trees. Each statement is
+    /// repeated after 300 constants and 300 locals, so that its constants need an `ldc_w` and its local accesses a
+    /// `wide`: the estimate of the repetitions must cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "let r# = x;",
+                "x = x + 7#0007 * x - x / (x | 1) % 7#0001 ^ ~x << 2 >>> 1;",
+                "y = -y * f32(x) + #.25 / y;",
+                "flag = !flag;",
+                "flag = (x < #) == (y >= #.5);",
+                "flag = (t == \"#\") != (t < \"#\");",
+                "flag = (ncell == t) == (ncell != null);",
+                "flag = w == made(#);",
+                "flag = q != vec3(y, y, #.5);",
+                "t = t + \"#\" + string(x) + string(y) + string(flag);",
+                "x = i32(y) + cell + wcell.a + g.count + i32(g.pos.x);",
+                "w = made(x + #);",
+                "wcell = w;",
+                "q = q + q * y;",
+                "x = { let b# = x + 1; b# * 2 };",
+                "let r# = ncell;",
+                "x = host.twice(x);",
+                "x = twice(x);",
+                "x = match x { 0 => 1, 1 => 2, 2 => 3, 3 => 4, 4 => 5, 5 => 6, 6 => 7, 7 => 8, 8 => 9, _ => # };",
+                "x = match x { 1 => 1, 1000 => 2, 1000000 => 3, 2000000 => 4, 3000000 => 5, _ => # };",
+                "x = match x { 100000..=199999 => 1, 200000..=299999 => 2, 300000..=399999 => 3, _ => # };",
+                "x = match e { Event.Miss(m) if m > x => m, Event.Hit { at, by } => i32(at) + by.length, _ => # };",
+                // Arms of nearly no code, so that the weights of the trees' bindings, switches, range tests and
+                // guards are measured nearly alone.
+                "match bg { Big { g0, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14,"
+                        + " g15, g16, g17, g18, g19, g20, g21, g22, g23, g24, g25, g26, g27, g28, g29 }"
+                        + " => { t = g29; } }",
+                "match m { Many.V0 => { x = 0; } Many.V1 => { x = 1; } Many.V2 => { x = 2; } Many.V3 => { x = 3; }"
+                        + " Many.V4 => { x = 4; } Many.V5 => { x = 5; } Many.V6 => { x = 6; } Many.V7 => { x = 7; }"
+                        + " Many.V8 => { x = 8; } Many.V9 => { x = 9; } Many.V10 => { x = 10; }"
+                        + " Many.V11(k) => { x = k; } Many.V12(r) => { t = r; } }",
+                "match x { 1 | 2 | 3 | 100000 | 200000 | 300000 | 400000 | 500000 => { x = 0; } _ => {} }",
+                "match x { -2147483648..=-1000000 | 1000000..=2000000 | 3000000..=4000000 => { x = 0; } _ => {} }",
+                "match m { Many.V11(_) | Many.V12(_) if x > 1 => { x = 1; } _ => {} }"
+            })
+    void theEstimateCoversTheRealCodeOfExactlyWeighedNodes(String statement) {
+        var globals = exactlyWeighedScope();
+        var none = exactlyWeighedModule(statement, 0);
+        var many = exactlyWeighedModule(statement, 50);
+
+        var estimated = functionEstimate(many, globals, "many") - functionEstimate(none, globals, "many");
+        var real = methodCodeLength(many, globals, "many") - methodCodeLength(none, globals, "many");
+
+        assertThat(estimated).as("estimated %d, real %d", estimated, real).isGreaterThanOrEqualTo(real);
+    }
+
+    /// The register writes of a struct return, each of a local read with a `wide`, after 300 constants so that the
+    /// registers' constant needs an `ldc_w`, are weighed exactly: the estimate must still cover their real code.
+    @Test
+    void theEstimateCoversTheRealCodeOfRegisterWrites() {
+        var text = new StringBuilder("struct Big { f0: f32");
+        var fields = new StringBuilder("f0: v");
+        for (var field = 1; field < 100; field++) {
+            text.append(", f").append(field).append(": f32");
+            fields.append(", f").append(field).append(": v");
+        }
+        text.append(" }\nfn constants() {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    print(").append(index).append(".5);\n");
+        }
+        text.append("}\nfn big(f: f32) -> Big {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    let filler").append(index).append(" = f;\n");
+        }
+        text.append("    let v = f;\n    return Big { ").append(fields).append(" };\n}\n");
+
+        assertThat(functionEstimate(text.toString(), GlobalScope.EMPTY, "big"))
+                .isGreaterThanOrEqualTo(methodCodeLength(text.toString(), GlobalScope.EMPTY, "big"));
+    }
+
+    /// A function beyond 32767 bytes, which the Class-File API builds with long jumps (a `goto_w`, or an inverted
+    /// jump over one), passes the size check, verifies, and its estimate with long jumps covers its real code. Its
+    /// 300 first locals make every later local access `wide`, as the estimate assumes.
+    @Test
+    void theLongJumpEstimateCoversTheRealCodeOfALargeFunction() {
+        var text = new StringBuilder("fn large(dt: f32, n: i32) -> vec3 {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    let filler").append(index).append(" = n;\n");
+        }
+        text.append("    var p = vec3(0.0, 0.0, 0.0);\n    let vel = vec3(1.0, 2.0, 3.0);\n    var i = 0;\n");
+        text.append("    while i < n {\n        if dt > 0.0 {\n");
+        for (var index = 0; index < 400; index++) {
+            text.append("            p = p + vel * dt;\n");
+        }
+        text.append("        } else {\n            p = match n { 0 => p, _ => -p };\n        }\n");
+        text.append("        i += 1;\n    }\n    return p;\n}\n");
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", GlobalScope.EMPTY);
+        assertThat(result.diagnostics()).isEmpty();
+        var bytes = result.classes().getFirst().classBytes();
+        var real = codeLength(ClassFile.of().parse(bytes), "large");
+        var function = lower(text.toString()).functions().getFirst();
+        var estimate = CodeSizeEstimate.of(new BoundStatement.BlockStatement(function.body()));
+
+        assertThat(real).isGreaterThan(CodeSizeEstimate.SHORT_JUMP_CODE_LIMIT);
+        assertThat(estimate.longJumpBytes()).isGreaterThanOrEqualTo(real);
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
+    }
+
     @Test
     void tooManyModuleVariablesForOneClassGetADiagnostic() {
         var text = new StringBuilder();
@@ -570,6 +1026,74 @@ class ModuleSizeCheckTest {
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
                 .containsExactly("module is too large to compile: it has too many distinct constants");
+    }
+
+    /// Returns a scope declaring a sealed interface whose permitted classes are all declared, and a Java enum.
+    private static GlobalScope javaPatternScope() {
+        return TypeFixtures.scopeDeclaring(
+                CellFixtures.SHAPE,
+                CellFixtures.CIRCLE,
+                CellFixtures.SQUARE,
+                CellFixtures.TRIANGLE,
+                TypeFixtures.COMPASS);
+    }
+
+    /// Returns a scope with a host function `host.twice`, an `i32` global `g.count` and a `vec3` global `g.pos`.
+    private static GlobalScope exactlyWeighedScope() {
+        var engine = Engine.builder()
+                .mapRecord(RecordFixtures.Mark.class, "vec3")
+                .defineFunction("host.twice", MethodHandles.identity(int.class))
+                .build();
+        var vm = engine.newVm(_ -> {});
+        vm.defineVariable("g.count", ScriptType.I32, 0);
+        vm.defineVariable("g.pos", ScriptType.of(RecordFixtures.Mark.class), new RecordFixtures.Mark(1, 2, 3));
+        return ApiAccess.factory().runtimeOf(vm).globals().scope();
+    }
+
+    /// Returns a module whose function `many` repeats `statement`, its `#` replaced by the index of the repetition,
+    /// `repetitions` times after 300 locals, and whose function `constants` first uses 300 constants.
+    private static String exactlyWeighedModule(String statement, int repetitions) {
+        var text = new StringBuilder(STRUCT_DECLARATIONS);
+        text.append("enum Many { V0, V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11(i32), V12(string) }\n");
+        text.append("struct Big { g0: string");
+        for (var field = 1; field < 30; field++) {
+            text.append(", g").append(field).append(": string");
+        }
+        text.append(" }\nfn big(s: string) -> Big { return Big { g0: s");
+        for (var field = 1; field < 30; field++) {
+            text.append(", g").append(field).append(": s");
+        }
+        text.append(" }; }\n");
+        text.append("var cell = 0;\nvar ncell: string? = \"s\";\nvar wcell = made(0);\n");
+        text.append("fn twice(n: i32) -> i32 { return n * 2; }\n");
+        text.append("fn constants() {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    print(").append(index).append(".5);\n");
+        }
+        text.append("}\nfn many(n: i32, f: f32, s: string) -> i32 {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    let filler").append(index).append(" = n;\n");
+        }
+        text.append("    var x = n;\n    var y = f;\n    var flag = n > 0;\n    var t = s;\n    var w = made(n);\n");
+        text.append("    var e = Event.Miss(n);\n    var q = vec3(f, f, f);\n    let bg = big(s);\n");
+        text.append("    let m = Many.V12(s);\n");
+        for (var index = 0; index < repetitions; index++) {
+            text.append("    ")
+                    .append(statement.replace("#", Integer.toString(index)))
+                    .append('\n');
+        }
+        return text.append("    return x + w.a + i32(q.x) + t.length + i32(y);\n}\n")
+                .toString();
+    }
+
+    /// Returns the estimate of the body of the function `name` of the module `text`.
+    private static int functionEstimate(String text, GlobalScope globals, String name) {
+        for (var function : lower(text, globals).functions()) {
+            if (function.symbol().name().equals(name)) {
+                return ModuleSizeCheck.estimateBytes(new BoundStatement.BlockStatement(function.body()));
+            }
+        }
+        throw new AssertionError("no function " + name);
     }
 
     private static int estimate(String text, GlobalScope globals) {
@@ -585,7 +1109,7 @@ class ModuleSizeCheckTest {
         var bag = new DiagnosticBag(source);
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         assertThat(bag.hasErrors()).isFalse();
-        return Lowerer.lower(module);
+        return Lowerer.lower(module, globals.javaClasses().structRecords());
     }
 
     private static String literalOf(Type type) {
@@ -595,6 +1119,17 @@ class ModuleSizeCheckTest {
             case BOOL -> "true";
             default -> "\"s\"";
         };
+    }
+
+    private static int methodCodeLength(String text, GlobalScope globals, String methodName) {
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+        var method = model.methods().stream()
+                .filter(candidate -> candidate.methodName().stringValue().equals(methodName))
+                .findFirst()
+                .orElseThrow();
+        return method.findAttribute(Attributes.code()).orElseThrow().codeLength();
     }
 
     private static int initializerCodeLength(String text) {
@@ -612,5 +1147,15 @@ class ModuleSizeCheckTest {
             }
         }
         return length;
+    }
+
+    /// Returns the length of the code of the method `methodName` of `model`.
+    private static int codeLength(ClassModel model, String methodName) {
+        for (var method : model.methods()) {
+            if (method.methodName().equalsString(methodName)) {
+                return method.findAttribute(Attributes.code()).orElseThrow().codeLength();
+            }
+        }
+        throw new AssertionError("no method " + methodName);
     }
 }

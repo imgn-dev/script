@@ -1,0 +1,17 @@
+// An engine struct nests a vector (a record mapped to 'vec3'), a nullable Java class and a nullable record, an
+// 'Option<vec3>'.
+let placement = Placement { label: "tower", at: vec3(1.0, 2.0, 3.0), owner: null, target: None };
+print(placement.label); // expect: tower
+print(placement.at); // expect: vec3(1.0, 2.0, 3.0)
+print(placement.owner == null); // expect: true
+match placement.target {
+    Some(target) => print(target),
+    None => print("no target"), // expect: no target
+}
+let guarded = Placement { label: "gate", at: vec3(0.0, 0.0, 0.0), owner: new Hero("Aria"), target: Some(vec3(0.0, 1.0, 0.0)) };
+if let Some(target) = guarded.target {
+    print(target.y); // expect: 1.0
+}
+if let owner = guarded.owner {
+    print(owner.name()); // expect: Aria
+}

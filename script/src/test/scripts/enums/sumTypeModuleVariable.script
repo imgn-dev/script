@@ -1,0 +1,12 @@
+// A sum type module variable: read by functions, assigned whole.
+enum State { Idle, Walking(f32), Talking { to: string } }
+var state = State.Walking(1.5);
+fn isWalking(speed: f32) -> bool {
+    return state == State.Walking(speed);
+}
+print(isWalking(1.5)); // expect: true
+state = State.Talking { to: "Brom" };
+print(isWalking(1.5)); // expect: false
+print(state == State.Talking { to: "Brom" }); // expect: true
+state = State.Idle;
+print(state == State.Idle); // expect: true

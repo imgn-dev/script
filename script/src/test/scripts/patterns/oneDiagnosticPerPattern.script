@@ -1,0 +1,10 @@
+// A pattern with several errors reports the first only, and its bindings report nothing more where they are used.
+fn describe(n: i32) -> string {
+    return match n {
+        "one" | 1.5 => "wrong", // expect error E0210: expected a value of type 'string', found 'i32'
+        i32.maximum..="z" => "unknown", // expect error E0230: 'i32' has no member 'maximum'
+        x | "two" => x.missing, // expect error E0210: expected a value of type 'string', found 'i32'
+        _ => "other",
+    };
+}
+print(describe(1));

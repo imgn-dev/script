@@ -4,7 +4,8 @@ import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BuiltinType;
 
-/// Emits calls of the built-in `print`: the value's text form goes to the VM's print sink (LANGUAGE.md 14.1).
+/// Emits calls of the built-in `print`: the value's text form goes to the VM's print sink
+/// (`docs/language/14-standard-library.md` 14.1).
 final class PrintEmitter {
 
     private final EmissionContext context;
@@ -29,7 +30,7 @@ final class PrintEmitter {
         RuntimeReferences.invokeVirtual(code, CompilerRuntime.VM_SERVICES_PRINT);
     }
 
-    /// Replaces the value on top of the stack by its canonical text form (LANGUAGE.md 6.10).
+    /// Replaces the value on top of the stack by its canonical text form (`docs/language/06-expressions.md` 6.10).
     private void emitConversionToText(BoundExpression value) {
         var type = value.type();
         if (type == BuiltinType.I32) {

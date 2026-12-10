@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.Statement.VariableDeclaration;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -36,15 +37,23 @@ final class ModuleVariableBinder {
         return List.copyOf(variables);
     }
 
-    /// Binds the declaration of a declared module variable: its initialiser, then its type.
+    /// Binds the declaration of a declared module variable: its initialiser, then its type. The type of an
+    /// initialiser that never completes is not one (E0282): the functions that use the variable are compiled,
+    /// though none of them can run before it gets a value, which it never does.
     BoundStatement bind(VariableDeclaration declaration) {
         var symbol = symbols.get(declaration);
         if (symbol == null) {
             throw new IllegalStateException("module variable '" + declaration.name() + "' was not declared");
         }
-        // Milestone 3 design 6.3 counts a module variable's initialiser among the positions that clear the flag.
-        var initializer = context.withStackEmpty(
-                false, () -> expressions.bindInitializer(declaration.initializer(), declaration.type()));
+        var initializer = expressions.bindInitializer(declaration.initializer(), declaration.type());
+        if (initializer.type() == NeverType.NEVER) {
+            context.report(
+                    DiagnosticCode.NEVER_TYPE_NOT_INFERRED,
+                    declaration.initializer().span(),
+                    declaration.name());
+            symbol.resolve(BuiltinType.ERROR);
+            return new BoundStatement.ModuleVariableDeclaration(symbol, initializer.value(), declaration.span());
+        }
         symbol.resolve(initializer.type());
         return new BoundStatement.ModuleVariableDeclaration(symbol, initializer.value(), declaration.span());
     }

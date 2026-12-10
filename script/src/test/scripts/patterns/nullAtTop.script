@@ -1,0 +1,9 @@
+// At the top of a pattern on a nullable value, a name matches only values that are not 'null'.
+fn describe(hero: Hero?) -> string {
+    return match hero {
+        found => found.name(),
+        null => "nobody",
+    };
+}
+print(describe(new Hero("Aria"))); // expect: Aria
+print(describe(null)); // expect: nobody

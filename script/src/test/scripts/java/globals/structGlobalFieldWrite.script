@@ -1,0 +1,15 @@
+// A field of a global variable of a struct type is a place: a module writes it, and the host and later modules see
+// the new value.
+// setup: variable world.spawn: Position = (1.0, 2.0, 3.0)
+// setup: variable stats: Stats = (10, 5)
+// module: writer
+world.spawn.y = 7.5;
+world.spawn.x += 1.0;
+stats.hp -= 3;
+// module: reader
+print(world.spawn); // expect: vec3(2.0, 7.5, 3.0)
+print(stats.hp); // expect: 7
+print(stats.mana); // expect: 5
+// snippet: Position
+world.spawn
+// expect: Position(2.0, 7.5, 3.0)

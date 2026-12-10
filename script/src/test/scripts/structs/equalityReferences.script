@@ -1,0 +1,11 @@
+// '==' compares Java objects in fields by identity.
+struct Slot { hero: Hero, rank: i32 }
+
+fn compare() {
+    let aria = new Hero("Aria");
+    let twin = new Hero("Aria");
+    print(Slot { hero: aria, rank: 1 } == Slot { hero: aria, rank: 1 }); // expect: true
+    print(Slot { hero: aria, rank: 1 } == Slot { hero: twin, rank: 1 }); // expect: false
+}
+
+compare();

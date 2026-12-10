@@ -6,9 +6,12 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /// The warm-up initialises every class a support method can initialise, whatever its arguments, and every class the
@@ -17,6 +20,34 @@ import org.junit.jupiter.api.Test;
 /// initialised, so the check runs in a fresh JVM: [ClassInitialisationProbe], which also fails if a path did not run
 /// as it should.
 class WarmUpCoverageTest {
+
+    /// The paths between scripts and the host that milestone 4 design 10.4 lists, each of which the warm-up runs and
+    /// [ClassInitialisationProbe] runs again deep in a recursion, marked in both by a comment `// warm-up: <path>`.
+    private static final List<String> MILESTONE_4_PATHS = List.of(
+            "struct-return",
+            "struct-method",
+            "operator",
+            "match-tag",
+            "match-int",
+            "match-string",
+            "match-float",
+            "match-java-type",
+            "match-java-enum",
+            "mapped-call-result",
+            "vector-math",
+            "parse",
+            "index-of",
+            "struct-module-variable",
+            "record-from-java",
+            "record-to-java",
+            "nullable-record",
+            "record-host-function",
+            "bridge-function",
+            "bridge-call",
+            "record-snippet",
+            "struct-global");
+
+    private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 
     @Test
     void noPathInitialisesAClassAfterTheWarmUp() throws IOException, InterruptedException, URISyntaxException {
@@ -40,6 +71,47 @@ class WarmUpCoverageTest {
         assertThat(lines.subList(start + 1, end))
                 .filteredOn(line -> line.contains("Initializing '"))
                 .isEmpty();
+    }
+
+    /// Each path of milestone 4 design 10.4 is marked in the warm-up's sources and in the probe's, so that a path
+    /// left out of either fails here rather than going unchecked.
+    @Test
+    void everyPathOfTheDesignIsWarmedUpAndProbed() throws IOException {
+        var root = Path.of(Objects.requireNonNull(
+                System.getProperty(SOURCE_ROOT_PROPERTY), SOURCE_ROOT_PROPERTY + " is set by script/pom.xml"));
+        var warmUp = Files.readString(root.resolve(sourcePath("main", RuntimeWarmUp.class)));
+        var probe = Files.readString(root.resolve(sourcePath("test", ClassInitialisationProbe.class)));
+
+        for (var path : MILESTONE_4_PATHS) {
+            var marker = "(?m)^\\s*// warm-up: " + Pattern.quote(path) + "\\s*$";
+            assertThat(warmUp).as("RuntimeWarmUp marks %s", path).containsPattern(marker);
+            assertThat(probe).as("ClassInitialisationProbe marks %s", path).containsPattern(marker);
+        }
+    }
+
+    /// Returns the path of the source file of the top-level class `type` under the source set `sourceSet`.
+    private static Path sourcePath(String sourceSet, Class<?> type) {
+        return Path.of(sourceSet, "java", type.getName().replace('.', File.separatorChar) + ".java");
+    }
+
+    /// The warm-up declares classes whose nullness it must not take from JSpecify's annotations: a host may run
+    /// the library without them, which it requires statically only, and the warm-up's modules must compile all
+    /// the same.
+    @Test
+    void theWarmUpRunsWithoutJSpecify() throws IOException, InterruptedException, URISyntaxException {
+        var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        var classPath = locationOf(BareClassPathProbe.class) + File.pathSeparator + locationOf(RuntimeWarmUp.class);
+        var process = new ProcessBuilder(java, "-cp", classPath, BareClassPathProbe.class.getName())
+                .redirectErrorStream(true)
+                .start();
+        var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(process.waitFor()).as(output).isZero();
+    }
+
+    private static String locationOf(Class<?> type) throws URISyntaxException {
+        return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI())
+                .toString();
     }
 
     private static int indexOfInitialisation(List<String> lines, Class<?> type) {

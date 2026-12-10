@@ -1,0 +1,12 @@
+// `s.indexOf(t)` is `None` when `t` does not occur in `s`, not `-1`.
+fn show(found: Option<i32>) -> string {
+    return match found { Some(index) => "Some(${index})", None => "None" };
+}
+{
+    let s = "banana";
+    print(show(s.indexOf("x"))); // expect: None
+    print(show(s.indexOf("bananas"))); // expect: None
+    print(show(s.indexOf("A"))); // expect: None
+    print(show("".indexOf("a"))); // expect: None
+    print(s.indexOf("x") == None); // expect: true
+}

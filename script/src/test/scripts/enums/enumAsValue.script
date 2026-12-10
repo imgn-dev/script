@@ -1,0 +1,3 @@
+// The name of a sum type is not a value.
+enum Direction { North, South }
+print(Direction); // expect error E0231: 'Direction' is an enum, not a value

@@ -1,0 +1,7 @@
+// 'normalized' divides each component by the length.
+print(vec2(3.0, 4.0).normalized()); // expect: vec2(0.6, 0.8)
+print(vec3(0.0, 0.0, -2.0).normalized()); // expect: vec3(0.0, 0.0, -1.0)
+print(vec4(1.0, 2.0, 2.0, 4.0).normalized()); // expect: vec4(0.2, 0.4, 0.4, 0.8)
+let v = vec2(1.0, 0.0 / 0.0);
+print(v.normalized()); // expect: vec2(NaN, NaN)
+print(vec2(1.0 / 0.0, 1.0).normalized()); // expect: vec2(NaN, 0.0)

@@ -10,10 +10,16 @@ test with it: `./mvnw test -pl script -Dtest='ScriptSuiteTest,FixtureClassesTest
 
 ## Layout
 
-One directory per language area (`arithmetic/`, `comparison/`, `literals/`...), one behaviour per file. A file is
-named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module
-name (an identifier that is not a keyword), because the file is loaded as a module of that name. Only `.script` files
-and this README may live under this directory.
+One directory per language area (`arithmetic/`, `comparison/`, `literals/`, `structs/` for struct declarations and
+values, `operators/` for the operators structs and sum types define, `enums/` for sum types, `options/` for `Option`
+values, `results/` for script `Result` values (`java/results/` for mapped Java calls), `unit/` for the empty type
+`()`, `never/` for code whose end cannot be reached, `patterns/` for the patterns of `match` and `if let`
+(`java/patterns/` for type patterns and Java enum constants), `match/` for `match` itself, `iflet/` for `if let` on
+script values (`java/iflet/` for Java values), `vectors/` for `vec2`, `vec3`, `vec4` and `quat`, their operators and
+their methods from `dot` to `slerp`...), one behaviour per file. A file is named for its behaviour in lower camel case,
+such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword),
+because the file is loaded as a module of that name.
+Only `.script` files and this README may live under this directory.
 
 ## Directives
 
@@ -30,7 +36,7 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// expect warning W0001: message`         | the same for a warning, optionally with `at line:column`                   |
 | `// expect trap: integer division by zero` | the program traps with this description, and the innermost script frame is on the comment's line |
 | `// module: name`                          | starts a new module section (see below)                                    |
-| `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `f32`, `bool`, `string`, `void` and `any` (see below) |
+| `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `f32`, `bool`, `string`, `void` and `any`, or a fixture record (see below) |
 | `// setup: variable PATH: TYPE = VALUE`   | the host defines a global variable (`vm.defineVariable`) (see below)       |
 | `// setup: readonly PATH: TYPE = VALUE`   | the host defines a read-only global variable (`vm.defineReadOnlyVariable`) |
 | `// setup: object PATH = CLASS(ARGS)`     | the host defines a global variable holding a new object of a fixture class (see below); `// setup: readonly object ...` a read-only one |
@@ -38,6 +44,8 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// setup: function FIXTURE [as PATH]`    | the host defines a fixture host function (`vm.defineFunction`) under its name or `PATH` (see below) |
 | `// setup: seed N`                        | the host seeds the VM's random generator (`vm.random().seed(N)`), `N` a decimal `long` |
 | `// setup: class CLASS OPTIONS`           | the file's engine declares the fixture class with these options (see below) |
+| `// setup: struct RECORD [as NAME]`       | the file's engine declares the fixture record as a struct, under its simple name or `NAME` (see below) |
+| `// setup: record RECORD as STRUCT`       | the file's engine maps the fixture record to the struct `STRUCT` (see below) |
 
 **Output.** Each call of `print` may print several lines: the printed text is split at every `\n`, empty lines
 included. `print("a\n")` prints `a` and an empty line. The expected lines are compared, in file order, with all the
@@ -55,13 +63,17 @@ diagnostics and traps are those of the file, and the source name is the file's p
 **Snippet sections.** A `// snippet: TYPE` line (alone on its line) starts a snippet section instead: its text,
 up to the next section line, is evaluated as a snippet in the VM, after the sections before it, as `vm.snippet` or
 `vm.evaluate` would. `TYPE` is the result it must produce: `i32`, `f32`, `bool` or `string`, `void` for a statement
-block, or `any` for no stated type (`vm.evaluate`). The runner prints the text form of the result as one output line,
-as `print` would, and nothing for a snippet without a value, so `// expect:` lines check results; an `any` snippet
-whose result is a Java object, which `print` rejects, fails the test. Diagnostics and traps are compared like a
-module's, at file lines; a trap's frame names the module `<snippet>`, and only its line is checked. Each section is
-compiled afresh, bypassing the snippet caches (their keys hold the text only), so caching is tested from Java
-(`SnippetsTest`, `SnippetCacheTest`), not here. A setup directive between two sections runs between them, so a later
-snippet shows what its text means after a redefinition.
+block, `any` for no stated type (`vm.evaluate`), or the simple name of a fixture record (see "Fixture records") for a
+value of its struct, returned as that record (`ScriptType.of(Position.class)`). The runner prints the text form of the
+result as one output line, as `print` would, and nothing for a snippet without a value, so `// expect:` lines check
+results. A record, which a typed snippet of a record or an `any` snippet whose value is a struct with a primary record
+returns, prints as its simple name and its components in order, each as a script prints a value of its type, a
+nested record the same way: `Position(1.0, 2.0, 3.0)`. A snippet whose result is any other Java object, or a record
+with a component of a class type (`Placement.owner`), which `print` rejects, fails the test. Diagnostics and traps
+are compared like a module's, at file lines; a trap's frame names the module `<snippet>`, and only its line is
+checked. Each section is compiled afresh, bypassing the snippet caches (their keys hold the text only), so caching is
+tested from Java (`SnippetsTest`, `SnippetCacheTest`), not here. A setup directive between two sections runs between
+them, so a later snippet shows what its text means after a redefinition.
 
 **Setup directives.** A setup directive stands alone on its line and defines a global, or seeds the VM's random
 generator, for the sections run after it, through the VM's public API. `PATH` is a global name, dotted or not
@@ -72,7 +84,13 @@ for a nullable type. A variable of a class type is either nullable and starts as
 setup: object PATH = CLASS(ARGS)` defines a variable of the fixture class `CLASS` holding a new object, made with
 the public constructor that takes the arguments `ARGS`, literals of `i32`, `f32`, `bool` and `string` separated by
 commas (`// setup: object hero = Hero("Aria")`, `// setup: object probe = Probe()`), and `// setup: readonly object
-PATH = CLASS(ARGS)` a read-only one. Constants are of type `i32`, `f32`, `bool` or `string` only. A definition the VM
+PATH = CLASS(ARGS)` a read-only one. Constants are of type `i32`, `f32`, `bool` or `string` only. A variable may also be
+of the type of a fixture record (see "Fixture records"), named by its simple name, never nullable (`Position?` is
+rejected), and its value is then a parenthesised list of the record's components in order, each written as for its
+type: a number, `true` or `false`, a quoted string, `null` for a component annotated `@Nullable`, `Hero("Aria")` for
+a component of a fixture class (as in `// setup: object`), and a nested record as a parenthesised list, or `null`
+when it is nullable: `// setup: variable placement: Placement = ("gate", (1.0, 2.0, 3.0), Hero("Aria"), null)`. The
+record is built when the file is read; the host defines the variable with `ScriptType.of(RECORD)`. A definition the VM
 rejects fails the test with the VM's exception. A directive is performed just before the module
 or snippet section that follows it runs, so it must come before the first line of code of its section, or between
 sections; in a file without section lines, all setup directives come before the code. A directive inside a
@@ -103,12 +121,19 @@ test. The fixtures are:
 | `probeReceive(Probe, string)` | gives the text to the probe                      |
 | `probeReceived(Probe) -> string` | what the probe received, in order, separated by `, ` |
 | `callingBack() -> Failing`  | a `Failing` whose `callBack(module, function)` calls that exported function of the VM, without arguments |
+| `spawnPoint() -> vec3`       | the record `Position(1, 2, 3)`                    |
+| `offset(vec3, f32) -> vec3`  | the record `Position` of each component of its first argument, received as a `Position`, plus the second |
+| `nullPosition() -> vec3`     | returns `null` for a `Position` (a `java returned null` trap) |
+| `statsOf(i32) -> Stats`      | the record `Stats(n, n * 2)`                      |
+| `resetSpawn()`               | sets the global variable `world.spawn` to `Position(0, 0, 0)` through `vm.variable`'s handle, while the script runs |
+| `spawnText() -> string`      | the text form of the record the global variable `world.spawn` holds, read through `vm.variable`'s handle while the script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]` |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
-under their simple names. They are small and deterministic. Scripts reach their objects through `// setup: object`,
-host functions and `new`, and use their members. A class marked *unmarked* is outside the package's `@NullMarked`
-scope (it carries `@NullUnmarked`), so the reference types of its members are nullable; in the others they are
-non-null unless annotated `@Nullable`.
+under their simple names, except those marked as declared only on request, which an engine declares only when a
+`// setup: class` directive names them. They are small and deterministic. Scripts reach their objects through
+`// setup: object`, host functions and `new`, and use their members. A class marked *unmarked* is outside the
+package's `@NullMarked` scope (it carries `@NullUnmarked`), so the reference types of its members are nullable; in
+the others they are non-null unless annotated `@Nullable`.
 
 | Class                        | What it is                                                                 |
 |------------------------------|----------------------------------------------------------------------------|
@@ -117,32 +142,66 @@ non-null unless annotated `@Nullable`.
 | `Hero`                       | `Hero(string name) extends Entity implements Named`, `copy() -> Hero` (a covariant override) |
 | `Villain`                    | `Villain(string name) extends BaseObject implements Named`: its only common superclass with `Entity` and `Hero` is undeclared; `lair()` returns an inaccessible class, seen as an opaque `Object` |
 | `Counter`                    | a mutable `int` field `value`, `Counter(int start)`, `increment()`, `add(int)`, `plus(int) -> Counter` (chaining), `get()`, `asLong() -> long`, a static factory `startingAt(int)` (throws above `LIMIT`) and a constant `LIMIT` (1000) |
-| `Probe`                      | `Probe()`, `receive(string)`, `receiveBoth(string, string)` (records `first+second`), `receiveAny(Object)` and `received() -> string`: what it received, in order, separated by `, ` |
+| `Probe`                      | `Probe()`, `receive(string)`, `receiveBoth(string, string)` (records `first+second`), `receiveAny(Object)` and `received() -> string`: what it received, in order, separated by `, `; records: `position() -> vec3` (`(1, 2, 3)`), `brokenPosition() -> vec3` (returns `null` though non-null), `maybePosition(bool) -> Option<vec3>` (`(4, 5, 6)`, or `null` for `false`), `placement() -> Placement` (`tower` at `(1, 2, 3)`, owned by a `Hero` `Aria`, heading to `(0, 1, 0)`), `brokenPlacement() -> Placement` (whose non-null `at` is `null`), `rotation() -> quat` (`(0, 0, 0.6, 0.8)`), `stats() -> Stats` (`(10, 5)`), `findPosition(string) -> vec3` (`(1, 2, 3)`; `NotFoundException` for `""`), `faulty() -> Faulty` (whose accessor throws); records to Java: `moveTo(vec3)` (records `moved to (x, y, z)`), `aim(Option<vec3>)` (records `aimed at (x, y, z)` or `aimed at nothing`), `aimWith(Option<vec3>, int)` and `aimWith(Option<vec3>, string)` (two overloads with the same script type first; record `aimed at ... with ` and the second argument), `mark(Option<vec3>)` and `mark(int)` (two overloads that differ in script type; record `marked (x, y, z)`, `marked nothing` or `marked number n`), `place(Placement)` (records `placed label at (x, y, z), owned by name, heading to (x, y, z)`, `nobody` and `nowhere` for `null`), `keep(Strict)` (records `kept value`), `locate(Position)` and `locate(AltPosition)` (two overloads of `vec3`, ambiguous) and `turn(quat) -> quat` (the conjugate) |
 | `Failing`                    | `Failing()`, `Failing(string reason)` (throws), `failUnchecked()`, `failChecked() -> int` (throws `IOException`), `failDeep(int depth)` (throws an exception without a stack trace), `callBack(string module, string function)` (calls that function of the VM for an object from `callingBack()`, fails otherwise) |
 | `Direction`                  | an enum, *unmarked*: `NORTH`, `EAST`, `SOUTH`, `WEST`, `degrees()`, `opposite()` |
+| `Lever`                      | an enum: `UP`, `DOWN`, and two constants scripts cannot write, `on` (a keyword) and `HELD$DOWN`, which the static `held()` returns |
 | `Nullness`                   | a generic class `Nullness<T extends Entity>`: `holding(string) -> Nullness`, `broken()` (whose non-null `leader` is null), `held()` (type variable result, nullable), fields `companion` (nullable) and `leader`, `maybeHero(bool)`, `maybeName(bool)`, `describe(Hero?)`, `name(Hero)`, `brokenHero()` (returns null though non-null) |
 | `Unannotated`                | *unmarked*: `Unannotated(string label)`, `label()`, `hero()`, `describe(Hero)` |
 | `Overloads`                  | overloaded members, each returning the Java signature that ran, such as `pick(Hero)` (`made()` for the constructor): constructors `Overloads()`, `(int)`, `(String)`, `(Entity)` and `(Named)`; `arity()`, `arity(int)`, `arity(int, int)`; `number(int)`, `number(float)`; `pick(Object)`, `pick(Entity)`, `pick(Hero)`; `show(String)`, `show(Entity)`; `meet(Named)`, `meet(Entity)`; `greet(Named)`, `greet(Tagged)`; `pair(Entity, Hero)`, `pair(Hero, Entity)`; `maybe(String?)`, `maybe(Hero)`; `either(String?)`, `either(Hero?)`; `describe(Hero?)`, `describe(Entity)`; `wide(long)`, `wide(double)`; `real(float)`, `real(double)`; statics `of(int)`, `of(String)`, `of(Entity)`, `of(Hero)` (`?` marks a `@Nullable` parameter) |
 | `Escapes`                    | a generic container `Escapes<E extends Entity>` with the members of the sandbox tests (milestone 3 design 9.3): `Escapes()`, `add(E)` (invisible: unsafe generic) and a field `item` of type `E` (read-only), `last() -> E`, `heroes() -> List<Hero>` (opaque) and static `size(List<?>)`, static `healthKey()` (an opaque `Key<Integer>`) and `set(Key<T>, T)` (invisible), `lastValue()`, `heroArray()` (an opaque `Hero[]`) and static `count(Hero[])`, `type()` (a `Class` as an opaque `Object`), `anything()` (a text as an opaque `Object`), static `load(String)` (a class by name, an opaque `Object`), `loader()` (invisible: a forbidden type), `hidden()`, `exposed()`, `subclassInstance()` (of the undeclared subclass `EscapesSubclass`, seen as `Escapes`, which overrides `hidden()`), fields `special` (an `EscapesSubclass?`, read as `Escapes?`), `disguise` (of the undeclared `Disguise extends Named`, read as `Named?`) and `sidekick` (of an inaccessible class, read-only), `names()` (a `List<String>`, opaque), statics `heroCount(List<Hero>)` and `boundedCount(L extends List<Hero>)` (invisible: unsafe generics), `countAll(Hero...)` (varargs), `inspect(Object)` (`object`) and `inspect(Class)` (invisible), `disguised()` (a `Disguise` named `Mask`, seen as `Named`) and `unmask(Disguise)`; it inherits `hatch()` from its undeclared superclass `EscapeHatch` and `route()` from its undeclared interface `EscapeRoute`, neither visible |
-| `Settings`                   | fields that scripts assign: `Settings()`, a static `volume` (5), `favourite` (an `Entity` named `rock`), `title` (`untitled`), a nullable `motto` (`null`), a `final` `version` (1), and `summary() -> string`, what Java sees: `title (motto), favourite: Class name`, `no motto` for `null`. Every file shares `volume`: set it before reading it |
+| `Settings`                   | fields that scripts assign: `Settings()`, a static `volume` (5), `favourite` (an `Entity` named `rock`), `title` (`untitled`), a nullable `motto` (`null`), `origin` (a `vec3` record `Position`, `(0, 0, 0)`), a nullable `waypoint` (an `Option<vec3>`, `null`), a `final` `version` (1), and `summary() -> string`, what Java sees: `title (motto), favourite: Class name`, `no motto` for `null`. Every file shares `volume`: set it before reading it |
 | `JavaNumbers`                | the Java primitives that are not script types: `JavaNumbers()`, fields `total` (`long`), `ratio` (`double`), `small` (`short`), `tiny` (`byte`), `letter` (`char`, `'A'`) and `scale` (`float`), `fields() -> string` (their values, the `char` as its number), `totalPlus(long) -> long`; statics `sum(long, long) -> long`, `quotient(double, double) -> double`, `echoShort`, `echoByte`, `echoChar` (return their argument), `showLong`, `showDouble`, `showFloat`, `showInt`, `showShort`, `showByte`, `showChar` (return the type and the value Java received, such as `long 5`, the `char` as its number) and a static `long` field `ticks`. Every file shares `ticks`: set it before reading it |
 | `GameException`              | a declared exception class (milestone 3 design 6.2), `GameException(string message, int code)`, `code()`, `reason()` (the message); its undeclared subclasses `NotFoundException` (code 404) and `RuleException` (code 400) are mapped by `map` options, as are the undeclared `BadInputException` (with a message), `QuietException` (without one) and `GarbledException` (whose `getMessage()` throws) |
-| `Quests`                     | members that throw, for `map` options: `Quests(int level)` (`RuleException` unless positive), `level()`, static `parse(string) -> int` (`QuietException` for `""`, `BadInputException` `not a number: TEXT`), `find(string) -> string` (`the dragon's lair` for `dragon`, `RuleException` for `king`, `NotFoundException` `no quest named NAME` otherwise), `hero(string) -> Hero` (`NotFoundException` for `""`), `launch(int)` (`RuleException` `cannot launch at N` below 0, `QuietException` at 0, the unmapped `IllegalStateException` above 100), `launched() -> string` (the steps launched, separated by `, `), `pick(int) -> string` and `pick(string) -> string` (`quest X`; `BadInputException` for a negative index or `""`), `riddle(string) -> string` (`riddle NAME`; `GarbledException` for `""`) |
+| `Quests`                     | members that throw, for `map` options: `Quests(int level)` (`RuleException` unless positive), `level()`, static `parse(string) -> int` (`QuietException` for `""`, `BadInputException` `not a number: TEXT`), `find(string) -> string` (`the dragon's lair` for `dragon`, `RuleException` for `king`, `NotFoundException` `no quest named NAME` otherwise), `lookup(string) -> string?` (`quest NAME`, `null` for `nobody`; `RuleException` for `king`, `NotFoundException` for `""`), `hero(string) -> Hero` (`NotFoundException` for `""`), `launch(int)` (`RuleException` `cannot launch at N` below 0, `QuietException` at 0, the unmapped `IllegalStateException` above 100), `launched() -> string` (the steps launched, separated by `, `), `pick(int) -> string` and `pick(string) -> string` (`quest X`; `BadInputException` for a negative index or `""`), `riddle(string) -> string` (`riddle NAME`; `GarbledException` for `""`) |
 | `Strongbox`                  | an abstract class with a public constructor, `locked() -> Strongbox` (holding `gold`), `contents()`; its package-private superclass `StrongboxBase` has a public `combination()` and a static `CODE`, neither visible |
+| `Shape`                      | a sealed interface permitting the final classes `Circle`, `Square` and `Triangle`, without members of its own; the standard engine does not declare `Triangle`, so a `match` over a `Shape` needs a catch-all unless the file declares it |
+| `Circle`                     | a final `Shape`: `Circle(int size)`, `size()` |
+| `Square`                     | a final `Shape`: `Square(int size)`, `size()` |
+| `Token`                      | a sealed class that is not abstract, permitting `Coin`: `Token(int value)`, `value()`; a token may be a plain `Token` |
+| `Coin`                       | a final `Token`: `Coin(int value)` |
+| `Marker`                     | a sealed interface permitting the final class `Flag` and the record `Pin`, without members of its own |
+| `Flag`                       | a final `Marker`: `Flag(string label)`, `label()` |
+| `Beacon`                     | a constructor taking records: `Beacon(Placement placement, Option<vec3> signal)`, `description() -> string` (`beacon for LABEL at (x, y, z), heading to (x, y, z)`, `nowhere` for `None`, `, signalling (x, y, z)`, `nothing` for `None`) |
+| `Triangle`                   | a final `Shape`: `Triangle(int size)`, `size()`; declared **only on request**, by `// setup: class Triangle` |
 
 **Class directives.** `// setup: class CLASS [as NAME] [expose m, ...] [hide m, ...] [nullable m, ...]
 [nonnull m, ...] [nullmarked] [allowerased] [map m: E, ...]` gives the file an engine of its own, which declares the
 fixture class `CLASS` with these options (`ClassDeclaration`'s `name`, `expose`, `hide`, `nullable`, `nonNull`,
 `nullMarked`, `allowErasedParameters` and `mapException`) and every other fixture class as the standard engine does.
 Words are separated by one space and list items by a comma and a space; each option appears at most once, and at
-least one appears. Class directives come before every section, every other setup directive and all code, at most one
+least one appears, except for a fixture declared only on request: `// setup: class Triangle` alone declares it with
+default options. Class directives come before every section, every other setup directive and all code, at most one
 per class. A class renamed with `as` goes by its new name in scripts and in the file's other directives. A
 declaration the engine rejects (an unknown member name, a name taken) fails the test.
 `map member: ExceptionFixture, ...` maps one of the exception fixtures (`GameException`, `NotFoundException`,
 `RuleException`, `BadInputException`, `QuietException`, `GarbledException`) to results, for every method of a name
 (`new` for the constructors), or for one method or constructor named with the simple names of its parameter types,
-separated by a comma only: `map pick(String): BadInputException`. Files without class directives share one standard
-engine, built once per test run.
+separated by a comma only: `map pick(String): BadInputException`. Files without class, struct or record directives
+share one standard engine, built once per test run.
+
+**Fixture records.** Every test engine also declares or maps these records of the fixture package as structs
+(milestone 4 design 8.1), after the classes, in this order (`STRUCTS` in `FixtureClasses`); no record is declared as
+a class, so scripts cannot name a record, call `new` on it or test for it in a pattern, only use its struct.
+
+| Record                       | What it is                                                                 |
+|------------------------------|----------------------------------------------------------------------------|
+| `Position`                   | `Position(float x, float y, float z)`, mapped to `vec3`, first: the primary record of `vec3` |
+| `AltPosition`                | `AltPosition(float x, float y, float z)`, mapped to `vec3` after `Position` |
+| `Rotation`                   | `Rotation(float x, float y, float z, float w)`, mapped to `quat`           |
+| `Stats`                      | `Stats(int hp, int mana)`, declared as the struct `Stats`                  |
+| `Placement`                  | `Placement(String label, Position at, @Nullable Hero owner, @Nullable Position target)`, declared as the struct `Placement` with fields `label: string`, `at: vec3`, `owner: Hero?` and `target: Option<vec3>` |
+| `Strict`                     | `Strict(int value)`, declared as the struct `Strict`; its compact constructor throws an `IllegalArgumentException` for a negative value |
+| `Pin`                        | `Pin(int x, int y)`, a record implementing `Marker`, declared as the struct `Pin`: to scripts no class, so a `match` over a `Marker` needs a catch-all |
+| `Faulty`                     | `Faulty(int value)`, declared as the struct `Faulty`; its accessor `value()` throws an `IllegalStateException` |
+
+**Struct directives.** `// setup: struct RECORD [as NAME]` and `// setup: record RECORD as STRUCT` give the file an
+engine of its own, in which the fixture record `RECORD` is declared as a struct of its simple name or `NAME`
+(`declareStruct`), or mapped to the existing struct `STRUCT` (`mapRecord`), instead of its standard declaration:
+the engine declares the other records first, in the standard order, then those the directives name, in file order.
+So `// setup: record Position as vec3` makes `AltPosition` the primary record of `vec3`. Struct directives come
+before every section, every other setup directive and all code, at most one per record; a declaration the engine
+rejects fails the test.
 
 ## Rules
 
@@ -161,8 +220,13 @@ engine, built once per test run.
 One diagnostic is tested from Java instead of scripts, because its scripts would be megabytes: `E0209` (a module or
 snippet too large for a class file), in `CompilerLimitsTest`.
 
-Besides the expectations, every generated class is verified with `ClassFile.verify` and audited against the sandbox
-allowlist (DESIGN.md 5.4); a class that fails either fails the test.
+Besides the expectations, every generated class is verified with `ClassFile.verify`, audited against the sandbox
+allowlist ([design 5.4](../../../../docs/design/05-04-compiler-runtime-allowlist.md)), and checked by
+`RegisterDiscipline` for the discipline of the return registers (milestone 4 design 7.4): every call of a method that
+writes registers is followed by the store of its result and the reads of all its registers, with only local loads
+and stores, constants, `checkcast` and read accessors in between; no register is read anywhere else; and only local
+loads, constants and write accessors lie between a register write and the return. A class that fails any of these
+fails the test.
 
 ## Java tests
 

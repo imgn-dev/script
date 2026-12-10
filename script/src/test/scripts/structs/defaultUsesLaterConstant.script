@@ -1,0 +1,7 @@
+// A field's default may use a constant of the module declared after it, as a function may.
+struct Point { x: i32, y: i32 }
+struct Spawn { count: i32 = initialCount, label: string? = null, place: Point = home }
+const initialCount = 3;
+const home = Point { x: 1, y: 2 };
+let s = Spawn {};
+print("${s.count} ${s.place.x} ${s.place.y}"); // expect: 3 1 2

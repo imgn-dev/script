@@ -29,19 +29,34 @@ final class CallGraph {
                     statement -> {
                         if (statement instanceof BoundStatement.ModuleVariableStore store) {
                             uses.set(numberOf(variableIndices, store.variable()));
+                        } else if (statement instanceof BoundStatement.FieldStore store
+                                && store.place().root() instanceof FieldPlace.PlaceRoot.ModuleVariableRoot root) {
+                            uses.set(numberOf(variableIndices, root.variable()));
                         }
                     },
                     expression -> {
+                        var called = calledFunction(expression);
                         if (expression instanceof BoundExpression.ModuleVariableRead read) {
                             uses.set(numberOf(variableIndices, read.variable()));
-                        } else if (expression instanceof BoundExpression.Call call) {
-                            calledFunctions.add(numberOf(functionIndices, call.function()));
+                        } else if (called != null) {
+                            calledFunctions.add(numberOf(functionIndices, called));
                         }
                     });
             walker.walk(new BoundStatement.BlockStatement(function.body()));
             directUses.add(uses);
             callees.add(calledFunctions.stream().mapToInt(Integer::intValue).toArray());
         }
+    }
+
+    /// Returns the function of the module that `expression` calls, if it is a call of one: a call of a function or
+    /// a method, or an operation that calls an operator definition (milestone 4 design 5).
+    static @Nullable FunctionSymbol calledFunction(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.Call call -> call.function();
+            case BoundExpression.OperatorCall call -> call.operator();
+            case BoundExpression.UnaryOperatorCall call -> call.operator();
+            default -> null;
+        };
     }
 
     /// Returns the number of `function` in this graph.

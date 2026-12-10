@@ -1,0 +1,4 @@
+// A record declared as a struct under another name is known by that name.
+// setup: struct Stats as Points
+let points = Points { hp: 4, mana: 5 };
+print(points.hp + points.mana); // expect: 9

@@ -2,17 +2,21 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// An expression of the bound tree: names are resolved, operators are resolved for their operand types, and every
 /// expression has its type. Nodes keep the source spans the code generator needs for line numbers.
 ///
-/// The nodes are grouped in families ([Literal], [Operation], [Invocation], [ControlValue]) so that a stage can
-/// dispatch on a handful of cases and leave each family to a method of its own.
+/// The nodes are grouped in families ([Literal], [Operation], [Invocation], [ControlValue], [Compound], [Lowered]) so
+/// that a stage can dispatch on a handful of cases and leave each family to a method of its own.
 public sealed interface BoundExpression {
 
     Type type();
@@ -28,8 +32,15 @@ public sealed interface BoundExpression {
     /// A call.
     sealed interface Invocation extends BoundExpression {}
 
-    /// A block or an `if` used as a value.
+    /// A block, an `if` or a `match` used as a value.
     sealed interface ControlValue extends BoundExpression {}
+
+    /// A compound value (milestone 4 design 1) built, taken apart or compared; lowering expands each into scalars
+    /// (design 7.5).
+    sealed interface Compound extends BoundExpression {}
+
+    /// A node that only lowering creates, for the code generator (milestone 4 design 7.4); the binder never does.
+    sealed interface Lowered extends BoundExpression {}
 
     record IntegerLiteral(int value, SourceSpan span) implements Literal {
 
@@ -120,6 +131,27 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// `left op right` on a struct or sum type: a call of the operator definition `operator` (milestone 4 design 5).
+    /// The operands stay in source order, which is the order they are evaluated in. `a > b` calls `b < a`
+    /// (`swapped`), `a >= b` is `!(a < b)` (`negated`), and `a <= b` is `!(b < a)` (both).
+    ///
+    /// @param swapped whether the call takes the operands as `(right, left)`
+    /// @param negated whether the value is the negation of the call's
+    /// @param type the operator's return type, or `bool` when negated
+    record OperatorCall(
+            FunctionSymbol operator,
+            BoundExpression left,
+            BoundExpression right,
+            boolean swapped,
+            boolean negated,
+            Type type,
+            SourceSpan span)
+            implements Invocation {}
+
+    /// `-operand` on a struct or sum type: a call of its unary operator definition `operator` (milestone 4 design 5).
+    record UnaryOperatorCall(FunctionSymbol operator, BoundExpression operand, Type type, SourceSpan span)
+            implements Invocation {}
+
     /// A call of a built-in method, property or namespace function; the receiver, if any, is the first argument.
     record BuiltinCall(BuiltinFunction function, List<BoundExpression> arguments, SourceSpan span)
             implements Invocation {
@@ -171,7 +203,13 @@ public sealed interface BoundExpression {
     /// Its type is `Result<Type, E>` when the constructor maps exceptions to results (design 6.2).
     ///
     /// @param constructor the constructor, which its class declares: the owner of the call (design 7.1)
-    record JavaNew(JavaMethod constructor, List<BoundExpression> arguments, SourceSpan span) implements Invocation {
+    /// @param mapping the linkage constant of the constructor's exception mapping, through which a handler tests
+    ///     the exceptions it throws; `null` when it maps none
+    record JavaNew(
+            JavaMethod constructor,
+            List<BoundExpression> arguments,
+            @Nullable MappingConstant mapping,
+            SourceSpan span) implements Invocation {
 
         public JavaNew {
             arguments = List.copyOf(arguments);
@@ -195,11 +233,14 @@ public sealed interface BoundExpression {
     /// @param method the method, listed by the model of the receiver's class or of the class named; its declaring
     ///     class is the owner of the call (design 7.1)
     /// @param receiver the object whose method is called, or `null` for a static method
+    /// @param mapping the linkage constant of the method's exception mapping, through which a handler tests the
+    ///     exceptions it throws; `null` when it maps none
     /// @param nameSpan the span of the method's name: a trap raised by the call reports its line
     record JavaCall(
             JavaMethod method,
             @Nullable BoundExpression receiver,
             List<BoundExpression> arguments,
+            @Nullable MappingConstant mapping,
             SourceSpan nameSpan,
             SourceSpan span)
             implements Invocation {
@@ -216,6 +257,12 @@ public sealed interface BoundExpression {
         /// Returns the type of the method's result as scripts see it, which the `Ok` of a mapped method matches.
         public Type valueType() {
             return JavaTypes.resultType(method.result());
+        }
+
+        /// Returns the type of the method's result as generated code holds it: a record object for a record
+        /// declared or mapped as a struct, which lowering takes apart (milestone 4 design 8.2).
+        public Type heldValueType() {
+            return JavaTypes.heldType(method.result());
         }
     }
 
@@ -242,6 +289,182 @@ public sealed interface BoundExpression {
 
         public IfValue {
             arms = List.copyOf(arms);
+        }
+    }
+
+    /// A `match` used as a value (milestone 4 design 4.4): every arm's body has a value of the `match`'s type, or
+    /// cannot complete normally.
+    record MatchValue(BoundExpression scrutinee, List<BoundArm> arms, Type type, SourceSpan span)
+            implements ControlValue {
+
+        public MatchValue {
+            arms = List.copyOf(arms);
+        }
+    }
+
+    /// `Point { x: 1, y: 2 }` (milestone 4 design 1.2): the initialisers in written order, which is their evaluation
+    /// order, then the defaults of the omitted fields in declaration order.
+    record StructConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) implements Compound {
+
+        public StructConstruction {
+            values = List.copyOf(values);
+        }
+    }
+
+    /// `Outcome.Hit { damage: 12 }`, `Outcome.Heal(5)` or `Outcome.Miss` (milestone 4 design 2.2), or `Some(v)`
+    /// (design 3.2): the variant of tag `tag` of `type`, a sum type, an `Option` or a `Result`, with the values of
+    /// its fields in written order, which is their evaluation order. `Some()` gives no value to its field of type
+    /// `()`, which has no scalars.
+    record VariantConstruction(Type type, int tag, List<BoundFieldValue> values, SourceSpan span) implements Compound {
+
+        public VariantConstruction {
+            values = List.copyOf(values);
+        }
+
+        /// Returns the index of `field` among the fields of the variant, in declaration order. Fields are found by
+        /// name, unique in a variant, since the fields of the built-in variants are made anew on each request
+        /// ([BuiltinVariants]).
+        ///
+        /// @throws IllegalArgumentException if `field` is not a field of the variant
+        public int fieldIndexOf(FieldSymbol field) {
+            var fields = BuiltinVariants.fieldsOf(type, tag);
+            for (var index = 0; index < fields.size(); index++) {
+                if (fields.get(index).name().equals(field.name())) {
+                    return index;
+                }
+            }
+            throw new IllegalArgumentException("'" + field.name() + "' is not a field of the variant");
+        }
+    }
+
+    /// `target.field` where `target` is a struct value (milestone 4 design 1.4).
+    record FieldRead(BoundExpression target, FieldSymbol field, SourceSpan span) implements Compound {
+
+        @Override
+        public Type type() {
+            return field.type();
+        }
+    }
+
+    /// `left == right`, or `left != right` when `negated`, on two values of one compound type: field by field, each
+    /// with its own type's `==`, every comparison evaluated (milestone 4 design 1.3).
+    record CompoundEquality(BoundExpression left, BoundExpression right, boolean negated, SourceSpan span)
+            implements Compound {
+
+        @Override
+        public Type type() {
+            return BuiltinType.BOOL;
+        }
+    }
+
+    /// An operation of the built-in structs `vec2`, `vec3`, `vec4` and `quat` (milestone 4 design 6.1), `operator`
+    /// applied to `operands` in source order, which is their evaluation order: `a + b` has the operands `a` and
+    /// `b`, `s * a` (`SCALE_LEFT`) `s` and `a`, a method its receiver first (`a.lerp(b, t)`: `a`, `b`, `t`), and
+    /// `quat.fromAxisAngle(axis, angle)` its two arguments. Lowering expands it into `f32` operations, or calls
+    /// `VectorMath` for `normalized` (design 7.9).
+    ///
+    /// @param type the result's type: a built-in struct, `f32` for `dot`, `length`, `lengthSquared` and
+    ///     `distance`, or `string` for the text form
+    record VectorOperation(VectorOperator operator, List<BoundExpression> operands, Type type, SourceSpan span)
+            implements Compound {
+
+        public VectorOperation {
+            operands = List.copyOf(operands);
+        }
+    }
+
+    /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
+    /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, or `null` for a nullable field
+    /// holding `null` and for a reference slot a variant does not use. Each use of a struct or sum type constant is
+    /// one, which lowering turns into a literal per scalar.
+    ///
+    /// @param scalars the values, unmodifiable
+    record CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span) implements Compound {
+
+        public CompoundConstant {
+            scalars = Collections.unmodifiableList(new ArrayList<>(scalars));
+        }
+
+        /// Returns this value used at `useSpan`.
+        public CompoundConstant at(SourceSpan useSpan) {
+            return new CompoundConstant(type, scalars, useSpan);
+        }
+
+        /// Returns the literal of each scalar, in layout order: a `null` literal for `null`.
+        public List<Literal> literals() {
+            var literals = new ArrayList<Literal>();
+            for (var scalar : scalars) {
+                literals.add(scalar == null ? new NullLiteral(span) : ConstantFolder.literalOf(scalar, span));
+            }
+            return literals;
+        }
+    }
+
+    /// Reads return register `index` of kind `kind` (milestone 4 design 7.4), right after the call of a function
+    /// whose result has more than one scalar: a reference register is taken, which clears it, and its value cast to
+    /// the class of `type`.
+    ///
+    /// @param type the type of the scalar the register holds
+    record RegisterRead(ScalarKind kind, int index, Type type, SourceSpan span) implements Lowered {}
+
+    /// Reads the cell of one scalar of a global variable of a struct type (milestone 4 design 7.6), one of the reads
+    /// a read of the whole variable is taken apart into.
+    record GlobalScalarRead(GlobalScalar scalar, SourceSpan span) implements Lowered {
+
+        @Override
+        public Type type() {
+            return scalar.type();
+        }
+    }
+
+    /// The value of the case of `cases` whose index is the value of `selector`, an `i32`; the last case is taken for
+    /// any other value (milestone 4 design 7.5, rule 5). Only the case taken is evaluated, so lowering gives it
+    /// only cases without effects.
+    ///
+    /// @param cases at least two cases, each of type `type`
+    record SwitchValue(BoundExpression selector, List<BoundExpression> cases, Type type, SourceSpan span)
+            implements Lowered {
+
+        public SwitchValue {
+            cases = List.copyOf(cases);
+            if (cases.size() < 2) {
+                throw new IllegalArgumentException("a switch needs at least two cases");
+            }
+        }
+    }
+
+    /// Calls the accessor of `component` on the record object that the hidden local `record` holds (milestone 4
+    /// design 8.2): one read of a component of a record that Java gave scripts. The accessor is Java code, so the
+    /// call has the handler of any Java call, and a trap reports the line of `span`, the script's call or
+    /// field read that gave the record. A value of a non-null reference type is checked for `null`, as a Java
+    /// result is.
+    ///
+    /// @param record the hidden local holding the record object, which is not `null`
+    /// @param component the component read
+    /// @param type the type of the value as generated code holds it: the component's struct field type for a
+    ///     scalar, or for a nested record, the record object ([JavaTypes#recordObjectType])
+    record RecordAccessor(LocalVariable record, RecordComponent component, Type type, SourceSpan span)
+            implements Lowered {}
+
+    /// Builds a record object of `recordClass` through its canonical constructor (milestone 4 design 8.2): one
+    /// record for a struct that goes to Java, as an argument or a field's value. The constructor is Java code, so
+    /// the call has the handler of any Java call, and a trap reports the line of `span`, the script's call or field
+    /// write that passes the record.
+    ///
+    /// @param recordClass the record class, declared or mapped as a struct
+    /// @param components one value per component, in order, each a literal or a read of a local: the struct's
+    ///     scalar for a component of a scalar type, or the record object of a nested record, which may be `null`
+    ///     for a nullable one
+    record RecordConstruction(Class<?> recordClass, List<BoundExpression> components, SourceSpan span)
+            implements Lowered {
+
+        public RecordConstruction {
+            components = List.copyOf(components);
+        }
+
+        @Override
+        public Type type() {
+            return JavaTypes.recordObjectType(recordClass, false);
         }
     }
 
@@ -287,6 +510,12 @@ public sealed interface BoundExpression {
         @Override
         public Type type() {
             return JavaTypes.resultType(field.type());
+        }
+
+        /// Returns the type of the value as generated code holds it: a record object for a record declared or
+        /// mapped as a struct, which lowering takes apart (milestone 4 design 8.2).
+        public Type heldType() {
+            return JavaTypes.heldType(field.type());
         }
     }
 

@@ -1,0 +1,2 @@
+// 'Ok()' says nothing of the error type: without an expected type, it cannot be inferred.
+let done = Ok(); // expect error E0262: the type of 'Ok' cannot be inferred here; store it in a typed variable first

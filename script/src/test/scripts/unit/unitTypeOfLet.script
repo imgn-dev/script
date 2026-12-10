@@ -1,0 +1,2 @@
+// '()' is written only as a type argument.
+let nothing: () = 1; // expect error E0280: '()' can only be a type argument

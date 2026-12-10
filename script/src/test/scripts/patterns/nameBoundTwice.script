@@ -1,0 +1,8 @@
+// A pattern binds each name at most once, even through different fields.
+struct Point { x: i32, y: i32 }
+fn first(p: Point) -> i32 {
+    return match p {
+        Point { x, y: x } => x, // expect error E0271: 'x' is bound twice in this pattern
+    };
+}
+print(first(Point { x: 1, y: 2 }));

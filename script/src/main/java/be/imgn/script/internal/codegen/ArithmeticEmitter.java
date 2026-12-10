@@ -8,7 +8,8 @@ import java.lang.classfile.instruction.OperatorInstruction;
 import java.util.EnumMap;
 import java.util.Map;
 
-/// Emits arithmetic (LANGUAGE.md 6.2), the bitwise operators (design 6.1) and string concatenation.
+/// Emits arithmetic (`docs/language/06-expressions.md` 6.2), the bitwise operators (design 6.1) and string
+/// concatenation.
 ///
 /// Most operators map to one JVM instruction, whose semantics are the language's: `iadd` wraps, `fdiv` follows
 /// IEEE 754. `i32` division and remainder call runtime helpers that trap on a zero divisor; string concatenation calls

@@ -1,0 +1,14 @@
+// The arms of a 'match' used as a value take the type expected of the whole; without one, the first arm whose value
+// has a type of its own gives the others theirs, so 'None' can come first.
+fn typed(n: i32) -> Option<i32> {
+    let o: Option<i32> = match n { 0 => None, _ => Some(n) };
+    return o;
+}
+fn inferred(n: i32) -> Option<i32> {
+    let o = match n { 0 => None, 1 => None, _ => Some(n) };
+    return o;
+}
+print(typed(0) == None); // expect: true
+print(typed(4) == Some(4)); // expect: true
+print(inferred(1) == None); // expect: true
+print(inferred(4) == Some(4)); // expect: true

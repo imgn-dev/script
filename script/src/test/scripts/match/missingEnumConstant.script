@@ -1,0 +1,8 @@
+// A 'match' on a Java enum covers each of its constants, or has a catch-all.
+fn describe(direction: Direction) -> string {
+    return match direction { // expect error E0269: this 'match' does not cover every value: missing case 'Direction.SOUTH'
+        Direction.NORTH | Direction.EAST => "up and right",
+        Direction.WEST => "left",
+    };
+}
+print(describe(Direction.NORTH));

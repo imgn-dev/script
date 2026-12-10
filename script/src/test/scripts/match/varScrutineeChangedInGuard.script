@@ -1,0 +1,10 @@
+// A 'var' scrutinee is read once: a guard that assigns the variable does not change the value the arms match.
+fn test() -> string {
+    var n = 1;
+    return match n {
+        1 if { n = 2; false } => "first",
+        1 => "still one, n is ${n}",
+        _ => "changed",
+    };
+}
+print(test()); // expect: still one, n is 2

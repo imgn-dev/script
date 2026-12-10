@@ -43,20 +43,21 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
-/// Checks that a generated class references nothing outside the sandbox (DESIGN.md 5.4) of the engine it was compiled
-/// for (milestone 3 design 9.2).
+/// Checks that a generated class references nothing outside the sandbox
+/// (`docs/design/05-04-compiler-runtime-allowlist.md` 5.4) of the engine it was compiled for (milestone 3 design
+/// 9.2).
 ///
 /// It walks the class's constant pool, its bootstrap methods, its own declarations and its code, and reports every
-/// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type
-/// that is neither listed, nor declared on the engine, nor one of its boundary types; a member reference that is
-/// neither listed nor a visible member of a declared class; a Java member used the wrong way, a `new` of a class
-/// scripts cannot construct, or an exception handler of another type than `Exception` ([JavaMemberAudit]); a
-/// reference to an own field, or to an own method the class does not declare (either would reach an inherited
-/// member); a bootstrap method that is not a listed bootstrap; a listed member invoked the wrong way; a method
-/// handle, method type or class loaded as a value; a superclass other than `Object` and any interface (a generated
-/// class inherits nothing); fields, static initialisers or native methods (generated classes hold no state); and
-/// the instructions the compiler never emits that lock objects or reach into arrays, and arrays of another type
-/// than `String`.
+/// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type that
+/// is neither listed, nor declared on the engine (as a class or a struct record), nor one of its boundary types; a
+/// member reference that is neither listed, nor a visible member of a declared class, nor the canonical constructor or
+/// an accessor of a struct record (milestone 4 design 8.4); a Java member used the wrong way, a `new` of a class
+/// scripts cannot construct, or an exception handler of another type than `Exception` ([JavaMemberAudit]); a reference
+/// to an own field, or to an own method the class does not declare (either would reach an inherited member); a
+/// bootstrap method that is not a listed bootstrap; a listed member invoked the wrong way; a method handle, method type
+/// or class loaded as a value; a superclass other than `Object` and any interface (a generated class inherits nothing);
+/// fields, static initialisers or native methods (generated classes hold no state); and the instructions the compiler
+/// never emits that lock objects or reach into arrays, and arrays of another type than `String`.
 ///
 /// The compiler only emits allowed references; this audit is the independent check the script test suite runs on every
 /// class it compiles.
@@ -112,9 +113,10 @@ public final class SandboxAudit {
     /// Returns a description of every violation in `classBytes`, a class compiled for an engine whose Java classes
     /// are `javaClasses`; an empty list means the class is allowed.
     ///
-    /// Class entries and descriptors may name the declared classes and the boundary types (design 9.2), and
-    /// arrays of them. A declared class may own a reference to a member it declares that is visible, with its exact
-    /// name and descriptor; a boundary type never owns one.
+    /// Class entries and descriptors may name the declared classes, the struct records and the boundary types
+    /// (design 9.2), and arrays of them. A declared class may own a reference to a member it declares that is
+    /// visible, with its exact name and descriptor, and a struct record to its canonical constructor and its
+    /// accessors; a boundary type never owns one.
     public static List<String> violations(byte[] classBytes, JavaClasses javaClasses) {
         var audit = new SandboxAudit(ClassFile.of().parse(classBytes), javaClasses);
         audit.auditConstantPool();
@@ -239,8 +241,9 @@ public final class SandboxAudit {
         }
     }
 
-    /// Generated classes extend `Object` and implement nothing, so that they inherit no member and initialise no other
-    /// class, and they hold no state (DESIGN.md 5.2): no fields, no static initialiser, and no native methods.
+    /// Generated classes extend `Object` and implement nothing, so that they inherit no member and initialise no
+    /// other class, and they hold no state (`docs/design/05-02-generated-code-and-vm-state.md` 5.2): no fields, no
+    /// static initialiser, and no native methods.
     private void auditDeclarations() {
         var superclass = classModel.superclass().map(ClassEntry::asSymbol);
         if (!superclass.equals(Optional.of(ConstantDescs.CD_Object))) {
@@ -352,10 +355,12 @@ public final class SandboxAudit {
         }
     }
 
-    /// Returns the declared classes and the boundary types of an engine.
+    /// Returns the declared classes, the struct records (milestone 4 design 8.4) and the boundary types of an engine.
     private static Set<ClassDesc> engineTypesOf(JavaClasses javaClasses) {
         var declaredClasses = javaClasses.declaredClasses().stream().map(DeclaredClass::javaClass);
-        return Stream.concat(declaredClasses, javaClasses.boundaryTypes().stream())
+        var structRecords = javaClasses.structRecords().byClass().keySet().stream();
+        return Stream.of(declaredClasses, structRecords, javaClasses.boundaryTypes().stream())
+                .flatMap(types -> types)
                 .map(type -> type.describeConstable().orElseThrow())
                 .collect(Collectors.toUnmodifiableSet());
     }

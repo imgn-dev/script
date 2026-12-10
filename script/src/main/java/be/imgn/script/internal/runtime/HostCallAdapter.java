@@ -9,10 +9,11 @@ import java.lang.invoke.MethodType;
 import org.jspecify.annotations.Nullable;
 
 /// Adapts the implementation of a host function to the script semantics of a call (design 9): an exception it throws
-/// becomes a [TrapKind#JAVA_EXCEPTION] trap, and a `null` it returns for a reference type (a `string` or a declared
-/// class, milestone 3 design 1.3) a [TrapKind#JAVA_RETURNED_NULL] trap, so that no Java exception and no `null`
-/// reaches script code. A [ScriptTrap] it throws, raised by script code it called back into, passes through
-/// unchanged; JVM errors are not caught.
+/// becomes a [TrapKind#JAVA_EXCEPTION] trap, and a `null` it returns for a reference type (a `string`, a declared
+/// class, milestone 3 design 1.3, or a record declared or mapped as a struct, milestone 4 design 8.2) a
+/// [TrapKind#JAVA_RETURNED_NULL] trap, so that no Java exception and no `null` reaches script code; generated code
+/// then checks the non-null components of a record it reads. A [ScriptTrap] it throws, raised by script code it
+/// called back into, passes through unchanged; JVM errors are not caught.
 ///
 /// The adaptation is built from method handle combinators, so that no Java code catches the exception: the handler
 /// runs while the script frames that called the function are still on the stack, and each trap takes its own stack
@@ -54,7 +55,8 @@ final class HostCallAdapter {
             return trapping;
         }
         // The check takes the result as an Object, which needs no cast, and the identity hands it on: so a function
-        // of a declared class's type uses the same adapters as one of its erased type, which pre-linking ran.
+        // of a declared class's or a record's type uses the same adapters as one of its erased type, which
+        // pre-linking ran.
         var checkResult = REQUIRE_NON_NULL_RESULT.asType(MethodType.methodType(void.class, returnType));
         var checkedResult = MethodHandles.foldArguments(MethodHandles.identity(returnType), checkResult);
         return MethodHandles.filterReturnValue(trapping, checkedResult);

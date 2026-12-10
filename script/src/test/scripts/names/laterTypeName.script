@@ -1,4 +1,5 @@
-// The types of later milestones are reserved names.
+// The types of later milestones are reserved names; the vector types are types of their own.
 {
-    let v: vec2 = 1; // expect error E0237: 'vec2' is a built-in name that is not supported yet
+    let l: List = 1; // expect error E0237: 'List' is a built-in name that is not supported yet
+    let v: vec2 = 1; // expect error E0210: expected a value of type 'vec2', found 'i32'
 }

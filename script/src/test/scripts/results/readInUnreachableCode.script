@@ -1,0 +1,12 @@
+// A read in unreachable code is still a read: the local holding a 'Result' gets no warning.
+fn load() -> Result<i32, string> {
+    return Ok(1);
+}
+fn run() -> i32 {
+    let outcome = load();
+    return 0;
+    if let Ok(n) = outcome { // expect warning W0002: unreachable code
+        print(n);
+    }
+}
+print(run()); // expect: 0

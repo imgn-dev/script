@@ -1,0 +1,7 @@
+// setup: function spawnPoint
+// A host function returning a record mapped to 'vec3' gives a 'vec3': its components are read after the call, even
+// when the value is discarded.
+spawnPoint();
+let spawn = spawnPoint();
+print(spawn); // expect: vec3(1.0, 2.0, 3.0)
+print(spawnPoint().z + spawn.x); // expect: 4.0

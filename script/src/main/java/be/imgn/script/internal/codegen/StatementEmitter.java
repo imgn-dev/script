@@ -1,6 +1,7 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.classfile.TypeKind;
 
@@ -12,11 +13,13 @@ final class StatementEmitter {
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
     private final ControlFlowEmitter controlFlow;
+    private final MatchEmitter matches;
 
     StatementEmitter(EmissionContext context) {
         this.context = context;
         this.expressions = new ExpressionEmitter(context, this);
         this.controlFlow = new ControlFlowEmitter(context, this, expressions);
+        this.matches = new MatchEmitter(context, expressions, controlFlow);
     }
 
     ExpressionEmitter expressions() {
@@ -40,7 +43,9 @@ final class StatementEmitter {
             case BoundStatement.GlobalVariableStore store ->
                 expressions.variables().emitStore(store);
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
-            case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.FieldStore _, BoundStatement.Discard _ -> throw notLowered(statement);
+            case BoundStatement.Lowered lowered -> emitLowered(lowered);
+            case BoundStatement.Branching branching -> emitBranching(branching);
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
             case BoundStatement.Looping looping -> emitLooping(looping);
             case BoundStatement.Jump jump -> controlFlow.emitJump(jump);
@@ -72,6 +77,56 @@ final class StatementEmitter {
                 context.code().storeLocal(typeKind, slots.slotOf(assignment.variable()));
             }
             case BoundStatement.CompoundAssignment compound -> throw notLowered(compound);
+        }
+    }
+
+    private void emitLowered(BoundStatement.Lowered lowered) {
+        switch (lowered) {
+            case BoundStatement.ScalarAssignment assignment -> emitScalarAssignment(assignment);
+            case BoundStatement.RegisterWrite write -> expressions.registers().emitWrite(write);
+            case BoundStatement.LoweredMatch match -> matches.emit(match);
+            case BoundStatement.MaterialisedCall call -> expressions.java().emitMaterialised(call);
+        }
+    }
+
+    /// Emits the assignment of a whole compound value (milestone 4 design 7.5, rule 4): every source is pushed, left
+    /// to right, each after the cell it goes to when its target is a module or global variable's, then each is
+    /// stored into its target, last first, so that no source reads a target already written.
+    private void emitScalarAssignment(BoundStatement.ScalarAssignment assignment) {
+        var targets = assignment.targets();
+        var sources = assignment.sources();
+        for (var index = 0; index < targets.size(); index++) {
+            switch (targets.get(index)) {
+                case ScalarPlace.CellPlace(var variable) ->
+                    expressions.variables().loadCell(variable);
+                case ScalarPlace.GlobalCellPlace(var scalar) ->
+                    expressions.variables().loadScalarCell(scalar);
+                case ScalarPlace.LocalPlace _ -> {
+                    // A local takes its value from the stack alone.
+                }
+            }
+            expressions.emit(sources.get(index));
+        }
+        // Stack: each source, after its cell if it has one, the last on top.
+        for (var index = targets.size() - 1; index >= 0; index--) {
+            switch (targets.get(index)) {
+                case ScalarPlace.LocalPlace(var variable) ->
+                    context.code()
+                            .storeLocal(
+                                    JvmTypes.typeKindOf(variable.type()),
+                                    context.slots().slotOf(variable));
+                case ScalarPlace.CellPlace(var variable) ->
+                    expressions.variables().storeInLoadedCell(variable);
+                case ScalarPlace.GlobalCellPlace(var scalar) ->
+                    expressions.variables().storeInLoadedScalarCell(scalar);
+            }
+        }
+    }
+
+    private void emitBranching(BoundStatement.Branching branching) {
+        switch (branching) {
+            case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.MatchStatement match -> throw notLowered(match);
         }
     }
 

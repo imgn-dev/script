@@ -1,0 +1,8 @@
+// An 'if' of a struct type whose other branch returns assigns the struct only on the branch that completes.
+struct Point { x: i32, y: i32 }
+fn makePoint(valid: bool) -> Point {
+    let point = if valid { Point { x: 1, y: 2 } } else { return Point { x: 0, y: 0 }; };
+    return Point { x: point.x + 10, y: point.y };
+}
+print(makePoint(true).x); // expect: 11
+print(makePoint(false).x); // expect: 0

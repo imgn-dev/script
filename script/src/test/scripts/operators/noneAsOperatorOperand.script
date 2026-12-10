@@ -1,0 +1,9 @@
+// An operator is chosen from its operands' types, so 'None' has no expected type there.
+struct Money {
+    cents: i32
+    operator +(self, other: Option<Money>) -> Money {
+        return self;
+    }
+}
+let m = Money { cents: 1 };
+print((m + None).cents); // expect error E0262: the type of 'None' cannot be inferred here; store it in a typed variable first

@@ -3,8 +3,11 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.StructType;
+import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
@@ -16,9 +19,7 @@ import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /// The host's calls into exported script functions (design 5): the call site of each exported function, created at
@@ -60,22 +61,31 @@ public final class HostCalls {
     }
 
     /// Returns a new call site for each exported function `exportedFunctions` lists of the unit `loader` defines for
-    /// the module `moduleName`, by function name, each targeting the function's method (design 5.1).
+    /// the module `moduleName`, by function name, each targeting the function's method (design 5.1), or for a
+    /// function taking or returning structs, its host bridge `f$host` (milestone 4 design 8.3). A function whose
+    /// signature has another compound type gets no call site: the host cannot call it.
     static Map<String, ExportedCall> exportedCalls(
             ScriptClassLoader loader, String moduleName, List<ExportedFunction> exportedFunctions) {
-        var functionsByName =
-                exportedFunctions.stream().collect(Collectors.toMap(ExportedFunction::name, Function.identity()));
+        var functionsByMethod = new HashMap<String, ExportedFunction>();
         var calls = new HashMap<String, ExportedCall>();
+        for (var function : exportedFunctions) {
+            var typeWithoutRecord = function.typeWithoutRecord();
+            if (typeWithoutRecord == null) {
+                functionsByMethod.put(function.methodName(), function);
+            } else {
+                calls.put(function.name(), new ExportedCall.NotCallable(function, typeWithoutRecord));
+            }
+        }
         try {
             var moduleClass = loader.loadClass(ModuleClassEmitter.classNameOf(moduleName));
             for (var method : moduleClass.getDeclaredMethods()) {
-                // The public methods of a module class are its exported functions and its initialiser
-                // (ModuleClassEmitter).
-                var function = functionsByName.get(method.getName());
+                // The public methods of a module class are its exported functions, their host bridges and its
+                // initialiser (ModuleClassEmitter).
+                var function = functionsByMethod.get(method.getName());
                 if (Modifier.isPublic(method.getModifiers()) && function != null) {
                     var callSite =
                             new MutableCallSite(MethodHandles.publicLookup().unreflect(method));
-                    calls.put(method.getName(), new ExportedCall(function, callSite));
+                    calls.put(function.name(), new ExportedCall.Callable(function, callSite));
                 }
             }
         } catch (ReflectiveOperationException exception) {
@@ -84,13 +94,36 @@ public final class HostCalls {
         return calls;
     }
 
+    /// Returns `call` if the host can call it.
+    ///
+    /// @throws IllegalArgumentException if its function has a compound type that is not a struct with a primary
+    ///     record, which the host cannot pass or receive: a struct without one, or a sum type, an `Option` or a
+    ///     `Result`, which no record stands for
+    static ExportedCall.Callable callable(ExportedCall call) {
+        return switch (call) {
+            case ExportedCall.Callable callable -> callable;
+            case ExportedCall.NotCallable(var function, var type) -> {
+                var reason = type instanceof StructType ? "has no record" : "cannot cross to the host";
+                throw new IllegalArgumentException("function '" + function.name()
+                        + "' cannot be called from the host: its type '" + type.displayName() + "' " + reason);
+            }
+        };
+    }
+
     /// Returns an instance of the host interface `functionalInterface`, whose method is `method`, that calls the
-    /// exported function `call` of the module `moduleName` (design 5.1). Its reference arguments of a non-null type
-    /// are checked for `null` before the call enters script code.
+    /// exported function `call` of the module `moduleName` through a host entry into the VM whose return
+    /// registers are `registers` (design 5.1). Its reference arguments of a non-null type are checked for `null`
+    /// before the call enters script code.
     ///
     /// @throws IllegalArgumentException if the method's parameter types are not exactly the function's, or its
-    ///     return type is neither the function's nor `void`
-    static <F> F typedEntryPoint(String moduleName, ExportedCall call, Class<F> functionalInterface, Method method) {
+    ///     return type is neither the function's nor `void`; for a struct, the function's type is its
+    ///     primary record
+    static <F> F typedEntryPoint(
+            String moduleName,
+            ExportedCall.Callable call,
+            Class<F> functionalInterface,
+            Method method,
+            ReturnRegisters registers) {
         var functionName = call.function().name();
         var functionType = call.callSite().type();
         var methodType = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
@@ -98,47 +131,88 @@ public final class HostCalls {
         var matches = methodType.parameterList().equals(functionType.parameterList())
                 && (discardsResult || methodType.returnType() == functionType.returnType());
         if (!matches) {
+            var through = "cannot call function '" + functionName + "' of module '" + moduleName + "', "
+                    + describe(call) + ", through " + functionalInterface.getName() + ": ";
+            var otherRecord = otherRecordOf(call, methodType);
+            if (otherRecord != null) {
+                throw new IllegalArgumentException(through + otherRecord);
+            }
             var accepted = functionType.returnType() == void.class
                     ? functionType.toString()
                     : functionType + " or " + functionType.changeReturnType(void.class);
-            throw new IllegalArgumentException("cannot call function '" + functionName + "' of module '" + moduleName
-                    + "', " + describe(call.function()) + ", through " + functionalInterface.getName()
-                    + ": its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
+            throw new IllegalArgumentException(
+                    through + "its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
         }
         var entry =
-                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker()));
+                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker(), registers));
         if (discardsResult) {
             entry = MethodHandles.dropReturn(entry);
         }
         return MethodHandleProxies.asInterfaceInstance(functionalInterface, entry);
     }
 
-    /// Calls the exported function `call` of the module `moduleName` with `arguments`, boxed (design 5.1); returns
-    /// its result boxed, or `null` for a function without a value.
+    /// Returns what a host interface method of the type `methodType`, of the arity of the exported function `call`,
+    /// passes or receives in place of a struct's primary record, the first in parameter order, then its result
+    /// (milestone 4 design 8.3): `parameter 1 ('p') of type 'vec3' must be its primary record com.example.Position,
+    /// not com.example.Other`; `null` if it has another arity or passes each primary record.
+    private static @Nullable String otherRecordOf(ExportedCall.Callable call, MethodType methodType) {
+        var function = call.function();
+        var functionType = call.callSite().type();
+        if (methodType.parameterCount() != functionType.parameterCount()) {
+            return null;
+        }
+        for (var index = 0; index < functionType.parameterCount(); index++) {
+            var type = function.parameterTypes().get(index);
+            var primaryRecord = functionType.parameterType(index);
+            if (type instanceof StructType && methodType.parameterType(index) != primaryRecord) {
+                var parameter = "parameter " + (index + 1) + " ('"
+                        + function.parameterNames().get(index) + "')";
+                return otherRecord(parameter, type, primaryRecord, methodType.parameterType(index));
+            }
+        }
+        var result = methodType.returnType();
+        var primaryRecord = functionType.returnType();
+        if (function.returnType() instanceof StructType && result != primaryRecord && result != void.class) {
+            return otherRecord("the result", function.returnType(), primaryRecord, result);
+        }
+        return null;
+    }
+
+    private static String otherRecord(String what, Type type, Class<?> primaryRecord, Class<?> other) {
+        return what + " of type '" + type.displayName() + "' must be its primary record " + primaryRecord.getName()
+                + ", not " + other.getName();
+    }
+
+    /// Calls the exported function `call` of the module `moduleName` with `arguments`, boxed, through a host entry
+    /// into the VM whose return registers are `registers` (design 5.1); returns its result boxed, or `null` for a
+    /// function without a value.
     ///
     /// @throws NullPointerException if an argument is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if the number of arguments differs from the function's, or an argument is
-    ///     not a value of its parameter's type: of the exact boxed class of a built-in type, or an instance of a
-    ///     declared class
-    static @Nullable Object call(String moduleName, ExportedCall call, @Nullable Object[] arguments) {
+    ///     not a value of its parameter's type: of the exact boxed class of a built-in type, an instance of a
+    ///     declared class, or of a struct's primary record (milestone 4 design 8.3)
+    static @Nullable Object call(
+            String moduleName, ExportedCall.Callable call, @Nullable Object[] arguments, ReturnRegisters registers) {
         var function = call.function();
         var arity = function.parameterTypes().size();
         if (arguments.length != arity) {
             throw new IllegalArgumentException("function '" + function.name() + "' of module '" + moduleName + "', "
-                    + describe(function) + ", takes " + arity
+                    + describe(call) + ", takes " + arity
                     + (arity == 1 ? " argument" : " arguments")
                     + ", not " + arguments.length);
         }
         for (var index = 0; index < arity; index++) {
             var argument = "argument " + (index + 1);
+            var type = function.parameterTypes().get(index);
+            // The call site of a function taking a struct targets its bridge, which takes the primary record.
+            var recordClass = type instanceof StructType
+                    ? call.callSite().type().parameterType(index).asSubclass(Record.class)
+                    : null;
             HostTypes.requireValue(
-                    function.parameterTypes().get(index),
-                    arguments[index],
-                    argument,
-                    argument + " of function '" + function.name() + "'");
+                    type, recordClass, arguments[index], argument, argument + " of function '" + function.name() + "'");
         }
         // asType boxes the result, and turns no value into null.
-        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker())
+        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker(), registers)
                 .asSpreader(Object[].class, arity)
                 .asType(BOXED_CALL_TYPE)
                 .bindTo(arguments);
@@ -150,14 +224,17 @@ public final class HostCalls {
     }
 
     /// Returns `entry`, a handle calling the exported function `call`, with each argument of a non-null reference
-    /// type (`string` or a declared class) checked for `null` first. The class of a non-null argument needs no
-    /// check: the interface method that passes it has the parameter's class as its type.
-    private static MethodHandle withNullChecks(String moduleName, ExportedCall call, MethodHandle entry) {
+    /// type (`string`, a declared class or a struct, which its bridge takes as its primary record) checked
+    /// for `null` first. The class of a non-null argument needs no check: the interface method that passes it has
+    /// the parameter's class as its type.
+    private static MethodHandle withNullChecks(String moduleName, ExportedCall.Callable call, MethodHandle entry) {
         var function = call.function();
         var checked = entry;
         for (var index = 0; index < function.parameterTypes().size(); index++) {
             var parameterType = function.parameterTypes().get(index);
-            if (parameterType == BuiltinType.STRING || parameterType instanceof JavaClassType) {
+            if (parameterType == BuiltinType.STRING
+                    || parameterType instanceof JavaClassType
+                    || parameterType instanceof StructType) {
                 var message = "argument " + (index + 1) + " ('"
                         + function.parameterNames().get(index)
                         + "') of function '" + function.name() + "' of module '" + moduleName + "' is null, but its "
@@ -184,15 +261,34 @@ public final class HostCalls {
         return argument;
     }
 
-    /// Returns how messages show the signature of the exported function `function`: `fn(i32, Hero?) -> i32`.
-    private static String describe(ExportedFunction function) {
-        return new FunctionSignature(function.parameterTypes(), function.returnType()).describe();
+    /// Returns how messages show the signature of the exported function `call`: `fn(i32, Hero?) -> i32`, a struct
+    /// with the primary record its bridge takes or returns, `fn(vec3 (com.example.Position)) -> f32`.
+    private static String describe(ExportedCall.Callable call) {
+        var function = call.function();
+        return new FunctionSignature(
+                        function.parameterTypes(),
+                        function.returnType(),
+                        call.callSite().type())
+                .describe();
     }
 
-    /// An exported function of an installed module, and the VM's call site that calls it (design 5.1): the host
-    /// calls through it, never through the module class directly.
-    ///
-    /// @param function the function's name and signature
-    /// @param callSite its call site, targeting the function's method
-    record ExportedCall(ExportedFunction function, MutableCallSite callSite) {}
+    /// An exported function of an installed module, as the host sees it.
+    sealed interface ExportedCall {
+
+        /// The function's name and signature.
+        ExportedFunction function();
+
+        /// A function the host calls through the VM's call site (design 5.1), never through the module class
+        /// directly.
+        ///
+        /// @param callSite its call site, targeting the function's method, or its host bridge for a
+        ///     function taking or returning structs (milestone 4 design 8.3)
+        record Callable(ExportedFunction function, MutableCallSite callSite) implements ExportedCall {}
+
+        /// A function whose signature has a compound type that is not a struct with a primary record (milestone 4
+        /// design 8.3), which the host can neither pass nor receive: it has no call site.
+        ///
+        /// @param compoundType the first such type of its signature, in parameter order, then its result
+        record NotCallable(ExportedFunction function, Type compoundType) implements ExportedCall {}
+    }
 }

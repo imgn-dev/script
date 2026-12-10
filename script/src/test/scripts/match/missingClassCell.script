@@ -1,0 +1,7 @@
+// An open class has instances of its own, and of subclasses the engine does not know: a 'match' needs an arm for them.
+fn describe(entity: Entity) -> string {
+    return match entity { // expect error E0269: this 'match' does not cover every value: missing case 'Entity _'
+        Hero hero => hero.name(),
+    };
+}
+print(describe(new Hero("Aria")));

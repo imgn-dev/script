@@ -36,6 +36,10 @@ final class RuntimeReferences {
     /// The name of the dynamic constant of the VM's random generator: the namespace's name (plan amendment 1).
     private static final String RANDOM_CONSTANT_NAME = "random";
 
+    /// The name of the dynamic constant of the VM's return registers; the name only documents a constant in the class
+    /// file.
+    private static final String RETURN_REGISTERS_CONSTANT_NAME = "registers";
+
     private RuntimeReferences() {}
 
     /// Pushes the VM's services object.
@@ -47,6 +51,15 @@ final class RuntimeReferences {
     static void loadRandomGenerator(EmissionContext context) {
         loadLinkageEntry(
                 context, new LinkageRequest.Random(), RANDOM_CONSTANT_NAME, CompilerRuntime.DETERMINISTIC_RANDOM);
+    }
+
+    /// Pushes the VM's return registers (milestone 4 design 7.4).
+    static void loadReturnRegisters(EmissionContext context) {
+        loadLinkageEntry(
+                context,
+                new LinkageRequest.ReturnRegisters(),
+                RETURN_REGISTERS_CONSTANT_NAME,
+                CompilerRuntime.RETURN_REGISTERS);
     }
 
     /// Pushes the cell of the variable `request`, an object of class `cellClass`, through a linkage constant named
@@ -66,8 +79,14 @@ final class RuntimeReferences {
     /// the first execution the JIT treats it as a constant.
     private static void loadLinkageEntry(
             EmissionContext context, LinkageRequest request, String constantName, ClassDesc type) {
-        var index = context.linkage().indexOf(request);
-        context.code().ldc(DynamicConstantDesc.ofNamed(LINKAGE_ENTRY_BOOTSTRAP, constantName, type, index));
+        loadLinkageEntry(context.code(), context.linkage().indexOf(request), constantName, type);
+    }
+
+    /// Pushes entry `index` of the unit's linkage list, an object of class `type`, through a linkage constant
+    /// named `constantName`, which must be a valid name in a class file: for a unit whose linkage list is known
+    /// before its code is generated, such as the bridge unit of a struct global ([GlobalBridgeEmitter]).
+    static void loadLinkageEntry(CodeBuilder code, int index, String constantName, ClassDesc type) {
+        code.ldc(DynamicConstantDesc.ofNamed(LINKAGE_ENTRY_BOOTSTRAP, constantName, type, index));
     }
 
     /// Calls the host function `request` with the arguments on the stack, through an `invokedynamic` named

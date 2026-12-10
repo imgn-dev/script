@@ -1,0 +1,9 @@
+// A single name that is a constant of the matched Java enum binds a new variable; the constant is written with its
+// enum's name.
+fn describe(direction: Direction) -> string {
+    return match direction {
+        Direction.SOUTH => "south",
+        NORTH => "north", // expect warning W0005: 'NORTH' binds a new name here; it does not compare with the constant 'Direction.NORTH'
+    };
+}
+print(describe(Direction.NORTH)); // expect: north

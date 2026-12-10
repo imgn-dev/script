@@ -1,0 +1,10 @@
+// A constant whose name scripts cannot write reaches the catch-all of a 'match' on its enum.
+fn describe(lever: Lever) -> string {
+    return match lever {
+        Lever.UP => "up",
+        Lever.DOWN => "down",
+        _ => "other",
+    };
+}
+print(describe(Lever.DOWN)); // expect: down
+print(describe(Lever.held())); // expect: other

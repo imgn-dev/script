@@ -1,0 +1,9 @@
+// Integer patterns are checked exactly: the missing case is the smallest value no arm covers.
+fn describe(count: i32) -> string {
+    return match count { // expect error E0269: this 'match' does not cover every value: missing case '3'
+        i32.min..=0 => "none",
+        1 | 2 => "few",
+        4..=i32.max => "many",
+    };
+}
+print(describe(2));

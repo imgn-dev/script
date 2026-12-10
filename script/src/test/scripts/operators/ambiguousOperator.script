@@ -1,0 +1,16 @@
+// When both operand types define the operator for these operands, the operation is ambiguous.
+struct Meters {
+    value: f32
+    operator *(self, ratio: Ratio) -> Meters {
+        return Meters { value: self.value * ratio.value };
+    }
+}
+struct Ratio {
+    value: f32
+    operator *(meters: Meters, self) -> Meters {
+        return Meters { value: meters.value * self.value };
+    }
+}
+let m = Meters { value: 2.0 };
+let r = Ratio { value: 0.5 };
+print((m  *  r).value); // expect error E0267: 'm * r' is ambiguous: both 'Meters' and 'Ratio' define it

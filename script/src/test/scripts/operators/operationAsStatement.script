@@ -1,0 +1,14 @@
+// An operation is not a call, even when it calls an operator definition: as a statement, its value is unused.
+struct Money {
+    cents: i32
+    operator +(self, other: Money) -> Money {
+        print("adding");
+        return Money { cents: self.cents + other.cents };
+    }
+    operator -(self) -> Money {
+        return self;
+    }
+}
+let m = Money { cents: 1 };
+m + m; // expect error E0206: expression result is unused
+-m; // expect error E0206: expression result is unused

@@ -1,0 +1,3 @@
+// Only a 'vec3' has a cross product.
+let v = vec2(1.0, 0.0);
+print(v.cross(v)); // expect error E0230: 'vec2' has no member 'cross'

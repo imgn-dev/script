@@ -4,6 +4,7 @@ import be.imgn.script.internal.syntax.Expression.BinaryExpression;
 import be.imgn.script.internal.syntax.Expression.BlockExpression;
 import be.imgn.script.internal.syntax.Expression.BooleanLiteral;
 import be.imgn.script.internal.syntax.Expression.CallExpression;
+import be.imgn.script.internal.syntax.Expression.ConstructionExpression;
 import be.imgn.script.internal.syntax.Expression.ControlExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
@@ -11,6 +12,8 @@ import be.imgn.script.internal.syntax.Expression.IfExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
 import be.imgn.script.internal.syntax.Expression.Literal;
+import be.imgn.script.internal.syntax.Expression.MatchArm;
+import be.imgn.script.internal.syntax.Expression.MatchExpression;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
 import be.imgn.script.internal.syntax.Expression.NewExpression;
@@ -20,13 +23,16 @@ import be.imgn.script.internal.syntax.Expression.ParenthesizedExpression;
 import be.imgn.script.internal.syntax.Expression.RangeExpression;
 import be.imgn.script.internal.syntax.Expression.StringLiteral;
 import be.imgn.script.internal.syntax.Expression.UnaryExpression;
+import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /// Prints syntax fully parenthesised, so that tests can state the tree a parse must produce in one line.
 ///
 /// Blocks print as `{s1; s2; value}`, with the trailing expression last and without `;`; an `if` prints as
-/// `if c {..} elif let p = c {..} else {..}`.
+/// `if c {..} elif let p = c {..} else {..}`, a `match` as `match s {p => v, p if g => {..}}`, and alternatives
+/// of a pattern in parentheses.
 final class SyntaxPrinter {
 
     private SyntaxPrinter() {}
@@ -40,6 +46,7 @@ final class SyntaxPrinter {
             case ParenthesizedExpression parenthesized -> "[" + print(parenthesized.inner()) + "]";
             case CallExpression call -> printCall(call);
             case NewExpression construction -> printNew(construction);
+            case ConstructionExpression construction -> printConstruction(construction);
             case MemberAccess access -> print(access.receiver()) + "." + access.name();
             case InterpolatedString interpolated -> printInterpolated(interpolated);
             case ErrorExpression _ -> "<error>";
@@ -50,23 +57,26 @@ final class SyntaxPrinter {
         return switch (item) {
             case Statement statement -> print(statement);
             case FunctionDeclaration function -> printFunction(function);
+            case StructDeclaration struct -> printStruct(struct);
+            case EnumDeclaration declaration -> printEnum(declaration);
         };
     }
 
     static String print(Statement statement) {
         return switch (statement) {
-            case Statement.ExpressionStatement expressionStatement -> print(expressionStatement.expression()) + ";";
             case Statement.VariableDeclaration declaration ->
                 printDeclaration(
                         declaration.mutable() ? "var " : "let ",
                         declaration.name(),
                         declaration.type(),
                         declaration.initializer());
+            case Statement.ExpressionStatement _, Statement.DiscardStatement _ -> printDiscarding(statement);
             case Statement.ConstantDeclaration declaration ->
                 printDeclaration("const ", declaration.name(), declaration.type(), declaration.initializer());
             case Statement.Assignment assignment ->
                 print(assignment.target()) + " " + assignment.operator().text() + " " + print(assignment.value()) + ";";
             case Statement.IfStatement ifStatement -> print(ifStatement.ifExpression());
+            case Statement.MatchStatement matchStatement -> print(matchStatement.match());
             case Statement.WhileStatement whileStatement ->
                 "while " + print(whileStatement.condition()) + " " + print(whileStatement.body());
             case Statement.ForStatement forStatement ->
@@ -87,6 +97,14 @@ final class SyntaxPrinter {
         return "{" + String.join(" ", parts) + "}";
     }
 
+    private static String printDiscarding(Statement statement) {
+        return switch (statement) {
+            case Statement.ExpressionStatement expressionStatement -> print(expressionStatement.expression()) + ";";
+            case Statement.DiscardStatement discard -> "let _ = " + print(discard.value()) + ";";
+            default -> throw new IllegalArgumentException("not a statement that discards a value: " + statement);
+        };
+    }
+
     private static String printJump(Statement jump) {
         return switch (jump) {
             case Statement.BreakStatement _ -> "break;";
@@ -101,7 +119,7 @@ final class SyntaxPrinter {
 
     private static String printFunction(FunctionDeclaration function) {
         var parameters = function.parameters().stream()
-                .map(parameter -> parameter.name() + ": " + printType(parameter.type()))
+                .map(SyntaxPrinter::printParameter)
                 .collect(Collectors.joining(", "));
         var returnType = function.returnType();
         return (function.exported() ? "export " : "")
@@ -109,6 +127,29 @@ final class SyntaxPrinter {
                 + (returnType == null ? "" : " -> " + printType(returnType))
                 + (function.broken() ? " <broken>" : "")
                 + " " + print(function.body());
+    }
+
+    private static String printOperator(OperatorDeclaration operator) {
+        var parameters = operator.parameters().stream()
+                .map(SyntaxPrinter::printParameter)
+                .collect(Collectors.joining(", "));
+        var returnType = operator.returnType();
+        return "operator " + operator.symbol() + "(" + parameters + ")"
+                + (returnType == null ? "" : " -> " + printType(returnType))
+                + (operator.broken() ? " <broken>" : "")
+                + " " + print(operator.body());
+    }
+
+    /// Prints the methods and operator definitions of a type, each after a space.
+    private static String printMembers(List<FunctionDeclaration> methods, List<OperatorDeclaration> operators) {
+        var members = methods.stream().map(method -> " " + printFunction(method));
+        var definitions = operators.stream().map(operator -> " " + printOperator(operator));
+        return Stream.concat(members, definitions).collect(Collectors.joining());
+    }
+
+    private static String printParameter(FunctionDeclaration.Parameter parameter) {
+        var type = parameter.type();
+        return type == null ? parameter.name() : parameter.name() + ": " + printType(type);
     }
 
     private static String printLiteral(Literal literal) {
@@ -135,6 +176,7 @@ final class SyntaxPrinter {
         return switch (control) {
             case BlockExpression block -> print(block.block());
             case IfExpression ifExpression -> printIf(ifExpression);
+            case MatchExpression match -> printMatch(match);
         };
     }
 
@@ -158,8 +200,64 @@ final class SyntaxPrinter {
         return switch (pattern) {
             case Pattern.BindingPattern binding -> binding.name();
             case Pattern.WildcardPattern _ -> "_";
-            case Pattern.VariantPattern variant -> variant.name() + "(" + printPattern(variant.inner()) + ")";
+            case Pattern.ValuePattern value -> printValuePattern(value);
+            case Pattern.TypePattern type -> printType(type.type()) + " " + printBinding(type.binding());
+            case Pattern.PathPattern path -> String.join(".", path.path());
+            case Pattern.StructPattern struct -> printStructPattern(struct);
+            case Pattern.VariantPattern variant ->
+                variant.arguments().stream()
+                        .map(SyntaxPrinter::printPattern)
+                        .collect(Collectors.joining(", ", String.join(".", variant.path()) + "(", ")"));
+            case Pattern.AlternativePattern alternative ->
+                alternative.alternatives().stream()
+                        .map(SyntaxPrinter::printPattern)
+                        .collect(Collectors.joining(" | ", "(", ")"));
         };
+    }
+
+    private static String printBinding(@Nullable String binding) {
+        return binding == null ? "_" : binding;
+    }
+
+    /// Prints a literal as [#printLiteral(Literal)] does, a numeric constant as written, and a range in parentheses.
+    private static String printValuePattern(Pattern.ValuePattern pattern) {
+        return switch (pattern) {
+            case Pattern.LiteralPattern literal ->
+                literal.value() instanceof String text
+                        ? "\"" + text + "\""
+                        : literal.value().toString();
+            case Pattern.NumericConstantPattern constant ->
+                (constant.negated() ? "-" : "") + constant.typeName() + "." + constant.constantName();
+            case Pattern.RangePattern range ->
+                "(" + printPattern(range.low()) + (range.inclusive() ? " ..= " : " .. ") + printPattern(range.high())
+                        + ")";
+            case Pattern.NullPattern _ -> "null";
+        };
+    }
+
+    /// Prints `Point {x, y: 0.0, ..}`, a shorthand field as its name alone.
+    private static String printStructPattern(Pattern.StructPattern struct) {
+        var fields = struct.fields().stream()
+                .map(field -> {
+                    var pattern = field.pattern();
+                    return pattern == null ? field.name() : field.name() + ": " + printPattern(pattern);
+                })
+                .collect(Collectors.toList());
+        if (struct.rest()) {
+            fields.add("..");
+        }
+        return String.join(".", struct.path()) + " {" + String.join(", ", fields) + "}";
+    }
+
+    /// Prints `match s {p => body, p if guard => body}`.
+    private static String printMatch(MatchExpression match) {
+        var arms = match.arms().stream().map(SyntaxPrinter::printArm).collect(Collectors.joining(", "));
+        return "match " + print(match.scrutinee()) + " {" + arms + "}";
+    }
+
+    private static String printArm(MatchArm arm) {
+        var guard = arm.guard();
+        return printPattern(arm.pattern()) + (guard == null ? "" : " if " + print(guard)) + " => " + print(arm.body());
     }
 
     private static String printDeclaration(
@@ -168,7 +266,51 @@ final class SyntaxPrinter {
     }
 
     private static String printType(TypeSyntax type) {
-        return type.nullable() ? type.name() + "?" : type.name();
+        return switch (type) {
+            case TypeSyntax.Empty _ -> "()";
+            case TypeSyntax.Named named -> printNamedType(named);
+        };
+    }
+
+    private static String printNamedType(TypeSyntax.Named type) {
+        var arguments = type.arguments().isEmpty()
+                ? ""
+                : type.arguments().stream().map(SyntaxPrinter::printType).collect(Collectors.joining(", ", "<", ">"));
+        return type.name() + arguments + (type.nullable() ? "?" : "");
+    }
+
+    private static String printStruct(StructDeclaration struct) {
+        var fields = struct.fields().stream().map(SyntaxPrinter::printField).collect(Collectors.joining(", "));
+        var methods = printMembers(struct.methods(), struct.operators());
+        return "struct " + struct.name() + " {" + fields + methods + "}" + (struct.broken() ? " <broken>" : "");
+    }
+
+    private static String printEnum(EnumDeclaration declaration) {
+        var variants =
+                declaration.variants().stream().map(SyntaxPrinter::printVariant).collect(Collectors.joining(", "));
+        var methods = printMembers(declaration.methods(), declaration.operators());
+        return "enum " + declaration.name() + " {" + variants + methods + "}"
+                + (declaration.broken() ? " <broken>" : "");
+    }
+
+    private static String printVariant(VariantDeclaration variant) {
+        return switch (variant.form()) {
+            case UNIT -> variant.name();
+            case NAMED ->
+                variant.fields().stream()
+                        .map(SyntaxPrinter::printField)
+                        .collect(Collectors.joining(", ", variant.name() + " {", "}"));
+            case POSITIONAL ->
+                variant.fields().stream()
+                        .map(field -> printType(field.type()))
+                        .collect(Collectors.joining(", ", variant.name() + "(", ")"));
+        };
+    }
+
+    private static String printField(FieldDeclaration field) {
+        var defaultValue = field.defaultValue();
+        return field.name() + ": " + printType(field.type())
+                + (defaultValue == null ? "" : " = " + print(defaultValue));
     }
 
     private static String printInterpolated(InterpolatedString interpolated) {
@@ -184,6 +326,17 @@ final class SyntaxPrinter {
         var arguments =
                 construction.arguments().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", "));
         return "new " + construction.typeName() + "(" + arguments + ")";
+    }
+
+    /// Prints `Point {x: 1, y}`, a shorthand initialiser as its name alone.
+    private static String printConstruction(ConstructionExpression construction) {
+        var initializers = construction.initializers().stream()
+                .map(initializer -> {
+                    var value = initializer.value();
+                    return value == null ? initializer.name() : initializer.name() + ": " + print(value);
+                })
+                .collect(Collectors.joining(", "));
+        return print(construction.path()) + " {" + initializers + "}";
     }
 
     private static String printCall(CallExpression call) {

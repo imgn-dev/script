@@ -1,0 +1,7 @@
+// A method takes 'self' first.
+struct Money {
+    cents: i32
+    fn zero() -> Money { // expect error E0112: a method must take 'self' as its first parameter
+        return Money { cents: 0 };
+    }
+}

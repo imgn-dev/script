@@ -1,7 +1,7 @@
 package be.imgn.script.internal.syntax;
 
-/// The condition of an arm of an `if` (LANGUAGE.md 16): a `bool` expression, or `let pattern = scrutinee`, which
-/// holds when the scrutinee matches the pattern (milestone 3 design 4.6).
+/// The condition of an arm of an `if` (`docs/language/16-grammar-summary.md` 16): a `bool` expression, or
+/// `let pattern = scrutinee`, which holds when the scrutinee matches the pattern (milestone 3 design 4.6).
 public sealed interface IfCondition {
 
     SourceSpan span();

@@ -1,0 +1,11 @@
+// Two definitions of one operator with the same parameter types are a duplicate.
+struct Money {
+    cents: i32
+    operator +(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents };
+    }
+    operator +(a: Money, self) -> Money { // expect error E0214: 'operator +' is already defined in this scope
+        return a;
+    }
+}
+print(Money { cents: 1 }.cents);

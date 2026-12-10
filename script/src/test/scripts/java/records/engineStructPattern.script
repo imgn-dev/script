@@ -1,0 +1,11 @@
+// An engine struct is matched by struct patterns, like a struct of the module.
+fn describe(stats: Stats) -> string {
+    return match stats {
+        Stats { hp: 0, .. } => "down",
+        Stats { hp, mana: 0 } => "drained at ${hp}",
+        Stats { hp, mana } => "${hp} and ${mana}",
+    };
+}
+print(describe(Stats { hp: 0, mana: 5 })); // expect: down
+print(describe(Stats { hp: 3, mana: 0 })); // expect: drained at 3
+print(describe(Stats { hp: 3, mana: 4 })); // expect: 3 and 4

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.ArenaFixtures.Hero;
+import be.imgn.script.RecordMappingTest.Position;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -330,6 +331,23 @@ class SnippetsTest {
                 .isInstanceOf(CompilationException.class);
     }
 
+    /// A snippet typed with a record the engine maps to a struct returns a new instance of it (milestone 4 design
+    /// 8.3), from a handle and from a snippet the engine compiled.
+    @Test
+    void aSnippetOfARecordTypeReturnsTheRecord() {
+        var mapping = Engine.builder().mapRecord(Position.class, "vec3").build();
+        var mappingVm = mapping.newVm(printed::add);
+        mappingVm.defineVariable("scale", ScriptType.F32, 2f);
+        var text = "vec3(1.0, 2.0, 3.0) * scale";
+
+        var compiled = mapping.compileSnippet(text, ScriptType.of(Position.class), mappingVm.definitions());
+
+        assertThat(mappingVm.snippet(text, PositionSnippet.class).get()).isEqualTo(new Position(2, 4, 6));
+        assertThat(mappingVm.snippet(compiled, PositionSnippet.class).get()).isEqualTo(new Position(2, 4, 6));
+        assertThat(compiled.resultType()).contains(ScriptType.of(Position.class));
+        assertThat(compiled).hasToString("CompiledSnippet[" + Position.class.getName() + ": " + text + "]");
+    }
+
     /// A host interface with an `f32` result, which no JDK functional interface has.
     public interface FloatSnippet {
         float get();
@@ -343,5 +361,10 @@ class SnippetsTest {
     /// A host interface returning a declared class.
     public interface HeroSnippet {
         Hero get();
+    }
+
+    /// A host interface returning a record mapped to `vec3`.
+    public interface PositionSnippet {
+        Position get();
     }
 }

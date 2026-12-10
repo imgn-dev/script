@@ -1,0 +1,2 @@
+// An 'Option' has no text form.
+print(Some(1)); // expect error E0205: cannot print a value of type 'Option<i32>'

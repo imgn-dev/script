@@ -1,0 +1,5 @@
+// A construction gives every field without a default; the first one missing, in declaration order, is reported.
+struct Point { x: i32, y: i32, z: i32, w: i32 = 0 }
+fn origin() {
+    let p = Point { x: 0 }; // expect error E0260: 'Point' needs a value for 'y'
+}

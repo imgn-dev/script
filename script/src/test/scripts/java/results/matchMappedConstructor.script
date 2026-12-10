@@ -1,0 +1,10 @@
+// A constructor that maps exceptions to results is a 'match' scrutinee too: 'Ok' binds the new object.
+// setup: class Quests map new: RuleException
+fn open(level: i32) -> string {
+    return match new Quests(level) {
+        Ok(quests) => "level ${quests.level()}",
+        Err(error) => "refused: ${error.reason()}",
+    };
+}
+print(open(3)); // expect: level 3
+print(open(0)); // expect: refused: a level is positive: 0

@@ -1,0 +1,11 @@
+// A 'match' on two 'string' literals compares the contents of the strings.
+fn answer(reply: string) -> string {
+    return match reply {
+        "yes" => "agreed",
+        "no" => "refused",
+        _ => "unclear",
+    };
+}
+print(answer("yes")); // expect: agreed
+print(answer("n" + "o")); // expect: refused
+print(answer("maybe")); // expect: unclear

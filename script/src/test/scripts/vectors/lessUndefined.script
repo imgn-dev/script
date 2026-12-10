@@ -1,0 +1,4 @@
+// Vectors have no order: '<' is not defined on them.
+let a = vec3(1.0, 2.0, 3.0);
+let b = vec3(2.0, 3.0, 4.0);
+print(a < b); // expect error E0202: operator '<' cannot be applied to 'vec3' and 'vec3'

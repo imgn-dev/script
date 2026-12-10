@@ -1,0 +1,7 @@
+// A 'bool' has two values, and a 'match' on it covers both.
+fn describe(flag: bool) -> string {
+    return match flag { // expect error E0269: this 'match' does not cover every value: missing case 'false'
+        true => "yes",
+    };
+}
+print(describe(true));

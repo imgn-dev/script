@@ -1,20 +1,26 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.syntax.BinaryOperator;
+import be.imgn.script.internal.syntax.Block;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.Expression.ControlExpression;
 import be.imgn.script.internal.syntax.Expression.Literal;
 import be.imgn.script.internal.syntax.Expression.Operation;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
+import be.imgn.script.internal.syntax.UnaryOperator;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/// Binds expressions used as values: resolves names, checks operand types and resolves operators (LANGUAGE.md 6).
+/// Binds expressions used as values: resolves names, checks operand types and resolves operators
+/// (`docs/language/06-expressions.md` 6).
 ///
 /// One mistake gives one diagnostic: an expression with an error has the error type, and no diagnostic is ever
 /// reported about an expression of the error type (as an operand, a printed value, a callee or an initialiser).
@@ -22,6 +28,11 @@ final class ExpressionBinder {
 
     /// The name of the built-in `print` function.
     private static final String PRINT_FUNCTION_NAME = "print";
+
+    /// How the type mismatch of the branches of an `if` (E0211) names the construct and its parts.
+    private static final String IF_KEYWORD = "if";
+
+    private static final String IF_PARTS = "branches";
 
     private static final Set<Type> PRINTABLE_TYPES =
             Set.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
@@ -36,6 +47,11 @@ final class ExpressionBinder {
     private final GlobalPathResolver globalPaths;
     private final JavaMemberBinder javaMembers;
     private final JavaValueChecks javaValues;
+    private final StructBinder structs;
+    private final VariantBinder variants;
+    private final MatchBinder matches;
+    private final ConstantResolution constantResolution;
+    private final OperatorResolver operators;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
@@ -44,6 +60,11 @@ final class ExpressionBinder {
         this.members = new MemberResolver(context, this);
         this.javaMembers = new JavaMemberBinder(context, this);
         this.javaValues = new JavaValueChecks(context);
+        this.structs = new StructBinder(context, this);
+        this.variants = new VariantBinder(context, this);
+        this.matches = new MatchBinder(context, this);
+        this.constantResolution = new ConstantResolution(context, this);
+        this.operators = new OperatorResolver(context);
     }
 
     StatementBinder statements() {
@@ -62,69 +83,75 @@ final class ExpressionBinder {
         return javaMembers;
     }
 
-    /// Binds `expression`. A call that maps exceptions to results is valid only as the scrutinee of an `if let`
-    /// (milestone 3 design 6.3), which [#bindScrutinee(Expression)] binds: here it is reported (E0248).
+    StructBinder structs() {
+        return structs;
+    }
+
+    OperatorResolver operators() {
+        return operators;
+    }
+
+    VariantBinder variants() {
+        return variants;
+    }
+
+    MatchBinder matches() {
+        return matches;
+    }
+
+    /// Returns the resolution that folds the top-level constants and the fields' defaults on demand.
+    ConstantResolution constantResolution() {
+        return constantResolution;
+    }
+
+    /// Binds `expression` where no type is expected. A call that maps exceptions to results is a value of type
+    /// `Result` like any other (milestone 4 design 3.3): only discarding one is reported, by [StatementBinder].
     BoundExpression bind(Expression expression) {
-        return rejectUnmatchedResult(bindAnywhere(expression));
+        // Not a call of the overload below, which would add a stack frame per level of nesting.
+        return bindAnywhere(expression, null);
     }
 
-    /// Binds the scrutinee of an `if let`, the one place where a call that maps exceptions to results, of a
-    /// [ResultType], is valid (milestone 3 design 6.3).
-    BoundExpression bindScrutinee(Expression expression) {
-        return bindAnywhere(expression);
+    /// Binds `expression` where a value of type `expected` is expected, if not `null` (milestone 4 design 3.4). The
+    /// expected type gives `None`, `Ok(...)`, `Err(...)` and `Some(...)` their type, through parentheses, the
+    /// values of blocks and the branches of `if`s; any other expression keeps its own type, which the caller
+    /// checks.
+    BoundExpression bind(Expression expression, @Nullable Type expected) {
+        return bindAnywhere(expression, expected);
     }
 
-    /// Binds `expression`, a mapped call included. A block or `if` used as a value runs where it stands, so it
-    /// keeps the stack-empty flag of its position (milestone 3 design 6.3), as parentheses do; any other
-    /// expression clears it while its operands are bound.
-    private BoundExpression bindAnywhere(Expression expression) {
+    private BoundExpression bindAnywhere(Expression expression, @Nullable Type expected) {
         return switch (expression) {
-            case ControlExpression control -> bindControlValue(control);
-            case Expression.ParenthesizedExpression parenthesized -> bindAnywhere(parenthesized.inner());
-            default -> context.withStackEmpty(false, () -> bindWithOperands(expression));
+            case ControlExpression control -> bindControlValue(control, expected);
+            case Expression.ParenthesizedExpression parenthesized -> bindAnywhere(parenthesized.inner(), expected);
+            default -> bindWithOperands(expression, expected);
         };
     }
 
-    private BoundExpression bindWithOperands(Expression expression) {
+    private BoundExpression bindWithOperands(Expression expression, @Nullable Type expected) {
         return switch (expression) {
             case Literal literal -> bindLiteral(literal);
             case Operation operation -> bindOperation(operation);
-            case Expression.NameExpression name -> bindNameAsValue(name);
-            case Expression.CallExpression call -> bindCall(call);
+            case Expression.NameExpression name -> bindNameAsValue(name, expected);
+            case Expression.CallExpression call -> bindCall(call, expected);
             case Expression.MemberAccess access -> members.bindValue(access);
             case Expression.NewExpression newExpression -> javaMembers.bindNew(newExpression);
             case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
+            case Expression.ConstructionExpression construction -> structs.bindConstruction(construction);
             case Expression.ErrorExpression error -> new BoundExpression.ErrorExpression(error.span());
             case ControlExpression _, Expression.ParenthesizedExpression _ ->
                 throw new IllegalStateException("bound where it stands: " + expression);
         };
     }
 
-    /// Returns `expression`, or an erroneous expression after reporting that it is a call that maps exceptions to
-    /// results, whose `Result` must be matched with `if let` until milestone 4 (E0248): it cannot be stored,
-    /// passed, returned, used as an operand or discarded.
-    private BoundExpression rejectUnmatchedResult(BoundExpression expression) {
-        if (!(expression.type() instanceof ResultType)) {
-            return expression;
-        }
-        var member = MappedCalls.memberOf(expression);
-        context.report(
-                DiagnosticCode.RESULT_NOT_MATCHED,
-                expression.span(),
-                MappedCalls.displayName(member),
-                MappedCalls.exceptionNames(member));
-        return new BoundExpression.ErrorExpression(expression.span());
-    }
-
     /// Binds a string with interpolations. A part is converted with the rules of `string(...)` (design 6.5), so a
     /// part without a value, or of a type without a text form (a Java reference, `string?` included: milestone 3
-    /// design 3.3), is reported.
+    /// design 3.3; a struct or sum type without `toString`: milestone 4 design 1.5), is reported.
     private BoundExpression bindInterpolation(Expression.InterpolatedString interpolated) {
         var parts = new ArrayList<BoundExpression>();
         var valid = true;
         for (var part : interpolated.parts()) {
-            var value = bindValue(part);
-            if (!value.type().isError() && !PRINTABLE_TYPES.contains(value.type())) {
+            var value = withTextForm(bindValue(part));
+            if (!value.type().isError() && !NeverOperands.isNever(value) && !PRINTABLE_TYPES.contains(value.type())) {
                 context.report(
                         DiagnosticCode.INVALID_CONVERSION,
                         value.span(),
@@ -134,9 +161,27 @@ final class ExpressionBinder {
             }
             parts.add(value);
         }
-        return valid
-                ? new BoundExpression.Interpolation(interpolated.pieces(), parts, interpolated.span())
-                : new BoundExpression.ErrorExpression(interpolated.span());
+        if (!valid) {
+            return new BoundExpression.ErrorExpression(interpolated.span());
+        }
+        var never = NeverOperands.firstNever(parts, interpolated.span());
+        if (never != null) {
+            return never;
+        }
+        return new BoundExpression.Interpolation(interpolated.pieces(), parts, interpolated.span());
+    }
+
+    /// Returns `value`, or the call of its `toString` when it is a value of a struct or a sum type that has one
+    /// (milestone 4 design 1.5), so that `print`, `string(...)` and interpolation give its text form.
+    private BoundExpression withTextForm(BoundExpression value) {
+        var type = TypeSymbol.of(value.type());
+        if (type != null) {
+            var textForm = structs.textFormOf(value, type);
+            if (textForm != null) {
+                return textForm;
+            }
+        }
+        return value;
     }
 
     /// Binds an expression whose value is needed: an expression without a value is reported and becomes erroneous.
@@ -144,11 +189,36 @@ final class ExpressionBinder {
         return context.requireValue(bind(expression));
     }
 
-    /// Binds an argument of a Java call (milestone 3 design 4.5): an expression without a value is reported and
-    /// becomes erroneous, but a Java primitive value directly from a Java call, field read or argument form is kept
+    /// Binds an expression whose value is needed where a value of type `expected` is expected, if not `null`
+    /// ([#bind(Expression, Type)]).
+    BoundExpression bindValue(Expression expression, @Nullable Type expected) {
+        return context.requireValue(bind(expression, expected));
+    }
+
+    /// Binds an expression whose value must be of type `expected`, or assignable to it: the expected type of its
+    /// constructors ([#bind(Expression, Type)]), and the type its value is checked against (E0210).
+    BoundExpression bindAs(Expression expression, Type expected) {
+        return context.requireType(bindValue(expression, expected), expected);
+    }
+
+    /// Binds the arguments of a call whose parameters have the types `parameterTypes`, which give each argument its
+    /// expected type ([#bind(Expression, Type)]); arguments beyond the parameters have none. The arguments are not
+    /// checked against the parameters' types.
+    List<BoundExpression> bindArgumentValues(List<Expression> arguments, List<Type> parameterTypes) {
+        var bound = new ArrayList<BoundExpression>();
+        for (var index = 0; index < arguments.size(); index++) {
+            var expected = index < parameterTypes.size() ? parameterTypes.get(index) : null;
+            bound.add(bindValue(arguments.get(index), expected));
+        }
+        return bound;
+    }
+
+    /// Binds an argument of a Java call (milestone 3 design 4.5) where a value of type `expected` is expected, if
+    /// not `null` ([#bind(Expression, Type)]): an expression without a value is reported and becomes erroneous, but
+    /// a Java primitive value directly from a Java call, field read or argument form is kept
     /// ([JavaValueChecks#requireJavaValue(BoundExpression)]).
-    BoundExpression bindJavaValue(Expression expression) {
-        return javaValues.requireJavaValue(bind(expression));
+    BoundExpression bindJavaValue(Expression expression, @Nullable Type expected) {
+        return javaValues.requireJavaValue(bind(expression, expected));
     }
 
     private static BoundExpression bindLiteral(Literal literal) {
@@ -180,15 +250,16 @@ final class ExpressionBinder {
         return new BoundExpression.ErrorExpression(range.span());
     }
 
-    private BoundExpression bindControlValue(ControlExpression control) {
+    private BoundExpression bindControlValue(ControlExpression control, @Nullable Type expected) {
         context.enterValue();
         try {
             return switch (control) {
                 case Expression.BlockExpression block -> {
-                    var boundBlock = statements.bindValueBlock(block.block());
+                    var boundBlock = statements.bindValueBlock(block.block(), expected);
                     yield new BoundExpression.BlockValue(boundBlock, valueType(boundBlock));
                 }
-                case Expression.IfExpression ifExpression -> bindIfValue(ifExpression);
+                case Expression.IfExpression ifExpression -> bindIfValue(ifExpression, expected);
+                case Expression.MatchExpression match -> matches.bindValue(match, expected);
             };
         } finally {
             context.exitValue();
@@ -196,35 +267,72 @@ final class ExpressionBinder {
     }
 
     /// Binds an `if` used as a value: it needs an `else`, and its branches must have one type, or types assignable to
-    /// the widest of them (design 5.2, milestone 3 design 3.2).
-    private BoundExpression bindIfValue(Expression.IfExpression ifExpression) {
-        var arms = new ArrayList<BoundIfArm>();
-        var conditions = statements.conditions();
+    /// the widest of them (design 5.2, milestone 3 design 3.2). Each branch's value is expected to be of type
+    /// `expected` if not `null`, or else of the type of the first branch whose value needs no expected type
+    /// (milestone 4 design 3.4): that branch is bound before the others.
+    private BoundExpression bindIfValue(Expression.IfExpression ifExpression, @Nullable Type expected) {
+        var conditions = new ArrayList<BoundCondition>();
         for (var arm : ifExpression.arms()) {
-            var condition = conditions.bind(arm.condition());
-            arms.add(new BoundIfArm(
-                    condition, conditions.bindBlock(condition, arm.block(), statements::bindValueBlock)));
+            conditions.add(statements.conditions().bind(arm.condition()));
         }
         var elseSyntax = ifExpression.elseBlock();
+        var branchSyntax = new ArrayList<Block>();
+        ifExpression.arms().forEach(arm -> branchSyntax.add(arm.block()));
+        if (elseSyntax != null) {
+            branchSyntax.add(elseSyntax);
+        }
+        var branches = bindBranches(new IfBranches(conditions, branchSyntax), expected);
+        var arms = new ArrayList<BoundIfArm>();
+        for (var index = 0; index < conditions.size(); index++) {
+            arms.add(new BoundIfArm(conditions.get(index), branches.get(index)));
+        }
         if (elseSyntax == null) {
             context.report(DiagnosticCode.IF_WITHOUT_ELSE, ifExpression.span());
             return new BoundExpression.ErrorExpression(ifExpression.span());
         }
-        var elseBlock = statements.bindValueBlock(elseSyntax);
-        var branches = new ArrayList<BoundBlock>();
-        arms.forEach(arm -> branches.add(arm.block()));
-        branches.add(elseBlock);
-        var type = commonType(branches);
+        var type = commonType(branches, IF_KEYWORD, IF_PARTS);
         if (type == null) {
             return new BoundExpression.ErrorExpression(ifExpression.span());
         }
-        return new BoundExpression.IfValue(arms, elseBlock, type, ifExpression.span());
+        return new BoundExpression.IfValue(arms, branches.getLast(), type, ifExpression.span());
     }
 
-    /// Returns the type of the `if`: the type every branch's value is assignable to, which is one of theirs; the
-    /// error type if a branch has an error; or `null` after reporting the first branch whose type is neither
-    /// assignable to nor from the type of the branches before it.
-    private @Nullable Type commonType(List<BoundBlock> branches) {
+    /// Binds the branches of an `if` or the arms of a `match` used as a value, in their order. Each value is expected
+    /// to be of type `expected`; without one, of the type of the first branch whose value needs no expected type
+    /// (milestone 4 design 3.4), bound first. A branch of type `never` or of the error type gives no expected type.
+    List<BoundBlock> bindBranches(ValueBranches branches, @Nullable Type expected) {
+        // Looked up by index only, never iterated.
+        var boundFirst = new HashMap<Integer, BoundBlock>();
+        var branchExpected = expected;
+        for (var index = 0; index < branches.count() && branchExpected == null; index++) {
+            if (!branches.needsExpectedType(index)) {
+                var branch = branches.bind(index, null);
+                boundFirst.put(index, branch);
+                branchExpected = givenExpectedType(valueType(branch));
+            }
+        }
+        var bound = new ArrayList<BoundBlock>();
+        for (var index = 0; index < branches.count(); index++) {
+            var branch = boundFirst.get(index);
+            bound.add(branch == null ? branches.bind(index, branchExpected) : branch);
+        }
+        return bound;
+    }
+
+    /// Returns `type`, the type of a branch, as the expected type of the other branches, or `null` for `never` and
+    /// the error type, which say nothing of the type of the `if` or `match`.
+    private static @Nullable Type givenExpectedType(Type type) {
+        return type.isError() || type == NeverType.NEVER ? null : type;
+    }
+
+    /// Returns the type of an `if` or a `match` whose branches or arms are `branches`, at least one: the type every
+    /// branch's value is assignable to, which is one of theirs; the error type if a branch has an error; or `null`
+    /// after reporting the first branch whose type is neither assignable to nor from the type of the branches
+    /// before it (E0211, naming the construct `keyword` and its `parts`). A branch of type `never` is assignable to
+    /// every type, so it is ignored, and the result has type `never` only when every branch has (milestone 4 design
+    /// 3.5).
+    @Nullable
+    Type commonType(List<BoundBlock> branches, String keyword, String parts) {
         if (branches.stream().anyMatch(branch -> valueType(branch).isError())) {
             return BuiltinType.ERROR;
         }
@@ -236,7 +344,12 @@ final class ExpressionBinder {
                 var value = branch.value();
                 var span = value == null ? branch.span() : value.span();
                 context.report(
-                        DiagnosticCode.IF_BRANCH_TYPES_DIFFER, span, commonType.displayName(), type.displayName());
+                        DiagnosticCode.BRANCH_TYPES_DIFFER,
+                        span,
+                        keyword,
+                        parts,
+                        commonType.displayName(),
+                        type.displayName());
                 return null;
             }
             commonType = wider;
@@ -244,15 +357,35 @@ final class ExpressionBinder {
         return commonType;
     }
 
-    /// Returns the type of a value block: its value's type, or unit without one.
+    /// Returns the type of a value block: its value's type, even when its end cannot be reached (M1's placeholder
+    /// `{ return 1; 2 }` is an `i32`); without a value, `never` when its end cannot be reached, and unit otherwise
+    /// (milestone 4 design 3.5). A block without a value that holds a rejected statement, such as a `continue`
+    /// that would leave it (E0218), is erroneous instead: the statement was meant to leave the block, so neither
+    /// unit nor `never` is its type, and an `if` or `match` with an erroneous branch reports no more.
     static Type valueType(BoundBlock block) {
         var value = block.value();
-        return value == null ? BuiltinType.UNIT : value.type();
+        if (value != null) {
+            return value.type();
+        }
+        if (holdsRejectedStatement(block)) {
+            return BuiltinType.ERROR;
+        }
+        return block.completesNormally() ? BuiltinType.UNIT : NeverType.NEVER;
+    }
+
+    private static boolean holdsRejectedStatement(BoundBlock block) {
+        for (var statement : block.statements()) {
+            if (statement instanceof BoundStatement.ExpressionStatement(BoundExpression.ErrorExpression _, var _)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Binds a name used as a value (design 3.1): a local variable, a constant, a module variable, a global definition
-    /// or namespace, or a predeclared name, which is not a value in this milestone.
-    private BoundExpression bindNameAsValue(Expression.NameExpression name) {
+    /// or namespace, a built-in variant (milestone 4 design 3.2), or another predeclared name, which is not a
+    /// value.
+    private BoundExpression bindNameAsValue(Expression.NameExpression name, @Nullable Type expected) {
         var symbol = context.scope().lookup(name.name());
         if (symbol != null) {
             return bindSymbolAsValue(symbol, name);
@@ -265,8 +398,7 @@ final class ExpressionBinder {
         if (globalPaths.names(name.name())) {
             return globalPaths.bindPath(name.name(), name.span());
         }
-        reportPredeclaredOrUnknown(name);
-        return new BoundExpression.ErrorExpression(name.span());
+        return bindPredeclaredOrUnknown(name, expected);
     }
 
     private BoundExpression bindSymbolAsValue(Symbol symbol, Expression.NameExpression name) {
@@ -278,12 +410,19 @@ final class ExpressionBinder {
                 context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
                 yield new BoundExpression.ErrorExpression(name.span());
             }
+            case TypeSymbol type -> {
+                context.report(DiagnosticCode.NOT_A_VALUE, name.span(), name.name(), type.description());
+                yield new BoundExpression.ErrorExpression(name.span());
+            }
         };
     }
 
-    /// Reports a name that is neither declared by the script nor global: a predeclared name, which is not a value in
-    /// this milestone, or an unknown one.
-    private void reportPredeclaredOrUnknown(Expression.NameExpression name) {
+    /// Binds a name that is neither declared by the script nor global: a built-in variant, or a predeclared name,
+    /// which is not a value alone, or an unknown one, reported.
+    private BoundExpression bindPredeclaredOrUnknown(Expression.NameExpression name, @Nullable Type expected) {
+        if (VariantBinder.isBuiltinVariant(name.name())) {
+            return variants.bindBuiltinName(name, expected);
+        }
         var predeclared = PredeclaredNames.lookup(name.name());
         if (predeclared == null) {
             context.report(DiagnosticCode.UNKNOWN_NAME, name.span(), name.name());
@@ -298,21 +437,24 @@ final class ExpressionBinder {
                     name.name(),
                     predeclared.kind().description());
         }
+        return new BoundExpression.ErrorExpression(name.span());
     }
 
-    /// A use of a constant is the literal of its value. Top-level code (other constants' initialisers and top-level
-    /// statements) may use a top-level constant only after its declaration; functions may use it anywhere
-    /// (design 2).
+    /// A use of a constant is the literal of its value, or the value of a struct constant (milestone 4 design 1.8).
+    /// Top-level code (other constants' initialisers and top-level statements) may use a top-level constant only
+    /// after its declaration; functions and fields' defaults may use it anywhere (design 2): a constant not folded
+    /// yet is folded first.
     private BoundExpression bindConstantUse(ConstantSymbol constant, Expression.NameExpression name) {
         if (context.isUsedBeforeDeclaration(name.span(), constant.declarationSpan())) {
             context.report(DiagnosticCode.USED_BEFORE_DECLARATION, name.span(), name.name());
             return new BoundExpression.ErrorExpression(name.span());
         }
+        constantResolution.resolve(constant);
         var value = constant.value();
         if (value == null) {
             return new BoundExpression.ErrorExpression(name.span());
         }
-        return ConstantFolder.literalOf(value, name.span());
+        return ConstantFolder.expressionOf(value, name.span());
     }
 
     /// A use of a module variable reads its cell. Like a constant, top-level code may use it only after its
@@ -327,25 +469,36 @@ final class ExpressionBinder {
     }
 
     /// Binds the initialiser of a variable declaration and gives the variable's type: the annotation's when there is
-    /// one, to which the initialiser must then be assignable, and the initialiser's otherwise, which cannot be the
-    /// type of `null` (milestone 3 design 3.2).
+    /// one, the initialiser's expected type (milestone 4 design 3.4), to which it must then be assignable; and the
+    /// initialiser's otherwise, which cannot be the type of `null` (milestone 3 design 3.2).
     TypedInitializer bindInitializer(Expression initializer, @Nullable TypeSyntax annotation) {
+        if (annotation != null) {
+            var type = context.resolveType(annotation);
+            return new TypedInitializer(type, bindAs(initializer, type));
+        }
         var value = bindValue(initializer);
-        if (annotation == null && value.type() == NullType.NULL) {
+        if (value.type() == NullType.NULL) {
             context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "write the variable's type");
             return new TypedInitializer(BuiltinType.ERROR, new BoundExpression.ErrorExpression(value.span()));
         }
-        if (annotation == null) {
-            return new TypedInitializer(value.type(), value);
-        }
-        var type = context.resolveType(annotation);
-        return new TypedInitializer(type, context.requireType(value, type));
+        return new TypedInitializer(value.type(), value);
     }
 
     private BoundExpression bindUnary(Expression.UnaryExpression unary) {
         var operand = bindValue(unary.operand());
-        if (operand.type().isError()) {
-            return new BoundExpression.ErrorExpression(unary.span());
+        var unchecked = NeverOperands.unchecked(operand, unary.span());
+        if (unchecked != null) {
+            return unchecked;
+        }
+        if (unary.operator() == UnaryOperator.NEGATE && TypeSymbol.of(operand.type()) != null) {
+            // A built-in struct has unary '-' (milestone 4 design 6.1); another struct or sum type may define it
+            // (design 5).
+            var call = BuiltinStructs.isBuiltin(operand.type())
+                    ? VectorOperators.bindNegation(operand, unary.span())
+                    : operators.resolveNegation(operand, unary.span());
+            if (call != null) {
+                return call;
+            }
         }
         var resolution = OperatorTable.resolveUnary(unary.operator(), operand.type());
         if (resolution == null) {
@@ -360,38 +513,81 @@ final class ExpressionBinder {
                 resolution.operator(), operand, resolution.resultType(), unary.operatorSpan(), unary.span());
     }
 
+    /// Binds a binary operation. The operands have no expected type, except those of `==` and `!=`: each is expected
+    /// to be of the other's type when that one needs no expected type (milestone 4 design 3.4), so the right one is
+    /// bound first when only the left one needs it (`None == target`). The operands are bound here rather than by a
+    /// helper, which would add a stack frame per level of nesting.
     private BoundExpression bindBinary(Expression.BinaryExpression binary) {
-        var left = bindValue(binary.left());
-        var right = left.type().isError() ? bind(binary.right()) : bindValue(binary.right());
-        if (left.type().isError() || right.type().isError()) {
-            return new BoundExpression.ErrorExpression(binary.span());
+        var equality = binary.operator() == BinaryOperator.EQUAL || binary.operator() == BinaryOperator.NOT_EQUAL;
+        BoundExpression left;
+        BoundExpression right;
+        if (equality && variants.needsExpectedType(binary.left())) {
+            right = bindValue(binary.right());
+            left = right.type().isError()
+                    ? bind(binary.left())
+                    : bindValue(binary.left(), givenExpectedType(right.type()));
+        } else {
+            left = bindValue(binary.left());
+            var rightExpected = equality ? givenExpectedType(left.type()) : null;
+            right = left.type().isError() ? bind(binary.right()) : bindValue(binary.right(), rightExpected);
         }
-        var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), right.type());
+        return resolveBinary(binary, left, right);
+    }
+
+    /// Resolves the operator of `binary`, whose operands are bound as `left` and `right`.
+    private BoundExpression resolveBinary(
+            Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
+        var unchecked = uncheckedBinary(binary, left, right);
+        if (unchecked != null) {
+            return unchecked;
+        }
+        // `&&` and `||` may not evaluate their right operand: one of type `never` is taken for the `bool` it would be.
+        var rightType = NeverOperands.isNever(right) ? BuiltinType.BOOL : right.type();
+        if (Layouts.isCompound(left.type()) || Layouts.isCompound(rightType)) {
+            return structs.bindOperation(binary, left, right);
+        }
+        var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), rightType);
         if (resolution == null) {
             context.report(
                     DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
                     binary.span(),
                     binary.operator().text(),
                     left.type().displayName(),
-                    right.type().displayName());
+                    rightType.displayName());
             return new BoundExpression.ErrorExpression(binary.span());
         }
         return new BoundExpression.Binary(
                 resolution.operator(), left, right, resolution.resultType(), binary.operatorSpan(), binary.span());
     }
 
-    private BoundExpression bindCall(Expression.CallExpression call) {
+    /// Returns what `binary` binds to when it is not checked, or `null`: an erroneous expression when an operand has
+    /// an error, and the evaluation of the operands up to one of type `never`, unless it is the right operand of
+    /// `&&` or `||`, which may not evaluate it (milestone 4 design 3.5).
+    private static @Nullable BoundExpression uncheckedBinary(
+            Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
+        if (left.type().isError() || right.type().isError()) {
+            return new BoundExpression.ErrorExpression(binary.span());
+        }
+        var shortCircuit = binary.operator() == BinaryOperator.AND || binary.operator() == BinaryOperator.OR;
+        return shortCircuit && !NeverOperands.isNever(left)
+                ? null
+                : NeverOperands.firstNever(List.of(left, right), binary.span());
+    }
+
+    private BoundExpression bindCall(Expression.CallExpression call, @Nullable Type expected) {
         var callee = withoutParentheses(call.callee());
         return switch (callee) {
             case Expression.MemberAccess access -> members.bindCall(access, call);
-            case Expression.NameExpression name -> bindCallOfName(name, call);
+            case Expression.NameExpression name -> bindCallOfName(name, call, expected);
             default -> bindCallOfValue(callee, call);
         };
     }
 
-    /// Binds a call of a name: a function of the module, a host function of the global scope, `print`, or a
-    /// conversion (design 6.2), unless a local or a constant shadows the name.
-    private BoundExpression bindCallOfName(Expression.NameExpression name, Expression.CallExpression call) {
+    /// Binds a call of a name: a function of the module, a host function of the global scope, `print`, a built-in
+    /// variant (milestone 4 design 3.2), a built-in struct (design 6.1) or a conversion (design 6.2), unless a
+    /// local or a constant shadows the name.
+    private BoundExpression bindCallOfName(
+            Expression.NameExpression name, Expression.CallExpression call, @Nullable Type expected) {
         var symbol = context.scope().lookup(name.name());
         if (symbol instanceof FunctionSymbol function) {
             return bindFunctionCall(function, call);
@@ -399,11 +595,34 @@ final class ExpressionBinder {
         if (context.reachesGlobalScope(name.name()) && globalPaths.names(name.name())) {
             return globalPaths.bindCall(name.name(), name, call);
         }
-        if (symbol == null && name.name().equals(PRINT_FUNCTION_NAME)) {
+        // Conversions nest deepest in practice (`f32(f32(...))`): they are bound without a further frame.
+        var target = symbol == null ? CONVERSION_TARGETS.get(name.name()) : null;
+        if (target != null) {
+            return bindConversion(target, call);
+        }
+        return symbol == null ? bindCallOfPredeclared(name, call, expected) : bindCallOfSymbol(symbol, name, call);
+    }
+
+    /// Binds a call of a name the script or the language declares that is not a function: the construction of a
+    /// built-in struct in its call form (milestone 4 design 6.1), or else a value that cannot be called.
+    private BoundExpression bindCallOfSymbol(
+            Symbol symbol, Expression.NameExpression name, Expression.CallExpression call) {
+        if (symbol instanceof StructSymbol struct && BuiltinStructs.isBuiltin(struct.type())) {
+            return structs.bindCallConstruction(struct, call);
+        }
+        return bindCallOfValue(name, call);
+    }
+
+    /// Binds a call of a name that neither the script nor the global scope declares, other than a conversion:
+    /// `print`, a built-in variant, or a name that cannot be called.
+    private BoundExpression bindCallOfPredeclared(
+            Expression.NameExpression name, Expression.CallExpression call, @Nullable Type expected) {
+        if (name.name().equals(PRINT_FUNCTION_NAME)) {
             return bindPrint(call);
         }
-        var target = symbol == null ? CONVERSION_TARGETS.get(name.name()) : null;
-        return target == null ? bindCallOfValue(name, call) : bindConversion(target, call);
+        return VariantBinder.isBuiltinVariant(name.name())
+                ? variants.bindBuiltinCall(name, call, expected)
+                : bindCallOfValue(name, call);
     }
 
     /// Binds a call of something that is not callable: the callee and the arguments are bound for their own
@@ -431,18 +650,28 @@ final class ExpressionBinder {
             reportArgumentCount(target.displayName(), 1, arguments.size(), call.span());
             return new BoundExpression.ErrorExpression(call.span());
         }
-        var operand = arguments.getFirst();
+        var unchecked = NeverOperands.unchecked(arguments.getFirst(), call.span());
+        if (unchecked != null) {
+            return unchecked;
+        }
+        var operand = conversionOperand(target, arguments.getFirst());
         var source = operand.type();
         var convertible = source == target
                 || (target == BuiltinType.STRING && PRINTABLE_TYPES.contains(source))
                 || (source == BuiltinType.I32 && target == BuiltinType.F32)
                 || (source == BuiltinType.F32 && target == BuiltinType.I32);
-        if (!convertible && !source.isError()) {
+        if (!convertible) {
             context.report(DiagnosticCode.INVALID_CONVERSION, call.span(), source.displayName(), target.displayName());
         }
         return convertible
                 ? new BoundExpression.Conversion(target, operand, call.span())
                 : new BoundExpression.ErrorExpression(call.span());
+    }
+
+    /// Returns what `string(...)` converts: a struct's text form, the result of its `toString` (milestone 4 design
+    /// 1.5), or `value` itself.
+    private BoundExpression conversionOperand(BuiltinType target, BoundExpression value) {
+        return target == BuiltinType.STRING ? withTextForm(value) : value;
     }
 
     private BoundExpression bindPrint(Expression.CallExpression call) {
@@ -451,7 +680,10 @@ final class ExpressionBinder {
             reportArgumentCount(PRINT_FUNCTION_NAME, 1, arguments.size(), call.span());
             return new BoundExpression.ErrorExpression(call.span());
         }
-        var argument = arguments.getFirst();
+        if (NeverOperands.isNever(arguments.getFirst())) {
+            return arguments.getFirst();
+        }
+        var argument = withTextForm(arguments.getFirst());
         var type = argument.type();
         var isPrintable = PRINTABLE_TYPES.contains(type);
         if (type instanceof JavaPrimitiveType) {
@@ -467,10 +699,8 @@ final class ExpressionBinder {
 
     /// Binds a call of a function of the module: each argument must be assignable to its parameter's type.
     private BoundExpression bindFunctionCall(FunctionSymbol function, Expression.CallExpression call) {
-        var arguments = new ArrayList<BoundExpression>();
-        for (var argument : call.arguments()) {
-            arguments.add(bindValue(argument));
-        }
+        var parameterTypes = function.signatureKnown() ? function.parameterTypes() : List.<Type>of();
+        var arguments = bindArgumentValues(call.arguments(), parameterTypes);
         if (!function.signatureKnown()) {
             return new BoundExpression.ErrorExpression(call.span());
         }
@@ -509,6 +739,17 @@ final class ExpressionBinder {
         return bound;
     }
 
+    /// Returns a path as written: names separated by `.`.
+    ///
+    /// @throws IllegalArgumentException if `path` is not a path, which the parser only keeps where one is written
+    static String pathText(Expression path) {
+        return switch (path) {
+            case Expression.MemberAccess access -> pathText(access.receiver()) + "." + access.name();
+            case Expression.NameExpression name -> name.name();
+            default -> throw new IllegalArgumentException("not a path: " + path);
+        };
+    }
+
     static Expression withoutParentheses(Expression expression) {
         var current = expression;
         while (current instanceof Expression.ParenthesizedExpression parenthesized) {
@@ -522,4 +763,35 @@ final class ExpressionBinder {
     /// @param type the declared or inferred type; the error type when it cannot be computed
     /// @param value the initialiser, of that type or erroneous
     record TypedInitializer(Type type, BoundExpression value) {}
+
+    /// The branches of an `if` used as a value: the blocks of its arms, each in the scope of its condition, then its
+    /// `else` block, if any.
+    private final class IfBranches implements ValueBranches {
+
+        private final List<BoundCondition> conditions;
+        private final List<Block> blocks;
+
+        IfBranches(List<BoundCondition> conditions, List<Block> blocks) {
+            this.conditions = conditions;
+            this.blocks = blocks;
+        }
+
+        @Override
+        public int count() {
+            return blocks.size();
+        }
+
+        @Override
+        public boolean needsExpectedType(int index) {
+            return variants.needsExpectedType(blocks.get(index));
+        }
+
+        @Override
+        public BoundBlock bind(int index, @Nullable Type expected) {
+            var block = blocks.get(index);
+            return index < conditions.size()
+                    ? statements.conditions().bindValueBlock(conditions.get(index), block, expected)
+                    : statements.bindValueBlock(block, expected);
+        }
+    }
 }

@@ -6,7 +6,6 @@ import be.imgn.script.internal.runtime.HostCalls;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetInterfaces;
 import be.imgn.script.internal.runtime.VmRuntime;
-import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.vm.GlobalPaths;
 import java.lang.invoke.MethodHandle;
 import org.jspecify.annotations.Nullable;
@@ -28,12 +27,13 @@ import org.jspecify.annotations.Nullable;
 /// gold.getInt(); // 90
 /// ```
 ///
-/// A path can be defined again. With the same kind and signature (the same type and read-only flag for a variable,
-/// the same type and value for a constant, the same parameter and return types for a function), the definition is
-/// kept: a variable gets the new initial value and its handles stay valid, and a function's calls go to the new
-/// implementation. Otherwise the old definition is **retired** and the new one replaces it, unless a module
+/// A path can be defined again. With the same kind and signature (the same type, record class and read-only flag for
+/// a variable, the same type and value for a constant, the same parameter and return types for a function), the
+/// definition is kept: a variable gets the new initial value and its handles stay valid, and a function's calls go to
+/// the new implementation. Otherwise the old definition is **retired** and the new one replaces it, unless a module
 /// that is installed or being installed uses the path, in which case the redefinition is rejected, so that
-/// installed code never sees a definition change type.
+/// installed code never sees a definition change type. A redefinition that fails, such as one whose record's
+/// accessor throws, leaves the old definition as it was.
 ///
 /// @since 0.1.0
 public final class Vm {
@@ -53,7 +53,7 @@ public final class Vm {
     ///
     /// The module is named after the source (see [Source]). Installation is all or nothing: if compilation
     /// fails or the top-level statements trap, the module is not installed, and a module of the same name can
-    /// be loaded later.
+    /// be loaded later. Compiling needs a thread stack of 512 KiB for the most deeply nested sources ([Engine]).
     ///
     /// @param source the module's source
     /// @return the compiled module, with its warnings
@@ -109,17 +109,22 @@ public final class Vm {
     ///
     /// @param name the variable's path, such as `gold` or `character.current.level`
     /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
-    ///     engine declares the class
+    ///     engine declares the class; the non-null type of a record the engine declares or maps as a struct, for a
+    ///     variable of that struct (see [GlobalVariable])
     /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class; `null` only
-    ///     for a nullable type, such as `string?`
+    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class, an instance
+    ///     of exactly the record class for a record's type; `null` only for a nullable type, such as `string?`
     /// @return the handle of the variable
     /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
     ///     nullable
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID] or the type of a
-    ///     class the engine does not declare, or `initialValue` is not of `type`
-    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
-    ///     changes the definition while an installed module uses it
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
+    ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, if the redefinition
+    ///     changes the definition while an installed module uses it, or if the code of the record defines the path
+    ///     while the initial value is written; this definition then changes nothing
+    /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
+    ///     declares non-null is `null`, with no script frame and no module at fault; no definition changes
+    /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineVariable(String name, ScriptType type, @Nullable Object initialValue) {
         return define(name, type, initialValue, false);
@@ -130,17 +135,22 @@ public final class Vm {
     ///
     /// @param name the variable's path, such as `character.current.level`
     /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
-    ///     engine declares the class
+    ///     engine declares the class; the non-null type of a record the engine declares or maps as a struct, for a
+    ///     variable of that struct (see [GlobalVariable])
     /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class; `null` only
-    ///     for a nullable type, such as `string?`
+    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class, an instance
+    ///     of exactly the record class for a record's type; `null` only for a nullable type, such as `string?`
     /// @return the handle of the variable
     /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
     ///     nullable
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID] or the type of a
-    ///     class the engine does not declare, or `initialValue` is not of `type`
-    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
-    ///     changes the definition while an installed module uses it
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
+    ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, if the redefinition
+    ///     changes the definition while an installed module uses it, or if the code of the record defines the path
+    ///     while the initial value is written; this definition then changes nothing
+    /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
+    ///     declares non-null is `null`, with no script frame and no module at fault; no definition changes
+    /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, @Nullable Object initialValue) {
         return define(name, type, initialValue, true);
@@ -171,9 +181,12 @@ public final class Vm {
     /// Defines a host function that scripts call by its path, or redefines one (see the class description).
     ///
     /// The handle's type gives the function's signature: each parameter is an `int` (`i32`), `float` (`f32`),
-    /// `boolean` (`bool`), `String` (`string`) or a class the engine declares (its type, never `null`), and the
-    /// return type one of those, or `void` for a function without a value. Scripts call it with exactly those
-    /// types; the arguments and the result are never boxed.
+    /// `boolean` (`bool`), `String` (`string`), a class the engine declares (its type, never `null`) or a
+    /// record the engine declares or maps as a struct (that struct, never `null`), and the return type one of
+    /// those, or `void` for a function without a value. Scripts call it with exactly those types; the arguments
+    /// and the result are never boxed. A struct crosses as a new record of the class the handle's type names,
+    /// built from the struct's values for each call; a record the function returns is read component by
+    /// component.
     ///
     /// ```java
     /// var type = MethodType.methodType(int.class, int.class, int.class);
@@ -181,13 +194,15 @@ public final class Vm {
     /// ```
     ///
     /// An exception the function throws becomes a [TrapKind#JAVA_EXCEPTION] trap at the script call, and a `null`
-    /// it returns for a `String` or a class a [TrapKind#JAVA_RETURNED_NULL] trap; a [ScriptTrap] it throws
-    /// passes through. A host function may call back into this VM: call script code, use globals, even define
-    /// globals or load modules. Loading a module compiles it at the script's current stack depth, so a host
-    /// function should not do that deep in a script's recursion.
+    /// it returns for a `String`, a class or a record a [TrapKind#JAVA_RETURNED_NULL] trap, as does a `null` that
+    /// a record returned from it holds in a non-null component; a [ScriptTrap] it throws passes through. A host
+    /// function may call back into this VM: call script code, use globals, even define globals or load modules.
+    /// Loading a module compiles it at the script's current stack depth, so a host function should not do that deep
+    /// in a script's recursion.
     ///
     /// Redefining the function with the same signature makes every call, from code installed before or after, use
-    /// the new implementation from its next call.
+    /// the new implementation from its next call. The record classes of the handle's type are part of the
+    /// signature: a redefinition with another record of the same struct changes it.
     ///
     /// @param name the function's path, such as `roll` or `dice.roll`
     /// @param implementation the function's implementation
@@ -257,10 +272,19 @@ public final class Vm {
     ///
     /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
     /// the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
-    /// `string` and `string?`, the class for the type of a Java class, nullable or not), and return the
-    /// function's type, or `void` to discard the result. JDK interfaces fit where their types do
-    /// (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its own, since the JDK has
-    /// no `float` functional interfaces.
+    /// `string` and `string?`, the class for the type of a Java class, nullable or not, the primary record for a
+    /// struct), and return the function's type, or `void` to discard the result. JDK interfaces fit where their
+    /// types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its own, since
+    /// the JDK has no `float` functional interfaces.
+    ///
+    /// A struct crosses as a record: its **primary record**, the record of
+    /// [Engine.Builder#declareStruct(Class)], or for a built-in vector type or `quat` the first record
+    /// [Engine.Builder#mapRecord(Class, String)] maps to it. The call reads every component of each record
+    /// argument, then runs the function, then builds a new record of its result. The components are read inside
+    /// the call: an accessor of a record argument that throws makes the call trap
+    /// ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared, before any of its statements runs.
+    /// A function whose signature has a sum type, an `Option`, a `Result`, a struct the module declares, or a
+    /// struct without a record cannot be called from the host.
     ///
     /// An argument passed as `null` for a parameter of a type that is not nullable, such as `string`, throws a
     /// [NullPointerException] naming the parameter, before the call enters script code.
@@ -279,8 +303,10 @@ public final class Vm {
     /// @throws NullPointerException if an argument is `null`
     /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a host
     ///     interface, no module of that name is installed (a module whose top-level statements are running is not
-    ///     installed yet), the module exports no function of that name, or the interface's method does not match
-    ///     the function's signature; the message then shows both
+    ///     installed yet), the module exports no function of that name, the function's signature has a type
+    ///     the host cannot pass or receive (a sum type, an `Option`, a `Result`, or a struct without a primary
+    ///     record), or the interface's method does not match the function's signature, such as a record that is
+    ///     not the primary record of its struct; the message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         requireNonNull(moduleName, "moduleName");
@@ -298,21 +324,27 @@ public final class Vm {
     /// ```
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
-    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for
+    /// [#function(String, String, Class)]: the components of a record argument are read inside the call, so an
+    /// accessor that throws makes the call trap ([TrapKind#JAVA_EXCEPTION]) at the line where the function is
+    /// declared.
     ///
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function
     /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java class;
-    ///     `null` only for a parameter of a nullable type, such as `string?`
-    /// @return the result, boxed the same way (an object as it is), or `null` for a function without a return
-    ///     type or a `null` result of a nullable type
+    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java class,
+    ///     an instance of the primary record for a struct; `null` only for a parameter of a nullable type, such
+    ///     as `string?`
+    /// @return the result, boxed the same way (an object as it is, a new record for a struct), or `null` for a
+    ///     function without a return type or a `null` result of a nullable type
     /// @throws NullPointerException if `moduleName`, `functionName` or `arguments` is `null`, or an element of
     ///     `arguments` is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
-    ///     no function of that name, `arguments` has not one element per parameter, or an argument is not of its
-    ///     parameter's type: of the exact class of a built-in type, or an instance of a Java class
+    ///     no function of that name, the function's signature has a type the host cannot pass or receive (a sum
+    ///     type, an `Option`, a `Result`, or a struct without a primary record), `arguments` has not one element
+    ///     per parameter, or an argument is not of its parameter's type: of the exact class of a built-in type,
+    ///     an instance of a Java class, or of exactly the primary record of a struct
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
@@ -338,7 +370,8 @@ public final class Vm {
     /// [#defineFunction(String, Class, Object)]; its method takes no parameters, and its return type states the
     /// snippet's result: `int` (`i32`), `float` (`f32`), `boolean` (`bool`), `String` (`string`) or a class the
     /// engine declares (its type) for a snippet that must end with a trailing expression of that type, or one
-    /// assignable to it, or `void` for a statement block (`Runnable`).
+    /// assignable to it; a record the engine declares or maps as a struct, for a snippet that must end with a value
+    /// of that struct, returned as a new instance of that record; or `void` for a statement block (`Runnable`).
     /// The snippet is compiled now, unless this VM or its engine has it in its snippet cache already.
     ///
     /// The handle stays valid for the life of the VM, whatever happens to the definitions it uses. After a
@@ -364,7 +397,7 @@ public final class Vm {
         requireNonNull(functionalInterface, "functionalInterface");
         var javaClasses = engine.state().javaClasses();
         var resultType = SnippetInterfaces.resultTypeOf(functionalInterface, javaClasses);
-        var expected = ExpectedResult.of(HostTypes.toType(resultType, javaClasses));
+        var expected = HostTypes.expectedResultOf(resultType, javaClasses);
         return runtime.snippets().handle(text, expected, functionalInterface);
     }
 
@@ -418,19 +451,21 @@ public final class Vm {
     /// vm.evaluate("gold += 100; gold"); // 200, an Integer
     /// ```
     ///
-    /// The snippet's trailing expression, if it has a value, gives the result, whatever its type; otherwise the
-    /// snippet has no value. A statement ends with `;`, the last one too: `gold += 100` is a compile error, and
-    /// `gold += 100;` a snippet without a value. It is compiled, unless this VM or its engine has it in its snippet
-    /// cache already (see [#snippet(String, Class)] for what a snippet sees); a host fills the engine's cache ahead
-    /// of time with [Engine#compileSnippet(String, VmDefinitions)]. A stack overflow becomes a
+    /// The snippet's trailing expression, if it has a value, gives the result, of any type the host can receive;
+    /// otherwise the snippet has no value. A statement ends with `;`, the last one too: `gold += 100` is a compile
+    /// error, and `gold += 100;` a snippet without a value. It is compiled, unless this VM or its engine has it in
+    /// its snippet cache already (see [#snippet(String, Class)] for what a snippet sees); a host fills the engine's
+    /// cache ahead of time with [Engine#compileSnippet(String, VmDefinitions)]. A stack overflow becomes a
     /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
     ///
     /// @param text the snippet's text
     /// @return the result, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for `bool`, a `String`
-    ///     for `string`, the object itself for the type of a Java class; `null` without a value, or for a `null`
-    ///     result
+    ///     for `string`, the object itself for the type of a Java class, a new instance of its primary record for a
+    ///     struct; `null` without a value, or for a `null` result
     /// @throws NullPointerException if `text` is `null`
-    /// @throws CompilationException if the snippet has compile errors; it carries every diagnostic
+    /// @throws CompilationException if the snippet has compile errors, among them a value the host cannot
+    ///     receive: a sum type, an `Option`, a `Result`, or a struct without a primary record; it carries every
+    ///     diagnostic
     /// @throws ScriptTrap if the snippet traps
     /// @since 0.1.0
     public @Nullable Object evaluate(String text) {
@@ -466,8 +501,8 @@ public final class Vm {
     }
 
     private GlobalVariable define(String name, ScriptType type, @Nullable Object initialValue, boolean readOnly) {
-        var variableType = DefinitionChecks.checkVariable(
-                name, type, initialValue, engine.state().javaClasses());
-        return new GlobalVariable(runtime.globals().defineVariable(name, variableType, readOnly, initialValue));
+        var signature = DefinitionChecks.checkVariable(
+                name, type, readOnly, initialValue, engine.state().javaClasses());
+        return new GlobalVariable(runtime.defineVariable(name, signature, initialValue));
     }
 }

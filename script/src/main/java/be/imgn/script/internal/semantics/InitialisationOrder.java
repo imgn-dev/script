@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -46,8 +47,9 @@ final class InitialisationOrder {
         }
         var order = new InitialisationOrder(functions, variables, context);
         var walker = new BoundTreeWalker(_ -> {}, expression -> {
-            if (expression instanceof BoundExpression.Call call) {
-                order.checkCall(call);
+            var called = CallGraph.calledFunction(expression);
+            if (called != null) {
+                order.checkCall(called, expression.span());
             }
         });
         for (var statement : topLevelStatements) {
@@ -58,16 +60,16 @@ final class InitialisationOrder {
         }
     }
 
-    private void checkCall(BoundExpression.Call call) {
+    private void checkCall(FunctionSymbol function, SourceSpan span) {
         var usedTooEarly =
-                (BitSet) usesByFunction.get(callGraph.indexOf(call.function())).clone();
+                (BitSet) usesByFunction.get(callGraph.indexOf(function)).clone();
         usedTooEarly.andNot(declared);
         for (var index = usedTooEarly.nextSetBit(0); index >= 0; index = usedTooEarly.nextSetBit(index + 1)) {
             context.report(
                     DiagnosticCode.USED_BEFORE_INITIALISATION,
-                    call.span(),
+                    span,
                     variables.get(index).name(),
-                    call.function().name());
+                    function.qualifiedName());
         }
     }
 

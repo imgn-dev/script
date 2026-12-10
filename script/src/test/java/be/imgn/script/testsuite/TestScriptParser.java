@@ -1,7 +1,5 @@
 package be.imgn.script.testsuite;
 
-import static java.util.Objects.requireNonNull;
-
 import be.imgn.script.Diagnostic;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -36,7 +34,7 @@ final class TestScriptParser {
             Pattern.compile("^expect (error|warning) ([EW]\\d{4})(?: at (\\d+):(\\d+))?: (.+)$");
     private static final Pattern TRAP = Pattern.compile("^expect trap: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
-    private static final Pattern SNIPPET = Pattern.compile("^snippet: (i32|f32|bool|string|void|any)$");
+    private static final Pattern SNIPPET = Pattern.compile("^snippet: (\\w+)$");
     private static final String SCRIPT_EXTENSION = ".script";
 
     private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
@@ -52,7 +50,8 @@ final class TestScriptParser {
     private final List<SectionStart> sectionStarts = new ArrayList<>();
     private final List<SetupStep> setupSteps = new ArrayList<>();
     private final List<ClassDirective> classDirectives = new ArrayList<>();
-    private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.byName());
+    private final List<StructDirective> structDirectives = new ArrayList<>();
+    private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.classes());
     private boolean codeSeen;
 
     private TestScriptParser(String sourceName) {
@@ -67,7 +66,8 @@ final class TestScriptParser {
             parser.parseLine(lines[index], index + 1);
         }
         var sections = parser.splitSections(lines);
-        var script = new TestScript(sourceName, parser.classDirectives, sections, parser.expectations);
+        var script = new TestScript(
+                sourceName, parser.classDirectives, parser.structDirectives, sections, parser.expectations);
         ScriptRules.validate(script);
         return script;
     }
@@ -113,11 +113,15 @@ final class TestScriptParser {
 
     private void parseSnippetDirective(String line, String comment, int lineNumber) {
         var snippet = SNIPPET.matcher(comment);
-        if (!snippet.matches() || !line.strip().startsWith("//")) {
+        var name = snippet.matches() ? snippet.group(1) : "";
+        var expected = SNIPPET_RESULTS.get(name);
+        var record = FixtureClasses.structRecord(name);
+        if ((expected == null && record == null) || !line.strip().startsWith("//")) {
             throw new TestScriptException("line " + lineNumber + ": a snippet directive is '// snippet: TYPE', TYPE "
-                    + "one of i32, f32, bool, string, void and any, alone on its line: // " + comment);
+                    + "one of i32, f32, bool, string, void and any, or the simple name of a fixture record, alone on "
+                    + "its line: // " + comment);
         }
-        sectionStarts.add(new SnippetStart(lineNumber, requireNonNull(SNIPPET_RESULTS.get(snippet.group(1)))));
+        sectionStarts.add(new SnippetStart(lineNumber, expected, record));
     }
 
     private static Expectation parseExpectation(String comment, int lineNumber) {
@@ -169,6 +173,8 @@ final class TestScriptParser {
         }
         if (ClassDirectiveParser.isClassDirective(comment)) {
             parseClassDirective(comment, lineNumber);
+        } else if (StructDirectiveParser.isStructDirective(comment)) {
+            parseStructDirective(comment, lineNumber);
         } else {
             setupSteps.add(SetupDirectiveParser.parse(comment, lineNumber, classNames));
         }
@@ -178,10 +184,7 @@ final class TestScriptParser {
     /// section, every other setup directive and all code, and name each fixture class at most once. A class it
     /// renames goes by its new name in the directives after it.
     private void parseClassDirective(String comment, int lineNumber) {
-        if (codeSeen || !sectionStarts.isEmpty() || !setupSteps.isEmpty()) {
-            throw new TestScriptException("line " + lineNumber + ": a setup class directive must come before every "
-                    + "section, every other setup directive and all code");
-        }
+        requireBeforeEverythingElse("class", lineNumber);
         var directive = ClassDirectiveParser.parse(comment, lineNumber);
         var fixture = directive.fixture();
         if (classDirectives.stream().anyMatch(earlier -> earlier.fixture().equals(fixture))) {
@@ -193,6 +196,28 @@ final class TestScriptParser {
         if (scriptName != null) {
             classNames.remove(fixture.getSimpleName());
             classNames.put(scriptName, fixture);
+        }
+    }
+
+    /// Reads a `// setup: struct` or `// setup: record` directive, which configures the engine the file runs on as
+    /// a class directive does, and names each fixture record at most once.
+    private void parseStructDirective(String comment, int lineNumber) {
+        requireBeforeEverythingElse("struct", lineNumber);
+        var directive = StructDirectiveParser.parse(comment, lineNumber);
+        var record = directive.record();
+        if (structDirectives.stream().anyMatch(earlier -> earlier.record().equals(record))) {
+            throw new TestScriptException("line " + lineNumber + ": a second setup struct directive for the fixture "
+                    + "record " + record.getSimpleName());
+        }
+        structDirectives.add(directive);
+    }
+
+    /// Checks that a directive that configures the engine, of the `kind` given, comes before every section, every
+    /// other setup directive and all code.
+    private void requireBeforeEverythingElse(String kind, int lineNumber) {
+        if (codeSeen || !sectionStarts.isEmpty() || !setupSteps.isEmpty()) {
+            throw new TestScriptException("line " + lineNumber + ": a setup " + kind + " directive must come before "
+                    + "every section, every other setup directive and all code");
         }
     }
 
@@ -221,7 +246,8 @@ final class TestScriptParser {
                     }
                     sections.add(new ModuleSection(module.moduleName(), text, setup));
                 }
-                case SnippetStart snippet -> sections.add(new SnippetSection(snippet.expected(), text, setup));
+                case SnippetStart snippet ->
+                    sections.add(new SnippetSection(snippet.expected(), snippet.record(), text, setup));
             }
         }
         return sections;
@@ -328,7 +354,10 @@ final class TestScriptParser {
 
     private record ModuleStart(int line, String moduleName) implements SectionStart {}
 
-    private record SnippetStart(int line, ExpectedResult expected) implements SectionStart {}
+    private record SnippetStart(
+            int line,
+            @Nullable ExpectedResult expected,
+            @Nullable Class<? extends Record> record) implements SectionStart {}
 
     /// A part of the file: a section, or the lines before the first section line.
     ///

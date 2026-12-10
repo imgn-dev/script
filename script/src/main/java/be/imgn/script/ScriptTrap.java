@@ -66,7 +66,8 @@ public final class ScriptTrap extends RuntimeException {
     /// Returns the script frames at the point of the fault, innermost first.
     ///
     /// @return the script stack trace; empty only for a trap that went through Java serialization, which does not
-    ///     keep it
+    ///     keep it, and for one that [GlobalVariable#set(Object)] or [Vm#defineVariable] raise for a record's
+    ///     `null` component, where no script code runs
     /// @since 0.1.0
     public List<ScriptStackFrame> scriptStackTrace() {
         return scriptStackTrace == null ? List.of() : scriptStackTrace;

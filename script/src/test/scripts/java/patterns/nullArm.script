@@ -1,0 +1,10 @@
+// On a nullable Java value, a 'null' arm takes 'null' and the type pattern after it every hero.
+fn describe(hero: Hero?) -> string {
+    return match hero {
+        null => "nobody",
+        Hero found => found.name(),
+    };
+}
+let nullness = Nullness.holding("Aria");
+print(describe(nullness.maybeHero(true))); // expect: Maybe
+print(describe(nullness.maybeHero(false))); // expect: nobody

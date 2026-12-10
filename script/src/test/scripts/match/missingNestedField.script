@@ -1,0 +1,10 @@
+// The missing case names the fields that matter and leaves the others to '..'.
+enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
+fn score(outcome: Outcome) -> i32 {
+    return match outcome { // expect error E0269: this 'match' does not cover every value: missing case 'Outcome.Hit { critical: false, .. }'
+        Outcome.Hit { damage, critical: true } => damage * 2,
+        Outcome.Heal(_) => 0,
+        Outcome.Miss => 0,
+    };
+}
+print(score(Outcome.Miss));

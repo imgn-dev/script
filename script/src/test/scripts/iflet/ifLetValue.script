@@ -1,0 +1,7 @@
+// An 'if let' used as a value has the value of the block that runs.
+fn valueOr(o: Option<i32>) -> i32 {
+    let v = if let Some(x) = o { x } else { 0 };
+    return v;
+}
+print(valueOr(Some(5))); // expect: 5
+print(valueOr(None)); // expect: 0

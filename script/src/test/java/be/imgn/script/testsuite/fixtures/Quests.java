@@ -2,6 +2,7 @@ package be.imgn.script.testsuite.fixtures;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// Throws the exceptions that test files map to results (milestone 3 design 6.2) with `// setup: class Quests map
 /// ...`: the declared [GameException] through its undeclared subclasses [NotFoundException] and [RuleException],
@@ -53,6 +54,23 @@ public final class Quests {
             throw new RuleException("the king is not a quest");
         }
         throw new NotFoundException("no quest named " + name);
+    }
+
+    /// Returns the quest named `name`, `quest NAME`, or `null` for `nobody`.
+    ///
+    /// @throws RuleException for `king`
+    /// @throws NotFoundException if `name` is empty
+    public @Nullable String lookup(String name) {
+        if (name.isEmpty()) {
+            throw new NotFoundException("a quest has a name");
+        }
+        if ("king".equals(name)) {
+            throw new RuleException("the king is not a quest");
+        }
+        if ("nobody".equals(name)) {
+            return null;
+        }
+        return "quest " + name;
     }
 
     /// Returns a hero named `name`.

@@ -4,20 +4,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
+import be.imgn.script.RecordMappingTest.Sixteen;
 import be.imgn.script.Source;
+import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
-/// Hostile or merely huge scripts must get diagnostics, never a JVM error (DESIGN.md 3.5). These sources are generated
-/// because as script files they would be megabytes; the smaller cases are also in the script suite.
+/// Hostile or merely huge scripts must get diagnostics, never a JVM error (`docs/design/03-05-emitter.md` 3.5).
+/// These sources are generated because as script files they would be megabytes; the smaller cases are also in the
+/// script suite.
 class CompilerLimitsTest {
+
+    /// The largest code a JVM method may have, in bytes.
+    private static final int MAX_CODE_LENGTH = 65_535;
 
     @Test
     void deeplyNestedParenthesesGetADiagnostic() {
@@ -53,6 +65,20 @@ class CompilerLimitsTest {
                 .containsExactly("E0105");
     }
 
+    /// Constructions nested almost as deeply as the parser allows, each read through a field, are lowered without
+    /// exhausting the stack: every level adds only a few frames to the lowering's recursion. Each level is two: the
+    /// field read is one around the construction, and so around its field's value.
+    @Test
+    void constructionsNestedUpToTheLimitCompile() {
+        assertThat(codesOf(nestedConstructions(127))).isEmpty();
+        assertThat(codesOf(nestedConstructions(128))).containsExactly("E0105");
+    }
+
+    private static String nestedConstructions(int levels) {
+        var value = "Box { value: ".repeat(levels) + "1" + " }.value".repeat(levels);
+        return "struct Box { value: i32 }\nfn f() -> i32 { return " + value + "; }\nprint(f());";
+    }
+
     @Test
     void aLongElseIfChainIsLimitedOnlyByTheSizeOfTheCode() {
         assertThat(codesOf(elseIfChain(200))).isEmpty();
@@ -81,7 +107,7 @@ class CompilerLimitsTest {
     void aStatementTooLargeForOneMethodGetsADiagnostic() {
         // A balanced tree stays within the depth limit while generating far more than 64 KiB of code.
         var term = "1";
-        for (var level = 0; level < 14; level++) {
+        for (var level = 0; level < 15; level++) {
             term = "(" + term + " + " + term + ")";
         }
 
@@ -151,7 +177,7 @@ class CompilerLimitsTest {
     @Test
     void aFunctionTooLargeForOneMethodGetsADiagnostic() {
         var term = "1";
-        for (var level = 0; level < 14; level++) {
+        for (var level = 0; level < 15; level++) {
             term = "(" + term + " + " + term + ")";
         }
 
@@ -163,10 +189,77 @@ class CompilerLimitsTest {
                 .containsExactly("module is too large to compile: function 'huge' generates too much code");
     }
 
+    /// Scalar expansion multiplies the nodes of vector code, which the size check weighs by what each emits
+    /// (milestone 4 design 7.11): a function of 500 `vec3` updates, about 23 KiB of real code since each update
+    /// reuses the slots of the one before, passes the check, verifies and runs.
+    @Test
+    void aFunctionOfFiveHundredVectorUpdatesCompilesAndRuns() {
+        var source = new StringBuilder("export fn moved(dt: f32) -> f32 {\n");
+        source.append("    var p = vec3(0.0, 0.0, 0.0);\n    let vel = vec3(1.0, 2.0, 3.0);\n");
+        source.append("    p = p + vel * dt;\n".repeat(500));
+        source.append("    return p.x + p.y + p.z;\n}\n");
+
+        var vm = Engine.create().newVm(_ -> {});
+
+        assertThat(compileAndInstall(vm, "vectors", source.toString())).isEmpty();
+        assertThat(vm.call("vectors", "moved", 1.0f)).isEqualTo(3000.0f);
+    }
+
+    /// The decision trees of large matches on `i32` (milestone 4 design 7.7, 7.11): 450 literal arms, one
+    /// `tableswitch`, and 400 disjoint ranges, a binary search of range tests, pass the size check, verify and run.
+    @Test
+    void largeMatchesOnIntegersCompileAndRun() {
+        var source = new StringBuilder("export fn literals(x: i32) -> i32 {\n    return match x {\n");
+        for (var arm = 0; arm < 450; arm++) {
+            source.append("        ").append(3 * arm).append(" => ").append(arm).append(",\n");
+        }
+        source.append("        _ => -1\n    };\n}\nexport fn ranges(x: i32) -> i32 {\n    return match x {\n");
+        for (var arm = 0; arm < 400; arm++) {
+            var low = 3 * arm;
+            source.append("        ")
+                    .append(low)
+                    .append("..=")
+                    .append(low + 1)
+                    .append(" => ")
+                    .append(arm)
+                    .append(",\n");
+        }
+        source.append("        _ => -1\n    };\n}\n");
+
+        var vm = Engine.create().newVm(_ -> {});
+
+        assertThat(compileAndInstall(vm, "matches", source.toString())).isEmpty();
+        assertThat(vm.call("matches", "literals", 3 * 449)).isEqualTo(449);
+        assertThat(vm.call("matches", "literals", 1)).isEqualTo(-1);
+        assertThat(vm.call("matches", "ranges", 3 * 399 + 1)).isEqualTo(399);
+        assertThat(vm.call("matches", "ranges", 2)).isEqualTo(-1);
+    }
+
+    /// Each scalar of a struct local takes a slot of its own (milestone 4 design 7.2): 520 copies of a struct of 127
+    /// values need more slots than a JVM method has, which is reported before the size of its code.
+    @Test
+    void aFunctionWhoseStructLocalsNeedTooManySlotsGetsADiagnostic() {
+        var source = new StringBuilder("struct Wide { f0: i32");
+        for (var field = 1; field < 127; field++) {
+            source.append(", f").append(field).append(": i32");
+        }
+        source.append(" }\nfn copies(wide: Wide) {\n");
+        for (var copy = 0; copy < 520; copy++) {
+            source.append("    let copy").append(copy).append(" = wide;\n");
+        }
+        source.append("}\n");
+
+        var result = Compiler.compile(Source.of("wide.script", source.toString()), "wide", GlobalScope.EMPTY);
+
+        assertThat(result.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: function 'copies' needs more than 65535 local slots");
+    }
+
     @Test
     void aSnippetTooLargeForOneMethodGetsADiagnosticAtItsStart() {
         var term = "1";
-        for (var level = 0; level < 14; level++) {
+        for (var level = 0; level < 15; level++) {
             term = "(" + term + " + " + term + ")";
         }
 
@@ -229,6 +322,22 @@ class CompilerLimitsTest {
                 .containsExactly("module is too large to compile: its string constants exceed 8388608 bytes");
     }
 
+    /// The literals of `string` patterns are string constants of the class too.
+    @Test
+    void moreThanEightMebibytesOfStringPatternsGetADiagnostic() {
+        var source = new StringBuilder("fn f(s: string) -> i32 {\n    return match s {\n");
+        for (var index = 0; index < 130; index++) {
+            source.append("        \"").append(index).append("x".repeat(65_000)).append("\" => 0,\n");
+        }
+        source.append("        _ => 1,\n    };\n}\nprint(f(\"\"));\n");
+
+        var result = Compiler.compile(Source.of("patterns.script", source.toString()), "patterns", GlobalScope.EMPTY);
+
+        assertThat(result.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: its string constants exceed 8388608 bytes");
+    }
+
     @Test
     void tooManyFunctionsForOneClassGetADiagnostic() {
         var source = new StringBuilder();
@@ -278,13 +387,159 @@ class CompilerLimitsTest {
         assertThat(printed.getLast()).isEqualTo("19999");
     }
 
+    /// A host bridge (milestone 4 design 8.3) is a method of the module class, weighed as a function (design 7.11):
+    /// the bridge of a function with the most parameter slots, 15 records of 16 values and 15 `i32`s, reads 240
+    /// components, each through a Java call with its handler, then builds a record of 16 from the function's
+    /// registers. It passes the size check, verifies and runs.
+    @Test
+    void theBridgeOfAFunctionWithTheMostParameterSlotsCompilesAndRuns() {
+        var vm = Engine.builder().declareStruct(Sixteen.class).build().newVm(_ -> {});
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        var parameters = new StringJoiner(", ");
+        var arguments = new ArrayList<Object>();
+        for (var index = 0; index < 15; index++) {
+            parameters.add("s" + index + ": Sixteen");
+            arguments.add(sixteen(index));
+        }
+        for (var index = 0; index < 15; index++) {
+            parameters.add("n" + index + ": i32");
+            arguments.add(index);
+        }
+        var source = "export fn widest(" + parameters + ") -> Sixteen { return s14; }";
+
+        var result = Compiler.compile(
+                Source.of("wide.script", source), "wide", runtime.globals().scope());
+        assertThat(result.diagnostics()).isEmpty();
+        var bytes = result.classes().getFirst().classBytes();
+        assertThat(ModuleClassEmitter.classFileApi(runtime.globals().scope().javaClasses())
+                        .verify(bytes))
+                .isEmpty();
+        runtime.install(result);
+
+        assertThat(vm.call("wide", "widest", arguments.toArray())).isEqualTo(sixteen(14));
+    }
+
+    /// The allowances of milestone 4 design 7.11 against real classes. For each kind of code they weigh, a function
+    /// repeating it `count` times passes the check, verifies, and has more than a sixteenth of a method's code
+    /// limit, so that the estimate is not so generous that real functions cannot be written; and a function
+    /// repeating it enough times that its real code would be twice the limit gets the diagnostic, not a failure
+    /// to build the class file.
+    @ParameterizedTest
+    @MethodSource("weighedCode")
+    void theAllowancesOfStructsAndRecordsMatchTheRealSizeOfTheirCode(WeighedCode code) {
+        var runtime = ApiAccess.factory()
+                .runtimeOf(Engine.builder()
+                        .declareStruct(Sixteen.class)
+                        .defineFunction("host.same", MethodHandles.identity(Sixteen.class))
+                        .build()
+                        .newVm(_ -> {}));
+        var globals = runtime.globals().scope();
+
+        var fits = Compiler.compile(Source.of("fits.script", code.function(code.count())), "fits", globals);
+        assertThat(fits.diagnostics()).isEmpty();
+        var bytes = fits.classes().getFirst().classBytes();
+        var length = codeLengthOf(bytes, "many");
+        var tooMany = code.count() * (2 * MAX_CODE_LENGTH / length + 1);
+        var tooLarge = Compiler.compile(Source.of("large.script", code.function(tooMany)), "large", globals);
+
+        assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
+                .isEmpty();
+        assertThat(length).isGreaterThan(MAX_CODE_LENGTH / 16);
+        assertThat(tooLarge.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: function 'many' generates too much code");
+    }
+
+    /// The kinds of code of milestone 4 design 7.11, each with nearly as many repetitions as a function can hold:
+    /// copies of structs (weighed per scalar), calls returning a struct (their transfers through the return
+    /// registers), records passed to and returned by a host function (their components and accessor calls), and
+    /// matches on a sum type (their decision trees: a tag switch, sub-patterns, a guard and alternatives).
+    static List<WeighedCode> weighedCode() {
+        return List.of(
+                new WeighedCode("struct copies", "copy = other; other.a += #;", 140),
+                new WeighedCode("struct returns", "copy = made(#);", 55),
+                new WeighedCode("record crossings", "crossed = host.same(crossed);", 34),
+                new WeighedCode(
+                        "decision trees",
+                        "total += match event { Event.Miss(# | 7) => 1, Event.Miss(2..=9) => 2, Event.Hit { at, .. }"
+                                + " if at > 1.0 => 3, Event.Push(1, n) | Event.Push(n, 1) => n, _ => # };",
+                        36));
+    }
+
+    private static int codeLengthOf(byte[] bytes, String methodName) {
+        for (var method : ClassFile.of().parse(bytes).methods()) {
+            if (method.methodName().equalsString(methodName)) {
+                return method.findAttribute(Attributes.code()).orElseThrow().codeLength();
+            }
+        }
+        throw new AssertionError("no method " + methodName);
+    }
+
+    /// Returns a record of 16 values, `first` then the 15 next integers.
+    private static Sixteen sixteen(int first) {
+        var n = first;
+        return new Sixteen(
+                n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9, n + 10, n + 11, n + 12, n + 13,
+                n + 14, n + 15);
+    }
+
     private static String elseIfChain(int arms) {
         return "{ let n = 1; if n == 0 { print(0); }" + " else if n == 1 { print(1); }".repeat(arms) + " }";
+    }
+
+    /// Compiles `source` as the module `moduleName` for `vm` and, if it has no diagnostic, checks that its class
+    /// verifies and installs it; returns its diagnostics.
+    private static List<Diagnostic> compileAndInstall(Vm vm, String moduleName, String source) {
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        var globals = runtime.globals().scope();
+        var result = Compiler.compile(Source.of(moduleName + ".script", source), moduleName, globals);
+        if (result.diagnostics().isEmpty()) {
+            var bytes = result.classes().getFirst().classBytes();
+            assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
+                    .isEmpty();
+            runtime.install(result);
+        }
+        return result.diagnostics();
     }
 
     private static List<String> codesOf(String source) {
         return Compiler.compile(Source.of("limits.script", source), "limits", GlobalScope.EMPTY).diagnostics().stream()
                 .map(Diagnostic::code)
                 .toList();
+    }
+
+    /// A kind of code that `ModuleSizeCheck` weighs: a statement whose `#` is replaced by the index of its
+    /// repetition, of which a function of `count` repetitions fits in a method.
+    record WeighedCode(String name, String statement, int count) {
+
+        /// The types the statements use: a struct of every register kind and a sum type, besides the engine's
+        /// struct `Sixteen`.
+        private static final String DECLARATIONS = """
+                struct Wide { a: i32, b: f32, c: string, d: bool, e: i32, f: f32, g: string, h: bool }
+                enum Event { Miss(i32), Hit { at: f32, by: string }, Push(i32, i32), Idle }
+                fn made(n: i32) -> Wide {
+                    return Wide { a: n, b: 1.5, c: "c", d: true, e: n, f: 2.5, g: "g", h: false };
+                }
+                """;
+
+        /// Returns a module of the declarations and of the function `many`, which repeats the statement
+        /// `repetitions` times.
+        String function(int repetitions) {
+            var text = new StringBuilder(DECLARATIONS);
+            text.append("fn many(wide: Wide, sixteen: Sixteen, event: Event) -> i32 {\n");
+            text.append("    var copy = wide;\n    var other = wide;\n    var crossed = sixteen;\n");
+            text.append("    var total = 0;\n");
+            for (var index = 0; index < repetitions; index++) {
+                text.append("    ")
+                        .append(statement.replace("#", Integer.toString(index)))
+                        .append('\n');
+            }
+            return text.append("    return total + copy.a + crossed.a;\n}\n").toString();
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 }

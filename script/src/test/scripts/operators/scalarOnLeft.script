@@ -1,0 +1,13 @@
+// 'self' may be either parameter of an operator: 'scale * meters' calls the definition whose 'self' is second.
+struct Meters {
+    value: f32
+    operator *(self, factor: f32) -> Meters {
+        return Meters { value: self.value * factor };
+    }
+    operator *(factor: f32, self) -> Meters {
+        return Meters { value: factor * self.value + 1000.0 };
+    }
+}
+let m = Meters { value: 1.5 };
+print((m * 2.0).value); // expect: 3.0
+print((2.0 * m).value); // expect: 1003.0

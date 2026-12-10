@@ -1,0 +1,10 @@
+// The standard engine does not declare 'Triangle', which 'Shape' permits: the 'match' needs a catch-all, which takes
+// the declared shapes that no earlier arm names.
+fn size(shape: Shape) -> i32 {
+    return match shape {
+        Circle circle => circle.size(),
+        _ => -1,
+    };
+}
+print(size(new Circle(2))); // expect: 2
+print(size(new Square(3))); // expect: -1

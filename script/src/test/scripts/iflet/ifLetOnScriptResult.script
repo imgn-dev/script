@@ -1,0 +1,15 @@
+// A 'Result' stored in a variable can be matched with 'if let'.
+fn half(n: i32) -> Result<i32, string> {
+    if n % 2 == 0 {
+        return Ok(n / 2);
+    }
+    return Err("odd");
+}
+let result = half(8);
+if let Ok(value) = result {
+    print(value); // expect: 4
+}
+let failed = half(3);
+if let Err(reason) = failed {
+    print(reason); // expect: odd
+}

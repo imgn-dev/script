@@ -1,13 +1,16 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
+import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.semantics.NullType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.ResultType;
+import be.imgn.script.internal.semantics.StructType;
+import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.classfile.TypeKind;
@@ -19,6 +22,7 @@ import java.util.Map;
 /// The JVM types of script types: `i32` is `int`, `f32` is `float`, `bool` is `boolean`, `string` is `String`, and
 /// unit is `void` as a return type. A Java class type is its class, a nullable type its base's JVM type, an opaque
 /// type its class, a Java primitive type its primitive, and the type of `null` is `Object` (milestone 3 design 7.3).
+/// An expression of type `never` leaves nothing on the stack, as its end is never reached: its JVM type is `void`.
 final class JvmTypes {
 
     private static final Map<Type, ClassDesc> DESCRIPTORS = Map.of(
@@ -38,7 +42,8 @@ final class JvmTypes {
             case OpaqueType(var opaqueClass) -> describe(opaqueClass);
             case JavaPrimitiveType(var kind) -> describe(kind.javaClass());
             case NullType _ -> ConstantDescs.CD_Object;
-            case ResultType _ -> throw new IllegalStateException("a 'Result' is never a value: " + type.displayName());
+            case NeverType _ -> ConstantDescs.CD_void;
+            case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };
     }
 
@@ -50,22 +55,20 @@ final class JvmTypes {
         return descriptor;
     }
 
+    /// Returns the error for a compound type reaching code generation: lowering takes every value of a struct, sum,
+    /// `Option` or `Result` type apart into its scalars first (milestone 4 design 7.5).
+    private static IllegalStateException notLowered(Type type) {
+        return new IllegalStateException("not lowered: " + type.displayName());
+    }
+
     private static ClassDesc describe(Class<?> type) {
         return type.describeConstable().orElseThrow();
     }
 
-    /// Returns the descriptor of the static method a function compiles to.
-    static MethodTypeDesc methodTypeOf(FunctionSymbol function) {
-        var parameters =
-                function.parameterTypes().stream().map(JvmTypes::descriptorOf).toList();
-        return MethodTypeDesc.of(descriptorOf(function.returnType()), parameters);
-    }
-
-    /// Returns the descriptor of a call of a host function of `signature`.
+    /// Returns the descriptor of a call of a host function of `signature`: its JVM type, which names the record
+    /// class through which each struct crosses (milestone 4 design 8.2).
     static MethodTypeDesc methodTypeOf(FunctionSignature signature) {
-        var parameters =
-                signature.parameterTypes().stream().map(JvmTypes::descriptorOf).toList();
-        return MethodTypeDesc.of(descriptorOf(signature.returnType()), parameters);
+        return signature.methodType().describeConstable().orElseThrow();
     }
 
     /// Returns how the JVM loads, stores and returns a value of `type`.
@@ -77,7 +80,8 @@ final class JvmTypes {
             case BuiltinType _ -> TypeKind.INT;
             case JavaPrimitiveType(var kind) -> TypeKind.from(describe(kind.javaClass()));
             case JavaClassType _, NullableType _, OpaqueType _, NullType _ -> TypeKind.REFERENCE;
-            case ResultType _ -> throw new IllegalStateException("a 'Result' is never a value: " + type.displayName());
+            case NeverType _ -> TypeKind.VOID;
+            case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };
     }
 }

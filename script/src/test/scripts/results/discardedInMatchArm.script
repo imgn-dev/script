@@ -1,0 +1,10 @@
+// The arms of a 'match' used as a statement discard their values: a call of a 'Result' there is an error.
+fn load() -> Result<i32, string> {
+    return Ok(1);
+}
+fn run(fresh: bool) {
+    match fresh {
+        true => load(), // expect error E0248: the result of 'load' is discarded; it can fail with 'string'
+        false => print("cached"),
+    }
+}

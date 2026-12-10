@@ -1,0 +1,13 @@
+// `i32.parse(s)` reads an optional `-` and ASCII digits; leading zeros are allowed.
+fn show(parsed: Option<i32>) -> string {
+    return match parsed { Some(value) => "Some(${value})", None => "None" };
+}
+print(show(i32.parse("42"))); // expect: Some(42)
+print(show(i32.parse("-17"))); // expect: Some(-17)
+print(show(i32.parse("0"))); // expect: Some(0)
+print(show(i32.parse("-0"))); // expect: Some(0)
+print(show(i32.parse("007"))); // expect: Some(7)
+let text = "12" + "3";
+if let Some(n) = i32.parse(text) {
+    print(n + 1); // expect: 124
+}

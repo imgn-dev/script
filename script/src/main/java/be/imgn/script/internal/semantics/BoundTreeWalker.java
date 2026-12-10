@@ -19,38 +19,31 @@ public final class BoundTreeWalker {
     public void walk(BoundStatement statement) {
         onStatement.accept(statement);
         switch (statement) {
-            case BoundStatement.ExpressionStatement expressionStatement -> walk(expressionStatement.expression());
+            case BoundStatement.Discarding discarding -> walk(discarding.value());
             case BoundStatement.Store store -> walk(store.value());
             case BoundStatement.ModuleVariableStore store -> walk(store.value());
             case BoundStatement.GlobalVariableStore store -> walk(store.value());
             case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
-            case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.FieldStore store -> walk(store.value());
+            case BoundStatement.Lowered lowered -> walkLowered(lowered);
+            case BoundStatement.Branching branching -> walkBranching(branching);
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);
-            case BoundStatement.Jump jump -> {
-                var value = jump instanceof BoundStatement.Return returnStatement ? returnStatement.value() : null;
-                if (value != null) {
-                    walk(value);
-                }
-            }
+            case BoundStatement.Jump jump -> walkJump(jump);
         }
     }
 
     public void walk(BoundExpression expression) {
         onExpression.accept(expression);
         switch (expression) {
-            case BoundExpression.Unary unary -> walk(unary.operand());
-            case BoundExpression.Conversion conversion -> walk(conversion.operand());
-            case BoundExpression.JavaWidening widening -> walk(widening.operand());
-            case BoundExpression.Interpolation interpolation -> walkAll(interpolation.parts());
-            case BoundExpression.Binary binary -> {
-                walk(binary.left());
-                walk(binary.right());
-            }
+            case BoundExpression.Operation operation -> walkOperation(operation);
             case BoundExpression.Invocation invocation -> walkAll(Operands.of(invocation));
             case BoundExpression.JavaFieldRead read -> walkAll(Operands.of(read));
             case BoundExpression.BlockValue block -> walk(block.block());
             case BoundExpression.IfValue ifValue -> walkIf(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.MatchValue match -> walkMatch(match.scrutinee(), match.arms());
+            case BoundExpression.Compound compound -> walkAll(Operands.of(compound));
+            case BoundExpression.Lowered lowered -> walkAll(Operands.of(lowered));
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
@@ -71,6 +64,48 @@ public final class BoundTreeWalker {
         }
     }
 
+    /// Walks a statement only lowering creates: its operands, or the guards and blocks of a lowered `match`.
+    private void walkLowered(BoundStatement.Lowered lowered) {
+        if (!(lowered instanceof BoundStatement.LoweredMatch match)) {
+            walkAll(Operands.of(lowered));
+            return;
+        }
+        for (var arm : match.arms()) {
+            var guard = arm.guard();
+            if (guard != null) {
+                walk(guard);
+            }
+            var body = arm.body();
+            if (body != null) {
+                walk(body);
+            }
+        }
+        var otherwise = match.otherwise();
+        if (otherwise != null) {
+            walk(otherwise);
+        }
+    }
+
+    private void walkOperation(BoundExpression.Operation operation) {
+        switch (operation) {
+            case BoundExpression.Unary unary -> walk(unary.operand());
+            case BoundExpression.Conversion conversion -> walk(conversion.operand());
+            case BoundExpression.JavaWidening widening -> walk(widening.operand());
+            case BoundExpression.Interpolation interpolation -> walkAll(interpolation.parts());
+            case BoundExpression.Binary binary -> {
+                walk(binary.left());
+                walk(binary.right());
+            }
+        }
+    }
+
+    private void walkJump(BoundStatement.Jump jump) {
+        var value = jump instanceof BoundStatement.Return returnStatement ? returnStatement.value() : null;
+        if (value != null) {
+            walk(value);
+        }
+    }
+
     private void walkIf(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock) {
         for (var arm : arms) {
             walk(arm.condition().head());
@@ -78,6 +113,24 @@ public final class BoundTreeWalker {
         }
         if (elseBlock != null) {
             walk(elseBlock);
+        }
+    }
+
+    private void walkBranching(BoundStatement.Branching branching) {
+        switch (branching) {
+            case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.MatchStatement match -> walkMatch(match.scrutinee(), match.arms());
+        }
+    }
+
+    private void walkMatch(BoundExpression scrutinee, List<BoundArm> arms) {
+        walk(scrutinee);
+        for (var arm : arms) {
+            var guard = arm.guard();
+            if (guard != null) {
+                walk(guard);
+            }
+            walk(arm.body());
         }
     }
 

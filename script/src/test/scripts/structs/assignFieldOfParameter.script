@@ -1,0 +1,6 @@
+// The fields of a parameter, at any depth, cannot be assigned.
+struct Point { x: f32, y: f32 }
+struct Body { position: Point, mass: f32 }
+fn push(body: Body) {
+    body.position.x += 1.0; // expect error E0216: cannot assign to 'body.position.x' because 'body' is a parameter
+}

@@ -1,0 +1,8 @@
+// Every alternative of a pattern binds its names with the same types.
+fn describe(named: Named) -> string {
+    return match named {
+        Hero x | Villain x => x.name(), // expect error E0270: the alternatives of this pattern bind different names or types: 'x' has type 'Hero' in one alternative and 'Villain' in another
+        _ => "someone",
+    };
+}
+print(describe(new Hero("Aria")));

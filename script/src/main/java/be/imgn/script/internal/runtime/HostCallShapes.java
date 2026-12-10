@@ -38,10 +38,11 @@ import java.util.concurrent.ConcurrentHashMap;
 /// kind, each with two instructions: one whose target returns normally, and one whose target throws, which ends the
 /// method with a trap.
 ///
-/// A shape whose types include declared classes is linked by its erased form, with `Object` in their place, so the
-/// linker unit needs no class of the engine and one link serves every engine: the `LambdaForm`s are shared by basic
-/// type. `WarmUpCoverageTest` checks that a declared class's shape, first called deep in a recursion after a function
-/// of the same erased shape was defined, initialises no class (milestone 3 plan, amendment 22).
+/// A shape whose types include declared classes or records (milestone 4 design 8.2) is linked by its erased form,
+/// with `Object` in their place, so the linker unit needs no class of the engine and one link serves every engine:
+/// the `LambdaForm`s are shared by basic type. `WarmUpCoverageTest` checks that a declared class's shape, first
+/// called deep in a recursion after a function of the same erased shape was defined, initialises no class
+/// (milestone 3 plan, amendment 22).
 final class HostCallShapes {
 
     /// The binary name of the linker unit's class; its loader is named `script:<linker>`.
@@ -86,6 +87,11 @@ final class HostCallShapes {
         }
         link(shape);
         LINKED_SHAPES.add(shape);
+    }
+
+    /// Returns whether `shape`, an erased type, has been linked in this process.
+    static boolean isLinked(MethodType shape) {
+        return LINKED_SHAPES.contains(shape);
     }
 
     /// Generates, defines and runs the linker unit of `shape`, an erased type: its calls pass and return only

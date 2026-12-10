@@ -1,0 +1,4 @@
+// '()' is always equal to itself, so a 'Result<(), string>' can be compared with 'Ok()'.
+let r: Result<(), string> = Ok();
+print(r == Ok()); // expect: true
+print(r != Ok()); // expect: false

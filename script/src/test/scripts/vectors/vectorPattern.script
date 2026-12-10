@@ -1,0 +1,11 @@
+// A struct pattern matches a vector by its components.
+fn describe(v: vec2) -> string {
+    return match v {
+        vec2 { x: 0.0, y: 0.0 } => "origin",
+        vec2 { x: 0.0, .. } => "on the y axis",
+        vec2 { y, .. } => "elsewhere at height ${y}",
+    };
+}
+print(describe(vec2(0.0, 0.0))); // expect: origin
+print(describe(vec2(0.0, 3.0))); // expect: on the y axis
+print(describe(vec2(1.0, 2.5))); // expect: elsewhere at height 2.5

@@ -7,6 +7,7 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -108,10 +109,21 @@ final class Nullness {
         return type instanceof AnnotatedTypeVariable;
     }
 
-    private static boolean isNullMarked(Member member, DeclarationOptions declaring) {
-        if (declaring.nullMarked()) {
-            return true;
+    /// Returns whether the component `component` of a record declared or mapped as a struct may be `null`
+    /// (milestone 4 design 8.1): the annotation on its type, then the null-marked scope of its accessor.
+    static boolean isComponentNullable(RecordComponent component) {
+        var stated = statedByAnnotation(component.getAnnotatedType());
+        if (stated != Stated.UNSTATED) {
+            return stated == Stated.NULLABLE;
         }
+        return !isInNullMarkedScope(component.getAccessor());
+    }
+
+    private static boolean isNullMarked(Member member, DeclarationOptions declaring) {
+        return declaring.nullMarked() || isInNullMarkedScope(member);
+    }
+
+    private static boolean isInNullMarkedScope(Member member) {
         for (var scope : scopesOf(member)) {
             var marking = markingOf(scope);
             if (marking != Marking.NONE) {

@@ -1,0 +1,15 @@
+// A method may call the module's functions, which may call it.
+struct Point {
+    x: i32, y: i32
+    fn scaled(self, factor: i32) -> Point {
+        return Point { x: times(self.x, factor), y: times(self.y, factor) };
+    }
+}
+fn times(a: i32, b: i32) -> i32 {
+    return a * b;
+}
+fn doubled(p: Point) -> Point {
+    return p.scaled(2);
+}
+let p = doubled(Point { x: 3, y: 4 });
+print("${p.x} ${p.y}"); // expect: 6 8

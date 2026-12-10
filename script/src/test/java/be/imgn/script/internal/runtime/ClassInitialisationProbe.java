@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 
 import be.imgn.script.Engine;
+import be.imgn.script.GlobalVariable;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
@@ -11,9 +12,13 @@ import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
+import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.runtime.support.VectorMath;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
@@ -32,9 +37,9 @@ import org.jspecify.annotations.Nullable;
 /// traps, a stack overflow), deep in a recursion the paths by which the host and scripts call each other (host
 /// functions of the warm-up's shapes and of new ones, calls back into the module, snippet handles of each result
 /// shape across an invalidation, evaluations, and calls of a declared Java class with both exception paths, null
-/// checks and conversions), then initialises [End]. A class initialised between the two markers is one the warm-up
-/// missed, which a script could initialise first at the edge of the stack (design 4, milestone 2 design 10.2,
-/// milestone 3 design 10).
+/// checks, conversions and matches of its nested types), then initialises [End]. A class initialised between the
+/// two markers is one the warm-up missed, which a script could initialise first at the edge of the stack (design
+/// 4, milestone 2 design 10.2, milestone 3 design 10).
 ///
 /// It exits with a failure if a path did not end as it should, so that the check cannot pass by skipping one.
 public final class ClassInitialisationProbe {
@@ -45,13 +50,35 @@ public final class ClassInitialisationProbe {
     ///
     /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
     /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
-    /// they were defined), and host functions that call back into the module and run snippets; paths 2 to 5 end
-    /// with the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls the
-    /// declared class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable,
-    /// and the `Ok` and the `Err` of mapped calls with a `string` error and an error of a declared class); paths 7
-    /// to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out of range, and an
+    /// they were defined), host functions that call back into the module (through the typed entry points and boxed
+    /// calls of a function of scalars and of a function taking and returning a struct, called through its host
+    /// bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a field and the
+    /// whole value written, then read), and a function and a method returning a struct of every register kind,
+    /// an operator definition returning one, and a struct module variable updated field by field (milestone 4
+    /// design 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and ranges
+    /// with a shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string`
+    /// values (design 7.7), and runs the operations of the built-in structs and prints their text form (design
+    /// 7.9), and matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6); paths 2 to 5 end with
+    /// the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls the declared
+    /// class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok`
+    /// and the `Err` of mapped calls with a `string` error and an error of a declared class, and matches of its
+    /// nested types by type and by enum constant, design 7.7, records it returns, a nullable one as an `Option` on
+    /// both paths, and records passed to it and to and from an engine's host functions, design 8.2); paths 7 to 10
+    /// end with its traps: an exception no mapping covers, a `null` result, a conversion out of range, and an
     /// exception a mapped call does not match.
     private static final String MODULE = """
+            struct Sample {
+                count: i32, ratio: f32, name: string, ready: bool
+                // warm-up: struct-method
+                fn doubled(self) -> Sample {
+                    return Sample { count: self.count * 2, ratio: self.ratio, name: self.name, ready: !self.ready };
+                }
+                // warm-up: operator
+                operator +(self, other: Sample) -> Sample {
+                    return Sample { count: self.count + other.count, ratio: self.ratio, name: other.name, ready: true };
+                }
+            }
+            var sample = Sample { count: 0, ratio: 0.5, name: "s", ready: false };
             var total = 0;
             var ratio = 0.5;
             var ready = false;
@@ -59,7 +86,53 @@ public final class ClassInitialisationProbe {
             var maybe: string? = null;
             var held: ProbeGadget? = null;
             fn twice(n: i32) -> i32 { return n * 2; }
+            // warm-up: struct-return
+            fn sampled(n: i32) -> Sample { return Sample { count: n, ratio: 0.25, name: "n", ready: true }; }
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
+            // warm-up: match-java-type
+            fn sides(figure: Figure) -> i32 { return match figure { Round round => 1, Flat flat => 2 }; }
+            // warm-up: match-java-enum
+            fn power(mode: Mode) -> i32 { return match mode { Mode.ON => 1, Mode.OFF => 0 }; }
+            // warm-up: record-from-java
+            fn spots(gadget: ProbeGadget) -> string {
+                let spot = gadget.spot();
+                // warm-up: nullable-record
+                let some = match gadget.maybeSpot(true) { Some(s) => s.y, None => 0.0 };
+                let none = match gadget.maybeSpot(false) { Some(s) => s.y, None => -1.0 };
+                return "${spot.x} ${spot.y} ${some} ${none}";
+            }
+            // warm-up: record-to-java
+            fn passedSpots(gadget: ProbeGadget) -> f32 {
+                let spot = gadget.spot();
+                let aimed = gadget.aim(None) + gadget.aim(Some(spot)) + gadget.aim(gadget.maybeSpot(true));
+                return gadget.move(spot) + aimed;
+            }
+            // warm-up: record-host-function
+            fn sharedSpots() -> f32 {
+                return shared.spotSum(shared.spot());
+            }
+            enum Shape { Circle(f32), Square(i32), Point }
+            // warm-up: match-tag
+            fn area(shape: Shape) -> f32 {
+                return match shape { Shape.Circle(r) => r * 2.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0 };
+            }
+            // warm-up: match-int
+            fn bucket(n: i32) -> i32 {
+                return match n {
+                    0 | 1000 | 100000 => 0,
+                    2..=9 | 20..=99 if n > total => 1,
+                    i32.min..=-1 => 2,
+                    _ => 3,
+                };
+            }
+            // warm-up: match-float
+            fn sign(x: f32) -> i32 {
+                return match x { 0.0 => 0, -0.0 => 1, f32.nan => 2, 0.5..=1.0 => 3, 2.5 => 4, 3.0..4.0 => 5, _ => 6 };
+            }
+            // warm-up: match-string
+            fn word(s: string) -> i32 {
+                return match s { "north" => 0, "south" => 1, "Aa" | "BB" => 2, "a".."n" => 3, _ => 4 };
+            }
             export fn run(mode: i32) -> i32 {
                 if mode == 0 { return 0; }
                 print(twice(mode));
@@ -83,6 +156,7 @@ public final class ClassInitialisationProbe {
                 return mode;
             }
             export fn identity(n: i32) -> i32 { return n; }
+            export fn flipped(spot: ProbeSpot) -> ProbeSpot { return ProbeSpot { x: spot.y, y: spot.x }; }
             export fn deep(depth: i32, path: i32) -> i32 {
                 if depth > 0 { return deep(depth - 1, path) + 1; }
                 if path == 1 {
@@ -95,7 +169,51 @@ public final class ClassInitialisationProbe {
                     print(shared.scale("ab", 2.0, 0.5, true));
                     print(host.reenter(5));
                     print(host.same(host.token) == host.token);
+                    // warm-up: struct-global
+                    probe.spot.x += 1.0;
+                    probe.spot = ProbeSpot { x: probe.spot.y, y: probe.spot.x };
+                    print(probe.spot.x + probe.spot.y);
                     host.snippets();
+                    let made = sampled(3);
+                    print("${made.count} ${made.ratio} ${made.name} ${made.ready}");
+                    // warm-up: struct-module-variable
+                    sample.count += made.count;
+                    sample.name = made.name;
+                    print("${sample.count} ${sample.name}");
+                    let doubled = made.doubled();
+                    print("${doubled.count} ${doubled.ready}");
+                    print((made + doubled).count);
+                    print("${area(Shape.Circle(1.5))} ${area(Shape.Square(2))} ${bucket(1000)} ${bucket(-4)}");
+                    let picked = match bucket(100000) { 0 => made, _ => doubled };
+                    if let Sample { count: 3, name, .. } = picked {
+                        print(name);
+                    }
+                    let zeros = "${sign(0.0)} ${sign(-0.0)} ${sign(f32.nan)}";
+                    print("${zeros} ${sign(0.75)} ${sign(2.5)} ${sign(3.5)} ${sign(9.0)}");
+                    let early = word("south") + word("BB") * 10 + word("cat") * 100;
+                    print(early + word("zebra") * 1000 + word("Ab") * 10000);
+                    // warm-up: vector-math
+                    let product = vec3(1.0, 2.0, 3.0) * vec3(2.0, 2.0, 2.0) / vec3(1.0, 1.0, 4.0);
+                    let scaled = 0.5 * (product - vec3(1.0, 1.0, 1.0));
+                    print("${scaled / 0.5} ${-quat(0.0, 0.0, 0.0, 1.0)}");
+                    let turn = quat.fromAxisAngle(vec3(0.0, 0.0, 1.0), 1.0);
+                    let near = quat(0.0, 0.0, 0.01, 0.99995);
+                    let still = quat(0.0, 0.0, 0.0, 1.0);
+                    print("${still.slerp(turn, 0.5)} ${still.slerp(-turn, 0.5)}");
+                    print("${still.slerp(near, 0.5)} ${still.slerp(-near, 0.5)}");
+                    let unit = vec4(1.0, 2.0, 2.0, 4.0).normalized();
+                    print("${product.normalized()} ${vec2(0.0, 0.0).normalized()} ${unit}");
+                    let turned = (turn * near).conjugate().rotate(product);
+                    print("${product.dot(product)} ${product.cross(vec3(0.0, 0.0, 1.0))} ${turned}");
+                    // warm-up: index-of
+                    let at = match "probe".indexOf("ob") { Some(i) => i, None => -1 };
+                    let missing = match "probe".indexOf("x") { Some(i) => i, None => -1 };
+                    // warm-up: parse
+                    let number = match i32.parse("-34") { Some(n) => n, None => 0 };
+                    let notNumber = match i32.parse("3x") { Some(n) => n, None => 0 };
+                    let real = match f32.parse("1.5e1") { Some(x) => x, None => 0.0 };
+                    let notReal = match f32.parse("1.") { Some(x) => x, None => -1.0 };
+                    print("${at} ${missing} ${number} ${notNumber} ${real} ${notReal}");
                 }
                 if path == 2 { host.fail(); }
                 if path == 3 { print(host.nothing()); }
@@ -121,6 +239,14 @@ public final class ClassInitialisationProbe {
                     if let Err(message) = gadget.parse("twelve") { print(message); }
                     if let Ok(code) = gadget.refuse(0) { print(code); }
                     if let Err(refusal) = gadget.refuse(7) { print(refusal.code()); }
+                    // warm-up: mapped-call-result
+                    print(match gadget.parse("13") { Ok(n) => "${n}", Err(e) => e });
+                    print(match gadget.parse("thirteen") { Ok(n) => "${n}", Err(e) => e });
+                    let figures = sides(ProbeGadget.figure(0)) * 10 + sides(ProbeGadget.figure(1));
+                    print("${figures} ${power(ProbeGadget.mode(0))} ${power(ProbeGadget.mode(1))}");
+                    print(spots(gadget));
+                    print(passedSpots(gadget));
+                    print(sharedSpots());
                 }
                 if path == 7 {
                     let gadget = new ProbeGadget(0);
@@ -153,25 +279,73 @@ public final class ClassInitialisationProbe {
     private static final String BOOL_SNIPPET = "host.bonus > 0";
     private static final String STRING_SNIPPET = "\"${host.bonus}\"";
     private static final String VOID_SNIPPET = "game.level += host.bonus;";
+
+    /// A snippet of a struct, which a handle returns as the record [ProbeSpot], and an evaluation too, as its
+    /// primary record (milestone 4 design 8.3).
+    private static final String SPOT_SNIPPET = "ProbeSpot { x: f32(host.bonus), y: 0.5 }";
+
     private static final List<String> SNIPPETS =
-            List.of(I32_SNIPPET, F32_SNIPPET, BOOL_SNIPPET, STRING_SNIPPET, VOID_SNIPPET);
+            List.of(I32_SNIPPET, F32_SNIPPET, BOOL_SNIPPET, STRING_SNIPPET, VOID_SNIPPET, SPOT_SNIPPET);
+
+    /// What the handles return at each round of calls: one result per handle, but none from the `void` one.
+    private static final int HANDLE_RESULTS = 5;
 
     /// What the snippets return, from the handles and from the evaluations, before and after the invalidation.
-    private static final int SNIPPET_RESULTS = 4 + 4 + SNIPPETS.size();
+    private static final int SNIPPET_RESULTS = HANDLE_RESULTS + HANDLE_RESULTS + SNIPPETS.size();
 
     /// What path 1 prints, in order, before the snippets run: the global variable (defined as 1, which the first
     /// evaluation of the `void` snippet and path 1 each increment), `host.twice` before and after its redefinition,
-    /// the two new shapes, the calls back into the module, and the host function of a declared class.
-    private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true");
+    /// the two new shapes, the calls back into the module, the host function of a declared class, and the sum of
+    /// the coordinates of the struct global `probe.spot` after the module wrote it (1 + 2, plus the 1 it adds; the
+    /// host only swaps them).
+    private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true", "4.0");
+
+    /// What path 1 prints last, in order: the struct a function returns, the struct module variable it updates,
+    /// the struct a method returns, the count of the struct an operator definition returns, then the results of the
+    /// matches and the binding of the `if let`, then those of the `f32` and `string` matches, then the text
+    /// forms of the results of vector operations: component-wise ones, `slerp` on its four paths, `normalized` of
+    /// each size, a zero vector's included, and the other methods; then the `Option`s of `indexOf`, `i32.parse` and
+    /// `f32.parse`, read by `match`es.
+    private static final List<String> PATH_1_STRUCT_OUTPUT = List.of(
+            "3 0.25 n true",
+            "3 n",
+            "6 false",
+            "9",
+            "3.0 4.0 0 2",
+            "n",
+            "0 1 2 3 4 5 6",
+            "44321",
+            "vec3(1.0, 3.0, 0.5) quat(-0.0, -0.0, -0.0, -1.0)",
+            "quat(0.0, 0.0, 0.24740398, 0.9689125) quat(0.0, 0.0, 0.24740398, 0.9689125)",
+            "quat(0.0, 0.0, 0.0050000628, 0.99998754) quat(0.0, 0.0, 0.0050000628, 0.99998754)",
+            "vec3(0.42399916, 0.8479983, 0.31799936) vec2(0.0, 0.0) vec4(0.2, 0.4, 0.4, 0.8)",
+            "22.25 vec3(4.0, -2.0, 0.0) vec3(4.455164, 0.389246, 1.5)",
+            "2 -1 -34 0 15.0 -1.0");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(
             TrapKind.JAVA_EXCEPTION, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_EXCEPTION);
 
-    /// What path 6 prints, in order: the fields after their writes, the conversions, then the `Ok` and the `Err`
-    /// of the mapped calls, the `string` error first.
-    private static final List<String> PATH_6_OUTPUT =
-            List.of("6 12 gadget!", "-2147483642", "1.5", "6", "12", "For input string: \"twelve\"", "0", "7");
+    /// What path 6 prints, in order: the fields after their writes, the conversions, the `Ok` and the `Err` of
+    /// the mapped calls, the `string` error first, the arms of a `match` over a mapped call, the results of the
+    /// type and enum matches, then the records read from Java: a result and both outcomes of a nullable one; then
+    /// the sum of what the methods taking records return, and what the engine's host functions taking and
+    /// returning a record give.
+    private static final List<String> PATH_6_OUTPUT = List.of(
+            "6 12 gadget!",
+            "-2147483642",
+            "1.5",
+            "6",
+            "12",
+            "For input string: \"twelve\"",
+            "0",
+            "7",
+            "13",
+            "For input string: \"thirteen\"",
+            "12 1 0",
+            "1.0 2.0 4.0 -1.0",
+            "6.0",
+            "7.0");
 
     /// The trap of each of the paths 7 to 10: an exception no mapping covers, a `null` result under a non-null
     /// type, a conversion out of range, and an exception that the call's mapping does not match.
@@ -212,6 +386,13 @@ public final class ClassInitialisationProbe {
                 .defineFunction("shared.scale", Scale.class, ClassInitialisationProbe::scale)
                 .declareClass(Token.class)
                 .declareClass(ProbeGadget.Refusal.class)
+                .declareClass(ProbeGadget.Figure.class)
+                .declareClass(ProbeGadget.Round.class)
+                .declareClass(ProbeGadget.Flat.class)
+                .declareClass(ProbeGadget.Mode.class)
+                .declareStruct(ProbeSpot.class)
+                .defineFunction("shared.spot", SpotSource.class, ClassInitialisationProbe::spot)
+                .defineFunction("shared.spotSum", SpotSum.class, ClassInitialisationProbe::spotSum)
                 .declareClass(
                         ProbeGadget.class,
                         gadget -> gadget.nullMarked()
@@ -224,12 +405,15 @@ public final class ClassInitialisationProbe {
         defineGlobals(vm, callbacks);
         vm.load(Source.of("probe.script", MODULE));
         callbacks.identity = vm.function("probe", "identity", IntUnaryOperator.class);
+        callbacks.flipped = vm.function("probe", "flipped", SpotFlip.class);
         callbacks.handles = new SnippetHandles(
                 vm.snippet(I32_SNIPPET, IntSupplier.class),
                 vm.snippet(F32_SNIPPET, FloatSnippet.class),
                 vm.snippet(BOOL_SNIPPET, BooleanSupplier.class),
                 vm.snippet(STRING_SNIPPET, StringSnippet.class),
-                vm.snippet(VOID_SNIPPET, Runnable.class));
+                vm.snippet(VOID_SNIPPET, Runnable.class),
+                // warm-up: record-snippet
+                vm.snippet(SPOT_SNIPPET, SpotSnippet.class));
         // Evaluating a text for the first time compiles it; the evaluations deep in the recursion find it cached.
         for (var text : SNIPPETS) {
             var _ = vm.evaluate(text);
@@ -241,6 +425,7 @@ public final class ClassInitialisationProbe {
         results.add(deep.applyAsInt(0, 0));
         // Scripts cannot create a generator; they use the VM's, created with the VM.
         var random = new DeterministicRandom(0);
+        var registers = new ReturnRegisters();
         var _ = Start.mark();
         for (var mode = 1; mode <= LAST_MODE; mode++) {
             generatedCode(results, module, mode);
@@ -252,7 +437,7 @@ public final class ClassInitialisationProbe {
         for (var x : FLOATS) {
             unaryFloats(results, x);
             for (var y : FLOATS) {
-                binaryFloats(results, x, y);
+                binaryFloats(results, registers, x, y);
                 randomFloats(results, random, x, y);
             }
         }
@@ -262,6 +447,7 @@ public final class ClassInitialisationProbe {
                 randomIntegers(results, random, i, j);
             }
         }
+        numbers(results, registers);
         for (var s : STRINGS) {
             for (var t : STRINGS) {
                 strings(results, s, t);
@@ -288,6 +474,7 @@ public final class ClassInitialisationProbe {
         vm.defineFunction("host.echo", Echo.class, ClassInitialisationProbe::echo);
         vm.defineFunction("host.same", Same.class, ClassInitialisationProbe::same);
         vm.defineReadOnlyVariable("host.token", ScriptType.of(Token.class), new Token());
+        callbacks.spotGlobal = vm.defineVariable("probe.spot", ScriptType.of(ProbeSpot.class), new ProbeSpot(1, 2));
     }
 
     /// Runs the path `path` of `deep` at the bottom of the recursion; adds its result or its trap's kind to
@@ -316,6 +503,9 @@ public final class ClassInitialisationProbe {
         }
         if (Collections.indexOfSubList(printed, PATH_1_OUTPUT) < 0) {
             throw new IllegalStateException("path 1 printed " + printed + ", without " + PATH_1_OUTPUT);
+        }
+        if (Collections.indexOfSubList(printed, PATH_1_STRUCT_OUTPUT) < 0) {
+            throw new IllegalStateException("path 1 printed " + printed + ", without " + PATH_1_STRUCT_OUTPUT);
         }
         if (Collections.indexOfSubList(printed, PATH_6_OUTPUT) < 0) {
             throw new IllegalStateException("path 6 printed " + printed + ", without " + PATH_6_OUTPUT);
@@ -350,6 +540,16 @@ public final class ClassInitialisationProbe {
         }
         var scaled = text.length() * factor + offset;
         return twice ? scaled * 2 : scaled;
+    }
+
+    /// The engine's host function `shared.spot`, which returns a record the engine declares as a struct.
+    static ProbeSpot spot() {
+        return new ProbeSpot(3, 4);
+    }
+
+    /// The engine's host function `shared.spotSum`, which takes a record the engine declares as a struct.
+    static float spotSum(ProbeSpot spot) {
+        return spot.x() + spot.y();
     }
 
     /// The host function `host.echo`, of the shape `(Object)Object` once erased, never called.
@@ -399,7 +599,10 @@ public final class ClassInitialisationProbe {
         results.add((float) (int) x);
     }
 
-    private static void binaryFloats(List<Object> results, float x, float y) {
+    private static void binaryFloats(List<Object> results, ReturnRegisters registers, float x, float y) {
+        results.add(VectorMath.normalized2(registers, x, y));
+        results.add(VectorMath.normalized3(registers, x, y, x));
+        results.add(VectorMath.normalized4(registers, x, y, x, y));
         results.add(DeterministicMath.min(x, y));
         results.add(DeterministicMath.max(x, y));
         results.add(DeterministicMath.clamp(x, y, y));
@@ -409,6 +612,7 @@ public final class ClassInitialisationProbe {
         results.add(DeterministicMath.hypot(x, y));
         results.add(DeterministicMath.lerp(x, y, x));
         results.add(DeterministicMath.lerp(x, y, 0.5f));
+        results.add(Floats.identical(x, y));
     }
 
     private static void randomFloats(List<Object> results, DeterministicRandom random, float x, float y) {
@@ -449,13 +653,30 @@ public final class ClassInitialisationProbe {
         }
     }
 
+    /// Parses each of the strings as an `i32` and as an `f32`, and the text forms of the extreme `i32` and `f32`
+    /// values.
+    private static void numbers(List<Object> results, ReturnRegisters registers) {
+        for (var s : STRINGS) {
+            results.add(Numbers.parseI32(registers, s));
+            results.add(Numbers.parseF32(registers, s));
+        }
+        for (var i : INTEGERS) {
+            results.add(Numbers.parseI32(registers, TextForms.of(i)));
+        }
+        for (var x : FLOATS) {
+            results.add(Numbers.parseF32(registers, TextForms.of(x)));
+        }
+    }
+
     private static void strings(List<Object> results, String s, String t) {
         results.add(s.length());
+        results.add(s.hashCode());
         results.add(s.equals(t));
         results.add(s.compareTo(t));
         results.add(s.startsWith(t));
         results.add(s.endsWith(t));
         results.add(Strings.contains(s, t));
+        results.add(s.indexOf(t));
         results.add(Strings.trim(s));
         results.add(Strings.concat(s, t));
         results.add(Strings.equalsNullable(s, t));
@@ -485,6 +706,22 @@ public final class ClassInitialisationProbe {
         float scale(String text, float factor, float offset, boolean twice);
     }
 
+    /// A host interface with a result of the record [ProbeSpot], declared as a struct.
+    public interface SpotSource {
+        ProbeSpot spot();
+    }
+
+    /// A host interface with a parameter of the record [ProbeSpot], declared as a struct, and an `f32` result.
+    public interface SpotSum {
+        float spotSum(ProbeSpot spot);
+    }
+
+    /// A host interface with a parameter and a result of the record [ProbeSpot], declared as a struct, exactly as
+    /// the host bridge of an exported function taking and returning it.
+    public interface SpotFlip {
+        ProbeSpot flip(ProbeSpot spot);
+    }
+
     /// A host interface with a `string` parameter and result.
     public interface Echo {
         String echo(String text);
@@ -508,9 +745,19 @@ public final class ClassInitialisationProbe {
         String get();
     }
 
+    /// A snippet handle's interface with a result of the record [ProbeSpot], declared as a struct.
+    public interface SpotSnippet {
+        ProbeSpot get();
+    }
+
     /// A handle of each result shape.
     private record SnippetHandles(
-            IntSupplier i32, FloatSnippet f32, BooleanSupplier bool, StringSnippet string, Runnable none) {
+            IntSupplier i32,
+            FloatSnippet f32,
+            BooleanSupplier bool,
+            StringSnippet string,
+            Runnable none,
+            SpotSnippet spot) {
 
         void callEach(List<Object> results) {
             results.add(i32.getAsInt());
@@ -518,6 +765,7 @@ public final class ClassInitialisationProbe {
             results.add(bool.getAsBoolean());
             results.add(string.get());
             none.run();
+            results.add(spot.get());
         }
     }
 
@@ -530,6 +778,8 @@ public final class ClassInitialisationProbe {
         private final IntUnaryOperator negated = ClassInitialisationProbe::negated;
         private final List<Object> snippetResults = new ArrayList<>();
         private @Nullable IntUnaryOperator identity;
+        private @Nullable SpotFlip flipped;
+        private @Nullable GlobalVariable spotGlobal;
         private @Nullable SnippetHandles handles;
 
         Callbacks(Vm vm) {
@@ -542,10 +792,31 @@ public final class ClassInitialisationProbe {
             vm.defineFunction("host.twice", IntUnaryOperator.class, negated);
         }
 
-        /// The host function `host.reenter`: calls the module's exported function `identity` through a typed entry
-        /// point, then through a boxed call, each a nested host entry.
+        /// The host function `host.reenter`: calls the module's exported functions `identity` and `flipped`, the
+        /// second through its host bridge, each through a typed entry point, then through a boxed call, each a
+        /// nested host entry. Then reads and writes the struct global `probe.spot` through its handle, whose
+        /// bridge swaps its coordinates (milestone 4 design 8.3).
+        ///
+        /// @throws IllegalStateException if `flipped` does not swap the coordinates of a spot, or the struct
+        ///     global does not keep what was written
         int reenter(int value) {
             var boxed = (Integer) requireNonNull(vm.call("probe", "identity", value));
+            var spot = new ProbeSpot(value, -value);
+            // warm-up: bridge-function
+            var flippedSpot = requireNonNull(flipped).flip(spot);
+            // warm-up: bridge-call
+            var boxedSpot = vm.call("probe", "flipped", spot);
+            var expected = new ProbeSpot(-value, value);
+            if (!flippedSpot.equals(expected) || !expected.equals(boxedSpot)) {
+                throw new IllegalStateException("flipped " + spot + " into " + flippedSpot + " and " + boxedSpot);
+            }
+            var global = requireNonNull(spotGlobal);
+            var stored = (ProbeSpot) requireNonNull(global.get());
+            var swapped = new ProbeSpot(stored.y(), stored.x());
+            global.set(swapped);
+            if (!swapped.equals(global.get())) {
+                throw new IllegalStateException("probe.spot holds " + global.get() + ", not " + swapped);
+            }
             return requireNonNull(identity).applyAsInt(value) + boxed;
         }
 

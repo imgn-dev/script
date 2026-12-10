@@ -1,0 +1,10 @@
+// The 'else' block of an 'if let' runs when the pattern does not match.
+fn describe(value: Option<i32>) {
+    if let Some(n) = value {
+        print("got ${n}");
+    } else {
+        print("nothing");
+    }
+}
+describe(Some(2)); // expect: got 2
+describe(None); // expect: nothing

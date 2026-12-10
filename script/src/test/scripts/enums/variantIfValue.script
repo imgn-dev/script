@@ -1,0 +1,8 @@
+// An 'if' whose value is a sum type chooses between two variants.
+enum Outcome { Hit { damage: i32 }, Miss }
+fn attack(roll: i32) -> Outcome {
+    let outcome = if roll > 10 { Outcome.Hit { damage: roll } } else { Outcome.Miss };
+    return outcome;
+}
+print(attack(15) == Outcome.Hit { damage: 15 }); // expect: true
+print(attack(3) == Outcome.Miss); // expect: true

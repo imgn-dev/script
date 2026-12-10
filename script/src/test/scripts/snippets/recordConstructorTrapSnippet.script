@@ -1,0 +1,5 @@
+// The record a snippet returns is built by its canonical constructor, which is Java code: its exception traps at
+// the line of the snippet's value.
+// snippet: Strict
+let value = -1;
+Strict { value: value } // expect trap: java exception

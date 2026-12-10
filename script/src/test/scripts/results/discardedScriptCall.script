@@ -1,0 +1,8 @@
+// A call of a script function that returns a 'Result' cannot be discarded either: the error names its type.
+fn load(name: string) -> Result<i32, string> {
+    if name == "" {
+        return Err("no name");
+    }
+    return Ok(name.length);
+}
+load("save"); // expect error E0248: the result of 'load' is discarded; it can fail with 'string'

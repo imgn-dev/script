@@ -1,0 +1,7 @@
+// 'null' is a constant as the value of a nullable field in a constant construction, and as a default.
+struct Spawn { target: Hero? = null, label: string? }
+const lonely = Spawn { label: null };
+const named = Spawn { label: "named" };
+print(lonely.target == null); // expect: true
+print(lonely.label == null); // expect: true
+print(named.label == "named"); // expect: true

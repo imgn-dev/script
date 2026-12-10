@@ -1,5 +1,6 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,9 +16,14 @@ import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Hero;
 import be.imgn.script.testsuite.fixtures.Named;
 import be.imgn.script.testsuite.fixtures.NotFoundException;
+import be.imgn.script.testsuite.fixtures.Placement;
+import be.imgn.script.testsuite.fixtures.Position;
 import be.imgn.script.testsuite.fixtures.Probe;
 import be.imgn.script.testsuite.fixtures.Quests;
 import be.imgn.script.testsuite.fixtures.RuleException;
+import be.imgn.script.testsuite.fixtures.Stats;
+import be.imgn.script.testsuite.fixtures.Strict;
+import be.imgn.script.testsuite.fixtures.Triangle;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -224,6 +230,49 @@ class TestScriptParserTest {
         assertFails("// setup: variable s: string? = 1\nprint(1); // expect: 1", "not a literal of type 'string'");
     }
 
+    /// A variable of a fixture record's type takes a parenthesised list of its components: numbers, with a `-`,
+    /// strings, `null` for a nullable component, an object of a fixture class, a nested record as a list.
+    @Test
+    void readsRecordValuesInVariableSetupDirectives() {
+        var script = parse("""
+                // setup: variable world.spawn: Position = (1.0, -2.5, 3.0)
+                // setup: readonly stats: Stats = (-10, 5)
+                // setup: variable placement: Placement = ("gate", (1.0, 2.0, 3.0), Hero("Aria"), null)
+                // setup: variable aimed: Placement = ("tower", (0.0, 0.0, 0.0), null, (4.0, 5.0, 6.0))
+                print(1); // expect: 1""");
+
+        var setup = script.sections().getFirst().setup();
+        assertThat(setup.subList(0, 2))
+                .containsExactly(
+                        new SetupStep.DefineVariable(
+                                1, "world.spawn", ScriptType.of(Position.class), new Position(1, -2.5f, 3), false),
+                        new SetupStep.DefineVariable(2, "stats", ScriptType.of(Stats.class), new Stats(-10, 5), true));
+        var placement = (Placement) requireNonNull(((SetupStep.DefineVariable) setup.get(2)).value());
+        assertThat(placement.label()).isEqualTo("gate");
+        assertThat(placement.at()).isEqualTo(new Position(1, 2, 3));
+        assertThat(requireNonNull(placement.owner()).name()).isEqualTo("Aria");
+        assertThat(placement.target()).isNull();
+        var aimed = (SetupStep.DefineVariable) setup.get(3);
+        assertThat(aimed.type()).isEqualTo(ScriptType.of(Placement.class));
+        assertThat(aimed.value()).isEqualTo(new Placement("tower", new Position(0, 0, 0), null, new Position(4, 5, 6)));
+    }
+
+    @Test
+    void recordSetupDirectivesFailLoudly() {
+        assertFails("// setup: variable p: Position? = null\nprint(1); // expect: 1", "never nullable");
+        assertFails("// setup: constant p: Position = (1.0, 2.0, 3.0)\nprint(1); // expect: 1", "never nullable");
+        assertFails("// setup: variable p: Position = (1.0, 2.0)\nprint(1); // expect: 1", "not a value of the record");
+        assertFails("// setup: variable p: Position = (1, 2, 3)\nprint(1); // expect: 1", "not a value of the record");
+        assertFails("// setup: variable p: Position = null\nprint(1); // expect: 1", "not a value of the record");
+        assertFails(
+                "// setup: variable p: Placement = (\"a\", null, null, null)\nprint(1); // expect: 1",
+                "not a value of the record Placement");
+        assertFails(
+                "// setup: variable p: Placement = (\"a\", (1.0, 2.0, 3.0), Counter(1), null)\nprint(1); // expect: 1",
+                "'Counter' is not a fixture class of type Hero");
+        assertFails("// setup: variable s: Strict = (-1)\nprint(1); // expect: 1", "the constructor of Strict failed");
+    }
+
     @Test
     void readsClassSetupDirectivesApartFromTheSections() {
         var script = parse("""
@@ -280,6 +329,16 @@ class TestScriptParserTest {
         assertFails(
                 "// setup: class Hero as Champion\n// setup: object h = Hero(\"a\")\nprint(1); // expect: 1",
                 "line 2: unknown fixture class 'Hero'");
+    }
+
+    /// A fixture declared only on request needs no option: the directive is what declares it.
+    @Test
+    void aClassDirectiveOfAFixtureDeclaredOnRequestNeedsNoOption() {
+        var script = parse("// setup: class Triangle\nprint(1); // expect: 1");
+
+        assertThat(script.classDirectives())
+                .containsExactly(new ClassDirective(
+                        1, Triangle.class, null, List.of(), List.of(), List.of(), List.of(), false, false, List.of()));
     }
 
     @Test
@@ -345,6 +404,44 @@ class TestScriptParserTest {
         assertFails(
                 "// setup: class Hero hide tag\n// setup: class Hero hide name\nprint(1); // expect: 1",
                 "line 2: a second setup class directive for the fixture class Hero");
+    }
+
+    @Test
+    void readsStructSetupDirectivesApartFromTheSections() {
+        var script = parse("""
+                // setup: class Hero hide tag
+                // setup: struct Stats as Points
+                // setup: struct Strict
+                // setup: record Position as vec3
+                print(1); // expect: 1""");
+
+        assertThat(script.structDirectives())
+                .containsExactly(
+                        new StructDirective(2, Stats.class, false, "Points"),
+                        new StructDirective(3, Strict.class, false, null),
+                        new StructDirective(4, Position.class, true, "vec3"));
+        assertThat(script.classDirectives()).hasSize(1);
+        assertThat(script.sections().getFirst().setup()).isEmpty();
+    }
+
+    @Test
+    void malformedStructSetupDirectivesFail() {
+        assertFails("// setup: struct Dragon\nprint(1); // expect: 1", "line 1: unknown fixture record 'Dragon'");
+        assertFails("// setup: struct Hero\nprint(1); // expect: 1", "line 1: unknown fixture record 'Hero'");
+        assertFails("// setup: record Position\nprint(1); // expect: 1", "line 1: malformed setup struct directive");
+        assertFails("// setup: struct Stats as\nprint(1); // expect: 1", "line 1: malformed setup struct directive");
+    }
+
+    @Test
+    void structSetupDirectivesComeFirstAndOncePerRecord() {
+        var rule = "must come before every section, every other setup directive and all code";
+        assertFails(
+                "// setup: seed 1\n// setup: struct Stats as Points\nprint(1); // expect: 1",
+                "line 2: a setup struct directive " + rule);
+        assertFails("// module: first\n// setup: record Position as vec3\nprint(1); // expect: 1", rule);
+        assertFails(
+                "// setup: struct Stats\n// setup: record Stats as vec2\nprint(1); // expect: 1",
+                "line 2: a second setup struct directive for the fixture record Stats");
     }
 
     @Test
@@ -437,10 +534,28 @@ class TestScriptParserTest {
         assertThat(script.sections().get(1).text().split("\n", -1)[0]).isEmpty();
     }
 
+    /// `// snippet: RECORD` names a fixture record, whose struct the snippet must produce (milestone 4 design 8.3).
+    @Test
+    void aSnippetSectionMayExpectARecord() {
+        var script = parse("""
+                // snippet: Position
+                vec3(1.0, 2.0, 3.0) // expect: Position(1.0, 2.0, 3.0)
+                // snippet: Stats
+                Stats { hp: 1, mana: 2 } // expect: Stats(1, 2)""");
+
+        assertThat(script.sections())
+                .extracting(section -> (Object) ((TestScript.SnippetSection) section).record())
+                .containsExactly(Position.class, Stats.class);
+        assertThat(script.sections())
+                .extracting(section -> ((TestScript.SnippetSection) section).expected())
+                .containsOnlyNulls();
+    }
+
     @Test
     void snippetDirectivesMustNameAResultType() {
         assertFails("// snippet: i64\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");
         assertFails("// snippet:\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");
+        assertFails("// snippet: Hero\nhero // expect: Hero", "or the simple name of a fixture record");
         assertFails("1 // snippet: i32\n// expect: 1", "alone on its line");
     }
 

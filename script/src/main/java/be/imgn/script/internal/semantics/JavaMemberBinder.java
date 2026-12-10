@@ -5,6 +5,7 @@ import be.imgn.script.internal.java.ClassModel;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMember;
+import be.imgn.script.internal.java.JavaMethod;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import java.lang.reflect.Modifier;
@@ -45,20 +46,23 @@ final class JavaMemberBinder {
 
     /// Binds `new Type(arguments)`: a call of a visible constructor of the declared class `Type`.
     BoundExpression bindNew(Expression.NewExpression expression) {
-        var arguments = bindArguments(expression.arguments());
-        var type = context.resolveType(new TypeSyntax(expression.typeName(), false, expression.typeSpan()));
+        var type = context.resolveType(TypeSyntax.Named.of(expression.typeName(), expression.typeSpan()));
+        var candidates = type instanceof JavaClassType(var newClass)
+                ? context.javaClasses().model(newClass).constructors()
+                : List.<JavaMethod>of();
+        var arguments = bindArguments(expression.arguments(), candidates);
         if (type.isError()) {
             return new BoundExpression.ErrorExpression(expression.span());
         }
         if (!(type instanceof JavaClassType(var declaredClass))) {
-            context.report(
-                    DiagnosticCode.NOT_CONSTRUCTIBLE,
-                    expression.typeSpan(),
-                    type.displayName(),
-                    "it is not a Java class");
+            var reason = type instanceof StructType
+                    ? "it is a struct; write '" + type.displayName() + " { ... }'"
+                    : "it is not a Java class";
+            context.report(DiagnosticCode.NOT_CONSTRUCTIBLE, expression.typeSpan(), type.displayName(), reason);
             return new BoundExpression.ErrorExpression(expression.span());
         }
-        var constructors = context.javaClasses().model(declaredClass).constructors();
+        var model = context.javaClasses().model(declaredClass);
+        var constructors = model.constructors();
         if (constructors.isEmpty()) {
             var reason = whyNotConstructible(declaredClass.javaClass());
             context.report(DiagnosticCode.NOT_CONSTRUCTIBLE, expression.typeSpan(), declaredClass.scriptName(), reason);
@@ -68,7 +72,11 @@ final class JavaMemberBinder {
         var selected = callArguments.select(name, constructors, arguments, expression.span());
         return selected == null
                 ? new BoundExpression.ErrorExpression(expression.span())
-                : new BoundExpression.JavaNew(selected.method(), selected.arguments(), expression.span());
+                : new BoundExpression.JavaNew(
+                        selected.method(),
+                        selected.arguments(),
+                        mappingOf(selected.method(), model),
+                        expression.span());
     }
 
     /// Binds `receiver.name` used as a value, where the receiver is of a declared class or nullable type: the read
@@ -91,17 +99,15 @@ final class JavaMemberBinder {
     }
 
     /// Binds `receiver.name(arguments)`, where the receiver is of a declared class or nullable type: the call of an
-    /// instance method. The receiver and the arguments are already bound, in that order.
+    /// instance method. The receiver is already bound; the arguments are bound here, after it.
     BoundExpression bindInstanceCall(
-            BoundExpression receiver,
-            List<BoundExpression> arguments,
-            Expression.MemberAccess access,
-            Expression.CallExpression call) {
+            BoundExpression receiver, Expression.MemberAccess access, Expression.CallExpression call) {
         var model = modelOf(receiver, access);
+        var candidates = model == null ? List.<JavaMethod>of() : model.instanceMethods(access.name());
+        var arguments = bindArguments(call.arguments(), candidates);
         if (model == null) {
             return new BoundExpression.ErrorExpression(call.span());
         }
-        var candidates = model.instanceMethods(access.name());
         if (candidates.isEmpty()) {
             var statics = model.staticMethods(access.name());
             if (!statics.isEmpty()) {
@@ -115,7 +121,12 @@ final class JavaMemberBinder {
         return selected == null
                 ? new BoundExpression.ErrorExpression(call.span())
                 : new BoundExpression.JavaCall(
-                        selected.method(), receiver, selected.arguments(), access.nameSpan(), call.span());
+                        selected.method(),
+                        receiver,
+                        selected.arguments(),
+                        mappingOf(selected.method(), model),
+                        access.nameSpan(),
+                        call.span());
     }
 
     /// Binds `Type.name` used as a value, where `Type` names the declared class `declaredClass`: the read of a
@@ -139,9 +150,9 @@ final class JavaMemberBinder {
     /// method.
     BoundExpression bindStaticCall(
             DeclaredClass declaredClass, Expression.MemberAccess access, Expression.CallExpression call) {
-        var arguments = bindArguments(call.arguments());
         var model = context.javaClasses().model(declaredClass);
         var candidates = model.staticMethods(access.name());
+        var arguments = bindArguments(call.arguments(), candidates);
         if (candidates.isEmpty()) {
             if (!model.instanceMethods(access.name()).isEmpty()) {
                 reportInstanceThroughClass(declaredClass, access);
@@ -154,7 +165,14 @@ final class JavaMemberBinder {
         return selected == null
                 ? new BoundExpression.ErrorExpression(call.span())
                 : new BoundExpression.JavaCall(
-                        selected.method(), null, selected.arguments(), access.nameSpan(), call.span());
+                        selected.method(),
+                        null,
+                        selected.arguments(),
+                        mappingOf(
+                                selected.method(),
+                                context.javaClasses().model(selected.method().declaringClass())),
+                        access.nameSpan(),
+                        call.span());
     }
 
     /// Returns the instance field `access` names on `receiver`, a value of a declared class or nullable type, as the
@@ -197,7 +215,7 @@ final class JavaMemberBinder {
             return new JavaFieldPlace(field, receiver);
         }
         if (field.writability() == JavaField.Writability.FINAL) {
-            context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), name, "final");
+            context.reportNotAssignable(access.span(), name, "final");
         } else {
             context.report(DiagnosticCode.READ_ONLY_ASSIGNED, access.span(), name);
         }
@@ -238,7 +256,7 @@ final class JavaMemberBinder {
 
     private void reportMethodAssigned(String receiverName, Expression.MemberAccess access) {
         var name = receiverName + "." + access.name();
-        context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), name, "a method");
+        context.reportNotAssignable(access.span(), name, "a method");
     }
 
     /// Returns the model of the receiver's class, or `null` after reporting that the receiver may be `null`
@@ -253,6 +271,12 @@ final class JavaMemberBinder {
             }
             default -> null;
         };
+    }
+
+    /// Returns the linkage constant of the exception mapping of `member`, seen through the class of `model` (the
+    /// receiver's class, or the class that declares a static method or a constructor), or `null` if it maps none.
+    private static @Nullable MappingConstant mappingOf(JavaMethod member, ClassModel model) {
+        return member.exceptionMapping() == null ? null : MappedCalls.constantOf(member, model);
     }
 
     /// Reports a member that cannot be called: a field, whose value cannot be called (E0208), or nothing (E0230).
@@ -288,11 +312,13 @@ final class JavaMemberBinder {
         return Modifier.isAbstract(javaClass.getModifiers()) ? "it is abstract" : "it has no visible constructor";
     }
 
-    /// Binds the arguments of a Java call, which need not be script values (design 4.5).
-    private List<BoundExpression> bindArguments(List<Expression> arguments) {
+    /// Binds the arguments of a call of one of `candidates`, which need not be script values (design 4.5), each
+    /// where the type [JavaCallArguments#expectedTypes] gives is expected (milestone 4 design 3.4).
+    private List<BoundExpression> bindArguments(List<Expression> arguments, List<JavaMethod> candidates) {
+        var expectedTypes = JavaCallArguments.expectedTypes(candidates, arguments.size());
         var bound = new ArrayList<BoundExpression>();
-        for (var argument : arguments) {
-            bound.add(expressions.bindJavaValue(argument));
+        for (var index = 0; index < arguments.size(); index++) {
+            bound.add(expressions.bindJavaValue(arguments.get(index), expectedTypes.get(index)));
         }
         return bound;
     }

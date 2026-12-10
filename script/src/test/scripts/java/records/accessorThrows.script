@@ -1,0 +1,3 @@
+// An accessor of a record returned by Java is Java code: its exception traps at the line of the call.
+let probe = new Probe();
+let faulty = probe.faulty(); // expect trap: java exception

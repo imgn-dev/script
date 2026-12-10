@@ -1,0 +1,9 @@
+// 'Ok()' matches the success of a 'Result' whose value is '()'.
+fn describe(result: Result<(), string>) -> string {
+    return match result {
+        Ok() => "done",
+        Err(message) => "failed: ${message}",
+    };
+}
+print(describe(Ok())); // expect: done
+print(describe(Err("no"))); // expect: failed: no

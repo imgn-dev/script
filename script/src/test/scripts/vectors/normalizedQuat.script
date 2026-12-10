@@ -1,0 +1,2 @@
+// 'normalized' of a 'quat' divides each of its four components by their length.
+print(quat(0.0, 0.0, 1.0, 1.0).normalized()); // expect: quat(0.0, 0.0, 0.70710677, 0.70710677)

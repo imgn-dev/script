@@ -1,0 +1,9 @@
+// A function returns a struct: its first field as the JVM result, the other through a return register.
+struct Point { x: i32, y: i32 }
+
+fn make(x: i32, y: i32) -> Point {
+    return Point { x: x, y: y };
+}
+
+let p = make(3, 4);
+print("${p.x} ${p.y}"); // expect: 3 4

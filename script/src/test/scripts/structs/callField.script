@@ -1,0 +1,5 @@
+// A struct has no methods yet: a field's value cannot be called.
+struct Point { x: i32, y: i32 }
+fn depth(p: Point) -> i32 {
+    return p.x(); // expect error E0208: a value of type 'i32' cannot be called
+}

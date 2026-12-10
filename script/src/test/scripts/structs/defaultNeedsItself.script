@@ -1,0 +1,6 @@
+// A default that needs a construction of its own struct depends on itself.
+struct Size {
+    width: i32 = Size {}.width, // expect error E0281: 'Size.width' depends on itself through the default of 'Size.width'
+    height: i32 = 1,
+}
+let s = Size { width: 2 };

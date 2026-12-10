@@ -1,0 +1,11 @@
+// An operator that neither operand's type defines for these operands is reported.
+struct Money {
+    cents: i32
+    operator +(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents };
+    }
+}
+let m = Money { cents: 1 };
+print((m * m).cents); // expect error E0202: operator '*' cannot be applied to 'Money' and 'Money'
+print((m + 1).cents); // expect error E0202: operator '+' cannot be applied to 'Money' and 'i32'
+print(m < m); // expect error E0202: operator '<' cannot be applied to 'Money' and 'Money'

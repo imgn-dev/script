@@ -1,0 +1,11 @@
+// A construction of constant values is a constant.
+struct Point { x: i32, y: f32, label: string, visible: bool }
+const origin = Point { x: 0, y: 0.5, label: "origin", visible: true };
+print(origin.x); // expect: 0
+print(origin.y); // expect: 0.5
+print(origin.label); // expect: origin
+print(origin.visible); // expect: true
+fn copy() -> Point {
+    return origin;
+}
+print(copy().label); // expect: origin

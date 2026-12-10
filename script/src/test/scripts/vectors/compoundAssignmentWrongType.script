@@ -1,0 +1,5 @@
+// A compound assignment needs the operation's result to have the place's type: an 'f32' times a vector is a vector.
+var s: f32 = 2.0;
+let v = vec2(1.0, 2.0);
+s *= v; // expect error E0202: operator '*=' cannot be applied to 'f32' and 'vec2'
+print(s);

@@ -1,0 +1,2 @@
+// The operands of arithmetic have no expected type, so 'None' cannot be inferred there.
+let sum = 1 + None; // expect error E0262: the type of 'None' cannot be inferred here; store it in a typed variable first

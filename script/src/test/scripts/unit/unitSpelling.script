@@ -1,0 +1,2 @@
+// Diagnostics spell the empty type '()'.
+let done: Result<(), GameException> = 1; // expect error E0210: expected a value of type 'Result<(), GameException>', found 'i32'

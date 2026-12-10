@@ -1,0 +1,8 @@
+// 'toString' takes only 'self' and returns a 'string'; the struct then has no text form, reported once.
+struct Point {
+    x: i32
+    fn toString(self) -> i32 { // expect error E0268: 'toString' must take only 'self' and return 'string'
+        return self.x;
+    }
+}
+print(Point { x: 1 });

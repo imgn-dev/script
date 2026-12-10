@@ -1,0 +1,7 @@
+// An alternative that the arms before it, or the alternatives before it, already cover can never match.
+fn describe(flag: bool) -> string {
+    return match flag {
+        true | false | true => "known", // expect warning W0004: unreachable pattern
+    };
+}
+print(describe(true)); // expect: known

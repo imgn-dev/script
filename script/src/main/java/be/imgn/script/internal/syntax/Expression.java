@@ -18,10 +18,11 @@ public sealed interface Expression {
     /// A prefix or binary operator applied to operands.
     sealed interface Operation extends Expression {}
 
-    /// A block or an `if` used where an expression is expected.
+    /// A block, an `if` or a `match` used where an expression is expected.
     sealed interface ControlExpression extends Expression {}
 
-    /// An `i32` literal, already negated when a `-` was written directly before it (LANGUAGE.md 3.3).
+    /// An `i32` literal, already negated when a `-` was written directly before it
+    /// (`docs/language/03-lexical-structure.md` 3.3).
     record IntegerLiteral(int value, SourceSpan span) implements Literal {}
 
     record FloatLiteral(float value, SourceSpan span) implements Literal {}
@@ -65,6 +66,22 @@ public sealed interface Expression {
         }
     }
 
+    /// `match scrutinee { arms }` (milestone 4 design 4.4): the scrutinee is evaluated once, then the arms are tried
+    /// in order. It is a control expression, like `if`, so that its arms and guards are positions of the operand
+    /// stack where the `match` stands.
+    record MatchExpression(Expression scrutinee, List<MatchArm> arms, SourceSpan span) implements ControlExpression {
+
+        public MatchExpression {
+            arms = List.copyOf(arms);
+        }
+    }
+
+    /// One arm of a [MatchExpression]: `pattern => body` or `pattern if guard => body`. A body written as a block is a
+    /// [BlockExpression].
+    ///
+    /// @param guard the `bool` expression after `if`, or `null` without one
+    record MatchArm(Pattern pattern, @Nullable Expression guard, Expression body, SourceSpan span) {}
+
     /// One arm of an [IfExpression]: a condition, a `bool` expression or an `if let` pattern, and the block that runs
     /// when it holds.
     record IfArm(IfCondition condition, Block block) {}
@@ -99,6 +116,16 @@ public sealed interface Expression {
         public InterpolatedString {
             pieces = List.copyOf(pieces);
             parts = List.copyOf(parts);
+        }
+    }
+
+    /// `Path { field: value, ... }`: the construction of a struct (milestone 4 design 1.2). The path is a name, or
+    /// names separated by `.`; the initialisers are in written order.
+    record ConstructionExpression(Expression path, List<FieldInitializer> initializers, SourceSpan span)
+            implements Expression {
+
+        public ConstructionExpression {
+            initializers = List.copyOf(initializers);
         }
     }
 

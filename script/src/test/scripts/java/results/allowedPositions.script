@@ -1,8 +1,8 @@
-// An 'if let' over a result is allowed wherever the operand stack is empty: a statement of a function body, of the
-// top level or of a block, a branch or condition of an 'if', the body or condition of a 'while', the body or bounds
-// of a 'for', the whole initialiser of a local, the whole value of a 'return' or of an assignment to a local, and a
-// statement of a block or 'if' used as one of those. Each one here runs both outcomes, the mapped exception's
-// handler resuming where the code goes on.
+// An 'if let' over a result in the statement positions: a statement of a function body, of the top level or of a
+// block, a branch or condition of an 'if', the body or condition of a 'while', the body or bounds of a 'for', the
+// whole initialiser of a local, the whole value of a 'return' or of an assignment to a local, and a statement of a
+// block or 'if' used as one of those (nestedResultIfLet has the positions inside expressions). Each one here runs
+// both outcomes, the mapped exception's handler resuming where the code goes on.
 // setup: class Quests map parse: BadInputException
 fn parsed(text: string) -> i32 {
     return if let Ok(n) = Quests.parse(text) { n } else { -1 };

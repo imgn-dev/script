@@ -1,0 +1,29 @@
+// The receiver and the arguments of a method are each evaluated once, left to right.
+var count = 0.0;
+fn next() -> vec2 {
+    count += 1.0;
+    print("next ${count}");
+    return vec2(count, 1.0);
+}
+fn factor() -> f32 {
+    print("factor");
+    return 0.5;
+}
+print(next().dot(next())); // expect: next 1.0
+// expect: next 2.0
+// expect: 3.0
+print(next().lerp(next(), factor())); // expect: next 3.0
+// expect: next 4.0
+// expect: factor
+// expect: vec2(3.5, 1.0)
+print(next().distance(next())); // expect: next 5.0
+// expect: next 6.0
+// expect: 1.0
+let q = quat(0.0, 0.0, 0.0, 1.0);
+fn turned() -> quat {
+    print("turned");
+    return quat(0.0, 0.0, 0.47942555, 0.87758255);
+}
+print(q.slerp(turned(), factor()).w > 0.9); // expect: turned
+// expect: factor
+// expect: true

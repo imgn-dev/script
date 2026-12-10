@@ -1,0 +1,12 @@
+// An 'if' value of an 'Option' type can be returned directly.
+fn find(c: bool) -> Option<i32> {
+    return if c { Some(1) } else { None };
+}
+if let Some(n) = find(true) {
+    print(n); // expect: 1
+}
+if let Some(n) = find(false) {
+    print(n);
+} else {
+    print("none"); // expect: none
+}

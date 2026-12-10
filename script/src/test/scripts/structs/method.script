@@ -1,0 +1,13 @@
+// A method takes 'self', the value it is called on, and its other arguments.
+struct Money {
+    cents: i32
+    fn dollars(self) -> i32 {
+        return self.cents / 100;
+    }
+    fn plus(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents };
+    }
+}
+let wallet = Money { cents: 250 };
+print(wallet.dollars()); // expect: 2
+print(wallet.plus(Money { cents: 175 }).cents); // expect: 425

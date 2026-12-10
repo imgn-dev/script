@@ -1,0 +1,10 @@
+// A type pattern whose class can have no instance in common with the matched value's class is an error: 'Villain' and
+// 'Entity' are both classes, and neither extends the other.
+fn describe(entity: Entity) -> string {
+    return match entity {
+        Hero hero => "hero",
+        Villain villain => "villain", // expect error E0275: a value of type 'Entity' is never a 'Villain'
+        _ => "entity",
+    };
+}
+print(describe(new Hero("Aria")));

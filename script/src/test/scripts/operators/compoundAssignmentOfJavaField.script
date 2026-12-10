@@ -1,0 +1,18 @@
+// The operand types choose the operator, so a field of a Java object can take a compound assignment that a struct
+// defines: the field is read, then the right operand is evaluated, then the operator is called.
+struct Badge {
+    label: string
+    operator +(hero: Hero, self) -> Hero {
+        print("badge");
+        return new Hero(hero.name() + self.label);
+    }
+}
+fn badge() -> Badge {
+    print("value");
+    return Badge { label: "!" };
+}
+let held = Nullness.holding("Aria");
+held.leader += badge();
+// expect: value
+// expect: badge
+print(held.leader.name()); // expect: Leader!

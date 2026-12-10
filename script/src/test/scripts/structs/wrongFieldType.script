@@ -1,0 +1,5 @@
+// Each initialiser's value must be assignable to its field's type.
+struct Point { x: i32, y: i32 }
+fn origin() {
+    let p = Point { x: 0, y: "zero" }; // expect error E0210: expected a value of type 'i32', found 'string'
+}

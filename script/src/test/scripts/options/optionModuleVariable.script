@@ -1,0 +1,8 @@
+// A module variable can hold an 'Option', which functions read and assign.
+var current = Some("first");
+fn advance() {
+    current = Some("next");
+}
+advance();
+print(current == Some("next")); // expect: true
+print(current == Some("first")); // expect: false

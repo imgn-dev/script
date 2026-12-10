@@ -1,0 +1,3 @@
+// Overloads that differ only by two records mapped to 'vec3' take the same struct: a call is ambiguous.
+let probe = new Probe();
+probe.locate(vec3(1.0, 2.0, 3.0)); // expect error E0244: call of 'locate' is ambiguous: both 'locate(AltPosition)' and 'locate(Position)' apply

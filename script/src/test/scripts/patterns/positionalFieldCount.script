@@ -1,0 +1,9 @@
+// A positional variant pattern gives one pattern per field.
+enum Shape { Rectangle(f32, f32), Circle(f32) }
+fn width(shape: Shape) -> f32 {
+    return match shape {
+        Shape.Rectangle(w) => w, // expect error E0273: 'Shape.Rectangle' has 2 fields, but the pattern gives 1
+        Circle(r, d) => r, // expect error E0273: 'Circle' has 1 field, but the pattern gives 2
+    };
+}
+print(width(Shape.Circle(1.0)));

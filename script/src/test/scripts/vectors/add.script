@@ -1,0 +1,14 @@
+// '+' on two vectors of one size adds them component by component, the left operand evaluated first.
+fn left() -> vec3 {
+    print("left");
+    return vec3(1.0, 2.0, 3.0);
+}
+fn right() -> vec3 {
+    print("right");
+    return vec3(0.5, 0.25, -3.0);
+}
+print(left() + right()); // expect: left
+// expect: right
+// expect: vec3(1.5, 2.25, 0.0)
+print(vec2(1.0, 2.0) + vec2(3.0, 4.0)); // expect: vec2(4.0, 6.0)
+print(vec4(1.0, 2.0, 3.0, 4.0) + vec4(0.5, 0.5, 0.5, 0.5)); // expect: vec4(1.5, 2.5, 3.5, 4.5)

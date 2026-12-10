@@ -1,0 +1,14 @@
+// A sum type with 'toString' has a text form: print, string(...) and interpolation call it.
+enum Direction {
+    North,
+    South,
+    fn toString(self) -> string {
+        if self == Direction.North {
+            return "north";
+        }
+        return "south";
+    }
+}
+print(Direction.North); // expect: north
+print(string(Direction.South) + "!"); // expect: south!
+print("heading ${Direction.North}"); // expect: heading north

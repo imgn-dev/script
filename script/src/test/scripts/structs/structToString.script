@@ -1,0 +1,5 @@
+// A struct has no text form, so it cannot be converted to a string.
+struct Point { x: i32, y: i32 }
+fn show(p: Point) -> string {
+    return string(p); // expect error E0232: cannot convert 'Point' to 'string'
+}

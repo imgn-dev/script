@@ -1,0 +1,8 @@
+// On a nullable value, 'null | Hero _' alone covers every value: 'null', and every non-null hero.
+fn describe(hero: Hero?) -> string {
+    return match hero {
+        null | Hero _ => "anyone",
+    };
+}
+print(describe(null)); // expect: anyone
+print(describe(new Hero("Aria"))); // expect: anyone

@@ -1,0 +1,7 @@
+// setup: function offset
+// A 'vec3' going to a host function taking a record mapped to it is built into a new record for the call, and the
+// record it returns is read back.
+let origin = vec3(1.0, 2.0, 3.0);
+print(offset(origin, 0.5)); // expect: vec3(1.5, 2.5, 3.5)
+print(offset(offset(vec3(0.0, 0.0, 0.0), 1.0), 2.0)); // expect: vec3(3.0, 3.0, 3.0)
+print(origin); // expect: vec3(1.0, 2.0, 3.0)

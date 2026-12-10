@@ -1,0 +1,14 @@
+// An operator is a function: it may call itself and other functions.
+struct Count {
+    n: i32
+    operator *(self, times: i32) -> Count {
+        if times == 0 {
+            return Count { n: 0 };
+        }
+        return Count { n: self.n + (self * (times - 1)).n };
+    }
+}
+fn triple(c: Count) -> Count {
+    return c * 3;
+}
+print(triple(Count { n: 4 }).n); // expect: 12

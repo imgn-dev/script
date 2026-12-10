@@ -1,0 +1,10 @@
+// A sealed class that is not abstract has instances of its own: with an arm for them besides the arm for its one
+// subclass, the 'match' covers every value without a catch-all.
+fn worth(token: Token) -> string {
+    return match token {
+        Coin coin => "coin ${coin.value()}",
+        Token plain => "token ${plain.value()}",
+    };
+}
+print(worth(new Coin(5))); // expect: coin 5
+print(worth(new Token(2))); // expect: token 2

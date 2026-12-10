@@ -47,7 +47,7 @@ public final class LocalVariable implements Symbol {
         PARAMETER("a parameter"),
         LOOP_VARIABLE("a loop variable"),
 
-        /// A variable that lowering introduces, such as the end of a `for` range; it has no name in the script.
+        /// A variable that the compiler introduces, such as the end of a `for` range; it has no name in the script.
         HIDDEN("a hidden variable");
 
         private final String description;

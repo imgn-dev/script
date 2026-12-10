@@ -1,0 +1,9 @@
+// A call that reads a struct module variable before its initialiser runs is reported, as for any variable.
+struct Point { x: i32, y: i32 }
+
+fn read() -> i32 {
+    return later.x;
+}
+
+print(read()); // expect error E0239: 'later' is used before its initialiser runs (through the call of 'read')
+let later = Point { x: 1, y: 2 };

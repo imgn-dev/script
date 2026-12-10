@@ -1,0 +1,3 @@
+// A snippet typed with the record of an engine struct returns that record.
+// snippet: Stats
+Stats { hp: 10, mana: 5 } // expect: Stats(10, 5)

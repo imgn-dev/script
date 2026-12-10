@@ -1,0 +1,4 @@
+// 'rotate' turns a 'vec3' by a unit 'quat'.
+let quarterTurn = quat.fromAxisAngle(vec3(0.0, 0.0, 1.0), math.pi / 2.0);
+print(quarterTurn.rotate(vec3(1.0, 2.0, 3.0))); // expect: vec3(-1.9999998, 1.0000001, 3.0)
+print(quat(0.0, 0.0, 0.0, 1.0).rotate(vec3(1.0, 2.0, 3.0))); // expect: vec3(1.0, 2.0, 3.0)

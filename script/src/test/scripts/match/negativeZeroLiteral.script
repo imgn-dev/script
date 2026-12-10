@@ -1,0 +1,12 @@
+// The literal pattern '-0.0' matches only negative zero, whatever arm comes first.
+fn describe(x: f32) -> string {
+    return match x {
+        -0.0 => "negative zero",
+        0.0 => "zero",
+        _ => "other",
+    };
+}
+print(describe(-0.0)); // expect: negative zero
+print(describe(0.0)); // expect: zero
+print(describe(-1.0 * 0.0)); // expect: negative zero
+print(describe(f32.nan)); // expect: other

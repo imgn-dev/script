@@ -1,0 +1,7 @@
+// A record mapped to a struct is no class to scripts: a type pattern cannot name it.
+fn describe(marker: Marker) -> string {
+    return match marker {
+        Position p => "position", // expect error E0229: unknown type 'Position'
+        _ => "other",
+    };
+}

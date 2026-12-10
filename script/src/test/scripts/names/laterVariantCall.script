@@ -1,2 +1,2 @@
-// Calling a variant of a later milestone is reported once.
-print(Some(1)); // expect error E0237: 'Some' is a built-in name that is not supported yet
+// A variant of a built-in sum type is a value, but an 'Option' has no text form.
+print(Some(1)); // expect error E0205: cannot print a value of type 'Option<i32>'

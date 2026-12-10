@@ -1,0 +1,14 @@
+// A 'match' can produce a variant: each arm's value is stored in the same result locals.
+enum Plan { Attack(i32), Defend, Flee { distance: i32 } }
+fn decide(health: i32) -> Plan {
+    let next = match health {
+        0..=10 => Plan.Flee { distance: 20 - health },
+        11..=50 => Plan.Defend,
+        _ => Plan.Attack(health / 10),
+    };
+    return next;
+}
+print(decide(5) == Plan.Flee { distance: 15 }); // expect: true
+print(decide(30) == Plan.Defend); // expect: true
+print(decide(90) == Plan.Attack(9)); // expect: true
+print(decide(90) == Plan.Attack(8)); // expect: false

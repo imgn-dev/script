@@ -1,0 +1,4 @@
+// When the overloads of a Java method differ in script type at a position, the argument there has no expected type,
+// so 'None' cannot be inferred: 'mark' takes an 'Option<vec3>' or an 'i32'.
+// setup: object probe = Probe()
+probe.mark(None); // expect error E0262: the type of 'None' cannot be inferred here; store it in a typed variable first

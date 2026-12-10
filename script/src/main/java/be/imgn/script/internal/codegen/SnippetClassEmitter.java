@@ -3,6 +3,7 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.codegen.ModuleClassEmitter.EmittedModule;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import java.lang.classfile.ClassBuilder;
@@ -37,7 +38,8 @@ public final class SnippetClassEmitter {
                 .withVersion(ClassFile.JAVA_25_VERSION, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(snippet.source().name()));
-        var classContext = new ClassContext(snippet.source(), ClassDesc.of(CLASS_NAME), linkage);
+        var classContext = new ClassContext(
+                snippet.source(), ClassDesc.of(CLASS_NAME), linkage, new MethodDescriptors(new Layouts()));
         var methodType = MethodTypeDesc.of(JvmTypes.descriptorOf(snippet.resultType()));
         var body = snippet.body();
         classBuilder.withMethodBody(

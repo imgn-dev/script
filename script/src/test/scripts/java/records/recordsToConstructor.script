@@ -1,0 +1,7 @@
+// A Java constructor takes records as a method does: a struct nesting a 'vec3' and an 'Option<vec3>' field, and a
+// nullable record parameter as an 'Option<vec3>', 'None' included.
+let placement = Placement { label: "tower", at: vec3(1.0, 2.0, 3.0), owner: null, target: Some(vec3(0.0, 1.0, 0.0)) };
+let lit = new Beacon(placement, Some(vec3(4.0, 5.0, 6.0)));
+print(lit.description()); // expect: beacon for tower at (1.0, 2.0, 3.0), heading to (0.0, 1.0, 0.0), signalling (4.0, 5.0, 6.0)
+let dark = new Beacon(Placement { label: "gate", at: vec3(0.0, 0.0, 0.0), owner: null, target: None }, None);
+print(dark.description()); // expect: beacon for gate at (0.0, 0.0, 0.0), heading to nowhere, signalling nothing

@@ -1,0 +1,5 @@
+// A struct is built by a construction, not by 'new'.
+struct Point { x: i32, y: i32 }
+fn origin() {
+    let p = new Point(0, 0); // expect error E0251: 'Point' cannot be constructed: it is a struct; write 'Point { ... }'
+}

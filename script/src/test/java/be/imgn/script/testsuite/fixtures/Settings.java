@@ -4,7 +4,8 @@ import be.imgn.script.testsuite.ScriptField;
 import org.jspecify.annotations.Nullable;
 
 /// Fields that scripts assign (milestone 3 design 4.1): a static one, and instance fields of a declared supertype,
-/// of a non-null and a nullable text, and a `final` one, which scripts can only read.
+/// of a non-null and a nullable text, of a non-null and a nullable record, and a `final` one, which scripts can only
+/// read.
 public final class Settings {
 
     /// The volume: a static field, which scripts assign through the class. Each test file sets it before reading it,
@@ -23,6 +24,14 @@ public final class Settings {
     /// The motto: a nullable text, `null` at first.
     @ScriptField
     public @Nullable String motto;
+
+    /// The origin: a field of a record mapped to `vec3`, `(0, 0, 0)` at first.
+    @ScriptField
+    public Position origin = new Position(0, 0, 0);
+
+    /// The waypoint: a nullable field of a record mapped to `vec3`, `null` at first.
+    @ScriptField
+    public @Nullable Position waypoint;
 
     /// The version: a `final` field.
     @ScriptField

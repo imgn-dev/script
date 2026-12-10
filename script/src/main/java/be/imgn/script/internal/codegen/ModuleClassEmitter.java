@@ -5,6 +5,7 @@ import static java.lang.constant.ConstantDescs.CD_void;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
@@ -16,11 +17,11 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import java.util.function.Consumer;
 
-/// Generates the class of a module (DESIGN.md 3.5): a public final class `script.<module>` with no fields and no
-/// constructor, whose static method `$initialize` runs the module's top-level statements, with one static method
-/// per function ([FunctionEmitter]), and one private static method `$init$<name>` per module variable that computes
-/// its initial value (design 2.4). State lives in the VM, never in the class: the code reaches the VM's objects
-/// through the unit's linkage list, built while the class is generated.
+/// Generates the class of a module (`docs/design/03-05-emitter.md` 3.5): a public final class `script.<module>`
+/// with no fields and no constructor, whose static method `$initialize` runs the module's top-level statements,
+/// with one static method per function ([FunctionEmitter]), and one private static method `$init$<name>` per module
+/// variable that computes its initial value (design 2.4). State lives in the VM, never in the class: the code
+/// reaches the VM's objects through the unit's linkage list, built while the class is generated.
 public final class ModuleClassEmitter {
 
     /// The package of every generated class.
@@ -94,7 +95,8 @@ public final class ModuleClassEmitter {
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(module.source().name()));
         var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
-        var classContext = new ClassContext(module.source(), moduleClass, linkage);
+        var classContext =
+                new ClassContext(module.source(), moduleClass, linkage, new MethodDescriptors(new Layouts()));
         for (var function : module.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
         }

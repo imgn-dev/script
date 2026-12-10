@@ -1,0 +1,3 @@
+// A struct cannot take a predeclared name, even one of a later feature.
+struct print { x: i32 } // expect error E0215: 'print' is a built-in name and cannot be redefined
+struct List { y: i32 } // expect error E0215: 'List' is a built-in name and cannot be redefined

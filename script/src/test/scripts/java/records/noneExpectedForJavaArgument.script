@@ -1,0 +1,4 @@
+// The only overload of 'aim' gives its argument the expected type 'Option<vec3>', so 'None' needs no written type.
+let probe = new Probe();
+probe.aim(None);
+print(probe.received()); // expect: aimed at nothing

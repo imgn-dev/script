@@ -4,6 +4,8 @@ import static java.lang.constant.ConstantDescs.CD_Class;
 import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
+import static java.lang.constant.ConstantDescs.CD_boolean;
+import static java.lang.constant.ConstantDescs.CD_float;
 import static java.lang.constant.ConstantDescs.CD_int;
 import static java.lang.constant.ConstantDescs.CD_long;
 import static java.lang.constant.ConstantDescs.CD_void;
@@ -13,6 +15,7 @@ import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.StructDeclaration;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.TypeFixtures;
 import java.lang.classfile.ClassFile;
@@ -38,6 +41,7 @@ class SandboxAuditTest {
     private static final ClassDesc SHAPE = describe(MemberFixtures.Shape.class);
     private static final ClassDesc HIDDEN = ClassDesc.of(MemberFixtures.class.getName() + "$Hidden");
     private static final JavaClasses MEMBERS = MemberFixtures.scope().javaClasses();
+    private static final ClassDesc GADGET = describe(GadgetRecord.class);
 
     @Test
     void rejectsGetClassOnObject() {
@@ -96,6 +100,51 @@ class SandboxAuditTest {
                 .dup()
                 .lconst_0()
                 .invokespecial(CompilerRuntime.DETERMINISTIC_RANDOM, "<init>", MethodTypeDesc.of(CD_void, CD_long))
+                .pop());
+    }
+
+    /// Only the host entries clear the return registers (milestone 4 design 7.4): generated code that did could drop
+    /// a function's result between its write and its caller's read.
+    @Test
+    void rejectsClearingTheReturnRegisters() {
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(CompilerRuntime.RETURN_REGISTERS, "clearReferences", MethodTypeDesc.of(CD_void)));
+    }
+
+    /// The identity rule of `f32` patterns goes through `Floats.identical` (milestone 4 design 10.1): no member of
+    /// [Float] is listed, while `String.hashCode`, which a switch on `string` literals calls, is.
+    @Test
+    void rejectsFloatMembersButAcceptsTheMembersOfFloatAndStringPatterns() {
+        assertRejected(code -> code.fconst_0()
+                .invokestatic(ClassDesc.of("java.lang.Float"), "floatToIntBits", MethodTypeDesc.of(CD_int, CD_float))
+                .pop());
+        assertAccepted(code -> code.fconst_0()
+                .fconst_0()
+                .invokestatic(CompilerRuntime.FLOATS, "identical", MethodTypeDesc.of(CD_boolean, CD_float, CD_float))
+                .pop());
+        assertAccepted(code -> code.ldc("x")
+                .invokevirtual(CD_String, "hashCode", MethodTypeDesc.of(CD_int))
+                .pop());
+    }
+
+    /// `normalized()` calls `VectorMath` with the registers first (milestone 4 design 10.2), but no other member of
+    /// the class is listed.
+    @Test
+    void acceptsTheMethodsOfVectorMath() {
+        var normalized = CompilerRuntime.VECTOR_MATH_NORMALIZED_4;
+        assertAccepted(code -> code.aconst_null()
+                .fconst_0()
+                .fconst_0()
+                .fconst_0()
+                .fconst_0()
+                .invokestatic(normalized.owner(), normalized.name(), normalized.type())
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .fconst_0()
+                .invokestatic(
+                        CompilerRuntime.VECTOR_MATH,
+                        "normalized1",
+                        MethodTypeDesc.of(CD_float, CompilerRuntime.RETURN_REGISTERS, CD_float))
                 .pop());
     }
 
@@ -466,6 +515,62 @@ class SandboxAuditTest {
         assertRejectedWithMembers(code -> code.iconst_1().putstatic(BOX, "MAX", CD_int));
     }
 
+    /// A struct record is a class generated code may name, construct with its canonical constructor and read with
+    /// its accessors (milestone 4 design 8.4).
+    @Test
+    void acceptsTheCanonicalConstructorAndTheAccessorsOfAStructRecord() {
+        var javaClasses = withGadgetRecord();
+        var constructor = MethodTypeDesc.of(CD_void, CD_int, CD_String);
+
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.new_(GADGET)
+                                .dup()
+                                .iconst_1()
+                                .ldc("label")
+                                .invokespecial(GADGET, "<init>", constructor)
+                                .dup()
+                                .invokevirtual(GADGET, "count", MethodTypeDesc.of(CD_int))
+                                .pop()
+                                .invokevirtual(GADGET, "label", MethodTypeDesc.of(CD_String))
+                                .pop()),
+                        javaClasses))
+                .isEmpty();
+        assertThat(SandboxAudit.violations(probeClass(code -> code.new_(GADGET).pop()), MEMBERS))
+                .isNotEmpty();
+    }
+
+    /// No other member of a struct record is visible: neither its `toString` nor a static method, and its members
+    /// are used only the right way.
+    @Test
+    void rejectsTheOtherMembersOfAStructRecord() {
+        var javaClasses = withGadgetRecord();
+
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.aconst_null()
+                                .invokevirtual(GADGET, "toString", MethodTypeDesc.of(CD_String))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.iconst_1()
+                                .invokestatic(GADGET, "of", MethodTypeDesc.of(GADGET, CD_int))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.aconst_null()
+                                .invokestatic(GADGET, "count", MethodTypeDesc.of(CD_int))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+        assertThat(SandboxAudit.violations(
+                        probeClass(code -> code.aconst_null()
+                                .invokevirtual(GADGET, "count", MethodTypeDesc.of(CD_long))
+                                .pop()),
+                        javaClasses))
+                .isNotEmpty();
+    }
+
     @Test
     void rejectsAClassCompiledForALargerEngine() {
         // A table that grants more than the engine declares would be caught: the class audits clean against the
@@ -573,6 +678,11 @@ class SandboxAuditTest {
                                     body.accept(code);
                                     code.return_();
                                 }));
+    }
+
+    private static JavaClasses withGadgetRecord() {
+        return JavaClasses.of(
+                List.of(), List.of(new StructDeclaration(GadgetRecord.class, StructDeclaration.Kind.STRUCT, "Gadget")));
     }
 
     private static ClassDesc describe(Class<?> type) {

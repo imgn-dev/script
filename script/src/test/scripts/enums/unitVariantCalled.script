@@ -1,0 +1,3 @@
+// A unit variant is written without arguments.
+enum Outcome { Hit { damage: i32 }, Miss }
+let o = Outcome.Miss(); // expect error E0278: variant 'Miss' has no fields; write 'Outcome.Miss'

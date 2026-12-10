@@ -1,0 +1,8 @@
+// An 'if' can choose between two 'Option' values.
+fn pick(first: bool) -> Option<i32> {
+    let picked = if first { Some(1) } else { Some(2) };
+    return picked;
+}
+print(pick(true) == Some(1)); // expect: true
+print(pick(false) == Some(2)); // expect: true
+print(pick(false) == Some(1)); // expect: false

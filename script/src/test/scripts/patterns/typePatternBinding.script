@@ -1,0 +1,9 @@
+// A type pattern's binding has the pattern's class, so the arm can use the members of that class.
+fn describe(named: Named) -> string {
+    return match named {
+        Hero hero => "${hero.name()} with ${hero.health} health",
+        _ => named.name(),
+    };
+}
+print(describe(new Hero("Aria"))); // expect: Aria with 10 health
+print(describe(new Villain("Mordred"))); // expect: Mordred

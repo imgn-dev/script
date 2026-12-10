@@ -1,0 +1,9 @@
+// A struct module variable initialised by a struct-returning call.
+struct Point { x: i32, y: i32 }
+
+fn origin(offset: i32) -> Point {
+    return Point { x: offset, y: offset + 1 };
+}
+
+let home = origin(4);
+print("${home.x} ${home.y}"); // expect: 4 5

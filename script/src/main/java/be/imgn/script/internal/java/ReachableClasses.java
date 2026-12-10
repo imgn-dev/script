@@ -7,8 +7,8 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 
 /// The classes script code of an engine can reach, by binary name (milestone 3 design 1.2): the compiler-runtime
-/// list, the declared classes and the boundary types. A script class loader resolves classes by name, so it can
-/// see only one class of each name.
+/// list, the declared classes, the struct records (milestone 4 design 8.4) and the boundary types. A script class
+/// loader resolves classes by name, so it can see only one class of each name.
 final class ReachableClasses {
 
     private ReachableClasses() {}
@@ -18,7 +18,8 @@ final class ReachableClasses {
         return Collections.unmodifiableSortedMap(new TreeMap<>(CompilerRuntime.loadableClasses()));
     }
 
-    /// Returns the classes of the compiler-runtime list, `declaredClasses` and `boundaryTypes`, by binary name.
+    /// Returns the classes of the compiler-runtime list, `declaredClasses` (struct records included) and
+    /// `boundaryTypes`, by binary name.
     ///
     /// @throws IllegalStateException if two of them are different classes of the same binary name
     static SortedMap<String, Class<?>> of(Collection<Class<?>> declaredClasses, Collection<Class<?>> boundaryTypes) {

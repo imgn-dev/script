@@ -1,0 +1,11 @@
+// A call of a struct-returning function as a statement runs the function, and its result is dropped.
+struct Pair { left: string, right: string }
+
+fn make(text: string) -> Pair {
+    print("made ${text}");
+    return Pair { left: text, right: text };
+}
+
+make("once"); // expect: made once
+let kept = make("twice"); // expect: made twice
+print(kept.right); // expect: twice

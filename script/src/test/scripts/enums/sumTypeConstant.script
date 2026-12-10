@@ -1,0 +1,12 @@
+// Unit variants, and variants of constant values, are constants.
+enum Outcome { Hit { damage: i32, label: string? }, Heal(f32), Miss }
+const miss = Outcome.Miss;
+const hit = Outcome.Hit { damage: 3 * 4, label: null };
+const heal = Outcome.Heal(0.5);
+print(miss == Outcome.Miss); // expect: true
+print(hit == Outcome.Hit { damage: 12, label: null }); // expect: true
+print(heal == Outcome.Heal(0.5)); // expect: true
+fn best() -> Outcome {
+    return hit;
+}
+print(best() == hit); // expect: true

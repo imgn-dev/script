@@ -1,11 +1,12 @@
 package be.imgn.script.internal.semantics;
 
-/// The type of a call of a Java method or constructor that maps exceptions to results (milestone 3 design 6.2):
-/// `Result<T, E>`, either the call's value or the error a mapped exception gave. Until milestone 4 a value of this
-/// type exists only as the scrutinee of an `if let`, directly (design 6.3), which matches it with `Ok(p)` or `Err(p)`.
+/// The type `Result<T, E>`: the sum type `Ok(T) | Err(E)` of scripts (milestone 4 design 3.2), and the type of a call
+/// of a Java method or constructor that maps exceptions to results (milestone 3 design 6.2), either the call's value
+/// or the error a mapped exception gave.
 ///
-/// @param valueType `T`: the call's result as scripts see it, unit for a `void` method
-/// @param errorType `E`: the declared class of the mapped exceptions, or `string` for their message
+/// @param valueType `T`, the value of `Ok`: for a mapped call, its result as scripts see it, unit for a `void` method
+/// @param errorType `E`, the value of `Err`: for a mapped call, the declared class of the mapped exceptions, or
+///     `string` for their message
 public record ResultType(Type valueType, Type errorType) implements Type {
 
     @Override

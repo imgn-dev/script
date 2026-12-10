@@ -1,0 +1,3 @@
+// '>>>' after a type argument list closes three lists.
+let x: Option<Option<Option<i32>>> = Some(Some(Some(4)));
+print(x == Some(Some(Some(4)))); // expect: true

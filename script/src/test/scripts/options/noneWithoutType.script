@@ -1,0 +1,2 @@
+// 'None' says nothing of the type it is a 'None' of: without an expected type, it cannot be inferred.
+let nothing = None; // expect error E0262: the type of 'None' cannot be inferred here; store it in a typed variable first

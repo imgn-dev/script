@@ -1,0 +1,12 @@
+// Two values of a sum type are equal when they are the same variant and its fields are equal; the fields of
+// variants that share slots are compared only for the variant at hand.
+enum Item { Weapon { name: string, damage: i32 }, Potion(i32, f32), Nothing }
+let sword = Item.Weapon { name: "sword", damage: 7 };
+print(sword == Item.Weapon { name: "sword", damage: 7 }); // expect: true
+print(sword == Item.Weapon { name: "axe", damage: 7 }); // expect: false
+print(sword == Item.Weapon { name: "sword", damage: 8 }); // expect: false
+print(sword == Item.Potion(7, 0.0)); // expect: false
+print(Item.Potion(3, 0.5) == Item.Potion(3, 0.5)); // expect: true
+print(Item.Potion(3, 0.5) == Item.Potion(3, 0.25)); // expect: false
+print(Item.Nothing == Item.Nothing); // expect: true
+print(Item.Nothing == sword); // expect: false

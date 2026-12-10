@@ -1,0 +1,13 @@
+// A receiver that is a call runs before an 'if let' over a mapped call among the arguments, as written: it is held in
+// a hidden local while the call runs on an empty stack.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+let probe = new Probe();
+fn target() -> Probe {
+    print("receiver");
+    return probe;
+}
+target().receive(if let Ok(q) = quests.find("dragon") { print("found"); q } else { "none" });
+// expect: receiver
+// expect: found
+print(probe.received()); // expect: the dragon's lair

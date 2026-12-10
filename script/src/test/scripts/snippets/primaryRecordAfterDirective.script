@@ -1,0 +1,5 @@
+// A record directive maps 'Position' to 'vec3' again, last, so 'AltPosition' is the primary record of 'vec3', which
+// an untyped snippet returns.
+// setup: record Position as vec3
+// snippet: any
+vec3(1.0, 2.0, 3.0) // expect: AltPosition(1.0, 2.0, 3.0)

@@ -20,6 +20,9 @@ import org.jspecify.annotations.Nullable;
 /// conversion forms of `i32` and `f32` are bound by [JavaConversionFormBinder] (milestone 3 design 4.5).
 final class MemberResolver {
 
+    /// How diagnostics describe a method named through its type: `'Money.dollars' is a method, not a value`.
+    private static final String METHOD_DESCRIPTION = "a method";
+
     private final BindingContext context;
     private final ExpressionBinder expressions;
     private final JavaConversionFormBinder conversionForms;
@@ -42,14 +45,68 @@ final class MemberResolver {
             return global;
         }
         var receiver = expressions.bindValue(access.receiver());
+        var declaredType = TypeSymbol.of(receiver.type());
+        if (declaredType != null) {
+            return expressions.structs().bindMember(receiver, declaredType, access);
+        }
+        return bindMemberOfValue(receiver, access);
+    }
+
+    /// Binds `receiver.name` where the receiver is a value that is not a struct or sum type: a member of a Java
+    /// object, or a property of a built-in type. A value of type `never` never exists, so its member is never read
+    /// (milestone 4 design 3.5): the receiver alone is evaluated.
+    private BoundExpression bindMemberOfValue(BoundExpression receiver, Expression.MemberAccess access) {
+        if (NeverOperands.isNever(receiver)) {
+            return receiver;
+        }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
                 : bindProperty(receiver, access);
     }
 
-    /// Binds `receiver.name` used as a value where `receiver` names a declared class or a global namespace, or
-    /// returns `null` if it names neither.
+    /// Returns whether `access` names a method through its type, `Money.dollars`, after reporting that it is not a
+    /// value (E0231): a method is called on a value of its type (milestone 4 design 1.5).
+    private boolean reportedMethodThroughType(Expression.MemberAccess access) {
+        if (!(ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name)
+                || !(context.scope().lookup(name.name()) instanceof TypeSymbol type)
+                || type.method(access.name()) == null) {
+            return false;
+        }
+        context.report(
+                DiagnosticCode.NOT_A_VALUE, access.span(), name.name() + "." + access.name(), METHOD_DESCRIPTION);
+        return true;
+    }
+
+    /// Returns whether `access`, used as a value, names a function through a type, after reporting it:
+    /// `quat.fromAxisAngle`, which must be called (E0207), or a method, which is not a value (E0231).
+    private boolean reportedFunctionThroughType(Expression.MemberAccess access) {
+        if (namesFromAxisAngle(access)) {
+            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), qualifiedName(access));
+            return true;
+        }
+        return reportedMethodThroughType(access);
+    }
+
+    /// Returns whether `access` is `quat.fromAxisAngle`, the one member of a built-in struct named through its type
+    /// (milestone 4 design 6.1); any other member named through a type is not a value (E0231).
+    private boolean namesFromAxisAngle(Expression.MemberAccess access) {
+        return ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name
+                && context.scope().lookup(name.name()) == BuiltinStructs.QUAT
+                && access.name().equals(VectorOperators.FROM_AXIS_ANGLE);
+    }
+
+    /// Binds `receiver.name` used as a value where it is `quat.fromAxisAngle`, a function that must be called
+    /// (E0207), or where `receiver` names a type of the module whose method it names (E0231), a sum type whose
+    /// unit variant it names (milestone 4 design 2.2), a declared class or a global namespace, or returns `null` if
+    /// it names none of them.
     private @Nullable BoundExpression bindGlobalMember(Expression.MemberAccess access) {
+        if (reportedFunctionThroughType(access)) {
+            return new BoundExpression.ErrorExpression(access.span());
+        }
+        var sum = expressions.variants().sumTypeNamedBy(access.receiver());
+        if (sum != null) {
+            return expressions.variants().bindUnit(sum, access);
+        }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
             return expressions.javaMembers().bindStaticMember(declaredClass, access);
@@ -70,22 +127,46 @@ final class MemberResolver {
                 : new BoundExpression.BuiltinCall(member, List.of(receiver), access.span());
     }
 
-    /// Binds `receiver.name(arguments)`: a call of a function of a namespace, built-in or global, or of a method of a
-    /// value. Calling anything else is reported as the call of a value that cannot be called.
+    /// Binds `receiver.name(arguments)`: a call of a function of a namespace, built-in or global, of
+    /// `quat.fromAxisAngle` (milestone 4 design 6.1), or of a method of a value. Calling anything else is
+    /// reported as the call of a value that cannot be called.
     BoundExpression bindCall(Expression.MemberAccess access, Expression.CallExpression call) {
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
             return bindPredeclaredCall(predeclared, access, call);
+        }
+        if (namesFromAxisAngle(access)) {
+            var arguments = expressions.bindArgumentValues(
+                    call.arguments(), VectorOperators.fromAxisAngle().parameterTypes());
+            return expressions.structs().bindFromAxisAngle(arguments, call);
+        }
+        var global = bindGlobalCall(access, call);
+        return global == null ? bindMethodCall(access, call) : global;
+    }
+
+    /// Binds `receiver.name(arguments)` where `receiver` names a type of the module whose method it names (E0231,
+    /// the arguments still bound for their own errors), a sum type whose variant with positional fields it names
+    /// (milestone 4 design 2.2), a declared class or a global namespace, or returns `null` if it names none of
+    /// them.
+    private @Nullable BoundExpression bindGlobalCall(Expression.MemberAccess access, Expression.CallExpression call) {
+        if (reportedMethodThroughType(access)) {
+            for (var argument : call.arguments()) {
+                expressions.bindValue(argument);
+            }
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        var sum = expressions.variants().sumTypeNamedBy(access.receiver());
+        if (sum != null) {
+            return expressions.variants().bindPositional(sum, access, call);
         }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
             return expressions.javaMembers().bindStaticCall(declaredClass, access, call);
         }
         var namespace = expressions.globalPaths().namespacePath(access.receiver());
-        if (namespace != null) {
-            return expressions.globalPaths().bindCall(namespace + "." + access.name(), access, call);
-        }
-        return bindMethodCall(access, call);
+        return namespace == null
+                ? null
+                : expressions.globalPaths().bindCall(namespace + "." + access.name(), access, call);
     }
 
     /// Binds `name.member(arguments)` where `name` is a predeclared name: a conversion form of `i32` or `f32`
@@ -106,15 +187,31 @@ final class MemberResolver {
     /// Binds `receiver.name(arguments)` where the receiver is a value: the call of one of its methods.
     private BoundExpression bindMethodCall(Expression.MemberAccess access, Expression.CallExpression call) {
         var receiver = expressions.bindValue(access.receiver());
+        if (NeverOperands.isNever(receiver)) {
+            // A value of type `never` never exists, so its method is never called: only the arguments are checked.
+            expressions.bindArgumentValues(call.arguments(), List.of());
+            return receiver;
+        }
         // The arguments of a Java method need not be script values (milestone 3 design 4.5).
-        var isJavaCall = JavaMemberBinder.handles(receiver.type());
-        var arguments = new ArrayList<BoundExpression>();
-        for (var argument : call.arguments()) {
-            arguments.add(isJavaCall ? expressions.bindJavaValue(argument) : expressions.bindValue(argument));
+        if (JavaMemberBinder.handles(receiver.type())) {
+            return expressions.javaMembers().bindInstanceCall(receiver, access, call);
         }
-        if (isJavaCall) {
-            return expressions.javaMembers().bindInstanceCall(receiver, arguments, access, call);
+        var declaredType = TypeSymbol.of(receiver.type());
+        var parameterTypes =
+                declaredType == null ? List.<Type>of() : parameterTypesOf(receiver.type(), declaredType, access);
+        var arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
+        if (declaredType != null) {
+            return expressions.structs().bindMethodCall(receiver, declaredType, arguments, access, call);
         }
+        return bindBuiltinMethodCall(receiver, arguments, access, call);
+    }
+
+    /// Binds the call of a method of a built-in type on `receiver`, with the bound `arguments`.
+    private BoundExpression bindBuiltinMethodCall(
+            BoundExpression receiver,
+            List<BoundExpression> arguments,
+            Expression.MemberAccess access,
+            Expression.CallExpression call) {
         var member = resolveMethod(receiver, access);
         var checked = member == null
                 ? null
@@ -126,11 +223,29 @@ final class MemberResolver {
         return new BoundExpression.BuiltinCall(requireNonNull(member), checked, call.span());
     }
 
-    /// Returns the Java field the place `receiver.name`, which is not a member of a global namespace, names, or
-    /// `null` after reporting why it cannot be assigned (plan amendment 23, milestone 3 design 4.1): a field of a
-    /// declared Java class named as the receiver, or of a value of a declared class type, can be; a constant or a
+    /// Returns the types of the parameters after `self` of the method of `type`, the type of `receiverType`, that
+    /// `access` names, which give its arguments their expected types (milestone 4 design 3.4), or none if it names
+    /// no method of known signature. A built-in struct's methods are those of design 6.1.
+    private static List<Type> parameterTypesOf(Type receiverType, TypeSymbol type, Expression.MemberAccess access) {
+        var vectorMethod = VectorOperators.method(receiverType, access.name());
+        if (vectorMethod != null) {
+            return vectorMethod.parameterTypes();
+        }
+        var method = type.method(access.name());
+        if (method == null || !method.signatureKnown()) {
+            return List.of();
+        }
+        var parameterTypes = method.parameterTypes();
+        return parameterTypes.subList(1, parameterTypes.size());
+    }
+
+    /// Returns the field the place `receiver.name`, which is not a member of a global namespace, names, or `null`
+    /// after reporting why it cannot be assigned (plan amendment 23, milestone 3 design 4.1): a field of a declared
+    /// Java class named as the receiver, or of a value of a declared class type, can be, and so can a field of a
+    /// struct value, if [AssignmentBinder] finds it in a variable (milestone 4 design 1.4); a constant or a
     /// function of a built-in type or namespace, a member of any other value, or nothing, cannot.
-    JavaMemberBinder.@Nullable JavaFieldPlace resolveFieldTarget(Expression.MemberAccess access) {
+    @Nullable
+    FieldTarget resolveFieldTarget(Expression.MemberAccess access) {
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
             reportPredeclaredMemberAssigned(predeclared, access);
@@ -138,14 +253,28 @@ final class MemberResolver {
         }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
-            return expressions.javaMembers().resolveStaticFieldTarget(declaredClass, access);
+            return javaFieldTarget(expressions.javaMembers().resolveStaticFieldTarget(declaredClass, access));
         }
+        return resolveFieldOfValue(access);
+    }
+
+    /// Returns the field `receiver.name` names where the receiver is a value, or `null` after reporting why it
+    /// cannot be assigned.
+    private @Nullable FieldTarget resolveFieldOfValue(Expression.MemberAccess access) {
         var receiver = expressions.bindValue(access.receiver());
         if (JavaMemberBinder.handles(receiver.type())) {
-            return expressions.javaMembers().resolveInstanceFieldTarget(receiver, access);
+            return javaFieldTarget(expressions.javaMembers().resolveInstanceFieldTarget(receiver, access));
+        }
+        if (receiver.type() instanceof StructType type) {
+            var field = expressions.structs().resolveField(type, access);
+            return field == null ? null : new FieldTarget.StructField(receiver, field);
         }
         reportMemberOfValueAssigned(receiver, access);
         return null;
+    }
+
+    private static @Nullable FieldTarget javaFieldTarget(JavaMemberBinder.@Nullable JavaFieldPlace place) {
+        return place == null ? null : new FieldTarget.JavaField(place);
     }
 
     /// Reports why a member of `receiver`, a value of a built-in or opaque type, cannot be assigned: it is a
@@ -169,14 +298,11 @@ final class MemberResolver {
         if (!receiver.available()) {
             context.report(DiagnosticCode.NOT_SUPPORTED_YET, access.receiver().span(), receiver.name());
         } else if (BuiltinTable.constant(receiver.name(), access.name()) != null) {
-            context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), qualifiedName(access), "a constant");
+            context.reportNotAssignable(access.span(), qualifiedName(access), "a constant");
         } else if (!BuiltinTable.namespaceFunction(receiver.name(), access.name())
                 .isEmpty()) {
-            context.report(
-                    DiagnosticCode.NOT_ASSIGNABLE,
-                    access.span(),
-                    qualifiedName(access),
-                    PredeclaredNames.NameKind.FUNCTION.description());
+            context.reportNotAssignable(
+                    access.span(), qualifiedName(access), PredeclaredNames.NameKind.FUNCTION.description());
         } else {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), receiver.name(), access.name());
         }
@@ -294,5 +420,15 @@ final class MemberResolver {
         return ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name
                 ? name.name() + "." + access.name()
                 : access.name();
+    }
+
+    /// A field that an assignment may store into.
+    sealed interface FieldTarget {
+
+        /// A field of a Java object or class (milestone 3 design 4.1).
+        record JavaField(JavaMemberBinder.JavaFieldPlace place) implements FieldTarget {}
+
+        /// A field of the struct value `receiver`.
+        record StructField(BoundExpression receiver, FieldSymbol field) implements FieldTarget {}
     }
 }

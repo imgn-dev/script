@@ -11,7 +11,8 @@ import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// Which operators apply to which operand types, and what they produce (LANGUAGE.md 6.2–6.5; design 6.1).
+/// Which operators apply to which operand types, and what they produce (`docs/language/06-expressions.md`
+/// 6.2–6.5; design 6.1).
 ///
 /// The table replaces a large `switch` in the checker: resolving an operator is one map lookup, and a missing entry
 /// means the operator does not apply to those types.

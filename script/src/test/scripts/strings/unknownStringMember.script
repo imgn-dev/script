@@ -2,5 +2,5 @@
 {
     let s = "abc";
     let t = s.toUpperCase(); // expect error E0230: 'string' has no member 'toUpperCase'
-    let i = s.indexOf("b"); // expect error E0230: 'string' has no member 'indexOf'
+    let i = s.lastIndexOf("b"); // expect error E0230: 'string' has no member 'lastIndexOf'
 }

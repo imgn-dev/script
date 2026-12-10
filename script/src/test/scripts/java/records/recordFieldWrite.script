@@ -1,0 +1,9 @@
+// A Java field of a record type is written with the record built from a struct; a nullable one takes an 'Option'
+// or a plain struct.
+let settings = new Settings();
+settings.origin = vec3(1.0, 2.0, 3.0);
+print(settings.origin); // expect: vec3(1.0, 2.0, 3.0)
+settings.waypoint = vec3(4.0, 5.0, 6.0);
+print(settings.waypoint == Some(vec3(4.0, 5.0, 6.0))); // expect: true
+settings.waypoint = None;
+print(settings.waypoint == None); // expect: true

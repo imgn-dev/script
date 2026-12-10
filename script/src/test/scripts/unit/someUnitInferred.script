@@ -1,0 +1,5 @@
+// 'Some()' holds the empty value '()': it is an 'Option<()>', and '()' is always equal to itself.
+let empty = Some();
+let typed: Option<()> = empty;
+print(typed == Some()); // expect: true
+print(Some() != Some()); // expect: false

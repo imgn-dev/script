@@ -1,0 +1,5 @@
+// Unary '-' on a vector negates each component; zero becomes negative zero.
+let v = vec3(1.0, -2.0, 0.0);
+print(-v); // expect: vec3(-1.0, 2.0, -0.0)
+print(-vec2(0.5, 0.25)); // expect: vec2(-0.5, -0.25)
+print(-(-vec4(1.0, 2.0, 3.0, 4.0))); // expect: vec4(1.0, 2.0, 3.0, 4.0)

@@ -1,0 +1,11 @@
+// A method may call itself.
+struct Counter {
+    value: i32
+    fn sumTo(self, n: i32) -> i32 {
+        if n == 0 {
+            return self.value;
+        }
+        return n + self.sumTo(n - 1);
+    }
+}
+print(Counter { value: 100 }.sumTo(4)); // expect: 110

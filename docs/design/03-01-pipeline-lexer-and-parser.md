@@ -1,0 +1,69 @@
+## 3. Compiler pipeline
+
+```
+Source ─► Lexer ─► tokens ─► Parser ─► syntax tree ─► Binder/Checker ─► bound tree + pattern results
+       ─► Lowering ─► lowered tree ─► size check ─► Emitter (Class-File API) ─► class bytes ─► Installer (VM)
+```
+
+Each stage is a separate package with its own unit tests, consumes the previous stage's output, and reports problems
+to a shared `DiagnosticBag` instead of throwing. The checker runs the pattern analysis (3.7) after binding, whatever
+errors the module has; the lowering, the size check and the emitter run only on a module or snippet without errors.
+The layouts of types (`internal.layout`, 4.1) serve the lowering and the emitter.
+
+| Stage           | Package                                  | Output                                                    |
+|-----------------|------------------------------------------|-----------------------------------------------------------|
+| Lexer           | `internal.syntax`                        | a list of `Token` (kind, text, span), ending with `END_OF_FILE` |
+| Parser          | `internal.syntax`                        | `SyntaxTree`: sealed-interface records with source spans  |
+| Binder/Checker  | `internal.semantics`                     | `BoundTree`: resolved symbols, every expression typed     |
+| Pattern analysis | `internal.patterns` (M4)                | per `match` and `if let`: diagnostics and a decision tree (3.7) |
+| Lowering        | `internal.lowering` (from M1)            | a simpler bound tree (see 3.4); scalar values only from M4 |
+| Size check      | `internal.codegen` (`ModuleSizeCheck`)   | `E0209` before any JVM limit is reached (3.5)              |
+| Emitter         | `internal.codegen`                       | class files as `byte[]`                                   |
+| Installer       | `internal.runtime`                       | classes defined in a unit class loader and linked in a VM |
+
+### 3.1 Lexer *(M0)*
+
+Hand-written, single pass over the `String`, producing tokens with a `SourceSpan` (start offset, end offset; line and
+column are computed from a line-start table on demand). Invalid characters, unterminated strings and comments, and
+malformed or out-of-range literals become diagnostics plus an error token, and lexing continues.
+
+### 3.2 Parser *(M0)*
+
+Hand-written recursive descent with precedence climbing for binary operators. The syntax tree is a set of records
+implementing sealed interfaces (`Expression`, `Statement`, `Declaration`, `Pattern` and `TypeSyntax`), each with
+a `SourceSpan`. On a syntax error the parser reports one diagnostic for the statement and resynchronises after the
+next `;` at the same brace depth, before the `}` that closes the enclosing block, or before a line that starts with
+a statement or declaration keyword (M1), so several syntax errors are reported per run. A missing `}` is reported at
+the end of the file, or where a line starts with a top-level `fn` or `export`; a broken function header skips to its
+body or to the next declaration, and the function stays declared, so its calls report nothing more (M1). A missing `;`
+before a token on a new line is reported and parsing resumes at that token. No syntax error is reported in a statement
+that contains a token the lexer already rejected. After an unterminated string, which the lexer ends at the end of
+its line, parsing resumes on the next line. The syntax tree is the one the editor API exposes (M9), so it keeps every
+node's exact span.
+
+*(M4)* The grammar of data types is in [language 16](../language/16-grammar-summary.md).
+
+- **Declarations.** `StructDeclaration` and `EnumDeclaration` implement the sealed `TypeDeclaration`, with their
+  fields or variants, methods and operator definitions (`OperatorDeclaration`, its `-> type` required). A declaration
+  with a syntax error in its body is kept, **broken**, with what was parsed before the error, so that its name stays
+  declared and its uses report nothing more; a broken operator or function header keeps the definition, its body still
+  parsed. `struct` and `enum` join `fn` and `export` among the keywords where a missing `}` ends a block when they
+  start a line, and among the declaration keywords where recovery stops; `match` joins the statement keywords.
+- **Types.** `TypeSyntax` is a name with type arguments and a `?` (`Named`), or `()` (`Empty`). In a type argument
+  list, a token that begins with `>` (`>>`, `>>>`, `>=`, `>>=`, `>>>=`) is split in place by
+  `TokenStream.splitGreater()`, its first `>` closing the list and the rest staying the current token, so
+  `Option<Option<i32>>` needs no space; the lexer itself is unchanged.
+- **Constructions and head expressions.** `path {` is a construction everywhere except at the outer level of a head
+  expression (the condition of an `if` or `while`, the iterable of a `for`, the scrutinee of a `match`), where `{` opens
+  the body; the parser tracks it with a flag of `TokenStream`, set by `parseCondition` and reset inside parentheses,
+  call arguments, interpolations, blocks and `match` arms, so `if p == (Point { x: 1, y: 2 }) { ... }` is a
+  construction. A construction counts as one level of nesting, like a call; after a syntax error inside it, the parser
+  skips to its `}`. Each postfix operator (call, member access, construction) is a level around all that comes before
+  it: `TokenStream` records the deepest nesting reached inside each operator, and `parsePostfixOperators` adds the
+  operators that follow it, so the arguments of `vec3(…).x` are two levels deeper than the expression.
+- **Patterns** (`PatternParser`, the sealed `Pattern`). A name followed by a name, `_` or `<` starts a type pattern
+  (`Hero h`, `Option<i32> o`); `i32.` or `f32.` and a name is a numeric constant; a single name is always a
+  `BindingPattern`, which the binder may read as a unit variant; `path {` always starts a struct or variant pattern,
+  including in `if let`, where the `=` ends the pattern, and in a `match` arm, where `=>` ends it, so patterns have no
+  head-expression restriction. After a syntax error inside a struct pattern, the parser skips past its `}` by
+  matching braces, and after one in its arms a `match` skips past its own `}`, so that one mistake gives one error.

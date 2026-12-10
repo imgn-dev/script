@@ -1,0 +1,9 @@
+// A method is called on a value, not through its type.
+struct Money {
+    cents: i32
+    fn dollars(self) -> i32 {
+        return self.cents / 100;
+    }
+}
+let m = Money { cents: 100 };
+print(Money.dollars(m)); // expect error E0231: 'Money.dollars' is a method, not a value

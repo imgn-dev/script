@@ -7,7 +7,7 @@ test suite (`script/src/test/scripts/`), and `ScriptSuiteCoverageTest` checks th
 code.
 
 A diagnostic is shown on one line as `source:line:column: error CODE: message` (`Diagnostic.toString()`), or in a
-terminal with the source line and carets under the problem (`Diagnostic.render()`, DESIGN.md 3.6). The diagnostics of a
+terminal with the source line and carets under the problem (`Diagnostic.render()`, [design 3.6](design/03-06-diagnostics.md)). The diagnostics of a
 snippet have the source name `<snippet>`, and lines and columns within its text. Every list of diagnostics the API
 returns is in source order.
 
@@ -37,7 +37,7 @@ print("never closed);
 
 ### E0004
 
-`invalid escape sequence '\q'`: a backslash followed by a character that is not an escape (LANGUAGE.md 3.3).
+`invalid escape sequence '\q'`: a backslash followed by a character that is not an escape ([language 3.3](language/03-lexical-structure.md)).
 
 ### E0005
 
@@ -99,10 +99,12 @@ identifier, found '='`.
 ### E0105
 
 `code is nested too deeply; the limit is 256 levels`: blocks, `if`, `while` and `for` statements, parentheses, prefix
-operators, calls, member accesses, string interpolations and chains of binary operators (each operator of `1 + 1 + 1`
-counts as a level) nested more than 256 deep. An `else if` chain counts as one level however long it is. The limit
-keeps a hostile script from overflowing the compiler's stack; the rest of the top-level statement is skipped, so the
-error is reported once.
+operators, calls, struct constructions, member accesses, string interpolations and chains of binary operators (each
+operator of `1 + 1 + 1` counts as a level) nested more than 256 deep. A call, construction or member access is a level
+around all that comes before it: the arguments of `vec3(a, b, c).x` are two levels deeper than the expression, so
+`vec3(vec3(…).x, 0.0, 0.0).x` nests two levels per `vec3`. An `else if` chain counts as one level however long it is.
+The limit keeps a hostile script from overflowing the compiler's stack; the rest of the top-level statement is skipped,
+so the error is reported once.
 
 ### E0106
 
@@ -127,6 +129,80 @@ f() = 2;
 
 `ranges cannot be chained`: `0..1..2`. A range has one start and one end.
 
+### E0110
+
+`types can only be declared at the top level of a module`: `struct` inside a block, a function or a snippet. The
+declaration is skipped.
+
+```
+fn f() {
+    struct Point { x: i32 }
+}
+```
+
+### E0111
+
+`expected a pattern, found '+'`: a token that cannot start a pattern where one is due, in a `match` arm or after
+`if let`. It is reported just after the previous token. A string literal with interpolations is not a pattern
+either (`expected a pattern, found interpolated string`), reported on the whole string: a string pattern is a plain
+literal.
+
+```
+match n {
+    + => 1,
+    _ => 0,
+}
+```
+
+### E0112
+
+`a method must take 'self' as its first parameter`: a `fn` in a struct body is a method, called on a value of the
+struct, which it receives as `self`, its first parameter. A function that needs no value is declared at the top level.
+
+```
+struct Money {
+    cents: i32
+    fn zero() -> Money { return Money { cents: 0 }; }
+}
+```
+
+### E0113
+
+`'self' can only be the first parameter of a method or a parameter of an operator`: `self` is the value a method is
+called on, so it is the first parameter of a method, or one of the parameters of an operator definition (only once),
+and appears in no other parameter list.
+
+```
+fn describe(self) -> string { return "nothing"; }
+```
+
+### E0114
+
+`'Point' needs at least one field`: a struct declares at least one field.
+
+```
+struct Point { }
+```
+
+The same holds for a sum type and its variants: `'Outcome' needs at least one variant`.
+
+```
+enum Outcome { }
+```
+
+### E0115
+
+`a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses`: in the condition of `if` and
+`while`, the scrutinee of `match` and the collection of `for`, a `{` after a name opens the body, so a construction
+there is written in parentheses. The parser reports a construction whose first field (`x:` or `x,`) shows it is not
+the body, and reads it as if it had them.
+
+```
+if position == Point { x: 0.0, y: 0.0 } { print("origin"); }
+```
+
+Write `if (position == Point { x: 0.0, y: 0.0 }) { ... }`.
+
 ## Semantic errors
 
 ### E0201
@@ -140,7 +216,12 @@ the VM nor a predeclared name. For a path such as `characters.current.MOD`, the 
 There are no implicit conversions. On Java references, only `==` and `!=` apply: between two declared class types of
 which one is assignable to the other (identity), between `string?` and `string` or `string?` (content), and between
 a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opaque values and `name == null` for a
-`name` that cannot be null are this error (LANGUAGE.md 6.3).
+`name` that cannot be null are this error ([language 6.3](language/06-expressions.md)). On a struct or an enum, `==`
+and `!=` compare two values of one type, and the other operators apply only as the operands' types define them
+(operator definitions): `money * money` without a definition of `*` for two `Money` values is this error. A compound
+assignment `a op= b` is also this error when the operator's result does not have `a`'s type. So is a range pattern
+whose bounds have different types, or are not `i32`, `f32` or `string`: `operator '..' cannot be applied to 'i32' and
+'f32'` (`'..='` for an inclusive range).
 
 ### E0203
 
@@ -150,49 +231,72 @@ a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opa
 
 `'add' expects 2 arguments but got 1`: a call passes one argument per parameter, for `print` (one argument) as
 for the module's functions, the host functions of the global scope, and the Java methods and constructors that have
-one form of that name (`'new Hero' expects 1 argument but got 0`).
+one form of that name (`'new Hero' expects 1 argument but got 0`), and the variants of sum types
+with positional fields (`'Shape.Rectangle' expects 2 arguments but got 1`).
 
 ### E0205
 
-`cannot print a value of type 'unit'`: `print` takes an `i32`, `f32`, `bool` or `string`. A Java object, a `string?`
-and `null` have no text form either (`cannot print a value of type 'Hero?'`).
+`cannot print a value of type '()'`: `print` takes an `i32`, `f32`, `bool` or `string`; `()` is the type of no value,
+such as the result of a call of `print` or of a function without a result. A Java object, a `string?` and `null` have
+no text form either (`cannot print a value of type 'Hero?'`), nor have `Option` and `Result` values. A struct or a sum
+type has a text form only when it declares `fn toString(self) -> string`, which `print` calls.
+
+```
+print(print(1));
+```
 
 ### E0206
 
-`expression result is unused`: an expression statement that is not a call, a block or an `if`, such as `1 + 2;`, or
-such a trailing expression in a snippet that must produce no value.
+`expression result is unused`: a value that is thrown away is not a call (`new` included), a block, an `if` or a
+`match`. That holds for an expression statement, such as `1 + 2;`; the trailing expression of a block used as a
+statement, such as the body of a function without a result or of an `if` statement (`if ready { 1 }`); the body of an
+arm of a `match` or of a branch of an `if` used as a statement; and such a trailing expression in a snippet that must
+produce no value. A construction is a value, not a call: `Some(x);`, `Outcome.Heal(5);` and `Point { x, y };` are
+reported. To evaluate a value and discard it on purpose, write `let _ = value;`.
+
+```
+match ready { true => 1 + 2, false => 0 }
+```
 
 ### E0207
 
 `'tick' is a function and must be called`: a function used as a value: a module's, a host function (named by its
 path, `'dice.roll' is a function and must be called`), a built-in one such as `print`, or a method of a declared
-Java class (`'Counter.startingAt'` for a static one). Function values come in a later milestone.
+Java class (`'Counter.startingAt'` for a static one) or of a struct (`money.dollars`). Function values come in a
+later milestone.
 
 ### E0208
 
 `a value of type 'i32' cannot be called`: a call of something that is not a function, such as a field of a Java
-object (`counter.value()`).
+object (`counter.value()`), or the result of a call without a value (`a value of type '()' cannot be called`).
+
+```
+print(1)(2);
+```
 
 ### E0209
 
 `module is too large to compile: this statement generates too much code`: a statement or a function whose code
-cannot fit in one JVM method (64 KiB; the reason then names the function), a module with too many distinct constants
-for one class file, or one whose distinct string constants take more than 8 MiB. Large modules are otherwise split
-across several methods. A snippet compiles to one method, estimated like a function's: one too large for it gets
-`module is too large to compile: the snippet generates too much code` at its start. Tested from Java
+cannot fit in one JVM method (64 KiB; the reason then names the function), a function whose locals need more than
+65,535 JVM local slots (`module is too large to compile: function 'f' needs more than 65535 local slots`: each
+scalar of a struct local takes a slot of its own), a module with too many distinct constants for one class file, or
+one whose distinct string constants take more than 8 MiB. Large modules are otherwise split across several methods.
+A snippet compiles to one method, estimated like a function's: one too large for it gets
+`module is too large to compile: the snippet generates too much code` at its start, and one whose locals need more
+than 65,535 slots `module is too large to compile: the snippet needs more than 65535 local slots`. Tested from Java
 (`CompilerLimitsTest`), since its script would be megabytes.
 
 ### E0210
 
 `expected a value of type 'f32', found 'i32'`: a value of the wrong type where one type is required: an
 initialiser with a type annotation, an assigned value, a condition (`bool`). There are no implicit conversions: the
-value's type must be the required type or assignable to it (LANGUAGE.md 4.4), so a `Hero?` or `null` is not a `Hero`,
+value's type must be the required type or assignable to it ([language 4.4](language/04-types.md)), so a `Hero?` or `null` is not a `Hero`,
 and an `Entity` is not a `Hero`.
 A value stored in a Java field must have a type whose Java class the field's type accepts, and is `null` or a
-nullable value only for a nullable field (LANGUAGE.md 10.6). A Java parameter or field of type `short`, `byte` or
+nullable value only for a nullable field ([language 10.6](language/10-java-integration.md)). A Java parameter or field of type `short`, `byte` or
 `char` takes an argument form or a Java value of a type it accepts: `expected a value of type 'short', found 'i32'`.
 An `Ok` or `Err` pattern of `if let` matches a `Result` only, so on any other value, a nullable one included, it
-is `expected a value of type 'Result', found 'Hero?'`. Conversely a name or `_` pattern tests for `null`, so on a
+is `expected a value of type 'Result<_, _>', found 'Hero?'`. Conversely a name or `_` pattern tests for `null`, so on a
 `Result` it is `expected a value of type 'T?', found 'Result<i32, string>'`: match it with `Ok` or `Err`.
 
 ```
@@ -203,7 +307,8 @@ let speed: f32 = 2;
 
 `'if' branches have different types: 'i32' and 'string'`: the branches of an `if` used as a value must all have the
 same type, or types assignable to the widest of them (`string` and `string?` give `string?`; `string` and `null` have
-no common type).
+no common type). The arms of a `match` used as a value follow the same rule: `'match' arms have different types:
+'string' and 'i32'`. A branch or arm that cannot complete normally, of type `never`, is ignored.
 
 ### E0212
 
@@ -221,21 +326,38 @@ let x = print("hi");
 ### E0214
 
 `'x' is already defined in this scope`: a name declared twice in the same block, or by two top-level declarations of a
-module (functions, constants and module variables share one namespace). An inner block may shadow it.
+module (types, functions, constants and module variables share one namespace), or two members of a struct with the
+same name (its fields and methods share one namespace). The same goes for two variants of a sum type, two fields of
+one variant, a method named like a variant of its sum type, and two definitions of one operator with the same
+parameter types (`'operator +' is already defined in this scope`). An inner block may shadow a name, but not the
+name of a type of the module or of a struct type the engine declares: no local, parameter, function, constant or
+module variable may be named like one.
 
 ### E0215
 
 `'math' is a built-in name and cannot be redefined`: the predeclared names (built-in types, functions, namespaces
-and variants, including those of later milestones) cannot be declared by a script.
+and variants, including those of later milestones) cannot be declared by a script. A variant of a sum type cannot be
+named `Some`, `None`, `Ok` or `Err` either.
 
 ### E0216
 
 `cannot assign to 'x' because it is a 'let' variable`: only `var` variables, global variables that are not
-read-only and writable fields of declared Java classes can be assigned. The message says what the name is: a `let`
-variable, a parameter, a loop variable, a constant (a script's, a global one, or a built-in one such as `math.pi`), a
-function, a declared Java class, or a method of one; for a `final` Java field, it says so, naming the field with
-the type of its receiver: `cannot assign to 'Counter.LIMIT' because it is final`.
-The variable an `if let` pattern binds is immutable, and is named as a `let` variable.
+read-only, writable fields of declared Java classes and the fields of a struct held in a `var` can be assigned. The
+message says what the name is: a `let` variable, a parameter, a loop variable, a constant (a script's, a global one,
+or a built-in one such as `math.pi`), a function, a struct, a declared Java class, or a method of one; for a `final`
+Java field, it says so, naming the field with the type of its receiver: `cannot assign to 'Counter.LIMIT' because it
+is final`. The variable an `if let` pattern binds is immutable, and is named as a `let` variable.
+
+A field of a struct, at any depth, is assigned only when the struct is held in a `var` local or a module `var`; the
+message names the whole place and its variable: `cannot assign to 'p.x' because 'p' is a 'let' variable`, or `...
+because 'body' is a parameter`; `self`, in a method, is a parameter. A struct constant is a value, not a variable:
+`cannot assign to 'origin.x' because it is not a variable`.
+
+```
+struct Point { x: i32, y: i32 }
+let p = Point { x: 0, y: 0 };
+p.x = 1;
+```
 
 ### E0217
 
@@ -269,7 +391,7 @@ loop may run no iteration, and only a `while true` loop without a reachable `bre
 ### E0223
 
 `use 'return' to return a value from a function`: the body of a function with a return type ends with an expression
-without `;`, which does not return it. Write `return x * 2;`.
+without `;`, which does not return it, a call of a `Result` included. Write `return x * 2;`.
 
 ### E0225
 
@@ -281,7 +403,18 @@ variable, wherever it is declared; a call from top-level code is checked by E023
 ### E0226
 
 `the initialiser of constant 'limit' is not a constant expression`: a `const` is initialised with literals, other
-constants, and operators applied to them; not with variables or calls.
+constants, and operators applied to them; not with variables or calls. Constructions of structs from constant
+expressions, and fields of struct constants, are constant too; methods, and `==` between two structs, are not. A
+field of a struct constant is a constant expression on its own when its type is a struct, `i32`, `f32`, `bool` or
+`string`; a field of another type (`string?`, a Java class) is constant only as a value copied into a construction.
+
+The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
+'Spawn.count' is not a constant expression`. It may use every constant of the module, wherever it is declared.
+
+```
+fn initialCount() -> i32 { return 3; }
+struct Spawn { count: i32 = initialCount() }
+```
 
 ### E0227
 
@@ -299,8 +432,12 @@ let r = 0..10;
 ### E0229
 
 `unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `f32`, `bool`,
-`string`, and the Java classes the engine declares, by their script names. `new` names a type too: `new Monstr()` is
-this error.
+`string`, `vec2`, `vec3`, `vec4`, `quat`, `Option<T>`, `Result<T, E>`, the structs and sum types of the module, and the
+struct types and Java classes the engine declares, by their script names; a type of the module hides an engine type of
+the same name. `new` names a Java class: `new Monstr()` is this error, and so is `new Position(...)` for a record the
+engine maps to a struct, which is no class to scripts. Patterns name types too: a type pattern names a declared class
+or `string`, so `Point p` for a struct or `Position p` for a mapped record is this error, as are `Point { .. }` and
+`Monstr.NORTH` when no such struct or type exists.
 
 ### E0230
 
@@ -309,27 +446,33 @@ that name. For a global namespace, the message names its path: `'character.curre
 members of milestone 1 are `i32.min`, `i32.max`, the constants of `f32` (`f32.nan`, `f32.infinity`, `f32.max`,
 `f32.min`, `f32.minPositive`, `f32.epsilon`), `isNaN()` and `isFinite()` on `f32` values, `length` and the string
 methods (`substring`, `contains`, `startsWith`, `endsWith`, `trim`) on `string` values, and the functions and
-constants of `math` (LANGUAGE.md 14.3). Milestone 2 adds the functions of `random`: `nextI32`, `nextF32` and
-`range` (LANGUAGE.md 14.5); scripts cannot seed the generator, so `random.seed(1)` is this error.
+constants of `math` ([language 14.3](language/14-standard-library.md)). Milestone 2 adds the functions of `random`: `nextI32`, `nextF32` and
+`range` ([language 14.5](language/14-standard-library.md)); scripts cannot seed the generator, so `random.seed(1)` is this error.
 For a declared Java class, the member is looked up among the visible members of the class and its declared
-supertypes (LANGUAGE.md 10.3): `'Monster' has no member 'create'`. A member that only an undeclared class declares
+supertypes ([language 10.3](language/10-java-integration.md)): `'Monster' has no member 'create'`. A member that only an undeclared class declares
 (`toString` or `getClass` of `Object`, a method of an undeclared superclass), a member the declaration hides or does
 not expose, and a member with a type scripts cannot use are not visible. A static method of a superclass is not a
 member of its subclasses: call it through the class that declares it. An opaque value has no members at all
 (`'<opaque java.util.List>' has no member 'size'`). Assigning a member that the class does not have is this error
 too.
 
+Milestone 4 adds the fields of structs, read with `p.x` and named in constructions: `'Point' has no member 'z'`.
+The members of a sum type are its variants, named through it (`'Outcome' has no member 'Crit'`), and its methods; a
+value of a sum type has no fields to read: `outcome.damage` is `'Outcome' has no member 'damage'`.
+
 ### E0231
 
 `'i32' is a type, not a value`: a type or a namespace used where a value is expected, or assigned. A global namespace
 is named by its path: `'character.current' is a namespace, not a value`. A declared Java class is not a value either:
-`'Monster' is a class, not a value`.
+`'Monster' is a class, not a value`. Nor is a struct of the module: `'Point' is a struct, not a value`, a sum type:
+`'Outcome' is an enum, not a value`, nor one of their methods named through them: `'Money.dollars' is a method, not a
+value` (a method is called on a value: `money.dollars()`).
 
 ### E0232
 
 `cannot convert 'bool' to 'i32'`: `i32(...)` and `f32(...)` convert between numbers, and `string(...)` converts an
-`i32`, `f32` or `bool` to its text form; converting a value to its own type does nothing. No other conversion exists:
-parsing a number from text arrives with `Option`.
+`i32`, `f32` or `bool` to its text form, and a struct with a `toString` method to the text it returns; converting a
+value to its own type does nothing. No other conversion exists: parsing a number from text arrives with `Option`.
 An interpolated part is converted the same way, so `"${name}"` with a `name` of type `string?` reports
 `cannot convert 'string?' to 'string'` at the part.
 
@@ -341,7 +484,8 @@ may divide by zero.
 
 ### E0234
 
-`function 'wide' has too many parameters: 256, the limit is 255`: the JVM's limit on a method's parameters.
+`function 'wide' needs 256 parameter slots, the limit is 255`: the JVM's limit on a method's parameters. A parameter
+takes one slot per value of its type: one for `i32` or a Java class, and one per value a struct holds.
 
 ### E0235
 
@@ -360,8 +504,8 @@ this error appears where its place sorts. Fix the errors shown and compile again
 
 ### E0237
 
-`'vec2' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
-(`vec2`, `Option`, `Some`, `None`, `events`...).
+`'List' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
+(`Array`, `List`, `Map`, `Subscription`, `Coroutine`, `events`).
 
 ### E0238
 
@@ -392,12 +536,15 @@ declaration order.
 
 `cannot assign to 'character.current.level' because it is read-only`: the host defined this global variable as
 read-only (`Vm.defineReadOnlyVariable`), so scripts can read it but not assign it; the host sets it.
+The fields of a read-only global variable of a struct type are read-only too, at any depth (`cannot assign to
+'character.position.x' because it is read-only`): the variable can only change as a whole, through the host.
 A field of a declared Java class is read-only too when writing it could break the host's types: its generic type
 mentions a type variable of its class or a parameterized type (`cannot assign to 'Escapes.item' because it is
 read-only`), unless the declaration allows erased parameters, or its type is a class that scripts cannot access.
 
 ```
 character.current.level += 1;
+character.position.x = 0.0;
 ```
 
 ### E0241
@@ -460,23 +607,14 @@ too, since its operator applies to the field's value: assign the converted value
 let n = counter.asLong();
 ```
 
-### E0246
-
-`this pattern is not supported until milestone 4`: the pattern of an `if let` is a name, `_`, or `Ok` or `Err`
-around a name or `_` (`if let Ok(amount) = ...`). Any other pattern of the full grammar (a literal, a range, `null`,
-a dotted path, a struct or variant with braces, alternatives, a Java type pattern, several positional sub-patterns,
-another name before parentheses, or another sub-pattern of `Ok` and `Err`) comes with `match` in milestone 4. The
-parser reports it, so the statement that holds it is dropped and nothing more is reported about it.
-
-```
-if let 0 = count { print("none"); }
-```
-
 ### E0247
 
-`'if let' needs a value that may not match: a nullable value or a 'Result', found 'Hero'`: a name or `_` pattern
-matches any value that is not `null`, so `if let` needs a value of a nullable type (`Hero?`, `string?`), whose
-binding then has the non-null type. On a value that can never be `null`, use it directly, or a `let`.
+`'if let' needs a pattern that can fail; this one matches every value of type 'Hero'`: an `if let` whose pattern
+matches every value of the scrutinee's type always takes its branch, so it says nothing that a `let` would not. A
+name or `_` matches every value that is not `null` at the top of a pattern, so it can fail only on a nullable value
+(`Hero?`, `string?`), whose binding then has the non-null type; on a `Result`, whatever its origin, it matches both
+outcomes. A struct pattern whose fields all match everything, such as `Point { .. }`, cannot fail either. Use the
+value directly, or a `let`; on the literal `null`, the type is `null`, whose one value every name matches.
 
 ```
 let hero = new Hero("Aria");
@@ -485,34 +623,20 @@ if let named = hero { print(named.name()); }
 
 ### E0248
 
-`the result of 'parse' must be matched with 'if let'; it can fail with BadInputException`: a call of a Java method
-or constructor that maps exceptions to results gives a `Result`, which until milestone 4 can only be the scrutinee of
-an `if let`, directly. It cannot be stored, passed, returned, used as an operand or a receiver, nor discarded as a
-statement: a mapped exception is an expected failure, which the script must handle. The message names every
-exception type the member maps.
+`the result of 'parse' is discarded; it can fail with BadInputException or QuietException`: the value of a call that is
+a `Result` is thrown away, where the statement rule applies (E0206): an expression statement, the trailing expression of
+a block used as a statement, or the body of an arm or branch of a `match` or `if` used as a statement. The call may be
+of a Java method or constructor that maps exceptions to results, whose mapped exception types the message names, or of
+a script function or method that returns a `Result`, whose error type it names in quotes (`the result of 'load' is
+discarded; it can fail with 'string'`). An error is an expected failure, which the script must handle. A call whose
+value only contains a `Result`, such as a struct with a `Result` field, is not reported.
 
 ```
-let number = Quests.parse(text);
+Quests.parse(text);
 ```
 
-Match it instead: `if let Ok(number) = Quests.parse(text) { ... }`.
-
-### E0249
-
-`'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first`: when a
-mapped exception is caught, the JVM discards what the operand stack held, so an `if let` over a `Result` can only be
-where nothing is pending on the stack: a statement, a condition or branch of an `if` or `while`, the body or a bound
-of a `for`, the whole initialiser of a local, the whole value of a `return` or of a plain assignment to a local, and a
-statement of a block or `if` used in one of those places. Anywhere else (an operand, an argument, a receiver, an
-interpolation, a compound assignment, the value of an assignment to a module or global variable or a Java field, a
-module variable's initialiser, `print`, a conversion, or a statement of a block or `if` used there) it is this error.
-An `if let` over a nullable value is allowed everywhere.
-
-```
-let total = 1 + if let Ok(n) = Quests.parse(text) { n } else { 0 };
-```
-
-Store it in a local first: `let n = if let Ok(n) = Quests.parse(text) { n } else { 0 }; let total = 1 + n;`.
+Match the result (`if let Ok(number) = Quests.parse(text) { ... }`), store it and read it later, or, to ignore the
+error on purpose, write `let _ = Quests.parse(text);`.
 
 ### E0250
 
@@ -530,6 +654,10 @@ let small = i32.toShort(5);
 `'Named' cannot be constructed: it is an interface`: `new` names a declared class that has no visible constructor, an
 abstract class or interface, or a type that is not a Java class (`new string()`: `it is not a Java class`). An
 unknown name is E0229.
+
+`new` on a struct of the module says how to build it: `'Point' cannot be constructed: it is a struct; write 'Point {
+... }'`. A construction `Name { ... }` whose name is a type but not a struct is this error too: `it is not a struct`,
+or, for a declared Java class, `it is a Java class; write 'new Hero(...)'`.
 
 ```
 let named = new Named();
@@ -581,11 +709,325 @@ print(i32.fromLong(count));
 
 ### E0256
 
-`'launch' returns no value, so 'Ok' can only match '_'`: a mapped method without a result (`void` in Java) has no
-value for `Ok` to bind. Match its success with `Ok(_)`.
+`'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'`: the field of `Ok`, `Err` or `Some` has
+the type `()` (a `Result<(), E>`, an `Option<()>`, or a mapped method without a result, `void` in Java), which holds
+no value for a name to bind. Match it with `_`, or with nothing between the parentheses.
 
 ```
 if let Ok(nothing) = quests.launch(1) { }
+```
+
+### E0257
+
+`'Node' contains itself through 'next' (Node); a struct or sum type cannot contain itself`: a struct holds its
+fields by value, so a struct that contains itself, directly or through a chain of fields, would have infinite size.
+Each cycle is reported once, on the struct declared first among those of the cycle, with the path from it back to
+itself: `'Room' contains itself through 'exit' (Door), then 'room' (Room)`. A struct that contains such a struct is
+not reported again. An `Option` or a `Result` holds its value by value too: `'Node' contains itself through 'next'
+(Option<Node>)`.
+A sum type holds the fields of its variants by value too, and its steps name the variant: `'Tree' contains itself
+through 'Node.1' (Tree)` for a positional field, `'Shape' contains itself through 'Group.inner' (Shape)` for a named
+one.
+
+```
+struct Node { value: i32, next: Node }
+```
+
+### E0258
+
+`'Wide' has too many values: 128, the limit is 127`: a struct holds at most 127 values, counting the values of the
+structs it contains (a `Segment` of two `Point`s of two `f32` holds four). A sum type holds its tag and the slots its
+variants share ([design 7.1 of milestone 4](milestones/04-data-types/design.md)), and has at most 256 variants:
+`'Big' has too many variants: 257, the limit is 256`. An `Option` or a `Result` written or inferred in code is measured
+the same way, as a sum type of its two variants: `'Option<Wide>' has too many values: 128, the limit is 127` for a
+`Wide` of 127 values, written `Option<Wide>` or formed by `Some(wide)`.
+
+### E0259
+
+`'Level1' nests types too deeply: 33 levels, the limit is 32`: a struct of scalar fields is one level deep, and a
+struct holding another struct is one level deeper than it, and so is an `Option` or a `Result` around a type, wherever
+it is written: `'Option<Level32>' nests types too deeply: 33 levels, the limit is 32`. Types nest at most 32 levels
+deep.
+
+### E0260
+
+`'Point' needs a value for 'y'`: a construction gives a value to every field that has no default. The first field
+missing, in declaration order, is reported.
+
+```
+struct Point { x: i32, y: i32 }
+let p = Point { x: 0 };
+```
+
+### E0261
+
+`field 'x' is given twice`: a construction, or a struct or named-variant pattern, gives each field at most once.
+
+```
+struct Point { x: i32, y: i32 }
+let p = Point { x: 0, y: 0, x: 1 };
+```
+
+### E0262
+
+`the type of 'None' cannot be inferred here; store it in a typed variable first`: `None` says nothing of the type of
+the value it lacks, nor `Ok(...)` and `Err(...)` of the type of the other side of their `Result`, so they take their
+type from the position they stand in: the written type of a variable or constant, a parameter, a field, a function's
+return type, the parameter of a Java method or constructor when all its overloads with that many arguments agree on
+it, the place assigned, the other operand of `==` or `!=`, the other branches of an `if`, or the field of an
+enclosing `Some`, `Ok` or `Err`. Where no type is expected, or the type expected is not an `Option` (for `None`) or a
+`Result` (for `Ok` and `Err`), their type cannot be inferred; the operands of other operators, such as `+`, and the
+argument of `print` expect none. `Some(v)` takes its type from `v` when no `Option` is expected, except `Some(null)`,
+since `null` says nothing of its type either.
+
+```
+let nothing = None;
+let total = 1 + None;
+```
+
+### E0263
+
+`cannot assign to a field of 'vec3', a struct read from Java; assign the whole value`: a struct read from a Java
+field is a copy of the record the field holds, so assigning one of its fields would change only the copy, and the
+record in Java would stay as it is. Assign the whole value instead, which builds a new record:
+`settings.origin = vec3(1.0, settings.origin.y, settings.origin.z);`. A compound assignment of one of its fields
+(`settings.origin.x += 1.0;`) is reported too; one of the whole field (`settings.origin += v;`) is allowed.
+
+```
+let settings = new Settings();
+settings.origin.x = 1.0;
+```
+
+### E0264
+
+`operator '*' of 'Meters' needs a parameter of type 'Meters'`: an operator definition in a struct or enum body defines
+the operator for its declaring type, so one of its parameters is `self` or a parameter of that type. The other may be
+of any type, which allows both `meters * 2.0` and `2.0 * meters` as two definitions.
+
+```
+struct Meters {
+    value: f32
+    operator *(a: f32, b: f32) -> Meters { return Meters { value: a * b }; }
+}
+```
+
+### E0265
+
+`operator '+' takes two parameters`: the binary operators `+`, `-`, `*`, `/`, `%` and `<` take two parameters, unary
+`-` one; so `-` takes `one or two parameters`, and the others two. Uses of a definition with a wrong count report
+nothing more.
+
+```
+struct Money {
+    cents: i32
+    operator +(self) -> Money { return self; }
+}
+```
+
+### E0266
+
+`operator '<' must return 'bool'`: defining `<` also defines `>`, `<=` and `>=` from it (`a >= b` is `!(a < b)`), so it
+must answer the comparison with a `bool`. Uses of the definition report nothing more.
+
+```
+struct Rank {
+    value: i32
+    operator <(self, other: Rank) -> i32 { return self.value - other.value; }
+}
+```
+
+### E0267
+
+`'m * r' is ambiguous: both 'Meters' and 'Ratio' define it`: an operator is looked for in the types of both operands,
+and here each defines it for these operand types. Remove one of the two definitions, or call a method instead.
+
+```
+struct Meters {
+    value: f32
+    operator *(self, ratio: Ratio) -> Meters { return self; }
+}
+struct Ratio {
+    value: f32
+    operator *(meters: Meters, self) -> Meters { return meters; }
+}
+let m = Meters { value: 2.0 } * Ratio { value: 0.5 };
+```
+
+### E0268
+
+`'toString' must take only 'self' and return 'string'`: a method named `toString` gives its struct a text form, which
+`print`, `string(...)` and interpolation use, so it has exactly that signature.
+
+```
+struct Point {
+    x: i32
+    fn toString(self) -> i32 { return self.x; }
+}
+```
+
+### E0269
+
+`this 'match' does not cover every value: missing case 'Outcome.Hit { critical: false, .. }'`: a `match`, used as a
+value or not, has an arm for every value of its scrutinee. The message names a value no arm covers, written as a
+pattern: a variant with the fields that matter and `..` for the others, `None`, `null`, a Java enum constant, the
+smallest `i32` no arm covers, or `_` when any further value would do, as for `f32` and `string`, whose values no
+list of literals covers. A guarded arm does not count, since its guard may be `false`; a `match` with no arms covers
+nothing. Add the missing arms, or a last arm `_ => ...`; on a nullable value, `null | _` covers everything.
+
+```
+enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
+let score = match outcome {
+    Outcome.Hit { damage, critical: true } => damage * 2,
+    Outcome.Heal(_) | Outcome.Miss => 0,
+};
+```
+
+### E0270
+
+`the alternatives of this pattern bind different names or types: 'x' is not bound in every alternative`: each
+alternative of `p | q` binds the same names, each with the same type, since the arm's guard and body use them
+whatever alternative matched. The first alternative that differs from the first one is reported, with the first
+difference: a name one of them does not bind, or `'x' has type 'Hero' in one alternative and 'Villain' in another`.
+
+```
+match named { Hero x | Villain x => print(x.name()), _ => {} }
+```
+
+### E0271
+
+`'x' is bound twice in this pattern`: a pattern binds each name once, since the arm could not tell which value the
+name means. Alternatives are not concerned: each binds the same names (E0270).
+
+```
+match point { Point { x, y: x } => print(x) }
+```
+
+### E0272
+
+`this range matches no value`: a range pattern must contain a value. `5..5` and `"a".."a"` exclude their only value,
+`5..=4` and `"b".."a"` go downwards, and a range with a NaN bound contains no `f32`, since NaN is not ordered.
+
+```
+match n { 5..5 => print("five"), _ => {} }
+```
+
+### E0273
+
+`'Shape.Rectangle' has 2 fields, but the pattern gives 1`: a positional variant pattern gives one pattern per field,
+in declaration order; `_` matches a field that does not matter.
+
+```
+match shape { Shape.Rectangle(w) => print(w), _ => {} }
+```
+
+### E0274
+
+`the pattern of 'Point' does not mention 'x'; add it or '..'`: a struct or named-variant pattern lists every field,
+or ends with `..` to match the others whatever their values. The first field missing in declaration order is named.
+
+```
+match point { Point { y } => print(y) }
+```
+
+### E0275
+
+`a value of type 'Entity' is never a 'Villain'`: a type pattern tests for a class that no value of the matched type
+can be an instance of. That is the case when both are classes and neither extends the other, or when one is a final
+class (a record or an enum included) that does not implement the other, an interface. A pattern of an interface on a
+class that is not final, or of a subclass, can match.
+
+```
+match entity { Villain villain => print("villain"), _ => {} }
+```
+
+### E0276
+
+`this pattern match is too complex to check; split it`: checking the patterns of a `match` or `if let` costs more
+than its budget, 1,600,000 units, one per pattern of each matrix the check builds and one per row it scans to build
+it. Alternatives multiply the cases to check (each field of `Some(true) | Some(false) | None` triples them), so a
+match with many fields of alternatives can pass it, and so can a pattern of thousands of alternatives
+(`Some(0 | 1 | ... | 1999)`) or a match of more than about 850 literal arms. The match is not checked, nor compiled;
+split it into several matches, or write a catch-all for fields whose alternatives cover everything (`_` rather than
+`true | false`). The matches of a module also share a budget of 20,000,000 units: past it, `the pattern matches of
+this module are too complex to check in total; split them` is reported once, at the match that passes it, and later
+matches are not checked.
+
+```
+struct Flags { a: Option<bool>, b: Option<bool>, ... }
+match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, ... } => 1 }
+```
+
+### E0277
+
+`'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`:
+one for `Option<T>` (`'Option' takes one type argument, found 0` for a bare `Option`) and two for `Result<T, E>`
+(`'Result' takes two type arguments, found 1`).
+
+```
+fn f(p: Point<i32>) { }
+```
+
+### E0278
+
+`variant 'Hit' has named fields; write 'Outcome.Hit { ... }'`: a variant is constructed in the form it is declared
+with: braces for named fields, parentheses for positional fields (`variant 'Heal' has positional fields; write
+'Outcome.Heal(...)'`), and nothing for a unit variant (`variant 'Miss' has no fields; write
+'Outcome.Miss'`). The variants of `Option` and `Result` likewise: `Some`, `Ok` and `Err` with parentheses, `None`
+alone (`variant 'None' has no fields; write 'None'`).
+
+A pattern names a variant in the same form, the path as written (`variant 'Hit' has named fields; write 'Hit {
+... }'`), so a variant with fields is never matched by its name alone, and a struct pattern has only the named form:
+`'Point' is a struct; write 'Point { ... }'`. So has the pattern of a built-in struct, although
+`vec2(0.0, 1.0)` constructs one: `'vec2' is a struct; write 'vec2 { ... }'`.
+
+```
+enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+let o = Outcome.Hit(12);
+```
+
+### E0279
+
+`a value of type 'Option<i32>' cannot be returned to the host`: a snippet gives its value to the host as one Java
+value. A struct with a primary record (the record the engine declares as that struct, or for a built-in vector type
+or `quat` the first record mapped to it) is returned as a new instance of that record; a sum type, an `Option`, a
+`Result`, or a struct without a primary record (such as `vec2` when no record is mapped to it) cannot be returned.
+
+```
+Some(1)
+```
+
+### E0280
+
+`'()' can only be a type argument`: the empty type `()` is written only as a type argument, as in `Result<(), string>`.
+A function without a value has no return type.
+
+```
+fn f() -> () { }
+```
+
+### E0281
+
+`'base' depends on itself through the default of 'Config.size'`: constants and the defaults of fields are folded when
+they are first needed, and a constant may construct a struct and so use its defaults. A chain of constants and
+defaults that leads back to where it started has no value. The cycle is reported once, on its first constant in
+source order (on its first default when it has no constant), with the path back to it: a constant as `'b'`, a default
+as `the default of 'S.f'`, steps joined by `, then `.
+
+```
+struct Config { size: i32 = base.size }
+const base = Config {};
+```
+
+### E0282
+
+`the type of 'spin' cannot be inferred: its initialiser never completes; write the variable's type`: a module
+variable without a type annotation takes its initialiser's type, and an initialiser that never completes (a block
+that loops forever) has the type `never`, which no value has. Write the type; the variable still never gets a value,
+since the module's top-level code does not get past it. A local variable may have the type `never`: the statements
+after its declaration are unreachable.
+
+```
+var spin = { while true {} };
 ```
 
 ## Warnings
@@ -608,6 +1050,37 @@ statement. Unreachable code is still checked, but no code is generated for it.
 `too many warnings; stopping after 100`: the script has more than 100 warnings. The compiler keeps the first 100 in
 report order, as for E0236, reports this warning at the place of the 101st, and drops the rest.
 
+### W0004
+
+`unreachable pattern`: the arms before this one, or the alternatives before it in its arm, match every value it
+matches, so it can never be chosen. Guarded arms do not count, since their guard may be `false`. Integer patterns are
+compared exactly; `f32` and `string` patterns only with an equal literal or range, so a literal inside an earlier range
+is not reported.
+
+```
+match count { 0 => "none", _ => "some", 1 => "one" }
+```
+
+### W0005
+
+`'limit' binds a new name here; it does not compare with the constant 'limit'`: a single name in a pattern always
+binds a new variable that matches every value, even when a constant of the module or of the global scope, or a
+constant of the matched Java enum (`'NORTH' binds a new name here; it does not compare with the constant
+'Direction.NORTH'`), has that name. Write the enum's constant with its enum's name, `Direction.NORTH`, or compare
+with a guard: `n if n == limit`. A name that is a declared Java class is flagged too, since a type pattern names a
+variable or `_` after the type: `'Hero' binds a new name here; to test the type, write 'Hero _'`.
+
+### W0006
+
+`'place' holds a Result that is never read; its error is ignored`: a `let` or `var` local of a `Result` type that no
+expression reads, so its error is dropped as surely as a discarded call's (E0248). Assigning the local again is not
+reading it; a read in unreachable code is. Read it, for example with `match` or `if let`, or write `let _ = ...` to
+ignore the error on purpose.
+
+```
+let place = quests.find("dragon");
+```
+
 ## Retired codes
 
 Codes that are no longer reported. They are never reused for another error.
@@ -621,3 +1094,18 @@ interpolation.
 
 `module variables are not supported yet; use 'const' for a constant, or declare 'x' inside a block or function`:
 reported for a top-level `let` or `var` until milestone 2 brought module variables.
+
+### E0246
+
+`this pattern is not supported until milestone 4`: reported in milestone 3 for every pattern of an `if let` but a
+name, `_`, or `Ok` or `Err` around a name or `_`. It is retired in milestone 4, which brings the full pattern grammar,
+in `match` and `if let`, over every value, the `Result` of a mapped Java call included: the call's `Result` is
+materialised into hidden locals, without allocation, and matched as any other `Result`.
+
+### E0249
+
+`'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first`: reported
+for an `if let` over a mapped Java call where the operand stack might not be empty (an operand, an argument, a
+receiver, an interpolation, a compound assignment, the value of a store in a module or global variable or a Java
+field, and the statements of a block or `if` used there) until milestone 4. It is retired in milestone 4: lowering
+spills what is pending on the operand stack into hidden locals, so the call runs on an empty stack wherever it stands.

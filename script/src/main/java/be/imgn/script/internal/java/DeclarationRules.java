@@ -61,9 +61,11 @@ final class DeclarationRules {
     }
 
     /// Returns whether a parameter of `executable` has an undeclared type that script code cannot access, so that
-    /// no script value can have it (design 2.4).
-    static boolean hasInaccessibleParameter(Executable executable) {
-        return Arrays.stream(executable.getParameterTypes()).anyMatch(type -> !ValueTypes.isAccessible(type));
+    /// no script value can have it (design 2.4). A declared class or struct record of `valueTypes` is reachable
+    /// whatever its package: the engine checked it when it was declared, or declared it for the runtime's warm-up.
+    static boolean hasInaccessibleParameter(Executable executable, ValueTypes valueTypes) {
+        return Arrays.stream(executable.getParameterTypes())
+                .anyMatch(type -> !valueTypes.isDeclared(type) && !ValueTypes.isAccessible(type));
     }
 
     /// Returns the descriptor of the parameter types of `executable`, such as `(ILjava/lang/String;)`: the key by

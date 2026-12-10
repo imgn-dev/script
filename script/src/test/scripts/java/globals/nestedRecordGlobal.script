@@ -1,0 +1,16 @@
+// A global variable of a struct that nests a vector, a nullable class and a nullable vector: each is read from its
+// cells, and the nested vector is a place.
+// setup: variable placement: Placement = ("gate", (1.0, 2.0, 3.0), Hero("Aria"), null)
+print(placement.label); // expect: gate
+print(placement.at); // expect: vec3(1.0, 2.0, 3.0)
+if let owner = placement.owner {
+    print(owner.name()); // expect: Aria
+}
+print(placement.target == None); // expect: true
+placement.at.y = 9.0;
+placement.target = Some(placement.at);
+print(placement.at); // expect: vec3(1.0, 9.0, 3.0)
+match placement.target {
+    Some(target) => print(target), // expect: vec3(1.0, 9.0, 3.0)
+    None => print("no target"),
+}

@@ -35,6 +35,11 @@ public final class ClassDeclarations implements ClassLookup {
         }
     }
 
+    /// Returns whether a declared class has the script name `scriptName`.
+    public boolean isScriptName(String scriptName) {
+        return classesByScriptName.containsKey(scriptName);
+    }
+
     /// Adds a declaration, whose class is not declared yet and whose script name is available.
     public void add(DeclarationOptions options) {
         var declaredClass = options.declaredClass();

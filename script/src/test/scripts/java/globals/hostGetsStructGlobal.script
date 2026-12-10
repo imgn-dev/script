@@ -1,0 +1,8 @@
+// The host reads a global variable of a struct type while a script runs: it gets a record of the fields the script
+// last wrote, whole or field by field.
+// setup: variable world.spawn: Position = (1.0, 2.0, 3.0)
+// setup: function spawnText
+print(spawnText()); // expect: Position[x=1.0, y=2.0, z=3.0]
+world.spawn = vec3(4.0, 5.0, 6.0);
+world.spawn.y = -1.5;
+print(spawnText()); // expect: Position[x=4.0, y=-1.5, z=6.0]

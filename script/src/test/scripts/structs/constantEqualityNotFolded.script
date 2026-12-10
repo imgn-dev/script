@@ -1,0 +1,5 @@
+// '==' between two struct constants is not a constant expression.
+struct Point { x: i32, y: i32 }
+const a = Point { x: 1, y: 2 };
+const b = Point { x: 1, y: 2 };
+const same = a == b; // expect error E0226: the initialiser of constant 'same' is not a constant expression

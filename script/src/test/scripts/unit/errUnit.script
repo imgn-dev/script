@@ -1,0 +1,4 @@
+// 'Err()' is the 'Err' of a 'Result' whose error is '()'.
+let failed: Result<i32, ()> = Err();
+print(failed == Err()); // expect: true
+print(failed == Ok(1)); // expect: false

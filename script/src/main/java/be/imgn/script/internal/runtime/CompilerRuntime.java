@@ -20,15 +20,19 @@ import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
+import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
+import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.runtime.support.VectorMath;
 import be.imgn.script.internal.runtime.support.VmServices;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
@@ -43,7 +47,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/// The allowlist of what generated code may reference besides the classes declared on the engine (DESIGN.md 5.4).
+/// The allowlist of what generated code may reference besides the classes declared on the engine
+/// (`docs/design/05-04-compiler-runtime-allowlist.md` 5.4).
 ///
 /// It is the single source of truth for three users: the code generator emits only these references, the script class
 /// loader resolves only these classes, and the sandbox audit rejects any other reference in a generated class. The
@@ -66,6 +71,10 @@ public final class CompilerRuntime {
     public static final ClassDesc JAVA_CONVERSIONS = describe(JavaConversions.class);
     public static final ClassDesc EXCEPTION = describe(Exception.class);
     public static final ClassDesc EXCEPTION_MAPPING = describe(ExceptionMapping.class);
+    public static final ClassDesc RETURN_REGISTERS = describe(ReturnRegisters.class);
+    public static final ClassDesc FLOATS = describe(Floats.class);
+    public static final ClassDesc VECTOR_MATH = describe(VectorMath.class);
+    public static final ClassDesc NUMBERS = describe(Numbers.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -109,6 +118,11 @@ public final class CompilerRuntime {
     public static final RuntimeMember STRING_COMPARE_TO =
             new RuntimeMember(CD_String, "compareTo", MethodTypeDesc.of(CD_int, CD_String), MemberKind.INSTANCE_METHOD);
 
+    /// The hash code of a string, which a `match` on more than two `string` literals switches on (milestone 4
+    /// design 7.7).
+    public static final RuntimeMember STRING_HASH_CODE =
+            new RuntimeMember(CD_String, "hashCode", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
     public static final RuntimeMember STRING_LENGTH =
             new RuntimeMember(CD_String, "length", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
 
@@ -117,6 +131,11 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember STRING_ENDS_WITH = new RuntimeMember(
             CD_String, "endsWith", MethodTypeDesc.of(CD_boolean, CD_String), MemberKind.INSTANCE_METHOD);
+
+    /// Implements `s.indexOf(t)` (milestone 4 design 3.6): the first index of `t`, or `-1`, which the lowering turns
+    /// into `None`.
+    public static final RuntimeMember STRING_INDEX_OF =
+            new RuntimeMember(CD_String, "indexOf", MethodTypeDesc.of(CD_int, CD_String), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember STRINGS_SUBSTRING = new RuntimeMember(
             STRINGS, "substring", MethodTypeDesc.of(CD_String, CD_String, CD_int, CD_int), MemberKind.STATIC_METHOD);
@@ -151,6 +170,11 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember MATH_IS_FINITE = new RuntimeMember(
             DETERMINISTIC_MATH, "isFinite", MethodTypeDesc.of(CD_boolean, CD_float), MemberKind.STATIC_METHOD);
+
+    /// The identity rule on two `f32` values, which the literal patterns `0.0` and `-0.0` follow (milestone 4
+    /// design 4.7).
+    public static final RuntimeMember FLOATS_IDENTICAL = new RuntimeMember(
+            FLOATS, "identical", MethodTypeDesc.of(CD_boolean, CD_float, CD_float), MemberKind.STATIC_METHOD);
 
     /// The accessors of the cells of module variables (design 2.3), one pair per cell class.
     public static final RuntimeMember I32_CELL_GET = cellGet(I32_CELL, CD_int);
@@ -218,6 +242,60 @@ public final class CompilerRuntime {
             MethodTypeDesc.of(CD_float, CD_float, CD_float),
             MemberKind.INSTANCE_METHOD);
 
+    /// The accessors of the VM's return registers (milestone 4 design 7.4), called on the registers, a linkage
+    /// entry, with the register's index as a constant. Their `clearReferences` is not listed: only the host entries
+    /// call it.
+    public static final RuntimeMember RETURN_REGISTERS_SET_INT = new RuntimeMember(
+            RETURN_REGISTERS, "setInt", MethodTypeDesc.of(CD_void, CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_GET_INT = new RuntimeMember(
+            RETURN_REGISTERS, "getInt", MethodTypeDesc.of(CD_int, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_SET_FLOAT = new RuntimeMember(
+            RETURN_REGISTERS, "setFloat", MethodTypeDesc.of(CD_void, CD_int, CD_float), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_GET_FLOAT = new RuntimeMember(
+            RETURN_REGISTERS, "getFloat", MethodTypeDesc.of(CD_float, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_SET_REFERENCE = new RuntimeMember(
+            RETURN_REGISTERS,
+            "setReference",
+            MethodTypeDesc.of(CD_void, CD_int, CD_Object),
+            MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember RETURN_REGISTERS_TAKE_REFERENCE = new RuntimeMember(
+            RETURN_REGISTERS, "takeReference", MethodTypeDesc.of(CD_Object, CD_int), MemberKind.INSTANCE_METHOD);
+
+    /// `math.sqrt`, which `length()` and `distance()` of the built-in structs also call (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_SQRT = math("sqrt", CD_float, CD_float);
+
+    /// `math.sin`, which `quat.fromAxisAngle` and `slerp()` also call (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_SIN = math("sin", CD_float, CD_float);
+
+    /// `math.cos`, which `quat.fromAxisAngle` also calls (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_COS = math("cos", CD_float, CD_float);
+
+    /// `math.acos`, which `slerp()` also calls (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_ACOS = math("acos", CD_float, CD_float);
+
+    /// `normalized()` of a `vec2`, of a `vec3`, and of a `vec4` or a `quat` (milestone 4 design 7.9): the registers
+    /// first, then the components, returning the first.
+    public static final RuntimeMember VECTOR_MATH_NORMALIZED_2 =
+            vectorMath("normalized2", RETURN_REGISTERS, CD_float, CD_float);
+
+    public static final RuntimeMember VECTOR_MATH_NORMALIZED_3 =
+            vectorMath("normalized3", RETURN_REGISTERS, CD_float, CD_float, CD_float);
+    public static final RuntimeMember VECTOR_MATH_NORMALIZED_4 =
+            vectorMath("normalized4", RETURN_REGISTERS, CD_float, CD_float, CD_float, CD_float);
+
+    /// `i32.parse(s)` and `f32.parse(s)` (milestone 4 design 3.6): the registers first, then the text, returning
+    /// the tag of the `Option`.
+    public static final RuntimeMember NUMBERS_PARSE_I32 = new RuntimeMember(
+            NUMBERS, "parseI32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember NUMBERS_PARSE_F32 = new RuntimeMember(
+            NUMBERS, "parseF32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -235,15 +313,15 @@ public final class CompilerRuntime {
             math("ceil", CD_float, CD_float),
             math("trunc", CD_float, CD_float),
             math("round", CD_float, CD_float),
-            math("sqrt", CD_float, CD_float),
+            MATH_SQRT,
             math("pow", CD_float, CD_float, CD_float),
             math("exp", CD_float, CD_float),
             math("log", CD_float, CD_float),
-            math("sin", CD_float, CD_float),
-            math("cos", CD_float, CD_float),
+            MATH_SIN,
+            MATH_COS,
             math("tan", CD_float, CD_float),
             math("asin", CD_float, CD_float),
-            math("acos", CD_float, CD_float),
+            MATH_ACOS,
             math("atan", CD_float, CD_float),
             math("atan2", CD_float, CD_float, CD_float),
             math("hypot", CD_float, CD_float, CD_float),
@@ -262,6 +340,7 @@ public final class CompilerRuntime {
                             STRINGS_CONCAT,
                             STRING_EQUALS,
                             STRING_COMPARE_TO,
+                            STRING_HASH_CODE,
                             STRING_LENGTH,
                             STRING_STARTS_WITH,
                             STRING_ENDS_WITH,
@@ -274,6 +353,7 @@ public final class CompilerRuntime {
                             STRINGS_INTERPOLATE_4,
                             STRINGS_INTERPOLATE_ARRAY,
                             MATH_IS_FINITE,
+                            FLOATS_IDENTICAL,
                             I32_CELL_GET,
                             I32_CELL_SET,
                             F32_CELL_GET,
@@ -295,7 +375,19 @@ public final class CompilerRuntime {
                             RANDOM_NEXT_I32,
                             RANDOM_NEXT_F32,
                             RANDOM_RANGE_I32,
-                            RANDOM_RANGE_F32),
+                            RANDOM_RANGE_F32,
+                            RETURN_REGISTERS_SET_INT,
+                            RETURN_REGISTERS_GET_INT,
+                            RETURN_REGISTERS_SET_FLOAT,
+                            RETURN_REGISTERS_GET_FLOAT,
+                            RETURN_REGISTERS_SET_REFERENCE,
+                            RETURN_REGISTERS_TAKE_REFERENCE,
+                            VECTOR_MATH_NORMALIZED_2,
+                            VECTOR_MATH_NORMALIZED_3,
+                            VECTOR_MATH_NORMALIZED_4,
+                            STRING_INDEX_OF,
+                            NUMBERS_PARSE_I32,
+                            NUMBERS_PARSE_F32),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -311,6 +403,7 @@ public final class CompilerRuntime {
             Strings.class,
             DeterministicMath.class,
             DeterministicRandom.class,
+            Floats.class,
             I32Cell.class,
             F32Cell.class,
             BoolCell.class,
@@ -318,7 +411,10 @@ public final class CompilerRuntime {
             ReferenceCell.class,
             JavaBoundary.class,
             JavaConversions.class,
-            ExceptionMapping.class);
+            ExceptionMapping.class,
+            ReturnRegisters.class,
+            VectorMath.class,
+            Numbers.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
@@ -342,6 +438,11 @@ public final class CompilerRuntime {
     private static RuntimeMember math(String name, ClassDesc result, ClassDesc... parameters) {
         return new RuntimeMember(
                 DETERMINISTIC_MATH, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the `VectorMath` method `name`, of these parameter types, which returns a `float`.
+    private static RuntimeMember vectorMath(String name, ClassDesc... parameters) {
+        return new RuntimeMember(VECTOR_MATH, name, MethodTypeDesc.of(CD_float, parameters), MemberKind.STATIC_METHOD);
     }
 
     /// Returns the `JavaConversions` method `name`, of this result and parameter type.

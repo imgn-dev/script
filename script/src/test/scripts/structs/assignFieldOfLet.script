@@ -1,0 +1,6 @@
+// A field is a place only when its struct is held in a 'var'.
+struct Point { x: i32, y: i32 }
+fn place(column: i32) {
+    let p = Point { x: column, y: 0 };
+    p.x = 1; // expect error E0216: cannot assign to 'p.x' because 'p' is a 'let' variable
+}

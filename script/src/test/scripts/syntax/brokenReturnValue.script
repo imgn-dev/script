@@ -1,0 +1,12 @@
+// A syntax error in a returned value is its only error: the broken `return` still ends its path, so the function is
+// not also reported as missing a value.
+fn sum(x: i32) -> i32 {
+    return x +; // expect error E0101: expected an expression, found ';'
+}
+fn pick(x: i32) -> i32 {
+    return match x { 1 + 1 => 1, _ => 4 }; // expect error E0102: expected '=>', found '+'
+}
+fn first(o: Option<i32>) -> i32 {
+    return match o { Some( => 1, None => 0 }; // expect error E0111: expected a pattern, found '=>'
+}
+print(sum(1) + pick(2) + first(None));

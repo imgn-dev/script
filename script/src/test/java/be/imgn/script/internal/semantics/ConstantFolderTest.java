@@ -20,6 +20,7 @@ class ConstantFolderTest {
 
     private List<Diagnostic> diagnostics = List.of();
     private int operations;
+    private long remainingBudget;
 
     @ParameterizedTest
     @CsvSource(
@@ -138,6 +139,60 @@ class ConstantFolderTest {
     }
 
     @Test
+    void aConstructionOfConstantsFoldsIntoOneValuePerScalarInLayoutOrder() {
+        var value = foldStruct("""
+                struct Point { x: i32, y: f32 }
+                struct Spawn { at: Point, label: string?, target: string? = null }
+                const c = Spawn { label: null, at: Point { y: 0.5, x: 1 } };
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(value.type().displayName()).isEqualTo("Spawn");
+        assertThat(value.scalars()).containsExactly(1, 0.5f, null, null);
+    }
+
+    @Test
+    void aFieldOfAConstantStructIsAConstant() {
+        var value = foldStruct("""
+                struct Point { x: i32, y: i32 }
+                struct Line { head: Point, tail: Point }
+                const line = Line { head: Point { x: 1, y: 2 }, tail: Point { x: 3, y: 4 } };
+                const c = Line { head: line.tail, tail: Point { x: line.head.y * 10, y: 0 } };
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(value.scalars()).containsExactly(3, 4, 20, 0);
+    }
+
+    @Test
+    void defaultsAreFoldedThroughTheConstantsTheyUse() {
+        var value = foldStruct("""
+                struct Point { x: i32, y: i32 = offset + 1 }
+                struct Body { position: Point = home, mass: i32 = offset * 10 }
+                const c = Body {};
+                const offset = 2;
+                const home = Point { x: offset };
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(value.scalars()).containsExactly(2, 3, 20);
+    }
+
+    @Test
+    void everyScalarAStructValueBuildsOrReadsIsChargedToTheBudget() {
+        check("""
+                struct Triple { a: i32, b: i32, c: i32 }
+                struct Pair { first: Triple, second: i32 }
+                const pair = Pair { first: Triple { a: 1, b: 2, c: 3 }, second: 4 };
+                const first = pair.first;
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        // Three scalars for the triple, four for the pair, then three for the field read.
+        assertThat(remainingBudget).isEqualTo(FoldingBudget.LIMIT - 3 - 4 - 3);
+    }
+
+    @Test
     void intermediateStringsAndComparisonsAreChargedToTheBudget() {
         var folder = new ConstantFolder();
         var piece = "x".repeat(30_000);
@@ -218,6 +273,17 @@ class ConstantFolderTest {
         };
     }
 
+    /// Returns the value of the constant `c` that `declarations` declare, read from the value a use of `c` becomes.
+    private BoundExpression.CompoundConstant foldStruct(String declarations) {
+        var module = check(declarations + "let v = c;\n");
+        var declaration =
+                (BoundStatement.ModuleVariableDeclaration) module.statements().getLast();
+        assertThat(declaration.initializer())
+                .as("%s", diagnostics)
+                .isInstanceOf(BoundExpression.CompoundConstant.class);
+        return (BoundExpression.CompoundConstant) declaration.initializer();
+    }
+
     private BoundModule check(String text) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
@@ -226,6 +292,7 @@ class ConstantFolderTest {
         var module = Checker.check(syntax, "test", context);
         diagnostics = bag.diagnostics();
         operations = context.folder().operations();
+        remainingBudget = context.folder().budget().remaining();
         return module;
     }
 }

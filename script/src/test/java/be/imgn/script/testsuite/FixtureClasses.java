@@ -1,25 +1,43 @@
 package be.imgn.script.testsuite;
 
+import be.imgn.script.testsuite.fixtures.AltPosition;
 import be.imgn.script.testsuite.fixtures.BadInputException;
+import be.imgn.script.testsuite.fixtures.Beacon;
+import be.imgn.script.testsuite.fixtures.Circle;
+import be.imgn.script.testsuite.fixtures.Coin;
 import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Direction;
 import be.imgn.script.testsuite.fixtures.Entity;
 import be.imgn.script.testsuite.fixtures.Escapes;
 import be.imgn.script.testsuite.fixtures.Failing;
+import be.imgn.script.testsuite.fixtures.Faulty;
+import be.imgn.script.testsuite.fixtures.Flag;
 import be.imgn.script.testsuite.fixtures.GameException;
 import be.imgn.script.testsuite.fixtures.GarbledException;
 import be.imgn.script.testsuite.fixtures.Hero;
 import be.imgn.script.testsuite.fixtures.JavaNumbers;
+import be.imgn.script.testsuite.fixtures.Lever;
+import be.imgn.script.testsuite.fixtures.Marker;
 import be.imgn.script.testsuite.fixtures.Named;
 import be.imgn.script.testsuite.fixtures.NotFoundException;
 import be.imgn.script.testsuite.fixtures.Nullness;
 import be.imgn.script.testsuite.fixtures.Overloads;
+import be.imgn.script.testsuite.fixtures.Pin;
+import be.imgn.script.testsuite.fixtures.Placement;
+import be.imgn.script.testsuite.fixtures.Position;
 import be.imgn.script.testsuite.fixtures.Probe;
 import be.imgn.script.testsuite.fixtures.Quests;
 import be.imgn.script.testsuite.fixtures.QuietException;
+import be.imgn.script.testsuite.fixtures.Rotation;
 import be.imgn.script.testsuite.fixtures.RuleException;
 import be.imgn.script.testsuite.fixtures.Settings;
+import be.imgn.script.testsuite.fixtures.Shape;
+import be.imgn.script.testsuite.fixtures.Square;
+import be.imgn.script.testsuite.fixtures.Stats;
+import be.imgn.script.testsuite.fixtures.Strict;
 import be.imgn.script.testsuite.fixtures.Strongbox;
+import be.imgn.script.testsuite.fixtures.Token;
+import be.imgn.script.testsuite.fixtures.Triangle;
 import be.imgn.script.testsuite.fixtures.Unannotated;
 import be.imgn.script.testsuite.fixtures.Villain;
 import java.lang.reflect.Constructor;
@@ -28,10 +46,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /// The fixture classes of the test engines (milestone 3 design 13.1), from the package
 /// `be.imgn.script.testsuite.fixtures`: every test engine declares each of them, under its simple name unless a
-/// `// setup: class` directive renames it.
+/// `// setup: class` directive renames it, but those declared only on request, which an engine declares only when
+/// such a directive names them. Every test engine also declares or maps the fixture records of [#structs()] as
+/// structs (milestone 4 design 13.1), but those a `// setup: struct` or `// setup: record` directive declares
+/// otherwise.
 final class FixtureClasses {
 
     /// The fixture classes by their simple names, in the order the engines declare them.
@@ -44,6 +66,7 @@ final class FixtureClasses {
             Probe.class,
             Failing.class,
             Direction.class,
+            Lever.class,
             Nullness.class,
             Unannotated.class,
             Overloads.class,
@@ -52,7 +75,40 @@ final class FixtureClasses {
             JavaNumbers.class,
             GameException.class,
             Quests.class,
-            Strongbox.class));
+            Strongbox.class,
+            Shape.class,
+            Circle.class,
+            Square.class,
+            Token.class,
+            Coin.class,
+            Marker.class,
+            Flag.class,
+            Beacon.class));
+
+    /// The fixture classes that an engine declares only when a `// setup: class` directive names them, by their
+    /// simple names: [Triangle], so that the standard engine leaves a permitted subclass of the sealed [Shape]
+    /// undeclared (milestone 4 design 13.1).
+    private static final SequencedMap<String, Class<?>> ON_REQUEST = indexByName(List.of(Triangle.class));
+
+    /// The fixture records that every engine declares or maps as structs, in the order it declares them: [Position]
+    /// before [AltPosition], so that it is the primary record of `vec3` (milestone 4 design 8.3).
+    private static final List<StructDirective> STRUCTS = List.of(
+            StructDirective.mapping(Position.class, "vec3"),
+            StructDirective.mapping(AltPosition.class, "vec3"),
+            StructDirective.mapping(Rotation.class, "quat"),
+            StructDirective.struct(Stats.class),
+            StructDirective.struct(Placement.class),
+            StructDirective.struct(Strict.class),
+            StructDirective.struct(Pin.class),
+            StructDirective.struct(Faulty.class));
+
+    /// The fixture classes, declared by default or on request, by their simple names.
+    private static final SequencedMap<String, Class<?>> CLASSES = allOf(DECLARED, ON_REQUEST);
+
+    /// Every fixture class and record, by its simple name: the index of the suite README.
+    private static final SequencedMap<String, Class<?>> ALL = allOf(
+            CLASSES,
+            indexByName(STRUCTS.stream().<Class<?>>map(StructDirective::record).toList()));
 
     /// The exception classes of the fixture package that `map` options name, by their simple names (milestone 3
     /// design 6.2): the declared [GameException] and the undeclared others.
@@ -66,9 +122,36 @@ final class FixtureClasses {
 
     private FixtureClasses() {}
 
-    /// Returns the fixture classes by their simple names, in the order the engines declare them.
+    /// Returns every fixture class and record by its simple name: the classes in the order the engines declare them,
+    /// those declared only on request last, then the records declared or mapped as structs.
     static SequencedMap<String, Class<?>> byName() {
-        return DECLARED;
+        return ALL;
+    }
+
+    /// Returns the fixture classes by their simple names, in the order the engines declare them, those declared
+    /// only on request last.
+    static SequencedMap<String, Class<?>> classes() {
+        return CLASSES;
+    }
+
+    /// Returns the standard declarations of the fixture records as structs, in the order the engines make them.
+    static List<StructDirective> structs() {
+        return STRUCTS;
+    }
+
+    /// Returns the fixture record named `simpleName` that the engines declare or map as a struct, or `null`.
+    static @Nullable Class<? extends Record> structRecord(String simpleName) {
+        for (var struct : STRUCTS) {
+            if (struct.record().getSimpleName().equals(simpleName)) {
+                return struct.record();
+            }
+        }
+        return null;
+    }
+
+    /// Returns whether an engine declares `fixture` only when a `// setup: class` directive names it.
+    static boolean isOnRequest(Class<?> fixture) {
+        return ON_REQUEST.containsValue(fixture);
     }
 
     /// Returns the exception classes `map` options name, by their simple names.
@@ -110,6 +193,13 @@ final class FixtureClasses {
             case Boolean _ -> "bool";
             default -> "string";
         };
+    }
+
+    private static SequencedMap<String, Class<?>> allOf(
+            SequencedMap<String, Class<?>> first, SequencedMap<String, Class<?>> second) {
+        var all = new LinkedHashMap<String, Class<?>>(first);
+        all.putAll(second);
+        return Collections.unmodifiableSequencedMap(all);
     }
 
     private static SequencedMap<String, Class<?>> indexByName(List<Class<?>> classes) {

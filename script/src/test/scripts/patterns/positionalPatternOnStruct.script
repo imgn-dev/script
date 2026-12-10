@@ -1,0 +1,8 @@
+// A struct pattern has only the named form.
+struct Point { x: i32, y: i32 }
+fn first(p: Point) -> i32 {
+    return match p {
+        Point(x, y) => x, // expect error E0278: 'Point' is a struct; write 'Point { ... }'
+    };
+}
+print(first(Point { x: 1, y: 2 }));

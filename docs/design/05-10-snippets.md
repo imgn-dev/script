@@ -1,0 +1,60 @@
+### 5.10 Snippets *(M2, M4)*
+
+A snippet ([language 11.2](../language/11-scopes-snippets-and-modules.md)) is compiled in the global scope against the
+VM's definitions, with an expected result (`ExpectedResult`: a type, `()` for `void`, any, or a struct record), into a
+unit of its own: a class `script.$snippet` with one public static method `$snippet` returning the result's JVM type,
+defined in its own unit loader `script:<snippet>` and initialised when it is installed (5.3). Snippets in a module's
+scope, seeing its private names, need access to another unit's cells and private functions, which M6 builds for imports;
+the console path of M9 adds them.
+
+*(M4)* A typed snippet whose expected type is the token of a record declared or mapped as a struct returns an instance
+of that record: its expected result is `ExpectedResult.AsRecord(struct, record)`, so the record class is part of the
+`SnippetKey` and of the snippet method's type, and two records of one struct are two cache entries returning two
+classes. An untyped snippet (`vm.evaluate`) whose value is a struct with a primary record returns that record, the
+binder recording it as the snippet's result record; a snippet whose value is any other compound value is E0279. The
+lowering builds the record from the value's scalars as the block's value, so `$snippet` returns it, and a
+constructor's trap reports the line of the snippet's value (5.16). Snippets cannot declare types (E0110): they use
+built-in and engine struct types.
+
+**Caches.** Two caches, both keyed by the snippet's text and expected result (`SnippetKey`), both evicting the least
+recently used entry beyond the engine's `snippetCacheCapacity` (default 1024):
+
+- **Engine: compiled snippets** (`EngineSnippetCache`, thread-safe, shared by every VM of the engine and by
+  `Engine.compileSnippet`). An entry holds only what compilation produced: class bytes, linkage list, dependencies
+  with their signatures, warnings. A lookup for a VM returns a variant whose dependency signatures all equal that VM's
+  current ones; since different VMs may give a name different types, a key keeps up to four variants, the oldest
+  replaced first.
+- **VM: installed snippets** (`VmSnippetCache`, per VM): the installed unit, its method handle, and the definition
+  record of each of its dependencies (constants and the VM's other definitions alike) when it was installed. An entry
+  is valid only while each of those records is still the current definition of its path: validity is decided by
+  **identity**, not signature, since a variable redefined from `i32` to `f32` and back has a new cell that a snippet
+  linked to the old one must not use.
+
+`vm.snippet(text, ...)` and `vm.evaluate(text)` look in the VM cache, then in the engine cache (installing the
+bytes), and compile only when both miss; a snippet that fails to compile is not cached, so its errors are reported
+each time. An installed snippet keeps the boxed host entry `evaluate` calls once it has built it, so evaluating a
+cached text is a lookup and one interface call.
+
+**Handles.** A handle from `vm.snippet` is a proxy over a host entry (5.6) around a **snippet slot** (`SnippetSlot`):
+a `MutableCallSite` whose target is the installed snippet's method guarded by the VM's **redefinition switch point**.
+The VM holds one `SwitchPoint`; every retiring redefinition (5.9) invalidates it and replaces it with a new one, and
+nothing else does. While it is valid, a call goes straight to the method: the JIT treats a valid switch point as a
+constant. After an invalidation, the next call takes the fallback, which **relinks** the slot: to the same method under
+the new switch point if none of the snippet's definitions was retired, otherwise to a current version of the snippet
+from the VM cache, the engine cache or a new compilation. A compilation that fails throws the `CompilationException`
+from the call and leaves the slot as it was, so the next call tries again. So a handle stays usable for the life of
+the VM, and **a call of a handle may compile**; a host that calls handles deep in a recursion precompiles with
+`engine.compileSnippet` after changing definitions, so that relinking only installs. A `SwitchPoint` was rejected for
+transactions (5.6) because a transaction would invalidate it at every use; retiring redefinitions are rare host
+events, so deoptimising snippet code then costs nothing that matters, and the common path pays nothing.
+
+**Unloading.** An installed snippet is reachable only from the VM cache and the slots of the handles that target it,
+and slots relink away from invalidated snippets. When the VM cache evicts it and no handle targets it, its loader,
+class and linkage table are collected: evaluating thousands of distinct one-off conditions keeps at most
+`snippetCacheCapacity` snippet classes alive, plus those the host still holds handles to. The bridge units of struct
+global variables unload the same way once their definition is retired (5.3).
+
+**Cold cost.** Milestone 2 measured a new dialogue condition at about 80 µs (median) to compile, define and run once
+the JIT has compiled the compiler, and about 1 ms for the first one in a fresh JVM; a cached handle costs 0.7 ns more
+than the same condition in Java (milestone 2 benchmarks). M9 decides from these numbers whether a direct evaluator is
+needed (brief).

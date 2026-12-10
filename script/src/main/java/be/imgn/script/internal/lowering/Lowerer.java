@@ -8,8 +8,13 @@ import static be.imgn.script.internal.lowering.Completion.orNever;
 import static be.imgn.script.internal.lowering.Completion.sequence;
 
 import be.imgn.script.internal.java.JavaField;
+import be.imgn.script.internal.java.JavaValueType;
+import be.imgn.script.internal.java.StructRecords;
+import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundBlock;
+import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
 import be.imgn.script.internal.semantics.BoundIfArm;
@@ -19,9 +24,12 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinTable;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
+import be.imgn.script.internal.semantics.JavaTypes;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.semantics.LoopJumps;
 import be.imgn.script.internal.semantics.Operands;
+import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,7 +47,11 @@ import org.jspecify.annotations.Nullable;
 /// - an expression that cannot complete normally (it always evaluates a block or an `if` that cannot) becomes a block
 ///   of the operands evaluated up to that one, and a statement made of such an expression keeps only that block, so
 ///   that no code follows what cannot complete: the emitter never emits dead code, which the Class-File API
-///   rejects.
+///   rejects;
+/// - values of compound types are taken apart into their scalars by [ScalarExpansion] (milestone 4 design 7.5);
+/// - a `match`, and an `if let` that a decision tree tests, become lowered matches ([MatchLowering], design 7.7);
+/// - last, over each function body, the module initialiser and a snippet, [Spiller] places every Java call that maps
+///   exceptions to results and every loop on an empty operand stack (design 7.5, rule 8).
 ///
 /// The lowered tree uses the bound tree's types; the code generator rejects the nodes lowering removes.
 ///
@@ -48,54 +60,165 @@ import org.jspecify.annotations.Nullable;
 /// 8.4).
 public final class Lowerer {
 
-    private Lowerer() {}
+    private final ScalarExpansion expansion;
 
-    public static BoundModule lower(BoundModule module) {
+    private Lowerer(PatternResults patterns) {
+        this.expansion = new ScalarExpansion(new Layouts(), this, patterns);
+    }
+
+    /// Lowers a checked module, compiled for an engine whose struct records are `structRecords`: a function's
+    /// compound parameters become their scalars (milestone 4 design 7.3); each exported function whose compound
+    /// types are all structs with a primary record gets its host bridge (design 8.3), after the module's
+    /// functions; and the initialiser of each compound module variable becomes a function of its own, after those.
+    public static BoundModule lower(BoundModule module, StructRecords structRecords) {
+        var lowerer = new Lowerer(module.patterns());
         var functions = new ArrayList<BoundFunction>();
         for (var function : module.functions()) {
-            functions.add(new BoundFunction(function.symbol(), function.parameters(), lowerBlock(function.body())));
+            var parameters = lowerer.expansion.parameters(function.parameters());
+            functions.add(new BoundFunction(
+                    function.symbol(), parameters, Spiller.lowerBlock(lowerer.lowerBlock(function.body()))));
+        }
+        var bridges = lowerer.expansion.bridges();
+        for (var function : module.functions()) {
+            var symbol = function.symbol();
+            if (symbol.exported() && HostBridges.isBridged(symbol, structRecords)) {
+                functions.add(bridges.bridgeOf(symbol, function.parameters(), structRecords));
+            }
+        }
+        var statements = lowerer.lowerTopLevelStatements(module.statements());
+        for (var initializer : lowerer.expansion.initializers()) {
+            functions.add(new BoundFunction(
+                    initializer.symbol(), initializer.parameters(), Spiller.lowerBlock(initializer.body())));
         }
         return new BoundModule(
                 module.moduleName(),
                 module.source(),
+                module.types(),
                 functions,
-                lowerStatements(module.statements()),
-                module.dependencies());
+                statements,
+                module.dependencies(),
+                module.patterns());
     }
 
-    /// Lowers a checked snippet: its body like a block's.
+    /// Lowers a checked snippet: its body like a block's, except that a struct result becomes the record object the
+    /// host receives it as (milestone 4 design 8.3), which the lowered snippet returns.
     public static BoundSnippet lower(BoundSnippet snippet) {
+        var lowerer = new Lowerer(snippet.patterns());
+        var record = snippet.resultRecord();
+        var body =
+                record == null ? lowerer.lowerBlock(snippet.body()) : lowerer.lowerRecordResult(snippet.body(), record);
+        var resultType = record == null ? snippet.resultType() : JavaTypes.recordObjectType(record, false);
         return new BoundSnippet(
-                snippet.source(), lowerBlock(snippet.body()), snippet.resultType(), snippet.dependencies());
+                snippet.source(),
+                Spiller.lowerBlock(body),
+                resultType,
+                record,
+                snippet.dependencies(),
+                snippet.patterns());
     }
 
-    private static List<BoundStatement> lowerStatements(List<BoundStatement> statements) {
+    /// Lowers `body`, the body of a snippet whose struct value the host receives as an instance of `recordClass`:
+    /// its statements, then the value's scalars, stored in hidden locals unless all are literals or reads of
+    /// locals, then the record built from them, the block's value. So every register is read before the record's
+    /// constructor runs (design 8.3), and a constructor's trap reports the value's line.
+    private BoundBlock lowerRecordResult(BoundBlock body, Class<?> recordClass) {
+        var value = body.value();
+        if (value == null || !Layouts.isCompound(value.type())) {
+            // A value that never completes, which the checker accepts for any type, has no record to build.
+            return lowerBlock(body);
+        }
+        var statements = new ArrayList<>(lowerStatements(body.statements()));
+        if (!Completion.endsNormally(statements)) {
+            return new BoundBlock(statements, null, false, body.span());
+        }
+        var record = expansion.records().toRecord(value, recordClass, value.span());
+        statements.addAll(record.prelude());
+        if (!record.completes()) {
+            return new BoundBlock(statements, null, false, body.span());
+        }
+        return new BoundBlock(statements, record.scalars().getFirst(), true, body.span());
+    }
+
+    /// Lowers the statements of a block; a statement of a compound value becomes several, whose hidden locals are
+    /// declared in a block of their own ([StatementScopes]). Lowering stops after a statement that cannot complete
+    /// normally once lowered, which the checker may count as one that can: a `match` whose arms that complete no
+    /// path reaches (see [MatchLowering]).
+    List<BoundStatement> lowerStatements(List<BoundStatement> statements) {
         var lowered = new ArrayList<BoundStatement>();
-        for (var statement : statements) {
-            lowered.add(lowerStatement(statement));
-            if (!statement.completesNormally()) {
+        for (var index = 0; index < statements.size(); index++) {
+            var statement = statements.get(index);
+            var parts = lowerOne(statement);
+            var part = index == statements.size() - 1 ? parts : StatementScopes.scoped(statement, parts);
+            lowered.addAll(part);
+            if (!statement.completesNormally() || !Completion.endsNormally(part)) {
                 break;
             }
         }
         return lowered;
     }
 
-    private static BoundStatement lowerStatement(BoundStatement statement) {
+    /// Lowers `statement` into the statements it becomes.
+    private List<BoundStatement> lowerOne(BoundStatement statement) {
+        if (ScalarExpansion.handles(statement)) {
+            return expansion.lowerStatement(statement);
+        }
+        return List.of(lowerStatement(statement));
+    }
+
+    /// Lowers and spills the top-level statements of a module, as [#lowerStatements(List)] does, except that the
+    /// statements a statement of a compound value, or one that spills, becomes are kept together in a block: the
+    /// module initialiser may be split into several methods between two top-level statements (`ModuleSizeCheck`),
+    /// never between a call and the reads of its return registers, nor between a hidden local and its use.
+    private List<BoundStatement> lowerTopLevelStatements(List<BoundStatement> statements) {
+        var lowered = new ArrayList<BoundStatement>();
+        for (var statement : statements) {
+            var part = Spiller.lowerStatements(lowerStatements(List.of(statement)));
+            addTogether(lowered, part, statement.span());
+            if (!statement.completesNormally() || !Completion.endsNormally(part)) {
+                break;
+            }
+        }
+        return lowered;
+    }
+
+    /// Adds `statements` to `lowered` as one statement: itself when there is one, a block of them when there are more.
+    private static void addTogether(List<BoundStatement> lowered, List<BoundStatement> statements, SourceSpan span) {
+        if (statements.size() == 1) {
+            lowered.add(statements.getFirst());
+        } else if (!statements.isEmpty()) {
+            var completes = statements.getLast().completesNormally();
+            lowered.add(new BoundStatement.BlockStatement(new BoundBlock(statements, null, completes, span)));
+        }
+    }
+
+    private BoundStatement lowerStatement(BoundStatement statement) {
         return switch (statement) {
-            case BoundStatement.ExpressionStatement expressionStatement ->
-                asStatement(lowerExpression(expressionStatement.expression()), expressionStatement.span());
+            case BoundStatement.Discarding discarding ->
+                asStatement(lowerExpression(discarding.value()), discarding.span());
             case BoundStatement.Store store -> lowerStore(store);
             case BoundStatement.ModuleVariableStore store -> lowerModuleVariableStore(store);
             case BoundStatement.GlobalVariableStore store -> lowerGlobalVariableStore(store);
             case BoundStatement.JavaFieldStore store -> lowerJavaFieldStore(store);
-            case BoundStatement.If ifStatement -> lowerIf(ifStatement);
+            case BoundStatement.FieldStore store -> throw notLowered(store);
+            case BoundStatement.Lowered lowered -> throw notLowered(lowered);
+            case BoundStatement.Branching branching -> lowerBranching(branching);
             case BoundStatement.BlockStatement block -> new BoundStatement.BlockStatement(lowerBlock(block.block()));
             case BoundStatement.Looping loop -> lowerLoop(loop);
             case BoundStatement.Jump jump -> lowerJump(jump);
         };
     }
 
-    private static BoundStatement lowerJump(BoundStatement.Jump jump) {
+    private BoundStatement lowerBranching(BoundStatement.Branching branching) {
+        return switch (branching) {
+            case BoundStatement.If ifStatement ->
+                MatchLowering.hasPatternMatch(ifStatement.arms())
+                        ? expansion.matches().lowerIfStatement(ifStatement)
+                        : lowerIf(ifStatement);
+            case BoundStatement.MatchStatement match -> expansion.matches().lowerStatement(match);
+        };
+    }
+
+    private BoundStatement lowerJump(BoundStatement.Jump jump) {
         if (jump instanceof BoundStatement.Return returnStatement) {
             var value = returnStatement.value();
             if (value == null) {
@@ -110,7 +233,7 @@ public final class Lowerer {
     }
 
     /// A store whose value cannot complete normally is never made: only its value remains.
-    private static BoundStatement lowerStore(BoundStatement.Store store) {
+    private BoundStatement lowerStore(BoundStatement.Store store) {
         return switch (store) {
             case BoundStatement.VariableDeclaration declaration -> {
                 var initializer = lowerExpression(declaration.initializer());
@@ -132,7 +255,7 @@ public final class Lowerer {
     /// A store in a module variable lowers like a local's: one whose value cannot complete normally is never made, and
     /// `x op= e` becomes `x = x op e`. A declaration whose initialiser cannot complete keeps only its initialiser,
     /// inline in the module initialiser, where nothing follows it: the variable then gets no initialiser method.
-    private static BoundStatement lowerModuleVariableStore(BoundStatement.ModuleVariableStore store) {
+    private BoundStatement lowerModuleVariableStore(BoundStatement.ModuleVariableStore store) {
         return switch (store) {
             case BoundStatement.ModuleVariableDeclaration declaration -> {
                 var initializer = lowerExpression(declaration.initializer());
@@ -168,7 +291,7 @@ public final class Lowerer {
     }
 
     /// A store in a global variable lowers like a module variable's.
-    private static BoundStatement lowerGlobalVariableStore(BoundStatement.GlobalVariableStore store) {
+    private BoundStatement lowerGlobalVariableStore(BoundStatement.GlobalVariableStore store) {
         var path = store.path();
         var signature = store.signature();
         var value = lowerExpression(store.value());
@@ -189,10 +312,19 @@ public final class Lowerer {
                 : asStatement(value, store.span());
     }
 
-    /// A store in a Java field (milestone 3 design 4.1) lowers its receiver, if any, and its value. `Type.f op= e`
-    /// becomes `Type.f = Type.f op e`, and `r.f op= e` stores `r` in a hidden variable, so that the receiver is
-    /// evaluated once, before the field is read: `{ receiver = r; receiver.f = receiver.f op e; }`.
-    private static BoundStatement lowerJavaFieldStore(BoundStatement.JavaFieldStore store) {
+    /// A store in a Java field (milestone 3 design 4.1) lowers its receiver, if any, and its value, which for a field
+    /// of a record type is the record built from the struct (milestone 4 design 8.2). `Type.f op= e` becomes
+    /// `Type.f = Type.f op e`, and `r.f op= e` stores `r` in a hidden variable, so that the receiver is evaluated
+    /// once, before the field is read: `{ receiver = r; receiver.f = receiver.f op e; }`.
+    private BoundStatement lowerJavaFieldStore(BoundStatement.JavaFieldStore store) {
+        if (store.field().type() instanceof JavaValueType.StructRecord
+                && store instanceof BoundStatement.JavaFieldAssignment assignment) {
+            var statements = expansion.lowerRecordFieldStore(assignment);
+            return statements.size() == 1
+                    ? statements.getFirst()
+                    : new BoundStatement.BlockStatement(
+                            new BoundBlock(statements, null, Completion.endsNormally(statements), store.span()));
+        }
         var receiver = store.receiver();
         var loweredReceiver = receiver == null ? null : lowerExpression(receiver);
         var value = lowerExpression(store.value());
@@ -206,7 +338,7 @@ public final class Lowerer {
 
     /// Lowers `r.f op= e` with its receiver `r` and value `e` lowered: `r` is stored in a hidden variable, through
     /// which the field is read and stored.
-    private static BoundStatement javaFieldOperationOnHiddenReceiver(
+    private BoundStatement javaFieldOperationOnHiddenReceiver(
             BoundStatement.JavaFieldCompoundAssignment compound, BoundExpression receiver, BoundExpression value) {
         var span = compound.span();
         if (!completes(receiver)) {
@@ -223,7 +355,7 @@ public final class Lowerer {
 
     /// Returns the store of `receiver.f op value` in the field `f` of `receiver`, or of the class when `receiver`
     /// is `null`; `receiver` is a read of a hidden variable, which reading twice changes nothing.
-    private static BoundStatement javaFieldOperation(
+    private BoundStatement javaFieldOperation(
             BoundStatement.JavaFieldCompoundAssignment compound,
             @Nullable BoundExpression receiver,
             BoundExpression value) {
@@ -239,7 +371,7 @@ public final class Lowerer {
 
     /// Returns the store of the lowered `value` in `field`, after its lowered `receiver`, if any. When one of them
     /// cannot complete normally, the store is never made: only the operands up to that one remain.
-    private static BoundStatement javaFieldAssignment(
+    private BoundStatement javaFieldAssignment(
             JavaField field, @Nullable BoundExpression receiver, BoundExpression value, SourceSpan span) {
         var store = new BoundStatement.JavaFieldAssignment(field, receiver, value, span);
         var operands = Operands.of(store);
@@ -252,7 +384,7 @@ public final class Lowerer {
     }
 
     /// `x op= e` is `x = x op e`; the operation keeps the operator's span, so that a trap reports its line.
-    private static BoundStatement lowerCompoundAssignment(BoundStatement.CompoundAssignment compound) {
+    private BoundStatement lowerCompoundAssignment(BoundStatement.CompoundAssignment compound) {
         var variable = compound.variable();
         var read = new BoundExpression.LocalRead(variable, compound.span());
         var value = lowerExpression(compound.value());
@@ -266,7 +398,7 @@ public final class Lowerer {
     }
 
     /// Lowers an `if` statement; a condition that cannot complete normally ends it (see [Completion#conditionAsElse]).
-    private static BoundStatement lowerIf(BoundStatement.If ifStatement) {
+    private BoundStatement lowerIf(BoundStatement.If ifStatement) {
         var arms = lowerArms(ifStatement.arms());
         var elseSyntax = ifStatement.elseBlock();
         var elseBlock = elseSyntax == null ? null : lowerBlock(elseSyntax);
@@ -278,23 +410,23 @@ public final class Lowerer {
             elseBlock = conditionAsElse(arms.get(cut));
             arms = arms.subList(0, cut);
         }
-        return new BoundStatement.If(arms, elseBlock, ifStatement.completesNormally(), ifStatement.span());
+        var completes = ifStatement.completesNormally() && ExpressionCompletion.ifCompletesNormally(arms, elseBlock);
+        return new BoundStatement.If(arms, elseBlock, completes, ifStatement.span());
     }
 
-    private static BoundStatement lowerLoop(BoundStatement.Looping loop) {
+    private BoundStatement lowerLoop(BoundStatement.Looping loop) {
         return switch (loop) {
             case BoundStatement.While whileLoop -> {
                 var condition = whileLoop.constantTrue() ? null : lowerExpression(whileLoop.condition());
                 if (condition != null && !completes(condition)) {
                     yield asStatement(condition, whileLoop.span());
                 }
+                var body = lowerBlock(whileLoop.body());
+                // A loop without condition ends only through a break, which may be gone from the lowered body.
+                var completesNormally = whileLoop.completesNormally()
+                        && (condition != null || LoopJumps.breaksOut(body, whileLoop.target()));
                 yield new BoundStatement.Loop(
-                        whileLoop.target(),
-                        condition,
-                        lowerBlock(whileLoop.body()),
-                        List.of(),
-                        whileLoop.completesNormally(),
-                        whileLoop.span());
+                        whileLoop.target(), condition, body, List.of(), completesNormally, whileLoop.span());
             }
             case BoundStatement.For forLoop -> lowerFor(forLoop);
             case BoundStatement.Loop lowered -> lowered;
@@ -305,7 +437,7 @@ public final class Lowerer {
     /// right; then it loops while `i < end`, with the step `i = i + 1`. `for i in a..=b` tests `i <= end` once,
     /// before a loop without condition whose step leaves the loop when `i == end`, before the increment, so that
     /// `i` never passes `i32.max`. All this code has the span of the `for`: it is attributed to the header's line.
-    private static BoundStatement lowerFor(BoundStatement.For forLoop) {
+    private BoundStatement lowerFor(BoundStatement.For forLoop) {
         var span = forLoop.span();
         var variable = forLoop.variable();
         var end = new LocalVariable("end", BuiltinType.I32, LocalKind.HIDDEN, span);
@@ -355,62 +487,107 @@ public final class Lowerer {
                 operator, new BoundExpression.LocalRead(variable, span), right, type, span, span);
     }
 
-    private static List<BoundIfArm> lowerArms(List<BoundIfArm> arms) {
+    /// Lowers the head of `condition`; a pattern match is lowered with its `if` by [MatchLowering].
+    BoundCondition lowerCondition(BoundCondition condition) {
+        if (condition instanceof BoundCondition.PatternMatch) {
+            throw notLowered(condition);
+        }
+        return condition.withHead(lowerExpression(condition.head()));
+    }
+
+    private List<BoundIfArm> lowerArms(List<BoundIfArm> arms) {
         var lowered = new ArrayList<BoundIfArm>();
         for (var arm : arms) {
-            var condition = arm.condition();
-            var head = lowerExpression(condition.head());
-            lowered.add(new BoundIfArm(condition.withHead(head), lowerBlock(arm.block())));
+            lowered.add(new BoundIfArm(lowerCondition(arm.condition()), lowerBlock(arm.block())));
         }
         return lowered;
     }
 
     /// Lowers a block; the value of a block whose statements cannot all complete is dropped, since it is never
     /// computed, and a value that cannot complete normally becomes the block's last statement.
-    private static BoundBlock lowerBlock(BoundBlock block) {
+    BoundBlock lowerBlock(BoundBlock block) {
         var statements = new ArrayList<>(lowerStatements(block.statements()));
-        var allComplete = true;
-        for (var statement : block.statements()) {
-            allComplete &= statement.completesNormally();
-        }
         var value = block.value();
         BoundExpression loweredValue = null;
-        if (value != null && allComplete) {
+        if (value != null && Completion.endsNormally(statements)) {
             loweredValue = lowerExpression(value);
             if (!completes(loweredValue)) {
                 statements.add(asStatement(loweredValue, loweredValue.span()));
                 loweredValue = null;
             }
         }
-        return new BoundBlock(statements, loweredValue, block.completesNormally(), block.span());
+        var completesNormally = block.completesNormally() && Completion.endsNormally(statements);
+        return new BoundBlock(statements, loweredValue, completesNormally, block.span());
     }
 
-    private static BoundExpression lowerExpression(BoundExpression expression) {
+    /// Lowers an expression of a scalar type; [ScalarExpansion] lowers those of compound types where they are used.
+    BoundExpression lowerExpression(BoundExpression expression) {
         return switch (expression) {
             case BoundExpression.Operation operation -> lowerOperation(operation);
             case BoundExpression.Invocation invocation -> lowerInvocation(invocation);
             case BoundExpression.ControlValue control -> lowerControlValue(control);
+            case BoundExpression.Compound compound -> expansion.lowerScalarValue(compound);
             case BoundExpression.JavaFieldRead read -> lowerJavaFieldRead(read);
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
                     BoundExpression.ErrorExpression _ -> expression;
+            case BoundExpression.Lowered lowered -> throw notLowered(lowered);
         };
     }
 
-    /// Lowers a Java call: its receiver, if any, then its arguments.
-    private static BoundExpression lowerJavaCall(BoundExpression.JavaCall call) {
+    /// Lowers `javaValue`, a Java call, a construction, a field read or a host function call, into the statements to
+    /// run first, which build the records it takes (milestone 4 design 8.2), and the lowered call or read, the one
+    /// scalar of the expansion; or into statements that cannot complete normally, when one of its operands cannot.
+    Expansion lowerJavaValue(BoundExpression javaValue) {
+        if (takesRecord(javaValue)) {
+            return expansion.expandRecordArguments(javaValue);
+        }
+        var lowered = lowerExpression(javaValue);
+        return completes(lowered)
+                ? Expansion.of(List.of(lowered))
+                : Expansion.never(List.of(asStatement(lowered, javaValue.span())));
+    }
+
+    /// Returns whether `javaValue` is a Java call, a construction or a host function call that takes a record
+    /// declared or mapped as a struct, which lowering builds before the call.
+    private static boolean takesRecord(BoundExpression javaValue) {
+        return switch (javaValue) {
+            case BoundExpression.JavaCall call -> ScalarExpansion.takesRecord(call.method());
+            case BoundExpression.JavaNew construction -> ScalarExpansion.takesRecord(construction.constructor());
+            case BoundExpression.HostFunctionCall call -> ScalarExpansion.takesRecord(call.signature());
+            default -> false;
+        };
+    }
+
+    /// Lowers a Java call: its receiver, if any, then its arguments, the records it takes built first.
+    private BoundExpression lowerJavaCall(BoundExpression.JavaCall call) {
+        if (takesRecord(call)) {
+            return expansion.expandRecordArguments(call).scalarValue(call.type(), call.span());
+        }
         var receiver = call.receiver();
         var loweredReceiver = receiver == null ? null : lowerExpression(receiver);
         var arguments = lowerAll(call.arguments());
-        var lowered =
-                new BoundExpression.JavaCall(call.method(), loweredReceiver, arguments, call.nameSpan(), call.span());
+        var lowered = new BoundExpression.JavaCall(
+                call.method(), loweredReceiver, arguments, call.mapping(), call.nameSpan(), call.span());
         return orNever(lowered, Operands.of(lowered));
     }
 
+    /// Lowers a Java construction: its arguments, the records it takes built first.
+    private BoundExpression lowerJavaNew(BoundExpression.JavaNew construction) {
+        if (takesRecord(construction)) {
+            return expansion.expandRecordArguments(construction).scalarValue(construction.type(), construction.span());
+        }
+        var arguments = lowerAll(construction.arguments());
+        return orNever(
+                new BoundExpression.JavaNew(
+                        construction.constructor(), arguments, construction.mapping(), construction.span()),
+                arguments);
+    }
+
     /// Lowers a Java field read: its receiver, if any.
-    private static BoundExpression lowerJavaFieldRead(BoundExpression.JavaFieldRead read) {
+    private BoundExpression lowerJavaFieldRead(BoundExpression.JavaFieldRead read) {
         var receiver = read.receiver();
         if (receiver == null) {
             return read;
@@ -419,7 +596,7 @@ public final class Lowerer {
         return orNever(lowered, Operands.of(lowered));
     }
 
-    private static BoundExpression lowerOperation(BoundExpression.Operation operation) {
+    private BoundExpression lowerOperation(BoundExpression.Operation operation) {
         return switch (operation) {
             case BoundExpression.Unary unary -> {
                 var operand = lowerExpression(unary.operand());
@@ -439,7 +616,7 @@ public final class Lowerer {
         };
     }
 
-    private static BoundExpression lowerBinary(BoundExpression.Binary binary) {
+    private BoundExpression lowerBinary(BoundExpression.Binary binary) {
         var left = lowerExpression(binary.left());
         var right = lowerExpression(binary.right());
         if (ExpressionCompletion.isShortCircuit(binary)) {
@@ -451,12 +628,13 @@ public final class Lowerer {
                 List.of(left, right));
     }
 
-    private static BoundExpression lowerInvocation(BoundExpression.Invocation invocation) {
+    private BoundExpression lowerInvocation(BoundExpression.Invocation invocation) {
         return switch (invocation) {
             case BoundExpression.Print print -> {
                 var argument = lowerExpression(print.argument());
                 yield orNever(new BoundExpression.Print(argument, print.span()), List.of(argument));
             }
+            case BoundExpression.Call call when ScalarExpansion.takesCompoundValues(call) -> expansion.lowerCall(call);
             case BoundExpression.Call call -> {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.Call(call.function(), arguments, call.span()), arguments);
@@ -465,24 +643,26 @@ public final class Lowerer {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.BuiltinCall(call.function(), arguments, call.span()), arguments);
             }
-            case BoundExpression.HostFunctionCall call -> {
-                var arguments = lowerAll(call.arguments());
-                yield orNever(
-                        new BoundExpression.HostFunctionCall(call.path(), call.signature(), arguments, call.span()),
-                        arguments);
-            }
-            case BoundExpression.JavaNew construction -> {
-                var arguments = lowerAll(construction.arguments());
-                yield orNever(
-                        new BoundExpression.JavaNew(construction.constructor(), arguments, construction.span()),
-                        arguments);
-            }
+            case BoundExpression.HostFunctionCall call -> lowerHostFunctionCall(call);
+            case BoundExpression.JavaNew construction -> lowerJavaNew(construction);
             case BoundExpression.JavaCall call -> lowerJavaCall(call);
+            case BoundExpression.OperatorCall call -> expansion.lowerOperatorCall(call);
+            case BoundExpression.UnaryOperatorCall call -> lowerInvocation(ScalarExpansion.callOf(call));
         };
     }
 
+    /// Lowers a call of a host function: its arguments, the records it takes built first (milestone 4 design 8.2).
+    private BoundExpression lowerHostFunctionCall(BoundExpression.HostFunctionCall call) {
+        if (takesRecord(call)) {
+            return expansion.expandRecordArguments(call).scalarValue(call.type(), call.span());
+        }
+        var arguments = lowerAll(call.arguments());
+        return orNever(
+                new BoundExpression.HostFunctionCall(call.path(), call.signature(), arguments, call.span()), arguments);
+    }
+
     /// A conversion of a value to its own type does nothing and disappears.
-    private static BoundExpression lowerConversion(BoundExpression.Conversion conversion) {
+    private BoundExpression lowerConversion(BoundExpression.Conversion conversion) {
         var operand = lowerExpression(conversion.operand());
         return operand.type() == conversion.target()
                 ? operand
@@ -493,21 +673,32 @@ public final class Lowerer {
 
     /// An interpolation becomes the texts to join, its non-empty pieces and the text form of each part, joined by
     /// `Strings.interpolate` when there are two or more (design 6.5).
-    private static BoundExpression lowerInterpolation(BoundExpression.Interpolation interpolation) {
+    private BoundExpression lowerInterpolation(BoundExpression.Interpolation interpolation) {
         var span = interpolation.span();
-        var texts = new ArrayList<BoundExpression>();
-        addPiece(texts, interpolation.pieces().getFirst(), span);
-        for (var index = 0; index < interpolation.parts().size(); index++) {
-            var part = lowerExpression(interpolation.parts().get(index));
-            if (!completes(part)) {
-                texts.add(part);
-                return sequence(texts, BuiltinType.STRING, span);
+        var parts = new ArrayList<BoundExpression>();
+        for (var part : interpolation.parts()) {
+            var lowered = lowerExpression(part);
+            parts.add(lowered);
+            if (!completes(lowered)) {
+                return sequence(parts, BuiltinType.STRING, span);
             }
+        }
+        return joinedTexts(interpolation.pieces(), parts, span);
+    }
+
+    /// Returns the text of an interpolation whose pieces are `pieces` and whose lowered parts, which complete
+    /// normally, are `parts`: its non-empty pieces and the text form of each part, joined by `Strings.interpolate`
+    /// when there are two or more.
+    static BoundExpression joinedTexts(List<String> pieces, List<BoundExpression> parts, SourceSpan span) {
+        var texts = new ArrayList<BoundExpression>();
+        addPiece(texts, pieces.getFirst(), span);
+        for (var index = 0; index < parts.size(); index++) {
+            var part = parts.get(index);
             texts.add(
                     part.type() == BuiltinType.STRING
                             ? part
                             : new BoundExpression.Conversion(BuiltinType.STRING, part, part.span()));
-            addPiece(texts, interpolation.pieces().get(index + 1), span);
+            addPiece(texts, pieces.get(index + 1), span);
         }
         return texts.size() == 1
                 ? texts.getFirst()
@@ -520,7 +711,7 @@ public final class Lowerer {
         }
     }
 
-    private static List<BoundExpression> lowerAll(List<BoundExpression> expressions) {
+    private List<BoundExpression> lowerAll(List<BoundExpression> expressions) {
         var lowered = new ArrayList<BoundExpression>();
         for (var expression : expressions) {
             lowered.add(lowerExpression(expression));
@@ -528,16 +719,21 @@ public final class Lowerer {
         return lowered;
     }
 
-    private static BoundExpression lowerControlValue(BoundExpression.ControlValue control) {
+    private BoundExpression lowerControlValue(BoundExpression.ControlValue control) {
         return switch (control) {
             case BoundExpression.BlockValue block ->
                 new BoundExpression.BlockValue(lowerBlock(block.block()), block.type());
-            case BoundExpression.IfValue ifValue -> lowerIfValue(ifValue);
+            case BoundExpression.IfValue ifValue ->
+                MatchLowering.hasPatternMatch(ifValue.arms())
+                        ? scalarValueOf(expansion.matches().expandIfValue(ifValue), ifValue.type(), ifValue.span())
+                        : lowerIfValue(ifValue);
+            case BoundExpression.MatchValue match ->
+                scalarValueOf(expansion.matches().expandValue(match), match.type(), match.span());
         };
     }
 
     /// Lowers an `if` value; a condition that cannot complete normally ends it, as in an `if` statement.
-    private static BoundExpression lowerIfValue(BoundExpression.IfValue ifValue) {
+    private BoundExpression lowerIfValue(BoundExpression.IfValue ifValue) {
         var arms = lowerArms(ifValue.arms());
         var elseBlock = lowerBlock(ifValue.elseBlock());
         var cut = firstConditionThatCannotComplete(arms);
@@ -549,5 +745,19 @@ public final class Lowerer {
             arms = arms.subList(0, cut);
         }
         return new BoundExpression.IfValue(arms, elseBlock, ifValue.type(), ifValue.span());
+    }
+
+    /// Returns `value`, a value of a scalar type, `()` or `never` taken apart, as one expression: a value block of its
+    /// prelude and its scalar, if any.
+    private static BoundExpression scalarValueOf(Expansion value, Type type, SourceSpan span) {
+        if (value.completes() && value.scalars().isEmpty()) {
+            return new BoundExpression.BlockValue(new BoundBlock(value.prelude(), null, true, span), type);
+        }
+        return value.scalarValue(type, span);
+    }
+
+    /// Returns the error for a node that lowering does not handle: one that only lowering produces.
+    private static IllegalStateException notLowered(Object node) {
+        return new IllegalStateException("not lowered: " + node);
     }
 }

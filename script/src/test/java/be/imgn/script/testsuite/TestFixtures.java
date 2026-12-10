@@ -6,7 +6,9 @@ import be.imgn.script.testsuite.fixtures.Entity;
 import be.imgn.script.testsuite.fixtures.Failing;
 import be.imgn.script.testsuite.fixtures.Hero;
 import be.imgn.script.testsuite.fixtures.Named;
+import be.imgn.script.testsuite.fixtures.Position;
 import be.imgn.script.testsuite.fixtures.Probe;
+import be.imgn.script.testsuite.fixtures.Stats;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -35,20 +37,25 @@ final class TestFixtures {
             Map.entry("nameOf", MethodType.methodType(String.class, Named.class)),
             Map.entry("nullHero", MethodType.methodType(Hero.class)),
             Map.entry("probeReceive", MethodType.methodType(void.class, Probe.class, String.class)),
-            Map.entry("probeReceived", MethodType.methodType(String.class, Probe.class)));
+            Map.entry("probeReceived", MethodType.methodType(String.class, Probe.class)),
+            Map.entry("spawnPoint", MethodType.methodType(Position.class)),
+            Map.entry("offset", MethodType.methodType(Position.class, Position.class, float.class)),
+            Map.entry("nullPosition", MethodType.methodType(Position.class)),
+            Map.entry("statsOf", MethodType.methodType(Stats.class, int.class)));
 
     private TestFixtures() {}
 
     /// Returns whether `name` is the name of a fixture.
     static boolean exists(String name) {
         return switch (name) {
-            case "add", "isEven", "log", "rollDie", "fail", "callingBack" -> true;
+            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn", "spawnText" -> true;
             default -> STATIC_FIXTURES.containsKey(name);
         };
     }
 
     /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, `rollDie(sides)` draws from
-    /// `vm`'s generator, as `random.range(1, sides)` does, and `callingBack` calls back into `vm`.
+    /// `vm`'s generator, as `random.range(1, sides)` does, `callingBack` calls back into `vm`, `resetSpawn`
+    /// sets one of `vm`'s global variables and `spawnText` reads one.
     ///
     /// @throws IllegalArgumentException if `name` is not a fixture
     static void define(Vm vm, String name, String path, Consumer<String> output) {
@@ -59,6 +66,12 @@ final class TestFixtures {
                 vm.defineFunction(
                         path, IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
             case "fail" -> vm.defineFunction(path, Runnable.class, TestFixtures::fail);
+            case "resetSpawn" -> vm.defineFunction(path, Runnable.class, () -> resetSpawn(vm));
+            case "spawnText" ->
+                vm.defineFunction(
+                        path,
+                        handle("spawnText", MethodType.methodType(String.class, Vm.class))
+                                .bindTo(vm));
             case "callingBack" ->
                 vm.defineFunction(
                         path,
@@ -141,6 +154,39 @@ final class TestFixtures {
     /// `probeReceived(Probe) -> string`: what the probe received.
     static String probeReceived(Probe probe) {
         return probe.received();
+    }
+
+    /// `spawnPoint() -> vec3`: the record `Position(1, 2, 3)`, which the script reads as a `vec3`.
+    static Position spawnPoint() {
+        return new Position(1, 2, 3);
+    }
+
+    /// `offset(vec3, f32) -> vec3`: the position with `delta` added to each coordinate, a record built from the
+    /// script's `vec3` and a new record returned.
+    static Position offset(Position position, float delta) {
+        return new Position(position.x() + delta, position.y() + delta, position.z() + delta);
+    }
+
+    /// `nullPosition() -> vec3`: returns `null`, which the VM turns into a trap.
+    static @Nullable Position nullPosition() {
+        return null;
+    }
+
+    /// `statsOf(i32) -> Stats`: the record `Stats(n, n * 2)`, which the script reads as the engine struct `Stats`.
+    static Stats statsOf(int n) {
+        return new Stats(n, n * 2);
+    }
+
+    /// `resetSpawn()`: sets the global variable `world.spawn` to `Position(0, 0, 0)` through its handle, while a
+    /// script runs (milestone 4 design 8.3).
+    static void resetSpawn(Vm vm) {
+        vm.variable("world.spawn").set(new Position(0, 0, 0));
+    }
+
+    /// `spawnText() -> string`: the text form of the record the global variable `world.spawn` holds, read through
+    /// its handle while a script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]`.
+    static String spawnText(Vm vm) {
+        return String.valueOf(vm.variable("world.spawn").get());
     }
 
     /// `callingBack() -> Failing`: a [Failing] whose `callBack(module, function)` calls that function of `vm`.

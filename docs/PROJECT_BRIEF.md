@@ -16,7 +16,7 @@ To make that work across separate sessions, the project carries its own instruct
 - A `CLAUDE.md` at the repository root, also created in milestone 0, tells any agent opening the repository what the project is and what to do when asked for the next milestone: read `docs/PROJECT_BRIEF.md` in full, then follow "How a run works". Keep it short; it points to the brief and does not duplicate it.
 - `docs/MILESTONES.md` is the status tracker. For each milestone it records the status (not started, in progress, complete) and, while in progress, the current phase and review round. Update it at every phase change, and commit it, so that an interrupted run can be resumed from the repository alone.
 
-At the start of a run, read `docs/PROJECT_BRIEF.md` (unless this document was given to you directly in this session), `docs/MILESTONES.md`, `docs/DESIGN.md`, `docs/LANGUAGE.md`, and the folder of the most recent milestone under `docs/milestones/`. Then:
+At the start of a run, read `docs/PROJECT_BRIEF.md` (unless this document was given to you directly in this session), `docs/MILESTONES.md`, the indexes `docs/design/README.md` and `docs/language/README.md` and then the chapters the work touches, and the folder of the most recent milestone under `docs/milestones/`. Then:
 
 - If a milestone is in progress, "next milestone" means finishing it: resume at the recorded phase, after checking that the repository really is in the state the tracker claims (the build passes, the documents exist).
 - Otherwise start the first milestone not marked complete.
@@ -49,13 +49,13 @@ Within a milestone, make reasonable decisions yourself and record them in the de
 
 ### Finishing a milestone
 
-A milestone is complete when `mvn verify` passes from a clean checkout, the CI workflow passes, the script test suite covers everything the milestone added, `docs/LANGUAGE.md` and `docs/DESIGN.md` are up to date, and `docs/MILESTONES.md` records the status. End with the report described at the end of this document.
+A milestone is complete when `mvn verify` passes from a clean checkout, the CI workflow passes, the script test suite covers everything the milestone added, the language reference in `docs/language/` and the design in `docs/design/` are up to date (a new chapter gets its own file and an entry in its directory's `README.md` index), and `docs/MILESTONES.md` records the status. End with the report described at the end of this document.
 
 ## Fixed constraints
 
 - Java 25, built with Maven. Use no preview features unless you have a strong reason, and document it if you do. The target is a desktop or server JVM that can define classes at run time.
 - Two Maven artifacts: `be.imgn.script:parent` (the parent POM, packaging `pom`) and `be.imgn.script:script` (the language implementation, a child module). Base package and JPMS module name: `be.imgn.script`.
-- `be.imgn.script:parent` itself inherits from the organisation-wide parent POM `be.imgn.parent:parent` (groupId `be.imgn.parent`, artifactId `parent`). Use its latest released version, and read that POM before writing yours so you inherit its plugin and dependency management instead of redeclaring or contradicting it. If it conflicts with a constraint in this document (for example the Java release), override only what is needed and note it in `docs/DESIGN.md`. If you cannot resolve it, do not invent a version or silently drop the inheritance: ask the user.
+- `be.imgn.script:parent` itself inherits from the organisation-wide parent POM `be.imgn.parent:parent` (groupId `be.imgn.parent`, artifactId `parent`). Use its latest released version, and read that POM before writing yours so you inherit its plugin and dependency management instead of redeclaring or contradicting it. If it conflicts with a constraint in this document (for example the Java release), override only what is needed and note it in the design, `docs/design/`. If you cannot resolve it, do not invent a version or silently drop the inheritance: ask the user.
 - Bytecode generation must use the JDK's Class-File API (`java.lang.classfile`). Do not use ASM, ByteBuddy, or any other bytecode library, and do not generate Java source and call javac.
 - The language is statically and strongly typed. Every variable has a single type fixed at compile time, either written or inferred from its initialiser; there is no dynamic type, no implicit conversion that loses information, and no untyped escape hatch. Type errors are compile errors.
 - The numeric types are `i32` (32-bit signed integer) and `f32` (32-bit IEEE floating point). There are no other numeric types in the language.
@@ -181,7 +181,7 @@ Off-heap storage through the foreign memory API is an alternative layout. Primit
 
 Design the language yourself. Keep it small, familiar to someone who knows a C-family language, and quick to learn. It needs: `i32`, `f32`, booleans, strings, typed local and global variables, arithmetic and logic, `if`/`while`/`for`, functions, value structs and arrays of them, sum types and pattern matching, operators on structs, function values, lists and maps, modules, and native use of the Java classes declared on the engine. A module should also be able to expose entry points the host calls, such as `update(dt)`.
 
-`docs/LANGUAGE.md` is the language reference, with grammar and typing rules. Milestone 0 drafts it for the whole language so that later milestones refine a coherent design instead of bolting features on.
+`docs/language/` is the language reference, with grammar and typing rules: one file per chapter, indexed by its `README.md`. Milestone 0 drafts it for the whole language so that later milestones refine a coherent design instead of bolting features on.
 
 ### Numbers
 
@@ -306,7 +306,7 @@ Maintain a benchmark covering: a hot script function against the equivalent hand
 
 One run delivers one milestone, in this order. Each builds on a working, tested, documented result of the previous one.
 
-0. **Foundations.** Project skeleton following the imgn conventions (Maven modules, parent, NullAway, licence, CI). This document committed as `docs/PROJECT_BRIEF.md`, the root `CLAUDE.md`, and `docs/MILESTONES.md` listing all milestones. A draft of `docs/LANGUAGE.md` and `docs/DESIGN.md` covering the whole language and architecture described here, at the level needed to keep later milestones consistent. The script test runner and its comment syntax. A minimal end-to-end path (an expression with `i32`, `f32`, booleans, and strings is parsed, checked, compiled with the Class-File API, verified, run, and printed) proving the pipeline and the test suite.
+0. **Foundations.** Project skeleton following the imgn conventions (Maven modules, parent, NullAway, licence, CI). This document committed as `docs/PROJECT_BRIEF.md`, the root `CLAUDE.md`, and `docs/MILESTONES.md` listing all milestones. A draft of the language reference (`docs/language/`) and the design (`docs/design/`), each with one file per chapter and a `README.md` index, covering the whole language and architecture described here, at the level needed to keep later milestones consistent. The script test runner and its comment syntax. A minimal end-to-end path (an expression with `i32`, `f32`, booleans, and strings is parsed, checked, compiled with the Class-File API, verified, run, and printed) proving the pipeline and the test suite.
 1. **Core language.** Typed variables with inference, control flow, functions, the numeric rules, the deterministic math library, compile diagnostics with positions and snippets, multiple errors per run, line numbers and local variable names in generated classes.
 2. **The VM.** Engine and VM split, persistent global state held in the VM, incremental definitions and their redefinition rules, snippet evaluation with expected result types, the snippet cache and its invalidation, unloadable classes, background compilation with on-thread installation, the VM-owned random generator.
 3. **Java integration.** Declaring classes on the engine, member narrowing, native calls and field access, the leak rules, the constant-pool enforcement test, type mapping for the other Java primitives, the trap model for runtime errors including Java exceptions and their optional mapping to results.

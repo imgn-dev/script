@@ -1,0 +1,13 @@
+// `f32.parse(s)` reads exactly `NaN`, `Infinity` and `-Infinity`, the text forms of the special values, and no other
+// spelling of them.
+fn show(parsed: Option<f32>) -> string {
+    return match parsed { Some(value) => "Some(${value})", None => "None" };
+}
+print(show(f32.parse("NaN"))); // expect: Some(NaN)
+print(show(f32.parse("Infinity"))); // expect: Some(Infinity)
+print(show(f32.parse("-Infinity"))); // expect: Some(-Infinity)
+print(show(f32.parse("nan"))); // expect: None
+print(show(f32.parse("-NaN"))); // expect: None
+print(show(f32.parse("+Infinity"))); // expect: None
+print(show(f32.parse("inf"))); // expect: None
+print(show(f32.parse("infinity"))); // expect: None

@@ -1,4 +1,4 @@
 // The 'Ok' of a method without a result has no value to bind.
 // setup: class Quests map launch: RuleException
 let quests = new Quests(1);
-if let Ok(nothing) = quests.launch(1) { } // expect error E0256: 'launch' returns no value, so 'Ok' can only match '_'
+if let Ok(nothing) = quests.launch(1) { } // expect error E0256: 'Ok' holds no value here, so it cannot bind 'nothing'; write 'Ok(_)' or 'Ok()'

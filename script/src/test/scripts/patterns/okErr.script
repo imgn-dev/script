@@ -1,0 +1,9 @@
+// 'Ok(p)' and 'Err(p)' match the two outcomes of a 'Result'.
+fn describe(result: Result<i32, string>) -> string {
+    return match result {
+        Ok(n) => "ok ${n}",
+        Err(message) => "error: ${message}",
+    };
+}
+print(describe(Ok(3))); // expect: ok 3
+print(describe(Err("broken"))); // expect: error: broken

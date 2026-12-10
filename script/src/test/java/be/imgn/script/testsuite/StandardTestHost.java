@@ -13,6 +13,7 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.SandboxAudit;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.TextForms;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -26,9 +27,10 @@ import org.jspecify.annotations.Nullable;
 /// file's name and its line numbers, against the VM's live definitions, and installed into the VM's runtime (plan
 /// amendment 5); snippets bypass the snippet caches.
 ///
-/// Every generated class is verified with `ClassFile.verify` and audited against the sandbox allowlist and the engine's
-/// Java classes before it is installed. Host functions come from [TestFixtures] and declared classes from
-/// [FixtureClasses], selected by `// setup:` directives.
+/// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the engine's
+/// Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before it is
+/// installed. Host functions come from [TestFixtures] and declared classes from [FixtureClasses], selected by
+/// `// setup:` directives.
 final class StandardTestHost {
 
     private final List<String> output = new ArrayList<>();
@@ -46,9 +48,10 @@ final class StandardTestHost {
     /// Runs `script` on its engine: the standard engine, or one of its own if it has class directives. The VM is
     /// created once the engine is known.
     ///
-    /// @throws TestScriptException if a setup step fails, or a snippet section produces a Java object
+    /// @throws TestScriptException if a setup step fails, or a snippet section produces a Java object it cannot
+    ///     print
     static Outcome run(TestScript script) {
-        var host = new StandardTestHost(TestEngines.forDirectives(script.classDirectives()));
+        var host = new StandardTestHost(TestEngines.forDirectives(script.classDirectives(), script.structDirectives()));
         for (var section : script.sections()) {
             section.setup().forEach(host::perform);
             var proceed = switch (section) {
@@ -111,7 +114,7 @@ final class StandardTestHost {
     private boolean evaluateSection(String sourceName, TestScript.SnippetSection section) {
         var compiled = Compiler.compileSnippet(
                 Source.of(sourceName, section.text()),
-                section.expected(),
+                section.expectedOn(runtime.engineState().javaClasses()),
                 runtime.globals().scope());
         diagnostics.addAll(compiled.diagnostics());
         if (compiled.hasErrors() || !checkClasses(compiled)) {
@@ -152,16 +155,48 @@ final class StandardTestHost {
         }
     }
 
-    /// Returns the text form of a snippet's result, as `print` shows it. A Java object other than a string has
-    /// none, since `print` rejects it: a snippet section that produces one fails the test (plan amendment 27).
-    private static String textForm(Object result) {
+    /// Returns the text form of a snippet's result, as `print` shows it; a record, which a struct result is
+    /// returned as, as its simple name and its components in order (plan refinement 10). A Java object other
+    /// than a string or a record has none, since `print` rejects it: a snippet section that produces one fails the
+    /// test (plan amendment 27).
+    private static String textForm(@Nullable Object result) {
         return switch (result) {
+            case null -> "null";
             case Float value -> TextForms.of(value);
             case Integer _, Boolean _, String _ -> result.toString();
+            case Record record -> recordTextForm(record);
             default ->
                 throw new TestScriptException("a snippet section cannot print a Java object: it produced a "
                         + result.getClass().getName());
         };
+    }
+
+    /// Returns the text form of `record`: `Position(1.0, 2.0, 3.0)`, each component as a script prints a value of
+    /// its type, a nested record the same way, `null` as `null`.
+    ///
+    /// @throws TestScriptException if a component is of a class type, which `print` rejects
+    private static String recordTextForm(Record record) {
+        var components = new ArrayList<String>();
+        for (var component : record.getClass().getRecordComponents()) {
+            var type = component.getType();
+            if (!type.isPrimitive() && type != String.class && !type.isRecord()) {
+                throw new TestScriptException("a snippet section cannot print the record "
+                        + record.getClass().getSimpleName() + ": its component '" + component.getName()
+                        + "' is of the class " + type.getName());
+            }
+            components.add(textForm(componentValue(record, component)));
+        }
+        return record.getClass().getSimpleName() + "(" + String.join(", ", components) + ")";
+    }
+
+    private static @Nullable Object componentValue(Record record, RecordComponent component) {
+        try {
+            return component.getAccessor().invoke(record);
+        } catch (ReflectiveOperationException exception) {
+            var failure = new TestScriptException("the accessor of " + component + " failed: " + exception);
+            failure.initCause(exception);
+            throw failure;
+        }
     }
 
     private boolean checkClasses(CompilationResult compiled) {
@@ -175,6 +210,9 @@ final class StandardTestHost {
             SandboxAudit.violations(bytes, javaClasses)
                     .forEach(violation ->
                             classProblems.add(generatedClass.binaryName() + " leaves the sandbox: " + violation));
+            RegisterDiscipline.violations(bytes)
+                    .forEach(violation -> classProblems.add(
+                            generatedClass.binaryName() + " breaks the register discipline: " + violation));
         }
         return classProblems.isEmpty();
     }

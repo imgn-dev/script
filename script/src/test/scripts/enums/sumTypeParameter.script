@@ -1,0 +1,11 @@
+// A sum type value is passed as its scalars and copied.
+enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+fn isHeal(outcome: Outcome, amount: i32) -> bool {
+    return outcome == Outcome.Heal(amount);
+}
+print(isHeal(Outcome.Heal(4), 4)); // expect: true
+print(isHeal(Outcome.Hit { damage: 4 }, 4)); // expect: false
+var outcome = Outcome.Miss;
+print(isHeal(outcome, 0)); // expect: false
+outcome = Outcome.Heal(0);
+print(isHeal(outcome, 0)); // expect: true

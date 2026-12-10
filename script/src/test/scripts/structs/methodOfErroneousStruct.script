@@ -1,0 +1,6 @@
+// The methods of a struct with an error are still checked, and their 'self' reports nothing more.
+struct Empty { // expect error E0114: 'Empty' needs at least one field
+    fn size(self) -> i32 {
+        return self.count + missing; // expect error E0201: unknown name 'missing'
+    }
+}

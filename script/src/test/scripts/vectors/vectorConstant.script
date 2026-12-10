@@ -1,0 +1,11 @@
+// A construction of a vector from constants is a constant, in either form; its fields are constants too.
+const origin = vec3(0.0, 0.0, 0.0);
+const up: vec3 = vec3 { x: 0.0, y: 1.0, z: 0.0 };
+const height = up.y;
+struct Spawn {
+    position: vec3 = vec3(1.0, 2.0, 3.0)
+}
+print(origin); // expect: vec3(0.0, 0.0, 0.0)
+print(up); // expect: vec3(0.0, 1.0, 0.0)
+print(height); // expect: 1.0
+print(Spawn {}.position); // expect: vec3(1.0, 2.0, 3.0)

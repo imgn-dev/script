@@ -1,0 +1,10 @@
+// A variant with named fields is constructed with braces, its fields in any order; they are evaluated as written.
+enum Outcome { Hit { damage: i32, critical: bool }, Miss }
+fn note(text: string, value: i32) -> i32 {
+    print(text);
+    return value;
+}
+let hit = Outcome.Hit { critical: note("critical", 1) == 1, damage: note("damage", 12) }; // expect: critical
+// expect: damage
+print(hit == Outcome.Hit { damage: 12, critical: true }); // expect: true
+print(hit == Outcome.Hit { damage: 12, critical: false }); // expect: false

@@ -7,6 +7,7 @@ import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.semantics.NullableType;
@@ -20,7 +21,8 @@ import org.jspecify.annotations.Nullable;
 
 /// Emits the reads and stores of module and global variables (design 2.4, 3.2). A variable lives in a cell, which
 /// the code loads as a linkage entry and reads or writes with the cell's `get` and `set`: the VM creates a module
-/// variable's cell when it installs the module, and owns a global variable's. A module variable's declaration
+/// variable's cell when it installs the module, and owns a global variable's. A global variable of a struct type
+/// has one cell per scalar, each its own linkage entry (milestone 4 design 7.6). A module variable's declaration
 /// stores the result of the variable's initialiser method, `$init$<name>`, which [ModuleClassEmitter] generates.
 ///
 /// A variable of a Java class, nullable or opaque type lives in a `ReferenceCell`, whose `get` returns an `Object`:
@@ -40,6 +42,9 @@ final class VariableEmitter {
 
     private static final CellClass REFERENCE_CELL_CLASS = new CellClass(
             CompilerRuntime.REFERENCE_CELL, CompilerRuntime.REFERENCE_CELL_GET, CompilerRuntime.REFERENCE_CELL_SET);
+
+    /// Joins the constant name of a global variable and a scalar's path in the constant name of the scalar's cell.
+    private static final String SCALAR_PATH_SEPARATOR = "$";
 
     private final EmissionContext context;
     private final ExpressionEmitter expressions;
@@ -67,6 +72,13 @@ final class VariableEmitter {
         return path.replace('.', '$');
     }
 
+    /// Returns the name of the linkage constant of the cell of the scalar `scalarPath` of the global variable `path`
+    /// of a struct type: the variable's constant name and the scalar's path joined by `$`, as `world$spawn$x`
+    /// (milestone 4 design 7.6).
+    static String constantNameOf(String path, String scalarPath) {
+        return constantNameOf(path) + SCALAR_PATH_SEPARATOR + scalarPath;
+    }
+
     void emitRead(BoundExpression.ModuleVariableRead read) {
         var variable = read.variable();
         emitCellRead(moduleVariableRequest(variable), variable.name(), variable.type());
@@ -75,6 +87,12 @@ final class VariableEmitter {
     void emitRead(BoundExpression.GlobalVariableRead read) {
         var request = new LinkageRequest.GlobalVariable(read.path(), read.signature());
         emitCellRead(request, constantNameOf(read.path()), read.type());
+    }
+
+    /// Pushes the value of the cell of one scalar of a global variable of a struct type.
+    void emitRead(BoundExpression.GlobalScalarRead read) {
+        var scalar = read.scalar();
+        emitCellRead(globalScalarRequest(scalar), constantNameOf(scalar.path(), scalar.scalarPath()), scalar.type());
     }
 
     void emitStore(BoundStatement.ModuleVariableStore store) {
@@ -108,6 +126,35 @@ final class VariableEmitter {
         RuntimeReferences.invokeVirtual(context.code(), cell.set());
     }
 
+    /// Pushes the cell of the module variable `variable`, which [#storeInLoadedCell(ModuleVariableSymbol)] then stores
+    /// a value in.
+    void loadCell(ModuleVariableSymbol variable) {
+        var cell = cellClassOf(variable.type());
+        RuntimeReferences.loadCell(context, moduleVariableRequest(variable), variable.name(), cell.type());
+    }
+
+    /// Stores the value on top of the stack in the cell of `variable`, under it.
+    void storeInLoadedCell(ModuleVariableSymbol variable) {
+        // Stack: cell, value -> empty.
+        RuntimeReferences.invokeVirtual(
+                context.code(), cellClassOf(variable.type()).set());
+    }
+
+    /// Pushes the cell of one scalar of a global variable of a struct type, which
+    /// [#storeInLoadedScalarCell(GlobalScalar)] then stores a value in.
+    void loadScalarCell(GlobalScalar scalar) {
+        var cell = cellClassOf(scalar.type());
+        RuntimeReferences.loadCell(
+                context, globalScalarRequest(scalar), constantNameOf(scalar.path(), scalar.scalarPath()), cell.type());
+    }
+
+    /// Stores the value on top of the stack in the cell of `scalar`, under it.
+    void storeInLoadedScalarCell(GlobalScalar scalar) {
+        // Stack: cell, value -> empty.
+        RuntimeReferences.invokeVirtual(
+                context.code(), cellClassOf(scalar.type()).set());
+    }
+
     private void emitCellRead(LinkageRequest request, String constantName, Type type) {
         var cell = cellClassOf(type);
         // Stack: cell.
@@ -125,7 +172,12 @@ final class VariableEmitter {
         return new LinkageRequest.ModuleVariable(variable.name(), variable.type());
     }
 
-    private static CellClass cellClassOf(Type type) {
+    private static LinkageRequest globalScalarRequest(GlobalScalar scalar) {
+        return new LinkageRequest.GlobalScalar(scalar.path(), scalar.signature(), scalar.index());
+    }
+
+    /// Returns the class of the cells of variables of `type`, and its accessors.
+    static CellClass cellClassOf(Type type) {
         if (isReference(type)) {
             return REFERENCE_CELL_CLASS;
         }
@@ -156,5 +208,5 @@ final class VariableEmitter {
     }
 
     /// The class of the cells of one variable type, and its accessors.
-    private record CellClass(ClassDesc type, RuntimeMember get, RuntimeMember set) {}
+    record CellClass(ClassDesc type, RuntimeMember get, RuntimeMember set) {}
 }

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.syntax;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
@@ -60,7 +61,15 @@ class ParserTest {
                 "new Counter(1, ) ~ new Counter(1)",
                 "new Counter(1).plus(2).value ~ new Counter(1).plus(2).value",
                 "-new Counter(1).value ~ (-new Counter(1).value)",
-                "new A(new B(a + 1)) ~ new A(new B((a + 1)))"
+                "new A(new B(a + 1)) ~ new A(new B((a + 1)))",
+                "Point { x: 1, y: 2 } ~ Point {x: 1, y: 2}",
+                "Point { x, y, } ~ Point {x, y}",
+                "Point {} ~ Point {}",
+                "Line { head: Point { x }, tail: p } ~ Line {head: Point {x}, tail: p}",
+                "shapes.Point { x: a + 1 }.x ~ shapes.Point {x: (a + 1)}.x",
+                "-Point { x: 1 }.x * 2 ~ ((-Point {x: 1}.x) * 2)",
+                "a == Point { x } ~ (a == Point {x})",
+                "f(Point { x }) ~ f(Point {x})"
             })
     void expressionsFollowThePrecedenceTable(String source, String expectedTree) {
         assertThat(SyntaxPrinter.print(parseExpression(source))).isEqualTo(expectedTree);
@@ -182,13 +191,13 @@ class ParserTest {
 
     @Test
     void laterOperatorsAndKeywordsAreSyntaxErrors() {
-        parse("print(1?);\nmatch x;\nprint(_);");
+        parse("print(1?);\nstart x;\nprint(_);");
 
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly(
                         "expected ')', found '?'",
-                        "expected an expression, found 'match'",
+                        "expected an expression, found 'start'",
                         "expected an expression, found '_'");
     }
 
@@ -206,6 +215,8 @@ class ParserTest {
             delimiterString = " ~ ",
             value = {
                 "let x = 1; ~ let x = 1;",
+                "let _ = find(1 + 2); ~ let _ = find((1 + 2));",
+                "{ let _ = a; } ~ {let _ = a;}",
                 "var speed: f32 = 2.0; ~ var speed: f32 = 2.0;",
                 "const limit = 1 + 2; ~ const limit = (1 + 2);",
                 "const ratio: f32 = 0.5; ~ const ratio: f32 = 0.5;",
@@ -238,7 +249,10 @@ class ParserTest {
                 "if let Err(_) = parse(t) { } ~ if let Err(_) = parse(t) {}",
                 "if let x = a == b { } ~ if let x = (a == b) {}",
                 "if a { } else if let x = b { } else if c { } ~ if a {} elif let x = b {} elif c {}",
-                "let v = if let x = m { x } else { 0 }; ~ let v = if let x = m {x} else {0};"
+                "let v = if let x = m { x } else { 0 }; ~ let v = if let x = m {x} else {0};",
+                "if p == (Point { x }) { } ~ if (p == [Point {x}]) {}",
+                "while p != (Point { x: 1 }).y { } ~ while (p != [Point {x: 1}].y) {}",
+                "let p = Point { x: if a { 1 } else { 2 } }; ~ let p = Point {x: if a {1} else {2}};"
             })
     void statementsAndBlocksHaveTheExpectedShape(String source, String expectedTree) {
         var module = parse(source);
@@ -267,6 +281,307 @@ class ParserTest {
         assertThat(module.items())
                 .singleElement()
                 .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "struct Point { x: f32, y: f32 } ~ struct Point {x: f32, y: f32}",
+                "struct Point { x: f32, y: f32, } ~ struct Point {x: f32, y: f32}",
+                "struct Hero { hp: i32 = 10 + 1, name: string? = null, home: Point } ~ "
+                        + "struct Hero {hp: i32 = (10 + 1), name: string? = null, home: Point}",
+                "struct Slot { item: Option<Option<i32>> } ~ struct Slot {item: Option<Option<i32>>}",
+                "struct Slot { item: Result<(), Option<Monster?>>? } ~ "
+                        + "struct Slot {item: Result<(), Option<Monster?>>?}",
+                "struct Money { cents: i32, fn dollars(self) -> i32 { return self.cents / 100; } } ~ "
+                        + "struct Money {cents: i32 fn dollars(self) -> i32 {return (self.cents / 100);}}",
+                "struct Money { cents: i32 fn add(self, other: Money) -> Money { return other; } fn zero(self) { } } ~ "
+                        + "struct Money {cents: i32 fn add(self, other: Money) -> Money {return other;} "
+                        + "fn zero(self) {}}",
+                "fn f(x: i32, self) { } ~ fn f(x: i32, self) {}"
+            })
+    void structsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    /// A type argument list closes on the first `>` of any token that begins with one, which is split.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "let x: Option<i32> = y; ~ let x: Option<i32> = y;",
+                "let x: Option<i32>= y; ~ let x: Option<i32> = y;",
+                "let x: A<B<i32>> = y; ~ let x: A<B<i32>> = y;",
+                "let x: A<B<i32>>= y; ~ let x: A<B<i32>> = y;",
+                "let x: A<B<C<i32>>> = y; ~ let x: A<B<C<i32>>> = y;",
+                "let x: A<B<C<i32>>>= y; ~ let x: A<B<C<i32>>> = y;",
+                "let x: A<B<C<D<i32>>>>= y; ~ let x: A<B<C<D<i32>>>> = y;",
+                "let x: Result<i32, string>? = y >> 1; ~ let x: Result<i32, string>? = (y >> 1);",
+                "let x: () = y; ~ let x: () = y;"
+            })
+    void typeArgumentsCloseOnTheFirstGreaterSign(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
+    }
+
+    @Test
+    void aSplitTokenKeepsTheSpansOfItsPieces() {
+        var module = parse("let x: A<B<i32>>= y;");
+
+        var declaration = (Statement.VariableDeclaration) module.items().getFirst();
+        var outer = (TypeSyntax.Named) requireNonNull(declaration.type());
+        var inner = (TypeSyntax.Named) outer.arguments().getFirst();
+        assertThat(inner.span()).isEqualTo(new SourceSpan(9, 15));
+        assertThat(outer.span()).isEqualTo(new SourceSpan(7, 16));
+    }
+
+    @Test
+    void aFunctionMayReturnATypeWithArguments() {
+        var module = parse("fn f(a: Option<i32>) -> Result<(), string> { }");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst()))
+                .isEqualTo("fn f(a: Option<i32>) -> Result<(), string> {}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "{ struct P { x: i32 } print(1); } ~ {print(1);}",
+                "fn f() { struct P { x: i32 } print(1); } ~ fn f() {print(1);}",
+                "{ export struct P { x: i32 } print(1); } ~ {print(1);}"
+            })
+    void aStructInsideABlockIsReportedAndSkipped(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).hasSize(1);
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void aStructInsideABlockIsReportedAsATypeNotAtTheTopLevel() {
+        parse("{ struct P { x: i32 } }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("types can only be declared at the top level of a module");
+    }
+
+    @Test
+    void aStructInASnippetIsReportedAndSkipped() {
+        var snippet = parseSnippet("struct P { x: i32 }\n1");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("types can only be declared at the top level of a module");
+        assertThat(snippet.body().trailingExpression()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "enum Direction { North, South } ~ enum Direction {North, South}",
+                "enum Direction { North, South, } ~ enum Direction {North, South}",
+                "enum Outcome { Hit { damage: i32, critical: bool, }, Heal(i32), Miss } ~ "
+                        + "enum Outcome {Hit {damage: i32, critical: bool}, Heal(i32), Miss}",
+                "enum Shape { Rectangle(f32, f32,), Named(string?, Option<i32>) } ~ "
+                        + "enum Shape {Rectangle(f32, f32), Named(string?, Option<i32>)}",
+                "enum Outcome { Miss fn isMiss(self) -> bool { return true; } } ~ "
+                        + "enum Outcome {Miss fn isMiss(self) -> bool {return true;}}",
+                "enum Outcome { Miss, fn isMiss(self) -> bool { return true; } } ~ "
+                        + "enum Outcome {Miss fn isMiss(self) -> bool {return true;}}"
+            })
+    void enumsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void aPositionalFieldIsNamedByItsPositionAndSpansItsType() {
+        var module = parse("enum Shape { Rectangle(f32, string?) }");
+
+        var variant = ((EnumDeclaration) module.items().getFirst()).variants().getFirst();
+        assertThat(variant.form()).isEqualTo(VariantForm.POSITIONAL);
+        assertThat(variant.fields()).extracting(FieldDeclaration::name).containsExactly("0", "1");
+        assertThat(variant.fields().get(1).nameSpan())
+                .isEqualTo(variant.fields().get(1).type().span());
+    }
+
+    @Test
+    void anEnumWithoutVariantsIsReportedAndKept() {
+        var module = parse("enum Empty { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("'Empty' needs at least one variant");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("enum Empty {}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "enum E { A, B { } } print(1); ~ expected an identifier, found '}'",
+                "enum E { A, B() } print(1); ~ expected an identifier, found ')'",
+                "enum E { A, B { x: i32 = 1 } } print(1); ~ expected '}', found '='"
+            })
+    void aVariantWithASyntaxErrorKeepsTheEnumBrokenWithTheVariantsBeforeIt(String source, String message) {
+        var module = parse(source);
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly(message);
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("enum E {A} <broken>");
+    }
+
+    @Test
+    void anEnumMissingItsClosingBraceEndsBeforeTheNextDeclaration() {
+        var module = parse("enum E { A\nenum F { B }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '}', found 'enum'");
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void anExportedEnumIsReportedAndKept() {
+        var module = parse("export enum E { A }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("enum E {A}");
+    }
+
+    @Test
+    void anEnumInABlockIsReportedAndSkipped() {
+        var module = parse("{ enum E { A, B } print(1); }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("types can only be declared at the top level of a module");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("{print(1);}");
+    }
+
+    @Test
+    void aStructWithoutFieldsIsReportedAndKept() {
+        var module = parse("struct Empty { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("'Empty' needs at least one field");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct Empty {}");
+    }
+
+    @Test
+    void aStructWithASyntaxErrorIsKeptBrokenWithTheFieldsBeforeTheError() {
+        var module = parse("struct P { a: i32, b i32, c: { } }\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ':', found identifier 'i32'");
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct P {a: i32} <broken>");
+    }
+
+    @Test
+    void aMethodWithASyntaxErrorIsKeptBrokenWithTheStructAndTheOtherMethods() {
+        var module = parse("struct P { a: i32\n    fn m(self x) { }\n    fn n(self) { }\n}\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ')', found identifier 'x'");
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst()))
+                .isEqualTo("struct P {a: i32 fn m(self) <broken> {} fn n(self) {}}");
+    }
+
+    /// Operator definitions follow the fields or variants, among the methods (milestone 4 design 5).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "struct M { c: i32 operator +(self, o: M) -> M { return o; } } ~ "
+                        + "struct M {c: i32 operator +(self, o: M) -> M {return o;}}",
+                "struct M { c: i32 operator -(self) -> M { return self; } fn f(self) { } "
+                        + "operator <(a: M, self) -> bool { return true; } } ~ "
+                        + "struct M {c: i32 fn f(self) {} operator -(self) -> M {return self;} "
+                        + "operator <(a: M, self) -> bool {return true;}}",
+                "struct M { c: i32, operator *(self, f: f32) -> M { return self; } } ~ "
+                        + "struct M {c: i32 operator *(self, f: f32) -> M {return self;}}",
+                "enum E { A, B operator %(self, o: E) -> E { return o; } } ~ "
+                        + "enum E {A, B operator %(self, o: E) -> E {return o;}}",
+                "struct M { c: i32 operator /(self, o: M, p: M) -> M { return o; } } ~ "
+                        + "struct M {c: i32 operator /(self, o: M, p: M) -> M {return o;}}"
+            })
+    void operatorDefinitionsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void anOperatorDefinitionKeepsTheSpanOfItsOperator() {
+        var module = parse("struct M { c: i32 operator *(self, f: f32) -> M { return self; } }");
+
+        var struct = (StructDeclaration) module.items().getFirst();
+        var operator = struct.operators().getFirst();
+        assertThat(operator.operator()).isEqualTo(TokenKind.STAR);
+        assertThat(operator.operatorSpan()).isEqualTo(new SourceSpan(18, 28));
+        assertThat(operator.span()).isEqualTo(new SourceSpan(18, 64));
+    }
+
+    @Test
+    void anOperatorThatCannotBeDefinedIsReportedAndDroppedWithTheStructKept() {
+        var module =
+                parse("struct M { c: i32\n    operator ==(self, o: M) -> bool { return true; }\n    fn f(self) { }\n}");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("expected '+', '-', '*', '/', '%' or '<', found '=='");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct M {c: i32 fn f(self) {}}");
+    }
+
+    @Test
+    void anOperatorDefinitionNeedsItsReturnType() {
+        var module = parse("struct M { c: i32\n    operator +(self, o: M) { }\n}");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '->', found '{'");
+        assertThat(SyntaxPrinter.print(module.items().getFirst()))
+                .isEqualTo("struct M {c: i32 operator +(self, o: M) <broken> {}}");
+    }
+
+    @Test
+    void anOperatorDefinitionWithABrokenHeaderKeepsItsBody() {
+        var module = parse("struct M { c: i32\n    operator +(self o) -> M { return 1 + ; }\n}");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("expected ')', found identifier 'o'", "expected an expression, found ';'");
+        assertThat(module.items()).hasSize(1);
+    }
+
+    @Test
+    void aStructMissingItsClosingBraceEndsBeforeTheNextDeclaration() {
+        var module = parse("struct P { a: i32\nfn f() { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '}', found 'fn'");
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void anExportedStructIsReportedAndKept() {
+        var module = parse("export struct P { a: i32 }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct P {a: i32}");
     }
 
     @Test
@@ -338,6 +653,58 @@ class ParserTest {
         assertThat(ifExpression.elseBlock()).isNotNull();
     }
 
+    /// In a condition, a `{` after a path opens the body: `Point` is a name, `{ x }` the body, and `{ }` a block
+    /// statement after the `if` (milestone 4 design 1.2).
+    @Test
+    void aBraceAfterAPathInAConditionOpensTheBody() {
+        var module = parse("if p == Point { x } { }");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).extracting(SyntaxPrinter::print).containsExactly("if (p == Point) {x}", "{}");
+    }
+
+    /// A `{` whose first field cannot start a body makes a construction in a condition: it is reported once (E0115)
+    /// and read as if it were in parentheses.
+    @Test
+    void aConstructionInAConditionIsReportedOnceAndReadAsMeant() {
+        var module = parse("if p == Point { x: 0, y } { }\nwhile p == Point { x, y: 1 } { }");
+
+        assertThat(diagnostics)
+                .extracting(diagnostic ->
+                        diagnostic.code() + " at " + diagnostic.location().startOffset())
+                .containsExactly("E0115 at 8", "E0115 at 41");
+        assertThat(module.items())
+                .extracting(SyntaxPrinter::print)
+                .containsExactly("if (p == Point {x: 0, y}) {}", "while (p == Point {x, y: 1}) {}");
+    }
+
+    @Test
+    void aConstructionKeepsTheSpansOfItsPathAndFieldNames() {
+        var construction = (Expression.ConstructionExpression) parseExpression("Point { x: 1, y }");
+
+        assertThat(construction.span()).isEqualTo(new SourceSpan(0, 17));
+        assertThat(construction.path().span()).isEqualTo(new SourceSpan(0, 5));
+        assertThat(construction.initializers())
+                .extracting(FieldInitializer::nameSpan)
+                .containsExactly(new SourceSpan(8, 9), new SourceSpan(14, 15));
+    }
+
+    @Test
+    void aConstructionNeedsFieldNamesAndItsClosingBrace() {
+        parse("let a = Point { 1 };\nlet b = Point { x: 1;");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("expected an identifier, found integer literal", "expected '}', found ';'");
+    }
+
+    @Test
+    void onlyAPathStartsAConstruction() {
+        parse("let a = f() { x };");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ';', found '{'");
+    }
+
     @Test
     void theScrutineeOfAnIfLetEndsBeforeTheBlock() {
         parse("if let x = y { } if let x = ({ y }) { }");
@@ -349,30 +716,152 @@ class ParserTest {
     @CsvSource(
             delimiterString = " ~ ",
             value = {
-                "if let 1 = x { } ~ 8",
-                "if let a.b = x { } ~ 8",
-                "if let Some(y) = x { } ~ 8",
-                "if let Ok(y) | Err(y) = x { } ~ 8",
-                "if let Point { y, .. } = x { } ~ 8",
-                "if let 1 { } ~ 8"
+                "x ~ x",
+                "_ ~ _",
+                "1 ~ 1",
+                "-1 ~ -1",
+                "-2147483648 ~ -2147483648",
+                "0x10 ~ 16",
+                "1.5 ~ 1.5",
+                "-0.0 ~ -0.0",
+                "true ~ true",
+                "\"north\" ~ \"north\"",
+                "null ~ null",
+                "i32.max ~ i32.max",
+                "-f32.infinity ~ -f32.infinity",
+                "1..=5 ~ (1 ..= 5)",
+                "0.0..1.0 ~ (0.0 .. 1.0)",
+                "\"a\"..=\"m\" ~ (\"a\" ..= \"m\")",
+                "i32.min..-1 ~ (i32.min .. -1)",
+                "0..=i32.max ~ (0 ..= i32.max)",
+                "Hero hero ~ Hero hero",
+                "Hero _ ~ Hero _",
+                "string s ~ string s",
+                "Option<Option<i32>> o ~ Option<Option<i32>> o",
+                "Direction.NORTH ~ Direction.NORTH",
+                "a.b ~ a.b",
+                "Point { x, y: 0.0, .. } ~ Point {x, y: 0.0, ..}",
+                "Point { .. } ~ Point {..}",
+                "Point {} ~ Point {}",
+                "Outcome.Hit { damage, } ~ Outcome.Hit {damage}",
+                "Point { x: Some(Hero h), y } ~ Point {x: Some(Hero h), y}",
+                "Some(Some(x)) ~ Some(Some(x))",
+                "Ok() ~ Ok()",
+                "Hit(a, b,) ~ Hit(a, b)",
+                "Outcome.Heal(_) ~ Outcome.Heal(_)",
+                "a | b | c ~ (a | b | c)",
+                "Ok(text) | Err(text) ~ (Ok(text) | Err(text))",
+                "Some(1 | 2) ~ Some((1 | 2))",
+                "Line { head: Point { x: 0, .. }, .. } ~ Line {head: Point {x: 0, ..}, ..}"
             })
-    void anUnsupportedPatternIsReportedOnceAndItsStatementDropped(String source, int column) {
-        var module = parse(source + "\nprint(1);");
+    void everyPatternFormParses(String pattern, String expectedPattern) {
+        var module = parse("if let " + pattern + " = x { }");
 
-        assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
-            assertThat(diagnostic.code()).isEqualTo("E0246");
-            assertThat(diagnostic.location().column()).isEqualTo(column);
-        });
-        assertThat(module.items())
-                .singleElement()
-                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo("print(1);"));
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("if let " + expectedPattern + " = x {}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "match x { 1 => a, _ => b } ~ match x {1 => a, _ => b}",
+                "match x { 1 => a, _ => b, } ~ match x {1 => a, _ => b}",
+                "match x { 1 => { a } _ => { b } } ~ match x {1 => {a}, _ => {b}}",
+                "match x { 1 => { a }, _ => b } ~ match x {1 => {a}, _ => b}",
+                "match x { n if n > 0 => n, _ => 0 } ~ match x {n if (n > 0) => n, _ => 0}",
+                "match x { p if p == Point { x } => 1 } ~ match x {p if (p == Point {x}) => 1}",
+                "match x { Point { x, .. } => x } ~ match x {Point {x, ..} => x}",
+                "match x { } ~ match x {}",
+                "match (Point { x }) { _ => 1 } ~ match [Point {x}] {_ => 1}",
+                "match a + 1 { _ => 1 } ~ match (a + 1) {_ => 1}",
+                "match x { _ => match y { _ => 1 } } ~ match x {_ => match y {_ => 1}}",
+                "let v = match x { _ => 1 }; ~ let v = match x {_ => 1};",
+                "print(match x { _ => 1 }); ~ print(match x {_ => 1});",
+                "if match x { _ => true } { } ~ if match x {_ => true} {}",
+                "{ match x { _ => 1 } } ~ {match x {_ => 1}}",
+                "{ match x { _ => f() } print(1); } ~ {match x {_ => f()} print(1);}"
+            })
+    void matchExpressionsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(1);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
     }
 
     @Test
-    void aPatternWithoutEqualSignIsAMissingEqualSign() {
-        parse("if let x { y = 1; }");
+    void aMatchStartingAStatementIsAStatementWithoutSemicolon() {
+        var module = parse("match x { _ => f() }\nprint(1);");
 
-        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '=', found '{'");
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(2).first().isInstanceOf(Statement.MatchStatement.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "match x { _ => { a } + 1 } ~ expected a pattern, found '+'",
+                "match x { 1 => a 2 => b } ~ expected ',' or '}', found integer literal",
+                "match x { 1 a } ~ expected '=>', found identifier 'a'",
+                "match Point { x } { } ~ expected '=>', found '}'",
+                "match speed; ~ expected '{', found ';'",
+                "if let = x { } ~ expected a pattern, found '='",
+                "if let 1 { } ~ expected '=', found '{'",
+                "if let \"a${b}\" = x { } ~ expected a pattern, found interpolated string",
+                "if let -x = y { } ~ expected a number, found identifier 'x'",
+                "if let 2147483648 = y { } ~ integer literal '2147483648' is out of range for 'i32'",
+                "if let 1.. = y { } ~ expected a pattern, found '='",
+                "if let Hero<i32> = y { } ~ expected an identifier, found '='",
+                "if let Point { x y } = p { } ~ expected ':', ',' or '}', found identifier 'y'",
+                "if let Point { x: 1 y } = p { } ~ expected ',' or '}', found identifier 'y'",
+                "if let Point { 1 } = p { } ~ expected an identifier, '..' or '}', found integer literal",
+                "if let Point { .., x } = p { } ~ expected '}', found ','",
+                "if let Some(x = y { } ~ expected ')', found '='"
+            })
+    void malformedPatternsAndMatchesAreReportedOnce(String source, String message) {
+        parse(source);
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly(message);
+    }
+
+    @Test
+    void aMissingPatternIsReportedAfterThePreviousToken() {
+        parse("if let = x { }");
+
+        assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
+            assertThat(diagnostic.code()).isEqualTo("E0111");
+            assertThat(diagnostic.location().column()).isEqualTo(7);
+        });
+    }
+
+    @Test
+    void aBlockMistakenForAStructPatternIsSkippedToItsClosingBrace() {
+        var module = parse("if let text {\n    print(1);\n}\nprint(2);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ':', ',' or '}', found '('");
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo("print(2);"));
+    }
+
+    @Test
+    void aMatchWithAnErrorInItsArmsIsSkippedToItsClosingBrace() {
+        var module = parse("{\n    match x {\n        + => 1,\n        _ => { 2 }\n    }\n    print(1);\n}");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected a pattern, found '+'");
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo("{print(1);}"));
+    }
+
+    @Test
+    void patternsNestOnlyAsDeeplyAsTheNestingLimitAllows() {
+        var depth = TokenStream.MAXIMUM_NESTING_DEPTH + 1;
+        parse("if let " + "Some(".repeat(depth) + "x" + ")".repeat(depth) + " = y { }\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0105");
     }
 
     @Test
@@ -446,6 +935,18 @@ class ParserTest {
         assertThat(block.statements()).hasSize(2);
     }
 
+    /// A broken `return` is kept with an erroneous value, so that its path still ends there.
+    @Test
+    void aBrokenReturnKeepsItsPlaceWithAnErroneousValue() {
+        var module = parse("{ return 1 +; print(1); }");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
+        var block = ((Statement.BlockStatement) module.items().getFirst()).block();
+        assertThat(block.statements()).hasSize(2);
+        var returnStatement = (Statement.ReturnStatement) block.statements().getFirst();
+        assertThat(returnStatement.value()).isInstanceOf(Expression.ErrorExpression.class);
+    }
+
     @Test
     void aBrokenDeclarationKeepsItsNameWithAnErroneousInitialiser() {
         var module = parse("{ let x = 1 +; print(x); }");
@@ -489,7 +990,7 @@ class ParserTest {
 
     @Test
     void aStatementStartingWithAnUnexpectedTokenIsSkippedWhole() {
-        var module = parse("match 1 + 2;\nprint(3);");
+        var module = parse("start 1 + 2;\nprint(3);");
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
         assertThat(module.items()).hasSize(1);

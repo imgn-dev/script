@@ -1,0 +1,8 @@
+// A function takes structs as parameters, among scalars.
+struct Vec { x: f32, y: f32 }
+
+fn moved(origin: Vec, by: Vec, speed: f32) -> f32 {
+    return origin.x + by.x * speed + origin.y + by.y * speed;
+}
+
+print(moved(Vec { x: 1.0, y: 2.0 }, Vec { x: 0.5, y: 0.25 }, 2.0)); // expect: 4.5

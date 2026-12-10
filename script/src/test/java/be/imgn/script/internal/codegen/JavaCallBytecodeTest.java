@@ -37,7 +37,13 @@ class JavaCallBytecodeTest {
     private static final String SHAPE = PREFIX + "Shape";
     private static final String BOUNDARY = "be/imgn/script/internal/runtime/support/JavaBoundary";
 
+    private static final String RECORD_PREFIX = "be/imgn/script/internal/codegen/RecordFixtures$";
+    private static final String SURVEY = RECORD_PREFIX + "Survey";
+    private static final String MARK = RECORD_PREFIX + "Mark";
+    private static final String PLOT = RECORD_PREFIX + "Plot";
+
     private static final GlobalScope GLOBALS = MemberFixtures.scope();
+    private static final GlobalScope RECORDS = RecordFixtures.scope();
 
     @Test
     void callsAllocateNothingButTheConstructedObject() {
@@ -212,18 +218,188 @@ class JavaCallBytecodeTest {
         assertThat(SandboxAudit.violations(bytes, GLOBALS.javaClasses())).isEmpty();
     }
 
+    /// A record a Java method returns (milestone 4 design 8.2): the result is checked for `null` and stored, then
+    /// each accessor is called in component order, each covered by a handler of its own, and nothing is allocated.
+    /// The scalars of `p` outlive the statement's scope, so they take the first slots and the record the next.
+    @Test
+    void aRecordResultIsCheckedThenReadThroughItsAccessorsInOrder() {
+        var code = codeOf("fn f(survey: Survey) -> f32 { let p = survey.mark(); return p.x + p.y + p.z; }", RECORDS);
+
+        assertThat(invocations(code))
+                .containsExactly(
+                        "INVOKEVIRTUAL " + SURVEY + ".mark()L" + MARK + ";",
+                        "INVOKESTATIC " + BOUNDARY + ".checkReturned(Ljava/lang/Object;)V",
+                        "INVOKEVIRTUAL " + MARK + ".x()F",
+                        "INVOKEVIRTUAL " + MARK + ".y()F",
+                        "INVOKEVIRTUAL " + MARK + ".z()F");
+        assertThat(opcodes(code))
+                .containsSubsequence(
+                        Opcode.INVOKEVIRTUAL,
+                        Opcode.DUP,
+                        Opcode.INVOKESTATIC,
+                        Opcode.ATHROW,
+                        Opcode.ASTORE,
+                        Opcode.ALOAD,
+                        Opcode.INVOKEVIRTUAL,
+                        Opcode.GOTO,
+                        Opcode.INVOKESTATIC,
+                        Opcode.ATHROW,
+                        Opcode.FSTORE_1)
+                .doesNotContain(Opcode.NEW, Opcode.CHECKCAST);
+        var covered = new ArrayList<String>();
+        for (var handler : handlers(code)) {
+            var instructions = instructionsBetween(code, handler.tryStart(), handler.tryEnd());
+            assertThat(instructions).hasSize(1);
+            covered.add(((InvokeInstruction) instructions.getFirst()).name().stringValue());
+        }
+        assertThat(covered).containsExactly("mark", "x", "y", "z");
+    }
+
+    /// A nested record's component is checked for `null` after its accessor; a nullable one is not, and a nullable
+    /// result becomes an `Option`'s tag by a `null` test.
+    @Test
+    void nestedRecordsAreCheckedUnlessNullable() {
+        var plot = codeOf("fn f(survey: Survey) -> f32 { let p = survey.plot(); return p.at.x; }", RECORDS);
+        var maybe = codeOf(
+                "fn f(survey: Survey) -> i32 { return match survey.maybeMark() { Some(_) => 1, None => 0 }; }",
+                RECORDS);
+
+        assertThat(invocations(plot))
+                .containsExactly(
+                        "INVOKEVIRTUAL " + SURVEY + ".plot()L" + PLOT + ";",
+                        "INVOKESTATIC " + BOUNDARY + ".checkReturned(Ljava/lang/Object;)V",
+                        "INVOKEVIRTUAL " + PLOT + ".label()Ljava/lang/String;",
+                        "INVOKESTATIC " + BOUNDARY + ".checkReturned(Ljava/lang/Object;)V",
+                        "INVOKEVIRTUAL " + PLOT + ".at()L" + MARK + ";",
+                        "INVOKESTATIC " + BOUNDARY + ".checkReturned(Ljava/lang/Object;)V",
+                        "INVOKEVIRTUAL " + MARK + ".x()F",
+                        "INVOKEVIRTUAL " + MARK + ".y()F",
+                        "INVOKEVIRTUAL " + MARK + ".z()F",
+                        "INVOKEVIRTUAL " + PLOT + ".next()L" + MARK + ";",
+                        "INVOKEVIRTUAL " + MARK + ".x()F",
+                        "INVOKEVIRTUAL " + MARK + ".y()F",
+                        "INVOKEVIRTUAL " + MARK + ".z()F");
+        assertThat(invocations(maybe)).noneMatch(invocation -> invocation.contains("checkReturned"));
+        assertThat(opcodes(maybe)).contains(Opcode.IFNULL);
+    }
+
+    /// Records read from Java in every position (results, field reads, nullable ones, a mapped call's `Ok`) give
+    /// code that verifies and passes the audit, which accepts the accessors of a struct record.
+    @Test
+    void codeReadingRecordsVerifiesAndPassesTheAudit() {
+        var bytes = compiledBytes("""
+                fn f(survey: Survey, name: string) -> f32 {
+                    let plot = survey.plot();
+                    let next = match plot.next { Some(m) => m.x, None => 0.0 };
+                    let found = match survey.locate(name) { Ok(m) => m.y, Err(_) => 0.0 };
+                    if let Some(w) = survey.waypoint { return w.z; }
+                    return survey.origin.x + survey.mark().y + next + found;
+                }
+                """, RECORDS);
+
+        assertThat(SandboxAudit.violations(bytes, RECORDS.javaClasses())).isEmpty();
+    }
+
+    /// A struct passed to a Java method taking a record (milestone 4 design 8.2): the receiver, then `new R; dup`,
+    /// the scalars, and the canonical constructor, covered by a handler of its own, then the call.
+    @Test
+    void aRecordArgumentIsConstructedUnderAHandlerBeforeTheCall() {
+        var code = codeOf("fn f(survey: Survey, target: vec3) { survey.moveTo(target); }", RECORDS);
+
+        assertThat(invocations(code))
+                .containsExactly(
+                        "INVOKESPECIAL " + MARK + ".<init>(FFF)V",
+                        "INVOKEVIRTUAL " + SURVEY + ".moveTo(L" + MARK + ";)V");
+        assertThat(opcodes(code))
+                .containsSubsequence(
+                        Opcode.ALOAD_0,
+                        Opcode.NEW,
+                        Opcode.DUP,
+                        Opcode.FLOAD_1,
+                        Opcode.FLOAD_2,
+                        Opcode.FLOAD_3,
+                        Opcode.INVOKESPECIAL,
+                        Opcode.GOTO,
+                        Opcode.INVOKESTATIC,
+                        Opcode.ATHROW,
+                        Opcode.INVOKEVIRTUAL);
+        var covered = new ArrayList<String>();
+        for (var handler : handlers(code)) {
+            var instructions = instructionsBetween(code, handler.tryStart(), handler.tryEnd());
+            assertThat(instructions).hasSize(1);
+            covered.add(((InvokeInstruction) instructions.getFirst()).name().stringValue());
+        }
+        assertThat(covered).containsExactly("<init>", "moveTo");
+    }
+
+    /// A nested record is built first, into a hidden local; a nullable one is `null` for `None` and built under a
+    /// test of the tag otherwise; a tag known from a literal needs no test.
+    @Test
+    void nestedAndNullableRecordsAreBuiltFirst() {
+        var plot = codeOf(
+                "fn f(survey: Survey, at: vec3) { survey.survey(Plot { label: \"p\", at: at, next: None }); }",
+                RECORDS);
+        var maybe = codeOf("fn f(survey: Survey, target: Option<vec3>) { survey.aim(target); }", RECORDS);
+        var plain = codeOf("fn f(survey: Survey, target: vec3) { survey.aim(target); survey.aim(None); }", RECORDS);
+
+        assertThat(invocations(plot))
+                .filteredOn(invocation -> !invocation.contains(BOUNDARY))
+                .containsExactly(
+                        "INVOKESPECIAL " + MARK + ".<init>(FFF)V",
+                        "INVOKESPECIAL " + PLOT + ".<init>(Ljava/lang/String;L" + MARK + ";L" + MARK + ";)V",
+                        "INVOKEVIRTUAL " + SURVEY + ".survey(L" + PLOT + ";)V");
+        assertThat(opcodes(plot)).containsSubsequence(Opcode.INVOKESPECIAL, Opcode.ASTORE, Opcode.ACONST_NULL);
+        assertThat(opcodes(maybe))
+                .containsSubsequence(
+                        Opcode.ACONST_NULL, Opcode.ASTORE, Opcode.ILOAD_1, Opcode.IF_ICMPEQ, Opcode.IFEQ, Opcode.NEW);
+        assertThat(opcodes(plain)).doesNotContain(Opcode.IF_ICMPNE, Opcode.IF_ICMPEQ, Opcode.IFNE, Opcode.IFEQ);
+    }
+
+    /// Records built for Java in every position (method, static method and constructor arguments, a mapped call's
+    /// argument, nested and nullable records, field writes, a compound assignment) give code that verifies and
+    /// passes the audit, which accepts the canonical constructor of a struct record.
+    @Test
+    void codeBuildingRecordsVerifiesAndPassesTheAudit() {
+        var bytes = compiledBytes("""
+                fn f(survey: Survey, at: vec3, maybe: Option<vec3>) -> f32 {
+                    survey.moveTo(at);
+                    survey.aim(maybe);
+                    survey.aim(at);
+                    survey.aim(Some(at + vec3(1.0, 1.0, 1.0)));
+                    survey.survey(Plot { label: "p", at: at, next: maybe });
+                    let other = new Survey(at);
+                    let third = Survey.at(vec3(1.0, 2.0, 3.0));
+                    survey.origin = at;
+                    survey.waypoint = maybe;
+                    other.origin += at;
+                    let settled = match third.settle(at) { Ok(x) => x, Err(_) => 0.0 };
+                    return settled;
+                }
+                """, RECORDS);
+
+        assertThat(SandboxAudit.violations(bytes, RECORDS.javaClasses())).isEmpty();
+    }
+
     private static CodeModel codeOf(String text) {
-        var model = ClassFile.of().parse(compiledBytes(text));
+        return codeOf(text, GLOBALS);
+    }
+
+    private static CodeModel codeOf(String text, GlobalScope globals) {
+        var model = ClassFile.of().parse(compiledBytes(text, globals));
         return method(model, "f").code().orElseThrow();
     }
 
     private static byte[] compiledBytes(String text) {
-        var result = Compiler.compile(Source.of("test.script", text), "test", GLOBALS);
+        return compiledBytes(text, GLOBALS);
+    }
+
+    private static byte[] compiledBytes(String text, GlobalScope globals) {
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         var bytes = result.classes().getFirst().classBytes();
-        assertThat(ModuleClassEmitter.classFileApi(GLOBALS.javaClasses()).verify(bytes))
+        assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
                 .isEmpty();
-        assertThat(SandboxAudit.violations(bytes, GLOBALS.javaClasses())).isEmpty();
+        assertThat(SandboxAudit.violations(bytes, globals.javaClasses())).isEmpty();
         return bytes;
     }
 

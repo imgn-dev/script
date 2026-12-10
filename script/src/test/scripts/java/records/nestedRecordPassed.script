@@ -1,0 +1,5 @@
+// A struct that nests structs, a nullable Java class and an 'Option' of a struct is built record by record.
+let probe = new Probe();
+probe.place(Placement { label: "tower", at: vec3(1.0, 2.0, 3.0), owner: new Hero("Aria"), target: Some(vec3(0.0, 1.0, 0.0)) });
+probe.place(Placement { label: "gate", at: vec3(0.0, 0.0, 0.0), owner: null, target: None });
+print(probe.received()); // expect: placed tower at (1.0, 2.0, 3.0), owned by Aria, heading to (0.0, 1.0, 0.0), placed gate at (0.0, 0.0, 0.0), owned by nobody, heading to nowhere

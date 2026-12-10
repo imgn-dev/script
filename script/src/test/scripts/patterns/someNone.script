@@ -1,0 +1,11 @@
+// 'Some(p)' matches a present value whose content matches 'p'; 'None' matches the absent one.
+fn describe(value: Option<i32>) -> string {
+    return match value {
+        Some(0) => "zero",
+        Some(n) => "some ${n}",
+        None => "none",
+    };
+}
+print(describe(Some(0))); // expect: zero
+print(describe(Some(4))); // expect: some 4
+print(describe(None)); // expect: none

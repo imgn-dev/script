@@ -2,6 +2,7 @@ package be.imgn.script.internal.semantics;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
@@ -9,11 +10,15 @@ import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.vm.Dependency;
+import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -114,7 +119,7 @@ class CheckerTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::code)
                 .containsExactly("E0204", "E0204", "E0205", "E0207", "E0207", "E0208", "E0208", "E0206");
-        assertThat(diagnostics.get(6).message()).isEqualTo("a value of type 'unit' cannot be called");
+        assertThat(diagnostics.get(6).message()).isEqualTo("a value of type '()' cannot be called");
     }
 
     @Test
@@ -137,6 +142,20 @@ class CheckerTest {
                         "unknown name 'unknown'",
                         "unknown name 'missing'",
                         "unknown name 'x'");
+    }
+
+    /// A rejected jump leaves its branch erroneous rather than of type `()`, so the branch types are not compared.
+    @Test
+    void aRejectedJumpInAValueIsReportedOnce() {
+        check("while true { let a: i32 = if true { continue; } else { 1 }; let b = if true { 2 } else { break; }; }\n"
+                + "let c: i32 = if true { return; } else { 3 };");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "'continue' cannot leave a block that is used as a value",
+                        "'break' cannot leave a block that is used as a value",
+                        "'return' can only be used inside a function");
     }
 
     @Test
@@ -166,7 +185,7 @@ class CheckerTest {
             value = {
                 "{ let x: i32 = 1.0; } ~ expected a value of type 'i32', found 'f32'",
                 "{ let x: vec = 1; } ~ unknown type 'vec'",
-                "{ let x: vec2 = 1; } ~ 'vec2' is a built-in name that is not supported yet",
+                "{ let x: List = 1; } ~ 'List' is a built-in name that is not supported yet",
                 "{ let x = print(1); } ~ this expression produces no value",
                 "{ let x = 1; let x = 2; } ~ 'x' is already defined in this scope",
                 "{ let math = 1; } ~ 'math' is a built-in name and cannot be redefined",
@@ -183,8 +202,8 @@ class CheckerTest {
                 "{ 1 } ~ expression result is unused",
                 "let x = 1; x = 2; ~ cannot assign to 'x' because it is a 'let' variable",
                 "print(i32); ~ 'i32' is a type, not a value",
-                "print(None); ~ 'None' is a built-in name that is not supported yet",
-                "Some(1); ~ 'Some' is a built-in name that is not supported yet"
+                "print(None); ~ the type of 'None' cannot be inferred here; store it in a typed variable first",
+                "Ok(1); ~ the type of 'Ok' cannot be inferred here; store it in a typed variable first"
             })
     void misusesOfVariablesAndControlFlowHaveTheirOwnDiagnostic(String source, String message) {
         check(source);
@@ -380,6 +399,695 @@ class CheckerTest {
                 .containsExactly("'score' is used before its initialiser runs (through the call of 'step0')");
     }
 
+    /// A method is a function owned by its struct, whose first parameter is `self` of the struct's type; it is bound
+    /// with the functions, at its struct's place in the source, and a call on a value passes the value as `self`.
+    @Test
+    void methodsAreFunctionsOwnedByTheirStruct() {
+        var module = check("""
+                fn first() { }
+                struct Money {
+                    cents: i32
+                    fn plus(self, other: Money) -> Money { return Money { cents: self.cents + other.cents }; }
+                    fn dollars(self) -> i32 { return self.cents / 100; }
+                }
+                fn last(m: Money) -> i32 { return m.dollars(); }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions())
+                .extracting(function -> function.symbol().qualifiedName())
+                .containsExactly("first", "Money.plus", "Money.dollars", "last");
+        var plus = module.functions().get(1);
+        var money = (StructType) plus.symbol().returnType();
+        assertThat(plus.symbol().owner()).isSameAs(money.symbol());
+        assertThat(plus.symbol().parameterTypes()).containsExactly(money, money);
+        assertThat(plus.parameters()).extracting(LocalVariable::name).containsExactly("self", "other");
+        assertThat(money.symbol().methods()).extracting(FunctionSymbol::name).containsExactly("plus", "dollars");
+        assertThat(money.symbol().method("dollars"))
+                .isSameAs(module.functions().get(2).symbol());
+        assertThat(module.functions().getFirst().symbol().owner()).isNull();
+        var returned = (BoundStatement.Return)
+                module.functions().getLast().body().statements().getFirst();
+        var call = (BoundExpression.Call) requireNonNull(returned.value());
+        assertThat(call.function()).isSameAs(money.symbol().method("dollars"));
+        assertThat(call.arguments()).singleElement().isInstanceOf(BoundExpression.LocalRead.class);
+    }
+
+    /// An operator definition is a function of its type, named for its operator and its index among the type's
+    /// definitions (milestone 4 design 5, 7.10), bound in source order with the methods.
+    @Test
+    void operatorDefinitionsAreFunctionsOfTheirType() {
+        var module = check("""
+                struct Meters {
+                    value: f32
+                    operator *(self, factor: f32) -> Meters { return self; }
+                    fn half(self) -> f32 { return self.value / 2.0; }
+                    operator *(factor: f32, self) -> Meters { return self; }
+                    operator -(self) -> Meters { return self; }
+                    operator <(self, other: Meters) -> bool { return self.value < other.value; }
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions())
+                .extracting(function -> function.symbol().name())
+                .containsExactly(
+                        "operator$multiply$0", "half", "operator$multiply$1", "operator$negate$2", "operator$less$3");
+        assertThat(module.functions())
+                .extracting(function -> function.symbol().qualifiedName())
+                .containsExactly(
+                        "Meters.operator *",
+                        "Meters.half",
+                        "Meters.operator *",
+                        "Meters.operator -",
+                        "Meters.operator <");
+        var meters = (StructType) module.functions().getFirst().symbol().returnType();
+        assertThat(meters.symbol().operators())
+                .extracting(OperatorDefinition::operator)
+                .containsExactly(
+                        OverloadableOperator.MULTIPLY,
+                        OverloadableOperator.MULTIPLY,
+                        OverloadableOperator.NEGATE,
+                        OverloadableOperator.LESS);
+        assertThat(module.functions().get(2).symbol().parameterTypes()).containsExactly(BuiltinType.F32, meters);
+        assertThat(meters.symbol().methods()).extracting(FunctionSymbol::name).containsExactly("half");
+    }
+
+    /// An operation on a struct calls the definition whose parameter types are the operands' types, in either
+    /// operand's type; the derived comparisons call `<` with their operands swapped or the result negated.
+    @Test
+    void operationsResolveToTheDefinitionOfTheirOperandTypes() {
+        var module = check("""
+                struct Meters {
+                    value: f32
+                    operator *(self, factor: f32) -> Meters { return self; }
+                    operator <(self, other: Meters) -> bool { return true; }
+                }
+                struct Ratio {
+                    value: f32
+                    operator *(meters: Meters, self) -> f32 { return self.value; }
+                    operator -(self) -> Ratio { return self; }
+                }
+                fn f(m: Meters, r: Ratio) {
+                    let scaled = m * 2.0;
+                    let ratio = m * r;
+                    let less = m < m;
+                    let greater = m > m;
+                    let atMost = m <= m;
+                    let atLeast = m >= m;
+                    let negated = -r;
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var symbols = module.functions().stream().map(BoundFunction::symbol).toList();
+        var initializers = module.functions().getLast().body().statements().stream()
+                .map(statement -> ((BoundStatement.VariableDeclaration) statement).initializer())
+                .toList();
+        var scaled = (BoundExpression.OperatorCall) initializers.get(0);
+        assertThat(scaled.operator()).isSameAs(symbols.get(0));
+        assertThat(scaled.type().displayName()).isEqualTo("Meters");
+        var ratio = (BoundExpression.OperatorCall) initializers.get(1);
+        assertThat(ratio.operator()).isSameAs(symbols.get(2));
+        assertThat(ratio.type()).isEqualTo(BuiltinType.F32);
+        assertThat(initializers.subList(2, 6))
+                .extracting(
+                        call -> ((BoundExpression.OperatorCall) call).swapped(),
+                        call -> ((BoundExpression.OperatorCall) call).negated(),
+                        BoundExpression::type)
+                .containsExactly(
+                        tuple(false, false, BuiltinType.BOOL),
+                        tuple(true, false, BuiltinType.BOOL),
+                        tuple(true, true, BuiltinType.BOOL),
+                        tuple(false, true, BuiltinType.BOOL));
+        var negated = (BoundExpression.UnaryOperatorCall) initializers.get(6);
+        assertThat(negated.operator()).isSameAs(symbols.get(3));
+    }
+
+    /// `a op= b` with an operator definition is `a = a op b`.
+    @Test
+    void aCompoundAssignmentWithAnOperatorDefinitionStoresItsCall() {
+        var module = check("""
+                struct Money {
+                    cents: i32
+                    operator +(self, other: Money) -> Money { return other; }
+                }
+                fn f(m: Money) {
+                    var total = m;
+                    total += m;
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var assignment = (BoundStatement.Assignment)
+                module.functions().getLast().body().statements().get(1);
+        var call = (BoundExpression.OperatorCall) assignment.value();
+        assertThat(call.operator()).isSameAs(module.functions().getFirst().symbol());
+        assertThat(call.left())
+                .isInstanceOfSatisfying(
+                        BoundExpression.LocalRead.class,
+                        read -> assertThat(read.variable()).isSameAs(assignment.variable()));
+        assertThat(call.swapped()).isFalse();
+    }
+
+    /// Constants and defaults are folded on demand, so their order in the source does not matter, as long as
+    /// top-level code uses a constant only after its declaration.
+    @Test
+    void constantsAndDefaultsFoldWhateverTheirOrder() {
+        var module = check("""
+                const total = Config {}.size + Config {}.origin.x;
+                struct Config { size: i32 = base * 2, origin: Point = corner }
+                struct Point { x: i32, y: i32 }
+                const base = 4;
+                const corner = Point { x: base, y: 1 };
+                print(total);
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var statement = (BoundStatement.ExpressionStatement) module.statements().getLast();
+        var print = (BoundExpression.Print) statement.expression();
+        assertThat(print.argument())
+                .isEqualTo(
+                        new BoundExpression.IntegerLiteral(12, print.argument().span()));
+    }
+
+    /// Types are declared before anything else, so a type may be named before its declaration, by a function or by
+    /// another type's field.
+    @Test
+    void fieldTypesAreResolvedAndTypesAreInScopeBeforeTheirDeclaration() {
+        var module = check("""
+                fn draw(line: Line) { }
+                struct Line { head: Point, tail: Point, label: string?, visible: bool }
+                struct Point { x: f32, y: f32 }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var line = (StructType)
+                module.functions().getFirst().symbol().parameterTypes().getFirst();
+        assertThat(line.symbol().fields())
+                .extracting(FieldSymbol::name, field -> field.type().displayName())
+                .containsExactly(
+                        tuple("head", "Point"),
+                        tuple("tail", "Point"),
+                        tuple("label", "string?"),
+                        tuple("visible", "bool"));
+        var point = (StructType) requireNonNull(line.symbol().field("head")).type();
+        assertThat(point).isEqualTo(requireNonNull(line.symbol().field("tail")).type());
+        assertThat(point.symbol().fields())
+                .extracting(FieldSymbol::type)
+                .containsExactly(BuiltinType.F32, BuiltinType.F32);
+        assertThat(point.symbol().origin()).isEqualTo(new TypeOrigin.ModuleOrigin("test"));
+    }
+
+    @Test
+    void aModuleTypeHidesADeclaredClassOfTheSameName() {
+        var definitions = new EngineDefinitions.Builder();
+        definitions.declareClass(TypeFixtures.HERO);
+        var globals = new GlobalState(definitions.build()).scope();
+
+        var module = check("struct Hero { name: string }\nfn greet(hero: Hero) { }", globals);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions().getFirst().symbol().parameterTypes().getFirst())
+                .isInstanceOfSatisfying(
+                        StructType.class, type -> assertThat(type.displayName()).isEqualTo("Hero"));
+    }
+
+    /// A type that cannot have a layout resolves to the error type, so that its uses report nothing more.
+    @Test
+    void theUsesOfAnErroneousTypeReportNothingMore() {
+        var module = check("""
+                struct Node { next: Node }
+                struct Holder { node: Node }
+                fn f(holder: Holder) { let x: i32 = holder; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "'Node' contains itself through 'next' (Node); a struct or sum type cannot contain itself");
+        assertThat(module.functions().getFirst().symbol().parameterTypes()).containsExactly(BuiltinType.ERROR);
+    }
+
+    /// Each cycle is reported once, on the struct declared first among those of the cycle, with its path from that
+    /// struct; a struct that only leads into a cycle is not reported.
+    @Test
+    void eachCycleIsReportedOnceOnItsFirstDeclaredStruct() {
+        check("""
+                struct Entry { a: A }
+                struct B { a: A, again: A }
+                struct A { b: B, inner: A }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "'B' contains itself through 'a' (A), then 'b' (B); a struct or sum type cannot contain itself",
+                        "'A' contains itself through 'inner' (A); a struct or sum type cannot contain itself");
+    }
+
+    @Test
+    void aParameterTakesOneSlotPerScalarOfItsType() {
+        var parameters = new StringJoiner(", ");
+        for (var index = 0; index < 85; index++) {
+            parameters.add("p" + index + ": Triple");
+        }
+        var declaration = "struct Triple { a: i32, b: f32, c: string? }\n";
+
+        check(declaration + "fn atLimit(" + parameters + ") { }");
+        assertThat(diagnostics).isEmpty();
+
+        check(declaration + "fn overLimit(" + parameters + ", last: bool) { }");
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("function 'overLimit' needs 256 parameter slots, the limit is 255");
+    }
+
+    /// A construction keeps its initialisers in written order, their evaluation order, then appends the defaults of
+    /// the omitted fields in declaration order (milestone 4 design 1.2).
+    @Test
+    void aConstructionKeepsTheWrittenOrderAndAppendsTheDefaults() {
+        var module = check("""
+                struct Spawn { x: i32, count: i32 = 5, z: f32, label: string? = null }
+                fn f() { let spawn = Spawn { z: 1.0, x: 2 }; }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var construction = (BoundExpression.StructConstruction) initializerOfFirstStatement(module);
+        assertThat(construction.type().displayName()).isEqualTo("Spawn");
+        assertThat(construction.values())
+                .extracting(value -> value.field().name())
+                .containsExactly("z", "x", "count", "label");
+        assertThat(construction.values())
+                .extracting(BoundFieldValue::value)
+                .extracting(CheckerTest::literalValue)
+                .containsExactly(1.0f, 2, 5, null);
+    }
+
+    /// A default is folded, and may use a constant declared after it (milestone 4 design 1.8).
+    @Test
+    void aDefaultIsFoldedAndMayUseALaterConstant() {
+        var module = check("""
+                fn f(spawn: Spawn) { }
+                struct Spawn { count: i32 = base * 2, name: string = "n${base}" }
+                const base = 4;
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var spawn = (StructType)
+                module.functions().getFirst().symbol().parameterTypes().getFirst();
+        assertThat(spawn.symbol().fields())
+                .extracting(FieldSymbol::defaultValue)
+                .extracting(CheckerTest::literalValue)
+                .containsExactly(8, "n4");
+    }
+
+    /// A default of a struct type folds into a struct constant, with the defaults of the struct it builds, even when
+    /// that struct is declared later.
+    @Test
+    void aStructTypedDefaultIsAStructConstant() {
+        var module = check("""
+                struct Holder { inner: Inner = Inner {} }
+                struct Inner { x: i32 = 1 }
+                fn f(holder: Holder) { }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var holder = (StructType)
+                module.functions().getFirst().symbol().parameterTypes().getFirst();
+        var inner = requireNonNull(holder.symbol().field("inner"));
+        assertThat(inner.defaultValue())
+                .isInstanceOfSatisfying(
+                        BoundExpression.CompoundConstant.class,
+                        constant -> assertThat(constant.scalars()).containsExactly(1));
+    }
+
+    /// A construction in a constant's initialiser folds with the defaults it uses, which are folded first.
+    @Test
+    void aConstructionInAConstantFoldsWithItsDefaults() {
+        var module = check("""
+                struct Point { x: i32 = 1 }
+                const c = Point {}.x;
+                print(c);
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var statement = (BoundStatement.ExpressionStatement) module.statements().getLast();
+        var print = (BoundExpression.Print) statement.expression();
+        assertThat(print.argument())
+                .isEqualTo(
+                        new BoundExpression.IntegerLiteral(1, print.argument().span()));
+    }
+
+    @Test
+    void fieldReadsNestAtAnyDepth() {
+        var module = check("""
+                struct Point { x: f32, y: f32 }
+                struct Body { position: Point, mass: f32 }
+                fn f(body: Body) -> f32 { return body.position.x; }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var returned = (BoundStatement.Return)
+                module.functions().getFirst().body().statements().getFirst();
+        var outer = (BoundExpression.FieldRead) requireNonNull(returned.value());
+        assertThat(outer.field().name()).isEqualTo("x");
+        assertThat(outer.type()).isEqualTo(BuiltinType.F32);
+        var inner = (BoundExpression.FieldRead) outer.target();
+        assertThat(inner.field().name()).isEqualTo("position");
+        assertThat(inner.target()).isInstanceOf(BoundExpression.LocalRead.class);
+    }
+
+    /// A field store keeps the variable at its root and the path of fields; a compound assignment stores the
+    /// operation on the field's value (milestone 4 design 1.4).
+    @Test
+    void aFieldStoreHasARootVariableAndAPath() {
+        var module = check("""
+                struct Point { x: f32, y: f32 }
+                struct Body { position: Point, mass: f32 }
+                var world = Body { position: Point { x: 0.0, y: 0.0 }, mass: 1.0 };
+                fn f() {
+                    var body = world;
+                    body.position.x += 1.0;
+                    world.mass = 2.0;
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var statements = module.functions().getFirst().body().statements();
+        var local = (BoundStatement.FieldStore) statements.get(1);
+        assertThat(local.place().root())
+                .isInstanceOfSatisfying(
+                        FieldPlace.PlaceRoot.LocalRoot.class,
+                        root -> assertThat(root.variable().name()).isEqualTo("body"));
+        assertThat(local.place().path()).extracting(FieldSymbol::name).containsExactly("position", "x");
+        var operation = (BoundExpression.Binary) local.value();
+        assertThat(operation.operator()).isEqualTo(BoundBinaryOperator.F32_ADD);
+        assertThat(operation.left()).isInstanceOf(BoundExpression.FieldRead.class);
+        var moduleVariable = (BoundStatement.FieldStore) statements.get(2);
+        assertThat(moduleVariable.place().root())
+                .isInstanceOfSatisfying(
+                        FieldPlace.PlaceRoot.ModuleVariableRoot.class,
+                        root -> assertThat(root.variable().name()).isEqualTo("world"));
+        assertThat(moduleVariable.place().path()).extracting(FieldSymbol::name).containsExactly("mass");
+        assertThat(moduleVariable.value()).isInstanceOf(BoundExpression.FloatLiteral.class);
+    }
+
+    @Test
+    void equalityOfTwoStructValuesComparesThem() {
+        var module = check("""
+                struct Point { x: f32, y: f32 }
+                fn f(a: Point, b: Point) -> bool { return a == b && a != b; }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var returned = (BoundStatement.Return)
+                module.functions().getFirst().body().statements().getFirst();
+        var both = (BoundExpression.Binary) requireNonNull(returned.value());
+        assertThat(both.left())
+                .isInstanceOfSatisfying(
+                        BoundExpression.CompoundEquality.class,
+                        equality -> assertThat(equality.negated()).isFalse());
+        assertThat(both.right())
+                .isInstanceOfSatisfying(
+                        BoundExpression.CompoundEquality.class,
+                        equality -> assertThat(equality.negated()).isTrue());
+    }
+
+    @Test
+    void structsOfDifferentTypesCannotBeCompared() {
+        check("""
+                struct Point { x: f32 }
+                struct Size { x: f32 }
+                fn f(a: Point, b: Size) -> bool { return a == b; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("operator '==' cannot be applied to 'Point' and 'Size'");
+    }
+
+    /// The initialisers of a construction whose path names no struct are still bound, for their own errors.
+    @Test
+    void aConstructionOfAnUnknownTypeStillBindsItsValues() {
+        check("""
+                fn f() { let p = Pont { x: missing }; let q = i32 { }; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "unknown type 'Pont'",
+                        "unknown name 'missing'",
+                        "'i32' cannot be constructed: it is not a struct");
+    }
+
+    @Test
+    void theFieldsOfAModuleLetCannotBeAssigned() {
+        check("""
+                struct Point { x: i32 }
+                let origin = Point { x: 1 };
+                fn f() { origin.x = 2; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("cannot assign to 'origin.x' because 'origin' is a 'let' variable");
+    }
+
+    /// Storing into a field of a module variable uses the variable, so a call that does so before its initialiser
+    /// runs is reported (design 2.2).
+    @Test
+    void aFieldStoreInAModuleVariableIsAUseOfIt() {
+        check("""
+                struct Point { x: i32 }
+                fn reset() { origin.x = 0; }
+                reset();
+                var origin = Point { x: 1 };
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("'origin' is used before its initialiser runs (through the call of 'reset')");
+    }
+
+    /// A block without a trailing value whose end cannot be reached has the type `never`; a placeholder value keeps
+    /// its own type (milestone 4 design 3.5).
+    @Test
+    void aBlockThatCannotCompleteWithoutAValueHasTheTypeNever() {
+        var module = check("""
+                fn f(c: bool) -> i32 {
+                    let a = { return 1; };
+                    let b = { return 2; 3 };
+                }
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("W0002");
+        assertThat(module.functions().getFirst().body().statements())
+                .extracting(statement -> ((BoundStatement.VariableDeclaration) statement)
+                        .variable()
+                        .type())
+                .containsExactly(NeverType.NEVER, BuiltinType.I32);
+    }
+
+    /// An `if` ignores its branches of type `never`, and has that type only when all of them have it.
+    @Test
+    void anIfTakesTheTypeOfItsBranchesThatComplete() {
+        var module = check("""
+                fn f(c: bool) -> i32 {
+                    let a = if c { 1 } else { return 0; };
+                    let b = if c { return 1; } else { "b" };
+                    let d = if c { return 1; } else { return 2; };
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions().getFirst().body().statements())
+                .extracting(statement -> ((BoundStatement.VariableDeclaration) statement)
+                        .variable()
+                        .type())
+                .containsExactly(BuiltinType.I32, BuiltinType.STRING, NeverType.NEVER);
+    }
+
+    /// A script `Result` is an ordinary value, which can be stored, passed on and returned.
+    @Test
+    void aScriptResultCanBePassedOn() {
+        check("""
+                fn inner(r: Result<i32, string>) -> Result<i32, string> { return r; }
+                fn outer(r: Result<i32, string>) -> Result<i32, string> {
+                    let kept = inner(r);
+                    return inner(kept);
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void someTakesTheTypeOfItsValue() {
+        var module = check("let a = Some(1);\nlet b = Some();\nlet c = Some(Some(\"x\"));");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.statements())
+                .extracting(statement -> ((BoundStatement.ModuleVariableDeclaration) statement)
+                        .variable()
+                        .type()
+                        .displayName())
+                .containsExactly("Option<i32>", "Option<()>", "Option<Option<string>>");
+    }
+
+    /// `None`, `Ok` and `Err` take their type from every position that expects one (milestone 4 design 3.4): a
+    /// written type, an argument of a script function, a method or a variant, a field of a construction, a
+    /// `return`, an assignment, a constant, a field's default, the other operand of `==`, the branches of an `if`,
+    /// the value of a block, and the argument of `Some`, `Ok` and `Err`.
+    @Test
+    void builtInVariantsTakeTheirTypeFromEveryPositionThatExpectsOne() {
+        var module = check("""
+                struct Holder {
+                    value: Option<i32> = None
+                    fn take(self, other: Option<string>) -> bool { return true; }
+                }
+                enum Wrapped { One(Result<i32, string>) }
+                const NOTHING: Option<bool> = None;
+                fn take(r: Result<f32, bool>) -> bool { return true; }
+                fn give() -> Result<(), i32> { return Err(1); }
+                fn f(c: bool) {
+                    var a: Option<i32> = None;
+                    a = None;
+                    let b = take(Ok(1.0));
+                    let d = Holder { value: None };
+                    let e = d.take(None);
+                    let g = Wrapped.One(Err("no"));
+                    let h = a == None;
+                    let i: Result<i32, string> = if c { Ok(1) } else { { Err("x") } };
+                    let j: Result<Option<string>, ()> = Ok(None);
+                    keep(i, j);
+                }
+                fn keep(i: Result<i32, string>, j: Result<Option<string>, ()>) {}
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(builtInVariantTypes(module))
+                .containsExactly(
+                        "Result<(), i32>",
+                        "Option<i32>",
+                        "Option<i32>",
+                        "Result<f32, bool>",
+                        "Option<i32>",
+                        "Option<string>",
+                        "Result<i32, string>",
+                        "Option<i32>",
+                        "Result<i32, string>",
+                        "Result<i32, string>",
+                        "Result<Option<string>, ()>",
+                        "Option<string>");
+    }
+
+    /// An `if` without an expected type gives its branches the type of the first one that has a type of its own;
+    /// `==` gives an operand the type of the other one, whichever side needs it.
+    @Test
+    void anIfOrAnEqualityWithoutAnExpectedTypeTakesItFromAnotherBranchOrOperand() {
+        var module = check("""
+                fn f(c: bool) {
+                    let a = if c { None } else if c { Some(1) } else { None };
+                    let b = None == Some("x");
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(builtInVariantTypes(module))
+                .containsExactly("Option<i32>", "Option<i32>", "Option<i32>", "Option<string>", "Option<string>");
+    }
+
+    /// Without an expected type, or with one that is neither an `Option` nor a `Result`, `None`, `Ok` and `Err`
+    /// cannot be inferred (E0262), and an operand of arithmetic has none; `Ok()` holds `()` (E0210).
+    @Test
+    void builtInVariantsWithoutAnExpectedTypeCannotBeInferred() {
+        check("""
+                fn f(c: bool) {
+                    let a = if c { None } else { None };
+                    let b: i32 = None;
+                    let d: Option<i32> = Ok(1);
+                    let e = 1 + None;
+                    let g: Result<i32, string> = Ok();
+                    let h: Unknown = Err(1);
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple("E0262", "the type of 'Ok' cannot be inferred here; store it in a typed variable first"),
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple("E0210", "expected a value of type 'i32', found '()'"),
+                        tuple("E0229", "unknown type 'Unknown'"),
+                        tuple("W0006", "'g' holds a Result that is never read; its error is ignored"));
+    }
+
+    /// An `Option` written or inferred in code holds its payload's scalars and a tag, at most 127 in all (milestone 4
+    /// design 1.7): a payload of 126 scalars fits, one of 127 does not.
+    @ParameterizedTest
+    @CsvSource({"126, ''", "127, E0258"})
+    void anOptionFitsTheScalarLimitUpToAPayloadOf126Scalars(int payloadScalars, String expectedCode) {
+        var fields = new StringJoiner(", ");
+        var values = new StringJoiner(", ");
+        for (var index = 0; index < payloadScalars; index++) {
+            fields.add("f" + index + ": i32");
+            values.add("f" + index + ": 0");
+        }
+        check("struct Wide { " + fields + " }\n"
+                + "let written: Option<Wide> = None;\n"
+                + "let inferred = Some(Wide { " + values + " });\n");
+
+        var expectedCodes = expectedCode.isEmpty() ? List.<String>of() : List.of(expectedCode, expectedCode);
+        assertThat(diagnostics).extracting(Diagnostic::code).isEqualTo(expectedCodes);
+    }
+
+    /// Returns the types of the constructions of built-in variants in `module`, its functions (methods included) in
+    /// source order, then its top-level statements, each in tree order.
+    private static List<String> builtInVariantTypes(BoundModule module) {
+        var types = new ArrayList<String>();
+        var walker = new BoundTreeWalker(_ -> {}, expression -> {
+            if (expression instanceof BoundExpression.VariantConstruction construction
+                    && !(construction.type() instanceof SumType)) {
+                types.add(construction.type().displayName());
+            }
+        });
+        for (var function : module.functions()) {
+            function.body().statements().forEach(walker::walk);
+        }
+        module.statements().forEach(walker::walk);
+        return types;
+    }
+
+    /// Returns the value of a literal: `null` for the `null` literal.
+    private static @Nullable Object literalValue(@Nullable BoundExpression literal) {
+        return switch (requireNonNull(literal)) {
+            case BoundExpression.IntegerLiteral integer -> integer.value();
+            case BoundExpression.FloatLiteral floatingPoint -> floatingPoint.value();
+            case BoundExpression.StringLiteral string -> string.value();
+            case BoundExpression.NullLiteral _ -> null;
+            default -> throw new IllegalArgumentException("not a literal: " + literal);
+        };
+    }
+
+    private static BoundExpression initializerOfFirstStatement(BoundModule module) {
+        var declaration = (BoundStatement.VariableDeclaration)
+                module.functions().getFirst().body().statements().getFirst();
+        return declaration.initializer();
+    }
+
     /// The dependencies are the global definitions the module resolved, each once, in the order of their first use,
     /// with the signature the checker saw (design 4.2); a name that resolves to the module's own declaration, or a
     /// namespace on the way to a definition, is not one.
@@ -405,6 +1113,283 @@ class CheckerTest {
                         new Dependency("bonus", new ConstantSignature(BuiltinType.F32, 0.5f)),
                         new Dependency("character.current.level", new VariableSignature(BuiltinType.I32, true)),
                         new Dependency("gold", new VariableSignature(BuiltinType.I32, false)));
+    }
+
+    /// `if let` accepts every pattern (milestone 4 design 4.5); one that cannot match the scrutinee is reported once,
+    /// on the pattern.
+    @ParameterizedTest
+    @CsvSource({
+        "1, E0210",
+        "a.b, E0229",
+        "Some(y), E0210",
+        "Ok(y) | Err(y), E0210",
+        "'Point { y, .. }', E0229",
+        "Hero hero, E0229",
+        "Ok(1), E0210",
+        "Ok(), E0210",
+        "'Ok(a, b)', E0210"
+    })
+    void anIfLetPatternThatCannotMatchItsScrutineeIsReportedOnce(String pattern, String code) {
+        check("let x: string? = \"a\";\nif let " + pattern + " = x { }");
+
+        assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
+            assertThat(diagnostic.code()).isEqualTo(code);
+            assertThat(diagnostic.location().line()).isEqualTo(2);
+            assertThat(diagnostic.location().column()).isEqualTo(8);
+        });
+    }
+
+    @Test
+    void thePatternOfAnIfLetOverAnErroneousScrutineeReportsNothing() {
+        check("if let 1 = missing { }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple("E0201", "unknown name 'missing'"));
+    }
+
+    /// `if let Ok(x) = r` is a pattern match, over a stored `Result` as over a mapped call, whose `Ok` matches the
+    /// call's outcome; a name over a nullable value matches only a non-null value, which it binds without `?`
+    /// (milestone 4 design 4.3).
+    @Test
+    void anIfLetKeepsMilestoneThreesFormsByMeaning() {
+        var module = check("""
+                fn f(lookup: Lookup, stored: Result<i32, string>, box: Box?) {
+                    if let Ok(x) = stored { }
+                    if let Ok(found) = lookup.find(1) { }
+                    if let b = box { }
+                }
+                """, MemberFixtures.mappingScope());
+
+        assertThat(diagnostics).isEmpty();
+        var conditions = module.functions().getFirst().body().statements().stream()
+                .map(statement -> (BoundCondition.PatternMatch)
+                        ((BoundStatement.If) statement).arms().getFirst().condition())
+                .toList();
+        var okPattern = (BoundPattern.Variant) conditions.getFirst().pattern();
+        assertThat(okPattern.type()).isEqualTo(new ResultType(BuiltinType.I32, BuiltinType.STRING));
+        assertThat(okPattern.tag()).isEqualTo(BuiltinVariants.OK_TAG);
+        assertThat(conditions.getFirst().bindings()).singleElement().satisfies(binding -> {
+            assertThat(binding.name()).isEqualTo("x");
+            assertThat(binding.type()).isEqualTo(BuiltinType.I32);
+        });
+        var outcome = (BoundPattern.Variant) conditions.get(1).pattern();
+        assertThat(outcome.type()).isEqualTo(conditions.get(1).head().type());
+        assertThat(outcome.tag()).isEqualTo(BuiltinVariants.OK_TAG);
+        assertThat(conditions.get(1).bindings())
+                .singleElement()
+                .extracting(LocalVariable::name)
+                .isEqualTo("found");
+        var nonNull = (BoundPattern.Binding) conditions.get(2).pattern();
+        assertThat(nonNull.nonNull()).isTrue();
+        assertThat(nonNull.local().type())
+                .isEqualTo(NullableType.nonNullBase(conditions.get(2).head().type()));
+    }
+
+    /// The variables an `if let` pattern binds are in scope in its arm's block only.
+    @Test
+    void theBindingsOfAnIfLetPatternAreInScopeInItsBlockOnly() {
+        check("""
+                struct Point { x: i32, y: i32 }
+                fn f(o: Option<Point>) -> i32 {
+                    if let Some(Point { x, y }) = o {
+                        return x + y;
+                    }
+                    return x;
+                }
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("unknown name 'x'");
+    }
+
+    /// Every `match` and `if let` of the module gets a result of the pattern analysis, in source order, whether it
+    /// lies in a function or at the top level (milestone 4 design 4.6).
+    @Test
+    void thePatternResultsFollowTheSourceOrder() {
+        var module = check("""
+                let before = match 1 { 0 => "zero", _ => "other" };
+                fn f(o: Option<i32>, n: Entity?) -> i32 {
+                    if let Some(x) = o { return x; }
+                    if let entity = n { return 1; }
+                    return match o { Some(x) => x, None => 0 };
+                }
+                let after = match 2 { _ => 3 };
+                """, TypeFixtures.scopeDeclaring(TypeFixtures.NAMED, TypeFixtures.ENTITY));
+
+        assertThat(diagnostics).isEmpty();
+        var results = module.patterns();
+        assertThat(results.nodes())
+                .extracting(node -> node.getClass().getSimpleName())
+                .containsExactly("MatchValue", "PatternMatch", "PatternMatch", "MatchValue", "MatchValue");
+        assertThat(results.nodes())
+                .allSatisfy(node ->
+                        assertThat(requireNonNull(results.get(node)).checked()).isTrue());
+    }
+
+    /// The patterns are analysed even when the module has other errors.
+    @Test
+    void thePatternsOfAModuleWithATypeErrorAreAnalysed() {
+        check("""
+                let wrong: i32 = "a";
+                fn f(b: bool) -> i32 { return match b { true => 1 }; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0210", "expected a value of type 'i32', found 'string'"),
+                        tuple("E0269", "this 'match' does not cover every value: missing case 'false'"));
+    }
+
+    /// The statement rule (milestone 4 design 3.3) holds in every position whose value is discarded: only a call, a
+    /// block, an `if` or a `match` may stand there (E0206), and a call of a `Result` is not discarded (E0248).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "1 + 2; ~ E0206",
+                "{ 1 + 2 } ~ E0206",
+                "if true { 1 } ~ E0206",
+                "if true { print(1) } else { 2 } ~ E0206",
+                "match true { true => 1, false => print(2) } ~ E0206",
+                "match true { true => { 1 }, false => {} } ~ E0206",
+                "match 1 { 1 => match true { _ => 2 }, _ => {} } ~ E0206",
+                "Some(1); ~ E0206",
+                "load(); ~ E0248",
+                "(load()); ~ E0248",
+                "{ load() } ~ E0248",
+                "if true { load() } ~ E0248",
+                "if true { print(1) } else { load() } ~ E0248",
+                "match 1 { 1 => load(), _ => {} } ~ E0248",
+                "match 1 { 1 => { load() }, _ => {} } ~ E0248",
+                "match 1 { 1 => if true { load() }, _ => {} } ~ E0248"
+            })
+    void theStatementRuleHoldsInEveryDiscardedPosition(String statement, String code) {
+        check("fn load() -> Result<i32, string> { return Ok(1); }\n" + statement);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly(code);
+    }
+
+    @Test
+    void aDiscardedResultNamesTheCalleeAndWhatItCanFailWith() {
+        check("""
+                struct Save {
+                    slot: i32
+                    fn load(self) -> Result<i32, Option<string>> { return Ok(self.slot); }
+                }
+                fn store() -> Result<(), string> { return Ok(); }
+                store();
+                Save { slot: 1 }.load();
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "the result of 'store' is discarded; it can fail with 'string'",
+                        "the result of 'load' is discarded; it can fail with 'Option<string>'");
+    }
+
+    @Test
+    void aCallWhoseValueOnlyContainsAResultMayBeDiscarded() {
+        check("""
+                struct Attempt { outcome: Result<i32, string> }
+                fn attempt() -> Attempt { return Attempt { outcome: Ok(1) }; }
+                fn maybe() -> Option<Result<i32, string>> { return None; }
+                attempt();
+                maybe();
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    /// A syntax error in a returned value is the only error: the broken `return` still ends its path, so the
+    /// function is not also reported as missing a value (E0222).
+    @Test
+    void aBrokenReturnStillEndsItsPath() {
+        check("""
+                fn sum(x: i32) -> i32 { return x +; }
+                fn pick(x: i32) -> i32 { return match x { 1 + 1 => 1, _ => 4 }; }
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101", "E0102");
+    }
+
+    /// At the end of a function that returns a value, a discarded `Result` is one mistake: a missing `return`
+    /// (E0223) when the end can be reached, else the discarded result itself.
+    @Test
+    void aResultDiscardedAtTheEndOfAFunctionReturningAValueIsReportedOnce() {
+        check("""
+                fn load() -> Result<i32, string> { return Ok(1); }
+                fn reload() -> Result<i32, string> { load() }
+                fn never() -> Result<i32, string> {
+                    return load();
+                    load()
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0223", "use 'return' to return a value from a function"),
+                        tuple("W0002", "unreachable code"),
+                        tuple("E0248", "the result of 'load' is discarded; it can fail with 'string'"));
+    }
+
+    @Test
+    void letUnderscoreDiscardsAnyValue() {
+        var module = check("""
+                fn load() -> Result<i32, string> { return Ok(1); }
+                let _ = load();
+                let _ = 1 + 2;
+                let _ = Some(1);
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.statements())
+                .extracting(statement -> statement.getClass().getSimpleName())
+                .containsExactly("Discard", "Discard", "Discard");
+    }
+
+    @Test
+    void letUnderscoreNeedsAValueAndTakesNoType() {
+        check("""
+                let _ = print(1);
+                let _: i32 = 1;
+                var _ = 1;
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102", "E0102", "E0213");
+    }
+
+    /// A `let` or `var` local of a `Result` type that nothing reads is W0006; assigning it is not reading it, a read
+    /// in unreachable code is, and a module variable, a parameter or a pattern binding is not such a local.
+    @Test
+    void anUnreadResultLocalIsReportedOnItsName() {
+        check("""
+                fn load() -> Result<i32, string> { return Ok(1); }
+                let atTop = load();
+                fn f(parameter: Result<i32, string>, nested: Option<Result<i32, string>>) {
+                    let unread = load();
+                    var assigned = load();
+                    assigned = load();
+                    let read = load();
+                    print(read == Ok(1));
+                    if let Some(inner) = nested { }
+                    let notAResult = 1;
+                }
+                fn g() -> i32 {
+                    let readLate = load();
+                    return 1;
+                    print(readLate == Ok(1));
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("W0002", "unreachable code"),
+                        tuple("W0006", "'unread' holds a Result that is never read; its error is ignored"),
+                        tuple("W0006", "'assigned' holds a Result that is never read; its error is ignored"));
     }
 
     private BoundModule check(String text) {

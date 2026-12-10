@@ -1,0 +1,15 @@
+// A 'match' over a mapped call in a guard runs at its leaf, only when the arm's pattern matched, and as often as the
+// guard is tried; what the guard holds before it is evaluated first (spilling, milestone 4 design 7.5).
+// setup: class Quests map parse: BadInputException
+fn rank(n: i32, limit: string) -> string {
+    return match n {
+        0 => "zero",
+        m if m > match Quests.parse(limit) { Ok(l) => l, Err(_) => 100 } => "above",
+        _ => "within",
+    };
+}
+print(rank(0, "x")); // expect: zero
+print(rank(7, "5")); // expect: above
+print(rank(3, "5")); // expect: within
+print(rank(50, "x")); // expect: within
+print(rank(150, "x")); // expect: above

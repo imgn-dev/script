@@ -7,11 +7,14 @@ import be.imgn.script.internal.syntax.BinaryOperator;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement;
+import java.util.ArrayDeque;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// Binds assignments and compound assignments (design 3.3): the assignable places are a `var` local, a `var` module
-/// variable, a global variable that is not read-only (design 3.2), and a writable field of a declared Java class
-/// (milestone 3 design 4.1); the value must be assignable to the place's type (milestone 3 design 3.2).
+/// variable, a global variable that is not read-only (design 3.2), a writable field of a declared Java class
+/// (milestone 3 design 4.1), and a field of a struct held in a `var` local or module variable (milestone 4 design
+/// 1.4); the value must be assignable to the place's type (milestone 3 design 3.2).
 ///
 /// A Java field is the boundary with Java, as an argument of a Java call is (milestone 3 design 4.5): the value of
 /// a plain assignment to it may be a Java primitive value or an argument form, and is widened to the field's type
@@ -30,35 +33,37 @@ final class AssignmentBinder {
     }
 
     BoundStatement bind(Statement.Assignment assignment) {
-        // A Java field's value need not be a script value: it is checked once the place is known.
-        var value = context.withStackEmpty(
-                context.stackEmpty() && keepsStackEmpty(assignment), () -> expressions.bind(assignment.value()));
+        // The place is resolved first, so that the value of a plain assignment is expected to be of its type
+        // (milestone 4 design 3.4).
         var target = resolveTarget(assignment.target());
+        var binaryOperator = assignment.operator().binaryOperator();
+        var neverTarget = target != null && target.type() == NeverType.NEVER;
+        var expected = target == null || binaryOperator != null || neverTarget ? null : target.type();
+        // A Java field's value need not be a script value: it is checked once the place is known.
+        var value = expressions.bind(assignment.value(), expected);
         if (target == null) {
             context.requireValue(value);
             return new BoundStatement.ExpressionStatement(
                     new BoundExpression.ErrorExpression(assignment.span()), assignment.span());
         }
-        var binaryOperator = assignment.operator().binaryOperator();
-        if (binaryOperator == null) {
-            return target.store(checkStoredValue(target, value), assignment.span());
+        if (neverTarget) {
+            // A variable of type `never` is declared by a statement that never completes, so no assignment to it
+            // runs (milestone 4 design 3.5): only the value is checked.
+            return new BoundStatement.ExpressionStatement(context.requireValue(value), assignment.span());
         }
-        return bindCompound(assignment, binaryOperator, target, context.requireValue(value));
-    }
-
-    /// Returns whether the value of `assignment` is evaluated with nothing of the assignment on the operand stack
-    /// (milestone 3 design 6.3): only a plain assignment to a local is. A compound one reads the place first, and a
-    /// store in a module or global variable or a Java field loads its cell or receiver first.
-    private boolean keepsStackEmpty(Statement.Assignment assignment) {
-        return assignment.operator().binaryOperator() == null
-                && assignment.target() instanceof Expression.NameExpression name
-                && context.scope().lookup(name.name()) instanceof LocalVariable;
+        if (binaryOperator != null && !NeverOperands.isNever(value)) {
+            return bindCompound(assignment, binaryOperator, target, context.requireValue(value));
+        }
+        // A compound assignment of a value of type `never` is one whose operator never runs (milestone 4 design 3.5):
+        // the place is reached, then the value leaves, as in a plain assignment of that value.
+        var stored = binaryOperator == null ? checkStoredValue(target, value) : value;
+        return target.store(stored, assignment.span());
     }
 
     /// Returns the value of a plain assignment to `target` as the place accepts it, or an erroneous expression after
     /// reporting why it does not: a Java field accepts what a Java parameter of its type does.
     private BoundExpression checkStoredValue(AssignmentTarget target, BoundExpression value) {
-        if (target instanceof FieldTarget) {
+        if (target instanceof JavaFieldTarget) {
             return javaValues.requireAccepted(javaValues.requireJavaValue(value), target.type());
         }
         return context.requireType(value, target.type());
@@ -79,6 +84,9 @@ final class AssignmentBinder {
                     kind.conversionForms());
             return target.store(new BoundExpression.ErrorExpression(value.span()), assignment.span());
         }
+        if (TypeSymbol.of(targetType) != null || TypeSymbol.of(value.type()) != null) {
+            return bindStructCompound(assignment, binaryOperator, target, value);
+        }
         var operator = targetType.isError() || value.type().isError()
                 ? null
                 : OperatorTable.resolveBinary(binaryOperator, targetType, value.type());
@@ -95,6 +103,83 @@ final class AssignmentBinder {
             return target.store(new BoundExpression.ErrorExpression(value.span()), assignment.span());
         }
         return target.compoundStore(operator.operator(), value, assignment.operatorSpan(), assignment.span());
+    }
+
+    /// Binds `target op= value` where the place or the value is a struct or a sum type: `target = target op value`
+    /// with the operator that one of their types defines (milestone 4 design 5), whose result must have the place's
+    /// type (E0202 otherwise, as for an operator on scalars). The place is read through what it is reached
+    /// by, evaluated once ([AssignmentTarget#operationStore]).
+    private BoundStatement bindDefinedCompound(
+            Statement.Assignment assignment,
+            BinaryOperator binaryOperator,
+            AssignmentTarget target,
+            BoundExpression value) {
+        var targetType = target.operandType();
+        var called = OverloadableOperator.calledBy(binaryOperator);
+        var lookup = called == null
+                ? new OperatorResolver.Lookup(List.of(), false)
+                : OperatorResolver.lookUp(called, List.of(targetType, value.type()));
+        var erroneous = new BoundExpression.ErrorExpression(value.span());
+        if (lookup.candidates().isEmpty() && lookup.malformed()) {
+            return target.store(erroneous, assignment.span());
+        }
+        FunctionSymbol function = null;
+        if (!lookup.candidates().isEmpty()) {
+            var operationText = context.sourceText(assignment.target().span()) + " "
+                    + assignment.operator().text() + " " + context.sourceText(value.span());
+            function = expressions.operators().single(lookup, operationText, assignment.span());
+            if (function == null) {
+                return target.store(erroneous, assignment.span());
+            }
+        }
+        if (function == null || !fits(function.returnType(), target)) {
+            reportMismatch(assignment, target, value);
+            return target.store(erroneous, assignment.span());
+        }
+        var operator = function;
+        return target.operationStore(
+                read -> AssignmentTarget.operatorCall(operator, read, value, assignment.span()),
+                assignment.target().span(),
+                assignment.span());
+    }
+
+    /// Binds `target op= value` where the place or the value is a struct or a sum type: the operation the language
+    /// defines on the built-in structs (milestone 4 design 6.1), or else the operator one of their types defines
+    /// ([#bindDefinedCompound]). The result must have the place's type (E0202 otherwise).
+    private BoundStatement bindStructCompound(
+            Statement.Assignment assignment,
+            BinaryOperator binaryOperator,
+            AssignmentTarget target,
+            BoundExpression value) {
+        var vectorOperation = VectorOperators.resolveBinary(binaryOperator, target.operandType(), value.type());
+        if (vectorOperation == null) {
+            return bindDefinedCompound(assignment, binaryOperator, target, value);
+        }
+        if (!fits(vectorOperation.resultType(), target)) {
+            reportMismatch(assignment, target, value);
+            return target.store(new BoundExpression.ErrorExpression(value.span()), assignment.span());
+        }
+        return target.operationStore(
+                read -> vectorOperation.operationOf(read, value, assignment.span()),
+                assignment.target().span(),
+                assignment.span());
+    }
+
+    /// Reports that the operator of `assignment` does not apply to the value of `target` and `value`, or does not
+    /// give the place's type (E0202).
+    private void reportMismatch(Statement.Assignment assignment, AssignmentTarget target, BoundExpression value) {
+        context.report(
+                DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
+                assignment.operatorSpan(),
+                assignment.operator().text(),
+                target.operandType().displayName(),
+                value.type().displayName());
+    }
+
+    /// Returns whether a result of type `resultType` can be stored back into `target`: it has the type the place
+    /// is read with, and the place accepts it.
+    private static boolean fits(Type resultType, AssignmentTarget target) {
+        return resultType.equals(target.operandType()) && Assignability.isAssignable(resultType, target.type());
     }
 
     /// Returns the variable `target` names if it can be assigned, or `null` after reporting why it cannot. The parser
@@ -116,8 +201,83 @@ final class AssignmentBinder {
             var place = globalPaths.resolveMemberTarget(namespace, access);
             return place == null ? null : new GlobalTarget(place);
         }
-        var field = expressions.members().resolveFieldTarget(access);
-        return field == null ? null : new FieldTarget(field);
+        return switch (expressions.members().resolveFieldTarget(access)) {
+            case null -> null;
+            case MemberResolver.FieldTarget.JavaField field -> new JavaFieldTarget(field.place());
+            case MemberResolver.FieldTarget.StructField field -> resolveStructField(field, access);
+        };
+    }
+
+    /// Returns the field of a struct that `access` names if it can be assigned: the struct is a `var` local, a
+    /// module `var` or a global variable that is not read-only, through any depth of struct fields (milestone 4
+    /// design 1.4). Otherwise reports the place and why its root cannot be assigned: `cannot assign to 'p.x'
+    /// because 'p' is a 'let' variable`; for a read-only global variable, that the place is read-only (E0240);
+    /// for a struct that a Java field read gives, that only the whole value can be assigned (E0263). An
+    /// assignment's target is a path, so no Java call can be its root.
+    private @Nullable AssignmentTarget resolveStructField(
+            MemberResolver.FieldTarget.StructField target, Expression.MemberAccess access) {
+        var path = new ArrayDeque<FieldSymbol>();
+        path.addFirst(target.field());
+        var root = target.receiver();
+        while (root instanceof BoundExpression.FieldRead read) {
+            path.addFirst(read.field());
+            root = read.target();
+        }
+        var read = new BoundExpression.FieldRead(target.receiver(), target.field(), access.span());
+        var placeRoot = placeRootOf(root);
+        if (placeRoot != null) {
+            return new StructFieldTarget(new FieldPlace(placeRoot, List.copyOf(path)), read);
+        }
+        if (root instanceof BoundExpression.GlobalVariableRead global
+                && global.signature().readOnly()) {
+            context.report(DiagnosticCode.READ_ONLY_ASSIGNED, access.span(), ExpressionBinder.pathText(access));
+            return null;
+        }
+        if (root instanceof BoundExpression.JavaFieldRead) {
+            // A struct read from Java is a copy of a record: writing a field of it would change nothing in Java.
+            context.report(
+                    DiagnosticCode.FIELD_OF_JAVA_STRUCT_ASSIGNED,
+                    access.span(),
+                    root.type().displayName());
+            return null;
+        }
+        context.report(
+                DiagnosticCode.NOT_ASSIGNABLE,
+                access.span(),
+                ExpressionBinder.pathText(access),
+                whyNotAPlaceRoot(root));
+        return null;
+    }
+
+    /// Returns the root of a field place that `root` reads, or `null` if it reads no variable that can be assigned.
+    private static FieldPlace.@Nullable PlaceRoot placeRootOf(BoundExpression root) {
+        if (root instanceof BoundExpression.LocalRead read && read.variable().kind() == LocalKind.VAR) {
+            return new FieldPlace.PlaceRoot.LocalRoot(read.variable());
+        }
+        if (root instanceof BoundExpression.ModuleVariableRead read
+                && read.variable().mutable()) {
+            return new FieldPlace.PlaceRoot.ModuleVariableRoot(read.variable());
+        }
+        if (root instanceof BoundExpression.GlobalVariableRead read
+                && !read.signature().readOnly()) {
+            return new FieldPlace.PlaceRoot.GlobalVariableRoot(read.path(), read.signature());
+        }
+        return null;
+    }
+
+    /// Returns why the fields of the value `root` cannot be assigned, as E0216 ends: `'p' is a 'let' variable`.
+    private static String whyNotAPlaceRoot(BoundExpression root) {
+        return switch (root) {
+            case BoundExpression.LocalRead read ->
+                quoted(read.variable().name()) + " is " + read.variable().kind().description();
+            case BoundExpression.ModuleVariableRead read ->
+                quoted(read.variable().name()) + " is " + LocalKind.LET.description();
+            default -> "it is not a variable";
+        };
+    }
+
+    private static String quoted(String name) {
+        return "'" + name + "'";
     }
 
     /// Returns the variable the name `target` names if it can be assigned: a local, a module variable or a global
@@ -144,11 +304,8 @@ final class AssignmentBinder {
         if (variable.kind() == LocalKind.VAR || variable.type().isError()) {
             return new LocalTarget(variable);
         }
-        context.report(
-                DiagnosticCode.NOT_ASSIGNABLE,
-                target.span(),
-                target.name(),
-                variable.kind().description());
+        context.reportNotAssignable(
+                target.span(), target.name(), variable.kind().description());
         return null;
     }
 
@@ -162,28 +319,28 @@ final class AssignmentBinder {
         if (variable.mutable() || variable.type().isError()) {
             return new ModuleVariableTarget(variable);
         }
-        context.report(DiagnosticCode.NOT_ASSIGNABLE, target.span(), target.name(), LocalKind.LET.description());
+        context.reportNotAssignable(target.span(), target.name(), LocalKind.LET.description());
         return null;
     }
 
-    /// Reports why a name that is not a variable cannot be assigned: it is a constant, a function, a predeclared name,
-    /// or unknown. An erroneous constant was reported already.
+    /// Reports why a name that is not a variable cannot be assigned: it is a constant, a function, a type, a
+    /// predeclared name, or unknown. An erroneous constant was reported already.
     private void reportNotAVariable(@Nullable Symbol symbol, Expression.NameExpression target) {
         var predeclared = PredeclaredNames.lookup(target.name());
         if (symbol instanceof ConstantSymbol constant) {
             if (!constant.type().isError()) {
-                context.report(DiagnosticCode.NOT_ASSIGNABLE, target.span(), target.name(), "a constant");
+                context.reportNotAssignable(target.span(), target.name(), "a constant");
             }
         } else if (symbol instanceof FunctionSymbol) {
-            context.report(
-                    DiagnosticCode.NOT_ASSIGNABLE, target.span(), target.name(), NameKind.FUNCTION.description());
+            context.reportNotAssignable(target.span(), target.name(), NameKind.FUNCTION.description());
+        } else if (symbol instanceof TypeSymbol type) {
+            context.reportNotAssignable(target.span(), target.name(), type.description());
         } else if (predeclared == null) {
             context.report(DiagnosticCode.UNKNOWN_NAME, target.span(), target.name());
         } else if (!predeclared.available()) {
             context.report(DiagnosticCode.NOT_SUPPORTED_YET, target.span(), target.name());
         } else if (predeclared.kind() == NameKind.FUNCTION) {
-            context.report(
-                    DiagnosticCode.NOT_ASSIGNABLE, target.span(), target.name(), NameKind.FUNCTION.description());
+            context.reportNotAssignable(target.span(), target.name(), NameKind.FUNCTION.description());
         } else {
             context.report(
                     DiagnosticCode.NOT_A_VALUE,
@@ -211,6 +368,26 @@ final class AssignmentBinder {
         /// Returns `variable op= value;`.
         BoundStatement compoundStore(
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span);
+
+        /// Returns `variable = variable op value;`, where `operation` gives `variable op value` from the read of the
+        /// place: a call of an operator definition of a struct or sum type (milestone 4 design 5), or an
+        /// operation of the built-in structs (design 6.1). What the place is reached through is evaluated once,
+        /// then the place, written at `placeSpan`, is read, then the value is evaluated.
+        BoundStatement operationStore(PlaceOperation operation, SourceSpan placeSpan, SourceSpan span);
+
+        /// Returns `read op value`, a call of `operator`.
+        static BoundExpression operatorCall(
+                FunctionSymbol operator, BoundExpression read, BoundExpression value, SourceSpan span) {
+            return new BoundExpression.OperatorCall(operator, read, value, false, false, operator.returnType(), span);
+        }
+    }
+
+    /// The operation of a compound assignment on a struct or sum type, given the read of its place.
+    @FunctionalInterface
+    private interface PlaceOperation {
+
+        /// Returns the operation on `read`, the place's value, and the assigned value.
+        BoundExpression applyTo(BoundExpression read);
     }
 
     private record LocalTarget(LocalVariable variable) implements AssignmentTarget {
@@ -229,6 +406,13 @@ final class AssignmentBinder {
         public BoundStatement compoundStore(
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
             return new BoundStatement.CompoundAssignment(variable, operator, value, operatorSpan, span);
+        }
+
+        @Override
+        public BoundStatement operationStore(PlaceOperation operation, SourceSpan placeSpan, SourceSpan span) {
+            var read = new BoundExpression.LocalRead(variable, placeSpan);
+            var call = operation.applyTo(read);
+            return new BoundStatement.Assignment(variable, call, span);
         }
     }
 
@@ -250,12 +434,19 @@ final class AssignmentBinder {
             return new BoundStatement.GlobalVariableCompoundAssignment(
                     place.path(), place.signature(), operator, value, operatorSpan, span);
         }
+
+        @Override
+        public BoundStatement operationStore(PlaceOperation operation, SourceSpan placeSpan, SourceSpan span) {
+            var read = new BoundExpression.GlobalVariableRead(place.path(), place.signature(), placeSpan);
+            var call = operation.applyTo(read);
+            return new BoundStatement.GlobalVariableAssignment(place.path(), place.signature(), call, span);
+        }
     }
 
     /// A field is written with the parameter mapping and read with the result mapping (milestone 3 design 2.4). The
     /// two agree on every type that has an arithmetic or a concatenation operator (`i32`, `f32`, `string`), so the
     /// result of a compound assignment's operator is always assignable to the field.
-    private record FieldTarget(JavaMemberBinder.JavaFieldPlace place) implements AssignmentTarget {
+    private record JavaFieldTarget(JavaMemberBinder.JavaFieldPlace place) implements AssignmentTarget {
 
         @Override
         public Type type() {
@@ -278,6 +469,55 @@ final class AssignmentBinder {
             return new BoundStatement.JavaFieldCompoundAssignment(
                     place.field(), place.receiver(), operator, value, operatorSpan, span);
         }
+
+        /// A field of an object is read and written through a hidden variable that holds the object, evaluated
+        /// once: `{ receiver = r; receiver.f = receiver.f op value; }`.
+        @Override
+        public BoundStatement operationStore(PlaceOperation operation, SourceSpan placeSpan, SourceSpan span) {
+            var field = place.field();
+            var receiver = place.receiver();
+            if (receiver == null) {
+                var read = new BoundExpression.JavaFieldRead(field, null, placeSpan);
+                var call = operation.applyTo(read);
+                return new BoundStatement.JavaFieldAssignment(field, null, call, span);
+            }
+            var hidden = new LocalVariable("receiver", receiver.type(), LocalKind.HIDDEN, receiver.span());
+            var hiddenRead = new BoundExpression.LocalRead(hidden, receiver.span());
+            var read = new BoundExpression.JavaFieldRead(field, hiddenRead, placeSpan);
+            var call = operation.applyTo(read);
+            var store = new BoundStatement.JavaFieldAssignment(field, hiddenRead, call, span);
+            var statements = List.<BoundStatement>of(
+                    new BoundStatement.VariableDeclaration(hidden, receiver, receiver.span()), store);
+            return new BoundStatement.BlockStatement(new BoundBlock(statements, null, store.completesNormally(), span));
+        }
+    }
+
+    /// A field of a struct variable. A compound assignment stores the operation on the field's value, read by
+    /// `read`.
+    private record StructFieldTarget(FieldPlace place, BoundExpression.FieldRead read) implements AssignmentTarget {
+
+        @Override
+        public Type type() {
+            return place.field().type();
+        }
+
+        @Override
+        public BoundStatement store(BoundExpression value, SourceSpan span) {
+            return new BoundStatement.FieldStore(place, value, span);
+        }
+
+        @Override
+        public BoundStatement compoundStore(
+                BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
+            var operation = new BoundExpression.Binary(operator, read, value, type(), operatorSpan, span);
+            return new BoundStatement.FieldStore(place, operation, span);
+        }
+
+        @Override
+        public BoundStatement operationStore(PlaceOperation operation, SourceSpan placeSpan, SourceSpan span) {
+            var call = operation.applyTo(read);
+            return new BoundStatement.FieldStore(place, call, span);
+        }
     }
 
     private record ModuleVariableTarget(ModuleVariableSymbol variable) implements AssignmentTarget {
@@ -296,6 +536,13 @@ final class AssignmentBinder {
         public BoundStatement compoundStore(
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
             return new BoundStatement.ModuleVariableCompoundAssignment(variable, operator, value, operatorSpan, span);
+        }
+
+        @Override
+        public BoundStatement operationStore(PlaceOperation operation, SourceSpan placeSpan, SourceSpan span) {
+            var read = new BoundExpression.ModuleVariableRead(variable, placeSpan);
+            var call = operation.applyTo(read);
+            return new BoundStatement.ModuleVariableAssignment(variable, call, span);
         }
     }
 }

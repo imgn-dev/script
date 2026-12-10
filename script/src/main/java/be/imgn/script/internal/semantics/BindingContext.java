@@ -4,14 +4,19 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
-import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.patterns.PatternAnalysis;
+import be.imgn.script.internal.patterns.PatternResults;
+import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.DefinitionRecord;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
+import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
@@ -26,9 +31,6 @@ import org.jspecify.annotations.Nullable;
 /// with the definitions resolved in it.
 final class BindingContext {
 
-    private static final Map<String, BuiltinType> TYPES_BY_NAME = Map.of(
-            "i32", BuiltinType.I32, "f32", BuiltinType.F32, "bool", BuiltinType.BOOL, "string", BuiltinType.STRING);
-
     private final DiagnosticBag diagnostics;
     private final GlobalScope globals;
 
@@ -37,14 +39,26 @@ final class BindingContext {
     /// source order (design 4.2), comes from the positions.
     private final Map<String, FirstUse> dependencies = new HashMap<>();
 
-    private final ConstantFolder folder = new ConstantFolder();
+    private final TypeResolver types;
+
+    /// The layouts of the types of this compilation (milestone 4 design 7.1).
+    private final Layouts layouts = new Layouts();
+
+    private final ConstantFolder folder = new ConstantFolder(layouts);
     private final Deque<EnclosingLoop> loops = new ArrayDeque<>();
+    /// The scope of the module's own top-level names, inside the scope of the engine's struct types.
+    private final Scope moduleScope;
+
     private Scope scope;
     private boolean reachable = true;
     private @Nullable FunctionSymbol currentFunction;
 
     /// While top-level constants are folded: the names of the module variables, which are declared afterwards.
     private Set<String> undeclaredModuleVariables = Set.of();
+
+    /// Whether a field's default is being bound: like a function, it may use a top-level constant declared after
+    /// it (milestone 4 design 1.8).
+    private boolean bindingFieldDefault;
 
     /// Whether a constant's initialiser named one of [#undeclaredModuleVariables] since it was last checked.
     private boolean undeclaredModuleVariableNamed;
@@ -53,17 +67,23 @@ final class BindingContext {
     /// one (design 5.4).
     private int valueDepth;
 
-    /// Whether the operand stack is empty where the code being bound runs (milestone 3 design 6.3): only there can
-    /// an `if let` over a `Result` be, since the handler of a mapped exception resumes with an empty stack. It is
-    /// set at the start of the top-level statements and of a snippet, as the context starts, and of every function
-    /// body; binding an expression's operands, the value of an assignment to anything but a local, or of a compound
-    /// assignment, and a module variable's initialiser clear it while they are bound.
-    private boolean stackEmpty = true;
-
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
         this.diagnostics = diagnostics;
         this.globals = globals;
-        this.scope = new Scope(null);
+        this.types = new TypeResolver(diagnostics, globals);
+        // The engine struct types are types of every module and snippet (milestone 4 design 8.1), in a scope around
+        // the module's, so that a type of the module hides one of the same name.
+        var engineScope = new Scope(null);
+        for (var struct : globals.javaClasses().structRecords().engineStructs()) {
+            engineScope.declare(struct);
+        }
+        this.moduleScope = new Scope(engineScope);
+        this.scope = moduleScope;
+        // The built-in structs are types of every module and snippet, found where a module's own types are
+        // (milestone 4 design 6.1).
+        for (var struct : BuiltinStructs.all()) {
+            scope.declare(struct);
+        }
     }
 
     /// Returns the global definition of `path`, used at `span`, recording it as a dependency of the module unless the
@@ -102,6 +122,12 @@ final class BindingContext {
                 : null;
     }
 
+    /// Returns whether `path` is a constant of the global scope, without recording a dependency.
+    boolean isGlobalConstant(String path) {
+        var definition = globals.lookup(path);
+        return definition != null && definition.signature() instanceof ConstantSignature;
+    }
+
     /// Returns the Java classes of the engine, with the members scripts can use (milestone 3 design 2).
     JavaClasses javaClasses() {
         return globals.javaClasses();
@@ -121,8 +147,62 @@ final class BindingContext {
                 .toList();
     }
 
+    /// Returns whether `constant` is a constant of `enumClass`, a declared Java enum, that scripts can see: an enum
+    /// constant that the class's declaration does not hide.
+    boolean isVisibleEnumConstant(DeclaredClass enumClass, String constant) {
+        var field = javaClasses().model(enumClass).field(constant);
+        return field.isPresent() && field.get().isStatic() && isEnumConstant(enumClass.javaClass(), constant);
+    }
+
+    /// Returns the names of the constants of `enumClass`, a declared Java enum, that scripts can see and write, in
+    /// declaration order. A constant whose name is not an identifier of the language or is a keyword cannot be
+    /// written in a pattern, so it counts as hidden: a `match` needs a catch-all for it, and never asks for a case
+    /// no script could write (milestone 4 design 4.6). It reads the declared fields, which does not initialise the
+    /// class.
+    List<String> visibleEnumConstants(DeclaredClass enumClass) {
+        var constants = new ArrayList<String>();
+        for (var field : enumClass.javaClass().getDeclaredFields()) {
+            var name = field.getName();
+            if (field.isEnumConstant()
+                    && Lexer.isIdentifier(name)
+                    && !Lexer.isKeyword(name)
+                    && isVisibleEnumConstant(enumClass, name)) {
+                constants.add(name);
+            }
+        }
+        return constants;
+    }
+
+    /// Returns whether `javaClass` declares the enum constant `name`. It reads the declared fields, which does not
+    /// initialise the class.
+    private static boolean isEnumConstant(Class<?> javaClass, String name) {
+        for (var field : javaClass.getDeclaredFields()) {
+            if (field.isEnumConstant() && field.getName().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Analyses the patterns of every `match` and `if let` of `roots`, the statements of a module or snippet
+    /// (milestone 4 design 4.6), reporting their problems, and returns the results.
+    PatternResults analysePatterns(List<BoundStatement> roots) {
+        return PatternAnalysis.analyse(roots, this::visibleEnumConstants, javaClasses(), diagnostics);
+    }
+
     void report(DiagnosticCode code, SourceSpan span, Object... arguments) {
         diagnostics.report(code, span, arguments);
+    }
+
+    /// Returns the source text `span` covers, for a diagnostic that quotes it.
+    String sourceText(SourceSpan span) {
+        return diagnostics.textOf(span);
+    }
+
+    /// Reports that `place` cannot be assigned because it is what `description` says: `cannot assign to 'x' because
+    /// it is a 'let' variable` (E0216).
+    void reportNotAssignable(SourceSpan span, String place, String description) {
+        report(DiagnosticCode.NOT_ASSIGNABLE, span, place, "it is " + description);
     }
 
     ConstantFolder folder() {
@@ -139,14 +219,14 @@ final class BindingContext {
 
     void exitScope() {
         var parent = scope.parent();
-        if (parent == null) {
+        if (scope == moduleScope || parent == null) {
             throw new IllegalStateException("exited the module scope");
         }
         scope = parent;
     }
 
     boolean isAtTopLevel() {
-        return scope.parent() == null;
+        return scope == moduleScope;
     }
 
     boolean reachable() {
@@ -197,6 +277,13 @@ final class BindingContext {
         return isUndeclaredVariable;
     }
 
+    /// Notes again that an undeclared module variable was named, when `named`: what the last call of
+    /// [#takeUndeclaredModuleVariableUse()] took before [ConstantResolution] bound another declaration inside the
+    /// one being bound.
+    void restoreUndeclaredModuleVariableUse(boolean named) {
+        undeclaredModuleVariableNamed |= named;
+    }
+
     /// Returns whether an undeclared module variable was named since the last call, and forgets it.
     boolean takeUndeclaredModuleVariableUse() {
         var named = undeclaredModuleVariableNamed;
@@ -206,29 +293,34 @@ final class BindingContext {
 
     /// Returns whether a use at `use` of a top-level name declared at `declaration` comes before its declaration
     /// in top-level code, which may use a top-level constant or module variable only after its declaration;
-    /// functions may use it anywhere (design 2).
+    /// functions and field defaults may use it anywhere (design 2, milestone 4 design 1.8).
     boolean isUsedBeforeDeclaration(SourceSpan use, SourceSpan declaration) {
-        return currentFunction == null && use.start() < declaration.end();
+        return currentFunction == null && !bindingFieldDefault && use.start() < declaration.end();
+    }
+
+    /// Runs `binder` as the binding of a constant's initialiser, outside any field's default, then restores what
+    /// was being bound.
+    void outsideFieldDefault(Runnable binder) {
+        withFieldDefault(false, () -> {
+            binder.run();
+            return Boolean.TRUE;
+        });
+    }
+
+    /// Returns what `binder` binds as a field's default when `fieldDefault`, or as a constant's initialiser
+    /// otherwise, then restores what was being bound: [ConstantResolution] binds one inside the other.
+    <T> T withFieldDefault(boolean fieldDefault, Supplier<T> binder) {
+        var enclosing = bindingFieldDefault;
+        bindingFieldDefault = fieldDefault;
+        try {
+            return binder.get();
+        } finally {
+            bindingFieldDefault = enclosing;
+        }
     }
 
     void enterValue() {
         valueDepth++;
-    }
-
-    /// Returns whether the operand stack is empty where the code being bound runs (milestone 3 design 6.3).
-    boolean stackEmpty() {
-        return stackEmpty;
-    }
-
-    /// Returns what `binder` binds with the stack-empty flag set to `empty`, then restores the flag.
-    <T> T withStackEmpty(boolean empty, Supplier<T> binder) {
-        var enclosing = stackEmpty;
-        stackEmpty = empty;
-        try {
-            return binder.get();
-        } finally {
-            stackEmpty = enclosing;
-        }
     }
 
     void exitValue() {
@@ -254,53 +346,50 @@ final class BindingContext {
         return valueDepth > loop.valueDepth();
     }
 
-    /// Resolves a type annotation; reports and returns the error type for a name that is not a type of this milestone,
-    /// and for `?` after a type that cannot be nullable (milestone 3 design 3.1).
+    /// Resolves a type as written; reports and returns the error type for one that cannot be written there.
     Type resolveType(TypeSyntax type) {
-        var named = resolveTypeName(type);
-        if (!type.nullable() || named.isError()) {
-            return named;
-        }
-        if (!NullableType.canBeNullable(named)) {
-            report(DiagnosticCode.NOT_NULLABLE_TYPE, type.span());
-            return BuiltinType.ERROR;
-        }
-        return new NullableType(named);
+        return types.resolve(type);
     }
 
-    /// Resolves the name of a type annotation: a built-in type, then a Java class the engine declares, which is a
-    /// definition of the global scope (milestone 3 design 1.4). Local names never hide a type.
-    private Type resolveTypeName(TypeSyntax type) {
-        var builtin = TYPES_BY_NAME.get(type.name());
-        if (builtin != null) {
-            return builtin;
-        }
-        var definition = globals.lookup(type.name());
-        if (definition != null && definition.signature() instanceof ClassSignature(var declaredClass)) {
-            return new JavaClassType(declaredClass);
-        }
-        var predeclared = PredeclaredNames.lookup(type.name());
-        if (predeclared != null && !predeclared.available() && predeclared.kind() == NameKind.TYPE) {
-            report(DiagnosticCode.NOT_SUPPORTED_YET, type.span(), type.name());
-        } else {
-            report(DiagnosticCode.UNKNOWN_TYPE, type.span(), type.name());
-        }
-        return BuiltinType.ERROR;
+    /// Returns the resolver of the types written in the module, in which the module declares its types.
+    TypeResolver types() {
+        return types;
     }
 
-    /// Checks that a name can be declared in the current scope: not predeclared, and not already declared in this same
-    /// scope. Returns whether it can. Shadowing a parameter is allowed, with a warning (design 2).
+    /// Returns the layouts of the types of this compilation.
+    Layouts layouts() {
+        return layouts;
+    }
+
+    /// Checks that a name can be declared in the current scope: not predeclared, not already declared in this same
+    /// scope, and not the name of a type of the module or of the engine, which no local may hide (milestone 4
+    /// design 1.1). Returns whether it can. Shadowing a parameter is allowed, with a warning (design 2).
     boolean checkDeclarable(String name, SourceSpan nameSpan) {
         if (PredeclaredNames.lookup(name) != null) {
             report(DiagnosticCode.BUILT_IN_NAME_REDEFINED, nameSpan, name);
             return false;
         }
-        if (scope.lookupHere(name) != null) {
+        if (scope.lookupHere(name) != null || scope.lookup(name) instanceof TypeSymbol) {
             report(DiagnosticCode.ALREADY_DEFINED, nameSpan, name);
             return false;
         }
         if (scope.lookup(name) instanceof LocalVariable outer && outer.kind() == LocalVariable.LocalKind.PARAMETER) {
             report(DiagnosticCode.PARAMETER_SHADOWED, nameSpan, name);
+        }
+        return true;
+    }
+
+    /// Checks that a type of the module can be named `name`: not predeclared, and not the name of another top-level
+    /// name of the module. Returns whether it can. A type of the module hides an engine struct type of the same
+    /// name (milestone 4 design 8.1).
+    boolean checkTypeDeclarable(String name, SourceSpan nameSpan) {
+        if (PredeclaredNames.lookup(name) != null) {
+            report(DiagnosticCode.BUILT_IN_NAME_REDEFINED, nameSpan, name);
+            return false;
+        }
+        if (moduleScope.lookupHere(name) != null) {
+            report(DiagnosticCode.ALREADY_DEFINED, nameSpan, name);
+            return false;
         }
         return true;
     }

@@ -1,0 +1,10 @@
+// `i32.parse(s)` accepts every `i32`, `i32.min` included, and is `None` past either end of the range.
+fn show(parsed: Option<i32>) -> string {
+    return match parsed { Some(value) => "Some(${value})", None => "None" };
+}
+print(show(i32.parse("2147483647"))); // expect: Some(2147483647)
+print(show(i32.parse("-2147483648"))); // expect: Some(-2147483648)
+print(show(i32.parse("2147483648"))); // expect: None
+print(show(i32.parse("-2147483649"))); // expect: None
+print(show(i32.parse("00000000002147483647"))); // expect: Some(2147483647)
+print(show(i32.parse("99999999999999999999999"))); // expect: None

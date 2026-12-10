@@ -1,0 +1,2 @@
+// 'Ok()' holds '()', so it cannot be the 'Ok' of a 'Result' whose value is an 'i32'.
+let made: Result<i32, string> = Ok(); // expect error E0210: expected a value of type 'i32', found '()'

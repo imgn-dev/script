@@ -1,0 +1,5 @@
+// A field read names a field of the struct.
+struct Point { x: i32, y: i32 }
+fn depth(p: Point) -> i32 {
+    return p.z; // expect error E0230: 'Point' has no member 'z'
+}

@@ -1,0 +1,18 @@
+// An arm whose body is an expression ends with ','; one whose body is a block needs none, and the last arm may have
+// a trailing ','.
+fn name(n: i32) -> string {
+    return match n {
+        1 => { "one" }
+        2 => { "two" },
+        3 => "three",
+        _ => "other",
+    };
+}
+fn last(n: i32) -> string {
+    return match n { 0 => "zero", _ => "other" };
+}
+print(name(1)); // expect: one
+print(name(2)); // expect: two
+print(name(3)); // expect: three
+print(name(4)); // expect: other
+print(last(0)); // expect: zero

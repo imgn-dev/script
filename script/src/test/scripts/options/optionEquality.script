@@ -1,0 +1,7 @@
+// Two 'Option' values are equal when both are 'Some' of equal values.
+print(Some(1) == Some(2)); // expect: false
+print(Some(1) == Some(1)); // expect: true
+print(Some(1) != Some(2)); // expect: true
+print(Some("a") == Some("a")); // expect: true
+print(Some(Some(1.5)) == Some(Some(1.5))); // expect: true
+print(Some(true) == Some(false)); // expect: false

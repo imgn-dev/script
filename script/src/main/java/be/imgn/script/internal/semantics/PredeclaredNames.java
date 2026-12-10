@@ -14,12 +14,12 @@ public final class PredeclaredNames {
             available("bool", NameKind.TYPE),
             available("string", NameKind.TYPE),
             available("print", NameKind.FUNCTION),
-            later("vec2", NameKind.TYPE),
-            later("vec3", NameKind.TYPE),
-            later("vec4", NameKind.TYPE),
-            later("quat", NameKind.TYPE),
-            later("Option", NameKind.TYPE),
-            later("Result", NameKind.TYPE),
+            available("vec2", NameKind.TYPE),
+            available("vec3", NameKind.TYPE),
+            available("vec4", NameKind.TYPE),
+            available("quat", NameKind.TYPE),
+            available("Option", NameKind.TYPE),
+            available("Result", NameKind.TYPE),
             later("Array", NameKind.TYPE),
             later("List", NameKind.TYPE),
             later("Map", NameKind.TYPE),
@@ -28,10 +28,10 @@ public final class PredeclaredNames {
             available("math", NameKind.NAMESPACE),
             available("random", NameKind.NAMESPACE),
             later("events", NameKind.NAMESPACE),
-            later("Some", NameKind.VARIANT),
-            later("None", NameKind.VARIANT),
-            later("Ok", NameKind.VARIANT),
-            later("Err", NameKind.VARIANT));
+            available("Some", NameKind.VARIANT),
+            available("None", NameKind.VARIANT),
+            available("Ok", NameKind.VARIANT),
+            available("Err", NameKind.VARIANT));
 
     private PredeclaredNames() {}
 

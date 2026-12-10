@@ -1,0 +1,4 @@
+// '*' on two vectors of one size multiplies them component by component.
+let a = vec4(1.0, 2.0, 3.0, 4.0);
+let b = vec4(2.0, 0.5, -1.0, 0.0);
+print(a * b); // expect: vec4(2.0, 1.0, -3.0, 0.0)

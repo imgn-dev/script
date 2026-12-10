@@ -1,0 +1,11 @@
+// A mapped call whose value is a record: its 'Ok' holds the struct, its 'Err' the mapped exception.
+// setup: class Probe map findPosition: NotFoundException
+let probe = new Probe();
+fn locate(name: string) -> string {
+    return match probe.findPosition(name) {
+        Ok(position) => "at ${position}",
+        Err(error) => "lost: ${error.reason()}",
+    };
+}
+print(locate("tower")); // expect: at vec3(1.0, 2.0, 3.0)
+print(locate("")); // expect: lost: a position has a name

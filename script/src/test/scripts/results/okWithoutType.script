@@ -1,0 +1,3 @@
+// 'Ok' and 'Err' say the type of only one side of a 'Result': without an expected type, it cannot be inferred.
+let made = Ok(1); // expect error E0262: the type of 'Ok' cannot be inferred here; store it in a typed variable first
+let failed = Err("no"); // expect error E0262: the type of 'Err' cannot be inferred here; store it in a typed variable first

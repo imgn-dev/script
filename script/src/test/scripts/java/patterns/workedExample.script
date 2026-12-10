@@ -1,0 +1,13 @@
+// The worked example of exhaustiveness on Java classes: the 'Named' arm stays reachable, since an entity the engine
+// does not know may be named, and the 'Entity _' arm covers every entity that is neither a hero nor named.
+fn kind(entity: Entity) -> i32 {
+    return match entity {
+        Hero h => 1,
+        Named n => 2,
+        Entity _ => 3,
+    };
+}
+let rock = new Entity("rock");
+print(kind(new Hero("Aria"))); // expect: 1
+print(kind(rock)); // expect: 3
+print(kind(rock.sidekick())); // expect: 3

@@ -5,7 +5,10 @@ import org.jspecify.annotations.Nullable;
 /// The Java class the runtime warm-up's engine declares, so that its module runs the generated code of Java calls
 /// once before any script does (milestone 3 design 10): a construction, instance and static calls, field reads, the
 /// Java primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or
-/// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal].
+/// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal]. Its nested types [Shape],
+/// [Round], [Flat] and [Mode], which the engine declares too, are matched by type and by enum constant, and the
+/// record [Spot], which it declares as a struct, is read from Java and passed to it, also as an `Option` through
+/// [Sight] (milestone 4 design 8.2, 10.4).
 ///
 /// It is not part of the runtime library generated code calls, and no other engine can declare it: its package is not
 /// exported, which the public `declareClass` checks, and only the warm-up's engine skips that check.
@@ -18,6 +21,9 @@ public final class WarmUpTarget {
     public static final String NAME = "target";
 
     private int count;
+
+    /// The last spot a script gave, if any.
+    private @Nullable Spot kept;
 
     /// Creates a target whose counter starts at `count`.
     public WarmUpTarget(int count) {
@@ -87,6 +93,88 @@ public final class WarmUpTarget {
     /// Returns `null`, which the warm-up's engine declares non-null, so that the call traps.
     public @Nullable String nothing() {
         return null;
+    }
+
+    /// Returns the spot `(1, 2)`, a record the warm-up's engine declares as a struct, which a script reads
+    /// through its accessors (milestone 4 design 8.2).
+    public Spot spot() {
+        return new Spot(1, 2);
+    }
+
+    /// Returns [#spot()] if `present`, else `null`, so that a script reads both outcomes of the `Option`.
+    public @Nullable Spot maybeSpot(boolean present) {
+        return present ? spot() : null;
+    }
+
+    /// Keeps `spot`, a record a script builds from a struct to pass it (milestone 4 design 8.2).
+    public void move(Spot spot) {
+        kept = spot;
+    }
+
+    /// Returns the last spot a script gave, or `null` if none.
+    public @Nullable Spot kept() {
+        return kept;
+    }
+
+    /// Returns a [Round] for `kind` 0 and a [Flat] otherwise, so that a `match` on the [Shape] takes each path.
+    public static Shape shape(int kind) {
+        if (kind == 0) {
+            return new Round();
+        }
+        return new Flat();
+    }
+
+    /// Returns [Mode#ON] for `index` 0 and [Mode#OFF] otherwise, so that a `match` on the [Mode] takes each path.
+    public static Mode mode(int index) {
+        if (index == 0) {
+            return Mode.ON;
+        }
+        return Mode.OFF;
+    }
+
+    /// A sealed interface whose permitted classes are all declared: a `match` tests [Round] with `instanceof`
+    /// and takes [Flat], the last cell, without a test.
+    public sealed interface Shape permits Round, Flat {}
+
+    /// A [Shape].
+    public static final class Round implements Shape {
+
+        /// Creates a round shape.
+        public Round() {}
+    }
+
+    /// The other [Shape].
+    public static final class Flat implements Shape {
+
+        /// Creates a flat shape.
+        public Flat() {}
+    }
+
+    /// A declared Java enum, whose constants a `match` compares by identity.
+    public enum Mode {
+        ON,
+        OFF
+    }
+
+    /// A record the warm-up's engine declares as the struct `Spot`.
+    ///
+    /// @param x the first coordinate
+    /// @param y the second coordinate
+    public record Spot(float x, float y) {}
+
+    /// A class with a nullable record parameter, which the warm-up's engine declares without `nullMarked`: a
+    /// parameter's nullness has no option of the declaration, and JSpecify, which the library requires statically
+    /// only, may be missing at run time, and its annotations with it. Then its parameter and result are nullable,
+    /// as its annotations say where they are present.
+    public static final class Sight {
+
+        private Sight() {}
+
+        /// Returns `spot`, which is `null` for a script's `None`, so that a script passes both outcomes of an
+        /// `Option` to Java and reads both back.
+        public static @Nullable Spot aimed(@Nullable Spot spot) {
+            return spot;
+        }
     }
 
     /// The exception of [#refuse(int)], a declared class: the error of a mapped call is cast to it.

@@ -1,0 +1,22 @@
+// A mapped call's 'Result' can be stored in a local and matched later, both outcomes from one call.
+// setup: class Quests map find: NotFoundException, find: RuleException
+fn describe(quests: Quests, name: string) -> string {
+    let found = quests.find(name);
+    print("searched ${name}");
+    return match found {
+        Ok(place) => place,
+        Err(problem) => "error: ${problem.reason()}",
+    };
+}
+let quests = new Quests(1);
+print(describe(quests, "dragon"));
+// expect: searched dragon
+// expect: the dragon's lair
+print(describe(quests, "king"));
+// expect: searched king
+// expect: error: the king is not a quest
+var latest = quests.find("nowhere");
+latest = quests.find("dragon");
+if let Ok(place) = latest {
+    print(place); // expect: the dragon's lair
+}

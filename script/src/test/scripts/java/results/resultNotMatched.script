@@ -1,15 +1,17 @@
-// The result of a mapped call must be matched with 'if let' directly: it cannot be discarded, stored, passed,
-// returned or used as an operand or receiver.
+// The result of a mapped call is an ordinary 'Result' value: it can be stored, but it cannot be discarded as a
+// statement, and a 'Result' cannot be printed, has no members of a string and is no string.
 // setup: class Quests map find: NotFoundException, launch: RuleException
 let quests = new Quests(1);
-quests.find("dragon"); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
-quests.launch(1); // expect error E0248: the result of 'launch' must be matched with 'if let'; it can fail with RuleException
-(quests.find("dragon")); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
-let place = quests.find("dragon"); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
-print(quests.find("dragon")); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
-let length = quests.find("dragon").length; // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
-let joined = quests.find("dragon") + "!"; // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
-let number = Quests.parse(quests.find("dragon")); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+quests.find("dragon"); // expect error E0248: the result of 'find' is discarded; it can fail with NotFoundException
+quests.launch(1); // expect error E0248: the result of 'launch' is discarded; it can fail with RuleException
+(quests.find("dragon")); // expect error E0248: the result of 'find' is discarded; it can fail with NotFoundException
+fn store() {
+    let place = quests.find("dragon"); // expect warning W0006: 'place' holds a Result that is never read; its error is ignored
+}
+print(quests.find("dragon")); // expect error E0205: cannot print a value of type 'Result<string, GameException>'
+let length = quests.find("dragon").length; // expect error E0230: 'Result<string, GameException>' has no member 'length'
+let joined = quests.find("dragon") + "!"; // expect error E0202: operator '+' cannot be applied to 'Result<string, GameException>' and 'string'
+let number = Quests.parse(quests.find("dragon")); // expect error E0210: expected a value of type 'string', found 'Result<string, GameException>'
 fn find(name: string) -> string {
-    return quests.find(name); // expect error E0248: the result of 'find' must be matched with 'if let'; it can fail with NotFoundException
+    return quests.find(name); // expect error E0210: expected a value of type 'string', found 'Result<string, GameException>'
 }

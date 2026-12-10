@@ -52,8 +52,9 @@ class CompilerStackTest {
         }
     }
 
-    /// Programs nesting each kind of construct `depth` times, and one that mixes them all, at the top level and in a
-    /// function.
+    /// Programs nesting each kind of construct `depth` times (value blocks holding loops, which the spilling moves
+    /// out of the operand, included), and one that mixes them all, at the top level and in a function; and member
+    /// accesses on vector constructors, struct constructions, calls and vector methods.
     private static List<IntFunction<String>> programs() {
         return List.of(
                 depth -> "print(" + "(".repeat(depth) + "1" + ")".repeat(depth) + ");",
@@ -64,13 +65,28 @@ class CompilerStackTest {
                 depth -> "while false { ".repeat(depth) + "print(1);" + " }".repeat(depth),
                 depth -> "for i in 0..1 { ".repeat(depth) + "print(1);" + " }".repeat(depth),
                 depth -> "print(" + "{ ".repeat(depth) + "1" + " }".repeat(depth) + ");",
+                depth -> "print(1 + " + "{ while false { } ".repeat(depth) + "1" + " }".repeat(depth) + ");",
                 depth -> "print(" + "if true { ".repeat(depth) + "1" + " } else { 0 }".repeat(depth) + ");",
                 CompilerStackTest::mixed,
                 depth -> "const c = " + "(".repeat(depth) + "1" + " + 1)".repeat(depth) + ";",
                 depth -> "print(" + "f32(".repeat(depth) + "1.5" + ")".repeat(depth) + ");",
                 depth -> "const c = " + "string(".repeat(depth) + "1" + ")".repeat(depth) + ";",
                 depth -> "print(" + "\"${".repeat(depth) + "1" + "}\"".repeat(depth) + ");",
-                depth -> "fn f() -> i32 { " + mixed(depth) + " return 0; }\nprint(f());");
+                depth -> "fn f() -> i32 { " + mixed(depth) + " return 0; }\nprint(f());",
+                depth -> "print(" + "match 1 { _ => ".repeat(depth) + "1" + " }".repeat(depth) + ");",
+                depth -> "match 1 { 0 => { } _ => { ".repeat(depth) + "print(1);" + " } }".repeat(depth),
+                depth -> "let v = " + "vec3(".repeat(depth) + "1.0" + ", 0.0, 0.0).x".repeat(depth) + ";",
+                depth -> "struct S { a: f32, b: vec3 }\nlet s = "
+                        + "S { b: vec3(0.0, 0.0, 0.0), a: ".repeat(depth)
+                        + "1.0"
+                        + " }.a".repeat(depth)
+                        + ";",
+                depth -> "struct S { a: f32 }\nfn f(s: S) -> S { return s; }\nlet s = "
+                        + "f(S { a: ".repeat(depth)
+                        + "1.0"
+                        + " }).a".repeat(depth)
+                        + ";",
+                depth -> "let v = " + "vec3(".repeat(depth) + "1.0" + ", 0.0, 0.0).normalized().x".repeat(depth) + ";");
     }
 
     /// Statements nested `depth` times (blocks, `if`, `while` and `for` in turn) around a `print` whose argument nests

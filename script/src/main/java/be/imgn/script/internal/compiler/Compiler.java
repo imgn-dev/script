@@ -7,6 +7,10 @@ import be.imgn.script.internal.codegen.ModuleSizeCheck;
 import be.imgn.script.internal.codegen.SnippetClassEmitter;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.java.StructRecords;
+import be.imgn.script.internal.layout.LayoutDescription;
+import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.lowering.HostBridges;
 import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
@@ -19,6 +23,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.GlobalScope;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -42,7 +47,8 @@ public final class Compiler {
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
-        var loweredModule = Lowerer.lower(boundModule);
+        var structRecords = globals.javaClasses().structRecords();
+        var loweredModule = Lowerer.lower(boundModule, structRecords);
         if (!ModuleSizeCheck.check(loweredModule, globals.javaClasses(), diagnostics)) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
@@ -51,8 +57,10 @@ public final class Compiler {
                 source.name(),
                 diagnostics,
                 () -> ModuleClassEmitter.emit(loweredModule, globals.javaClasses()),
-                boundModule.dependencies(),
-                exportedFunctionsOf(boundModule),
+                new UnitFacts(
+                        boundModule.dependencies(),
+                        exportedFunctionsOf(boundModule, structRecords),
+                        layoutsOf(boundModule)),
                 0);
     }
 
@@ -78,32 +86,43 @@ public final class Compiler {
                 source.name(),
                 diagnostics,
                 () -> SnippetClassEmitter.emit(loweredSnippet, globals.javaClasses()),
-                boundSnippet.dependencies(),
-                List.of(),
+                new UnitFacts(boundSnippet.dependencies(), List.of(), List.of()),
                 syntax.body().span().start());
     }
 
-    /// Returns the exported functions of `module`, in source order.
-    private static List<ExportedFunction> exportedFunctionsOf(BoundModule module) {
+    /// Returns the exported functions of `module`, in source order, compiled for an engine whose struct records are
+    /// `structRecords`.
+    private static List<ExportedFunction> exportedFunctionsOf(BoundModule module, StructRecords structRecords) {
         return module.functions().stream()
                 .filter(function -> function.symbol().exported())
                 .map(function -> new ExportedFunction(
                         function.symbol().name(),
                         function.parameters().stream().map(LocalVariable::name).toList(),
                         function.symbol().parameterTypes(),
-                        function.symbol().returnType()))
+                        function.symbol().returnType(),
+                        HostBridges.typeWithoutRecord(function.symbol(), structRecords)))
                 .toList();
     }
 
-    /// Generates the class of a checked unit with `emitter`. A class that exceeds a JVM limit gets a diagnostic at
+    /// Returns the layouts of the types `module` declares, in declaration order.
+    private static List<LayoutDescription> layoutsOf(BoundModule module) {
+        var layouts = new Layouts();
+        var descriptions = new ArrayList<LayoutDescription>();
+        for (var type : module.types()) {
+            descriptions.add(LayoutDescription.of(type, layouts));
+        }
+        return descriptions;
+    }
+
+    /// Generates the class of a checked unit with `emitter`, and its result with `facts`. A class that exceeds a JVM
+    /// limit gets a diagnostic at
     /// `limitOffset`.
     private static CompilationResult generate(
             String unitName,
             String sourceName,
             DiagnosticBag diagnostics,
             Supplier<EmittedModule> emitter,
-            List<Dependency> dependencies,
-            List<ExportedFunction> exportedFunctions,
+            UnitFacts facts,
             int limitOffset) {
         try {
             var emitted = emitter.get();
@@ -113,8 +132,9 @@ public final class Compiler {
                     diagnostics.diagnostics(),
                     List.of(emitted.moduleClass()),
                     emitted.linkage(),
-                    dependencies,
-                    exportedFunctions);
+                    facts.dependencies(),
+                    facts.exportedFunctions(),
+                    facts.layouts());
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with
             // this exception, and a script must get a diagnostic, never a JVM error.
@@ -123,4 +143,9 @@ public final class Compiler {
             return CompilationResult.failed(unitName, sourceName, diagnostics.diagnostics());
         }
     }
+
+    /// What a compilation result records about a checked unit besides its classes: the global definitions it uses, and
+    /// for a module, its exported functions and the layouts of its types.
+    private record UnitFacts(
+            List<Dependency> dependencies, List<ExportedFunction> exportedFunctions, List<LayoutDescription> layouts) {}
 }

@@ -1,0 +1,9 @@
+// The operations follow their exact definitions: sums associate to the left, and products are rounded before they
+// are added, never fused. Each input below gives other bits under another order or a fused multiply-add.
+print(vec3(1.0e8, -1.0e8, 1.0).dot(vec3(1.0, 1.0, 1.0))); // expect: 1.0
+print(vec4(1.0e8, 1.0, -1.0e8, 1.0).dot(vec4(1.0, 1.0, 1.0, 1.0))); // expect: 1.0
+print(vec2(1.000244140625, 1.00048828125).dot(vec2(1.000244140625, -1.0))); // expect: 0.0
+print(vec3(1.000244140625, 0.000244140625, 0.0).lengthSquared()); // expect: 1.0004883
+print(vec3(-1.00048828125, 1.0, 2.0).lerp(vec3(-0.000244140625, 3.0, -2.0), 1.000244140625)); // expect: vec3(0.0, 3.0004883, -2.0009766)
+print(vec3(2.0, 1.000244140625, 1.00048828125).cross(vec3(3.0, 1.0, 1.000244140625))); // expect: vec3(0.0, 1.0009766, -1.0007324)
+print(quat(1.0e8, 1.0, 1.0e8, 1.0) * quat(1.0, 1.0, -1.0, 1.0)); // expect: quat(0.0, 2.0E8, 2.0E8, 0.0)

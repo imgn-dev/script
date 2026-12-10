@@ -1,0 +1,12 @@
+// A 'string' range tests a nullable string too: 'null' needs an arm of its own, and the range takes the non-null
+// strings it contains.
+fn shelf(title: string?) -> string {
+    return match title {
+        null => "no title",
+        "a".."n" => "first shelf",
+        _ => "other",
+    };
+}
+print(shelf("moby")); // expect: first shelf
+print(shelf("zebra")); // expect: other
+print(shelf(null)); // expect: no title

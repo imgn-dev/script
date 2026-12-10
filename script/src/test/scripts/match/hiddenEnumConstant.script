@@ -1,0 +1,10 @@
+// An enum constant that the class's declaration hides is not visible to scripts, in patterns as elsewhere.
+// setup: class Direction hide WEST
+fn describe(direction: Direction) -> string {
+    return match direction {
+        Direction.NORTH => "north",
+        Direction.WEST => "west", // expect error E0230: 'Direction' has no member 'WEST'
+        _ => "other",
+    };
+}
+print(describe(Direction.NORTH));

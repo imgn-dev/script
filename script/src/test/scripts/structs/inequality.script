@@ -1,0 +1,13 @@
+// '!=' is the negation of '==', field by field, nested structs included.
+struct Vec { x: i32, y: i32 }
+struct Line { head: Vec, tail: Vec }
+
+fn compare() {
+    let a = Line { head: Vec { x: 0, y: 0 }, tail: Vec { x: 1, y: 1 } };
+    let b = Line { head: Vec { x: 0, y: 0 }, tail: Vec { x: 1, y: 2 } };
+    print(a != b); // expect: true
+    print(a != a); // expect: false
+    print(a.head != b.head); // expect: false
+}
+
+compare();

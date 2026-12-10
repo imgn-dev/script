@@ -1,0 +1,14 @@
+// Assignment copies a struct: changing the copy leaves the original unchanged.
+struct Point { x: i32, y: i32 }
+
+fn show() {
+    var original = Point { x: 1, y: 2 };
+    var copy = original;
+    copy.x = 10;
+    print("${original.x} ${copy.x}"); // expect: 1 10
+    copy = original;
+    original.y = 20;
+    print("${original.y} ${copy.y}"); // expect: 20 2
+}
+
+show();

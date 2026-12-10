@@ -1,6 +1,10 @@
 package be.imgn.script.internal.semantics;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.java.JavaField;
+import be.imgn.script.internal.layout.ScalarKind;
+import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
@@ -11,8 +15,8 @@ import org.jspecify.annotations.Nullable;
 /// Each statement knows whether it completes normally (design 4): whether running it can reach the next statement.
 /// The code generator relies on it to emit no jump that could never run and no label that nothing reaches.
 ///
-/// The nodes are grouped in families ([Store], [ModuleVariableStore], [GlobalVariableStore], [JavaFieldStore],
-/// [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
+/// The nodes are grouped in families ([Discarding], [Store], [ModuleVariableStore], [GlobalVariableStore],
+/// [JavaFieldStore], [Lowered], [Branching], [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
 public sealed interface BoundStatement {
 
     SourceSpan span();
@@ -92,6 +96,12 @@ public sealed interface BoundStatement {
         LoopTarget target();
     }
 
+    /// A statement that only lowering creates, for the code generator (milestone 4 design 7.5); the binder never does.
+    sealed interface Lowered extends BoundStatement {}
+
+    /// A statement that runs one of several blocks: an `if` or a `match`.
+    sealed interface Branching extends BoundStatement {}
+
     /// A statement that jumps: it never completes normally.
     sealed interface Jump extends BoundStatement {
 
@@ -101,14 +111,31 @@ public sealed interface BoundStatement {
         }
     }
 
-    /// An expression whose value, if any, is discarded.
-    record ExpressionStatement(BoundExpression expression, SourceSpan span) implements BoundStatement {
+    /// A statement that evaluates an expression and discards its value: an expression statement or `let _`.
+    sealed interface Discarding extends BoundStatement {
+
+        /// Returns the expression whose value is discarded.
+        BoundExpression value();
 
         @Override
-        public boolean completesNormally() {
-            return ExpressionCompletion.completesNormally(expression);
+        default boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value());
         }
     }
+
+    /// An expression whose value, if any, is discarded.
+    record ExpressionStatement(BoundExpression expression, SourceSpan span) implements Discarding {
+
+        @Override
+        public BoundExpression value() {
+            return expression;
+        }
+    }
+
+    /// `let _ = value;` (milestone 4 design 3.3): evaluates `value`, of any type, and discards it. Unlike an
+    /// [ExpressionStatement], it may be any value, a call of a `Result` included, whose error it ignores: a mapped
+    /// exception is discarded with the rest. Lowering turns it into the statements that evaluate the value.
+    record Discard(BoundExpression value, SourceSpan span) implements Discarding {}
 
     /// `let` or `var`: declares the variable and stores its initial value.
     record VariableDeclaration(LocalVariable variable, BoundExpression initializer, SourceSpan span) implements Store {
@@ -195,11 +222,192 @@ public sealed interface BoundStatement {
             SourceSpan span)
             implements JavaFieldStore {}
 
+    /// `place = value;` where the place is a field of a struct variable, at any depth (milestone 4 design 1.4). A
+    /// compound assignment to a field is bound as the store of the operation on the field's value.
+    record FieldStore(FieldPlace place, BoundExpression value, SourceSpan span) implements BoundStatement {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value);
+        }
+    }
+
+    /// The assignment of a whole compound value, scalar by scalar (milestone 4 design 7.5, rule 4), which only lowering
+    /// creates: every source is evaluated, left to right, before any target is stored, so that `p = Point { x: p.y,
+    /// y: p.x }` reads both fields before it writes either.
+    ///
+    /// @param targets the places of the scalars, in layout order
+    /// @param sources their values, one per target, in the same order
+    record ScalarAssignment(List<ScalarPlace> targets, List<BoundExpression> sources, SourceSpan span)
+            implements Lowered {
+
+        public ScalarAssignment {
+            targets = List.copyOf(targets);
+            sources = List.copyOf(sources);
+            if (targets.size() != sources.size()) {
+                throw new IllegalArgumentException(
+                        targets.size() + " targets but " + sources.size() + " sources in a scalar assignment");
+            }
+        }
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.allCompleteNormally(sources);
+        }
+    }
+
+    /// Writes `value` into return register `index` of kind `kind` (milestone 4 design 7.4), just before a function
+    /// whose result has more than one scalar returns its first: `value` is a constant or a read of a local, so that
+    /// no code runs between the writes and the return.
+    record RegisterWrite(ScalarKind kind, int index, BoundExpression value, SourceSpan span) implements Lowered {
+
+        @Override
+        public boolean completesNormally() {
+            return true;
+        }
+    }
+
+    /// A call of a Java method or constructor that maps exceptions to results, whose `Result` is materialised
+    /// into the scalars of its layout (milestone 4 design 7.8), which only lowering creates: the call's normal
+    /// path stores its value into the slots of `Ok`, and its handler a mapped exception, as the error, into those
+    /// of `Err`; each stores the neutral value of every other slot and its tag, then both join. An exception the
+    /// call does not map traps. The handler resumes with an empty operand stack, so the spilling places this
+    /// statement where nothing is pending.
+    ///
+    /// When nothing reads the error, the handler stores the neutral value in its slot instead: a `string` error
+    /// is the exception's message, whose reading runs host code that may throw, so it is read only for a pattern
+    /// that tests or binds it, as in milestone 3.
+    ///
+    /// @param call the mapped call, a [BoundExpression.JavaCall] or [BoundExpression.JavaNew] of a [ResultType]
+    ///     with its exception mapping, its operands lowered
+    /// @param targets the hidden locals that receive the scalars of the `Result` as [#heldType()] lays them out, in
+    ///     layout order, which this statement declares
+    /// @param errorRead whether something reads the error
+    record MaterialisedCall(BoundExpression call, List<LocalVariable> targets, boolean errorRead, SourceSpan span)
+            implements Lowered {
+
+        public MaterialisedCall {
+            targets = List.copyOf(targets);
+            var mapped = switch (call) {
+                case BoundExpression.JavaCall javaCall -> javaCall.mapping() != null;
+                case BoundExpression.JavaNew construction -> construction.mapping() != null;
+                default -> false;
+            };
+            if (!mapped || !(call.type() instanceof ResultType)) {
+                throw new IllegalArgumentException("not a mapped Java call: " + call);
+            }
+        }
+
+        /// Returns the linkage constant of the call's exception mapping.
+        public MappingConstant mapping() {
+            var mapping = call instanceof BoundExpression.JavaCall javaCall
+                    ? javaCall.mapping()
+                    : ((BoundExpression.JavaNew) call).mapping();
+            return requireNonNull(mapping);
+        }
+
+        /// Returns the type of the `Result` as the call's handler and normal path store it, whose layout places
+        /// `targets`: the call's type, except that a record value is held as the record object, which lowering
+        /// then takes apart (milestone 4 design 7.8, 8.2).
+        public Type heldType() {
+            return heldTypeOf(call);
+        }
+
+        /// Returns the [#heldType()] of a materialised call of `call`, a mapped Java call.
+        public static Type heldTypeOf(BoundExpression call) {
+            return call instanceof BoundExpression.JavaCall javaCall
+                    ? JavaTypes.heldCallType(javaCall.method())
+                    : call.type();
+        }
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(call);
+        }
+    }
+
+    /// A `match`, or an `if let` with its `else`, compiled from its decision tree (milestone 4 design 7.7),
+    /// which only lowering creates. The scrutinee is already in locals: the tree tests their values, each leaf
+    /// stores its arm's bindings from them and runs the arm, and a [DecisionTree.Fail] runs `otherwise`.
+    ///
+    /// Lowering leaves out what no path of the tree reaches: the body of an arm no leaf takes (an arm after an arm
+    /// that covers it, or reached only after a guard that cannot complete normally), the guard of an arm no leaf
+    /// reaches, and `otherwise` when the tree has no reachable [DecisionTree.Fail].
+    ///
+    /// @param scrutineeType the type of the scrutinee, whose layout places the values the tree's occurrences name
+    /// @param scrutinee the locals that hold the scalars of the scrutinee, in layout order
+    /// @param tree the decision tree, whose leaves number the arms from 0 (an `if let`'s block is arm 0)
+    /// @param arms the arms, in source order
+    /// @param otherwise the block a failed match runs: the `else` of an `if let`, or the rest of its chain; `null`
+    ///     when it has none, a failed match then going on after this statement, or when no path fails
+    /// @param completesNormally whether a path of the tree reaches the end of an arm, or of `otherwise`
+    record LoweredMatch(
+            Type scrutineeType,
+            List<LocalVariable> scrutinee,
+            DecisionTree tree,
+            List<MatchArm> arms,
+            @Nullable BoundBlock otherwise,
+            boolean completesNormally,
+            SourceSpan span)
+            implements Lowered {
+
+        public LoweredMatch {
+            scrutinee = List.copyOf(scrutinee);
+            arms = List.copyOf(arms);
+        }
+
+        /// An arm of a lowered `match`.
+        ///
+        /// @param bindings the variables its pattern binds, with their scalar locals; none when no leaf reaches
+        ///     it
+        /// @param guard its lowered guard; `null` when it has none, or when no leaf reaches it
+        /// @param body its lowered body; `null` when no path reaches it
+        public record MatchArm(
+                List<ArmBinding> bindings,
+                @Nullable BoundExpression guard,
+                @Nullable BoundBlock body) {
+
+            public MatchArm {
+                bindings = List.copyOf(bindings);
+            }
+
+            /// Returns the scalar locals of `binding`, one of this arm's variables.
+            ///
+            /// @throws IllegalArgumentException if this arm does not bind `binding`
+            public List<LocalVariable> scalarsOf(LocalVariable binding) {
+                for (var armBinding : bindings) {
+                    if (armBinding.variable() == binding) {
+                        return armBinding.scalars();
+                    }
+                }
+                throw new IllegalArgumentException("the arm does not bind " + binding);
+            }
+        }
+
+        /// A variable an arm binds and the locals of its scalars, in layout order: the variable itself for a scalar
+        /// type.
+        public record ArmBinding(LocalVariable variable, List<LocalVariable> scalars) {
+
+            public ArmBinding {
+                scalars = List.copyOf(scalars);
+            }
+        }
+    }
+
     /// An `if` used as a statement; its blocks are statement blocks, and it may have no `else`.
     record If(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock, boolean completesNormally, SourceSpan span)
-            implements BoundStatement {
+            implements Branching {
 
         public If {
+            arms = List.copyOf(arms);
+        }
+    }
+
+    /// A `match` used as a statement (milestone 4 design 4.4): the value of its arm's body, if any, is discarded.
+    record MatchStatement(BoundExpression scrutinee, List<BoundArm> arms, boolean completesNormally, SourceSpan span)
+            implements Branching {
+
+        public MatchStatement {
             arms = List.copyOf(arms);
         }
     }

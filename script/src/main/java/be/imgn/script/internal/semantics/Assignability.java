@@ -8,15 +8,17 @@ import org.jspecify.annotations.Nullable;
 ///
 /// The subtypes come from Java (design 2.2, 2.4): a declared class type is a subtype of a declared class type of a
 /// Java supertype; an opaque type, a declared class type or `string` is a subtype of an opaque type of a Java
-/// supertype; and an opaque type is a subtype of a declared class type of a Java supertype.
+/// supertype; and an opaque type is a subtype of a declared class type of a Java supertype. The type arguments of
+/// `Option` and `Result` are invariant (milestone 4 design 3.2): their layouts differ.
 final class Assignability {
 
     private Assignability() {}
 
-    /// Returns whether a value of type `from` can be used where a value of type `to` is expected. The error type is
-    /// not special here: callers suppress diagnostics about it themselves.
+    /// Returns whether a value of type `from` can be used where a value of type `to` is expected. A value of type
+    /// `never`, which is never made, can be used anywhere (milestone 4 design 3.5). The error type is not special
+    /// here: callers suppress diagnostics about it themselves.
     static boolean isAssignable(Type from, Type to) {
-        if (from.equals(to)) {
+        if (from.equals(to) || from == NeverType.NEVER) {
             return true;
         }
         if (to instanceof NullableType(var base)) {

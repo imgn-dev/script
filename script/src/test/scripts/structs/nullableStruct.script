@@ -1,0 +1,3 @@
+// A struct value is never null, so a struct type cannot be nullable.
+struct Point { x: i32 }
+struct Marker { at: Point? } // expect error E0253: only Java class types and 'string' can be nullable

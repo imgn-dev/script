@@ -1,0 +1,6 @@
+// An 'Option' of constants is a constant expression.
+struct Point { x: i32, y: i32 }
+const origin: Option<Point> = Some(Point { x: 1, y: 2 });
+const nothing: Option<()> = Some();
+print(origin == Some(Point { x: 1, y: 2 })); // expect: true
+print(nothing == Some()); // expect: true

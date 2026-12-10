@@ -1,0 +1,8 @@
+// The values of an 'f32' are never all listed: a 'match' on one needs a wildcard or a name.
+fn describe(ratio: f32) -> string {
+    return match ratio { // expect error E0269: this 'match' does not cover every value: missing case '_'
+        0.0 => "none",
+        0.0..=1.0 => "part",
+    };
+}
+print(describe(0.5));

@@ -1,0 +1,24 @@
+// `f32.parse(s)` reads `-`? digits [`.` digits] [(`e`|`E`) [`+`|`-`] digits] and gives the nearest `f32`.
+fn show(parsed: Option<f32>) -> string {
+    return match parsed { Some(value) => "Some(${value})", None => "None" };
+}
+print(show(f32.parse("1.5"))); // expect: Some(1.5)
+print(show(f32.parse("-2"))); // expect: Some(-2.0)
+print(show(f32.parse("0.1"))); // expect: Some(0.1)
+print(show(f32.parse("-0.0"))); // expect: Some(-0.0)
+print(show(f32.parse("1e3"))); // expect: Some(1000.0)
+print(show(f32.parse("2.5E-3"))); // expect: Some(0.0025)
+print(show(f32.parse("1E+2"))); // expect: Some(100.0)
+print(show(f32.parse("007.50"))); // expect: Some(7.5)
+print(show(f32.parse("1e60"))); // expect: Some(Infinity)
+print(show(f32.parse("1e-60"))); // expect: Some(0.0)
+print(show(f32.parse(".5"))); // expect: None
+print(show(f32.parse("5."))); // expect: None
+print(show(f32.parse("+1"))); // expect: None
+print(show(f32.parse(" 1"))); // expect: None
+print(show(f32.parse("1e"))); // expect: None
+print(show(f32.parse("1e+"))); // expect: None
+print(show(f32.parse("1f"))); // expect: None
+print(show(f32.parse("0x1p3"))); // expect: None
+print(show(f32.parse(""))); // expect: None
+print(show(f32.parse("١.٥"))); // expect: None

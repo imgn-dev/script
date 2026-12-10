@@ -1,0 +1,10 @@
+// A field of a 'let' declared in a loop body cannot be assigned either; a compound assignment names the place too.
+struct Counter { total: i32 }
+fn count() {
+    var index = 0;
+    while index < 3 {
+        let counter = Counter { total: index };
+        counter.total += 1; // expect error E0216: cannot assign to 'counter.total' because 'counter' is a 'let' variable
+        index += 1;
+    }
+}

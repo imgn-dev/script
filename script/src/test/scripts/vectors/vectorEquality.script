@@ -1,0 +1,6 @@
+// '==' on vectors compares the components as 'f32' does: '-0.0' equals '0.0', and NaN equals nothing.
+let nan = 0.0 / 0.0;
+print(vec2(0.0, 1.0) == vec2(-0.0, 1.0)); // expect: true
+print(vec3(1.0, 2.0, 3.0) != vec3(1.0, 2.0, 3.5)); // expect: true
+print(vec2(nan, 1.0) == vec2(nan, 1.0)); // expect: false
+print(quat(0.0, 0.0, 0.0, 1.0) == quat(0.0, 0.0, 0.0, 1.0)); // expect: true

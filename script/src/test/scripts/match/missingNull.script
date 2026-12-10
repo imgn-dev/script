@@ -1,0 +1,7 @@
+// A name at the top of a pattern on a nullable value matches only non-null values: 'null' needs an arm of its own.
+fn describe(hero: Hero?) -> string {
+    return match hero { // expect error E0269: this 'match' does not cover every value: missing case 'null'
+        found => found.name(),
+    };
+}
+print(describe(null));

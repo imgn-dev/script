@@ -1,0 +1,9 @@
+// A sealed class that is not abstract has instances of its own, which an arm for its subclass does not take.
+fn describe(token: Token) -> string {
+    return match token {
+        Coin _ => "coin",
+        _ => "plain token",
+    };
+}
+print(describe(new Coin(5))); // expect: coin
+print(describe(new Token(2))); // expect: plain token

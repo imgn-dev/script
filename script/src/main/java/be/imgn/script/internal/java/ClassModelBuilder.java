@@ -73,6 +73,7 @@ final class ClassModelBuilder {
         }
         var constructors = new ArrayList<JavaMethod>();
         for (var constructor : DeclarationRules.publicConstructors(javaClass)) {
+            var parameters = parameters(constructor, options);
             if (isCandidate(constructor, ClassMembers.CONSTRUCTORS, options)) {
                 var declarations = List.<Member>of(constructor);
                 var result = new JavaValueType.Declared(options.declaredClass(), false);
@@ -81,7 +82,7 @@ final class ClassModelBuilder {
                         options.declaredClass(),
                         ConstantDescs.INIT_NAME,
                         JavaMethod.Kind.CONSTRUCTOR,
-                        parameters(constructor, options),
+                        parameters,
                         result,
                         mapping));
                 visibleExecutableDeclarations.add(declarations);
@@ -96,10 +97,12 @@ final class ClassModelBuilder {
             var name = overrides.getFirst().method().getName();
             var declarations =
                     overrides.stream().<Member>map(MethodDeclaration::method).toList();
-            if (selects(options, name, declarations)) {
-                methodsByName.computeIfAbsent(name, _ -> new ArrayList<>()).add(javaMethod(overrides, declarations));
-                visibleExecutableDeclarations.add(declarations);
+            if (!selects(options, name, declarations)) {
+                continue;
             }
+            var method = javaMethod(overrides, declarations);
+            methodsByName.computeIfAbsent(name, _ -> new ArrayList<>()).add(method);
+            visibleExecutableDeclarations.add(declarations);
         }
         return methodsByName;
     }
@@ -199,7 +202,7 @@ final class ClassModelBuilder {
 
     private boolean isCandidate(Executable executable, String name, DeclarationOptions declaring) {
         return !DeclarationRules.mentionsForbiddenType(executable)
-                && !DeclarationRules.hasInaccessibleParameter(executable)
+                && !DeclarationRules.hasInaccessibleParameter(executable, valueTypes)
                 && (allowsErasedParameters(declaring) || !UnsafeGenerics.hasUnsafeParameter(executable))
                 && selects(declaring, name, List.of(executable));
     }

@@ -1,0 +1,14 @@
+// The branches of a struct 'if' call struct-returning functions.
+struct Point { x: i32, y: i32 }
+
+fn make(n: i32) -> Point {
+    return Point { x: n, y: -n };
+}
+
+fn pick(first: bool) -> i32 {
+    let p = if first { make(1) } else { make(2) };
+    return p.y;
+}
+
+print(pick(true)); // expect: -1
+print(pick(false)); // expect: -2

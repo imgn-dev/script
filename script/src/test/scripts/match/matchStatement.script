@@ -1,0 +1,15 @@
+// A 'match' used as a statement runs the arm that matches; the values of its arms are discarded.
+fn report(count: i32) {
+    match count {
+        0 => print("none"),
+        1 => { print("one"); }
+        _ => print("many"),
+    }
+    print("reported");
+}
+report(0); // expect: none
+// expect: reported
+report(1); // expect: one
+// expect: reported
+report(7); // expect: many
+// expect: reported

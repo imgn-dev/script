@@ -1,0 +1,11 @@
+// A mapped call is a 'match' scrutinee: its arms match the outcomes of one call, its value or its error.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+fn locate(book: Quests, name: string) -> string {
+    return match book.find(name) {
+        Ok(place) => "found ${place}",
+        Err(error) => "lost: ${error.reason()}",
+    };
+}
+print(locate(quests, "dragon")); // expect: found the dragon's lair
+print(locate(quests, "goblin")); // expect: lost: no quest named goblin

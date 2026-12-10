@@ -1,0 +1,6 @@
+// When the only branch with a type of its own never completes, the 'if' has nothing to take a type from: 'None'
+// alone cannot be inferred.
+fn f(flag: bool) -> i32 {
+    let w = if flag { Some({ return 1; }) } else { None }; // expect error E0262: the type of 'None' cannot be inferred here; store it in a typed variable first
+    return 0;
+}

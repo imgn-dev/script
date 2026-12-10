@@ -1,0 +1,13 @@
+// An 'i32' literal matches that value only.
+fn name(n: i32) -> string {
+    return match n {
+        1 => "one",
+        2 => "two",
+        100 => "hundred",
+        _ => "other",
+    };
+}
+print(name(1)); // expect: one
+print(name(2)); // expect: two
+print(name(100)); // expect: hundred
+print(name(3)); // expect: other

@@ -1,0 +1,3 @@
+// A snippet cannot give the host a compound value, such as an 'Option'.
+// snippet: any
+Some(1) // expect error E0279: a value of type 'Option<i32>' cannot be returned to the host

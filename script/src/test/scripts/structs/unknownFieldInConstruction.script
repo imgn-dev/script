@@ -1,0 +1,5 @@
+// A construction names only fields of its struct; the misspelt field is not also reported as missing.
+struct Point { x: i32, y: i32 }
+fn origin() {
+    let p = Point { x: 0, why: 0 }; // expect error E0230: 'Point' has no member 'why'
+}

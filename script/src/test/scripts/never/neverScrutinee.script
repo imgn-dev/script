@@ -1,0 +1,42 @@
+// A 'match' or an 'if let' on a value that never completes never tests its patterns: they are not checked against
+// its type, the names they bind have the type 'never', and the scrutinee alone runs.
+enum E { A, B(i32) }
+fn noted(text: string) -> i32 {
+    print(text);
+    return 1;
+}
+fn literal() -> i32 {
+    let y = { return 1; };
+    let r = match y { 1 => 1, _ => 0 }; // expect warning W0002: unreachable code
+    return r;
+}
+fn variants() -> i32 {
+    let v = match ({ noted("scrutinee"); return 2; }) { E.A => 0, E.B(n) => n + 1 };
+    return v; // expect warning W0002: unreachable code
+}
+fn empty() -> i32 {
+    let y = { return 3; };
+    match y { } // expect warning W0002: unreachable code
+}
+fn statement() -> i32 {
+    match ({ return 4; }) {
+        Some(x) => print(x),
+        None => print("none"),
+    }
+}
+fn letted(flag: bool) -> i32 {
+    if flag {
+        return 0;
+    } else if let Some(x) = ({ return 5; }) {
+        return x;
+    } else {
+        return 6;
+    }
+}
+print(literal()); // expect: 1
+print(variants()); // expect: scrutinee
+// expect: 2
+print(empty()); // expect: 3
+print(statement()); // expect: 4
+print(letted(false)); // expect: 5
+print(letted(true)); // expect: 0

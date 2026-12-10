@@ -76,6 +76,70 @@ class HostCallsTest {
                 .hasMessage("no module named 'other' is installed");
     }
 
+    /// An exported function taking a struct stays callable from scripts, but the host cannot pass a struct
+    /// (milestone 4 design 8.3): both ways of calling it name the function and the type.
+    @Test
+    void aFunctionTakingAStructCannotBeCalledFromTheHost() {
+        load("""
+                struct Point { x: i32, y: i32 }
+                export fn sum(scale: i32, p: Point) -> i32 { return (p.x + p.y) * scale; }
+                print(sum(2, Point { x: 1, y: 2 }));
+                """);
+
+        assertThat(printed).containsExactly("6");
+        var message = "function 'sum' cannot be called from the host: its type 'Point' has no record";
+        assertThatThrownBy(() -> vm.function("game", "sum", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.call("game", "sum", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+    }
+
+    /// An exported function taking a sum type is rejected by the host the same way, by its layout.
+    @Test
+    void aFunctionTakingASumTypeCannotBeCalledFromTheHost() {
+        load("""
+                enum Outcome { Hit(i32), Miss }
+                export fn damage(scale: i32, outcome: Outcome) -> i32 {
+                    if outcome == Outcome.Miss { return 0; }
+                    return scale;
+                }
+                print(damage(2, Outcome.Hit(3)));
+                """);
+
+        assertThat(printed).containsExactly("2");
+        var message = "function 'damage' cannot be called from the host: its type 'Outcome' cannot cross to the host";
+        assertThatThrownBy(() -> vm.function("game", "damage", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.call("game", "damage", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+    }
+
+    /// An exported function taking an `Option` is rejected by the host the same way, by its layout.
+    @Test
+    void aFunctionTakingAnOptionCannotBeCalledFromTheHost() {
+        load("""
+                export fn bonus(scale: i32, extra: Option<i32>) -> i32 {
+                    if extra == Some(1) { return scale + 1; }
+                    return scale;
+                }
+                print(bonus(2, Some(1)));
+                """);
+
+        assertThat(printed).containsExactly("3");
+        var message =
+                "function 'bonus' cannot be called from the host: its type 'Option<i32>' cannot cross to the host";
+        assertThatThrownBy(() -> vm.function("game", "bonus", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.call("game", "bonus", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+    }
+
     /// The module class's generated methods (the initialiser, its parts and the variables' initialisers) have names
     /// that are not identifiers: they are rejected before any lookup, so even for a module that does not exist.
     @Test
@@ -238,6 +302,19 @@ class HostCallsTest {
                 .hasMessageEndingWith("not a java.lang.Double");
     }
 
+    /// The signature a message shows has the nullable types as scripts write them.
+    @Test
+    void aMessageShowsNullableTypes() {
+        load("export fn size(text: string?) -> i32 { if let t = text { return t.length; } return 0; }");
+
+        assertThatThrownBy(() -> vm.call("game", "size"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'size' of module 'game', fn(string?) -> i32, takes 1 argument, not 0");
+        assertThatThrownBy(() -> vm.function("game", "size", IntSupplier.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("cannot call function 'size' of module 'game', fn(string?) -> i32, through");
+    }
+
     @SuppressWarnings("NullAway")
     @Test
     void nullArgumentsAreRejected() {
@@ -267,6 +344,25 @@ class HostCallsTest {
                         + "is not nullable");
     }
 
+    /// A function taking and returning a struct with a primary record is called through its host bridge
+    /// (milestone 4 design 8.3); the proxy checks a record argument for `null` before entering script code.
+    @Test
+    void aTypedEntryPointPassesAndReceivesRecordsAndRejectsANullRecord() {
+        var engine = Engine.builder()
+                .mapRecord(RecordMappingTest.Position.class, "vec3")
+                .build();
+        var recordVm = engine.newVm(printed::add);
+        recordVm.load(Source.of("game.script", "export fn scaled(v: vec3, by: f32) -> vec3 { return v * by; }"));
+        var scale = recordVm.function("game", "scaled", Scale.class);
+
+        assertThat(scale.scaled(new RecordMappingTest.Position(1, 2, 3), 2))
+                .isEqualTo(new RecordMappingTest.Position(2, 4, 6));
+        assertThatThrownBy(() -> scale.scaled(nullPosition(), 2))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("argument 1 ('v') of function 'scaled' of module 'game' is null, but its type 'vec3' is "
+                        + "not nullable");
+    }
+
     private void load(String text) {
         vm.load(Source.of("game.script", text));
     }
@@ -275,6 +371,17 @@ class HostCallsTest {
     @SuppressWarnings("NullAway")
     private static String nullString() {
         return null;
+    }
+
+    /// Returns `null` where a host interface takes a non-null record, as a careless host could pass it.
+    @SuppressWarnings("NullAway")
+    private static RecordMappingTest.Position nullPosition() {
+        return null;
+    }
+
+    /// A host interface taking and returning the primary record of `vec3`.
+    public interface Scale {
+        RecordMappingTest.Position scaled(RecordMappingTest.Position v, float by);
     }
 
     /// A host interface with each script type as a parameter, and a `string` result.

@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A candidate is **applicable** when it has as many parameters as the call has arguments, and each argument is
 /// assignable to its parameter's script type (design 3.2), `null` only to a nullable one, or widened to it by an
-/// implicit numeric widening (design 4.5). Among the applicable candidates, one is **more specific** than another
+/// implicit numeric widening (design 4.5), or a struct to `Some` of it for a record that may be `null` (milestone 4
+/// design 8.2). Among the applicable candidates, one is **more specific** than another
 /// when each of its Java parameter types is a subtype of the other's: references by
 /// [Class#isAssignableFrom(Class)], undeclared classes included, primitives by JLS 4.10.1
 /// (`byte < short < int < long < float < double`, `char < int`). The call means the one applicable candidate that
@@ -84,8 +85,9 @@ final class OverloadResolver {
         for (var index = 0; index < parameters.size(); index++) {
             var argumentType = argumentTypes.get(index);
             var parameterType = JavaTypes.parameterType(parameters.get(index));
-            var accepted =
-                    Assignability.isAssignable(argumentType, parameterType) || isWidenedTo(argumentType, parameterType);
+            var accepted = Assignability.isAssignable(argumentType, parameterType)
+                    || isWidenedTo(argumentType, parameterType)
+                    || JavaValueChecks.isWrappedInSome(argumentType, parameterType);
             if (!accepted) {
                 return false;
             }
@@ -94,7 +96,8 @@ final class OverloadResolver {
     }
 
     /// Returns whether `first` is more specific than `second` and not the other way round. Two candidates are
-    /// never more specific than each other, since that would need the same parameter types, which makes one member.
+    /// more specific than each other only when they differ by records of the same structs, and neither is
+    /// then strictly more specific than the other.
     private static boolean isStrictlyMoreSpecific(JavaMethod first, JavaMethod second) {
         return isMoreSpecific(first, second) && !isMoreSpecific(second, first);
     }
@@ -112,8 +115,13 @@ final class OverloadResolver {
         return true;
     }
 
-    /// Returns whether the Java type of `subtype` is a subtype of that of `supertype` (JLS 4.10).
+    /// Returns whether the Java type of `subtype` is a subtype of that of `supertype` (JLS 4.10). A record declared
+    /// or mapped as a struct is compared as its struct (milestone 4 design 8.2): two records of one struct are
+    /// subtypes of each other, so that overloads that differ only by them are ambiguous, and no other type is.
     private static boolean isSubtype(JavaValueType subtype, JavaValueType supertype) {
+        if (subtype instanceof JavaValueType.StructRecord || supertype instanceof JavaValueType.StructRecord) {
+            return isSameStruct(subtype, supertype);
+        }
         var subtypeClass = subtype.javaClass();
         var supertypeClass = supertype.javaClass();
         if (subtypeClass.isPrimitive() != supertypeClass.isPrimitive()) {
@@ -123,6 +131,13 @@ final class OverloadResolver {
             return isPrimitiveSubtype(subtypeClass, supertypeClass);
         }
         return supertypeClass.isAssignableFrom(subtypeClass);
+    }
+
+    /// Returns whether `first` and `second` are both records of the same struct.
+    private static boolean isSameStruct(JavaValueType first, JavaValueType second) {
+        return first instanceof JavaValueType.StructRecord(var firstRecord, var _)
+                && second instanceof JavaValueType.StructRecord(var secondRecord, var _)
+                && firstRecord.struct().equals(secondRecord.struct());
     }
 
     /// Returns whether the primitive type `subtype` is a subtype of the primitive type `supertype` by JLS 4.10.1:

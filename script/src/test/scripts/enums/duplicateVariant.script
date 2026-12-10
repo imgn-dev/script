@@ -1,0 +1,2 @@
+// Variant names are unique in their sum type.
+enum Direction { North, South, North } // expect error E0214: 'North' is already defined in this scope

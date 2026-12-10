@@ -1,0 +1,4 @@
+// With a negative dot product, 'slerp' takes the shorter arc, toward the negated target.
+let identity = quat(0.0, 0.0, 0.0, 1.0);
+print(identity.slerp(quat(0.0, 0.0, -0.47942555, -0.87758255), 0.25)); // expect: quat(0.0, 0.0, 0.12467473, 0.99219763)
+print(identity.slerp(quat(0.0, 0.0, -0.01, -0.99995), 0.5)); // expect: quat(0.0, 0.0, 0.0050000628, 0.99998754)

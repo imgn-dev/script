@@ -1,0 +1,14 @@
+// An exclusive range matches the values from its start up to, but not including, its end.
+fn bucket(n: i32) -> string {
+    return match n {
+        0..10 => "small",
+        10..100 => "medium",
+        _ => "other",
+    };
+}
+print(bucket(0)); // expect: small
+print(bucket(9)); // expect: small
+print(bucket(10)); // expect: medium
+print(bucket(99)); // expect: medium
+print(bucket(100)); // expect: other
+print(bucket(-1)); // expect: other

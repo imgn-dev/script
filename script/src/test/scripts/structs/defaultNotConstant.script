@@ -1,0 +1,7 @@
+// A field's default is a constant expression.
+fn initialCount() -> i32 {
+    return 3;
+}
+struct Spawn {
+    count: i32 = initialCount(), // expect error E0226: the default of field 'Spawn.count' is not a constant expression
+}

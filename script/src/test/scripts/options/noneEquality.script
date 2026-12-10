@@ -1,0 +1,6 @@
+// An operand of '==' or '!=' takes the type of the other operand as its expected type, on either side.
+let target: Option<i32> = Some(3);
+print(target == None); // expect: false
+print(None != target); // expect: true
+let missing: Option<i32> = None;
+print(None == missing); // expect: true

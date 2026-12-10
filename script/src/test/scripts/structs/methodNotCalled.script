@@ -1,0 +1,9 @@
+// A method is called; its name alone is not a value.
+struct Money {
+    cents: i32
+    fn dollars(self) -> i32 {
+        return self.cents / 100;
+    }
+}
+let m = Money { cents: 100 };
+let d = m.dollars; // expect error E0207: 'dollars' is a function and must be called

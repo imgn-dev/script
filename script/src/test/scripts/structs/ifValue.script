@@ -1,0 +1,10 @@
+// An 'if' whose value is a struct.
+struct Point { x: i32, y: i32 }
+
+fn pick(first: bool, other: Point) -> Point {
+    let p = if first { Point { x: 1, y: 2 } } else { other };
+    return p;
+}
+
+print(pick(true, Point { x: 8, y: 9 }).y); // expect: 2
+print(pick(false, Point { x: 8, y: 9 }).y); // expect: 9

@@ -1,0 +1,12 @@
+// A Java object held in a field of a 'let' struct is still a Java object: its fields can be assigned.
+struct Spawn { target: Hero, delay: i32 }
+
+fn show() {
+    let spawn = Spawn { target: new Hero("Aria"), delay: 2 };
+    spawn.target.health = 1;
+    print(spawn.target.health); // expect: 1
+    spawn.target.health += 4;
+    print(spawn.target.health); // expect: 5
+}
+
+show();

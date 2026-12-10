@@ -4,10 +4,13 @@ import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.StructSymbol;
+import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.StringJoiner;
+import org.jspecify.annotations.Nullable;
 
 /// What a compiled unit relies on when it uses a global definition (design 4.1): its kind and its types, and a
 /// constant's value. Two definitions with equal signatures are interchangeable for compiled code, so a redefinition
@@ -16,18 +19,38 @@ import java.util.StringJoiner;
 public sealed interface Signature {
 
     /// Returns how messages show the signature: `i32`, `read-only i32`, `const i32 = 5`,
-    /// `class com.example.Monster`.
+    /// `class com.example.Monster`, `struct Stats`.
     String describe();
 
-    /// The signature of a global variable.
+    /// The signature of a global variable. A variable of a struct type also has the record class through which
+    /// the host reads and writes it (milestone 4 design 8.3): two variables of one struct seen through two record
+    /// classes have two signatures.
     ///
     /// @param type the variable's type; never the unit or error type
     /// @param readOnly whether scripts may only read it
-    record VariableSignature(Type type, boolean readOnly) implements Signature {
+    /// @param record the record class of a variable of a struct type; `null` for any other type
+    record VariableSignature(
+            Type type, boolean readOnly, @Nullable Class<? extends Record> record) implements Signature {
 
+        public VariableSignature {
+            if ((type instanceof StructType) != (record != null)) {
+                throw new IllegalArgumentException(
+                        "a variable has a record class exactly when its type is a struct: " + type.displayName());
+            }
+        }
+
+        /// Creates the signature of a variable whose type is not a struct.
+        public VariableSignature(Type type, boolean readOnly) {
+            this(type, readOnly, null);
+        }
+
+        /// Returns how messages show the signature: `i32`, `read-only i32`, and for a struct with its record class,
+        /// `vec3 (record com.example.Position)`.
         @Override
         public String describe() {
-            return readOnly ? "read-only " + type.displayName() : type.displayName();
+            var typeText =
+                    record == null ? type.displayName() : type.displayName() + " (record " + record.getName() + ")";
+            return readOnly ? "read-only " + typeText : typeText;
         }
     }
 
@@ -56,28 +79,52 @@ public sealed interface Signature {
     }
 
     /// The signature of a host function (design 3.3): its parameter types and its return type, since code that calls
-    /// it passes and receives values of exactly those types.
+    /// it passes and receives values of exactly those types, and its JVM type, which names the record class through
+    /// which each struct crosses (milestone 4 design 8.2): two functions taking records of one struct through two
+    /// record classes have two signatures.
     ///
     /// @param parameterTypes the types of its parameters, each with a value
     /// @param returnType its return type; the unit type for a function without a value
-    record FunctionSignature(List<Type> parameterTypes, Type returnType) implements Signature {
+    /// @param methodType the JVM type of a function of this signature (design 1.2): the type of its call sites and
+    ///     of its adapted implementation. A declared class is its class (milestone 3 design 1.3), and a struct the
+    ///     record class of its implementation's type
+    record FunctionSignature(List<Type> parameterTypes, Type returnType, MethodType methodType) implements Signature {
 
         public FunctionSignature {
             parameterTypes = List.copyOf(parameterTypes);
+            if (methodType.parameterCount() != parameterTypes.size()) {
+                throw new IllegalArgumentException(
+                        "the JVM type " + methodType + " does not have " + parameterTypes.size() + " parameters");
+            }
+        }
+
+        /// Creates the signature of a function whose types are not structs, whose JVM type they give.
+        ///
+        /// @throws IllegalStateException if one of the types is a struct, which needs its record class
+        public FunctionSignature(List<Type> parameterTypes, Type returnType) {
+            this(parameterTypes, returnType, methodTypeOf(parameterTypes, returnType));
         }
 
         @Override
         public String describe() {
             var parameters = new StringJoiner(", ", "fn(", ")");
-            parameterTypes.forEach(type -> parameters.add(type.displayName()));
+            for (var index = 0; index < parameterTypes.size(); index++) {
+                parameters.add(describe(parameterTypes.get(index), methodType.parameterType(index)));
+            }
             return returnType == BuiltinType.UNIT
                     ? parameters.toString()
-                    : parameters + " -> " + returnType.displayName();
+                    : parameters + " -> " + describe(returnType, methodType.returnType());
         }
 
-        /// Returns the JVM type of a function of this signature (design 1.2): the type of its call sites and of its
-        /// adapted implementation. A declared class is its class (milestone 3 design 1.3).
-        public MethodType methodType() {
+        /// Returns how [#describe()] shows `type`, of the JVM class `jvmClass`: a struct with its record class,
+        /// `vec3 (com.example.Position)`, since the record class is part of the signature.
+        private static String describe(Type type, Class<?> jvmClass) {
+            return type instanceof StructType
+                    ? type.displayName() + " (" + jvmClass.getName() + ")"
+                    : type.displayName();
+        }
+
+        private static MethodType methodTypeOf(List<Type> parameterTypes, Type returnType) {
             var parameterClasses =
                     parameterTypes.stream().map(FunctionSignature::jvmClassOf).toList();
             return MethodType.methodType(jvmClassOf(returnType), parameterClasses);
@@ -107,6 +154,18 @@ public sealed interface Signature {
         @Override
         public String describe() {
             return "class " + declaredClass.javaClass().getName();
+        }
+    }
+
+    /// The signature of an engine struct type (milestone 4 design 8.1), declared from a Java record: an
+    /// engine-level definition at a one-segment path, its script name, like a declared class.
+    ///
+    /// @param struct the struct, compared by identity
+    record StructSignature(StructSymbol struct) implements Signature {
+
+        @Override
+        public String describe() {
+            return "struct " + struct.name();
         }
     }
 }

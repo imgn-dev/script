@@ -1,0 +1,5 @@
+// A local cannot hide a type of the module, so that a type's name always names the type.
+struct Point { x: i32 }
+fn f() {
+    let Point = 1; // expect error E0214: 'Point' is already defined in this scope
+}

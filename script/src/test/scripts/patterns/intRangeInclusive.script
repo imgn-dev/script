@@ -1,0 +1,14 @@
+// An inclusive range matches the values from its start to its end, both included.
+fn bucket(n: i32) -> string {
+    return match n {
+        i32.min..=-1 => "negative",
+        0..=9 => "digit",
+        10..=i32.max => "large",
+    };
+}
+print(bucket(i32.min)); // expect: negative
+print(bucket(-1)); // expect: negative
+print(bucket(0)); // expect: digit
+print(bucket(9)); // expect: digit
+print(bucket(10)); // expect: large
+print(bucket(i32.max)); // expect: large

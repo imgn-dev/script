@@ -1,0 +1,5 @@
+// A sum type has no field access: patterns read variant fields.
+enum Outcome { Hit { damage: i32 }, Miss }
+fn damageOf(outcome: Outcome) -> i32 {
+    return outcome.damage; // expect error E0230: 'Outcome' has no member 'damage'
+}

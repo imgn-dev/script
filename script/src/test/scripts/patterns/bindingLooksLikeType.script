@@ -1,0 +1,8 @@
+// A single name that is a declared class binds a new variable rather than testing the type: a type pattern names a
+// variable or '_' after the type.
+fn describe(entity: Entity) -> string {
+    return match entity {
+        Hero => "hero", // expect warning W0005: 'Hero' binds a new name here; to test the type, write 'Hero _'
+    };
+}
+print(describe(new Hero("Aria"))); // expect: hero

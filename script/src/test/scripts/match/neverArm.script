@@ -1,0 +1,11 @@
+// An arm that cannot complete normally, such as one that returns, has no value: the other arms give the 'match' its
+// type.
+fn parseOrZero(result: Result<i32, string>) -> i32 {
+    let value = match result {
+        Ok(n) => n,
+        Err(_) => { return 0; }
+    };
+    return value * 2;
+}
+print(parseOrZero(Ok(21))); // expect: 42
+print(parseOrZero(Err("bad"))); // expect: 0

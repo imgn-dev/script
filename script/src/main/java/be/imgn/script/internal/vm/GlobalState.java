@@ -1,10 +1,12 @@
 package be.imgn.script.internal.vm;
 
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.StructSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
@@ -65,6 +67,47 @@ public final class GlobalState {
         return entry;
     }
 
+    /// Defines a global variable of a struct type, or redefines one, and sets its value to `initialValue`, an
+    /// instance of the record of `signature` checked by the caller (milestone 4 design 8.3).
+    ///
+    /// A redefinition with the same signature keeps the definition, its cells and its bridge, and sets the value
+    /// through the bridge. Any other definition runs in three phases, so that a failure leaves the old definition,
+    /// if any, as it was (plan refinement 14): the checks (the engine's definitions, the dependants of the old
+    /// definition, the path); then the new cells, the bridge `bridges` compiles for them and the value written
+    /// through it, where an exception of the record's code propagates unchanged; last, the new entry is
+    /// installed and the old one retired. The record's code is host code and may itself define the path: once the
+    /// value is written, the path must still have the definition it had, and the checks are run again, so that
+    /// what the record's code did stays whole and this definition installs nothing (plan amendment 33).
+    ///
+    /// @return the entry of the variable
+    /// @throws IllegalStateException if the definition or the redefinition is not allowed (design 4.1), or the
+    ///     record's code changed the definition of the path while the value was written
+    public GlobalEntry defineStructVariable(
+            String path, VariableSignature signature, Object initialValue, StructBridgeCompiler bridges) {
+        var current = checkStructDefinition(path, signature);
+        if (current != null && current.record().signature().equals(signature)) {
+            requireBridge(current).setter().set(initialValue);
+            requireUnchangedBy(current, path);
+            return current;
+        }
+        var cells = new ArrayList<Object>();
+        for (var scalar : new Layouts().layoutOf(signature.type()).scalars()) {
+            cells.add(Cells.newCell(scalar.type()));
+        }
+        var bridge = bridges.compile(path, signature, cells);
+        bridge.setter().set(initialValue);
+        requireUnchangedBy(current, path);
+        checkStructDefinition(path, signature);
+        if (current != null) {
+            retire(current);
+        }
+        var record = DefinitionRecord.newDefinition(path, signature);
+        table.add(record);
+        var entry = new GlobalEntry(record, cells, bridge);
+        entries.put(path, entry);
+        return entry;
+    }
+
     /// Defines a global constant, or redefines one.
     ///
     /// @throws IllegalStateException if the redefinition is not allowed (design 4.1)
@@ -95,6 +138,7 @@ public final class GlobalState {
             case ConstantSignature _ -> "a constant";
             case FunctionSignature _ -> "a function";
             case ClassSignature _ -> "a class";
+            case StructSignature _ -> "a struct";
         };
         if (!kind.isEmpty()) {
             throw new IllegalArgumentException("'" + path + "' is not a global variable: it is " + kind);
@@ -166,6 +210,16 @@ public final class GlobalState {
         return entry.cell();
     }
 
+    /// Returns the cell of scalar `scalar` of the variable of a struct type a unit's linkage entry names (milestone
+    /// 4 design 7.6); the unit was validated against the current definitions.
+    public Object scalarCellOf(String path, VariableSignature signature, int scalar) {
+        var entry = entries.get(path);
+        if (entry == null || !entry.record().signature().equals(signature)) {
+            throw new IllegalStateException("global variable '" + path + "' does not match the validated unit");
+        }
+        return entry.scalarCells().get(scalar);
+    }
+
     /// Returns the call site of the host function a unit's linkage entry names: the VM's own for a function of the
     /// VM, the engine's shared one for a function of the engine. The unit was validated against the current
     /// definitions, and was compiled by this VM's engine.
@@ -199,17 +253,11 @@ public final class GlobalState {
     }
 
     private GlobalEntry define(String path, Signature signature) {
-        var existing = table.lookup(path);
-        if (existing != null && existing.engineLevel()) {
-            throw new IllegalStateException("cannot define '" + path + "': the engine defines it, and a VM cannot "
-                    + "redefine the engine's definitions");
-        }
-        var current = entries.get(path);
+        var current = checkDefinition(path, signature);
         if (current != null) {
             if (current.record().signature().equals(signature)) {
                 return current;
             }
-            requireNoDependants(current, signature);
             retire(current);
         }
         var record = DefinitionRecord.newDefinition(path, signature);
@@ -220,6 +268,52 @@ public final class GlobalState {
         var entry = new GlobalEntry(record, cell, callSite);
         entries.put(path, entry);
         return entry;
+    }
+
+    /// Checks that the VM may define `path` with `signature`: the engine does not define it, and a definition of
+    /// the VM with another signature has no dependants. Returns the VM's current entry of the path, if any.
+    private @Nullable GlobalEntry checkDefinition(String path, Signature signature) {
+        var existing = table.lookup(path);
+        if (existing != null && existing.engineLevel()) {
+            throw new IllegalStateException("cannot define '" + path + "': the engine defines it, and a VM cannot "
+                    + "redefine the engine's definitions");
+        }
+        var current = entries.get(path);
+        if (current != null && !current.record().signature().equals(signature)) {
+            requireNoDependants(current, signature);
+        }
+        return current;
+    }
+
+    /// Checks that the VM may define `path` with the struct signature `signature`, as [#checkDefinition] does, and,
+    /// for a new definition, that the path is free. Returns the VM's current entry of the path, if any.
+    private @Nullable GlobalEntry checkStructDefinition(String path, VariableSignature signature) {
+        var current = checkDefinition(path, signature);
+        if (current == null) {
+            table.requireDefinable(path);
+        }
+        return current;
+    }
+
+    /// Checks that the definition of `path` is still `before`, the entry it had (`null` for none) before a record's
+    /// code ran: that code may define or redefine the path itself, and then the definition that wrote its value is
+    /// no longer the one to install or keep.
+    ///
+    /// @throws IllegalStateException if the record's code changed the definition of `path`
+    private void requireUnchangedBy(@Nullable GlobalEntry before, String path) {
+        var now = entries.get(path);
+        if (now != before || (before != null && before.retired())) {
+            throw new IllegalStateException("cannot define '" + path + "': the code of its record changed its "
+                    + "definition while the initial value was being written");
+        }
+    }
+
+    private static StructBridge requireBridge(GlobalEntry entry) {
+        var bridge = entry.structBridge();
+        if (bridge == null) {
+            throw new IllegalStateException("global variable '" + entry.record().path() + "' has no struct bridge");
+        }
+        return bridge;
     }
 
     private static void requireNoDependants(GlobalEntry current, Signature signature) {

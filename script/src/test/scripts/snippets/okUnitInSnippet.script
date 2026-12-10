@@ -1,0 +1,3 @@
+// A snippet can hold a 'Result' in a typed local and compare it with 'Ok()'.
+// snippet: bool
+let r: Result<(), string> = Ok(); r == Ok() // expect: true

@@ -9,6 +9,8 @@ import be.imgn.script.Engine;
 import be.imgn.script.Source;
 import be.imgn.script.internal.java.DeclarationFixtures.Direction;
 import be.imgn.script.internal.java.DeclarationFixtures.Point;
+import be.imgn.script.internal.java.ModelFixtures.Atlas;
+import be.imgn.script.internal.java.ModelFixtures.Badge;
 import be.imgn.script.internal.java.ModelFixtures.Bounds;
 import be.imgn.script.internal.java.ModelFixtures.Box;
 import be.imgn.script.internal.java.ModelFixtures.Creature;
@@ -26,6 +28,7 @@ import be.imgn.script.internal.java.ModelFixtures.HeroHandling;
 import be.imgn.script.internal.java.ModelFixtures.HeroRelay;
 import be.imgn.script.internal.java.ModelFixtures.InheritingHandler;
 import be.imgn.script.internal.java.ModelFixtures.Inventory;
+import be.imgn.script.internal.java.ModelFixtures.Medal;
 import be.imgn.script.internal.java.ModelFixtures.Mishap;
 import be.imgn.script.internal.java.ModelFixtures.Named;
 import be.imgn.script.internal.java.ModelFixtures.OpenBase;
@@ -33,10 +36,12 @@ import be.imgn.script.internal.java.ModelFixtures.ParseError;
 import be.imgn.script.internal.java.ModelFixtures.Pebble;
 import be.imgn.script.internal.java.ModelFixtures.Pond;
 import be.imgn.script.internal.java.ModelFixtures.Reflective;
+import be.imgn.script.internal.java.ModelFixtures.Ribbon;
 import be.imgn.script.internal.java.ModelFixtures.RuleError;
 import be.imgn.script.internal.java.ModelFixtures.Rules;
 import be.imgn.script.internal.java.ModelFixtures.Shape;
 import be.imgn.script.internal.java.ModelFixtures.Signpost;
+import be.imgn.script.internal.java.ModelFixtures.Spot;
 import be.imgn.script.internal.java.ModelFixtures.StringBox;
 import be.imgn.script.internal.java.ModelFixtures.Swimmer;
 import be.imgn.script.internal.java.ModelFixtures.Toad;
@@ -50,6 +55,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
@@ -577,6 +583,43 @@ class JavaClassModelTest {
                 .isEqualTo(new JavaValueType.SeenAsDeclared(Frog.class, declaredClass(Walker.class), false));
         assertThat(resultOf(pond, "toad"))
                 .isEqualTo(new JavaValueType.SeenAsDeclared(Toad.class, declaredClass(Swimmer.class), false));
+    }
+
+    /// A record declared or mapped as a struct is a struct record, never seen as a declared sealed type that permits
+    /// it (milestone 4 design 8.2); the members that return or take one and the fields of one are visible.
+    @Test
+    void structRecordsAreClassifiedAsSuchAndMembersUsingThemVisible() {
+        var declarations = List.of(declare(Atlas.class), declare(Badge.class), declare(Medal.class));
+        var structs = List.of(
+                new StructDeclaration(Ribbon.class, StructDeclaration.Kind.STRUCT, "Ribbon"),
+                new StructDeclaration(Spot.class, StructDeclaration.Kind.MAPPING, "vec3"));
+        var classes = JavaClasses.of(declarations, structs);
+        var declaredClasses = Map.<Class<?>, DeclaredClass>of(
+                Atlas.class, declaredClass(Atlas.class),
+                Badge.class, declaredClass(Badge.class),
+                Medal.class, declaredClass(Medal.class));
+        var withRecords =
+                new ValueTypes(declaredClasses, classes.structRecords().byClass());
+        var withoutRecords = new ValueTypes(declaredClasses, Map.of());
+
+        var atlas = classes.model(Atlas.class).orElseThrow();
+
+        var ribbon = classes.structRecords().of(Ribbon.class).orElseThrow();
+        var spot = classes.structRecords().of(Spot.class).orElseThrow();
+        assertThat(withRecords.of(Ribbon.class, false)).isEqualTo(new JavaValueType.StructRecord(ribbon, false));
+        assertThat(withRecords.of(Spot.class, true)).isEqualTo(new JavaValueType.StructRecord(spot, true));
+        assertThat(withoutRecords.of(Ribbon.class, false))
+                .isEqualTo(new JavaValueType.SeenAsDeclared(Ribbon.class, declaredClass(Badge.class), false));
+        assertThat(signatures(atlas)).containsExactly("Atlas.pin(Ribbon)void", "Atlas.size()int", "Atlas.spot()Spot");
+        assertThat(resultOf(atlas, "spot")).isEqualTo(new JavaValueType.StructRecord(spot, false));
+        assertThat(atlas.methods("pin").getFirst().parameters())
+                .containsExactly(new JavaValueType.StructRecord(ribbon, false));
+        assertThat(atlas.constructors()).hasSize(2);
+        assertThat(atlas.fields()).containsOnlyKeys("home");
+        assertThat(atlas.field("home").orElseThrow().type()).isEqualTo(new JavaValueType.StructRecord(spot, false));
+        assertThat(classes.declaredClassOf(Ribbon.class)).isEmpty();
+        assertThat(classes.reachableClasses()).containsValues(Ribbon.class, Spot.class);
+        assertThat(classes.boundaryTypes()).doesNotContain(Ribbon.class, Spot.class);
     }
 
     @Test

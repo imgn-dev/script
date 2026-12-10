@@ -1,22 +1,22 @@
-// Only a name, '_', and 'Ok' or 'Err' around a name or '_' are patterns until milestone 4; any other pattern is
-// reported once, and the statement is dropped.
+// 'if let' accepts every pattern; one that cannot match the scrutinee's type is reported once. Here the scrutinee
+// is a 'string?': a string literal and 'null' are valid patterns, and the others are reported.
 let maybe: string? = "a";
-if let "a" = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let -1 = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let 1..=5 = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let null = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Direction.NORTH = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Point { x, y: 0.0, .. } = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let a | b = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Hero hero = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Some(text) = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Hit(a, b) = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Ok(a, b) = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Ok(1) = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Err(Some(text)) = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-if let Ok(text) | Err(text) = maybe { } // expect error E0246: this pattern is not supported until milestone 4
-let value = if let 0 = maybe { 1 } else { 2 }; // expect error E0246: this pattern is not supported until milestone 4
-if let 5 { // expect error E0246: this pattern is not supported until milestone 4
+if let "a" = maybe { }
+if let null = maybe { }
+if let -1 = maybe { } // expect error E0210: expected a value of type 'i32', found 'string?'
+if let 1..=5 = maybe { } // expect error E0210: expected a value of type 'i32', found 'string?'
+if let Direction.NORTH = maybe { } // expect error E0210: expected a value of type 'Direction', found 'string?'
+if let Point { x, y: 0.0, .. } = maybe { } // expect error E0229: unknown type 'Point'
+if let a | b = maybe { } // expect error E0270: the alternatives of this pattern bind different names or types: 'b' is not bound in every alternative
+if let Hero hero = maybe { } // expect error E0210: expected a value of type 'Hero', found 'string?'
+if let Some(text) = maybe { } // expect error E0210: expected a value of type 'Option<_>', found 'string?'
+if let Hit(a, b) = maybe { } // expect error E0210: expected a value of type 'Hit', found 'string?'
+if let Ok(a, b) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
+if let Ok(1) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
+if let Err(Some(text)) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
+if let Ok(text) | Err(text) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
+let value = if let 0 = maybe { 1 } else { 2 }; // expect error E0210: expected a value of type 'i32', found 'string?'
+if let 5 { // expect error E0102: expected '=', found '{'
     print(1);
 }
 print(value);

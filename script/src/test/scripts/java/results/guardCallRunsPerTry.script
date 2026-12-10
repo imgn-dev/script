@@ -1,0 +1,16 @@
+// A mapped call in a guard runs only when its arm's pattern matched, once each time the arm is tried, and not at all
+// when an earlier arm is taken (milestone 4 design 7.5): the quests record the steps launched.
+// setup: class Quests map launch: RuleException
+fn classify(quests: Quests, n: i32) -> string {
+    return match n {
+        1..=5 if match quests.launch(n) { Ok() => n % 2 == 0, Err(_) => false } => "even",
+        1..=9 if match quests.launch(n + 10) { Ok() => true, Err(_) => false } => "small",
+        _ => "other",
+    };
+}
+let quests = new Quests(1);
+print(classify(quests, 7)); // expect: small
+print(classify(quests, 3)); // expect: small
+print(classify(quests, 4)); // expect: even
+print(classify(quests, 20)); // expect: other
+print(quests.launched()); // expect: 17, 3, 13, 4

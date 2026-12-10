@@ -1,0 +1,13 @@
+// A struct field may be a sum type, and a variant field a struct.
+enum Weapon { Sword { reach: f32 }, Bow(i32), Fists }
+struct Fighter { name: string, weapon: Weapon }
+enum Side { Ally(Fighter), Enemy(Fighter) }
+let brom = Fighter { name: "Brom", weapon: Weapon.Bow(12) };
+print(brom.weapon == Weapon.Bow(12)); // expect: true
+var other = brom;
+other.weapon = Weapon.Sword { reach: 1.5 };
+print(brom.weapon == Weapon.Bow(12)); // expect: true
+print(other.weapon == Weapon.Sword { reach: 1.5 }); // expect: true
+print(Side.Ally(brom) == Side.Ally(other)); // expect: false
+print(Side.Ally(brom) == Side.Enemy(brom)); // expect: false
+print(Side.Enemy(brom) == Side.Enemy(Fighter { name: "Brom", weapon: Weapon.Bow(12) })); // expect: true

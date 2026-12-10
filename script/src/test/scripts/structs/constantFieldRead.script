@@ -1,0 +1,9 @@
+// A field of a constant struct is a constant expression.
+struct Point { x: i32, y: i32 }
+struct Line { head: Point, tail: Point }
+const origin = Point { x: 3, y: 4 };
+const twice = origin.x * 2;
+const diagonal = Line { head: origin, tail: Point { x: origin.y, y: origin.x } };
+const far = diagonal.tail;
+print(twice); // expect: 6
+print("${far.x} ${far.y}"); // expect: 4 3

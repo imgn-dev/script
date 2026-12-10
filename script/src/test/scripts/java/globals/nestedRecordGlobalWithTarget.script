@@ -1,0 +1,15 @@
+// A nullable nested record given in the directive is read as 'Some'; the host reads back what scripts wrote.
+// setup: variable placement: Placement = ("tower", (0.0, 0.0, 0.0), null, (1.0, 2.0, 3.0))
+match placement.target {
+    Some(target) => print(target), // expect: vec3(1.0, 2.0, 3.0)
+    None => print("no target"),
+}
+print(placement.owner == null); // expect: true
+placement.target = None;
+placement.label = "keep";
+// snippet: string
+placement.label
+// expect: keep
+// snippet: bool
+placement.target == None
+// expect: true

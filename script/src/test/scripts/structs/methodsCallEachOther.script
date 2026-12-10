@@ -1,0 +1,18 @@
+// Methods may call each other, whatever their order of declaration.
+struct Parity {
+    n: i32
+    fn isEven(self) -> bool {
+        if self.n == 0 {
+            return true;
+        }
+        return Parity { n: self.n - 1 }.isOdd();
+    }
+    fn isOdd(self) -> bool {
+        if self.n == 0 {
+            return false;
+        }
+        return Parity { n: self.n - 1 }.isEven();
+    }
+}
+print(Parity { n: 10 }.isEven()); // expect: true
+print(Parity { n: 7 }.isEven()); // expect: false

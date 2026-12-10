@@ -1,7 +1,7 @@
 package be.imgn.script.internal.semantics;
 
-/// A binary operator resolved for its operand types (LANGUAGE.md 6.2–6.5): each constant says exactly what code to
-/// generate.
+/// A binary operator resolved for its operand types (`docs/language/06-expressions.md` 6.2–6.5): each constant
+/// says exactly what code to generate.
 public enum BoundBinaryOperator {
     I32_ADD,
     I32_SUBTRACT,
@@ -49,5 +49,8 @@ public enum BoundBinaryOperator {
     NULLABLE_STRING_EQUAL,
     NULLABLE_STRING_NOT_EQUAL,
     BOOL_AND,
-    BOOL_OR
+    BOOL_OR,
+    /// `&` on two `bool` values, both always evaluated: lowering combines the comparisons of a compound equality with
+    /// it (milestone 4 design 7.5), and the binder never produces it.
+    BOOL_EAGER_AND
 }

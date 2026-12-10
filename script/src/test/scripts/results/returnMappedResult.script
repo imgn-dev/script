@@ -1,0 +1,12 @@
+// A function can return a mapped call's 'Result' for its caller to match.
+// setup: class Quests map find: NotFoundException, find: RuleException
+fn search(quests: Quests, name: string) -> Result<string, GameException> {
+    return quests.find(name);
+}
+let quests = new Quests(1);
+if let Ok(place) = search(quests, "dragon") {
+    print(place); // expect: the dragon's lair
+}
+if let Err(problem) = search(quests, "griffin") {
+    print(problem.reason()); // expect: no quest named griffin
+}

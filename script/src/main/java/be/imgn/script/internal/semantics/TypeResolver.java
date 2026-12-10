@@ -1,0 +1,200 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.TypeSyntax;
+import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.Signature.ClassSignature;
+import be.imgn.script.internal.vm.Signature.StructSignature;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/// Resolves the types written in a module (milestone 4 design 1.1): of fields, parameters, returns, `let` and `const`
+/// annotations and module variables. A name is looked up as a built-in type, then a type of the module, then a Java
+/// class (milestone 3 design 1.4) or a struct type (milestone 4 design 8.1) the engine declares, so that a module's
+/// type hides an engine definition of the same name. Local names never hide a type.
+///
+/// Type arguments are written only on `Option` and `Result`, one for `Option<T>` and two for `Result<T, E>` (design
+/// 3.1, 3.2); any other count, and any type argument on another type, is an error (E0277). `()` is written only as a
+/// type argument (E0280), where it is the unit type (design 3.7).
+final class TypeResolver {
+
+    /// The built-in types, scalars and structs (milestone 4 design 6.1), by name.
+    private static final Map<String, Type> BUILTIN_TYPES_BY_NAME = Map.of(
+            "i32",
+            BuiltinType.I32,
+            "f32",
+            BuiltinType.F32,
+            "bool",
+            BuiltinType.BOOL,
+            "string",
+            BuiltinType.STRING,
+            "vec2",
+            BuiltinStructs.VEC2.type(),
+            "vec3",
+            BuiltinStructs.VEC3.type(),
+            "vec4",
+            BuiltinStructs.VEC4.type(),
+            "quat",
+            BuiltinStructs.QUAT.type());
+
+    /// The name of `Option<T>`.
+    private static final String OPTION = "Option";
+
+    /// The name of `Result<T, E>`.
+    private static final String RESULT = "Result";
+
+    private final DiagnosticBag diagnostics;
+    private final GlobalScope globals;
+
+    /// The types the module declares, by name; the error type for a type that is erroneous (see
+    /// [TypeDeclarationBinder]). Only looked up, never iterated, so its order does not matter.
+    private final Map<String, Type> moduleTypes = new HashMap<>();
+
+    /// What measures the `Option` and `Result` types formed here against the limits, once the types they may contain
+    /// are checked; `null` while the module's own types are resolved, whose checks cover the types of their fields.
+    private @Nullable TypeContainment limits;
+
+    TypeResolver(DiagnosticBag diagnostics, GlobalScope globals) {
+        this.diagnostics = diagnostics;
+        this.globals = globals;
+    }
+
+    /// Makes `name` name `type` in the module, replacing what it named before.
+    void declareModuleType(String name, Type type) {
+        moduleTypes.put(name, type);
+    }
+
+    /// Measures every `Option` and `Result` type formed from now on with `containment` (milestone 4 design 1.7).
+    void checkLimitsWith(TypeContainment containment) {
+        limits = containment;
+    }
+
+    /// Returns whether `type`, an `Option` or a `Result` formed in code, fits the limits, or reports at `span` the
+    /// limit it exceeds (E0258, E0259) and returns `false`.
+    boolean fitsLimits(Type type, SourceSpan span) {
+        return limits == null || limits.fitsLimits(type, span);
+    }
+
+    /// Resolves a type as written; reports and returns the error type for a type that cannot be written there.
+    Type resolve(TypeSyntax type) {
+        return switch (type) {
+            case TypeSyntax.Named named -> resolveNamed(named);
+            case TypeSyntax.Empty empty -> {
+                diagnostics.report(DiagnosticCode.EMPTY_TYPE_MISPLACED, empty.span());
+                yield BuiltinType.ERROR;
+            }
+        };
+    }
+
+    /// Resolves a named type: `Option` or `Result` with their type arguments, or another name without any, then `?`
+    /// after a type that can be nullable (milestone 3 design 3.1).
+    private Type resolveNamed(TypeSyntax.Named type) {
+        var named = switch (type.name()) {
+            case OPTION, RESULT -> resolveGeneric(type);
+            default -> resolveWithoutArguments(type);
+        };
+        if (named.isError()) {
+            return named;
+        }
+        return type.nullable() ? nullableFormOf(named, type) : named;
+    }
+
+    /// Resolves `Option<T>` or `Result<T, E>`. A wrong count of type arguments is reported without looking at them.
+    private Type resolveGeneric(TypeSyntax.Named type) {
+        var isOption = type.name().equals(OPTION);
+        var expectedCount = isOption ? 1 : 2;
+        var arguments = type.arguments();
+        if (arguments.size() != expectedCount) {
+            var expected = isOption ? "one type argument" : "two type arguments";
+            diagnostics.report(
+                    DiagnosticCode.TYPE_ARGUMENT_COUNT, type.span(), type.name(), expected, arguments.size());
+            return BuiltinType.ERROR;
+        }
+        var resolved = new ArrayList<Type>();
+        var valid = true;
+        for (var argument : arguments) {
+            var argumentType = resolveArgument(argument);
+            valid &= !argumentType.isError();
+            resolved.add(argumentType);
+        }
+        if (!valid) {
+            return BuiltinType.ERROR;
+        }
+        var formed =
+                isOption ? new OptionType(resolved.getFirst()) : new ResultType(resolved.getFirst(), resolved.get(1));
+        return fitsLimits(formed, type.span()) ? formed : BuiltinType.ERROR;
+    }
+
+    /// Resolves a type argument: `()` is the unit type there, and nowhere else.
+    private Type resolveArgument(TypeSyntax argument) {
+        return argument instanceof TypeSyntax.Empty ? BuiltinType.UNIT : resolve(argument);
+    }
+
+    /// Resolves a named type other than `Option` and `Result`: it takes no type arguments (E0277).
+    private Type resolveWithoutArguments(TypeSyntax.Named type) {
+        var named = resolveName(type);
+        if (named.isError() || type.arguments().isEmpty()) {
+            return named;
+        }
+        diagnostics.report(
+                DiagnosticCode.TYPE_ARGUMENT_COUNT,
+                type.span(),
+                type.name(),
+                "no type arguments",
+                type.arguments().size());
+        return BuiltinType.ERROR;
+    }
+
+    /// Returns the type the engine defines at the path `name`: a declared Java class or an engine struct type; `null`
+    /// for any other definition, or none.
+    private @Nullable Type engineType(String name) {
+        var definition = globals.lookup(name);
+        if (definition == null) {
+            return null;
+        }
+        return switch (definition.signature()) {
+            case ClassSignature(var declaredClass) -> new JavaClassType(declaredClass);
+            case StructSignature(var struct) -> struct.type();
+            default -> null;
+        };
+    }
+
+    /// Returns the nullable form of `named`, written `type`, or reports and returns the error type for a type that
+    /// cannot be nullable.
+    private Type nullableFormOf(Type named, TypeSyntax.Named type) {
+        if (!NullableType.canBeNullable(named)) {
+            diagnostics.report(DiagnosticCode.NOT_NULLABLE_TYPE, type.span());
+            return BuiltinType.ERROR;
+        }
+        return new NullableType(named);
+    }
+
+    /// Resolves the name of a type. A predeclared type of a later milestone is reported without looking at its type
+    /// arguments.
+    private Type resolveName(TypeSyntax.Named type) {
+        var builtin = BUILTIN_TYPES_BY_NAME.get(type.name());
+        if (builtin != null) {
+            return builtin;
+        }
+        var moduleType = moduleTypes.get(type.name());
+        if (moduleType != null) {
+            return moduleType;
+        }
+        var engineType = engineType(type.name());
+        if (engineType != null) {
+            return engineType;
+        }
+        var predeclared = PredeclaredNames.lookup(type.name());
+        if (predeclared != null && !predeclared.available() && predeclared.kind() == NameKind.TYPE) {
+            diagnostics.report(DiagnosticCode.NOT_SUPPORTED_YET, type.span(), type.name());
+        } else {
+            diagnostics.report(DiagnosticCode.UNKNOWN_TYPE, type.span(), type.name());
+        }
+        return BuiltinType.ERROR;
+    }
+}

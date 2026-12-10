@@ -1,0 +1,46 @@
+### 5.14 Determinism
+
+- `f32` arithmetic is Java `float` arithmetic, which is strict IEEE 754 since Java 17.
+- Math functions use `StrictMath` (fdlibm), computed in `double` and rounded to `float`; their precision is pinned by
+  a test against a high-precision `BigDecimal` reference and by a golden table of exact result bits.
+- *(M4)* The operations of the built-in vectors and `quat` ([language 14.4](../language/14-standard-library.md))
+  are defined as sequences of `f32` operations, each with one rounding, sums associated to the left, and calls of the
+  deterministic math (`sqrt`, `sin`, `cos`, `acos`). The lowering writes each definition literally as scalar `f32`
+  operations in that order (`VectorFormulas`, `SlerpLowering`), and `VectorMath`'s `normalized` methods do the same
+  in Java. The JVM never contracts a multiply and an add into a fused one, so the results have the same bits on every
+  JVM. `VectorMathTest` pins them against bits computed outside the project from the definitions, on inputs chosen so
+  that another association of a sum, or a fused multiply-add, gives other bits. Text forms of vectors join the `f32`
+  forms of their components (`vec3(1.0, 2.0, 3.0)`).
+- *(M4)* `i32.parse` and `f32.parse` accept an ASCII grammar checked by the runtime library (`Numbers`); `f32.parse`
+  then uses `Float.parseFloat`, which is correctly rounded, so a text gives the same `f32` everywhere. A `match` on
+  `string` literals switches on `String.hashCode`, which is specified.
+- Text forms use `Integer.toString` and `Float.toString`, both specified exactly.
+- String operations work on UTF-16 code units only (ordering is `String.compareTo`). There is no case mapping: the
+  JDK's case mappings follow the Unicode version of the running Java release, which changes between releases
+  ([language 6.5](../language/06-expressions.md)).
+- NaN bits are never observable: comparisons treat every NaN alike, the text form is `NaN`, and no operation converts
+  a float to its bits. Different arithmetic paths may produce NaNs with different bits on different JVMs, so the save
+  format (M7) must write every NaN in one canonical form for saves to be byte-identical across machines.
+- No hash-ordered iteration is visible to scripts: maps iterate in insertion order; string hashing uses the specified
+  `String.hashCode`.
+- The VM's random generator (M2) is a small, specified algorithm implemented in the runtime library
+  (`DeterministicRandom`), whose state is part of the saved VM (M7). `java.util.Random` and the `java.util.random`
+  algorithms are not used: their bounded methods are not specified to stay the same across releases, and their state
+  cannot be read or restored. The generator is **PCG32** (PCG-XSH-RR with a 64-bit state):
+  - state: a 64-bit integer; increment `INC = 1442695040888963407` (PCG's default stream);
+  - **next**: `old = state; state = old * 6364136223846793005 + INC` (mod 2⁶⁴); the output is
+    `rotateRight((int) (((old >>> 18) ^ old) >>> 27), (int) (old >>> 59))`;
+  - **seed(s)**: `state = 0; next(); state += s; next();` (the reference `pcg32_srandom_r` on `INC`'s stream); a new
+    VM is seeded with `0`;
+  - **bounded(b)** for an unsigned bound `b` in `1..2³²−1` (Lemire's method): `m = unsigned(next()) * b` (64-bit); if
+    `low32(m) < b`, let `t = (2³² − b) mod b` and, while `low32(m) < t`, draw again; the result is `high32(m)`;
+  - `nextI32(bound) = bounded(bound)`; `nextF32() = (next() >>> 8) * 2⁻²⁴`; `rangeI32(min, max)` is `next()` when the
+    range covers all 2³² values, else `min + bounded(max − min + 1)`; `rangeF32(min, max)` is
+    `min(min + (max - min) * nextF32(), max)` in `float` arithmetic.
+
+  Scripts draw through `random` ([language 14.5](../language/14-standard-library.md)), which traps with `invalid argument` outside each function's
+  domain, and the host through `VmRandom`, which throws `IllegalArgumentException` instead; both use the same object,
+  a linkage entry of the units that use `random` (5.2). `DeterministicRandomTest` checks the outputs against a
+  transcription of the C reference (itself checked against PCG's published demo output) and pins each method's
+  results in a golden table.
+- Nothing observable depends on identity hash codes, wall-clock time or thread scheduling.

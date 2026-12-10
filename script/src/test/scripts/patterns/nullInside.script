@@ -1,0 +1,10 @@
+// Inside a pattern, a name matches every value of its position, 'null' included.
+fn describe(value: Option<Hero?>) -> string {
+    return match value {
+        Some(hero) => if let named = hero { "hero ${named.name()}" } else { "a null hero" },
+        None => "no hero",
+    };
+}
+print(describe(Some(new Hero("Aria")))); // expect: hero Aria
+print(describe(Some(null))); // expect: a null hero
+print(describe(None)); // expect: no hero

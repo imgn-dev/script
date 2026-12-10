@@ -1,0 +1,20 @@
+// An enum defines operators in its body, after its variants.
+enum Level {
+    Low,
+    High(i32),
+    operator +(self, other: Level) -> Level {
+        return match self {
+            Level.Low => other,
+            Level.High(a) => match other {
+                Level.Low => self,
+                Level.High(b) => Level.High(a + b),
+            },
+        };
+    }
+    fn amount(self) -> i32 {
+        return match self { Level.Low => 0, Level.High(n) => n };
+    }
+}
+print((Level.Low + Level.High(3)).amount()); // expect: 3
+print((Level.High(2) + Level.High(3)).amount()); // expect: 5
+print((Level.Low + Level.Low).amount()); // expect: 0

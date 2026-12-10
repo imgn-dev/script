@@ -1,0 +1,11 @@
+// Type patterns are tried in arm order: a value takes the first arm whose class it is an instance of.
+fn describe(named: Named) -> string {
+    return match named {
+        Hero hero => "hero ${hero.name()}",
+        Villain villain => "villain ${villain.name()}",
+        _ => "someone else",
+    };
+}
+print(describe(new Hero("Aria"))); // expect: hero Aria
+print(describe(new Villain("Mordred"))); // expect: villain Mordred
+print(describe(Named.called("Bob"))); // expect: someone else

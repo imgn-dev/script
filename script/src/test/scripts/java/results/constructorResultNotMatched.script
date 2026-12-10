@@ -1,3 +1,7 @@
-// A mapped constructor gives a result too, which must be matched with 'if let'.
+// A mapped constructor gives a 'Result' too: stored in a local that nothing reads, its error is ignored (W0006);
+// discarded as a statement, it is an error.
 // setup: class Quests map new: RuleException
-let quests = new Quests(1); // expect error E0248: the result of 'new Quests' must be matched with 'if let'; it can fail with RuleException
+fn build() {
+    let quests = new Quests(1); // expect warning W0006: 'quests' holds a Result that is never read; its error is ignored
+}
+new Quests(1); // expect error E0248: the result of 'new Quests' is discarded; it can fail with RuleException

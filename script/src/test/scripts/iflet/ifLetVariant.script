@@ -1,0 +1,11 @@
+// 'if let' with a variant pattern runs its block for that variant only.
+enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+fn damageOf(outcome: Outcome) -> i32 {
+    if let Outcome.Hit { damage } = outcome {
+        return damage;
+    }
+    return 0;
+}
+print(damageOf(Outcome.Hit { damage: 9 })); // expect: 9
+print(damageOf(Outcome.Heal(3))); // expect: 0
+print(damageOf(Outcome.Miss)); // expect: 0

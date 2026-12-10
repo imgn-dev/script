@@ -1,0 +1,6 @@
+// '!=' is the negation of '==' on sum types.
+enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+print(Outcome.Hit { damage: 1 } != Outcome.Hit { damage: 1 }); // expect: false
+print(Outcome.Hit { damage: 1 } != Outcome.Hit { damage: 2 }); // expect: true
+print(Outcome.Heal(1) != Outcome.Hit { damage: 1 }); // expect: true
+print(Outcome.Miss != Outcome.Miss); // expect: false

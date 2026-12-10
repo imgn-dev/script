@@ -1,0 +1,9 @@
+// A loop in a value block used as an operand runs with nothing pending under it: the block's statements run first,
+// and the operation uses its value after them.
+print(1 + {
+    var i = 0;
+    while i < 3 {
+        i += 1;
+    }
+    i
+}); // expect: 4

@@ -1,0 +1,8 @@
+// A trap in an operator reports the operator's line; its frame names it 'Money.operator /'.
+struct Money {
+    cents: i32
+    operator /(self, parts: i32) -> Money {
+        return Money { cents: self.cents / parts }; // expect trap: integer division by zero
+    }
+}
+print((Money { cents: 10 } / 0).cents);

@@ -5,11 +5,14 @@ import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.LoopJumps;
 import java.lang.classfile.Label;
+import java.lang.classfile.instruction.SwitchCase;
+import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// Emits blocks, `if` and loops, as statements and as values.
+/// Emits blocks, `if` and loops, as statements and as values, and the switches of lowering (milestone 4 design 7.5).
 ///
 /// Emission follows the completion information of the bound tree (design 9.3): after a block that cannot complete
 /// normally no jump is emitted, and a loop's exit label is bound only when the loop can complete normally. So the
@@ -37,6 +40,36 @@ final class ControlFlowEmitter {
             expressions.emit(value);
         }
         context.slots().exitBlock();
+    }
+
+    /// Emits a switch value as a `tableswitch` on its selector: each case but the last has its label, and the last
+    /// is the default, so that no path of the switch is dead code. Each case leaves its value on the stack and
+    /// jumps to the end, but the last, which falls through to it.
+    void emitSwitch(BoundExpression.SwitchValue switchValue) {
+        var code = context.code();
+        var cases = switchValue.cases();
+        var lastIndex = cases.size() - 1;
+        var labels = new ArrayList<Label>();
+        var switchCases = new ArrayList<SwitchCase>();
+        for (var index = 0; index < lastIndex; index++) {
+            var label = code.newLabel();
+            labels.add(label);
+            switchCases.add(SwitchCase.of(index, label));
+        }
+        var lastCase = code.newLabel();
+        labels.add(lastCase);
+        var end = code.newLabel();
+        expressions.emit(switchValue.selector());
+        // Stack: selector, which the switch consumes; each case then pushes its value.
+        code.tableswitch(0, lastIndex - 1, lastCase, switchCases);
+        for (var index = 0; index <= lastIndex; index++) {
+            code.labelBinding(labels.get(index));
+            expressions.emit(cases.get(index));
+            if (index < lastIndex) {
+                code.goto_(end);
+            }
+        }
+        code.labelBinding(end);
     }
 
     /// Emits an `if` statement, or an `if` value when `elseBlock` is present and the blocks have values.
@@ -71,56 +104,9 @@ final class ControlFlowEmitter {
                 context.code().ifeq(next);
                 emitBlock(arm.block());
             }
-            case BoundCondition.NonNullMatch match -> emitNonNullArm(match, arm.block(), next);
-            case BoundCondition.ResultMatch match -> emitResultArm(match, arm.block(), next);
+            case BoundCondition.PatternMatch _ ->
+                throw new IllegalStateException("an 'if let' tested by a decision tree is lowered to a lowered match");
         }
-    }
-
-    /// Emits an arm of an `if let` over a call that maps exceptions to results (milestone 3 design 6.3, 7.5): the
-    /// call, whose normal path and handler each store the binding, if the arm's outcome is theirs, and jump to the
-    /// arm or to `next`. The binding is declared in a block of its own, so that its slot is free again for the arms
-    /// after this one.
-    private void emitResultArm(BoundCondition.ResultMatch match, BoundBlock block, Label next) {
-        var code = context.code();
-        var slots = context.slots();
-        slots.enterBlock();
-        var binding = match.binding();
-        if (binding != null) {
-            slots.declare(binding);
-        }
-        var matched = code.newLabel();
-        context.markLine(match.head().span());
-        expressions.java().emitResultTest(match, matched, next);
-        code.labelBinding(matched);
-        if (binding != null) {
-            slots.startScope(binding);
-        }
-        emitBlock(block);
-        slots.exitBlock();
-    }
-
-    /// Emits an arm of an `if let` over a nullable value (milestone 3 design 4.6): the scrutinee is stored in its
-    /// hidden variable, tested, and stored in the binding, whose scope is the arm's block. The two variables are
-    /// declared in a block of their own, so that their slots are free again for the arms after this one.
-    private void emitNonNullArm(BoundCondition.NonNullMatch match, BoundBlock block, Label next) {
-        var code = context.code();
-        var slots = context.slots();
-        slots.enterBlock();
-        context.markLine(match.head().span());
-        expressions.emit(match.head());
-        // Stack: the scrutinee's value, maybe null.
-        var scrutineeSlot = slots.declare(match.scrutinee());
-        code.astore(scrutineeSlot);
-        code.aload(scrutineeSlot);
-        code.ifnull(next);
-        var binding = match.binding();
-        if (binding != null) {
-            code.aload(scrutineeSlot);
-            code.astore(slots.declare(binding));
-            slots.startScope(binding);
-        }
-        emitBlock(block);
-        slots.exitBlock();
     }
 
     /// Emits a loop: the condition before each iteration, the body, then the step, which `continue` jumps to.
@@ -136,7 +122,7 @@ final class ControlFlowEmitter {
             code.ifeq(labels.exit());
         }
         emitBlock(loop.body());
-        if (loop.body().completesNormally() || loop.target().hasReachableContinue()) {
+        if (loop.body().completesNormally() || hasContinue(loop)) {
             code.labelBinding(labels.continueLabel());
             for (var step : loop.step()) {
                 statements.emit(step);
@@ -146,6 +132,12 @@ final class ControlFlowEmitter {
         if (loop.completesNormally()) {
             code.labelBinding(labels.exit());
         }
+    }
+
+    /// Returns whether the body of `loop` holds a `continue` of it. The checker records one it can reach, but a
+    /// `continue` only in an arm of a `match` that no pattern reaches is gone from the lowered body.
+    private static boolean hasContinue(BoundStatement.Loop loop) {
+        return loop.target().hasReachableContinue() && LoopJumps.continues(loop.body(), loop.target());
     }
 
     void emitJump(BoundStatement.Jump jump) {

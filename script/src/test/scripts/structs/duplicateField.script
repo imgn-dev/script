@@ -1,0 +1,5 @@
+// The fields of a struct have different names.
+struct Point {
+    x: i32,
+    x: f32, // expect error E0214: 'x' is already defined in this scope
+}

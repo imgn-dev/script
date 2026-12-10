@@ -1,0 +1,3 @@
+// 'Result' takes exactly two type arguments.
+fn once(value: Result<i32>) { } // expect error E0277: 'Result' takes two type arguments, found 1
+fn bare(value: Result) { } // expect error E0277: 'Result' takes two type arguments, found 0

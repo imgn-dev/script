@@ -9,11 +9,12 @@ import java.lang.constant.ClassDesc;
 /// @param source the module's source, for line numbers
 /// @param moduleClass the class being generated, which declares the module's methods
 /// @param linkage the unit's linkage list, numbered across all its methods
-record ClassContext(SourceText source, ClassDesc moduleClass, LinkageTable linkage) {
+/// @param descriptors the method types of the module's functions
+record ClassContext(SourceText source, ClassDesc moduleClass, LinkageTable linkage, MethodDescriptors descriptors) {
 
     /// Returns the emission context of a new method whose code `code` builds; its locals start at slot 0, since every
     /// method is static.
     EmissionContext newMethodContext(CodeBuilder code) {
-        return new EmissionContext(code, source, moduleClass, linkage, 0);
+        return new EmissionContext(code, source, moduleClass, linkage, descriptors, 0);
     }
 }

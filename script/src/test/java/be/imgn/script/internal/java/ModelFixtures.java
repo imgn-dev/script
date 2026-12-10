@@ -527,4 +527,51 @@ public final class ModelFixtures {
             return privateField;
         }
     }
+
+    /// A sealed interface that permits a declared class and a record declared as a struct (milestone 4 design 8.2).
+    public sealed interface Badge permits Medal, Ribbon {}
+
+    /// A declared [Badge].
+    public static final class Medal implements Badge {}
+
+    /// A [Badge] that is a record, declared as a struct.
+    ///
+    /// @param length its length
+    public record Ribbon(int length) implements Badge {}
+
+    /// A record mapped to `vec3`.
+    ///
+    /// @param x a coordinate
+    /// @param y a coordinate
+    /// @param z a coordinate
+    public record Spot(float x, float y, float z) {}
+
+    /// A declared class whose members take and return struct records.
+    public static final class Atlas {
+
+        /// A field of a struct record.
+        @ScriptField
+        public Spot home = new Spot(0, 0, 0);
+
+        /// Creates an atlas.
+        public Atlas() {}
+
+        /// Creates an atlas at a spot.
+        public Atlas(Spot home) {
+            this.home = home;
+        }
+
+        /// Returns a spot.
+        public Spot spot() {
+            return home;
+        }
+
+        /// Takes a ribbon.
+        public void pin(Ribbon ribbon) {}
+
+        /// Returns a size.
+        public int size() {
+            return 1;
+        }
+    }
 }

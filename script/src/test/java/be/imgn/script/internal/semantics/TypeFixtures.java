@@ -18,6 +18,7 @@ public final class TypeFixtures {
     public static final DeclaredClass HERO = new DeclaredClass(Hero.class, "Hero");
     public static final DeclaredClass VILLAIN = new DeclaredClass(Villain.class, "Villain");
     public static final DeclaredClass SIBLING = new DeclaredClass(Sibling.class, "Sibling");
+    public static final DeclaredClass COMPASS = new DeclaredClass(Compass.class, "Compass");
 
     public static final JavaClassType NAMED_TYPE = new JavaClassType(NAMED);
     public static final JavaClassType ENTITY_TYPE = new JavaClassType(ENTITY);
@@ -72,6 +73,15 @@ public final class TypeFixtures {
 
     /// A declared class whose only common superclass with [Entity] is the undeclared [Base].
     public static class Sibling extends Base {}
+
+    /// A declared enum, with a static field of its own type that is not one of its constants.
+    public enum Compass {
+        NORTH,
+        SOUTH;
+
+        /// The default direction: a constant of the class, not of the enum.
+        public static final Compass DEFAULT = NORTH;
+    }
 
     /// An undeclared class without a declared supertype: its values are opaque.
     public static class Handle {}

@@ -1,0 +1,86 @@
+# The imgn script language
+
+This is the language reference: lexical structure, grammar, types and typing rules, and the runtime semantics a
+script can observe. The architecture behind it is in the [design documents](../design/README.md).
+
+**Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
+design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
+milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
+change in its design document. Sections tagged *(M0)* to *(M4)* describe what works today.
+
+## Contents
+
+One file per chapter, with its subsections listed below it.
+
+- [1. Overview](01-overview.md)
+- [2. Source files and modules *(M0, M1; module variables M2, modules M6)*](02-source-files-and-modules.md)
+- [3. Lexical structure *(M0; additions M1+)*](03-lexical-structure.md)
+  - 3.1 Whitespace and comments
+  - 3.2 Identifiers and keywords
+  - 3.3 Literals
+  - 3.4 Operators and punctuation
+- [4. Types](04-types.md)
+  - 4.1 Overview
+  - 4.2 Type equivalence
+  - 4.3 No implicit conversions
+  - 4.4 Assignability *(M3)*
+- [5. Declarations](05-declarations.md)
+  - 5.1 Variables *(local M1, module M2)*
+  - 5.2 Constants *(M1)*
+  - 5.3 Functions *(M1)*
+  - 5.4 Structs *(M4)*
+  - 5.5 Sum types *(M4)*
+  - 5.6 Option and Result *(M4)*
+  - 5.7 Operator definitions *(M4)*
+  - 5.8 Event handlers and coroutines
+- [6. Expressions](06-expressions.md)
+  - 6.1 Precedence
+  - 6.2 Arithmetic *(M0)*
+  - 6.3 Comparison and equality *(M0, string ordering M1)*
+  - 6.4 Logic *(M0)*
+  - 6.5 Strings *(M0, members M1)*
+  - 6.6 Blocks as expressions *(M1)*
+  - 6.7 Calls and member access
+  - 6.8 Conversions *(M1)*
+  - 6.9 String interpolation *(M1)*
+  - 6.10 Text form of values *(M0)*
+  - 6.11 Lambdas *(M6)*
+  - 6.12 Java objects *(M3)*
+- [7. Statements *(M1, unless noted)*](07-statements.md)
+- [8. Pattern matching *(M4; the `if let` subset M3)*](08-pattern-matching.md)
+  - 8.1 The match expression
+  - 8.2 Patterns
+  - 8.3 Exhaustiveness and reachability
+  - 8.4 `if let` *(M3 subset; M4)*
+- [9. Collections *(M5)*](09-collections.md)
+  - 9.1 Arrays
+  - 9.2 Lists
+  - 9.3 Maps
+  - 9.4 Value semantics
+  - 9.5 Element access and stale handles
+  - 9.6 Host-owned arrays
+- [10. Java integration *(M3)*](10-java-integration.md)
+  - 10.1 Declared classes
+  - 10.2 Types
+  - 10.3 Members
+  - 10.4 Overload resolution
+  - 10.5 Java primitives
+  - 10.6 Nullness
+  - 10.7 Exceptions
+  - 10.8 What scripts cannot reach
+  - 10.9 Records *(M4)*
+- [11. Scopes, snippets and modules *(M2; modules M6)*](11-scopes-snippets-and-modules.md)
+  - 11.1 The global scope *(M2)*
+  - 11.2 Snippets *(M2)*
+  - 11.3 Modules and imports *(M6)*
+- [12. Events *(M6)*](12-events.md)
+- [13. Coroutines *(M10)*](13-coroutines.md)
+- [14. Standard library](14-standard-library.md)
+  - 14.1 Printing *(M0)*
+  - 14.2 Numbers *(M1)*
+  - 14.3 Deterministic math *(M1)*
+  - 14.4 Vectors and quaternions *(M4)*
+  - 14.5 Randomness *(M2)*
+- [15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M8)*](15-runtime-errors.md)
+- [16. Grammar summary](16-grammar-summary.md)
+  - 16.1 Implemented subset

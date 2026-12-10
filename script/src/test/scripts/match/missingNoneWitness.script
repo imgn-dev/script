@@ -1,0 +1,6 @@
+// A 'match' over an 'Option' without a 'None' arm names it as the missing case.
+fn value(given: Option<i32>) -> i32 {
+    return match given { // expect error E0269: this 'match' does not cover every value: missing case 'None'
+        Some(n) => n,
+    };
+}

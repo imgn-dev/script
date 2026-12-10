@@ -1,0 +1,10 @@
+// 'if let' with a struct pattern runs its block when the fields match, with the names it binds.
+struct Point { x: i32, y: i32 }
+fn onAxis(p: Point) -> string {
+    if let Point { x: 0, y } = p {
+        return "on the y axis at ${y}";
+    }
+    return "elsewhere";
+}
+print(onAxis(Point { x: 0, y: 5 })); // expect: on the y axis at 5
+print(onAxis(Point { x: 1, y: 5 })); // expect: elsewhere

@@ -1,0 +1,10 @@
+// A whole-value assignment reads every field of its value before it writes any.
+struct Point { x: i32, y: i32 }
+
+fn swap() {
+    var p = Point { x: 1, y: 2 };
+    p = Point { x: p.y, y: p.x };
+    print("${p.x} ${p.y}"); // expect: 2 1
+}
+
+swap();

@@ -1,0 +1,2 @@
+// A 'Result' holds its values by value: a sum type cannot contain a 'Result' of itself.
+enum Tree { Leaf(i32), Branch(Result<i32, Tree>) } // expect error E0257: 'Tree' contains itself through 'Branch.0' (Result<i32, Tree>); a struct or sum type cannot contain itself

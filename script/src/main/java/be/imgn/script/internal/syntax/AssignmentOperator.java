@@ -2,7 +2,8 @@ package be.imgn.script.internal.syntax;
 
 import org.jspecify.annotations.Nullable;
 
-/// The assignment operators (LANGUAGE.md 7): `=` and the compound forms, each of which applies a binary operator.
+/// The assignment operators (`docs/language/07-statements.md` 7): `=` and the compound forms, each of which applies
+/// a binary operator.
 public enum AssignmentOperator {
     ASSIGN(TokenKind.EQUAL, null),
     ADD(TokenKind.PLUS_EQUAL, BinaryOperator.ADD),

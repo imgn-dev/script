@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.codegen.SnippetClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalState;
@@ -22,15 +23,20 @@ public final class VmSnippets {
 
     private final EngineState engineState;
     private final GlobalState globals;
+    private final ReturnRegisters registers;
     private final VmSnippetCache cache;
     private final Function<CompilationResult, ScriptClassLoader> unitDefiner;
 
-    /// Creates the snippets of a VM whose definitions are `globals`, which defines a compiled unit, with its linkage
-    /// resolved in the VM, with `unitDefiner`.
+    /// Creates the snippets of a VM whose definitions are `globals` and whose return registers are `registers`, which
+    /// defines a compiled unit, with its linkage resolved in the VM, with `unitDefiner`.
     VmSnippets(
-            EngineState engineState, GlobalState globals, Function<CompilationResult, ScriptClassLoader> unitDefiner) {
+            EngineState engineState,
+            GlobalState globals,
+            ReturnRegisters registers,
+            Function<CompilationResult, ScriptClassLoader> unitDefiner) {
         this.engineState = engineState;
         this.globals = globals;
+        this.registers = registers;
         this.cache = new VmSnippetCache(engineState.snippetCacheCapacity());
         this.unitDefiner = unitDefiner;
     }
@@ -112,7 +118,7 @@ public final class VmSnippets {
 
     private <F> F handleOn(SnippetKey key, InstalledSnippet installed, Class<F> functionalInterface) {
         var slot = newSlot(key, installed);
-        return MethodHandleProxies.asInterfaceInstance(functionalInterface, HostEntry.wrap(slot.invoker()));
+        return MethodHandleProxies.asInterfaceInstance(functionalInterface, HostEntry.wrap(slot.invoker(), registers));
     }
 
     /// Installs a snippet validated against the current definitions: defines its unit, and records the definitions it
@@ -120,7 +126,7 @@ public final class VmSnippets {
     private InstalledSnippet install(CompilationResult compiled) {
         var records = globals.currentRecords(compiled.dependencies());
         var loader = unitDefiner.apply(compiled);
-        return new InstalledSnippet(compiled, loader, findMethod(loader), records);
+        return new InstalledSnippet(compiled, loader, findMethod(loader), records, registers);
     }
 
     private static MethodHandle findMethod(ScriptClassLoader loader) {

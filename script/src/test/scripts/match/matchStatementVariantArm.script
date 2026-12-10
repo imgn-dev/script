@@ -1,0 +1,19 @@
+// In a 'match' statement, an arm's call of a variant is evaluated and its value discarded.
+enum Outcome { Hit(i32), Miss }
+fn note(n: i32) -> Outcome {
+    print("noted ${n}");
+    return Outcome.Hit(n);
+}
+fn run(flag: bool) {
+    match flag {
+        true => print("skipped"),
+        false => note(3),
+    }
+    print("done");
+}
+run(true);
+// expect: skipped
+// expect: done
+run(false);
+// expect: noted 3
+// expect: done

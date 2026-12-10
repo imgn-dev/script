@@ -1,0 +1,21 @@
+// A variant of the matched sum type can be written without its type's name.
+enum Light { Red, Amber, Green }
+enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+fn action(light: Light) -> string {
+    return match light {
+        Red => "stop",
+        Amber => "slow",
+        Green => "go",
+    };
+}
+fn score(outcome: Outcome) -> i32 {
+    return match outcome {
+        Hit { damage } => damage,
+        Heal(amount) => -amount,
+        Miss => 0,
+    };
+}
+print(action(Light.Amber)); // expect: slow
+print(score(Outcome.Hit { damage: 7 })); // expect: 7
+print(score(Outcome.Heal(2))); // expect: -2
+print(score(Outcome.Miss)); // expect: 0

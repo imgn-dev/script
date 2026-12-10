@@ -1,0 +1,10 @@
+// A Java enum with a constant that scripts cannot see has a value no pattern can name: a 'match' needs a catch-all.
+// setup: class Direction hide WEST
+fn describe(direction: Direction) -> string {
+    return match direction { // expect error E0269: this 'match' does not cover every value: missing case '_'
+        Direction.NORTH => "north",
+        Direction.EAST => "east",
+        Direction.SOUTH => "south",
+    };
+}
+print(describe(Direction.NORTH));

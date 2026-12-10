@@ -1,0 +1,17 @@
+// One 'match' handles both outcomes of a mapped call, each with its own binding, and its arms may test what the
+// value or the error hold.
+// setup: class Quests map parse: BadInputException, parse: QuietException
+fn describe(text: string) -> string {
+    return match Quests.parse(text) {
+        Ok(0) => "zero",
+        Ok(n) if n < 0 => "negative ${n}",
+        Ok(n) => "number ${n}",
+        Err("QuietException") => "nothing",
+        Err(message) => message,
+    };
+}
+print(describe("0")); // expect: zero
+print(describe("-4")); // expect: negative -4
+print(describe("12")); // expect: number 12
+print(describe("")); // expect: nothing
+print(describe("twelve")); // expect: not a number: twelve

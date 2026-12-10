@@ -1,0 +1,5 @@
+// A field's default may be a struct constant.
+struct Point { x: i32, y: i32 }
+struct Body { position: Point = Point { x: 1, y: 2 }, mass: i32 = 10 }
+let b = Body {};
+print("${b.position.x} ${b.position.y} ${b.mass}"); // expect: 1 2 10

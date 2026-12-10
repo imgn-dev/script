@@ -1,0 +1,12 @@
+// '..' in a struct pattern leaves the fields it does not name to match anything.
+struct Knight { name: string, level: i32, alive: bool }
+fn status(knight: Knight) -> string {
+    return match knight {
+        Knight { alive: false, .. } => "fallen",
+        Knight { level: 10, name, .. } => "${name} the champion",
+        Knight { .. } => "adventurer",
+    };
+}
+print(status(Knight { name: "Aria", level: 10, alive: true })); // expect: Aria the champion
+print(status(Knight { name: "Bo", level: 10, alive: false })); // expect: fallen
+print(status(Knight { name: "Cy", level: 2, alive: true })); // expect: adventurer

@@ -1,0 +1,9 @@
+// The branches of an 'if' used as a statement discard their values: a call of a 'Result' there is an error.
+// setup: class Quests map launch: RuleException
+fn run(quests: Quests, ready: bool) {
+    if ready {
+        quests.launch(1) // expect error E0248: the result of 'launch' is discarded; it can fail with RuleException
+    } else {
+        print("waiting")
+    }
+}

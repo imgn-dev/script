@@ -1,0 +1,3 @@
+// A call of a function without a result produces no value, not a '()' that 'Some' could hold.
+fn log(text: string) { }
+let logged = Some(log("x")); // expect error E0213: this expression produces no value

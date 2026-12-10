@@ -1,0 +1,7 @@
+// A compound assignment of a whole global variable of a struct type reads its cells, applies the operation and
+// writes them back.
+// setup: variable world.spawn: Position = (1.0, 2.0, 3.0)
+world.spawn += vec3(1.0, 0.0, 0.0);
+print(world.spawn); // expect: vec3(2.0, 2.0, 3.0)
+world.spawn *= 2.0;
+print(world.spawn); // expect: vec3(4.0, 4.0, 6.0)

@@ -1,0 +1,9 @@
+// A binary operator takes two parameters; its uses then report nothing more.
+struct Money {
+    cents: i32
+    operator +(self) -> Money { // expect error E0265: operator '+' takes two parameters
+        return self;
+    }
+}
+let m = Money { cents: 1 };
+print((m + m).cents);

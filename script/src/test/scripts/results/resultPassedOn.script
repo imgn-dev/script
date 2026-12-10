@@ -1,0 +1,9 @@
+// A script 'Result' value can be passed on from one function to another.
+fn isOk(outcome: Result<i32, string>) -> bool {
+    return outcome == Ok(1);
+}
+fn forward(outcome: Result<i32, string>) -> bool {
+    return isOk(outcome);
+}
+print(forward(Ok(1))); // expect: true
+print(forward(Err("no"))); // expect: false

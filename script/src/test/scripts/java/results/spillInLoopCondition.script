@@ -1,0 +1,20 @@
+// A loop condition holding an 'if let' over a mapped call is evaluated before every iteration, a 'continue'
+// included: what it spills runs each time, then the loop leaves when the condition is false.
+// setup: class Quests map parse: BadInputException
+fn count(limit: string) -> i32 {
+    var i = 0;
+    var tests = 0;
+    while i < (if let Ok(n) = Quests.parse(limit) { tests += 1; n } else { tests += 100; 0 }) {
+        i += 1;
+        if i == 2 {
+            continue;
+        }
+        print("iteration ${i}");
+    }
+    return tests;
+}
+print(count("3"));
+// expect: iteration 1
+// expect: iteration 3
+// expect: 4
+print(count("x")); // expect: 100

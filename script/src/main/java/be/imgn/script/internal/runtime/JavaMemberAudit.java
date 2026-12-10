@@ -4,15 +4,20 @@ import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.java.StructRecord;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.InterfaceMethodRefEntry;
 import java.lang.classfile.constantpool.MemberRefEntry;
+import java.lang.classfile.constantpool.MethodRefEntry;
 import java.lang.classfile.instruction.ExceptionCatch;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.NewObjectInstruction;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -29,12 +34,18 @@ import org.jspecify.annotations.Nullable;
 /// object of a declared class with a visible constructor, and every exception handler catches
 /// `java/lang/Exception`, the only type generated code catches.
 ///
+/// A struct record (milestone 4 design 8.4) is constructible and owns exactly two kinds of visible members: its
+/// canonical constructor, invoked with `invokespecial`, and its accessors, with `invokevirtual`.
+///
 /// A constructor is checked by owner and descriptor (plan amendment 12): the verifier already ties its
 /// `invokespecial` to an object of that class created by `new`.
 final class JavaMemberAudit {
 
     private final Map<MemberKey, JavaMember> visibleMembers = new HashMap<>();
     private final Set<ClassDesc> constructibleClasses = new HashSet<>();
+
+    /// The canonical constructors and accessors of the struct records, with the instruction that invokes each.
+    private final Map<MemberKey, Opcode> recordMembers = new HashMap<>();
     private final List<String> violations;
 
     /// Prepares the audit of references to the members of `javaClasses`, reporting into `violations`.
@@ -49,19 +60,29 @@ final class JavaMemberAudit {
                 constructibleClasses.add(describe(declaredClass.javaClass()));
             }
         }
+        for (var structRecord : javaClasses.structRecords().byClass().values()) {
+            addRecordMembers(structRecord);
+        }
     }
 
     /// Returns whether `reference`, a field or method reference whose owner is not the audited class, names a
     /// visible member of a declared class: a method reference of a class, an interface method reference of an
     /// interface, or a field reference.
     boolean isVisibleMember(MemberRefEntry reference) {
-        return find(reference) != null;
+        return find(reference) != null || findRecordMember(reference) != null;
     }
 
     /// Checks that a visible member is invoked the right way; other invocations are not Java members.
     void auditInvoke(InvokeInstruction invoke) {
-        var member = find(invoke.method());
-        if (!(member instanceof JavaMethod method)) {
+        var recordMember = findRecordMember(invoke.method());
+        if (recordMember != null) {
+            if (invoke.opcode() != recordMember || invoke.isInterface()) {
+                violations.add(
+                        "record member invoked the wrong way (" + invoke.opcode() + "): " + describe(invoke.method()));
+            }
+            return;
+        }
+        if (!(find(invoke.method()) instanceof JavaMethod method)) {
             return;
         }
         var expected = switch (method.kind()) {
@@ -114,6 +135,36 @@ final class JavaMemberAudit {
         };
         var owner = describe(member.declaringClass().javaClass());
         visibleMembers.put(new MemberKey(owner, member.name(), descriptor, isField(member)), member);
+    }
+
+    /// Adds the canonical constructor and the accessors of `structRecord`, and makes its record constructible.
+    private void addRecordMembers(StructRecord structRecord) {
+        var owner = describe(structRecord.record());
+        var componentTypes = new ArrayList<ClassDesc>();
+        for (var component : structRecord.components()) {
+            var type = describe(component.getType());
+            componentTypes.add(type);
+            var accessor = MethodTypeDesc.of(type).descriptorString();
+            recordMembers.put(new MemberKey(owner, component.getName(), accessor, false), Opcode.INVOKEVIRTUAL);
+        }
+        var constructor =
+                MethodTypeDesc.of(ConstantDescs.CD_void, componentTypes).descriptorString();
+        recordMembers.put(new MemberKey(owner, ConstantDescs.INIT_NAME, constructor, false), Opcode.INVOKESPECIAL);
+        constructibleClasses.add(owner);
+    }
+
+    /// Returns the instruction that invokes the struct record member `reference` names, a method reference of a
+    /// class, or `null` if it names none.
+    private @Nullable Opcode findRecordMember(MemberRefEntry reference) {
+        if (!(reference instanceof MethodRefEntry)) {
+            return null;
+        }
+        var key = new MemberKey(
+                reference.owner().asSymbol(),
+                reference.name().stringValue(),
+                reference.type().stringValue(),
+                false);
+        return recordMembers.get(key);
     }
 
     /// Returns the visible member `reference` names, of the kind of reference it is, or `null` if none.

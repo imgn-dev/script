@@ -1,0 +1,4 @@
+// A declared Java class is built with 'new', not by a construction.
+fn spawn() {
+    let hero = Hero { name: "Aria" }; // expect error E0251: 'Hero' cannot be constructed: it is a Java class; write 'new Hero(...)'
+}

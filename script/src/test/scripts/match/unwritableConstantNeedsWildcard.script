@@ -1,0 +1,9 @@
+// A Java enum with a constant whose name scripts cannot write (a keyword, or a name with '$') has a value no pattern
+// can name, as one with a hidden constant does: a 'match' needs a catch-all, never a case no script could write.
+fn describe(lever: Lever) -> string {
+    return match lever { // expect error E0269: this 'match' does not cover every value: missing case '_'
+        Lever.UP => "up",
+        Lever.DOWN => "down",
+    };
+}
+print(describe(Lever.UP));

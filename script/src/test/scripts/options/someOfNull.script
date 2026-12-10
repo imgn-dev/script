@@ -1,0 +1,2 @@
+// 'null' says nothing of its type, so 'Some(null)' says nothing of the 'Option' it is.
+let maybe = Some(null); // expect error E0262: the type of 'Some' cannot be inferred here; store it in a typed variable first

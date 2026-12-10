@@ -1,0 +1,20 @@
+// The value stored in a Java field may be an 'if let' over a mapped call: the receiver, which would be pending under
+// it, is evaluated first, into a hidden local, so the store goes to the object the receiver named before the value
+// ran, even when the value assigns the variable the receiver reads.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+var current = new Settings();
+let original = current;
+fn store(name: string) {
+    current.title = if let Ok(q) = quests.find(name) {
+        current = new Settings();
+        q
+    } else {
+        "none"
+    };
+}
+store("dragon");
+print(original.title); // expect: the dragon's lair
+print(current.title); // expect: untitled
+store("goblin");
+print(current.title); // expect: none

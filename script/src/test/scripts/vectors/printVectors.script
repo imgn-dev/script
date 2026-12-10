@@ -1,0 +1,8 @@
+// Vectors and quaternions have a text form, with the text form of 'f32' for each component.
+let v = vec3(1.0, 0.1, 1.0E10);
+print(vec2(1.0, -0.0)); // expect: vec2(1.0, -0.0)
+print(v); // expect: vec3(1.0, 0.1, 1.0E10)
+print(vec4(1.5, 2.5, 3.5, 4.5)); // expect: vec4(1.5, 2.5, 3.5, 4.5)
+print(quat(0.0, 0.0, 0.0, 1.0)); // expect: quat(0.0, 0.0, 0.0, 1.0)
+print(string(v)); // expect: vec3(1.0, 0.1, 1.0E10)
+print("at ${vec2(0.0 / 0.0, 1.0 / 0.0)}!"); // expect: at vec2(NaN, Infinity)!

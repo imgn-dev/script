@@ -1,0 +1,3 @@
+// 'length' is the correctly rounded square root of 'lengthSquared'.
+print(vec2(3.0, 4.0).length()); // expect: 5.0
+print(vec3(1.0, 1.0, 1.0).length()); // expect: 1.7320508

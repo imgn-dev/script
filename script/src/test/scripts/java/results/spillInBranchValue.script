@@ -1,0 +1,17 @@
+// An 'if let' over a mapped call may be the value of a branch of an 'if' used as an operand: the 'if' is held in a
+// hidden local first, and the 'if let' runs only when its branch is taken.
+// setup: class Quests map parse: BadInputException
+fn value(flag: bool, text: string) -> i32 {
+    return 1 + if flag {
+        if let Ok(n) = Quests.parse(text) { print("parsed"); n } else { print("failed"); 0 }
+    } else {
+        10
+    };
+}
+print(value(false, "5")); // expect: 11
+print(value(true, "5"));
+// expect: parsed
+// expect: 6
+print(value(true, "x"));
+// expect: failed
+// expect: 1

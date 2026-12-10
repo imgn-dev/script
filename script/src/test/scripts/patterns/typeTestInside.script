@@ -1,0 +1,13 @@
+// A type pattern inside a variant tests the value the variant holds.
+fn describe(found: Option<Entity>) -> string {
+    return match found {
+        Some(Hero hero) => "hero ${hero.name()}",
+        Some(entity) => "entity ${entity.name()}",
+        None => "nothing",
+    };
+}
+let hero: Option<Entity> = Some(new Hero("Aria"));
+let rock: Option<Entity> = Some(new Entity("rock"));
+print(describe(hero)); // expect: hero Aria
+print(describe(rock)); // expect: entity rock
+print(describe(None)); // expect: nothing

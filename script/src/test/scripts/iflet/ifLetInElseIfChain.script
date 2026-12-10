@@ -1,0 +1,19 @@
+// An 'if let' can be any arm of an 'else if' chain: the arms after it run when its pattern does not match.
+enum Outcome { Hit(i32), Heal(i32), Miss }
+fn describe(flag: bool, outcome: Outcome) -> string {
+    if flag {
+        return "flagged";
+    } else if let Outcome.Hit(damage) = outcome {
+        return "hit ${damage}";
+    } else if let Outcome.Heal(amount) = outcome {
+        return "heal ${amount}";
+    } else if outcome == Outcome.Miss {
+        return "miss";
+    } else {
+        return "unreachable";
+    }
+}
+print(describe(true, Outcome.Miss)); // expect: flagged
+print(describe(false, Outcome.Hit(4))); // expect: hit 4
+print(describe(false, Outcome.Heal(2))); // expect: heal 2
+print(describe(false, Outcome.Miss)); // expect: miss

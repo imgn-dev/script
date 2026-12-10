@@ -1,0 +1,10 @@
+// A nullable record parameter is an 'Option' of its struct: 'None' is null, 'Some(v)' and a plain 'v' a record.
+let probe = new Probe();
+let target = vec3(1.0, 2.0, 3.0);
+let maybe: Option<vec3> = None;
+let found: Option<vec3> = Some(vec3(4.0, 5.0, 6.0));
+probe.aim(maybe);
+probe.aim(found);
+probe.aim(Some(target));
+probe.aim(target);
+print(probe.received()); // expect: aimed at nothing, aimed at (4.0, 5.0, 6.0), aimed at (1.0, 2.0, 3.0), aimed at (1.0, 2.0, 3.0)

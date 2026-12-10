@@ -1,0 +1,9 @@
+// A type pattern matches the values of its class, its subclasses included; '_' after the class discards the value.
+fn describe(entity: Entity) -> string {
+    return match entity {
+        Hero _ => "hero",
+        _ => "entity",
+    };
+}
+print(describe(new Hero("Aria"))); // expect: hero
+print(describe(new Entity("rock"))); // expect: entity

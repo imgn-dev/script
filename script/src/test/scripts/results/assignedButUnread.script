@@ -1,0 +1,10 @@
+// Assigning a local is not reading it: a 'var' of a 'Result' that is only assigned is never read.
+fn load(n: i32) -> Result<i32, string> {
+    return Ok(n);
+}
+fn run() {
+    var outcome = load(1); // expect warning W0006: 'outcome' holds a Result that is never read; its error is ignored
+    outcome = load(2);
+    print("loaded");
+}
+run(); // expect: loaded

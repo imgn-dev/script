@@ -1,0 +1,8 @@
+// The trailing expression of a block used as a statement is discarded: a call of a 'Result' there is an error.
+fn load() -> Result<i32, string> {
+    return Ok(1);
+}
+fn run() {
+    print("loading");
+    load() // expect error E0248: the result of 'load' is discarded; it can fail with 'string'
+}

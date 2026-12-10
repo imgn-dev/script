@@ -1,0 +1,22 @@
+// A later condition of an 'if' runs only when the earlier ones are false: what an 'if let' over a mapped call in it
+// spills stays in that position, and runs only then.
+// setup: class Quests map parse: BadInputException
+fn choose(x: i32, text: string) -> string {
+    if x > 0 {
+        return "positive";
+    } else if 1 + (if let Ok(n) = Quests.parse(text) { print("parsed"); n } else { print("failed"); 0 }) > 2 {
+        return "large";
+    } else {
+        return "small";
+    }
+}
+print(choose(1, "5")); // expect: positive
+print(choose(0, "5"));
+// expect: parsed
+// expect: large
+print(choose(0, "1"));
+// expect: parsed
+// expect: small
+print(choose(0, "x"));
+// expect: failed
+// expect: small

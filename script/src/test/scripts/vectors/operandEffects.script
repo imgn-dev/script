@@ -1,0 +1,13 @@
+// The operands of a vector operation are evaluated left to right, each once, before any component is computed.
+var v = vec2(1.0, 2.0);
+fn grow() -> f32 {
+    v = vec2(10.0, 20.0);
+    return 2.0;
+}
+print(v * grow()); // expect: vec2(2.0, 4.0)
+print(v); // expect: vec2(10.0, 20.0)
+fn swap() -> vec2 {
+    v = vec2(v.y, v.x);
+    return v;
+}
+print(v - swap()); // expect: vec2(-10.0, 10.0)

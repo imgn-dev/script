@@ -1,0 +1,11 @@
+// A guard that cannot complete normally ends its arm's match there: the arms after it are never tried, so the code
+// after the 'match' never runs either.
+fn pick(x: i32) -> i32 {
+    let v = match x {
+        _ if { return 1; true } => 2, // expect warning W0002: unreachable code
+        _ => 3,
+    };
+    print("after the match");
+    return v;
+}
+print(pick(0)); // expect: 1

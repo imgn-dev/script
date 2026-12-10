@@ -1,0 +1,8 @@
+// An 'if let' over a mapped call may be an argument of 'new': 'new Counter; dup' would be pending under the call, so
+// the 'if let' runs first, into a hidden local, and the object is created after it.
+// setup: class Quests map parse: BadInputException
+fn make(text: string) -> Counter {
+    return new Counter(if let Ok(n) = Quests.parse(text) { n } else { 0 });
+}
+print(make("3").value); // expect: 3
+print(make("three").value); // expect: 0

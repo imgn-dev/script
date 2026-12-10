@@ -1,0 +1,8 @@
+// A second 'self' in a method is misplaced, and reported once.
+struct Money {
+    cents: i32
+    fn twice(self, self) -> i32 { // expect error E0113: 'self' can only be the first parameter of a method or a parameter of an operator
+        return self.cents;
+    }
+}
+print(Money { cents: 1 }.cents);

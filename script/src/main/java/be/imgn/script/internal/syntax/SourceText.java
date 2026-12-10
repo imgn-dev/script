@@ -82,7 +82,7 @@ public final class SourceText {
         return end;
     }
 
-    /// A line ends at `\n`, at `\r\n`, or at a lone `\r` (LANGUAGE.md 3.1).
+    /// A line ends at `\n`, at `\r\n`, or at a lone `\r` (`docs/language/03-lexical-structure.md` 3.1).
     private static int[] computeLineStartOffsets(String text) {
         var starts = new ArrayList<Integer>();
         starts.add(0);

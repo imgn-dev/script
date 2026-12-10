@@ -1,0 +1,5 @@
+// A construction is not a call: as a statement, its value is unused, even when it holds a call of a 'Result'.
+// setup: class Quests map find: NotFoundException
+fn run(q: Quests, x: string) {
+    Some(q.find(x)); // expect error E0206: expression result is unused
+}

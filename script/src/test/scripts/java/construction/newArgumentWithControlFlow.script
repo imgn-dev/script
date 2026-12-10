@@ -1,6 +1,6 @@
 // The arguments of 'new' may branch and loop while the new object is not yet initialised: a block with a loop, and
-// 'if let' over nullable values, in the argument and in a loop inside it. An 'if let' over a mapped call cannot be
-// an argument until milestone 4 (results/nestedResultIfLet.script).
+// 'if let' over nullable values, in the argument and in a loop inside it (results/spillUnderNew.script has an 'if
+// let' over a mapped call there).
 let nobody: string? = null;
 let counter = new Counter({
     var total = 0;

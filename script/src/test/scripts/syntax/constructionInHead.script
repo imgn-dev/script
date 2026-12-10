@@ -1,0 +1,21 @@
+// A construction in the head of an `if`, `while`, `match` or `for` needs parentheses, since its '{' would otherwise
+// open the body. The mistake is reported once, and the construction is read as if it had them.
+struct P { x: i32 }
+fn main() {
+    let p = P { x: 1 };
+    match P { x: 0 } { // expect error E0115: a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses
+        P { x: 0 } => print("zero"),
+        _ => print("other"),
+    }
+    if let P { x: 1 } = P { x: 1 } { // expect error E0115: a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses
+        print("one");
+    }
+    if p == P { x: 0 } { // expect error E0115: a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses
+        print("zero");
+    }
+    let x = 2;
+    while p == P { x, } { // expect error E0115: a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses
+        print("two");
+    }
+}
+main();

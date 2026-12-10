@@ -1,0 +1,2 @@
+// A struct cannot contain itself: its values would have infinite size.
+struct Node { value: i32, next: Node } // expect error E0257: 'Node' contains itself through 'next' (Node); a struct or sum type cannot contain itself

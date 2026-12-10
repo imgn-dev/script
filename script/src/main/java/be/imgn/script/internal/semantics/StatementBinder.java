@@ -4,7 +4,6 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.syntax.Block;
 import be.imgn.script.internal.syntax.Expression;
-import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,13 +20,15 @@ final class StatementBinder {
     private final ModuleVariableBinder moduleVariables;
     private final IfConditionBinder conditions;
 
-    /// While the body of a function that returns a value is bound: the expressions at the end of the body that
-    /// would be reported as unused. They are reported only if the end of the body cannot be reached; otherwise
-    /// the function gets the one error that says to use `return` (design 4).
-    private @Nullable List<SourceSpan> deferredUnused;
+    /// While the body of a function that returns a value is bound: the breaches of the statement rule by the
+    /// expressions at the end of the body, unused values (E0206) and discarded results (E0248). They are reported
+    /// only if the end of the body cannot be reached; otherwise the function gets the one error that says to use
+    /// `return` (design 4).
+    private @Nullable List<StatementRule.Violation> deferredUnused;
 
     /// Whether the statement being bound ends the body of a function that returns a value: the body's trailing
-    /// expression, or, through blocks and `if`s used as statements, the trailing expression of one of their blocks.
+    /// expression, or, through blocks, `if`s and `match`es used as statements, the trailing expression of one of
+    /// their blocks or the body of one of their arms.
     private boolean inTrailingChain;
 
     StatementBinder(BindingContext context, ExpressionBinder expressions) {
@@ -53,24 +54,38 @@ final class StatementBinder {
 
     BoundStatement bind(Statement statement) {
         return switch (statement) {
-            case Statement.ExpressionStatement expressionStatement ->
-                bindExpressionStatement(expressionStatement.expression());
+            case Statement.ExpressionStatement _, Statement.DiscardStatement _ -> bindDiscarding(statement);
             case Statement.VariableDeclaration declaration -> bindVariableDeclaration(declaration);
             // A top-level constant was bound before any statement.
             case Statement.ConstantDeclaration declaration ->
                 context.isAtTopLevel() ? ConstantBinder.noCode(declaration) : constants.bindInBlock(declaration);
             case Statement.Assignment assignment -> assignments.bind(assignment);
             case Statement.IfStatement ifStatement -> bindIfStatement(ifStatement.ifExpression());
+            case Statement.MatchStatement matchStatement ->
+                expressions.matches().bindStatement(matchStatement.match());
             case Statement.WhileStatement whileStatement -> bindWhile(whileStatement);
             case Statement.ForStatement forStatement -> bindFor(forStatement);
-            case Statement.BreakStatement _, Statement.ContinueStatement _ -> bindJump(statement);
             case Statement.BlockStatement block -> new BoundStatement.BlockStatement(bindStatementBlock(block.block()));
-            case Statement.ReturnStatement returnStatement -> bindReturn(returnStatement);
+            case Statement.BreakStatement _, Statement.ContinueStatement _, Statement.ReturnStatement _ ->
+                bindJump(statement);
         };
     }
 
-    /// Binds an expression whose value, if any, is discarded: a call, or a block or `if` bound as a statement. Any
-    /// other expression is reported as unused (design 5.5).
+    /// Binds `statement`, which discards a value: an expression statement, under the statement rule, or `let _ =
+    /// value;` (milestone 4 design 3.3), which discards any value, so that neither E0206 nor E0248 applies to it.
+    private BoundStatement bindDiscarding(Statement statement) {
+        return switch (statement) {
+            case Statement.DiscardStatement discard ->
+                new BoundStatement.Discard(expressions.bindValue(discard.value()), discard.span());
+            case Statement.ExpressionStatement expressionStatement ->
+                bindExpressionStatement(expressionStatement.expression());
+            default -> throw new IllegalArgumentException("not a statement that discards a value: " + statement);
+        };
+    }
+
+    /// Binds an expression whose value, if any, is discarded: a call, or a block, `if` or `match` bound as a
+    /// statement. Any other expression is reported as unused (design 5.5), and a call of a `Result` as discarding
+    /// it ([StatementRule]).
     BoundStatement bindExpressionStatement(Expression expression) {
         var inner = ExpressionBinder.withoutParentheses(expression);
         if (inner instanceof Expression.BlockExpression block) {
@@ -79,37 +94,44 @@ final class StatementBinder {
         if (inner instanceof Expression.IfExpression ifExpression) {
             return bindIfStatement(ifExpression);
         }
+        if (inner instanceof Expression.MatchExpression match) {
+            return expressions.matches().bindStatement(match);
+        }
         var bound = expressions.bind(expression);
         if (JavaConversionForm.argumentFormOf(bound) != null) {
             // An argument form gives a value only to Java (milestone 3 design 4.5): discarding it is misplacing it.
             bound = context.requireValue(bound);
         }
         var deferred = deferredUnused;
-        if (bound instanceof BoundExpression.Invocation || bound.type().isError()) {
-            return new BoundStatement.ExpressionStatement(bound, expression.span());
-        }
-        if (inTrailingChain && deferred != null) {
-            deferred.add(bound.span());
-        } else {
-            context.report(DiagnosticCode.UNUSED_EXPRESSION, bound.span());
+        var violation = StatementRule.check(bound);
+        if (violation != null && inTrailingChain && deferred != null) {
+            deferred.add(violation);
+        } else if (violation != null) {
+            violation.report(context);
         }
         return new BoundStatement.ExpressionStatement(bound, expression.span());
     }
 
     /// Binds a block used as a statement: its trailing expression, if any, is bound as an expression statement.
     BoundBlock bindStatementBlock(Block block) {
-        return bindBlock(block, false);
+        return bindBlock(block, false, null);
     }
 
     /// Binds a block used as a value: its trailing expression, if any, is its value.
     BoundBlock bindValueBlock(Block block) {
-        return bindBlock(block, true);
+        return bindBlock(block, true, null);
+    }
+
+    /// Binds a block used as a value where a value of type `expected` is expected, if not `null`: its trailing
+    /// expression, if any, is its value, bound with that expected type (milestone 4 design 3.4).
+    BoundBlock bindValueBlock(Block block, @Nullable Type expected) {
+        return bindBlock(block, true, expected);
     }
 
     /// Binds the body of a function. For a function that returns a value, the expressions that end the body and would
     /// be unused are returned rather than reported, for [FunctionBinder] to decide.
     FunctionBody bindFunctionBody(Block body, boolean returnsValue) {
-        var deferred = new ArrayList<SourceSpan>();
+        var deferred = new ArrayList<StatementRule.Violation>();
         deferredUnused = returnsValue ? deferred : null;
         inTrailingChain = returnsValue;
         try {
@@ -120,7 +142,7 @@ final class StatementBinder {
         }
     }
 
-    private BoundBlock bindBlock(Block block, boolean asValue) {
+    private BoundBlock bindBlock(Block block, boolean asValue, @Nullable Type expected) {
         context.enterScope();
         var entryReachable = context.reachable();
         var enclosingChain = inTrailingChain;
@@ -143,7 +165,7 @@ final class StatementBinder {
                 unreachableWarning.check(entryReachable && !completesNormally, trailing.span());
             }
             if (trailing != null && asValue) {
-                value = expressions.bind(trailing);
+                value = expressions.bind(trailing, expected);
                 completesNormally &= ExpressionCompletion.completesNormally(value);
             } else if (trailing != null) {
                 inTrailingChain = trailingChain;
@@ -258,15 +280,24 @@ final class StatementBinder {
         return new RangeBounds(error, error, false);
     }
 
-    /// Binds `break` or `continue`: it targets the innermost loop, which it may not reach by leaving a block or `if`
-    /// used as a value (design 5.4).
+    /// Binds `return` ([#bindReturn(Statement.ReturnStatement)]), or `break` or `continue`: it targets the innermost
+    /// loop, which it may not reach by leaving a block or `if` used as a value (design 5.4). A rejected jump is an
+    /// erroneous statement, which makes its value block erroneous (`ExpressionBinder.valueType`); a rejected
+    /// `break` still counts as a way out of its loop, so that the code after the loop is not reported unreachable
+    /// as well.
     private BoundStatement bindJump(Statement jump) {
+        if (jump instanceof Statement.ReturnStatement returnStatement) {
+            return bindReturn(returnStatement);
+        }
         var isBreak = jump instanceof Statement.BreakStatement;
         var keyword = isBreak ? "break" : "continue";
         var loop = context.innermostLoop();
         if (loop == null || context.jumpLeavesValue(loop)) {
             var code = loop == null ? DiagnosticCode.NOT_IN_LOOP : DiagnosticCode.JUMP_LEAVES_VALUE;
             context.report(code, jump.span(), keyword);
+            if (loop != null && isBreak && context.reachable()) {
+                loop.target().noteReachableBreak();
+            }
             return new BoundStatement.ExpressionStatement(
                     new BoundExpression.ErrorExpression(jump.span()), jump.span());
         }
@@ -283,11 +314,13 @@ final class StatementBinder {
         return new BoundStatement.Continue(target, jump.span());
     }
 
-    /// Binds `return`: only inside a function, with a value exactly when the function returns one (design 4).
+    /// Binds `return`: only inside a function, with a value exactly when the function returns one (design 4), which
+    /// is expected to be of the function's return type (milestone 4 design 3.4).
     private BoundStatement bindReturn(Statement.ReturnStatement returnStatement) {
         var valueSyntax = returnStatement.value();
-        var value = valueSyntax == null ? null : expressions.bindValue(valueSyntax);
         var function = context.currentFunction();
+        var expected = function == null ? null : function.returnType();
+        var value = valueSyntax == null ? null : expressions.bindValue(valueSyntax, expected);
         if (function == null) {
             context.report(DiagnosticCode.RETURN_OUTSIDE_FUNCTION, returnStatement.span());
             return new BoundStatement.ExpressionStatement(
@@ -319,9 +352,9 @@ final class StatementBinder {
         return context.requireType(value, returnType);
     }
 
-    /// The bound body of a function, and the expressions ending it that would be unused (see
+    /// The bound body of a function, and the breaches of the statement rule by the expressions ending it (see
     /// [#bindFunctionBody(Block, boolean)]).
-    record FunctionBody(BoundBlock block, List<SourceSpan> unusedAtEnd) {}
+    record FunctionBody(BoundBlock block, List<StatementRule.Violation> unusedAtEnd) {}
 
     private record RangeBounds(BoundExpression start, BoundExpression end, boolean inclusive) {}
 }

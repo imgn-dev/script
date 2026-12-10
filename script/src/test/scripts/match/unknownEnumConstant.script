@@ -1,0 +1,10 @@
+// A qualified path names a constant of the matched Java enum.
+fn describe(direction: Direction) -> string {
+    return match direction {
+        Direction.NORTH => "north",
+        Direction.UP => "up", // expect error E0230: 'Direction' has no member 'UP'
+        Hero.NORTH => "hero", // expect error E0210: expected a value of type 'Hero', found 'Direction'
+        _ => "other",
+    };
+}
+print(describe(Direction.NORTH));

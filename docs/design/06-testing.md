@@ -1,0 +1,56 @@
+## 6. Testing *(M0, grows every milestone)*
+
+- **Script test suite** in `script/src/test/scripts/`, one directory per language area, run by `ScriptSuiteTest`, a
+  JUnit `@TestFactory` that walks the tree and returns one `DynamicContainer` per directory and one `DynamicTest` per
+  `.script` file, with the file's URI as its test source. Expectations are written in comments; the syntax is documented
+  in `script/src/test/scripts/README.md`. Every test compiles with a standard test engine, verifies every generated
+  class with `ClassFile.verify`, audits it against the sandbox allowlist and the engine's `JavaClasses` (5.4), runs it,
+  and compares output, diagnostics and traps with the expectations. The standard test host (`StandardTestHost`) creates
+  its engine and VM through the public API, and performs a file's setup directives (global definitions, fixture host
+  functions, the generator's seed) through it; it compiles each module or snippet section through the internal compiler
+  entry, with the file's name and lines, and installs it into the VM's own `VmRuntime`, bypassing the snippet caches.
+  *(M3)* Every engine declares the fixture classes: one standard engine is built once per run and shared, and a file
+  with `class` directives (declaration options, exception mappings) gets an engine of its own. `ScriptSuiteCoverageTest`
+  guards the suite: it fails if a diagnostic code has no script test or is missing from `docs/DIAGNOSTICS.md`, or if a
+  kind of trap has no script test. *(M4)* Every generated class is also checked by `RegisterDiscipline` before it is
+  installed: each call of a compound-returning callee (a method of the class that writes registers, or a support method
+  that does) is followed by its result's store and then the reads of all its registers, with only local loads and
+  stores, constants, `checkcast` and other reads in between; no register read occurs elsewhere; and after a register
+  write only local loads, constants and other writes come before the return (4.1). Struct directives (`// setup: struct
+  RECORD [as NAME]`, `// setup: record RECORD as STRUCT`) give a file an engine declaring or mapping a fixture record
+  its own way; `// snippet: RECORD` expects a record from a snippet, and `// setup: variable` accepts a record value for
+  a struct global.
+- **Fixture classes (M3)** live in the test package `be.imgn.script.testsuite.fixtures` (heroes, counters, overloads,
+  nullness, exceptions and the escape routes of `java/sandbox/`). Surefire opens and exports to the unnamed modules only
+  the test packages whose tests it runs, and `declareClass` requires that export (5.3), so the package holds a test of
+  its own, `FixtureClassesTest`, which keeps the POM free of module flags; a single-test run of the suite must include
+  it (`-Dtest='ScriptSuiteTest,FixtureClassesTest'`). Public non-final fixture fields carry the test-only `ScriptField`
+  annotation (1.2). *(M4)* Every engine also declares the fixture records as structs (`Position` and `AltPosition`
+  mapped to `vec3`, `Position` first and so primary, `Rotation` mapped to `quat`, `Stats`, `Placement`, `Strict`, `Pin`,
+  and `Faulty`, whose accessor throws), and the fixture classes include sealed hierarchies for type
+  patterns.
+- **Java tests** for each compiler stage, the public API, the sandbox audit (hand-built escaping class files), class
+  unloading (modules and snippets), background compilation (modules compiled on several threads give the same bytes),
+  the snippet caches, and the module setup: `IsolatedLayerTest` defines `be.imgn.script` in a fresh module layer,
+  because Surefire's own flags (`--add-reads be.imgn.script=ALL-UNNAMED`, opened test packages) would hide a missing
+  read edge or export, and checks there that a host interface or a declared class in a package its module does not
+  export is rejected, and that a script runs against a class of a generated module that exports its package. M3 adds
+  tests of the class model (`JavaClassModelTest`, `NullnessTest`, `ForbiddenTypesTest`, `DeclaredClassesTest`, with
+  classes from other loaders for the name collisions), of assignability and overload resolution as pure functions, of
+  the restricted stack-map hierarchy against the JVM's verifier, and of the bytecode of Java calls, handlers and `if
+  let`, of the size estimates against real classes, and of the warm-up's coverage of Java calls. M4 adds tests of the
+  layouts (`LayoutTest`), of usefulness, decision trees and class cells as pure functions (`UsefulnessTest`,
+  `DecisionTreeTest`, `ClassCellsTest`), of the lowering's invariants (`LoweringInvariantTest`, and `SpillingTest`,
+  whose `StackDepthWalker` checks that every needy node runs on an empty operand stack, 3.4), of the bytecode of `match`
+  and `Result` code (`MatchBytecodeTest`, `ResultBytecodeTest`), of the runtime support (`ReturnRegistersTest`,
+  `NumbersTest`, and `VectorMathTest`, which pins the bits of the vector operations, 5.14), of record crossings and
+  struct globals through the public API (`RecordMappingTest`, `GlobalStructVariableTest`), and of the compiler's limits
+  (`CompilerLimitsTest`). `NoAllocationTest` checks allocation in two ways: the bytecode of struct, sum type, `Option`,
+  `Result`, `match` and vector code contains no allocating instruction and no allocating call, and `AllocationProbe`,
+  run in a child JVM with and without escape analysis on the build's classes alone, measures warmed-up code with
+  `ThreadMXBean.getThreadAllocatedBytes`: 100,000 calls of a function using every kind of value allocate less than 1
+  KiB, and 100,000 records passed to Java allocate what Java building them does, within 1 KiB. `WarmUpCoverageTest`
+  checks each warm-up path against its `// warm-up:` markers and runs the warm-up in a child JVM without JSpecify (5.6).
+  Later milestones add the runtime properties scripts cannot express (serialization golden files and hostile inputs).
+- **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4) compares the turrets example's output with
+  its transcript.

@@ -1,2 +1,2 @@
-// The `?` operator arrives with `Option` and `Result`.
+// The language has no postfix '?' operator.
 print(1?); // expect error E0102: expected ')', found '?'

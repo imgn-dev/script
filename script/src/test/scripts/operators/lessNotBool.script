@@ -1,0 +1,10 @@
+// '<' must return a 'bool'; its uses then report nothing more.
+struct Rank {
+    value: i32
+    operator <(self, other: Rank) -> i32 { // expect error E0266: operator '<' must return 'bool'
+        return self.value - other.value;
+    }
+}
+let r = Rank { value: 1 };
+print(r < r);
+print(r >= r);

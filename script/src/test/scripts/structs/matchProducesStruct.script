@@ -1,0 +1,14 @@
+// A 'match' can produce a struct, whose fields are assigned to result locals by the arm that runs.
+struct Point { x: i32, y: i32 }
+fn corner(index: i32) -> Point {
+    return match index {
+        0 => Point { x: 0, y: 0 },
+        1 => Point { x: 10, y: 0 },
+        2 => { let side = 10; Point { x: side, y: side } }
+        _ => { return Point { x: -1, y: -1 }; }
+    };
+}
+let p = corner(2);
+print(p.x + p.y); // expect: 20
+print(corner(1).x); // expect: 10
+print(corner(9).y); // expect: -1

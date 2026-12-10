@@ -1,0 +1,13 @@
+// A 'match' over a mapped call may be an operand: what is pending under it is spilled into hidden locals first, so
+// the call runs on an empty operand stack (milestone 4 design 7.5).
+// setup: class Quests map parse: BadInputException
+fn total(s: string) -> i32 {
+    return 1 + match Quests.parse(s) { Ok(n) => n, Err(_) => 0 };
+}
+print(total("41")); // expect: 42
+print(total("x")); // expect: 1
+fn twice(n: i32) -> i32 {
+    return n * 2;
+}
+print(twice(1) + twice(match Quests.parse("3") { Ok(n) => n, Err(_) => 0 })); // expect: 8
+print("<${match Quests.parse("z") { Ok(n) => "${n}", Err(e) => e }}>"); // expect: <not a number: z>

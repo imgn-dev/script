@@ -1,2 +1,3 @@
-// Every keyword of the language is reserved, even before its feature exists.
-match speed; // expect error E0101: expected an expression, found 'match'
+// Every keyword of the language is reserved, even before its feature exists: 'match' starts a match, which needs
+// its arms between braces.
+match speed; // expect error E0102: expected '{', found ';'

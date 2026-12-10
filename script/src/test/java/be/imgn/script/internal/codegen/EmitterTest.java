@@ -155,8 +155,11 @@ class EmitterTest {
         assertThat(localVariables(model)).containsExactly("text:Ljava/lang/String;", "maybe:Ljava/lang/String;");
     }
 
+    /// An `if let` is a lowered match (milestone 4 design 7.7), whose bindings are declared for its whole tree,
+    /// `otherwise` included: in an `else if` chain each arm's bindings keep their slots until the chain ends, and
+    /// the statements after it reuse them. A `let` scrutinee is read directly, without a hidden local.
     @Test
-    void ifLetArmsVerifyAndFreeTheirSlotsForTheNextArm() {
+    void ifLetChainsVerifyAndFreeTheirSlotsAfterTheChain() {
         var bytes = compiledBytes("""
                 {
                     let maybe: string? = "a";
@@ -168,7 +171,7 @@ class EmitterTest {
 
         assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
                 .isEmpty();
-        assertThat(localVariableSlots(ClassFile.of().parse(bytes))).containsExactlyInAnyOrder(0, 2, 2, 3, 2, 2);
+        assertThat(localVariableSlots(ClassFile.of().parse(bytes))).containsExactlyInAnyOrder(0, 1, 2, 3, 2, 1);
     }
 
     @Test

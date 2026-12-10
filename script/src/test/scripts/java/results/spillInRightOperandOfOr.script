@@ -1,0 +1,13 @@
+// The right operand of '||' runs only when the left one is false: an 'if let' over a mapped call in it runs only
+// then.
+// setup: class Quests map parse: BadInputException
+fn check(flag: bool, text: string) -> bool {
+    return flag || (if let Ok(n) = Quests.parse(text) { print("parsed"); n > 0 } else { print("failed"); false });
+}
+print(check(true, "1")); // expect: true
+print(check(false, "1"));
+// expect: parsed
+// expect: true
+print(check(false, "x"));
+// expect: failed
+// expect: false

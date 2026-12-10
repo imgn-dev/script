@@ -1,0 +1,3 @@
+// Types share the namespace of a module's functions, constants and variables.
+struct Point { x: i32 }
+fn Point() { } // expect error E0214: 'Point' is already defined in this scope

@@ -41,14 +41,16 @@ public final class CompiledSnippet {
         return key.text();
     }
 
-    /// Returns the result type the snippet was compiled for: [ScriptType#VOID] for a snippet without a value, and
-    /// nothing for a snippet compiled with no stated type.
+    /// Returns the result type the snippet was compiled for: [ScriptType#VOID] for a snippet without a value, the
+    /// type of the record it returns for a struct (`ScriptType.of(Position.class)`), and nothing for a snippet
+    /// compiled with no stated type.
     ///
     /// @return the stated result type, or an empty optional
     /// @since 0.1.0
     public Optional<ScriptType> resultType() {
         return switch (key.expected()) {
             case ExpectedResult.Exactly(var type) -> Optional.of(HostTypes.toScriptType(type));
+            case ExpectedResult.AsRecord(var _, var record) -> Optional.of(ScriptType.of(record));
             case ExpectedResult.Any _ -> Optional.empty();
         };
     }

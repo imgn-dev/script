@@ -82,6 +82,51 @@ and the script does not compile.
 [`transcript.txt`](src/test/resources/be/imgn/script/examples/guards/transcript.txt), and checks that a script cannot
 call a hidden or unexposed member, nor ignore the mapped exception.
 
+## The turrets example
+
+Two turrets defend a base against a wave of drones. A script aims and fires them, and keeps everything it knows in
+value types: structs, a sum type, vectors and quaternions, which live in locals, parameters, returns and module
+variables and never allocate.
+
+- [`TurretsExample`](src/main/java/be/imgn/script/examples/turrets/TurretsExample.java) is the host. Its engine:
+  - **maps its own records** to the built-in types:
+    [`Vector3`](src/main/java/be/imgn/script/examples/turrets/Vector3.java) to `vec3` and
+    [`Orientation`](src/main/java/be/imgn/script/examples/turrets/Orientation.java) to `quat`
+    (`Engine.Builder.mapRecord`). A Java method returning a `Vector3` gives the script a `vec3`, and a `quat` passed to
+    a Java method taking an `Orientation` arrives as one: the record is built at the crossing, and the script never
+    sees the record class;
+  - **declares a record as a struct**, [`Tally`](src/main/java/be/imgn/script/examples/turrets/Tally.java)
+    (`declareStruct`), and the VM defines the **global variable** `score` of that type. The script adds to its fields
+    (`score.shots += 1`), which writes one cell each, and the host reads the whole value as a `Tally` record at the
+    end;
+  - **declares its classes**: [`World`](src/main/java/be/imgn/script/examples/turrets/World.java), the battlefield,
+    which the VM defines as the read-only global `world`, and the drones: the sealed abstract class
+    [`Drone`](src/main/java/be/imgn/script/examples/turrets/Drone.java) and its subclasses `Scout` and `Tank`. Members
+    that only the host may use are not public.
+
+  It calls the script's exported functions through its own interfaces from `vm.function`: `configure` for each line of
+  the configuration, `tick` once per tick, and `aimPoint`, which takes and returns a `Vector3`. A function whose
+  signature has a struct is called through a bridge that takes the record apart into the struct's values and builds
+  the result's record.
+- [`turrets.script`](src/main/resources/turrets/turrets.script) is the turrets' logic:
+  - each turret is a `Turret` struct in a module variable, with its mount (`vec3`), its facing (`quat`) and its state,
+    the sum type `enum Ai { Idle, Tracking { target: Drone, since: f32 }, Cooling(f32) }`. `tick` computes each
+    turret's next state as a new value and stores it back;
+  - `think` is one `match` over the state, with guards, and with a type pattern inside a variant
+    (`Ai.Tracking { target: Tank tank, since }`): a turret holds its aim on a tank before firing. Other `match`es
+    choose by the drone's type (`Scout _`, `Tank _`), and need no catch-all, since `Drone` is sealed;
+  - a turret turns with `quat.slerp` toward the heading of its target, read from the drone's `Vector3` position, and
+    fires when its forward vector, `facing.rotate(...)`, is close enough to the target's direction (`dot`);
+  - the struct `Threat` defines the operator `<`, which also gives `>`, `<=` and `>=`: the turret keeps
+    its current choice while `current >= threat`;
+  - `configure` reads lines such as `damage = 3` with `indexOf`, `substring` and `i32.parse`, whose `Option` result
+    the script must match: `cooldown = soon` is reported and ignored.
+
+`TurretsExampleTest` runs the example and compares the story with
+[`transcript.txt`](src/test/resources/be/imgn/script/examples/turrets/transcript.txt). The vector and quaternion
+operations give the same bits on every machine, so the transcript does too. The test also checks that a `match` on a
+drone must cover both subclasses, and that a script cannot name a mapped record.
+
 ## Running an example
 
 From the repository's root:
@@ -94,9 +139,12 @@ java -cp script/target/classes:script-examples/target/classes be.imgn.script.exa
 The argument is the seed of the VM's random generator (42 without one): with the seed 1, Brom fails the persuasion
 check and the elder pays no bonus.
 
-The guards example needs JSpecify at run time (see above), here from the local Maven repository:
+The guards and turrets examples need JSpecify at run time (see the guards example), here from the local Maven
+repository:
 
 ```
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
     be.imgn.script.examples.guards.GuardsExample
+java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
+    be.imgn.script.examples.turrets.TurretsExample
 ```

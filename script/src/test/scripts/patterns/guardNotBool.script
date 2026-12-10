@@ -1,0 +1,8 @@
+// A guard is a condition: it must be a 'bool'. The pattern's bindings are in scope in it.
+fn describe(n: i32) -> string {
+    return match n {
+        small if small - 1 => "small", // expect error E0210: expected a value of type 'bool', found 'i32'
+        _ => "other",
+    };
+}
+print(describe(1));

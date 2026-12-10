@@ -1,0 +1,11 @@
+// A literal pattern may be negative.
+fn name(n: i32) -> string {
+    return match n {
+        -1 => "minus one",
+        1 => "one",
+        _ => "other",
+    };
+}
+print(name(-1)); // expect: minus one
+print(name(1)); // expect: one
+print(name(0)); // expect: other

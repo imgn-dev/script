@@ -1,0 +1,8 @@
+// A call whose value only contains a 'Result', such as a struct with a 'Result' field, may be a statement: what it
+// holds is the callee's data, already built.
+struct Attempt { tries: i32, outcome: Result<i32, string> }
+fn attempt(n: i32) -> Attempt {
+    print("attempt ${n}");
+    return Attempt { tries: n, outcome: Err("failed") };
+}
+attempt(2); // expect: attempt 2

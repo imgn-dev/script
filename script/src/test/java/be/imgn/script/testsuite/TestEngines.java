@@ -1,14 +1,18 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Engine;
+import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// The engines test files run on (milestone 3 plan, amendments 15 and 29). Every engine declares each fixture class
-/// of [FixtureClasses]. The **standard engine**, which declares them with default options, is built once per test run
-/// and shared by every file without `// setup: class` directives; a file with such directives gets an engine of its
-/// own, which declares the classes those directives name with their options, and the others as the standard engine
-/// does.
+/// of [FixtureClasses], but those declared only on request, which it declares only when a directive names them,
+/// then declares or maps the fixture records of [FixtureClasses#structs()] as structs (milestone 4 design 13.1).
+/// The **standard engine**, which declares them with default options, is built once per test run and shared by
+/// every file without `// setup: class`, `// setup: struct` or `// setup: record` directives; a file with such
+/// directives gets an engine of its own, which declares the classes those directives name with their options, and
+/// the others as the standard engine does, and declares each record a struct directive names as that directive
+/// says, after the others, instead of its standard declaration.
 final class TestEngines {
 
     private static @Nullable Engine standard;
@@ -18,25 +22,30 @@ final class TestEngines {
     /// Returns the standard engine, building it on first use.
     static synchronized Engine standard() {
         if (standard == null) {
-            standard = declaring(List.of());
+            standard = declaring(List.of(), List.of());
         }
         return standard;
     }
 
-    /// Returns the engine for a file with the class directives `directives`: the standard engine if there are none,
-    /// else a new engine.
+    /// Returns the engine for a file with the class directives `classDirectives` and the struct directives
+    /// `structDirectives`: the standard engine if there are none, else a new engine.
     ///
     /// @throws TestScriptException if the engine rejects a declaration, naming the directive's line
-    static Engine forDirectives(List<ClassDirective> directives) {
-        return directives.isEmpty() ? standard() : declaring(directives);
+    static Engine forDirectives(List<ClassDirective> classDirectives, List<StructDirective> structDirectives) {
+        return classDirectives.isEmpty() && structDirectives.isEmpty()
+                ? standard()
+                : declaring(classDirectives, structDirectives);
     }
 
-    private static Engine declaring(List<ClassDirective> directives) {
+    private static Engine declaring(List<ClassDirective> directives, List<StructDirective> structDirectives) {
         var builder = Engine.builder();
-        for (var fixture : FixtureClasses.byName().values()) {
+        for (var fixture : FixtureClasses.classes().values()) {
             var directive = directives.stream()
                     .filter(candidate -> candidate.fixture().equals(fixture))
                     .findFirst();
+            if (directive.isEmpty() && FixtureClasses.isOnRequest(fixture)) {
+                continue;
+            }
             try {
                 directive.ifPresentOrElse(
                         options -> builder.declareClass(fixture, options::configure),
@@ -45,13 +54,38 @@ final class TestEngines {
                 throw rejection(directives, directive.map(ClassDirective::line).orElse(0), fixture, rejected);
             }
         }
+        declareStructs(builder, structDirectives);
         try {
             return builder.build();
-        } catch (IllegalStateException rejected) {
+        } catch (IllegalArgumentException | IllegalStateException rejected) {
             var failure = new TestScriptException(
-                    "the engine of the setup class directives cannot be built: " + rejected.getMessage());
+                    "the engine of the setup directives cannot be built: " + rejected.getMessage());
             failure.initCause(rejected);
             throw failure;
+        }
+    }
+
+    /// Declares the standard struct records that `directives` do not name, in the standard order, then those
+    /// `directives` declare, in file order.
+    private static void declareStructs(Engine.Builder builder, List<StructDirective> directives) {
+        var declarations = new ArrayList<StructDirective>();
+        for (var standardDeclaration : FixtureClasses.structs()) {
+            var replaced =
+                    directives.stream().anyMatch(directive -> directive.record().equals(standardDeclaration.record()));
+            if (!replaced) {
+                declarations.add(standardDeclaration);
+            }
+        }
+        declarations.addAll(directives);
+        for (var declaration : declarations) {
+            try {
+                declaration.declare(builder);
+            } catch (IllegalArgumentException | IllegalStateException rejected) {
+                var failure = new TestScriptException("line " + declaration.line()
+                        + ": the engine rejected the setup struct directive: " + rejected.getMessage());
+                failure.initCause(rejected);
+                throw failure;
+            }
         }
     }
 

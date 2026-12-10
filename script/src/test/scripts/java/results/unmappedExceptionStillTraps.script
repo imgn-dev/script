@@ -1,0 +1,16 @@
+// A 'match' over a mapped call handles only the exceptions the member maps: any other one still traps, at the line
+// of the call, and no arm runs.
+// setup: class Quests map launch: RuleException
+let quests = new Quests(1);
+match quests.launch(1) {
+    Ok() => print("launched"), // expect: launched
+    Err(e) => print(e.reason()),
+}
+match quests.launch(-3) {
+    Ok() => print("launched"),
+    Err(e) => print(e.reason()), // expect: cannot launch at -3
+}
+match quests.launch(1000) { // expect trap: java exception
+    Ok() => print("launched"),
+    Err(e) => print(e.reason()),
+}

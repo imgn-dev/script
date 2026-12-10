@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.internal.runtime.CompilerRuntime.MemberKind;
+import be.imgn.script.internal.runtime.support.WarmUpTarget;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
@@ -40,6 +41,20 @@ class RuntimeWarmUpTest {
                         + member.type().descriptorString())
                 .toList();
         assertThat(called).containsAll(callable);
+    }
+
+    /// The warm-up's matches take every path of their code only if the warm-up target's factories return each
+    /// permitted class of the sealed `Shape` and each constant of `Mode` (milestone 4 design 10.4): the type match
+    /// tests `Round` and takes `Flat` without a test, and the enum match compares with `ON` and takes `OFF`.
+    @Test
+    void theTypesOfTheWarmUpsMatchesHaveValuesForEveryPath() {
+        assertThat(WarmUpTarget.Shape.class.getPermittedSubclasses())
+                .containsExactly(WarmUpTarget.Round.class, WarmUpTarget.Flat.class);
+        assertThat(WarmUpTarget.shape(0)).isInstanceOf(WarmUpTarget.Round.class);
+        assertThat(WarmUpTarget.shape(1)).isInstanceOf(WarmUpTarget.Flat.class);
+        assertThat(WarmUpTarget.Mode.values()).containsExactly(WarmUpTarget.Mode.ON, WarmUpTarget.Mode.OFF);
+        assertThat(WarmUpTarget.mode(0)).isEqualTo(WarmUpTarget.Mode.ON);
+        assertThat(WarmUpTarget.mode(1)).isEqualTo(WarmUpTarget.Mode.OFF);
     }
 
     /// The first execution of an `invokedynamic` links its call site, which can happen near the end of the stack

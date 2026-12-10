@@ -9,20 +9,24 @@ import be.imgn.script.internal.java.ClassDeclarations;
 import be.imgn.script.internal.java.DeclarableClasses;
 import be.imgn.script.internal.java.DeclarableClasses.ExportCheck;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.StructDeclaration;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetCompiler;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.EngineState;
+import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /// The immutable configuration VMs are created from: settings, the global constants and host functions
-/// every VM of the engine starts with, and the Java classes scripts may use ([Builder]). An engine is
-/// thread-safe and can be shared by many VMs.
+/// every VM of the engine starts with, the Java classes scripts may use, and the Java records that stand for
+/// structs ([Builder]). An engine is thread-safe and can be shared by many VMs.
 ///
 /// ```java
 /// var engine = Engine.create();
@@ -34,6 +38,10 @@ import java.util.function.Consumer;
 /// ([#compile(Source, VmDefinitions)]) and snippets ([#compileSnippet(String, ScriptType, VmDefinitions)]), so that
 /// a host can compile in the background and install on the VM's thread.
 ///
+/// Compiling recurses once per level of nesting of the code, which the language limits to 256 levels: the deepest
+/// programs it accepts compile on a thread whose stack is 512 KiB or more. On a smaller stack, compiling a deeply
+/// nested source, here or in a VM ([Vm#load(Source)], snippets), may throw a [StackOverflowError].
+///
 /// @since 0.1.0
 public final class Engine {
 
@@ -44,7 +52,7 @@ public final class Engine {
     private final EngineState state;
 
     private Engine(Builder builder) {
-        var javaClasses = JavaClasses.of(builder.classes.declarations());
+        var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
         this.state = new EngineState(builder.snippetCacheCapacity, builder.definitions.build(javaClasses), javaClasses);
     }
 
@@ -105,8 +113,10 @@ public final class Engine {
     /// A snippet is the contents of a block: statements, each ending with `;` (the last one too), then an optional
     /// trailing expression, which gives its result. For `resultType` [ScriptType#VOID], the snippet is a statement
     /// block and produces no value; for any other type, it must end with a trailing expression of that type, or one
-    /// assignable to it, such as a `Hero` for `Hero?`. It sees the global definitions of `definitions` and the
-    /// predeclared names, such as `print` and `random`.
+    /// assignable to it, such as a `Hero` for `Hero?`. For the type of a record the engine declares or maps as a
+    /// struct, it must end with a value of that struct, which the snippet returns as a new instance of that record
+    /// (another record of the same struct is another result type). It sees the global definitions of
+    /// `definitions` and the predeclared names, such as `print` and `random`.
     ///
     /// The compiled snippet is also kept in the engine's snippet cache, so that a VM of this engine evaluating the
     /// same text for the same type finds it there instead of compiling it again: a host that changed definitions
@@ -115,12 +125,14 @@ public final class Engine {
     ///
     /// @param text the snippet's text, such as `roll("1d20") + character.current.MOD >= 12`
     /// @param resultType the type of the snippet's result, or [ScriptType#VOID] for a snippet without a value; the
-    ///     type of a Java class, nullable or not, if the engine declares the class, or [ScriptType#STRING] nullable
+    ///     type of a Java class, nullable or not, if the engine declares the class, the type of a record the engine
+    ///     declares or maps as a struct, not nullable, or [ScriptType#STRING] nullable
     /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
     /// @return the compiled snippet, with its warnings
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, or `resultType` is
-    ///     the type of a class the engine does not declare
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, `resultType` is
+    ///     the type of a class the engine neither declares nor declares or maps as a struct, or the nullable
+    ///     type of a record the engine declares or maps as a struct
     /// @throws CompilationException if the snippet has compile errors, among them a result that is not of type
     ///     `resultType`; it carries every diagnostic
     /// @since 0.1.0
@@ -128,7 +140,7 @@ public final class Engine {
         requireNonNull(text, "text");
         requireNonNull(resultType, "resultType");
         requireNonNull(definitions, "definitions");
-        var expected = ExpectedResult.of(HostTypes.toType(resultType, state.javaClasses()));
+        var expected = HostTypes.expectedResultOf(resultType, state.javaClasses());
         return compileSnippet(new SnippetKey(text, expected), definitions);
     }
 
@@ -198,6 +210,7 @@ public final class Engine {
 
         private final EngineDefinitions.Builder definitions = new EngineDefinitions.Builder();
         private final ClassDeclarations classes = new ClassDeclarations();
+        private final List<StructDeclaration> structs = new ArrayList<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
 
         private Builder() {}
@@ -233,8 +246,9 @@ public final class Engine {
         /// at once when they run on different threads; a function that needs one VM's state is defined
         /// on that VM instead.
         ///
-        /// A parameter or the return type may be a class this builder declares already: one it declares
-        /// later has no script type yet.
+        /// A parameter or the return type may be a class this builder declares already, or a record it
+        /// declares or maps as a struct already: one it declares or maps later has no script type yet.
+        /// The function then takes or returns that struct, once [#build()] has checked the record.
         ///
         /// @param name the function's path, such as `roll` or `dice.roll`
         /// @param implementation the function's implementation
@@ -242,12 +256,17 @@ public final class Engine {
         /// @throws NullPointerException if an argument is `null`
         /// @throws IllegalArgumentException if `name` is not a valid path, or a parameter or the return
         ///     type of `implementation` has no script type, such as a class this builder does not declare yet
+        ///     or a record it does not declare or map yet
         /// @throws IllegalStateException if this builder defines the path already, or the path is a
         ///     namespace or extends a definition of this builder
         /// @since 0.1.0
         public Builder defineFunction(String name, MethodHandle implementation) {
-            var signature = DefinitionChecks.functionSignature(name, implementation, classes);
-            definitions.defineFunction(name, signature, HostFunctions.prepare(implementation));
+            DefinitionChecks.checkFunction(name, implementation, classes, this::declaresStructRecord);
+            var type = implementation.type();
+            definitions.defineFunction(
+                    name,
+                    javaClasses -> HostFunctions.signatureOf(name, type, javaClasses),
+                    HostFunctions.prepare(implementation));
             return this;
         }
 
@@ -344,9 +363,135 @@ public final class Engine {
             classes.requireNotDeclared(type);
             var options = ClassDeclaration.configure(type, configuration);
             classes.requireScriptNameAvailable(options.declaredClass());
+            requireNoStructNamed(options.declaredClass().scriptName(), type);
             definitions.declareClass(options.declaredClass());
             classes.add(options);
             return this;
+        }
+
+        /// Declares the Java record `record` as a struct type of the engine, named by its simple name; the same
+        /// as `declareStruct(record, record.getSimpleName())`. See [#declareStruct(Class, String)].
+        ///
+        /// @param record the record to declare
+        /// @return this builder
+        /// @throws NullPointerException if `record` is `null`
+        /// @throws IllegalArgumentException if the record's simple name is not a valid script name, or is the
+        ///     script name of a declared class or of another struct
+        /// @throws IllegalStateException if this builder defines a constant or function at the path of the
+        ///     simple name, or one under it
+        /// @since 0.1.0
+        public Builder declareStruct(Class<? extends Record> record) {
+            requireNonNull(record, "record");
+            return declareStruct(record, record.getSimpleName());
+        }
+
+        /// Declares the Java record `record` as a struct type of the engine named `scriptName`: every module
+        /// and snippet of the engine's VMs can use the struct, whose fields are the record's components, in
+        /// order, and which no VM can redefine. The record is the struct's **primary record**: the record class
+        /// through which the host exchanges the struct's values with scripts (see [#mapRecord(Class, String)]).
+        /// A type that a module declares under the same name hides it in that module.
+        ///
+        /// Scripts construct and read the struct as any struct (`Stats { hp: 10, mana: 5 }`); the record itself
+        /// is no class to them: they cannot name it, construct it with `new`, call its methods nor test for it
+        /// in a pattern.
+        ///
+        /// [#build()] checks the record, and fails with an [IllegalArgumentException] that names the record and
+        /// the reason, unless the record passes the checks of [#declareClass(Class, Consumer)] on the class
+        /// itself, is a record class without type parameters, is declared once on the builder (as a class, as a
+        /// struct or by [#mapRecord(Class, String)]), names each component as a script can name a field (an
+        /// identifier of ASCII letters, digits and `_` that is not a keyword: no `$`), and has components of
+        /// these types only: `int` (`i32`), `float` (`f32`), `boolean` (`bool`), [String] (`string`, or
+        /// `string?` when nullable), a declared class or enum (`T`, or `T?` when nullable), or a record
+        /// declared or mapped as a struct (`S`, or `Option<S>` when nullable). A component is nullable as the
+        /// result of a declared class's method is: by a JSpecify annotation on its type, else by the
+        /// null-marked scope of its record. The struct must not contain itself, and must have at most 127
+        /// values and nest types at most 32 levels deep, as a script's struct.
+        ///
+        /// @param record the record to declare
+        /// @param scriptName the struct's name in scripts
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException if `scriptName` is not an identifier, is a keyword or a predeclared
+        ///     name, or is the script name of a declared class or of another struct
+        /// @throws IllegalStateException if this builder defines a constant or function at the path of
+        ///     `scriptName`, or one under it
+        /// @since 0.1.0
+        public Builder declareStruct(Class<? extends Record> record, String scriptName) {
+            requireNonNull(record, "record");
+            requireNonNull(scriptName, "scriptName");
+            return defineStruct(record, scriptName, ExportCheck.EVERY_CLASS);
+        }
+
+        /// Declares `record` as a struct under its simple name, as [#declareStruct(Class)] does, except that a record
+        /// of the runtime library's package, which is not exported, is accepted: for the engine of the runtime
+        /// warm-up (milestone 4 design 10.4).
+        Builder declareRuntimeSupportStruct(Class<? extends Record> record) {
+            return defineStruct(record, record.getSimpleName(), ExportCheck.EXCEPT_RUNTIME_SUPPORT);
+        }
+
+        /// Checks the script name, then defines it and records the declaration of `record`, whose class `build()`
+        /// checks with `exportCheck`; nothing changes if a check fails.
+        private Builder defineStruct(Class<? extends Record> record, String scriptName, ExportCheck exportCheck) {
+            GlobalPaths.validateName(scriptName, "script name for " + record.getName());
+            if (classes.isScriptName(scriptName)) {
+                throw new IllegalArgumentException("cannot declare " + record.getName() + " as '" + scriptName
+                        + "': a class is declared under that name");
+            }
+            requireNoStructNamed(scriptName, record);
+            definitions.declareStruct(scriptName);
+            structs.add(new StructDeclaration(record, StructDeclaration.Kind.STRUCT, scriptName, exportCheck));
+            return this;
+        }
+
+        /// Maps the Java record `record` to the existing struct `structName`: a built-in type (`vec2`, `vec3`,
+        /// `vec4` or `quat`) or a struct this builder declares with [#declareStruct(Class, String)], before or
+        /// after this call. A value of the struct then crosses the Java boundary as a `record` where a Java
+        /// signature names it, so that a host can use its own vector class, or those of two libraries.
+        ///
+        /// **Primary records.** Several records may map to one struct, but the host-facing forms that name no
+        /// record class ([Vm#call], [Vm#function] and the untyped [Vm#evaluate(String)]) exchange a struct's
+        /// values through one record class: its primary record, the record of
+        /// [#declareStruct(Class, String)], or for a built-in type the first record mapped to it, in the
+        /// order of the calls to this method. A host whose interfaces use another mapped record must map that
+        /// one first. A typed snippet and a struct global variable name their record class, which may be any
+        /// record declared or mapped to the struct.
+        ///
+        /// [#build()] checks the mapping, and fails with an [IllegalArgumentException] that names the record
+        /// and the reason, unless the record passes the checks of [#declareStruct(Class, String)] on a record,
+        /// its component names among them, the struct `structName` exists, and the record's components
+        /// match its fields exactly: in name, order and type.
+        ///
+        /// @param record the record to map
+        /// @param structName the name of the struct it stands for
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
+        public Builder mapRecord(Class<? extends Record> record, String structName) {
+            requireNonNull(record, "record");
+            requireNonNull(structName, "structName");
+            structs.add(new StructDeclaration(record, StructDeclaration.Kind.MAPPING, structName));
+            return this;
+        }
+
+        /// Returns whether this builder declares `type` as a struct or maps it to one.
+        private boolean declaresStructRecord(Class<?> type) {
+            for (var struct : structs) {
+                if (struct.record() == type) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// Checks that no struct is declared under `scriptName`, the name `type` would have.
+        private void requireNoStructNamed(String scriptName, Class<?> type) {
+            for (var struct : structs) {
+                if (struct.kind() == StructDeclaration.Kind.STRUCT
+                        && struct.name().equals(scriptName)) {
+                    throw new IllegalArgumentException("cannot declare " + type.getName() + " as '" + scriptName + "': "
+                            + struct.record().getName() + " is declared as a struct under that name");
+                }
+            }
         }
 
         /// Sets how many compiled snippets the engine keeps, and how many installed snippets each of its VMs keeps;
@@ -366,12 +511,15 @@ public final class Engine {
 
         /// Creates an engine with this builder's configuration.
         ///
-        /// This computes which members of the declared classes scripts can use, from reflection, and
-        /// initialises the declared classes, in declaration order: their static initialisers run here, on the
-        /// calling thread (see [#declareClass(Class, Consumer)]). A static initialiser that fails makes this
-        /// method throw the JVM's error, such as an [ExceptionInInitializerError].
+        /// This checks the records declared and mapped as structs, computes which members of the declared
+        /// classes scripts can use, from reflection, and initialises the declared classes in declaration order,
+        /// then the records declared or mapped as structs in declaration order: their static initialisers run
+        /// here, on the calling thread (see [#declareClass(Class, Consumer)]). A static initialiser that fails
+        /// makes this method throw the JVM's error, such as an [ExceptionInInitializerError].
         ///
         /// @return a new engine
+        /// @throws IllegalArgumentException if a record declared or mapped as a struct fails a check of
+        ///     [#declareStruct(Class, String)] or [#mapRecord(Class, String)], naming the record and the reason
         /// @throws IllegalStateException if a declaration maps exceptions of a method or constructor that
         ///     scripts cannot see through its class (it is hidden, has a parameter of an unsafe generic type,
         ///     mentions a forbidden or inaccessible type, or is declared by a class that is not declared); or

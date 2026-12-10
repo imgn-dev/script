@@ -1,0 +1,9 @@
+// A 'match' covers every variant of a sum type; the first variant it misses is named, with its fields as '..'.
+enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
+fn score(outcome: Outcome) -> i32 {
+    return match outcome { // expect error E0269: this 'match' does not cover every value: missing case 'Outcome.Hit { .. }'
+        Outcome.Heal(amount) => amount,
+        Miss => 0,
+    };
+}
+print(score(Outcome.Miss));

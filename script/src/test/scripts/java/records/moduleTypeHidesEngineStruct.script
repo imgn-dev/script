@@ -1,0 +1,4 @@
+// A type of the module hides an engine struct of the same name, in that module.
+struct Stats { strength: i32 }
+let stats = Stats { strength: 7 };
+print(stats.strength); // expect: 7

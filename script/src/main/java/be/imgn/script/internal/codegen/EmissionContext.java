@@ -20,16 +20,23 @@ final class EmissionContext {
     private final ClassDesc moduleClass;
     private final LocalSlots slots;
     private final LinkageTable linkage;
+    private final MethodDescriptors descriptors;
     private final Map<LoopTarget, LoopLabels> loopLabels = new HashMap<>();
     private int currentLine = NO_LINE;
 
     EmissionContext(
-            CodeBuilder code, SourceText source, ClassDesc moduleClass, LinkageTable linkage, int firstFreeSlot) {
+            CodeBuilder code,
+            SourceText source,
+            ClassDesc moduleClass,
+            LinkageTable linkage,
+            MethodDescriptors descriptors,
+            int firstFreeSlot) {
         this.code = code;
         this.source = source;
         this.moduleClass = moduleClass;
         this.slots = new LocalSlots(code, firstFreeSlot);
         this.linkage = linkage;
+        this.descriptors = descriptors;
     }
 
     CodeBuilder code() {
@@ -44,6 +51,11 @@ final class EmissionContext {
     /// Returns the linkage list of the unit being generated, shared by all its methods.
     LinkageTable linkage() {
         return linkage;
+    }
+
+    /// Returns the method types of the module's functions.
+    MethodDescriptors descriptors() {
+        return descriptors;
     }
 
     LocalSlots slots() {

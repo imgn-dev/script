@@ -18,8 +18,10 @@ import org.jspecify.annotations.Nullable;
 /// two of them with their Java parameter types. Candidates come in the model's order, sorted by descriptor.
 ///
 /// The arguments are bound without requiring a script value: a Java primitive value directly from a Java call, field
-/// read or argument form is a valid argument (design 4.5). [JavaValueChecks] checks each against its parameter, and
-/// inserts the implicit widenings into the arguments of the selected candidate.
+/// read or argument form is a valid argument (design 4.5). They are bound where the parameter's type is expected
+/// when every candidate of the call's arity agrees on it ([#expectedTypes], milestone 4 design 3.4), so that
+/// `probe.aim(None)` has a type. [JavaValueChecks] checks each against its parameter, and inserts the implicit
+/// widenings and the boundary conversions of a struct to `Some` into the arguments of the selected candidate.
 final class JavaCallArguments {
 
     private final BindingContext context;
@@ -34,7 +36,7 @@ final class JavaCallArguments {
 
     /// Returns the candidate the call of `name` with `arguments` selects, with its checked arguments, or `null`
     /// after reporting why none applies (silently if an argument is erroneous and several candidates remain). The
-    /// arguments are bound with [ExpressionBinder#bindJavaValue(be.imgn.script.internal.syntax.Expression)].
+    /// arguments are bound with [ExpressionBinder#bindJavaValue(be.imgn.script.internal.syntax.Expression, Type)].
     @Nullable
     Selected select(String name, List<JavaMethod> candidates, List<BoundExpression> arguments, SourceSpan span) {
         var sameArity = candidates.stream()
@@ -51,6 +53,34 @@ final class JavaCallArguments {
             return checked == null ? null : new Selected(only, checked);
         }
         return resolveOverload(name, sameArity, arguments, span);
+    }
+
+    /// Returns the type expected of each of the `argumentCount` arguments of a call of one of `candidates`
+    /// (milestone 4 design 3.4): the script type of its parameter when every candidate with that many parameters
+    /// has the same one at its position, else `null`, as for every argument when no candidate has that many.
+    static List<@Nullable Type> expectedTypes(List<JavaMethod> candidates, int argumentCount) {
+        var expected = new ArrayList<@Nullable Type>();
+        for (var index = 0; index < argumentCount; index++) {
+            expected.add(sharedParameterType(candidates, argumentCount, index));
+        }
+        return expected;
+    }
+
+    /// Returns the script type of the parameter at `index` shared by every candidate with `parameterCount`
+    /// parameters, or `null` if they differ there or there is no such candidate.
+    private static @Nullable Type sharedParameterType(List<JavaMethod> candidates, int parameterCount, int index) {
+        Type shared = null;
+        for (var candidate : candidates) {
+            var parameters = candidate.parameters();
+            if (parameters.size() == parameterCount) {
+                var type = JavaTypes.parameterType(parameters.get(index));
+                if (shared != null && !shared.equals(type)) {
+                    return null;
+                }
+                shared = type;
+            }
+        }
+        return shared;
     }
 
     /// Checks `arguments` against the parameters of `method`, the only candidate: their count, then each one's type.

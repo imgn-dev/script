@@ -1,0 +1,2 @@
+// 'Some' holds one value, or none for 'Some()'.
+let pair = Some(1, 2); // expect error E0204: 'Some' expects 1 argument but got 2

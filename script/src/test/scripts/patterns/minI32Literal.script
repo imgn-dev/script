@@ -1,0 +1,11 @@
+// The smallest 'i32' can be written as a literal pattern.
+fn name(n: i32) -> string {
+    return match n {
+        -2147483648 => "min",
+        2147483647 => "max",
+        _ => "other",
+    };
+}
+print(name(i32.min)); // expect: min
+print(name(i32.max)); // expect: max
+print(name(0)); // expect: other

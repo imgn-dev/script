@@ -21,6 +21,7 @@ final class ExpressionEmitter {
     private final PrintEmitter printEmitter;
     private final VariableEmitter variableEmitter;
     private final JavaEmitter javaEmitter;
+    private final RegisterEmitter registerEmitter;
 
     ExpressionEmitter(EmissionContext context, StatementEmitter statements) {
         this.context = context;
@@ -31,6 +32,7 @@ final class ExpressionEmitter {
         this.printEmitter = new PrintEmitter(context, this);
         this.variableEmitter = new VariableEmitter(context, this);
         this.javaEmitter = new JavaEmitter(context, this);
+        this.registerEmitter = new RegisterEmitter(context, this);
     }
 
     VariableEmitter variables() {
@@ -39,6 +41,10 @@ final class ExpressionEmitter {
 
     JavaEmitter java() {
         return javaEmitter;
+    }
+
+    RegisterEmitter registers() {
+        return registerEmitter;
     }
 
     void emit(BoundExpression expression) {
@@ -55,8 +61,22 @@ final class ExpressionEmitter {
             case BoundExpression.ModuleVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.GlobalVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.JavaFieldRead read -> javaEmitter.emitFieldRead(read);
+            case BoundExpression.Lowered lowered -> emitLowered(lowered);
+            case BoundExpression.Compound compound ->
+                throw new IllegalStateException("code generation reached a compound expression: " + compound);
             case BoundExpression.ErrorExpression error ->
                 throw new IllegalStateException("code generation reached an erroneous expression at " + error.span());
+        }
+    }
+
+    private void emitLowered(BoundExpression.Lowered lowered) {
+        switch (lowered) {
+            case BoundExpression.RegisterRead read -> registerEmitter.emitRead(read);
+            case BoundExpression.GlobalScalarRead read -> variableEmitter.emitRead(read);
+            case BoundExpression.RecordAccessor accessor -> javaEmitter.emitRecordAccessor(accessor);
+            case BoundExpression.RecordConstruction construction -> javaEmitter.emitRecordConstruction(construction);
+            case BoundExpression.SwitchValue switchValue ->
+                statements.controlFlow().emitSwitch(switchValue);
         }
     }
 
@@ -79,6 +99,8 @@ final class ExpressionEmitter {
             case BoundExpression.HostFunctionCall call -> emitHostFunctionCall(call);
             case BoundExpression.JavaNew construction -> javaEmitter.emitNew(construction);
             case BoundExpression.JavaCall call -> javaEmitter.emitCall(call);
+            case BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
+                throw new IllegalStateException("an operator call is lowered before emission: " + invocation);
         }
     }
 
@@ -103,23 +125,19 @@ final class ExpressionEmitter {
         }
         context.markLine(call.span());
         var function = call.function();
-        context.code().invokestatic(context.moduleClass(), function.name(), JvmTypes.methodTypeOf(function));
+        context.code()
+                .invokestatic(
+                        context.moduleClass(),
+                        FunctionEmitter.methodNameOf(function),
+                        context.descriptors().of(function));
     }
 
     /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,
     /// attributed to the line of the call so that a trap in a helper reports it. A function of `random` has the
-    /// VM's generator as its receiver, pushed first.
+    /// VM's generator as its receiver, pushed first; a helper returning a compound value takes the VM's return
+    /// registers first.
     private void emitBuiltinCall(BoundExpression.BuiltinCall call) {
-        if (call.function().compilation() instanceof BuiltinFunction.ArrayHelper(var member)) {
-            emitStringArray(call.arguments());
-        } else {
-            if (call.function().compilation() instanceof BuiltinFunction.GeneratorMethod) {
-                RuntimeReferences.loadRandomGenerator(context);
-            }
-            for (var argument : call.arguments()) {
-                emit(argument);
-            }
-        }
+        emitOperandsOf(call);
         context.markLine(call.span());
         switch (call.function().compilation()) {
             case BuiltinFunction.Helper(var member) -> {
@@ -132,16 +150,45 @@ final class ExpressionEmitter {
             case BuiltinFunction.ArrayHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
             // Stack: the generator, then the arguments.
             case BuiltinFunction.GeneratorMethod(var member) -> RuntimeReferences.invokeVirtual(context.code(), member);
-            // `x != x` for NaN: `fcmpl` of x with itself gives -1 for NaN and 0 otherwise, which `ineg` makes 1 or 0.
-            case BuiltinFunction.Inline.IS_NAN -> context.code().dup().fcmpl().ineg();
-            // Stack: long -> int, its low 32 bits.
-            case BuiltinFunction.Inline.LONG_LOW_BITS -> context.code().l2i();
-            // Stack: double -> float, rounded to nearest.
-            case BuiltinFunction.Inline.DOUBLE_TO_NEAREST_F32 -> context.code().d2f();
-            case BuiltinFunction.Inline.INT_UNCHANGED -> {
-                // A short, byte or char is already an int on the stack.
+            // Stack: the registers, then the arguments.
+            case BuiltinFunction.CompoundHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
+            case BuiltinFunction.Inline inline -> emitInline(inline);
+        }
+    }
+
+    /// Emits what a call of a built-in takes on the stack: a long interpolation's array; or what the helper takes
+    /// first, if anything, then the receiver, if any, and the arguments.
+    private void emitOperandsOf(BoundExpression.BuiltinCall call) {
+        switch (call.function().compilation()) {
+            case BuiltinFunction.ArrayHelper _ -> {
+                emitStringArray(call.arguments());
+                return;
+            }
+            case BuiltinFunction.GeneratorMethod _ -> RuntimeReferences.loadRandomGenerator(context);
+            case BuiltinFunction.CompoundHelper _ -> RuntimeReferences.loadReturnRegisters(context);
+            case BuiltinFunction.Helper _, BuiltinFunction.Inline _ -> {
+                // Nothing comes before the receiver and the arguments.
             }
         }
+        for (var argument : call.arguments()) {
+            emit(argument);
+        }
+    }
+
+    /// Emits the instructions of a built-in compiled inline, its operand on the stack. A switch expression, which
+    /// the compiler checks covers every constant, gives the code builder back.
+    private void emitInline(BuiltinFunction.Inline inline) {
+        var code = context.code();
+        var _ = switch (inline) {
+            // `x != x` for NaN: `fcmpl` of x with itself gives -1 for NaN and 0 otherwise, which `ineg` makes 1 or 0.
+            case IS_NAN -> code.dup().fcmpl().ineg();
+            // Stack: long -> int, its low 32 bits.
+            case LONG_LOW_BITS -> code.l2i();
+            // Stack: double -> float, rounded to nearest.
+            case DOUBLE_TO_NEAREST_F32 -> code.d2f();
+            // A short, byte or char is already an int on the stack.
+            case INT_UNCHANGED -> code;
+        };
     }
 
     /// Emits a new `String[]` holding the values of `elements`, evaluated left to right.
@@ -182,6 +229,7 @@ final class ExpressionEmitter {
         switch (control) {
             case BoundExpression.BlockValue block -> controlFlow.emitBlock(block.block());
             case BoundExpression.IfValue ifValue -> controlFlow.emitIf(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.MatchValue match -> throw new IllegalStateException("not lowered: " + match);
         }
     }
 
@@ -199,7 +247,7 @@ final class ExpressionEmitter {
         } else if (ComparisonEmitter.handles(binary.operator())) {
             comparisonEmitter.emitComparison(binary);
         } else {
-            logicEmitter.emitShortCircuit(binary);
+            logicEmitter.emitBinary(binary);
         }
     }
 }

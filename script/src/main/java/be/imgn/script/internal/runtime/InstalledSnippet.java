@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.compiler.CompilationResult;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.vm.DefinitionRecord;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
@@ -20,6 +21,7 @@ final class InstalledSnippet {
     private final ScriptClassLoader loader;
     private final MethodHandle method;
     private final List<DefinitionRecord> records;
+    private final ReturnRegisters registers;
     private @Nullable Supplier<?> evaluator;
 
     /// Creates the installation of a snippet.
@@ -29,12 +31,18 @@ final class InstalledSnippet {
     /// @param method its static method `$snippet`, of type `()R`, `R` the JVM type of its result
     /// @param records the definition of each of its dependencies when it was installed, constants included (plan
     ///     amendment 18)
+    /// @param registers the return registers of the VM it is installed in, which its host entry clears
     InstalledSnippet(
-            CompilationResult compiled, ScriptClassLoader loader, MethodHandle method, List<DefinitionRecord> records) {
+            CompilationResult compiled,
+            ScriptClassLoader loader,
+            MethodHandle method,
+            List<DefinitionRecord> records,
+            ReturnRegisters registers) {
         this.compiled = compiled;
         this.loader = loader;
         this.method = method;
         this.records = List.copyOf(records);
+        this.registers = registers;
     }
 
     /// Returns what compiling the snippet produced.
@@ -66,7 +74,7 @@ final class InstalledSnippet {
         if (current == null) {
             // asType boxes the result, and turns no value into null. A proxy calls the handle without the engine's
             // Java code catching Throwable, as invoking it directly would require.
-            var call = HostEntry.wrap(method).asType(BOXED_RESULT_TYPE);
+            var call = HostEntry.wrap(method, registers).asType(BOXED_RESULT_TYPE);
             current = MethodHandleProxies.asInterfaceInstance(Supplier.class, call);
             evaluator = current;
         }

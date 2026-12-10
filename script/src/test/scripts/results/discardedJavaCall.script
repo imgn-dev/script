@@ -1,0 +1,5 @@
+// A mapped Java call whose 'Result' is discarded as a statement is an error: the exceptions it maps are expected
+// failures, which the script must handle.
+// setup: class Quests map find: NotFoundException, find: RuleException
+let quests = new Quests(1);
+quests.find("dragon"); // expect error E0248: the result of 'find' is discarded; it can fail with NotFoundException or RuleException

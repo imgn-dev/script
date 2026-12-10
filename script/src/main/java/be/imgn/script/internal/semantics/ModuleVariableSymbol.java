@@ -21,6 +21,15 @@ public final class ModuleVariableSymbol implements Symbol {
         this.declarationSpan = declarationSpan;
     }
 
+    /// Returns a module variable of the scalar type `type`, which lowering creates for one scalar of a compound module
+    /// variable (milestone 4 design 7.6): `name` joins the variable's name and the scalar's path, such as
+    /// `player$position$x`, and the span is the compound variable's.
+    public static ModuleVariableSymbol scalar(String name, boolean mutable, Type type, SourceSpan declarationSpan) {
+        var symbol = new ModuleVariableSymbol(name, mutable, declarationSpan);
+        symbol.resolve(type);
+        return symbol;
+    }
+
     @Override
     public String name() {
         return name;
