@@ -1,0 +1,4 @@
+// The call form of a vector takes one 'f32' per component.
+let a = vec2(1.0); // expect error E0204: 'vec2' expects 2 arguments but got 1
+let b = vec3(1.0, 2, 3.0); // expect error E0210: expected a value of type 'f32', found 'i32'
+let c = vec4 { x: 1.0, y: 2.0, z: 3.0 }; // expect error E0260: 'vec4' needs a value for 'w'

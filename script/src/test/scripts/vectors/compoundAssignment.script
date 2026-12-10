@@ -1,0 +1,25 @@
+// The compound assignments of vectors on a local, a field of one and a module variable; the value is evaluated once.
+struct Body {
+    position: vec2
+}
+fn velocity() -> vec2 {
+    print("velocity");
+    return vec2(0.5, -1.0);
+}
+var offset = vec3(1.0, 2.0, 3.0);
+fn run() {
+    var position = vec2(1.0, 1.0);
+    position += velocity(); // expect: velocity
+    print(position); // expect: vec2(1.5, 0.0)
+    var body = Body { position: vec2(1.0, 2.0) };
+    body.position *= 2.0;
+    print(body.position); // expect: vec2(2.0, 4.0)
+    body.position *= vec2(0.5, 0.25);
+    print(body.position); // expect: vec2(1.0, 1.0)
+    offset -= vec3(1.0, 1.0, 1.0);
+    offset /= 2.0;
+    print(offset); // expect: vec3(0.0, 0.5, 1.0)
+    offset /= vec3(1.0, 0.5, 0.25);
+    print(offset); // expect: vec3(0.0, 1.0, 4.0)
+}
+run();

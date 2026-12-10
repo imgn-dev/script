@@ -1,0 +1,10 @@
+// A vector can be a field of a struct, passed, returned and stored like any struct value.
+struct Ray {
+    origin: vec3, direction: vec3
+}
+fn pointAt(ray: Ray, distance: f32) -> vec3 {
+    return ray.origin + ray.direction * distance;
+}
+let ray = Ray { origin: vec3(1.0, 0.0, 0.0), direction: vec3(0.0, 1.0, 0.0) };
+print(pointAt(ray, 2.5)); // expect: vec3(1.0, 2.5, 0.0)
+print(ray.direction.y); // expect: 1.0

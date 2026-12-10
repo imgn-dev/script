@@ -149,6 +149,8 @@ final class ConstantFolder {
             }
             case BoundExpression.CompoundEquality equality ->
                 throw new FoldingFailure(Reason.NOT_CONSTANT, equality.span(), 0);
+            case BoundExpression.VectorOperation operation ->
+                throw new FoldingFailure(Reason.NOT_CONSTANT, operation.span(), 0);
         }
     }
 
@@ -164,8 +166,8 @@ final class ConstantFolder {
         }
     }
 
-    /// Folds a struct value or a field read (design 1.8). An equality of compound values is not constant: it is the
-    /// work of a function, as operators and methods on structs are.
+    /// Folds a struct value or a field read (design 1.8). An equality of compound values and an operation of the
+    /// built-in structs are not constant: they are the work of a function, as operators and methods on structs are.
     private Object evaluateCompound(BoundExpression.Compound compound) {
         return switch (compound) {
             case BoundExpression.CompoundConstant constant -> constant;
@@ -174,6 +176,8 @@ final class ConstantFolder {
             case BoundExpression.FieldRead read -> evaluateFieldRead(read);
             case BoundExpression.CompoundEquality equality ->
                 throw new FoldingFailure(Reason.NOT_CONSTANT, equality.span(), 0);
+            case BoundExpression.VectorOperation operation ->
+                throw new FoldingFailure(Reason.NOT_CONSTANT, operation.span(), 0);
         };
     }
 

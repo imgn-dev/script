@@ -48,6 +48,32 @@ final class StructBinder {
                 : new BoundExpression.StructConstruction(type, fieldValues, construction.span());
     }
 
+    /// Binds `vec3(x, y, z)`, the call form that only the built-in structs have (design 6.1): the construction of
+    /// `struct` whose arguments are the values of its fields in declaration order. Its arguments are checked as a
+    /// function's are (E0204, E0210).
+    BoundExpression bindCallConstruction(StructSymbol struct, Expression.CallExpression call) {
+        var fields = struct.fields();
+        var fieldTypes = new ArrayList<Type>();
+        for (var field : fields) {
+            fieldTypes.add(field.type());
+        }
+        var arguments = expressions.bindArgumentValues(call.arguments(), fieldTypes);
+        var checked = expressions.checkArguments(struct.name(), fieldTypes, arguments, call.span());
+        if (checked == null) {
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        var values = new ArrayList<BoundFieldValue>();
+        var valid = true;
+        for (var index = 0; index < fields.size(); index++) {
+            var value = checked.get(index);
+            valid &= !value.type().isError();
+            values.add(new BoundFieldValue(fields.get(index), value));
+        }
+        return valid
+                ? new BoundExpression.StructConstruction(new StructType(struct), values, call.span())
+                : new BoundExpression.ErrorExpression(call.span());
+    }
+
     /// Binds the initialisers of `construction`, in written order, each where a value of the type of its field among
     /// `fields` is expected (design 3.4), if it names one.
     List<BoundExpression> bindInitializers(Expression.ConstructionExpression construction, List<FieldSymbol> fields) {
@@ -256,10 +282,14 @@ final class StructBinder {
     }
 
     /// Returns the text form of `value`, a value of a struct or a sum type `type`, as `print`, `string(...)` and
-    /// interpolation need it (design 1.5): the call of its `toString`, an erroneous expression silently when that
-    /// method is invalid (E0268 is reported), or `null` when the type has none.
+    /// interpolation need it (design 1.5): the text form a built-in struct has (design 6.1), the call of its
+    /// `toString`, an erroneous expression silently when that method is invalid (E0268 is reported), or `null` when
+    /// the type has none.
     @Nullable
     BoundExpression textFormOf(BoundExpression value, TypeSymbol type) {
+        if (BuiltinStructs.isBuiltin(value.type())) {
+            return VectorOperators.textFormOf(value);
+        }
         var method = type.method(TypeDeclarationBinder.TO_STRING);
         if (method == null) {
             return null;
@@ -272,14 +302,19 @@ final class StructBinder {
 
     /// Binds `left op right` where an operand is a value of a struct, a sum type, an `Option` or a `Result`: `==` and
     /// `!=` on two values of one type compare them field by field (design 1.3, 2.3, 3.7: `()` is always equal to
-    /// itself); any other operator calls the definition one of their types gives it (design 5), and is reported
-    /// (E0202) when neither type defines it for these operands.
+    /// itself); an operator the language defines on the built-in structs is one of their operations (design 6.1);
+    /// any other operator calls the definition one of their types gives it (design 5), and is reported (E0202) when
+    /// neither type defines it for these operands.
     BoundExpression bindOperation(Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
         var operator = binary.operator();
         var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;
         if (isEquality && left.type().equals(right.type())) {
             var negated = operator == BinaryOperator.NOT_EQUAL;
             return new BoundExpression.CompoundEquality(left, right, negated, binary.span());
+        }
+        var vectorOperation = VectorOperators.bindBinary(operator, left, right, binary.span());
+        if (vectorOperation != null) {
+            return vectorOperation;
         }
         var operationText =
                 context.sourceText(left.span()) + " " + operator.text() + " " + context.sourceText(right.span());

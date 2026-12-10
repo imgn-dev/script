@@ -1,0 +1,3 @@
+// '%' is not defined on vectors.
+let v = vec2(3.0, 4.0);
+print(v % v); // expect error E0202: operator '%' cannot be applied to 'vec2' and 'vec2'

@@ -1,0 +1,4 @@
+// '/' on two vectors of one size divides them component by component, as 'f32' division does.
+let a = vec3(1.0, 2.0, 3.0);
+let b = vec3(2.0, 0.0, -0.0);
+print(a / b); // expect: vec3(0.5, Infinity, -Infinity)

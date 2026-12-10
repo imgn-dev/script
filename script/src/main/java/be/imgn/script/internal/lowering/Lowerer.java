@@ -586,19 +586,30 @@ public final class Lowerer {
     /// `Strings.interpolate` when there are two or more (design 6.5).
     private BoundExpression lowerInterpolation(BoundExpression.Interpolation interpolation) {
         var span = interpolation.span();
-        var texts = new ArrayList<BoundExpression>();
-        addPiece(texts, interpolation.pieces().getFirst(), span);
-        for (var index = 0; index < interpolation.parts().size(); index++) {
-            var part = lowerExpression(interpolation.parts().get(index));
-            if (!completes(part)) {
-                texts.add(part);
-                return sequence(texts, BuiltinType.STRING, span);
+        var parts = new ArrayList<BoundExpression>();
+        for (var part : interpolation.parts()) {
+            var lowered = lowerExpression(part);
+            parts.add(lowered);
+            if (!completes(lowered)) {
+                return sequence(parts, BuiltinType.STRING, span);
             }
+        }
+        return joinedTexts(interpolation.pieces(), parts, span);
+    }
+
+    /// Returns the text of an interpolation whose pieces are `pieces` and whose lowered parts, which complete
+    /// normally, are `parts`: its non-empty pieces and the text form of each part, joined by `Strings.interpolate`
+    /// when there are two or more.
+    static BoundExpression joinedTexts(List<String> pieces, List<BoundExpression> parts, SourceSpan span) {
+        var texts = new ArrayList<BoundExpression>();
+        addPiece(texts, pieces.getFirst(), span);
+        for (var index = 0; index < parts.size(); index++) {
+            var part = parts.get(index);
             texts.add(
                     part.type() == BuiltinType.STRING
                             ? part
                             : new BoundExpression.Conversion(BuiltinType.STRING, part, part.span()));
-            addPiece(texts, interpolation.pieces().get(index + 1), span);
+            addPiece(texts, pieces.get(index + 1), span);
         }
         return texts.size() == 1
                 ? texts.getFirst()

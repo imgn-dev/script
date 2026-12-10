@@ -470,8 +470,11 @@ final class ExpressionBinder {
             return new BoundExpression.ErrorExpression(unary.span());
         }
         if (unary.operator() == UnaryOperator.NEGATE && TypeSymbol.of(operand.type()) != null) {
-            // A struct or sum type may define unary '-' (milestone 4 design 5).
-            var call = operators.resolveNegation(operand, unary.span());
+            // A built-in struct has unary '-' (milestone 4 design 6.1); another struct or sum type may define it
+            // (design 5).
+            var call = BuiltinStructs.isBuiltin(operand.type())
+                    ? VectorOperators.bindNegation(operand, unary.span())
+                    : operators.resolveNegation(operand, unary.span());
             if (call != null) {
                 return call;
             }
@@ -543,8 +546,8 @@ final class ExpressionBinder {
     }
 
     /// Binds a call of a name: a function of the module, a host function of the global scope, `print`, a built-in
-    /// variant (milestone 4 design 3.2) or a conversion (design 6.2), unless a local or a constant shadows the
-    /// name.
+    /// variant (milestone 4 design 3.2), a built-in struct (design 6.1) or a conversion (design 6.2), unless a
+    /// local or a constant shadows the name.
     private BoundExpression bindCallOfName(
             Expression.NameExpression name, Expression.CallExpression call, @Nullable Type expected) {
         var symbol = context.scope().lookup(name.name());
@@ -559,7 +562,17 @@ final class ExpressionBinder {
         if (target != null) {
             return bindConversion(target, call);
         }
-        return symbol == null ? bindCallOfPredeclared(name, call, expected) : bindCallOfValue(name, call);
+        return symbol == null ? bindCallOfPredeclared(name, call, expected) : bindCallOfSymbol(symbol, name, call);
+    }
+
+    /// Binds a call of a name the script or the language declares that is not a function: the construction of a
+    /// built-in struct in its call form (milestone 4 design 6.1), or else a value that cannot be called.
+    private BoundExpression bindCallOfSymbol(
+            Symbol symbol, Expression.NameExpression name, Expression.CallExpression call) {
+        if (symbol instanceof StructSymbol struct && BuiltinStructs.isBuiltin(struct.type())) {
+            return structs.bindCallConstruction(struct, call);
+        }
+        return bindCallOfValue(name, call);
     }
 
     /// Binds a call of a name that neither the script nor the global scope declares, other than a conversion:

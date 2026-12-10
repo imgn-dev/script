@@ -22,8 +22,24 @@ import org.jspecify.annotations.Nullable;
 /// type argument (E0280), where it is the unit type (design 3.7).
 final class TypeResolver {
 
-    private static final Map<String, BuiltinType> BUILTIN_TYPES_BY_NAME = Map.of(
-            "i32", BuiltinType.I32, "f32", BuiltinType.F32, "bool", BuiltinType.BOOL, "string", BuiltinType.STRING);
+    /// The built-in types, scalars and structs (milestone 4 design 6.1), by name.
+    private static final Map<String, Type> BUILTIN_TYPES_BY_NAME = Map.of(
+            "i32",
+            BuiltinType.I32,
+            "f32",
+            BuiltinType.F32,
+            "bool",
+            BuiltinType.BOOL,
+            "string",
+            BuiltinType.STRING,
+            "vec2",
+            BuiltinStructs.VEC2.type(),
+            "vec3",
+            BuiltinStructs.VEC3.type(),
+            "vec4",
+            BuiltinStructs.VEC4.type(),
+            "quat",
+            BuiltinStructs.QUAT.type());
 
     /// The name of `Option<T>`.
     private static final String OPTION = "Option";

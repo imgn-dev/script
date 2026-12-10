@@ -1,0 +1,9 @@
+// A vector times an 'f32' multiplies each component by it; the factor is evaluated once.
+fn factor() -> f32 {
+    print("factor");
+    return 2.0;
+}
+let v = vec3(1.0, -2.0, 0.5);
+print(v * factor()); // expect: factor
+// expect: vec3(2.0, -4.0, 1.0)
+print(vec2(3.0, 4.0) * 0.5); // expect: vec2(1.5, 2.0)

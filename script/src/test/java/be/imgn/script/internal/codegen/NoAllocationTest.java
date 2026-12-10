@@ -131,6 +131,27 @@ class NoAllocationTest {
             print(step(Some(Vec { x: 1.0, y: 0.0 })));
             """;
 
+    /// The operations of the built-in structs (milestone 4 design 7.9), expanded inline into `f32` operations.
+    private static final String VECTOR_MODULE = """
+            struct Body { position: vec3, velocity: vec3 }
+            var gravity = vec3(0.0, -9.8, 0.0);
+            fn moved(body: Body, dt: f32) -> Body {
+                var next = body;
+                next.velocity += gravity * dt;
+                next.position = next.position + dt * next.velocity;
+                return next;
+            }
+            fn turned(q: quat, v: vec2) -> quat {
+                let w = -(v * v - v / 2.0) / v;
+                return if w == vec2(0.0, 0.0) { -q } else { q };
+            }
+            fn step() -> f32 {
+                let body = moved(Body { position: vec3(0.0, 0.0, 0.0), velocity: vec3(1.0, 0.0, 0.0) }, 0.5);
+                gravity /= 2.0;
+                return body.position.x + turned(quat(0.0, 0.0, 0.0, 1.0), vec2(1.0, 2.0)).w;
+            }
+            """;
+
     /// Mapped Java calls matched as `Result` values (milestone 4 design 7.8): their scalars are written by the call's
     /// normal path and handler, without a `Result` object.
     private static final String MAPPED_CALL_MODULE = """
@@ -146,6 +167,15 @@ class NoAllocationTest {
         var allocations = allocationsOf(MAPPED_CALL_MODULE, MemberFixtures.mappingScope(), methods);
 
         assertThat(methods).contains("step");
+        assertThat(allocations).isEmpty();
+    }
+
+    @Test
+    void vectorCodeAllocatesNothing() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(VECTOR_MODULE, methods);
+
+        assertThat(methods).contains("moved", "turned", "step", "$init$gravity");
         assertThat(allocations).isEmpty();
     }
 

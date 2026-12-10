@@ -54,6 +54,8 @@ import java.util.Map;
 ///   ([MatchLowering], design 7.7), whose value, compound or not, is in result locals.
 /// - A Java call that maps exceptions to results is materialised into the scalars of its `Result`
 ///   ([ResultMaterialisation], design 7.8).
+/// - An operation of the built-in structs (`v + w`, `-v`, their text form) is expanded inline into `f32` operations
+///   ([VectorLowering], design 7.9).
 final class ScalarExpansion {
 
     /// Joins a local's name and a scalar's path in the name of a scalar local, as the JVM forbids `.` in local names.
@@ -65,6 +67,7 @@ final class ScalarExpansion {
     private final ResultLocals resultLocals;
     private final MatchLowering matches;
     private final ResultMaterialisation materialisation;
+    private final VectorLowering vectors;
 
     /// The initialiser functions of the compound module variables lowered so far, in declaration order.
     private final List<BoundFunction> initializers = new ArrayList<>();
@@ -79,6 +82,7 @@ final class ScalarExpansion {
         this.resultLocals = new ResultLocals(this, lowerer, layouts);
         this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
         this.materialisation = new ResultMaterialisation(lowerer, this);
+        this.vectors = new VectorLowering(this);
     }
 
     /// Returns the lowering of `match` and `if let` (milestone 4 design 7.7), which takes their compound values
@@ -140,12 +144,14 @@ final class ScalarExpansion {
         return List.copyOf(initializers);
     }
 
-    /// Lowers `compound`, a field read or an equality whose value is a scalar, into a scalar expression.
+    /// Lowers `compound`, a field read, an equality or a vector operation whose value is a scalar, into a scalar
+    /// expression.
     BoundExpression lowerScalarValue(BoundExpression.Compound compound) {
         return switch (compound) {
             case BoundExpression.FieldRead read
             when !Layouts.isCompound(read.type()) -> expandFieldRead(read).scalarValue(read.type(), read.span());
             case BoundExpression.CompoundEquality equality -> lowerEquality(equality);
+            case BoundExpression.VectorOperation operation -> vectors.lowerScalar(operation);
             default -> throw notScalar(compound);
         };
     }
@@ -240,14 +246,16 @@ final class ScalarExpansion {
             case BoundExpression.IfValue ifValue -> expandIf(ifValue);
             case BoundExpression.MatchValue match -> matches.expandValue(match);
             case BoundExpression.JavaCall _, BoundExpression.JavaNew _ -> materialisation.expand(compound, true);
-            default -> expandOperatorCall(compound);
+            default -> expandOperation(compound);
         };
     }
 
-    /// Returns `compound`, a call of an operator definition that gives a compound value (milestone 4 design 5),
-    /// taken apart as the call of the operator's function it makes.
-    private Expansion expandOperatorCall(BoundExpression compound) {
+    /// Returns `compound`, an operation that gives a compound value, taken apart: a call of an operator definition
+    /// (milestone 4 design 5), as the call of the operator's function it makes; an operation of the built-in
+    /// structs, expanded inline (design 7.9).
+    private Expansion expandOperation(BoundExpression compound) {
         return switch (compound) {
+            case BoundExpression.VectorOperation operation -> vectors.expand(operation);
             case BoundExpression.OperatorCall call -> expandCall(callOf(call));
             case BoundExpression.UnaryOperatorCall call -> expandCall(callOf(call));
             default -> throw new IllegalStateException("not lowered: " + compound);
@@ -547,7 +555,7 @@ final class ScalarExpansion {
 
     /// Adds `operand`, the value of a parameter or field of type `type`, to `operands`: its scalars when the type is
     /// compound, else its lowered value.
-    private void addOperand(ScalarOperands operands, BoundExpression operand, Type type) {
+    void addOperand(ScalarOperands operands, BoundExpression operand, Type type) {
         if (Layouts.isCompound(type)) {
             operands.add(expand(operand), scalarTypesOf(type));
         } else {

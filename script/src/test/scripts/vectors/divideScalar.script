@@ -1,0 +1,4 @@
+// A vector divided by an 'f32' divides each component by it.
+let v = vec3(1.0, 2.0, -3.0);
+print(v / 2.0); // expect: vec3(0.5, 1.0, -1.5)
+print(v / 0.0); // expect: vec3(Infinity, Infinity, -Infinity)

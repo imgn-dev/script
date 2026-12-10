@@ -703,6 +703,65 @@ class LowererTest {
     }
 
     @Test
+    void vectorAdditionAddsTheComponentsPairwiseInLayoutOrder() {
+        var statements = functionBody("fn f(a: vec3, b: vec3) { let c = a + b; }");
+
+        assertThat(statements).hasSize(3);
+        for (var index = 0; index < statements.size(); index++) {
+            var component = "xyz".substring(index, index + 1);
+            var declaration = (BoundStatement.VariableDeclaration) statements.get(index);
+            assertThat(declaration.variable().name()).isEqualTo("c$" + component);
+            var sum = (BoundExpression.Binary) declaration.initializer();
+            assertThat(sum.operator()).isEqualTo(BoundBinaryOperator.F32_ADD);
+            assertThat(((BoundExpression.LocalRead) sum.left()).variable().name())
+                    .isEqualTo("a$" + component);
+            assertThat(((BoundExpression.LocalRead) sum.right()).variable().name())
+                    .isEqualTo("b$" + component);
+        }
+    }
+
+    @Test
+    void scalingMultipliesEachComponentByTheFactorOnTheSideItIsWritten() {
+        var statements = functionBody("fn f(a: vec2, s: f32) { let right = a * s; let left = s * a; }");
+
+        assertThat(statements).hasSize(4);
+        var rightX = (BoundExpression.Binary) ((BoundStatement.VariableDeclaration) statements.get(0)).initializer();
+        assertThat(rightX.operator()).isEqualTo(BoundBinaryOperator.F32_MULTIPLY);
+        assertThat(((BoundExpression.LocalRead) rightX.left()).variable().name())
+                .isEqualTo("a$x");
+        assertThat(((BoundExpression.LocalRead) rightX.right()).variable().name())
+                .isEqualTo("s");
+        var leftY = (BoundExpression.Binary) ((BoundStatement.VariableDeclaration) statements.get(3)).initializer();
+        assertThat(leftY.operator()).isEqualTo(BoundBinaryOperator.F32_MULTIPLY);
+        assertThat(((BoundExpression.LocalRead) leftY.left()).variable().name()).isEqualTo("s");
+        assertThat(((BoundExpression.LocalRead) leftY.right()).variable().name())
+                .isEqualTo("a$y");
+    }
+
+    @Test
+    void aVectorOperandWithAnEffectIsStoredBeforeTheComponentsAreCombined() {
+        var statements = functionBody("fn g() -> f32 { return 2.0; } fn f(a: vec2) { let c = a * g(); }");
+
+        var hidden = (BoundStatement.VariableDeclaration) statements.getFirst();
+        assertThat(hidden.variable().kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN);
+        assertThat(hidden.initializer()).isInstanceOf(BoundExpression.Call.class);
+        var x = (BoundExpression.Binary) ((BoundStatement.VariableDeclaration) statements.get(1)).initializer();
+        assertThat(((BoundExpression.LocalRead) x.right()).variable()).isSameAs(hidden.variable());
+    }
+
+    @Test
+    void theTextFormOfAVectorJoinsTheTextOfItsComponents() {
+        var printed = printedValue("{ let v = vec2(1.0, 2.0); print(v); }");
+
+        var join = (BoundExpression.BuiltinCall) printed;
+        assertThat(join.arguments())
+                .extracting(argument -> argument.getClass().getSimpleName())
+                .containsExactly("StringLiteral", "Conversion", "StringLiteral", "Conversion", "StringLiteral");
+        assertThat(((BoundExpression.StringLiteral) join.arguments().getFirst()).value())
+                .isEqualTo("vec2(");
+    }
+
+    @Test
     void aSwitchNeedsAtLeastTwoCases() {
         var span = SourceSpan.emptyAt(0);
         var selector = new BoundExpression.IntegerLiteral(0, span);

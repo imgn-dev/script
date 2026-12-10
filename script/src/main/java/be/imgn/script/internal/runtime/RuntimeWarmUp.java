@@ -81,7 +81,8 @@ final class RuntimeWarmUp {
     /// comparisons) with a guard two paths share, a `match` whose value is a struct, an `if let` with a struct
     /// pattern, a `match` on `f32` (zeros by `Floats.identical`, NaN, other literals and ranges) and one on
     /// `string` literals (a switch on their hash codes, with two literals of one hash code) and a range run the
-    /// code of decision trees (milestone 4 design 7.7).
+    /// code of decision trees (milestone 4 design 7.7). The operations of the built-in structs, compound
+    /// assignment included, run inline, and their text form is printed (design 7.9).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
@@ -157,6 +158,9 @@ final class RuntimeWarmUp {
             }
             print("${sign(0.0)} ${sign(-0.0)} ${sign(f32.nan)} ${sign(0.75)} ${sign(2.5)} ${sign(3.5)} ${sign(9.0)}");
             print(word("south") + word("BB") * 10 + word("cat") * 100 + word("zebra") * 1000 + word("Ab") * 10000);
+            var drift = vec3(1.0, 2.0, 3.0);
+            drift += 0.5 * (drift * vec3(2.0, 2.0, 2.0) / vec3(1.0, 1.0, 4.0) - drift) / 0.5;
+            print("${-drift} ${-quat(0.0, 0.0, 0.0, 1.0)}");
             print(inverse(0));
             """;
 

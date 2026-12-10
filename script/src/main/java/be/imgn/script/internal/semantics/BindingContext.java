@@ -68,6 +68,11 @@ final class BindingContext {
         this.globals = globals;
         this.types = new TypeResolver(diagnostics, globals);
         this.scope = new Scope(null);
+        // The built-in structs are types of every module and snippet, found where a module's own types are
+        // (milestone 4 design 6.1).
+        for (var struct : BuiltinStructs.all()) {
+            scope.declare(struct);
+        }
     }
 
     /// Returns the global definition of `path`, used at `span`, recording it as a dependency of the module unless the

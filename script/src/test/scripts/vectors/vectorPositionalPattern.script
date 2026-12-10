@@ -1,0 +1,6 @@
+// A vector is constructed with parentheses, but its pattern has only the struct form.
+let v = vec2(0.0, 1.0);
+match v {
+    vec2(0.0, y) => print(y), // expect error E0278: 'vec2' is a struct; write 'vec2 { ... }'
+    _ => print(0.0),
+}

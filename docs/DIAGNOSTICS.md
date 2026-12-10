@@ -479,8 +479,8 @@ this error appears where its place sorts. Fix the errors shown and compile again
 
 ### E0237
 
-`'vec2' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
-(`vec2`, `vec3`, `vec4`, `quat`, `events`...).
+`'List' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
+(`Array`, `List`, `Map`, `Subscription`, `Coroutine`, `events`).
 
 ### E0238
 
@@ -933,7 +933,8 @@ alone (`variant 'None' has no fields; write 'None'`).
 
 A pattern names a variant in the same form, the path as written (`variant 'Hit' has named fields; write 'Hit {
 ... }'`), so a variant with fields is never matched by its name alone, and a struct pattern has only the named form:
-`'Point' is a struct; write 'Point { ... }'`.
+`'Point' is a struct; write 'Point { ... }'`. So has the pattern of a built-in struct, although
+`vec2(0.0, 1.0)` constructs one: `'vec2' is a struct; write 'vec2 { ... }'`.
 
 ```
 enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }

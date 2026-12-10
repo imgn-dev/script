@@ -247,10 +247,14 @@ final class TypeContainment {
         return new Size(depth, counts, 0);
     }
 
-    /// Returns the size of a value of `type`, or `null` if it contains an erroneous type: a struct's or sum type's
-    /// size, measured before; an `Option` or a `Result` measured as a sum type of its variants, `Some(T) | None` or
-    /// `Ok(T) | Err(E)`; or the scalars of any other type, at depth 0, since it contains no type.
+    /// Returns the size of a value of `type`, or `null` if it contains an erroneous type: a built-in struct's size,
+    /// of its scalar fields; a module's struct's or sum type's size, measured before; an `Option` or a `Result`
+    /// measured as a sum type of its variants, `Some(T) | None` or `Ok(T) | Err(E)`; or the scalars of any other
+    /// type, at depth 0, since it contains no type.
     private @Nullable Size measureType(Type type) {
+        if (type instanceof StructType(var struct) && BuiltinStructs.isBuiltin(type)) {
+            return measureTypes(fieldTypesOf(struct.fields()));
+        }
         var declared = TypeSymbol.of(type);
         if (declared != null) {
             return sizes.get(declared);

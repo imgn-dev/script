@@ -350,6 +350,20 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// An operation of the built-in structs `vec2`, `vec3`, `vec4` and `quat` (milestone 4 design 6.1), `operator`
+    /// applied to `operands` in source order, which is their evaluation order: `a + b` has the operands `a` and
+    /// `b`, `s * a` (`SCALE_LEFT`) `s` and `a`. Lowering expands it inline into `f32` operations
+    /// ([VectorOperator]).
+    ///
+    /// @param type the result's type: a built-in struct, or `string` for the text form
+    record VectorOperation(VectorOperator operator, List<BoundExpression> operands, Type type, SourceSpan span)
+            implements Compound {
+
+        public VectorOperation {
+            operands = List.copyOf(operands);
+        }
+    }
+
     /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
     /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, or `null` for a nullable field
     /// holding `null` and for a reference slot a variant does not use. Each use of a struct or sum type constant is

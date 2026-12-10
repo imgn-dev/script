@@ -140,7 +140,8 @@ class LoweringInvariantTest {
 
     /// Struct values (milestone 4 design 7.5) whose parts cannot complete normally: in constructions in and out of
     /// layout order, field reads, equalities, arguments, whole-value assignments and field stores, `if` and block
-    /// values none of whose branches completes, returns, and arguments of struct-returning calls.
+    /// values none of whose branches completes, returns, arguments of struct-returning calls, and the
+    /// operations and text form of the built-in structs.
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -155,7 +156,13 @@ class LoweringInvariantTest {
                 "fn f(c: bool) -> i32 { let p = { if c { return 1; } return 2; Point { x: 1, y: 2 } }; return p.x; }",
                 "fn f() -> Point { return Point { x: { return Point { x: 1, y: 2 }; 3 }, y: 4 }; }",
                 "fn make(n: i32) -> Point { return Point { x: n, y: n }; }\n"
-                        + "fn f() -> i32 { print(make({ return 1; 2 }).x); }"
+                        + "fn f() -> i32 { print(make({ return 1; 2 }).x); }",
+                "fn f(v: vec2) -> i32 { let w = v + vec2({ return 1; 2.0 }, 3.0); return 0; }",
+                "fn f(v: vec2) -> i32 { let w = v * { return 1; 2.0 }; return 0; }",
+                "fn f(v: vec2) -> i32 { let w = { return 1; 2.0 } * v; return 0; }",
+                "fn f() -> i32 { let w = -vec4(1.0, { return 1; 2.0 }, 3.0, 4.0); return 0; }",
+                "fn f() -> i32 { print(vec2(1.0, { return 1; 2.0 })); return 0; }",
+                "fn f(v: vec3) -> i32 { var w = v; w += vec3({ return 1; 2.0 }, 0.0, 0.0); return 0; }"
             })
     void nothingFollowsAStructValueThatCannotCompleteNormally(String text) {
         var walker = new InvariantWalker();

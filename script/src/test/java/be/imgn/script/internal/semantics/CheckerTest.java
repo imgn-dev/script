@@ -171,7 +171,7 @@ class CheckerTest {
             value = {
                 "{ let x: i32 = 1.0; } ~ expected a value of type 'i32', found 'f32'",
                 "{ let x: vec = 1; } ~ unknown type 'vec'",
-                "{ let x: vec2 = 1; } ~ 'vec2' is a built-in name that is not supported yet",
+                "{ let x: List = 1; } ~ 'List' is a built-in name that is not supported yet",
                 "{ let x = print(1); } ~ this expression produces no value",
                 "{ let x = 1; let x = 2; } ~ 'x' is already defined in this scope",
                 "{ let math = 1; } ~ 'math' is a built-in name and cannot be redefined",

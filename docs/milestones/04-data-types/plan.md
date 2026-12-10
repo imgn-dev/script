@@ -1733,8 +1733,9 @@ of design 6.1 expanded inline, their text form and patterns. The geometric opera
 - `BoundExpression.Compound` gains `VectorOperation(VectorOperator operator, List<BoundExpression> operands, Type
   type, SourceSpan span)`, with `VectorOperator` one constant per row of 6.1 (`ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`,
   `SCALE`, `SCALE_LEFT`, `DIVIDE_SCALAR`, `NEGATE`, `DOT`, `CROSS`, `LENGTH_SQUARED`, `LENGTH`, `NORMALIZED`,
-  `DISTANCE`, `LERP`, `FROM_AXIS_ANGLE`, `QUAT_MULTIPLY`, `CONJUGATE`, `ROTATE`, `SLERP`); this step binds the
-  operators (`ADD` to `NEGATE`), and the method names of step 24 stay E0230 until then. `%`, `<` and `s / a` stay
+  `DISTANCE`, `LERP`, `FROM_AXIS_ANGLE`, `QUAT_MULTIPLY`, `CONJUGATE`, `ROTATE`, `SLERP`, and `TEXT_FORM` for the
+  text form, amendment 23); this step binds the operators (`ADD` to `NEGATE`, resolved by `VectorOperators`), and
+  the method names of step 24 stay E0230 until then, as `q * r` stays E0202. `%`, `<` and `s / a` stay
   E0202; operators cannot be defined on these types (they have no body).
 - `internal.lowering.VectorLowering` (new): each component-wise operation expands inline into `f32` scalar
   expressions following 6.2 **literally** (operation order and association as written there).
@@ -1743,8 +1744,8 @@ of design 6.1 expanded inline, their text form and patterns. The geometric opera
 - `PatternBinder`: `vec2(0.0, y)` as a pattern is E0278 (`'vec2' is a struct; write 'vec2 { ... }'`); struct patterns
   on vectors work as for any struct.
 - Compound assignment on vectors (design 6.1): `+=`, `-=`, `*=`, `/=` with a vector or `f32` right operand, wherever
-  6.1's operator gives the place's type, bound as step 22's block form with a `VectorOperation` in place of the
-  `OperatorCall`, on a local, a field of one, and a module variable (Java fields: step 28; globals: step 33).
+  6.1's operator gives the place's type, bound as step 22's form (amendment 22: a plain assignment) with a
+  `VectorOperation` in place of the `OperatorCall`, on a local, a field of one, and a module variable (Java fields: step 28; globals: step 33).
 - `RuntimeWarmUp` module text: vector construction and arithmetic, printed; probe deep paths.
 
 **Diagnostics:** E0278 (struct form); E0237 changed (no longer for the vector names).
@@ -1774,7 +1775,8 @@ support class `VectorMath` for `normalized` and `slerp`.
 
 **Classes.**
 
-- `MemberResolver`: the methods of 6.1 on the four types bind as `VectorOperation`s (`DOT` to `SLERP`).
+- `MemberResolver`: the methods of 6.1 on the four types bind as `VectorOperation`s (`DOT` to `SLERP`). `q * r` on
+  two `quat` binds as `QUAT_MULTIPLY` in `VectorOperators.resolveBinary` (and so in compound assignment).
   `quat.fromAxisAngle(axis, angle)` is a call on the type name `quat`: `MemberResolver` binds it, the one static
   member of a vector type, as `FROM_AXIS_ANGLE` (not E0231, which other members named through a type still give).
 - `VectorLowering`: every operation except `normalized` and `slerp` expands inline into `f32` scalar expressions
@@ -3237,3 +3239,30 @@ every value form.
       header), `CheckerTest` (definitions as functions, resolution, compound assignment), `LoweringInvariantTest`
       (operands that cannot complete, swapped and negated), scripts `operators/compoundAssignmentOfJavaField`,
       `operators/operationAsStatement`, `structs/selfTwiceInMethod`.
+23. **Vectors: types, construction, component-wise operations, text form, patterns (step 23).**
+    - **Symbols.** `BuiltinStructs` holds the four `StructSymbol`s as constants (built-in origin, empty spans, no
+      methods, no operator definitions), so one `vec3` is the same type in every module and snippet. They are
+      declared in the root scope of every `BindingContext` (a script cannot declare those names: E0215), so every
+      path that finds a module's struct by name (constructions, struct patterns, E0231 for `let v = vec2;`) finds
+      them; `TypeResolver` resolves the names as built-in types. `TypeContainment.measureType` measures a built-in
+      struct from its fields, so that an `Option` nest around a vector formed in code still gets E0259
+      (`vectors/vectorNestedTooDeeply`).
+    - **Construction.** `vec3(x, y, z)` is bound by `StructBinder.bindCallConstruction` as a `StructConstruction`,
+      its arguments checked as a function's: E0204 (`'vec2' expects 2 arguments but got 1`) and E0210
+      (`vectors/constructionArguments`).
+    - **Operations.** `VectorOperators` resolves the operators (`StructBinder.bindOperation` asks it after `==`
+      and before the operator definitions; `bindUnary` for `-`). `VectorOperator` has a constant `TEXT_FORM` beyond
+      6.1's rows: `StructBinder.textFormOf` gives a built-in struct's value the `VectorOperation(TEXT_FORM, [v],
+      string)`, which `VectorLowering` turns into the joined texts of its components (`Lowerer.joinedTexts`, shared
+      with interpolation), so the operand is evaluated once. `q * r` stays E0202 until step 24.
+    - **Compound assignment** is bound as amendment 22 binds it for operator definitions: a plain assignment of the
+      `VectorOperation` on the place's read. `AssignmentTarget.definedOperatorStore` became `operationStore`, which
+      takes the operation to apply to the place's read, for both kinds.
+    - **Lowering.** `VectorLowering` gathers the operands' scalars left to right with `ScalarOperands`; an operation
+      that reorders or repeats them (all but `-`) first stores those that are not pure in hidden locals when one of
+      them has an effect, as equality does (`vectors/operandEffects`). Components follow 6.2: `ac + bc`, `ac * s`,
+      `s * ac`, `ac / s`, `-ac`.
+    - **Tests beyond the step's list.** Scripts `vectors/operandEffects`, `constructionArguments`,
+      `vectorNestedTooDeeply`; `LowererTest` (an operand with an effect stored, the text form),
+      `LoweringInvariantTest` (operands and text forms that cannot complete). `names/laterTypeName` keeps an E0237
+      line with `List`.

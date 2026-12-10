@@ -1,0 +1,6 @@
+// The components of a vector are fields: they can be read and assigned.
+var v = vec3(1.0, 2.0, 3.0);
+v.x += 1.0;
+v.z = v.y * 4.0;
+print(v); // expect: vec3(2.0, 2.0, 8.0)
+print(v.x + v.y); // expect: 4.0
