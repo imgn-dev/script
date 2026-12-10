@@ -354,13 +354,27 @@ final class ExpressionBinder {
 
     /// Returns the type of a value block: its value's type, even when its end cannot be reached (M1's placeholder
     /// `{ return 1; 2 }` is an `i32`); without a value, `never` when its end cannot be reached, and unit otherwise
-    /// (milestone 4 design 3.5).
+    /// (milestone 4 design 3.5). A block without a value that holds a rejected statement, such as a `continue`
+    /// that would leave it (E0218), is erroneous instead: the statement was meant to leave the block, so neither
+    /// unit nor `never` is its type, and an `if` or `match` with an erroneous branch reports no more.
     static Type valueType(BoundBlock block) {
         var value = block.value();
         if (value != null) {
             return value.type();
         }
+        if (holdsRejectedStatement(block)) {
+            return BuiltinType.ERROR;
+        }
         return block.completesNormally() ? BuiltinType.UNIT : NeverType.NEVER;
+    }
+
+    private static boolean holdsRejectedStatement(BoundBlock block) {
+        for (var statement : block.statements()) {
+            if (statement instanceof BoundStatement.ExpressionStatement(BoundExpression.ErrorExpression _, var _)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Binds a name used as a value (design 3.1): a local variable, a constant, a module variable, a global definition

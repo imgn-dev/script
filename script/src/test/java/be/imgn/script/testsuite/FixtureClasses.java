@@ -2,6 +2,7 @@ package be.imgn.script.testsuite;
 
 import be.imgn.script.testsuite.fixtures.AltPosition;
 import be.imgn.script.testsuite.fixtures.BadInputException;
+import be.imgn.script.testsuite.fixtures.Beacon;
 import be.imgn.script.testsuite.fixtures.Circle;
 import be.imgn.script.testsuite.fixtures.Coin;
 import be.imgn.script.testsuite.fixtures.Counter;
@@ -79,7 +80,8 @@ final class FixtureClasses {
             Token.class,
             Coin.class,
             Marker.class,
-            Flag.class));
+            Flag.class,
+            Beacon.class));
 
     /// The fixture classes that an engine declares only when a `// setup: class` directive names them, by their
     /// simple names: [Triangle], so that the standard engine leaves a permitted subclass of the sealed [Shape]

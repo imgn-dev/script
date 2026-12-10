@@ -3684,3 +3684,14 @@ every value form.
       built-in type. A binding is a local, so such a name is E0214 (a module type or engine struct, 1.1) or E0215 (a
       built-in type), as `DIAGNOSTICS.md` says; only declared Java classes warn. Design 3.5 now says that `break` and
       `continue` make a block `never` only where the block is not used as a value (elsewhere they are E0218).
+    - **One error for a rejected jump (follow-up).** A `break` or `continue` rejected by E0218 inside an `if` or
+      `match` used as a value left a branch of type `()`, so E0211 followed (`'()' and 'i32'`), and a rejected
+      `break` left its loop without a way out, so the code after it was W0002. `ExpressionBinder.valueType` now gives
+      a value block without a trailing value that holds a rejected statement (an expression statement of an error)
+      the error type, which an `if` or `match` does not compare; `StatementBinder.bindJump` still notes a rejected
+      `break` as a reachable break of its loop. The same holds for a `return` rejected by E0219 (outside a function).
+      Tests: `CheckerTest.aRejectedJumpInAValueIsReportedOnce`, `never/rejectedJumpInValue`.
+    - **A Java constructor taking records (follow-up).** New fixture `Beacon(Placement, @Nullable Position)` with
+      `description()`, declared by every engine (its README row added); `java/records/recordsToConstructor` passes a
+      struct nesting a `vec3` and an `Option<vec3>` field, and `Some` and `None` for the nullable record parameter,
+      to `new`. It worked without a change.

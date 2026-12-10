@@ -161,6 +161,7 @@ the others they are non-null unless annotated `@Nullable`.
 | `Coin`                       | a final `Token`: `Coin(int value)` |
 | `Marker`                     | a sealed interface permitting the final class `Flag` and the record `Pin`, without members of its own |
 | `Flag`                       | a final `Marker`: `Flag(string label)`, `label()` |
+| `Beacon`                     | a constructor taking records: `Beacon(Placement placement, Option<vec3> signal)`, `description() -> string` (`beacon for LABEL at (x, y, z), heading to (x, y, z)`, `nowhere` for `None`, `, signalling (x, y, z)`, `nothing` for `None`) |
 | `Triangle`                   | a final `Shape`: `Triangle(int size)`, `size()`; declared **only on request**, by `// setup: class Triangle` |
 
 **Class directives.** `// setup: class CLASS [as NAME] [expose m, ...] [hide m, ...] [nullable m, ...]

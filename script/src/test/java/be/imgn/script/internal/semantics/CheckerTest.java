@@ -144,6 +144,20 @@ class CheckerTest {
                         "unknown name 'x'");
     }
 
+    /// A rejected jump leaves its branch erroneous rather than of type `()`, so the branch types are not compared.
+    @Test
+    void aRejectedJumpInAValueIsReportedOnce() {
+        check("while true { let a: i32 = if true { continue; } else { 1 }; let b = if true { 2 } else { break; }; }\n"
+                + "let c: i32 = if true { return; } else { 3 };");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "'continue' cannot leave a block that is used as a value",
+                        "'break' cannot leave a block that is used as a value",
+                        "'return' can only be used inside a function");
+    }
+
     @Test
     void aVariableIsVisibleFromTheEndOfItsDeclarationToTheEndOfItsBlock() {
         check("{ let x = 1; { let x = x + 1; print(x); } print(x); }\n{ print(x); }");

@@ -1,0 +1,13 @@
+// A 'break' or 'continue' that would leave an 'if' or 'match' used as a value is rejected (E0218), and its branch
+// takes no part in the type of the whole: one mistake gives one error, not a second one for the branch types.
+fn sum(limit: i32) -> i32 {
+    var total = 0;
+    var i = 0;
+    while i < limit {
+        i += 1;
+        let step: i32 = if i == 4 { continue; } else { i }; // expect error E0218: 'continue' cannot leave a block that is used as a value
+        let other = match i { 9 => { break; }, _ => i }; // expect error E0218: 'break' cannot leave a block that is used as a value
+        total += step + other;
+    }
+    return total;
+}

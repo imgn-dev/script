@@ -281,7 +281,10 @@ final class StatementBinder {
     }
 
     /// Binds `return` ([#bindReturn(Statement.ReturnStatement)]), or `break` or `continue`: it targets the innermost
-    /// loop, which it may not reach by leaving a block or `if` used as a value (design 5.4).
+    /// loop, which it may not reach by leaving a block or `if` used as a value (design 5.4). A rejected jump is an
+    /// erroneous statement, which makes its value block erroneous (`ExpressionBinder.valueType`); a rejected
+    /// `break` still counts as a way out of its loop, so that the code after the loop is not reported unreachable
+    /// as well.
     private BoundStatement bindJump(Statement jump) {
         if (jump instanceof Statement.ReturnStatement returnStatement) {
             return bindReturn(returnStatement);
@@ -292,6 +295,9 @@ final class StatementBinder {
         if (loop == null || context.jumpLeavesValue(loop)) {
             var code = loop == null ? DiagnosticCode.NOT_IN_LOOP : DiagnosticCode.JUMP_LEAVES_VALUE;
             context.report(code, jump.span(), keyword);
+            if (loop != null && isBreak && context.reachable()) {
+                loop.target().noteReachableBreak();
+            }
             return new BoundStatement.ExpressionStatement(
                     new BoundExpression.ErrorExpression(jump.span()), jump.span());
         }
