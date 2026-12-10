@@ -13,6 +13,7 @@ import be.imgn.script.internal.semantics.StructSymbol;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.semantics.TypeOrigin;
+import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -117,6 +118,9 @@ final class StructRecordsBuilder {
         if (record.getTypeParameters().length > 0) {
             throw invalid(declaration, "it has type parameters");
         }
+        for (var component : record.getRecordComponents()) {
+            requireFieldName(declaration, component.getName());
+        }
         if (declaredClasses.containsKey(record)) {
             throw invalid(declaration, "it is declared as a class");
         }
@@ -124,6 +128,20 @@ final class StructRecordsBuilder {
                 declarations.stream().filter(other -> other.record() == record).count();
         if (timesDeclared > 1) {
             throw invalid(declaration, "it is declared or mapped more than once; a record stands for one struct");
+        }
+    }
+
+    /// Checks that `name`, a component's, can name a field in a script (milestone 4 design 8.1): an identifier that
+    /// is not a keyword. A name with a `$` could also make the linkage names of two scalars of a global collide.
+    private static void requireFieldName(StructDeclaration declaration, String name) {
+        if (!Lexer.isIdentifier(name)) {
+            throw invalid(
+                    declaration,
+                    "its component '" + name
+                            + "' is not an identifier of the language, so no script could name its field");
+        }
+        if (Lexer.isKeyword(name)) {
+            throw invalid(declaration, "its component '" + name + "' is a keyword, so no script could name its field");
         }
     }
 

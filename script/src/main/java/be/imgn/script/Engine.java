@@ -394,13 +394,14 @@ public final class Engine {
         /// [#build()] checks the record, and fails with an [IllegalArgumentException] that names the record and
         /// the reason, unless the record passes the checks of [#declareClass(Class, Consumer)] on the class
         /// itself, is a record class without type parameters, is declared once on the builder (as a class, as a
-        /// struct or by [#mapRecord(Class, String)]), and has components of these types only: `int` (`i32`),
-        /// `float` (`f32`), `boolean` (`bool`), [String] (`string`, or `string?` when nullable), a declared
-        /// class or enum (`T`, or `T?` when nullable), or a record declared or mapped as a struct (`S`, or
-        /// `Option<S>` when nullable). A component is nullable as the result of a declared class's method is:
-        /// by a JSpecify annotation on its type, else by the null-marked scope of its record. The struct must
-        /// not contain itself, and must have at most 127 values and nest types at most 32 levels deep, as a
-        /// script's struct.
+        /// struct or by [#mapRecord(Class, String)]), names each component as a script can name a field (an
+        /// identifier of ASCII letters, digits and `_` that is not a keyword: no `$`), and has components of
+        /// these types only: `int` (`i32`), `float` (`f32`), `boolean` (`bool`), [String] (`string`, or
+        /// `string?` when nullable), a declared class or enum (`T`, or `T?` when nullable), or a record
+        /// declared or mapped as a struct (`S`, or `Option<S>` when nullable). A component is nullable as the
+        /// result of a declared class's method is: by a JSpecify annotation on its type, else by the
+        /// null-marked scope of its record. The struct must not contain itself, and must have at most 127
+        /// values and nest types at most 32 levels deep, as a script's struct.
         ///
         /// @param record the record to declare
         /// @param scriptName the struct's name in scripts
@@ -451,8 +452,8 @@ public final class Engine {
         ///
         /// [#build()] checks the mapping, and fails with an [IllegalArgumentException] that names the record
         /// and the reason, unless the record passes the checks of [#declareStruct(Class, String)] on a record,
-        /// the struct `structName` exists, and the record's components match its fields exactly: in name, order
-        /// and type.
+        /// its component names among them, the struct `structName` exists, and the record's components
+        /// match its fields exactly: in name, order and type.
         ///
         /// @param record the record to map
         /// @param structName the name of the struct it stands for

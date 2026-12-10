@@ -274,8 +274,9 @@ Engine.builder()
   to one struct, so a host can keep its own vector class, or use two libraries' ones.
 - A component's type is `int`, `float`, `boolean` or `String` (`i32`, `f32`, `bool`, and `string` or `string?` by the
   nullness rules of 10.6), a declared class or Java enum (`T` or `T?`), or a record declared or mapped as a struct (its
-  struct, or an `Option` of it when nullable). The limits of 5.4 hold. A record class is declared once: as a class,
-  as a struct or as a mapping. The engine checks all this when it is built.
+  struct, or an `Option` of it when nullable). A component's name is its field's, so it must be an identifier that is
+  not a keyword (3.2): a component named `match`, or with a `$`, is rejected. The limits of 5.4 hold. A record class
+  is declared once: as a class, as a struct or as a mapping. The engine checks all this when it is built.
 - A struct's **primary record** is the record of its `declareStruct`, or for a vector type or `quat` the first record
   mapped to it. The host receives and gives that record wherever it handles a script's struct value: exported
   functions, snippets and global variables (below, 11.1, 11.2).

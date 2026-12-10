@@ -12,8 +12,10 @@ existing struct, a built-in vector type or one `declareStruct` declares, before 
 may map to one struct, which is how a host uses its own vector class, or those of two libraries. The name is checked
 at the call, as for `declareClass`; the records are checked at `build()` (`StructRecordsBuilder`), with an
 `IllegalArgumentException` naming the record and the reason, in this order: M3's class checks (public, exported to the
-unit loaders' unnamed modules, not forbidden), a record class, no type parameters, not declared as a class nor declared
-or mapped twice; the mapping's target struct; the component types (`int`, `float`, `boolean`, `String`, a declared
+unit loaders' unnamed modules, not forbidden), a record class, no type parameters, component names that are field
+names a script can write (an identifier, `Lexer.isIdentifier`, that is not a keyword: no `$`, whose linkage names
+would otherwise collide, `b$c` with the field `c` of `b`), not declared as a class nor declared or mapped twice; the
+mapping's target struct; the component types (`int`, `float`, `boolean`, `String`, a declared
 class or enum, or a record declared or mapped as a struct); no containment cycle; depth, then scalar count (the limits
 of script structs); last, a mapping's components against the struct's fields, in name, order and type. A component is
 nullable by a JSpecify annotation on its type, else by the null-marked scope of its accessor

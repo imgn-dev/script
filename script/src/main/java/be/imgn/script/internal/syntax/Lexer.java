@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -19,6 +20,8 @@ import org.jspecify.annotations.Nullable;
 /// The token list always ends with [TokenKind#END_OF_FILE]. A malformed token becomes a [TokenKind#BAD_TOKEN] with
 /// exactly one diagnostic; the parser does not report anything more about it.
 public final class Lexer {
+
+    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
     private static final Map<String, TokenKind> KEYWORDS_BY_TEXT = Arrays.stream(TokenKind.values())
             .filter(kind -> kind.category() == TokenCategory.KEYWORD)
@@ -51,6 +54,12 @@ public final class Lexer {
     /// Returns whether `word` is a reserved keyword of the language.
     public static boolean isKeyword(String word) {
         return KEYWORDS_BY_TEXT.containsKey(word);
+    }
+
+    /// Returns whether `word` has the form of an identifier of the language: ASCII letters, digits and `_`, not
+    /// starting with a digit. A keyword has that form too.
+    public static boolean isIdentifier(String word) {
+        return IDENTIFIER.matcher(word).matches();
     }
 
     /// Returns the tokens of `source`, ending with [TokenKind#END_OF_FILE], and reports lexical errors to

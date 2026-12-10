@@ -7,6 +7,13 @@ import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.java.StructRecord;
 import be.imgn.script.internal.java.StructRecords;
 import be.imgn.script.internal.semantics.BuiltinStructs;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.attribute.RecordAttribute;
+import java.lang.classfile.attribute.RecordComponentInfo;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
@@ -351,6 +358,34 @@ public class RecordMappingTest {
                         + "then 'ping' (Option<Ping>)");
     }
 
+    /// A component's name is its field's (milestone 4 design 8.1), so it must be a name a script can write: an
+    /// identifier of the language that is not a keyword. A `$` would also make the linkage names of two scalars
+    /// collide: `b$c` and the field `c` of `b`.
+    @Test
+    void aComponentNameMustBeAFieldNameScriptsCanWrite() {
+        assertRejected(
+                Engine.builder().declareStruct(Keyword.class),
+                "cannot declare " + Keyword.class.getName() + " as a struct: its component 'match' is a keyword, "
+                        + "so no script could name its field");
+        assertRejected(
+                Engine.builder().mapRecord(Keyword.class, "vec2"),
+                "cannot map " + Keyword.class.getName() + " to 'vec2': its component 'match' is a keyword, so no "
+                        + "script could name its field");
+    }
+
+    /// A component `b$c` beside a component `b` whose struct has a field `c` would share the cell of `b.c` in a
+    /// global variable, so that a script writing `b.c` would write `b$c` too: the record is rejected. Java allows
+    /// the name, but the project's naming rules do not, so the record is generated.
+    @Test
+    void aComponentNameWithADollarIsRejected() throws IllegalAccessException {
+        var collision = collisionRecord();
+
+        assertRejected(
+                Engine.builder().declareStruct(Inner.class).declareStruct(collision),
+                "cannot declare " + collision.getName() + " as a struct: its component 'b$c' is not an "
+                        + "identifier of the language, so no script could name its field");
+    }
+
     @Test
     void aStructHasAtMost127Values() {
         assertRejected(
@@ -522,6 +557,68 @@ public class RecordMappingTest {
                 .structRecords();
     }
 
+    /// Defines in this package the record `DollarCollision(Inner b, int b$c)`, its methods as simple as the checks
+    /// of `build()` need.
+    private static Class<? extends Record> collisionRecord() throws IllegalAccessException {
+        var record = ClassDesc.of(RecordMappingTest.class.getPackageName() + ".DollarCollision");
+        var inner = Inner.class.describeConstable().orElseThrow();
+        var recordClass = ClassDesc.of(Record.class.getName());
+        var bytes = ClassFile.of()
+                .build(
+                        record,
+                        type -> type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL)
+                                .withSuperclass(recordClass)
+                                .with(RecordAttribute.of(
+                                        RecordComponentInfo.of("b", inner),
+                                        RecordComponentInfo.of("b$c", ConstantDescs.CD_int)))
+                                .withField("b", inner, ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL)
+                                .withField("b$c", ConstantDescs.CD_int, ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL)
+                                .withMethodBody(
+                                        ConstantDescs.INIT_NAME,
+                                        MethodTypeDesc.of(ConstantDescs.CD_void, inner, ConstantDescs.CD_int),
+                                        ClassFile.ACC_PUBLIC,
+                                        code -> code.aload(0)
+                                                .invokespecial(
+                                                        recordClass, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
+                                                .aload(0)
+                                                .aload(1)
+                                                .putfield(record, "b", inner)
+                                                .aload(0)
+                                                .iload(2)
+                                                .putfield(record, "b$c", ConstantDescs.CD_int)
+                                                .return_())
+                                .withMethodBody(
+                                        "b",
+                                        MethodTypeDesc.of(inner),
+                                        ClassFile.ACC_PUBLIC,
+                                        code -> code.aload(0)
+                                                .getfield(record, "b", inner)
+                                                .areturn())
+                                .withMethodBody(
+                                        "b$c",
+                                        MethodTypeDesc.of(ConstantDescs.CD_int),
+                                        ClassFile.ACC_PUBLIC,
+                                        code -> code.aload(0)
+                                                .getfield(record, "b$c", ConstantDescs.CD_int)
+                                                .ireturn())
+                                .withMethodBody(
+                                        "equals",
+                                        MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object),
+                                        ClassFile.ACC_PUBLIC,
+                                        code -> code.iconst_0().ireturn())
+                                .withMethodBody(
+                                        "hashCode",
+                                        MethodTypeDesc.of(ConstantDescs.CD_int),
+                                        ClassFile.ACC_PUBLIC,
+                                        code -> code.iconst_0().ireturn())
+                                .withMethodBody(
+                                        "toString",
+                                        MethodTypeDesc.of(ConstantDescs.CD_String),
+                                        ClassFile.ACC_PUBLIC,
+                                        code -> code.ldc("DollarCollision").areturn()));
+        return MethodHandles.lookup().defineClass(bytes).asSubclass(Record.class);
+    }
+
     private static void assertRejected(Engine.Builder builder, String message) {
         assertThatThrownBy(builder::build)
                 .isExactlyInstanceOf(IllegalArgumentException.class)
@@ -687,6 +784,14 @@ public class RecordMappingTest {
     /// A record that contains [Ping].
     @NullMarked
     public record Pong(@Nullable Ping ping) {}
+
+    /// A record whose component is named after a keyword.
+    @NullMarked
+    public record Keyword(int match) {}
+
+    /// A record whose field `c` a component `b$c` beside it would collide with.
+    @NullMarked
+    public record Inner(int c) {}
 
     /// A record of 16 values.
     @NullMarked

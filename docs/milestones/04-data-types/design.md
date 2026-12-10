@@ -1135,7 +1135,9 @@ Engine.builder()
 
 Each is checked at `build()`, with `IllegalArgumentException` naming the record and the reason: the class must pass
 M3's `declareClass` checks (public, exported to the script loader's module, not forbidden, no binary-name collision),
-be a record class, have no type parameters, and have components of these types only: `int` (`i32`), `float` (`f32`),
+be a record class, have no type parameters, name each component as a script can name a field (an identifier of ASCII
+letters, digits and `_` that is not a keyword; so no `$`, which would also let two scalars of a global share a linkage
+name: `b$c` and the field `c` of `b`), and have components of these types only: `int` (`i32`), `float` (`f32`),
 `boolean` (`bool`), `String` (`string`, or `string?` when nullable by M3's nullness rules), a declared class or Java
 enum (`T` or `T?` by those rules), or a record declared or mapped as a struct (`S`, or `Option<S>` when nullable, 8.2).
 No containment cycle (1.7), at most 127 scalars, 32 levels. A record class is declared once: as a class, a struct, or
@@ -1559,7 +1561,7 @@ machine and run:
 | `VectorBenchmark.callLarge` | a function returning `vec3` whose body exceeds the JIT's inlining size | the same body in Java returning a `Vec3`, not inlined (the record escapes) | ≤ 1.10×, 0 B/op (Java's allocation is reported) |
 | `WideStructBenchmark` | copy and return of a 24-scalar struct (`f32` and `i32` fields) | a 24-component record returned by a static method | ≤ 1.50×, 0 B/op |
 | `ReturnBenchmark.references` | a function returning `Option<Hero>`, and one returning a sum type holding a `Hero` or a `string` (reference registers) | methods returning `Optional<Hero>` and a sealed interface of two records | ≤ 1.50×, 0 B/op |
-| `ModuleVariableBenchmark` | `position += velocity` on a `vec3` module variable, read and written each iteration | the same on `static Vec3` fields (which allocate), on six `static float` fields, and on six objects of a one-`float` cell class held in `static final` fields (the script's storage written by hand, `javaFloatCells`) | ≤ 1.10× against the cell objects, 0 B/op; the gap to the `float` fields (1.37) is a known cost of module-variable storage, documented as an exception |
+| `ModuleVariableBenchmark` | `position += velocity` on a `vec3` module variable, read and written each iteration | the same on a `static Vec3` field (which allocates), and on three `static float` fields | ≤ 1.10× against the `float` fields, 0 B/op |
 | `MatchBenchmark.sum` / `.strings` | `match` over a sum type, over `string` literals | `switch` with record patterns over a sealed interface; `switch` on a `String` | ≤ 1.10×, 0 B/op |
 | `MatchBenchmark.types` | `match` with type patterns over three declared classes | a `switch` with type patterns over the same classes | ≤ 1.10×, 0 B/op |
 | `ResultBenchmark` | a mapped call stored as a `Result` and matched, `Ok` path and `Err` path | `try`/`catch` around the same call | `Ok` ≤ 1.10× and 0 B/op; `Err` ≤ 1.10× (the exception is the host's allocation) |
@@ -1571,12 +1573,16 @@ time threshold counts as missed only when it is missed with the 99.9% confidence
 script's favour: the lower bound of the script's score divided by the upper bound of the baseline's exceeds the
 threshold. When either interval is wider than 5% of its score, the pair is run again with 5 forks before judging. "0
 B/op" means a normalised allocation rate (`gc.alloc.rate.norm`) below 0.5 B/op. A missed threshold is a finding for
-the implementation review, which decides between a fix and a documented exception. `ModuleVariableBenchmark` is one
-(benchmarks, "Exceptions"): every module variable's scalar is a cell, and cells share one field, so C2 stores and
-reloads each component after each store where Java's `static` fields stay in registers; a `vec3` module variable costs
-exactly three `f32` module variables, and Java on cell objects costs the same as the script in JMH (1286.2 ± 14.4
-against 1290.5 ± 26.8 ns, a ratio of 0.97, against 1.37 to the `static float` fields;
-`docs/design/05-02-generated-code-and-vm-state.md`, 5.2).
+the implementation review, which decides between a fix and a documented exception.
+
+`ModuleVariableBenchmark` misses its threshold: 1.37 against the `static float` fields. The implementation review
+(round 1, `reviews.md`) made it a documented exception (benchmarks, "Exceptions"): the cost comes from the cell storage
+of module variables introduced in milestone 2, not from structs. Every module variable's scalar is a cell, and cells
+share one field, so C2 stores and reloads each component after each store where Java's `static` fields stay in
+registers; a `vec3` module variable costs exactly three `f32` module variables. As evidence of that cause, the
+benchmark also measures Java on objects of a one-`float` cell class (`javaFloatCells`), which costs the same as the
+script (1286.2 ± 14.4 against 1290.5 ± 26.8 ns, a ratio of 0.97; `docs/design/05-02-generated-code-and-vm-state.md`,
+5.2); that figure is not a threshold.
 
 ## 16. Alternatives considered
 

@@ -501,7 +501,8 @@ public class GlobalStructVariableTest {
 
     /// A record of a struct with a `bool`, a `string` and a `string?`.
     @NullMarked
-    public record Flags(boolean on, String name, @Nullable String note) {}
+    public record Flags(
+            boolean enabled, String name, @Nullable String note) {}
 
     /// A record that nests a vector, a nullable declared class and a nullable vector.
     @NullMarked
