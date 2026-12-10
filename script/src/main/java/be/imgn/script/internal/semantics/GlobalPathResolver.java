@@ -10,7 +10,6 @@ import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import org.jspecify.annotations.Nullable;
 
 /// Resolves the paths of the global scope (design 3.1): a name the module does not define, or a member access whose
@@ -121,10 +120,7 @@ final class GlobalPathResolver {
         if (definition == null || !(definition.signature() instanceof FunctionSignature signature)) {
             return expressions.bindCallOfValue(callee, call);
         }
-        var arguments = new ArrayList<BoundExpression>();
-        for (var argument : call.arguments()) {
-            arguments.add(expressions.bindValue(argument));
-        }
+        var arguments = expressions.bindArgumentValues(call.arguments(), signature.parameterTypes());
         var checked = expressions.checkArguments(path, signature.parameterTypes(), arguments, call.span());
         return checked == null
                 ? new BoundExpression.ErrorExpression(call.span())

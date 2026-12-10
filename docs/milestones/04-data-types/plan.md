@@ -917,22 +917,32 @@ their position; E0262 remains only where no type is expected.
 **Classes.**
 
 - `ExpressionBinder.bind(Expression, @Nullable Type expected)` (the existing entry point keeps its signature and
-  passes `null`). Expected types are passed in each position of 3.4: `let`/`var` with a written type, arguments of
-  script calls, construction initialisers, `return`, assignment, Java and host-function arguments when every overload
-  of that name and arity has the same script type at that position (`JavaCallArguments`), the other operand of
-  `==`/`!=` when its own type needs no expected type, branches and trailing expressions, and the arguments of `Some`,
-  `Ok`, `Err`. An `if` used as a value without an expected type takes the type of its first branch whose type needs
-  none as the expected type of the others.
+  passes `null`). Expected types are passed in each position of 3.4: `let`/`var` and `const` with a written type,
+  fields' defaults, arguments of script functions, methods, variants and host functions, construction initialisers,
+  `return`, assignment (the place is resolved before the value), the other operand of `==`/`!=` when its own type
+  needs no expected type (the right operand is bound first when only the left one needs it), branches and trailing
+  expressions, and the arguments of `Some`, `Ok`, `Err`. Java arguments get theirs in step 28 (amendment 9). An `if`
+  used as a value without an expected type binds its conditions, then its first branch whose type needs none
+  (`VariantBinder.needsExpectedType`, a walk of the syntax) and is neither `never` nor erroneous, whose type is the
+  expected type of the others.
 - `None`, `Ok(...)` and `Err(...)` with an expected `Option` or `Result` bind as `VariantConstruction`s; without one
   they stay E0262. `Ok()` and `Err()` are the `()` values; `Ok()` where `Result<i32, string>` is expected is E0210
   (`expected a value of type 'i32', found '()'`). Operands of operators get no expected type, so `1 + None` is
-  E0262.
+  E0262. An expected type that is not an `Option` (for `None`) or a `Result` (for `Ok`, `Err`) counts as none
+  (E0262); the error type gives an erroneous construction silently. `Some(v)` with an expected `Option<T>` has that
+  type, `v` expected to be a `T`.
+- **Limits of formed types** (amendment 9, design 1.7): `TypeResolver` measures every `Option` and `Result` type it
+  forms once the module's types are checked (`TypeContainment.fitsLimits`; snippets from the start), reporting E0258
+  or E0259 on the type syntax under the displayed name (`'Option<Big>' has too many values: 128, the limit is 127`),
+  the type then being the error type; `Some(v)` without an expected type measures the `Option` it forms likewise, on
+  the construction. Field types of declared types are covered by their type's own check.
 
-**Diagnostics:** E0262 narrowed.
+**Diagnostics:** E0262 narrowed; E0258 and E0259 also on `Option` and `Result` types formed in code.
 
 **Tests.**
 
-- `CheckerTest`: expected types in each position.
+- `CheckerTest`: expected types in each position; an `Option<Wide>` at the scalar limit (a payload of 126
+  scalars fits, 127 is E0258), written and inferred.
 - Scripts `options/`: `noneWithType`, `someOfSubclassExpected` (`let o: Option<Entity> = Some(hero);`),
   `branchesNotWidened` (E0210 for `if c { Some(hero) } else { Some(rock) }`), `branchesWithExpectedType`,
   `noneEquality` (`target == None`). `results/`: `okErrWithType`, `resultArgument`, `resultReturn` (`fn buy(...) ->
@@ -943,8 +953,11 @@ their position; E0262 remains only where no type is expected.
   `snippets/okUnitInSnippet` (a snippet `let r: Result<(), string> = Ok(); r == Ok()` with `// snippet: bool`). Java
   parameters take `Option` only for nullable records, so the Java-argument rule is tested in step 28.
 - `names/laterVariant` and `java/results/okErrAreNotExpressions` keep E0262: their uses have no expected type.
+- Limits (amendment 9): `options/optionTypeTooLarge` (written, E0258), `options/someTooLarge` (inferred, E0258),
+  `results/resultTypeTooLarge` (`Result<Wide, Wide>`, E0258), `results/resultTypeNestedTooDeeply` (E0259).
 
-**Documents.** `docs/DIAGNOSTICS.md`: E0262's examples (with and without an expected type).
+**Documents.** `docs/DIAGNOSTICS.md`: E0262's examples (with and without an expected type); E0258
+and E0259 for `Option` and `Result` types formed in code. Design 1.7 and 3.4 refined (amendment 9).
 
 ### Step 10 — Pattern syntax and `match` parsing (about 1,000 lines)
 
@@ -1945,6 +1958,9 @@ the constructor's trap.
 
 **Classes.**
 
+- `JavaMemberBinder` and `JavaCallArguments` (moved from step 9, amendment 9): a Java argument is expected to be of
+  its parameter's script type when every candidate of that name and arity has the same one at that position (3.4);
+  the candidates are found before the arguments are bound (`new`, static and instance calls).
 - `JavaTypes`: record parameters as for results (step 27); step 27's interim rule goes: members with record parameters
   join their overload sets, and Java fields of record types are writable. `OverloadResolver` compares a record parameter
   as its struct type, so two overloads taking two `vec3` records are E0244. At a Java argument or field write of an
@@ -2696,3 +2712,27 @@ every value form.
      `someOfNull`, `someArgumentCount`, `optionNestedTooDeeply` (E0259), `optionTooManyValues` (E0258),
      `results/resultCycle`; `syntax/greaterSplitShift`, `greaterSplitGreaterEqual`, `greaterSplitTripleShift` and
      `greaterSplitTripleShiftAssign` are the `>>`, `>=`, `>>>` and `>>>=` files (`greaterSplitInType` is `>>=`).
+9. **Expected types (step 9).**
+   - **Java arguments** get their expected types in step 28, not here: until then no Java parameter has an `Option`
+     or `Result` type (nullable records come in step 28), so the rule could change nothing nor be tested, and it
+     needs the candidates found before the arguments are bound, which `JavaMemberBinder` does not do today.
+     Host-function arguments get theirs here, from the function's signature.
+   - **Positions beyond 3.4's list:** `const` with a written type, fields' defaults, arguments of variants and of
+     methods. An expected type that is not an `Option` (for `Some`, `None`) or a `Result` (for `Ok`, `Err`) counts as
+     none: `let n: i32 = None;` is E0262; the error type as expected type gives an erroneous construction silently.
+   - **Binding order.** An `if` used as a value binds all its conditions first, then, without an expected type, its
+     first branch whose value needs none (`VariantBinder.needsExpectedType`, a walk of the syntax with an explicit
+     stack) and whose type is neither `never` nor erroneous, then the others with that type; `==` and `!=` bind the
+     right operand first when only the left one needs an expected type; an assignment resolves its place before its
+     value. Diagnostics are sorted by position, so the order shows nowhere else. The binder adds no stack frame per
+     level of nesting: `bind(Expression)` does not delegate to the new overload, the operands of binary operations
+     are bound in `bindBinary` itself, and an arm of an `if` value is bound through
+     `IfConditionBinder.bindValueBlock` rather than a `Function`.
+   - **Limits of formed types** (orchestrator decision, design 1.7): E0258 and E0259 were checked only on declared
+     types, so an `Option<Big>` or `Result<Big, Big>` of a 127-scalar `Big`, or 33 levels of nesting through an
+     `Option` around a declared type, passed unreported. `TypeDeclarationBinder` hands its `TypeContainment`, once
+     checked, to `TypeResolver.checkLimitsWith`, which from then on measures every `Option` and `Result` it forms
+     (`TypeContainment.fitsLimits`) and reports on the type syntax under the displayed name, the type then being the
+     error type; field types of declared types are not measured again, their type's own check covering them.
+     `SnippetBinder` measures from the start with an empty containment. `Some(v)` without an expected type measures
+     the `Option` it forms and reports on the construction; an expected type was measured where it was written.

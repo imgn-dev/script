@@ -138,6 +138,10 @@ struct: the Java object itself is shared, as it is between two variables. `==` o
 - **At most 32 levels of nesting** (E0259): types inside types, counted through structs, sum types and `Option`/
   `Result`. It bounds the recursion of the compiler's layout code, since a chain of one-field structs is small but
   deep.
+- **Every type is measured**, not only the declared ones: an `Option` or a `Result` written as a type, or formed by
+  `Some(v)` without an expected type, is measured where it is formed and reported there under its displayed name
+  (`'Option<Big>' has too many values: 128, the limit is 127` for a `Big` of 127 scalars; E0259 likewise), and then
+  stands for the error type.
 - **At most 255 parameter slots per function** (E0234, now counted after scalarisation, `self` included): the JVM's
   limit. Its message counts slots: `function 'wide' needs 256 parameter slots, the limit is 255`.
 
@@ -275,9 +279,12 @@ cannot be inferred here; store it in a typed variable first`). Expected types co
   arguments have without one;
 - the other operand of `==` and `!=`, when its type does not itself need an expected type (`target == None`);
 - for an `if` or `match` used as a value, the expected type of the whole, else the type of its first branch whose type
-  does not need one;
+  does not need one and is neither `never` nor erroneous;
 - inside those: branches, blocks' trailing expressions, and the arguments of `Some`, `Ok` and `Err`, so
   `let r: Result<Option<i32>, string> = Ok(None);` and `let o: Option<Entity> = Some(hero);` work.
+
+An expected type that is not an `Option` counts as none for `Some` and `None`, and one that is not a `Result` as none
+for `Ok` and `Err`: `let n: i32 = None;` is E0262, and `let s: i32 = Some(1);` is E0210 for the `Option<i32>`.
 
 The operands of other operators (arithmetic, comparisons, user-defined operators) have no expected type: a user
 operator is chosen from its operands' types (5), so `money + None` is E0262. Expected types are used for these

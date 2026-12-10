@@ -1,0 +1,7 @@
+// 'Ok' and 'Err' take the type of their 'Result' from the type their position expects.
+let made: Result<i32, string> = Ok(1);
+let failed: Result<i32, string> = Err("no");
+print(made == Ok(1)); // expect: true
+print(made == Err("no")); // expect: false
+print(failed == Err("no")); // expect: true
+print(failed != Ok(1)); // expect: true

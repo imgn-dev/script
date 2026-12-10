@@ -1,0 +1,13 @@
+// The value of a 'return' takes the function's return type as its expected type.
+var gold = 10;
+fn buy(price: i32) -> Result<(), string> {
+    if gold < price {
+        return Err("cannot afford");
+    }
+    gold -= price;
+    return Ok();
+}
+print(buy(4) == Ok()); // expect: true
+print(gold); // expect: 6
+print(buy(7) == Err("cannot afford")); // expect: true
+print(gold); // expect: 6

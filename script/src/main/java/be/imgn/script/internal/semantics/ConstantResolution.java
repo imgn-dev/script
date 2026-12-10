@@ -139,8 +139,7 @@ final class ConstantResolution {
     private @Nullable BoundExpression foldDefault(DeclaredDefault declared) {
         var field = declared.field();
         var syntax = declared.value();
-        var value =
-                context.requireType(context.withFieldDefault(true, () -> expressions.bindValue(syntax)), field.type());
+        var value = context.withFieldDefault(true, () -> expressions.bindAs(syntax, field.type()));
         if (context.takeUndeclaredModuleVariableUse()) {
             context.report(DiagnosticCode.NOT_CONSTANT, syntax.span(), FIELD_DEFAULT, declared.qualifiedName());
             return null;

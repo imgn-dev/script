@@ -1,0 +1,16 @@
+// The branches of an 'if' take the type expected of the 'if'; without one, the first branch whose value has a type of
+// its own gives the others theirs, so 'None' can come first.
+// setup: object hero = Hero("Aria")
+// setup: object rock = Entity("rock")
+fn pick(first: bool) -> Option<Entity> {
+    let picked: Option<Entity> = if first { Some(hero) } else { Some(rock) };
+    return picked;
+}
+fn maybe(given: bool) -> Option<i32> {
+    let value = if given { None } else { Some(2) };
+    return value;
+}
+print(pick(true) == Some(hero)); // expect: true
+print(pick(false) == Some(rock)); // expect: true
+print(maybe(true) == None); // expect: true
+print(maybe(false) == Some(2)); // expect: true

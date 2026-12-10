@@ -707,12 +707,16 @@ struct Node { value: i32, next: Node }
 `'Wide' has too many values: 128, the limit is 127`: a struct holds at most 127 values, counting the values of the
 structs it contains (a `Segment` of two `Point`s of two `f32` holds four). A sum type holds its tag and the slots its
 variants share ([design 7.1 of milestone 4](milestones/04-data-types/design.md)), and has at most 256 variants:
-`'Big' has too many variants: 257, the limit is 256`.
+`'Big' has too many variants: 257, the limit is 256`. An `Option` or a `Result` written or inferred in code is measured
+the same way, as a sum type of its two variants: `'Option<Wide>' has too many values: 128, the limit is 127` for a
+`Wide` of 127 values, written `Option<Wide>` or formed by `Some(wide)`.
 
 ### E0259
 
 `'Level1' nests types too deeply: 33 levels, the limit is 32`: a struct of scalar fields is one level deep, and a
-struct holding another struct is one level deeper than it. Types nest at most 32 levels deep.
+struct holding another struct is one level deeper than it, and so is an `Option` or a `Result` around a type, wherever
+it is written: `'Option<Level32>' nests types too deeply: 33 levels, the limit is 32`. Types nest at most 32 levels
+deep.
 
 ### E0260
 
@@ -736,12 +740,17 @@ let p = Point { x: 0, y: 0, x: 1 };
 ### E0262
 
 `the type of 'None' cannot be inferred here; store it in a typed variable first`: `None` says nothing of the type of
-the value it lacks, nor `Ok(...)` and `Err(...)` of the type of the other side of their `Result`, so they need a
-place whose type is written: a variable, a parameter, a field, a return. `Some(v)` takes its type from `v`, except
-`Some(null)`, since `null` says nothing of its type either.
+the value it lacks, nor `Ok(...)` and `Err(...)` of the type of the other side of their `Result`, so they take their
+type from the position they stand in: the written type of a variable or constant, a parameter, a field, a function's
+return type, the place assigned, the other operand of `==` or `!=`, the other branches of an `if`, or the field of an
+enclosing `Some`, `Ok` or `Err`. Where no type is expected, or the type expected is not an `Option` (for `None`) or a
+`Result` (for `Ok` and `Err`), their type cannot be inferred; the operands of other operators, such as `+`, and the
+argument of `print` expect none. `Some(v)` takes its type from `v` when no `Option` is expected, except `Some(null)`,
+since `null` says nothing of its type either.
 
 ```
 let nothing = None;
+let total = 1 + None;
 ```
 
 ### E0268

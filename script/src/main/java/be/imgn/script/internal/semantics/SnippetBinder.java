@@ -6,6 +6,8 @@ import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.SnippetSyntax;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 
 /// Binds a snippet (milestone 2 design 6.1) as a block in the global scope, and checks its result against the
 /// expected one.
@@ -19,6 +21,8 @@ final class SnippetBinder {
 
     SnippetBinder(BindingContext context) {
         this.context = context;
+        // A snippet declares no type: the `Option` and `Result` types it forms are measured from the start.
+        context.types().checkLimitsWith(new TypeContainment(context, List.of(), new HashSet<>()));
         this.statements = new ExpressionBinder(context).statements();
     }
 

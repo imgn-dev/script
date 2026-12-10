@@ -37,7 +37,8 @@ final class StructBinder {
             }
         }
         var type = resolveConstructedType(construction.path());
-        var values = bindInitializers(construction);
+        var values = bindInitializers(
+                construction, type == null ? List.of() : type.symbol().fields());
         if (type == null) {
             return new BoundExpression.ErrorExpression(construction.span());
         }
@@ -47,11 +48,14 @@ final class StructBinder {
                 : new BoundExpression.StructConstruction(type, fieldValues, construction.span());
     }
 
-    /// Binds the initialisers of `construction`, in written order.
-    List<BoundExpression> bindInitializers(Expression.ConstructionExpression construction) {
+    /// Binds the initialisers of `construction`, in written order, each where a value of the type of its field among
+    /// `fields` is expected (design 3.4), if it names one.
+    List<BoundExpression> bindInitializers(Expression.ConstructionExpression construction, List<FieldSymbol> fields) {
         var values = new ArrayList<BoundExpression>();
         for (var initializer : construction.initializers()) {
-            values.add(expressions.bindValue(valueOf(initializer)));
+            var field = fieldNamed(fields, initializer.name());
+            var expected = field == null ? null : field.type();
+            values.add(expressions.bindValue(valueOf(initializer), expected));
         }
         return values;
     }

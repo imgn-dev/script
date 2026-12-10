@@ -154,14 +154,20 @@ final class MemberResolver {
         var receiver = expressions.bindValue(access.receiver());
         // The arguments of a Java method need not be script values (milestone 3 design 4.5).
         var isJavaCall = JavaMemberBinder.handles(receiver.type());
-        var arguments = new ArrayList<BoundExpression>();
-        for (var argument : call.arguments()) {
-            arguments.add(isJavaCall ? expressions.bindJavaValue(argument) : expressions.bindValue(argument));
+        var declaredType = TypeSymbol.of(receiver.type());
+        List<BoundExpression> arguments;
+        if (isJavaCall) {
+            arguments = new ArrayList<>();
+            for (var argument : call.arguments()) {
+                arguments.add(expressions.bindJavaValue(argument));
+            }
+        } else {
+            var parameterTypes = declaredType == null ? List.<Type>of() : parameterTypesOf(declaredType, access);
+            arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
         }
         if (isJavaCall) {
             return expressions.javaMembers().bindInstanceCall(receiver, arguments, access, call);
         }
-        var declaredType = TypeSymbol.of(receiver.type());
         if (declaredType != null) {
             return expressions.structs().bindMethodCall(receiver, declaredType, arguments, access, call);
         }
@@ -174,6 +180,17 @@ final class MemberResolver {
         }
         checked.addFirst(receiver);
         return new BoundExpression.BuiltinCall(requireNonNull(member), checked, call.span());
+    }
+
+    /// Returns the types of the parameters after `self` of the method of `type` that `access` names, which give its
+    /// arguments their expected types (milestone 4 design 3.4), or none if it names no method of known signature.
+    private static List<Type> parameterTypesOf(TypeSymbol type, Expression.MemberAccess access) {
+        var method = type.method(access.name());
+        if (method == null || !method.signatureKnown()) {
+            return List.of();
+        }
+        var parameterTypes = method.parameterTypes();
+        return parameterTypes.subList(1, parameterTypes.size());
     }
 
     /// Returns the field the place `receiver.name`, which is not a member of a global namespace, names, or `null`

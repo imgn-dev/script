@@ -82,7 +82,9 @@ final class TypeDeclarationBinder {
                 erroneous.add(symbol);
             }
         }
-        new TypeContainment(context, symbols, erroneous).check();
+        var containment = new TypeContainment(context, symbols, erroneous);
+        containment.check();
+        context.types().checkLimitsWith(containment);
         for (var symbol : declared) {
             if (erroneous.contains(symbol)) {
                 context.types().declareModuleType(symbol.name(), BuiltinType.ERROR);

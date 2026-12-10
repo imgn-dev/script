@@ -3,12 +3,14 @@ package be.imgn.script.internal.semantics;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /// Resolves the types written in a module (milestone 4 design 1.1): of fields, parameters, returns, `let` and `const`
 /// annotations and module variables. A name is looked up as a built-in type, then a type of the module, then a Java
@@ -36,6 +38,10 @@ final class TypeResolver {
     /// [TypeDeclarationBinder]). Only looked up, never iterated, so its order does not matter.
     private final Map<String, Type> moduleTypes = new HashMap<>();
 
+    /// What measures the `Option` and `Result` types formed here against the limits, once the types they may contain
+    /// are checked; `null` while the module's own types are resolved, whose checks cover the types of their fields.
+    private @Nullable TypeContainment limits;
+
     TypeResolver(DiagnosticBag diagnostics, GlobalScope globals) {
         this.diagnostics = diagnostics;
         this.globals = globals;
@@ -44,6 +50,17 @@ final class TypeResolver {
     /// Makes `name` name `type` in the module, replacing what it named before.
     void declareModuleType(String name, Type type) {
         moduleTypes.put(name, type);
+    }
+
+    /// Measures every `Option` and `Result` type formed from now on with `containment` (milestone 4 design 1.7).
+    void checkLimitsWith(TypeContainment containment) {
+        limits = containment;
+    }
+
+    /// Returns whether `type`, an `Option` or a `Result` formed in code, fits the limits, or reports at `span` the
+    /// limit it exceeds (E0258, E0259) and returns `false`.
+    boolean fitsLimits(Type type, SourceSpan span) {
+        return limits == null || limits.fitsLimits(type, span);
     }
 
     /// Resolves a type as written; reports and returns the error type for a type that cannot be written there.
@@ -91,7 +108,9 @@ final class TypeResolver {
         if (!valid) {
             return BuiltinType.ERROR;
         }
-        return isOption ? new OptionType(resolved.getFirst()) : new ResultType(resolved.getFirst(), resolved.get(1));
+        var formed =
+                isOption ? new OptionType(resolved.getFirst()) : new ResultType(resolved.getFirst(), resolved.get(1));
+        return fitsLimits(formed, type.span()) ? formed : BuiltinType.ERROR;
     }
 
     /// Resolves a type argument: `()` is the unit type there, and nowhere else.

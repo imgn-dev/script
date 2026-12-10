@@ -1,0 +1,5 @@
+// 'Some(v)' takes its type from the expected type, so it can hold a value of a subclass of its type argument.
+// setup: object hero = Hero("Aria")
+let held: Option<Entity> = Some(hero);
+print(held == Some(hero)); // expect: true
+print(held == None); // expect: false

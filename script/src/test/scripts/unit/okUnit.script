@@ -1,0 +1,4 @@
+// 'Ok()' is the 'Ok' of a 'Result' whose value is '()'.
+let done: Result<(), string> = Ok();
+print(done == Ok()); // expect: true
+print(done == Err("no")); // expect: false

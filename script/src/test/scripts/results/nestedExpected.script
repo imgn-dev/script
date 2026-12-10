@@ -1,0 +1,6 @@
+// The argument of 'Ok', 'Err' or 'Some' takes the type its field holds as its expected type, at any depth.
+let r: Result<Option<i32>, string> = Ok(None);
+print(r == Ok(None)); // expect: true
+print(r == Ok(Some(1))); // expect: false
+let deep: Option<Result<(), Option<string>>> = Some(Err(None));
+print(deep == Some(Err(None))); // expect: true

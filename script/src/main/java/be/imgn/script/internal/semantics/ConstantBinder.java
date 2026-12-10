@@ -36,13 +36,12 @@ final class ConstantBinder {
     /// Checks and folds the initialiser of `symbol`'s declaration, and stores the value with the symbol. A constant
     /// whose initialiser has an error, or cannot be folded, gets the error type.
     void bindInitializer(ConstantDeclaration declaration, ConstantSymbol symbol) {
-        var initializer = expressions.bindValue(declaration.initializer());
         var typeSyntax = declaration.type();
-        var type = initializer.type();
-        if (typeSyntax != null) {
-            type = context.resolveType(typeSyntax);
-            initializer = context.requireType(initializer, type);
-        }
+        var writtenType = typeSyntax == null ? null : context.resolveType(typeSyntax);
+        var initializer = writtenType == null
+                ? expressions.bindValue(declaration.initializer())
+                : expressions.bindAs(declaration.initializer(), writtenType);
+        var type = writtenType == null ? initializer.type() : writtenType;
         // Constants are folded before module variables are declared, so naming one reports nothing and gives the
         // error type: the constant reports it instead.
         if (context.takeUndeclaredModuleVariableUse()) {

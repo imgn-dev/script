@@ -1,0 +1,7 @@
+// 'None' takes its type from the type its position expects: here, the written type of a variable.
+let nothing: Option<i32> = None;
+var later: Option<string> = Some("a");
+later = None;
+print(nothing == Some(1)); // expect: false
+print(nothing == None); // expect: true
+print(later == None); // expect: true

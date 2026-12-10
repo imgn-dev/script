@@ -15,6 +15,7 @@ import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.StringJoiner;
 import org.jspecify.annotations.Nullable;
@@ -802,6 +803,138 @@ class CheckerTest {
                         .type()
                         .displayName())
                 .containsExactly("Option<i32>", "Option<()>", "Option<Option<string>>");
+    }
+
+    /// `None`, `Ok` and `Err` take their type from every position that expects one (milestone 4 design 3.4): a
+    /// written type, an argument of a script function, a method or a variant, a field of a construction, a
+    /// `return`, an assignment, a constant, a field's default, the other operand of `==`, the branches of an `if`,
+    /// the value of a block, and the argument of `Some`, `Ok` and `Err`.
+    @Test
+    void builtInVariantsTakeTheirTypeFromEveryPositionThatExpectsOne() {
+        var module = check("""
+                struct Holder {
+                    value: Option<i32> = None
+                    fn take(self, other: Option<string>) -> bool { return true; }
+                }
+                enum Wrapped { One(Result<i32, string>) }
+                const NOTHING: Option<bool> = None;
+                fn take(r: Result<f32, bool>) -> bool { return true; }
+                fn give() -> Result<(), i32> { return Err(1); }
+                fn f(c: bool) {
+                    var a: Option<i32> = None;
+                    a = None;
+                    let b = take(Ok(1.0));
+                    let d = Holder { value: None };
+                    let e = d.take(None);
+                    let g = Wrapped.One(Err("no"));
+                    let h = a == None;
+                    let i: Result<i32, string> = if c { Ok(1) } else { { Err("x") } };
+                    let j: Result<Option<string>, ()> = Ok(None);
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(builtInVariantTypes(module))
+                .containsExactly(
+                        "Result<(), i32>",
+                        "Option<i32>",
+                        "Option<i32>",
+                        "Result<f32, bool>",
+                        "Option<i32>",
+                        "Option<string>",
+                        "Result<i32, string>",
+                        "Option<i32>",
+                        "Result<i32, string>",
+                        "Result<i32, string>",
+                        "Result<Option<string>, ()>",
+                        "Option<string>");
+    }
+
+    /// An `if` without an expected type gives its branches the type of the first one that has a type of its own;
+    /// `==` gives an operand the type of the other one, whichever side needs it.
+    @Test
+    void anIfOrAnEqualityWithoutAnExpectedTypeTakesItFromAnotherBranchOrOperand() {
+        var module = check("""
+                fn f(c: bool) {
+                    let a = if c { None } else if c { Some(1) } else { None };
+                    let b = None == Some("x");
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(builtInVariantTypes(module))
+                .containsExactly("Option<i32>", "Option<i32>", "Option<i32>", "Option<string>", "Option<string>");
+    }
+
+    /// Without an expected type, or with one that is neither an `Option` nor a `Result`, `None`, `Ok` and `Err`
+    /// cannot be inferred (E0262), and an operand of arithmetic has none; `Ok()` holds `()` (E0210).
+    @Test
+    void builtInVariantsWithoutAnExpectedTypeCannotBeInferred() {
+        check("""
+                fn f(c: bool) {
+                    let a = if c { None } else { None };
+                    let b: i32 = None;
+                    let d: Option<i32> = Ok(1);
+                    let e = 1 + None;
+                    let g: Result<i32, string> = Ok();
+                    let h: Unknown = Err(1);
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple("E0262", "the type of 'Ok' cannot be inferred here; store it in a typed variable first"),
+                        tuple(
+                                "E0262",
+                                "the type of 'None' cannot be inferred here; store it in a typed variable first"),
+                        tuple("E0210", "expected a value of type 'i32', found '()'"),
+                        tuple("E0229", "unknown type 'Unknown'"));
+    }
+
+    /// An `Option` written or inferred in code holds its payload's scalars and a tag, at most 127 in all (milestone 4
+    /// design 1.7): a payload of 126 scalars fits, one of 127 does not.
+    @ParameterizedTest
+    @CsvSource({"126, ''", "127, E0258"})
+    void anOptionFitsTheScalarLimitUpToAPayloadOf126Scalars(int payloadScalars, String expectedCode) {
+        var fields = new StringJoiner(", ");
+        var values = new StringJoiner(", ");
+        for (var index = 0; index < payloadScalars; index++) {
+            fields.add("f" + index + ": i32");
+            values.add("f" + index + ": 0");
+        }
+        check("struct Wide { " + fields + " }\n"
+                + "let written: Option<Wide> = None;\n"
+                + "let inferred = Some(Wide { " + values + " });\n");
+
+        var expectedCodes = expectedCode.isEmpty() ? List.<String>of() : List.of(expectedCode, expectedCode);
+        assertThat(diagnostics).extracting(Diagnostic::code).isEqualTo(expectedCodes);
+    }
+
+    /// Returns the types of the constructions of built-in variants in `module`, its functions (methods included) in
+    /// source order, then its top-level statements, each in tree order.
+    private static List<String> builtInVariantTypes(BoundModule module) {
+        var types = new ArrayList<String>();
+        var walker = new BoundTreeWalker(_ -> {}, expression -> {
+            if (expression instanceof BoundExpression.VariantConstruction construction
+                    && !(construction.type() instanceof SumType)) {
+                types.add(construction.type().displayName());
+            }
+        });
+        for (var function : module.functions()) {
+            function.body().statements().forEach(walker::walk);
+        }
+        module.statements().forEach(walker::walk);
+        return types;
     }
 
     /// Returns the value of a literal: `null` for the `null` literal.

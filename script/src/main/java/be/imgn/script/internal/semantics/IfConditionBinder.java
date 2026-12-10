@@ -57,12 +57,33 @@ final class IfConditionBinder {
         }
         context.enterScope();
         try {
-            if (context.checkDeclarable(binding.name(), binding.declarationSpan())) {
-                context.scope().declare(binding);
-            }
+            declare(binding);
             return blockBinder.apply(block);
         } finally {
             context.exitScope();
+        }
+    }
+
+    /// Binds the block of an arm of an `if` used as a value, whose condition is `condition`, as
+    /// [#bindBlock(BoundCondition, Block, Function)] does, where a value of type `expected` is expected, if not
+    /// `null` ([StatementBinder#bindValueBlock(Block, Type)]).
+    BoundBlock bindValueBlock(BoundCondition condition, Block block, @Nullable Type expected) {
+        var binding = condition.binding();
+        if (binding == null) {
+            return expressions.statements().bindValueBlock(block, expected);
+        }
+        context.enterScope();
+        try {
+            declare(binding);
+            return expressions.statements().bindValueBlock(block, expected);
+        } finally {
+            context.exitScope();
+        }
+    }
+
+    private void declare(LocalVariable binding) {
+        if (context.checkDeclarable(binding.name(), binding.declarationSpan())) {
+            context.scope().declare(binding);
         }
     }
 

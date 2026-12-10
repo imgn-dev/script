@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.layout.Limits;
 import be.imgn.script.internal.layout.ScalarKind;
+import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -28,6 +29,10 @@ import org.jspecify.annotations.Nullable;
 /// recursion; only the type arguments of one member are measured recursively, as deep as the parser lets types nest.
 /// Every type it finds at fault, and every type that contains one, joins the erroneous types; a type that
 /// contains an erroneous type is not reported itself.
+///
+/// Once the module's types are checked, it also measures the `Option` and `Result` types that code forms, written or
+/// inferred ([#fitsLimits(Type, SourceSpan)]), which may exceed the limits too: `Option<Big>` for a `Big` of 127
+/// scalars.
 final class TypeContainment {
 
     /// The separator of the steps of a cycle's path in E0257.
@@ -80,9 +85,22 @@ final class TypeContainment {
         for (var type : types) {
             var size = oversized.get(type);
             if (size != null) {
-                reportOversized(type, size);
+                reportOversized(type.name(), type.span(), size);
             }
         }
+    }
+
+    /// Returns whether `type`, a type formed once [#check()] has run, such as an `Option` or a `Result` written or
+    /// inferred in code, fits the limits; otherwise reports the limit it exceeds at `span`, naming the type as
+    /// displayed (`'Option<Big>' has too many values: 128, the limit is 127`), and returns `false`. A type that
+    /// contains an erroneous type fits silently: the error type stands for that one wherever it is written.
+    boolean fitsLimits(Type type, SourceSpan span) {
+        var size = measureType(type);
+        if (size == null || !size.exceedsLimits()) {
+            return true;
+        }
+        reportOversized(type.displayName(), span, size);
+        return false;
     }
 
     /// Walks the types reachable from `start` depth first, through their members of struct or sum types, reporting
@@ -284,25 +302,18 @@ final class TypeContainment {
         return types;
     }
 
-    /// Reports the limit that `type` exceeds: the nesting depth first, since its scalars are counted only to that
-    /// depth, then the variants, then the scalars.
-    private void reportOversized(TypeSymbol type, Size size) {
+    /// Reports at `span` the limit that the type named `name`, of size `size`, exceeds: the nesting depth first, since
+    /// its scalars are counted only to that depth, then the variants, then the scalars.
+    private void reportOversized(String name, SourceSpan span, Size size) {
         if (size.depth() > Limits.MAX_NESTING) {
-            context.report(
-                    DiagnosticCode.TYPE_NESTED_TOO_DEEPLY, type.span(), type.name(), size.depth(), Limits.MAX_NESTING);
+            context.report(DiagnosticCode.TYPE_NESTED_TOO_DEEPLY, span, name, size.depth(), Limits.MAX_NESTING);
         } else if (size.variants() > Limits.MAX_VARIANTS) {
-            context.report(
-                    DiagnosticCode.TYPE_TOO_LARGE,
-                    type.span(),
-                    type.name(),
-                    "variants",
-                    size.variants(),
-                    Limits.MAX_VARIANTS);
+            context.report(DiagnosticCode.TYPE_TOO_LARGE, span, name, "variants", size.variants(), Limits.MAX_VARIANTS);
         } else {
             context.report(
                     DiagnosticCode.TYPE_TOO_LARGE,
-                    type.span(),
-                    type.name(),
+                    span,
+                    name,
                     "values",
                     size.counts().total(),
                     Limits.MAX_SCALARS);

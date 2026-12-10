@@ -1,0 +1,9 @@
+// An argument of a script function takes its parameter's type as its expected type.
+fn describe(outcome: Result<i32, string>) -> string {
+    if outcome == Ok(1) {
+        return "one";
+    }
+    return "other";
+}
+print(describe(Ok(1))); // expect: one
+print(describe(Err("no"))); // expect: other

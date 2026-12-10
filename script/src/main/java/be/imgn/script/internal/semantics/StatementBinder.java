@@ -98,12 +98,18 @@ final class StatementBinder {
 
     /// Binds a block used as a statement: its trailing expression, if any, is bound as an expression statement.
     BoundBlock bindStatementBlock(Block block) {
-        return bindBlock(block, false);
+        return bindBlock(block, false, null);
     }
 
     /// Binds a block used as a value: its trailing expression, if any, is its value.
     BoundBlock bindValueBlock(Block block) {
-        return bindBlock(block, true);
+        return bindBlock(block, true, null);
+    }
+
+    /// Binds a block used as a value where a value of type `expected` is expected, if not `null`: its trailing
+    /// expression, if any, is its value, bound with that expected type (milestone 4 design 3.4).
+    BoundBlock bindValueBlock(Block block, @Nullable Type expected) {
+        return bindBlock(block, true, expected);
     }
 
     /// Binds the body of a function. For a function that returns a value, the expressions that end the body and would
@@ -120,7 +126,7 @@ final class StatementBinder {
         }
     }
 
-    private BoundBlock bindBlock(Block block, boolean asValue) {
+    private BoundBlock bindBlock(Block block, boolean asValue, @Nullable Type expected) {
         context.enterScope();
         var entryReachable = context.reachable();
         var enclosingChain = inTrailingChain;
@@ -143,7 +149,7 @@ final class StatementBinder {
                 unreachableWarning.check(entryReachable && !completesNormally, trailing.span());
             }
             if (trailing != null && asValue) {
-                value = expressions.bind(trailing);
+                value = expressions.bind(trailing, expected);
                 completesNormally &= ExpressionCompletion.completesNormally(value);
             } else if (trailing != null) {
                 inTrailingChain = trailingChain;
@@ -283,11 +289,13 @@ final class StatementBinder {
         return new BoundStatement.Continue(target, jump.span());
     }
 
-    /// Binds `return`: only inside a function, with a value exactly when the function returns one (design 4).
+    /// Binds `return`: only inside a function, with a value exactly when the function returns one (design 4), which
+    /// is expected to be of the function's return type (milestone 4 design 3.4).
     private BoundStatement bindReturn(Statement.ReturnStatement returnStatement) {
         var valueSyntax = returnStatement.value();
-        var value = valueSyntax == null ? null : expressions.bindValue(valueSyntax);
         var function = context.currentFunction();
+        var expected = function == null ? null : function.returnType();
+        var value = valueSyntax == null ? null : expressions.bindValue(valueSyntax, expected);
         if (function == null) {
             context.report(DiagnosticCode.RETURN_OUTSIDE_FUNCTION, returnStatement.span());
             return new BoundStatement.ExpressionStatement(

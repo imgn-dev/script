@@ -1,0 +1,8 @@
+// Without an expected type, the first branch gives the others its type: 'Option' is invariant, so the second 'Some'
+// cannot hold an 'Entity' where an 'Option<Hero>' is expected.
+// setup: object hero = Hero("Aria")
+// setup: object rock = Entity("rock")
+fn pick(first: bool) -> bool {
+    let picked = if first { Some(hero) } else { Some(rock) }; // expect error E0210: expected a value of type 'Hero', found 'Entity'
+    return true;
+}

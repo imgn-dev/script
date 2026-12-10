@@ -33,16 +33,19 @@ final class AssignmentBinder {
     }
 
     BoundStatement bind(Statement.Assignment assignment) {
-        // A Java field's value need not be a script value: it is checked once the place is known.
-        var value = context.withStackEmpty(
-                context.stackEmpty() && keepsStackEmpty(assignment), () -> expressions.bind(assignment.value()));
+        // The place is resolved first, so that the value of a plain assignment is expected to be of its type
+        // (milestone 4 design 3.4).
+        var stackEmpty = context.stackEmpty() && keepsStackEmpty(assignment);
         var target = resolveTarget(assignment.target());
+        var binaryOperator = assignment.operator().binaryOperator();
+        var expected = target == null || binaryOperator != null ? null : target.type();
+        // A Java field's value need not be a script value: it is checked once the place is known.
+        var value = context.withStackEmpty(stackEmpty, () -> expressions.bind(assignment.value(), expected));
         if (target == null) {
             context.requireValue(value);
             return new BoundStatement.ExpressionStatement(
                     new BoundExpression.ErrorExpression(assignment.span()), assignment.span());
         }
-        var binaryOperator = assignment.operator().binaryOperator();
         if (binaryOperator == null) {
             return target.store(checkStoredValue(target, value), assignment.span());
         }

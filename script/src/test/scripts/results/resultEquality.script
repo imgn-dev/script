@@ -1,0 +1,8 @@
+// Two 'Result' values are equal when both are 'Ok' of equal values or both 'Err' of equal errors.
+let first: Result<i32, string> = Ok(1);
+let second: Result<i32, string> = Ok(1);
+let third: Result<i32, string> = Err("1");
+print(first == second); // expect: true
+print(first == third); // expect: false
+print(third == Err("1")); // expect: true
+print(third != Err("2")); // expect: true
