@@ -5,7 +5,8 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// A pattern of a `match` arm, checked against the type of the value it matches (milestone 4 design 4.2).
+/// A pattern of a `match` arm or an `if let`, checked against the type of the value it matches (milestone 4 design
+/// 4.2).
 ///
 /// The patterns that compare the matched value with constants written in the pattern are grouped as [Value], so that
 /// a stage can dispatch on a handful of cases and leave that family to a method of its own.
@@ -16,6 +17,9 @@ public sealed interface BoundPattern {
 
     /// A pattern that compares the matched value with constants: a literal, a range or `null`.
     sealed interface Value extends BoundPattern {}
+
+    /// A pattern that takes the matched value apart and matches its fields: a struct or a variant.
+    sealed interface Structural extends BoundPattern {}
 
     /// `_`: matches every value, or every value but `null` when `nonNull` (design 4.3: at the top of a pattern on a
     /// nullable value).
@@ -72,6 +76,31 @@ public sealed interface BoundPattern {
 
         public Alternatives {
             alternatives = List.copyOf(alternatives);
+        }
+    }
+
+    /// `Point { x, y: 0.0, .. }`: matches a value of the struct `type` whose fields match their patterns.
+    ///
+    /// @param fields every field of the struct, in declaration order, with its pattern: a [Wildcard] matching every
+    ///     value, `null` included, for a field the pattern does not mention
+    record Struct(StructType type, List<BoundFieldPattern> fields, SourceSpan span) implements Structural {
+
+        public Struct {
+            fields = List.copyOf(fields);
+        }
+    }
+
+    /// `Outcome.Hit { damage, .. }`, `Heal(n)`, `Miss`, `Some(p)`, `None`, `Ok(p)`, `Err(p)`: matches a value of
+    /// `type`, a sum type, an `Option` or a `Result`, whose variant has the tag `tag` and whose fields match their
+    /// patterns.
+    ///
+    /// @param fields a pattern for each field of the variant, in declaration order: a [Wildcard] matching every
+    ///     value, `null` included, for a field the pattern does not mention, and for the field of type `()` of
+    ///     `Ok()`
+    record Variant(Type type, int tag, List<BoundPattern> fields, SourceSpan span) implements Structural {
+
+        public Variant {
+            fields = List.copyOf(fields);
         }
     }
 

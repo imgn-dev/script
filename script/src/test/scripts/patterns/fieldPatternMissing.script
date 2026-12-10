@@ -1,0 +1,8 @@
+// A struct pattern mentions every field, or ends with '..': the first field missing in declaration order is named.
+struct Point { x: i32, y: i32, z: i32 }
+fn height(p: Point) -> i32 {
+    return match p {
+        Point { z } => z, // expect error E0274: the pattern of 'Point' does not mention 'x'; add it or '..'
+    };
+}
+print(height(Point { x: 1, y: 2, z: 3 }));

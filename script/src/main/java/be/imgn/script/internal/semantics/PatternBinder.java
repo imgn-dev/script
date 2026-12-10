@@ -9,6 +9,7 @@ import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
 import be.imgn.script.internal.syntax.Pattern;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
+import be.imgn.script.internal.syntax.VariantForm;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,8 +26,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A pattern with an error is reported once, at its first erroneous sub-pattern, and binds as
 /// [BoundPattern.Invalid]; the names it would bind are then variables of the error type, so that their uses in the
-/// arm report nothing more. The patterns that take a value apart (struct, variant, `Some`, `None`, `Ok`, `Err`) are
-/// not bound yet (E0246).
+/// arm report nothing more. A name is bound at most once in a pattern (E0271).
+///
+/// Binding recurses once per level of nesting of the patterns that take a value apart (struct and variant patterns),
+/// through [#bindAt(Pattern, Type, boolean)] and the method that binds their fields, and no deeper.
 final class PatternBinder {
 
     /// The name of the type that `string s` tests for.
@@ -34,6 +37,7 @@ final class PatternBinder {
 
     private final BindingContext context;
     private final ValuePatternBinder values;
+    private final PatternPaths paths;
 
     /// The variables bound so far by the pattern being bound, by name, in written order.
     private SequencedMap<String, LocalVariable> bound = new LinkedHashMap<>();
@@ -45,17 +49,23 @@ final class PatternBinder {
     /// Whether an error was reported in the pattern being bound.
     private boolean failed;
 
+    /// While the pattern of a field of type `()` is bound: the path of its variant, as written, which E0256 names;
+    /// `null` otherwise.
+    private @Nullable String unitFieldHolder;
+
     PatternBinder(BindingContext context) {
         this.context = context;
         this.values = new ValuePatternBinder(context);
+        this.paths = new PatternPaths(context);
     }
 
-    /// Binds `pattern`, the whole pattern of an arm, against a value of type `expected`. The bindings are checked to
-    /// be declarable (E0214, E0215, W0001) but not declared.
+    /// Binds `pattern`, the whole pattern of an arm or an `if let`, against a value of type `expected`. The bindings
+    /// are checked to be declarable (E0214, E0215, W0001) but not declared.
     Result bind(Pattern pattern, Type expected) {
         bound = new LinkedHashMap<>();
         boundByFirstAlternative = null;
         failed = false;
+        unitFieldHolder = null;
         var boundPattern = bindAt(pattern, expected, true);
         if (failed) {
             return new Result(new BoundPattern.Invalid(pattern.span()), erroneousBindings(pattern));
@@ -73,7 +83,8 @@ final class PatternBinder {
             case Pattern.TypePattern typePattern -> bindTypePattern(typePattern, expected);
             case Pattern.PathPattern path -> bindPath(path, expected);
             case Pattern.AlternativePattern alternatives -> bindAlternatives(alternatives, expected, top);
-            case Pattern.StructPattern _, Pattern.VariantPattern _ -> notSupportedYet(pattern);
+            case Pattern.StructPattern struct -> bindStruct(struct, expected);
+            case Pattern.VariantPattern variant -> bindPositional(variant, expected);
         };
         if (boundPattern instanceof BoundPattern.Invalid) {
             failed = true;
@@ -87,10 +98,16 @@ final class PatternBinder {
         return top && expected instanceof NullableType;
     }
 
-    /// Binds a single name: a binding, unless it names a variant, whose patterns are not bound yet.
+    /// Binds a single name: a unit variant if it names a variant of the expected sum type or a built-in variant,
+    /// else a binding (design 4.2, "Names and variants"). A field of type `()` cannot be bound (E0256).
     private BoundPattern bindName(Pattern.BindingPattern name, Type expected, boolean top) {
         if (VariantBinder.isBuiltinVariant(name.name()) || namesVariant(expected, name.name())) {
-            return notSupportedYet(name);
+            return bindUnitVariant(List.of(name.name()), expected, name.span());
+        }
+        var holder = unitFieldHolder;
+        if (holder != null && expected.equals(BuiltinType.UNIT)) {
+            context.report(DiagnosticCode.NO_VALUE_TO_BIND, name.span(), holder, name.name(), holder, holder);
+            return new BoundPattern.Invalid(name.span());
         }
         var nonNull = isNonNullTest(expected, top);
         var type = nonNull ? NullableType.nonNullBase(expected) : expected;
@@ -110,9 +127,14 @@ final class PatternBinder {
     }
 
     /// Returns the variable `name` binds, of type `type`, declared at `span`, and records it as bound; or `null`
-    /// after reporting that it cannot be declared. An alternative after the first binds the same variable as the
-    /// first when its name and type are the same, so that every alternative stores into the same local.
+    /// after reporting that the pattern binds it already (E0271) or that it cannot be declared. An
+    /// alternative after the first binds the same variable as the first when its name and type are the same, so
+    /// that every alternative stores into the same local.
     private @Nullable LocalVariable bindVariable(String name, Type type, SourceSpan span) {
+        if (bound.containsKey(name)) {
+            context.report(DiagnosticCode.NAME_BOUND_TWICE, span, name);
+            return null;
+        }
         var first = boundByFirstAlternative;
         var shared = first == null ? null : first.get(name);
         LocalVariable variable;
@@ -144,7 +166,7 @@ final class PatternBinder {
             return "it does not compare with the constant '" + declaredClass.scriptName() + "." + name + "'";
         }
         var symbol = context.scope().lookup(name);
-        if (symbol instanceof ConstantSymbol || symbol == null && context.isGlobalConstant(name)) {
+        if (symbol instanceof ConstantSymbol || (symbol == null && context.isGlobalConstant(name))) {
             return "it does not compare with the constant '" + name + "'";
         }
         if (symbol == null && context.isGlobalClass(name)) {
@@ -235,14 +257,13 @@ final class PatternBinder {
         return new SourceSpan(end - requireNonNull(pattern.binding()).length(), end);
     }
 
-    /// Binds a path of two or more names: a constant of the expected Java enum (design 4.2, "Qualified paths"). A
-    /// path whose type is a sum type names a variant, whose patterns are not bound yet.
+    /// Binds a path of two or more names (design 4.2, "Qualified paths"): a unit variant if its type part names a sum
+    /// type, else a constant of the expected Java enum.
     private BoundPattern bindPath(Pattern.PathPattern pattern, Type expected) {
         var path = pattern.path();
         var typeName = String.join(".", path.subList(0, path.size() - 1));
-        if (isSumLike(NullableType.nonNullBase(expected))
-                || context.scope().lookup(typeName) instanceof SumTypeSymbol) {
-            return notSupportedYet(pattern);
+        if (context.scope().lookup(typeName) instanceof SumTypeSymbol) {
+            return bindUnitVariant(path, expected, pattern.span());
         }
         var enumClass = expected.isError() ? null : expectedClassNamed(typeName, expected, pattern.span());
         if (enumClass == null) {
@@ -254,6 +275,154 @@ final class PatternBinder {
             return new BoundPattern.Invalid(pattern.span());
         }
         return new BoundPattern.EnumConstant(enumClass, constant, pattern.span());
+    }
+
+    /// Binds a unit variant written as `path`: `Miss`, `None`, `Outcome.Miss`.
+    private BoundPattern bindUnitVariant(List<String> path, Type expected, SourceSpan span) {
+        var target = paths.resolve(path, VariantForm.UNIT, expected, span);
+        return target == null
+                ? new BoundPattern.Invalid(span)
+                : new BoundPattern.Variant(target.type(), target.tag(), List.of(), span);
+    }
+
+    /// Binds `Path { field: pattern, ... }`, a struct or a variant with named fields (design 4.2, "Fields"): each
+    /// field at most once (E0261), and every field unless `..` ends the list (E0274); `x` alone stands for `x: x`.
+    /// The fields the pattern does not mention match every value.
+    private BoundPattern bindStruct(Pattern.StructPattern pattern, Type expected) {
+        var span = pattern.span();
+        var target = paths.resolve(pattern.path(), VariantForm.NAMED, expected, span);
+        if (target == null) {
+            return new BoundPattern.Invalid(span);
+        }
+        var fields = target.fields();
+        var fieldPatterns = new ArrayList<BoundPattern>();
+        for (var index = 0; index < fields.size(); index++) {
+            fieldPatterns.add(new BoundPattern.Wildcard(false, span));
+        }
+        var given = new boolean[fields.size()];
+        for (var fieldPattern : pattern.fields()) {
+            var index = indexOfField(fields, fieldPattern.name());
+            if (!namesFieldNotGiven(target, index, given, fieldPattern)) {
+                failed = true;
+                break;
+            }
+            given[index] = true;
+            fieldPatterns.set(
+                    index, bindAt(patternOf(fieldPattern), fields.get(index).type(), false));
+            if (failed) {
+                break;
+            }
+        }
+        if (!failed && !pattern.rest() && reportedMissingField(target, given, span)) {
+            failed = true;
+        }
+        return failed ? new BoundPattern.Invalid(span) : structuralPattern(target, fieldPatterns, span);
+    }
+
+    /// Returns the index of the field named `name` among `fields`, or `-1` if there is none.
+    private static int indexOfField(List<FieldSymbol> fields, String name) {
+        for (var index = 0; index < fields.size(); index++) {
+            if (fields.get(index).name().equals(name)) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /// Returns whether `fieldPattern` names a field of `target`, the one at `index`, that the pattern has not
+    /// `given` yet; or reports that it names none (E0230) or one already given (E0261).
+    private boolean namesFieldNotGiven(
+            PatternPaths.Target target, int index, boolean[] given, Pattern.FieldPattern fieldPattern) {
+        if (index < 0) {
+            context.report(
+                    DiagnosticCode.MEMBER_NOT_FOUND, fieldPattern.nameSpan(), target.path(), fieldPattern.name());
+            return false;
+        }
+        if (given[index]) {
+            context.report(DiagnosticCode.FIELD_GIVEN_TWICE, fieldPattern.nameSpan(), fieldPattern.name());
+            return false;
+        }
+        return true;
+    }
+
+    /// Returns the pattern of a field: the one written, or the name of the field for the shorthand `x`.
+    private static Pattern patternOf(Pattern.FieldPattern fieldPattern) {
+        var pattern = fieldPattern.pattern();
+        return pattern == null ? new Pattern.BindingPattern(fieldPattern.name(), fieldPattern.nameSpan()) : pattern;
+    }
+
+    /// Reports, at `span`, the first field of `target` in declaration order that is not `given` (E0274), and
+    /// returns whether there is one.
+    private boolean reportedMissingField(PatternPaths.Target target, boolean[] given, SourceSpan span) {
+        for (var index = 0; index < given.length; index++) {
+            if (!given[index]) {
+                var field = target.fields().get(index);
+                context.report(DiagnosticCode.PATTERN_FIELD_MISSING, span, target.path(), field.name());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Returns the pattern matching `target`, a struct or a variant, whose fields in declaration order match
+    /// `fieldPatterns`.
+    private static BoundPattern structuralPattern(
+            PatternPaths.Target target, List<BoundPattern> fieldPatterns, SourceSpan span) {
+        if (!(target.type() instanceof StructType structType)) {
+            return new BoundPattern.Variant(target.type(), target.tag(), fieldPatterns, span);
+        }
+        var fields = new ArrayList<BoundFieldPattern>();
+        for (var index = 0; index < fieldPatterns.size(); index++) {
+            fields.add(new BoundFieldPattern(target.fields().get(index), fieldPatterns.get(index)));
+        }
+        return new BoundPattern.Struct(structType, fields, span);
+    }
+
+    /// Binds `Path(pattern, ...)`, a variant with positional fields: one pattern per field (E0273). `Some()`, `Ok()`
+    /// and `Err()` match a field of type `()`, which `Ok(_)` also matches but which no name can bind (E0256, design
+    /// 3.7).
+    private BoundPattern bindPositional(Pattern.VariantPattern pattern, Type expected) {
+        var span = pattern.span();
+        var target = paths.resolve(pattern.path(), VariantForm.POSITIONAL, expected, span);
+        if (target == null || !hasPatternPerField(target, pattern.arguments(), span)) {
+            return new BoundPattern.Invalid(span);
+        }
+        var fields = target.fields();
+        var arguments = pattern.arguments();
+        var fieldPatterns = new ArrayList<BoundPattern>();
+        var outerHolder = unitFieldHolder;
+        for (var index = 0; index < arguments.size() && !failed; index++) {
+            var fieldType = fields.get(index).type();
+            unitFieldHolder = fieldType.equals(BuiltinType.UNIT) ? target.path() : null;
+            fieldPatterns.add(bindAt(arguments.get(index), fieldType, false));
+        }
+        unitFieldHolder = outerHolder;
+        if (arguments.isEmpty() && !fields.isEmpty()) {
+            fieldPatterns.add(new BoundPattern.Wildcard(false, span));
+        }
+        return failed
+                ? new BoundPattern.Invalid(span)
+                : new BoundPattern.Variant(target.type(), target.tag(), fieldPatterns, span);
+    }
+
+    /// Returns whether `arguments` give one pattern per field of `target`, or none for a single field of type `()`;
+    /// or reports that they do not: E0210 for `Some()`, `Ok()` or `Err()` on a field of another type, as for their
+    /// constructions, and E0273 otherwise.
+    private boolean hasPatternPerField(PatternPaths.Target target, List<Pattern> arguments, SourceSpan span) {
+        var fields = target.fields();
+        if (arguments.size() == fields.size()) {
+            return true;
+        }
+        var fieldType = fields.size() == 1 ? fields.getFirst().type() : null;
+        if (arguments.isEmpty() && BuiltinType.UNIT.equals(fieldType)) {
+            return true;
+        }
+        if (arguments.isEmpty() && fieldType != null && !(target.type() instanceof SumType)) {
+            reportMismatch(fieldType.displayName(), BuiltinType.UNIT, span);
+            return false;
+        }
+        context.report(DiagnosticCode.PATTERN_FIELD_COUNT, span, target.path(), fields.size(), arguments.size());
+        return false;
     }
 
     /// Returns the declared class `typeName` names when it is the class of the values of type `expected`, or `null`
@@ -271,17 +440,12 @@ final class PatternBinder {
         return namedClass;
     }
 
-    /// Returns whether `type` is a sum type, an `Option` or a `Result`, whose values are matched by variants.
-    private static boolean isSumLike(Type type) {
-        return type instanceof SumType || type instanceof OptionType || type instanceof ResultType;
-    }
-
     /// Returns whether `name` names a type in scope that is not a declared class: a type of the module, or a built-in
     /// type.
     private boolean namesType(String name) {
         var predeclared = PredeclaredNames.lookup(name);
         return context.scope().lookup(name) instanceof TypeSymbol
-                || predeclared != null && predeclared.kind() == NameKind.TYPE;
+                || (predeclared != null && predeclared.kind() == NameKind.TYPE);
     }
 
     /// Returns whether `constant` is a constant of `declaredClass`, a Java enum, that scripts can see: an enum
@@ -394,11 +558,6 @@ final class PatternBinder {
         return "'" + name + "' is not bound in every alternative";
     }
 
-    private BoundPattern notSupportedYet(Pattern pattern) {
-        context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, pattern.span());
-        return new BoundPattern.Invalid(pattern.span());
-    }
-
     /// Reports a pattern of the type named `patternType` on a value of type `expected` (E0210, the pattern's type
     /// first).
     private void reportMismatch(String patternType, Type expected, SourceSpan span) {
@@ -408,7 +567,7 @@ final class PatternBinder {
     /// Returns a variable of the error type for each name that `pattern`, which has an error, would bind, once each,
     /// in written order: a name that may be declared, neither a predeclared name nor a type of the module, and
     /// not a built-in variant. It walks the syntax with an explicit stack rather than by recursion.
-    private List<LocalVariable> erroneousBindings(Pattern pattern) {
+    List<LocalVariable> erroneousBindings(Pattern pattern) {
         var variables = new LinkedHashMap<String, LocalVariable>();
         var pending = new ArrayDeque<Pattern>();
         pending.push(pattern);

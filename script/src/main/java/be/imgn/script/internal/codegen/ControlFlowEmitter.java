@@ -105,6 +105,7 @@ final class ControlFlowEmitter {
             }
             case BoundCondition.NonNullMatch match -> emitNonNullArm(match, arm.block(), next);
             case BoundCondition.ResultMatch match -> emitResultArm(match, arm.block(), next);
+            case BoundCondition.PatternMatch match -> throw new IllegalStateException("not lowered: " + match);
         }
     }
 

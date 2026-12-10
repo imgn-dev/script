@@ -1,0 +1,4 @@
+// Over a mapped call, 'if let' binds only 'Ok' or 'Err' around a name or '_': any other pattern is not supported
+// until mapped calls can be used as values.
+// setup: class Quests map parse: BadInputException
+if let Ok(5) = Quests.parse("5") { } // expect error E0246: this pattern is not supported until milestone 4

@@ -568,18 +568,14 @@ let n = counter.asLong();
 
 ### E0246
 
-`this pattern is not supported until milestone 4`: the parser accepts every pattern of milestone 4, but the binder
-does not bind every one yet. In a `match`, the patterns that take a value apart are reported: a struct pattern
-(`Point { x, .. }`), a variant pattern, qualified or not (`Outcome.Heal(n)`, `Miss`, `Outcome.Miss`), and `Some`,
-`None`, `Ok` and `Err`; so is every arm of a `match` over a mapped Java call, whose scrutinee is still checked and is
-not E0248. The pattern of an `if let` is a name, `_`, or `Ok` or `Err` around a name or `_` (`if let Ok(amount) =
-...`); any other pattern (a literal, a range, `null`, a dotted path, a struct or variant with braces, alternatives, a
-Java type pattern, several positional sub-patterns, another name before parentheses, or another sub-pattern of `Ok`
-and `Err`) is reported, and its `if let` binds nothing. An `if let` over an `Option`, or over a `Result` that is not
-the value of a mapped Java call, is reported too, whatever its pattern.
+`this pattern is not supported until milestone 4`: the patterns over the value of a mapped Java call are not bound
+until such calls can be used as values. Every arm of a `match` over a mapped call is reported (its scrutinee is still
+checked, and is not E0248). An `if let` over a mapped call binds `Ok` or `Err` around a name or `_` (`if let
+Ok(amount) = ...`); a name or `_` alone is E0210, and any other pattern is reported, the names it would bind having
+no type.
 
 ```
-if let 0 = count { print("none"); }
+if let Ok(5) = Quests.parse("5") { }
 ```
 
 ### E0247
@@ -696,8 +692,9 @@ print(i32.fromLong(count));
 
 ### E0256
 
-`'launch' returns no value, so 'Ok' can only match '_'`: a mapped method without a result (`void` in Java) has no
-value for `Ok` to bind. Match its success with `Ok(_)`.
+`'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'`: the field of `Ok`, `Err` or `Some` has
+the type `()` (a `Result<(), E>`, an `Option<()>`, or a mapped method without a result, `void` in Java), which holds
+no value for a name to bind. Match it with `_`, or with nothing between the parentheses.
 
 ```
 if let Ok(nothing) = quests.launch(1) { }
@@ -747,7 +744,7 @@ let p = Point { x: 0 };
 
 ### E0261
 
-`field 'x' is given twice`: a construction gives each field at most once.
+`field 'x' is given twice`: a construction, or a struct or named-variant pattern, gives each field at most once.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -793,6 +790,15 @@ difference: a name one of them does not bind, or `'x' has type 'Hero' in one alt
 match named { Hero x | Villain x => print(x.name()), _ => {} }
 ```
 
+### E0271
+
+`'x' is bound twice in this pattern`: a pattern binds each name once, since the arm could not tell which value the
+name means. Alternatives are not concerned: each binds the same names (E0270).
+
+```
+match point { Point { x, y: x } => print(x) }
+```
+
 ### E0272
 
 `this range matches no value`: a range pattern must contain a value. `5..5` and `"a".."a"` exclude their only value,
@@ -800,6 +806,24 @@ match named { Hero x | Villain x => print(x.name()), _ => {} }
 
 ```
 match n { 5..5 => print("five"), _ => {} }
+```
+
+### E0273
+
+`'Shape.Rectangle' has 2 fields, but the pattern gives 1`: a positional variant pattern gives one pattern per field,
+in declaration order; `_` matches a field that does not matter.
+
+```
+match shape { Shape.Rectangle(w) => print(w), _ => {} }
+```
+
+### E0274
+
+`the pattern of 'Point' does not mention 'x'; add it or '..'`: a struct or named-variant pattern lists every field,
+or ends with `..` to match the others whatever their values. The first field missing in declaration order is named.
+
+```
+match point { Point { y } => print(y) }
 ```
 
 ### E0275
@@ -830,6 +854,10 @@ with: braces for named fields, parentheses for positional fields (`variant 'Heal
 'Outcome.Heal(...)'`), and nothing for a unit variant (`variant 'Miss' has no fields; write
 'Outcome.Miss'`). The variants of `Option` and `Result` likewise: `Some`, `Ok` and `Err` with parentheses, `None`
 alone (`variant 'None' has no fields; write 'None'`).
+
+A pattern names a variant in the same form, the path as written (`variant 'Hit' has named fields; write 'Hit {
+... }'`), so a variant with fields is never matched by its name alone, and a struct pattern has only the named form:
+`'Point' is a struct; write 'Point { ... }'`.
 
 ```
 enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }

@@ -1,0 +1,9 @@
+// A struct or named-variant pattern gives each field at most once.
+struct Point { x: i32, y: i32 }
+fn first(p: Point) -> i32 {
+    return match p {
+        Point { x, x: 0, .. } => x, // expect error E0261: field 'x' is given twice
+        _ => 0,
+    };
+}
+print(first(Point { x: 1, y: 2 }));

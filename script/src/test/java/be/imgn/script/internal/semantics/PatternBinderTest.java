@@ -22,11 +22,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/// The binding of `match` and of the patterns that do not take a value apart (milestone 4 design 4.2 to 4.4).
+/// The binding of `match` and of its patterns (milestone 4 design 4.2 to 4.4).
 class PatternBinderTest {
 
     private static final GlobalScope GLOBALS =
             TypeFixtures.scopeDeclaring(NAMED, ENTITY, HERO, VILLAIN, SIBLING, COMPASS);
+
+    private static final String OK_HOLDS_NO_VALUE =
+            "'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'";
+
+    /// A struct and a sum type, declared before the function under test.
+    private static final String STRUCTURES = """
+            struct Point { x: i32, y: i32 }
+            enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
+            """;
 
     private List<Diagnostic> diagnostics = List.of();
 
@@ -73,6 +82,80 @@ class PatternBinderTest {
 
         assertThat(diagnostics).isEmpty();
         assertThat(describe(firstArm(module).pattern())).isEqualTo(bound);
+    }
+
+    /// The patterns that take a value apart bind against the scrutinee's type: a struct lists every field in
+    /// declaration order, those the pattern does not mention as wildcards; a single name that names a variant
+    /// of the expected sum type is that variant; inside a structure, a name binds its position's own type, `T?`
+    /// included (design 4.2, 4.3).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "Point ~ Point { x, .. } ~ Point { x = x: i32, y = _ }",
+                "Point ~ Point { y: 0, x } ~ Point { x = x: i32, y = i32 0 }",
+                "Outcome ~ Miss ~ Miss",
+                "Outcome ~ Outcome.Miss ~ Miss",
+                "Outcome ~ Heal(n) ~ Heal(n: i32)",
+                "Outcome ~ Outcome.Hit { critical: true, .. } ~ Hit(_, bool true)",
+                "Outcome ~ Hit { damage, critical } ~ Hit(damage: i32, critical: bool)",
+                "Option<i32> ~ Some(1..=5) ~ Some(i32 1..=5)",
+                "Option<i32> ~ None ~ None",
+                "Option<()> ~ Some() ~ Some(_)",
+                "Result<(), string> ~ Ok(_) ~ Ok(_)",
+                "Result<i32, string> ~ Err(e) ~ Err(e: string)",
+                "Option<Entity?> ~ Some(e) ~ Some(e: Entity?)",
+                "Option<Entity?> ~ Some(Hero h) ~ Some(Hero h: Hero)",
+                "Option<Point> ~ Some(Point { x: 1, y }) ~ Some(Point { x = i32 1, y = y: i32 })",
+                "Option<Outcome> ~ Some(Miss) | None ~ Some(Miss) | None"
+            })
+    void aStructuralPatternIsBoundAgainstTheTypeOfTheScrutinee(String type, String pattern, String bound) {
+        var module = check(STRUCTURES + "fn f(value: " + type + ") { match value { " + pattern + " => {} _ => {} } }");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(describe(firstArm(module).pattern())).isEqualTo(bound);
+    }
+
+    /// A pattern that takes a value apart reports its first error only, and the names it would bind, the field
+    /// shorthands included, have the error type.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            quoteCharacter = '"',
+            value = {
+                "Point ~ Point { x, z } ~ E0230 ~ 'Point' has no member 'z'",
+                "Point ~ Point { x, x: 1 } ~ E0261 ~ field 'x' is given twice",
+                "Point ~ Point { x: 1 } ~ E0274 ~ the pattern of 'Point' does not mention 'y'; add it or '..'",
+                "Point ~ Point { x, y: x } ~ E0271 ~ 'x' is bound twice in this pattern",
+                "Point ~ Point(x, y) ~ E0278 ~ 'Point' is a struct; write 'Point { ... }'",
+                "Point ~ Outcome.Miss ~ E0210 ~ expected a value of type 'Outcome', found 'Point'",
+                "Outcome ~ Heal(x, y) ~ E0273 ~ 'Heal' has 1 fields, but the pattern gives 2",
+                "Outcome ~ Heal() ~ E0273 ~ 'Heal' has 1 fields, but the pattern gives 0",
+                "Outcome ~ Outcome.Hit ~ E0278 ~ variant 'Hit' has named fields; write 'Outcome.Hit { ... }'",
+                "Outcome ~ Miss(x) ~ E0278 ~ variant 'Miss' has no fields; write 'Miss'",
+                "Outcome ~ Point { x, .. } ~ E0210 ~ expected a value of type 'Point', found 'Outcome'",
+                "Outcome ~ Outcome.West ~ E0230 ~ 'Outcome' has no member 'West'",
+                "Outcome ~ Shape.Rectangle(x) ~ E0229 ~ unknown type 'Shape'",
+                "Option<i32> ~ Some ~ E0278 ~ variant 'Some' has positional fields; write 'Some(...)'",
+                "Option<i32> ~ None() ~ E0278 ~ variant 'None' has no fields; write 'None'",
+                "Option<i32> ~ Some() ~ E0210 ~ expected a value of type 'i32', found '()'",
+                "Option<i32> ~ Ok(x) ~ E0210 ~ expected a value of type 'Result', found 'Option<i32>'",
+                "Result<(), string> ~ Ok(x) ~ E0256 ~ " + OK_HOLDS_NO_VALUE,
+                "Result<(), string> ~ Ok(x | y) ~ E0256 ~ " + OK_HOLDS_NO_VALUE,
+                "Option<Point> ~ Some(Point { x, y }) | Some(Point { x, .. }) ~ E0270 ~ "
+                        + "the alternatives of this pattern bind different names or types: "
+                        + "'y' is not bound in every alternative"
+            })
+    void aStructuralPatternReportsItsFirstError(String type, String pattern, String code, String message) {
+        var module = check(STRUCTURES + "fn f(value: " + type + ") { match value { " + pattern + " => {} _ => {} } }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple(code, message));
+        var arm = firstArm(module);
+        assertThat(arm.pattern()).isInstanceOf(BoundPattern.Invalid.class);
+        assertThat(arm.bindings())
+                .allSatisfy(binding -> assertThat(binding.type()).isEqualTo(BuiltinType.ERROR));
     }
 
     /// The bindings of a pattern are immutable locals in scope in the guard and the body of their arm only.
@@ -219,7 +302,23 @@ class PatternBinderTest {
                 alternatives.alternatives().forEach(alternative -> joiner.add(describe(alternative)));
                 yield joiner.toString();
             }
+            case BoundPattern.Structural structural -> describeStructural(structural);
             case BoundPattern.Invalid _ -> "invalid";
+        };
+    }
+
+    private static String describeStructural(BoundPattern.Structural structural) {
+        var fields = new StringJoiner(", ");
+        return switch (structural) {
+            case BoundPattern.Struct struct -> {
+                struct.fields().forEach(field -> fields.add(field.field().name() + " = " + describe(field.pattern())));
+                yield struct.type().displayName() + " { " + fields + " }";
+            }
+            case BoundPattern.Variant variant -> {
+                variant.fields().forEach(field -> fields.add(describe(field)));
+                var name = BuiltinVariants.nameOf(variant.type(), variant.tag());
+                yield variant.fields().isEmpty() ? name : name + "(" + fields + ")";
+            }
         };
     }
 

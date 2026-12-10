@@ -1,5 +1,5 @@
 // A mapped call is a valid 'match' scrutinee, as for 'if let': it is not reported as an unmatched result, only the
-// arm patterns are, which are not bound yet.
+// arm patterns are, which are not bound until mapped calls can be used as values.
 // setup: class Quests map find: NotFoundException
 let quests = new Quests(1);
 match quests.find("dragon") {

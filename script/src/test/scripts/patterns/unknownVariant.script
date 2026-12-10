@@ -1,0 +1,10 @@
+// A variant pattern names a variant of the matched sum type.
+enum Direction { North, South }
+fn turn(direction: Direction) -> i32 {
+    return match direction {
+        Direction.West => 1, // expect error E0230: 'Direction' has no member 'West'
+        East(speed) => speed, // expect error E0230: 'Direction' has no member 'East'
+        _ => 0,
+    };
+}
+print(turn(Direction.North));

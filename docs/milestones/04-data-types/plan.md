@@ -1110,6 +1110,8 @@ is step 13). **Read:** as step 11.
     variant with fields written bare is E0278 (`variant 'Hit' has named fields; write 'Hit { ... }'`, the path as
     written). `Some`, `None`, `Ok`, `Err` are never bindings: on a type that is not `Option`/`Result` they are E0210.
   - Qualified paths and bare variant names of the expected sum type; E0230 for an unknown variant.
+  - The paths of structural patterns are resolved by `PatternPaths`, with the wordings of amendment 12 for the paths
+    that name no struct or variant of the expected type.
   - Struct and named-variant patterns: each field once (E0261), all fields or `..` (E0274 names the first missing one
     in declaration order), `x` alone is `x: x`, E0230 for an unknown field. Positional variants: one sub-pattern per
     field (E0273). A struct pattern on a sum type, or a positional pattern on a struct, is E0278 with the right form.
@@ -1130,9 +1132,11 @@ is step 13). **Read:** as step 11.
 
 **Tests.**
 
-- `CheckerTest`: bound structural patterns, wildcards for unmentioned fields, variant names resolved by expected type.
+- `PatternBinderTest` (amendment 12): bound structural patterns, wildcards for unmentioned fields, variant names
+  resolved by expected type, and each structural error.
 - Scripts `patterns/`: `fieldPatternGivenTwice` (E0261), `nameBoundTwice` (E0271), `fieldPatternMissing` (E0274),
-  `positionalFieldCount` (E0273), `variantWrittenBare` (E0278), `structPatternOnEnum` (E0278), `someOnNonOption`
+  `positionalFieldCount` (E0273), `variantWrittenBare` (E0278), `structPatternOnEnum` (E0278),
+  `positionalPatternOnStruct` (E0278), `someOnNonOption`
   (E0210), `unknownVariant` (E0230), `unitPositionBound` (E0256 for `Some(x)` on `Option<()>`). `java/results/matchOnMappedCall` (E0246 until step
   20), `java/results/ifLetPatternOnMappedCall` (`if let Ok(5) = Quests.parse("5")`: E0246 until step 20).
   `results/ifLetOnScriptResult` (step 8) and `patterns/structuralPatternNotYet` (step 11) are deleted; step 16 adds
@@ -2814,3 +2818,35 @@ every value form.
     - **Tests.** The bound-pattern tests are in `PatternBinderTest` rather than `CheckerTest` (whose step-10 `match`
       test is removed), with an enum fixture `TypeFixtures.Compass`; `match/hiddenEnumConstant` covers a constant
       hidden by the class declaration.
+12. **Structural patterns and the general `if let` (step 12).**
+    - **Bound nodes.** `BoundPattern.Struct` and `Variant` form the sealed group `BoundPattern.Structural`;
+      `BoundFieldPattern` is a public record of its own. `Ok()`, `Err()` and `Some()` on a field of type `()` bind
+      as a `Variant` whose one field pattern is a wildcard. `BoundCondition.PatternMatch` carries its `span` (the
+      `if let`'s condition); `Lowerer.lowerCondition` (used by `ResultLocals` too) and `ControlFlowEmitter` reject
+      it with `not lowered` until step 16.
+    - **Paths** (`PatternPaths`). A single name is, in order: a built-in variant (E0210 `'Option'` or `'Result'` on
+      another type); a variant of the expected sum type; a struct (E0210 if the value is not of it); an unknown
+      variant of the expected sum type (E0230 `'Outcome' has no member 'Point'`). Otherwise a sum type's name is
+      E0210 with that name, a name in braces or one that names any other type is E0229 (`Point { .. }` with no such
+      struct, as type patterns do), and a name in parentheses that names nothing is E0210 with that name
+      (`expected a value of type 'Hit', found 'string?'`, design 13.3's `Hit(a, b)`). A longer path whose type part
+      is no sum type is E0229 with the type part. Every report is on the whole pattern; a struct or sum type with an
+      error, or a value of the error type, reports nothing.
+    - **Wordings.** E0273, E0274 and E0230 for an unknown field name the path as written (`'Heal' has 1 fields, but
+      the pattern gives 2`, `the pattern of 'Point' does not mention 'y'; ...`); E0274 is on the whole pattern,
+      E0230 and E0261 on the field's name. `Some()`, `Ok()` and `Err()` on a field that is not `()` are E0210
+      (`expected a value of type 'i32', found '()'`), as their constructions are; `Heal()` on a declared variant is
+      E0273. E0256 also covers a name inside alternatives directly in a `()` field (`Ok(x | y)`). The constant
+      `OK_OF_VOID` is renamed `NO_VALUE_TO_BIND`.
+    - **`if let`.** Form (a) excludes a name of a built-in variant and a name of a variant of the scrutinee's sum
+      type, which are variant patterns; form (b) excludes a built-in variant's name as its inner pattern. The
+      pattern of a `PatternMatch` is bound in a scope of its own, so that its bindings are checked against the
+      scope of the arm's block (E0214, W0001), and declared there without a second check. An `if let` over a mapped
+      call whose pattern is E0246 is a `PatternMatch` with an `Invalid` pattern, the names it would bind having the
+      error type. E0210 for `Ok(p)` or `Err(p)` on a value that is no `Result` is now reported on the pattern rather
+      than on the scrutinee (the files that pin it check lines only).
+    - **Tests.** The structural binding tests are in `PatternBinderTest`; the `if let` forms by meaning are in
+      `CheckerTest` (`anIfLetKeepsMilestoneThreesFormsByMeaning`), which also replaces the two E0246 tests of
+      step 10 by the errors the patterns now get. `patterns/positionalPatternOnStruct` covers E0278's struct form.
+      `CompilerStackTest` gets no `match` case: no `match` compiles before step 16, which should add one (binding a
+      nested structural pattern costs two frames per level: `bindAt` and the struct or positional method).

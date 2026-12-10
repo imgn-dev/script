@@ -1,8 +1,11 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// The condition of an arm of a bound `if`: a `bool` expression, or the test of an `if let` (milestone 3 design 4.6).
+/// The condition of an arm of a bound `if`: a `bool` expression, or the test of an `if let` (milestone 3 design 4.6,
+/// milestone 4 design 4.5).
 ///
 /// Every condition starts by evaluating its [#head()], once; whether the arm is taken depends on that value only. So
 /// the completion analysis and lowering treat a condition through its head, as they treat a `bool` condition.
@@ -14,7 +17,8 @@ public sealed interface BoundCondition {
     /// Returns this condition with `head` in place of its head, for lowering.
     BoundCondition withHead(BoundExpression head);
 
-    /// Returns the variable the condition binds for its arm's block, or `null` if it binds none.
+    /// Returns the variable a condition of milestone 3 binds for its arm's block, or `null` if it binds none; a
+    /// [PatternMatch] lists its own.
     default @Nullable LocalVariable binding() {
         return null;
     }
@@ -73,6 +77,26 @@ public sealed interface BoundCondition {
         @Override
         public BoundCondition withHead(BoundExpression head) {
             return new ResultMatch(head, variant, binding, mapping);
+        }
+    }
+
+    /// `if let pattern = head` with any pattern but milestone 3's forms, which [NonNullMatch] and [ResultMatch] bind
+    /// (milestone 4 design 4.5): the arm is taken when the value of `head` matches `pattern`.
+    ///
+    /// @param head the scrutinee
+    /// @param pattern the pattern, [BoundPattern.Invalid] after an error
+    /// @param bindings the immutable variables the pattern binds, in written order, in scope in the arm's block
+    /// @param span the span of the condition, from `let` to the end of the scrutinee
+    record PatternMatch(BoundExpression head, BoundPattern pattern, List<LocalVariable> bindings, SourceSpan span)
+            implements BoundCondition {
+
+        public PatternMatch {
+            bindings = List.copyOf(bindings);
+        }
+
+        @Override
+        public BoundCondition withHead(BoundExpression head) {
+            return new PatternMatch(head, pattern, bindings, span);
         }
     }
 

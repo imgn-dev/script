@@ -981,39 +981,82 @@ class CheckerTest {
                         new Dependency("gold", new VariableSignature(BuiltinType.I32, false)));
     }
 
+    /// `if let` accepts every pattern (milestone 4 design 4.5); one that cannot match the scrutinee is reported once,
+    /// on the pattern.
     @ParameterizedTest
-    @CsvSource(
-            delimiterString = " ~ ",
-            value = {
-                "1",
-                "a.b",
-                "Some(y)",
-                "Ok(y) | Err(y)",
-                "Point { y, .. }",
-                "Hero hero",
-                "Ok(1)",
-                "Ok()",
-                "Ok(a, b)"
-            })
-    void anIfLetPatternBeyondMilestoneThreesIsNotSupportedYet(String pattern) {
+    @CsvSource({
+        "1, E0210",
+        "a.b, E0229",
+        "Some(y), E0210",
+        "Ok(y) | Err(y), E0210",
+        "'Point { y, .. }', E0229",
+        "Hero hero, E0229",
+        "Ok(1), E0210",
+        "Ok(), E0210",
+        "'Ok(a, b)', E0210"
+    })
+    void anIfLetPatternThatCannotMatchItsScrutineeIsReportedOnce(String pattern, String code) {
         check("let x: string? = \"a\";\nif let " + pattern + " = x { }");
 
         assertThat(diagnostics).singleElement().satisfies(diagnostic -> {
-            assertThat(diagnostic.code()).isEqualTo("E0246");
+            assertThat(diagnostic.code()).isEqualTo(code);
             assertThat(diagnostic.location().line()).isEqualTo(2);
             assertThat(diagnostic.location().column()).isEqualTo(8);
         });
     }
 
     @Test
-    void theScrutineeOfAnUnsupportedIfLetPatternIsStillBound() {
+    void thePatternOfAnIfLetOverAnErroneousScrutineeReportsNothing() {
         check("if let 1 = missing { }");
 
         assertThat(diagnostics)
                 .extracting(Diagnostic::code, Diagnostic::message)
-                .containsExactlyInAnyOrder(
-                        tuple("E0246", "this pattern is not supported until milestone 4"),
-                        tuple("E0201", "unknown name 'missing'"));
+                .containsExactly(tuple("E0201", "unknown name 'missing'"));
+    }
+
+    /// `if let Ok(x) = r` over a stored `Result` is a general pattern match; over a mapped call, it keeps milestone
+    /// 3's test of the call's outcome. A name over a nullable value keeps milestone 3's test for `null`.
+    @Test
+    void anIfLetKeepsMilestoneThreesFormsByMeaning() {
+        var module = check("""
+                fn f(lookup: Lookup, stored: Result<i32, string>, box: Box?) {
+                    if let Ok(x) = stored { }
+                    if let Ok(found) = lookup.find(1) { }
+                    if let b = box { }
+                }
+                """, MemberFixtures.mappingScope());
+
+        assertThat(diagnostics).isEmpty();
+        var conditions = module.functions().getFirst().body().statements().stream()
+                .map(statement ->
+                        ((BoundStatement.If) statement).arms().getFirst().condition())
+                .toList();
+        var patternMatch = (BoundCondition.PatternMatch) conditions.getFirst();
+        var okPattern = (BoundPattern.Variant) patternMatch.pattern();
+        assertThat(okPattern.type()).isEqualTo(new ResultType(BuiltinType.I32, BuiltinType.STRING));
+        assertThat(okPattern.tag()).isEqualTo(BuiltinVariants.OK_TAG);
+        assertThat(patternMatch.bindings()).singleElement().satisfies(binding -> {
+            assertThat(binding.name()).isEqualTo("x");
+            assertThat(binding.type()).isEqualTo(BuiltinType.I32);
+        });
+        assertThat(conditions.get(1)).isInstanceOf(BoundCondition.ResultMatch.class);
+        assertThat(conditions.get(2)).isInstanceOf(BoundCondition.NonNullMatch.class);
+    }
+
+    /// The variables an `if let` pattern binds are in scope in its arm's block only.
+    @Test
+    void theBindingsOfAnIfLetPatternAreInScopeInItsBlockOnly() {
+        check("""
+                struct Point { x: i32, y: i32 }
+                fn f(o: Option<Point>) -> i32 {
+                    if let Some(Point { x, y }) = o {
+                        return x + y;
+                    }
+                    return x;
+                }
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("unknown name 'x'");
     }
 
     private BoundModule check(String text) {

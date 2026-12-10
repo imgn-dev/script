@@ -11,17 +11,14 @@ import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
-/// Binds the conditions of `if` arms: a `bool` expression, or `let pattern = scrutinee` (milestone 3 design 4.6),
-/// whose binding is declared for the arm's block only. The statement and expression binders bind an arm in two calls,
-/// [#bind(IfCondition)] then [#bindBlock(BoundCondition, Block, Function)], so that each can note in between what the
-/// condition means for the reachability of the block.
+/// Binds the conditions of `if` arms: a `bool` expression, or `let pattern = scrutinee` (milestone 3 design 4.6,
+/// milestone 4 design 4.5), whose bindings are declared for the arm's block only. The statement and expression
+/// binders bind an arm in two calls, [#bind(IfCondition)] then [#bindBlock(BoundCondition, Block, Function)], so that
+/// each can note in between what the condition means for the reachability of the block.
 final class IfConditionBinder {
 
     /// The name of the hidden variable that holds the value of an `if let` scrutinee.
     private static final String SCRUTINEE_NAME = "scrutinee";
-
-    /// How a type mismatch names the type `Ok` and `Err` patterns match.
-    private static final String RESULT_TYPE_NAME = "Result";
 
     /// How a type mismatch names the type a name or `_` pattern matches: any nullable type.
     private static final String NULLABLE_TYPE_NAME = "T?";
@@ -34,14 +31,16 @@ final class IfConditionBinder {
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
+    private final PatternBinder patterns;
 
     IfConditionBinder(BindingContext context, ExpressionBinder expressions) {
         this.context = context;
         this.expressions = expressions;
+        this.patterns = new PatternBinder(context);
     }
 
-    /// Binds the condition of an arm. The variable an `if let` binds is created here but declared by
-    /// [#bindBlock(BoundCondition, Block, Function)], so that the scrutinee cannot see it: `if let hero = hero`
+    /// Binds the condition of an arm. The variables an `if let` binds are created here but declared by
+    /// [#bindBlock(BoundCondition, Block, Function)], so that the scrutinee cannot see them: `if let hero = hero`
     /// reads an outer `hero`.
     BoundCondition bind(IfCondition condition) {
         return switch (condition) {
@@ -53,15 +52,14 @@ final class IfConditionBinder {
     }
 
     /// Binds the block of an arm whose condition is `condition` with `blockBinder`, in a scope of its own where the
-    /// variable the condition binds, if any, is declared.
+    /// variables the condition binds, if any, are declared.
     BoundBlock bindBlock(BoundCondition condition, Block block, Function<Block, BoundBlock> blockBinder) {
-        var binding = condition.binding();
-        if (binding == null) {
+        if (!bindsVariables(condition)) {
             return blockBinder.apply(block);
         }
         context.enterScope();
         try {
-            declare(binding);
+            declareBindings(condition);
             return blockBinder.apply(block);
         } finally {
             context.exitScope();
@@ -72,81 +70,112 @@ final class IfConditionBinder {
     /// [#bindBlock(BoundCondition, Block, Function)] does, where a value of type `expected` is expected, if not
     /// `null` ([StatementBinder#bindValueBlock(Block, Type)]).
     BoundBlock bindValueBlock(BoundCondition condition, Block block, @Nullable Type expected) {
-        var binding = condition.binding();
-        if (binding == null) {
+        if (!bindsVariables(condition)) {
             return expressions.statements().bindValueBlock(block, expected);
         }
         context.enterScope();
         try {
-            declare(binding);
+            declareBindings(condition);
             return expressions.statements().bindValueBlock(block, expected);
         } finally {
             context.exitScope();
         }
     }
 
-    private void declare(LocalVariable binding) {
-        if (context.checkDeclarable(binding.name(), binding.declarationSpan())) {
+    private static boolean bindsVariables(BoundCondition condition) {
+        return condition instanceof BoundCondition.PatternMatch match
+                ? !match.bindings().isEmpty()
+                : condition.binding() != null;
+    }
+
+    /// Declares the variables `condition` binds in the current scope. Those of a pattern were checked to be
+    /// declarable when it was bound; that of a condition of milestone 3 is checked here.
+    private void declareBindings(BoundCondition condition) {
+        if (condition instanceof BoundCondition.PatternMatch match) {
+            for (var binding : match.bindings()) {
+                context.scope().declare(binding);
+            }
+            return;
+        }
+        var binding = condition.binding();
+        if (binding != null && context.checkDeclarable(binding.name(), binding.declarationSpan())) {
             context.scope().declare(binding);
         }
     }
 
-    /// Binds `let pattern = scrutinee`. The scrutinee must have a value, or be a call that maps exceptions to
-    /// results; a pattern that cannot match it is reported, and its binding, if any, gets the error type, so that
-    /// its uses report nothing more. Only milestone 3's patterns are bound yet: a name, `_`, and `Ok` or `Err`
-    /// around a name or `_`. Any other pattern is reported (E0246) and binds nothing; so is a script `Option` or
-    /// `Result` value, whatever the pattern: their patterns come later in milestone 4.
+    /// Binds `let pattern = scrutinee` (milestone 4 design 4.5). The scrutinee must have a value, or be a call that
+    /// maps exceptions to results. Milestone 3's forms keep their meaning and their checks: a name or `_` over a
+    /// value that is neither a `Result` nor an `Option` tests it for `null` (E0247 if it cannot be `null`), and
+    /// `Ok` or `Err` around a name or `_` over a mapped call tests its outcome. Any other pattern is bound by
+    /// [PatternBinder], except over a mapped call, whose other patterns are not bound until such calls are lowered
+    /// as values (E0246).
     private BoundCondition bindLet(IfCondition.LetCondition letCondition) {
         var stackEmpty = context.stackEmpty();
         var scrutinee = expressions.bindScrutinee(letCondition.head());
-        var pattern = letCondition.pattern();
-        if (!isMilestoneThreePattern(pattern)) {
-            context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, pattern.span());
-            var wildcard = new Pattern.WildcardPattern(pattern.span());
-            return nonNullMatch(context.requireValue(scrutinee), wildcard, BuiltinType.ERROR);
-        }
-        return bindMilestoneThreePattern(letCondition, scrutinee, stackEmpty);
-    }
-
-    /// Binds `let pattern = scrutinee` whose pattern is one of milestone 3's, `scrutinee` being already bound where
-    /// the operand stack is empty if `stackEmpty`.
-    private BoundCondition bindMilestoneThreePattern(
-            IfCondition.LetCondition letCondition, BoundExpression scrutinee, boolean stackEmpty) {
-        var pattern = letCondition.pattern();
-        if (MappedCalls.isMappedCall(scrutinee)
-                && scrutinee.type() instanceof ResultType resultType
-                && pattern instanceof Pattern.VariantPattern variant) {
-            if (!stackEmpty) {
-                context.report(DiagnosticCode.RESULT_IF_LET_NESTED, letCondition.span());
-                return nonNullMatch(scrutinee, pattern, BuiltinType.ERROR);
-            }
-            return bindResultMatch(scrutinee, resultType, variant);
+        if (MappedCalls.isMappedCall(scrutinee)) {
+            return bindOnMappedCall(letCondition, scrutinee, stackEmpty);
         }
         var head = context.requireValue(scrutinee);
-        if (!MappedCalls.isMappedCall(head)
-                && (head.type() instanceof ResultType || head.type() instanceof OptionType)) {
-            context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, pattern.span());
-            return nonNullMatch(head, pattern, BuiltinType.ERROR);
+        var pattern = letCondition.pattern();
+        if (isNullTest(pattern, head.type())) {
+            var matchedType = head.type().isError() ? BuiltinType.ERROR : matchedType(head);
+            return nonNullMatch(head, pattern, matchedType);
         }
-        var matchedType = head.type().isError() ? BuiltinType.ERROR : matchedType(pattern, head);
-        return nonNullMatch(head, pattern, matchedType);
+        context.enterScope();
+        try {
+            var bound = patterns.bind(pattern, head.type());
+            return new BoundCondition.PatternMatch(head, bound.pattern(), bound.bindings(), letCondition.span());
+        } finally {
+            context.exitScope();
+        }
     }
 
-    /// Returns whether `pattern` is one of milestone 3's: a name, `_`, or `Ok` or `Err` around a name or `_`.
-    private static boolean isMilestoneThreePattern(Pattern pattern) {
-        return switch (pattern) {
-            case Pattern.BindingPattern _, Pattern.WildcardPattern _ -> true;
-            case Pattern.VariantPattern variant ->
-                variant.path().size() == 1
-                        && RESULT_VARIANT_NAMES.contains(variant.path().getFirst())
-                        && variant.arguments().size() == 1
-                        && isNameOrWildcard(variant.arguments().getFirst());
-            default -> false;
-        };
+    /// Binds `let pattern = call`, `call` a mapped Java call bound where the operand stack is empty if
+    /// `stackEmpty`: `Ok` or `Err` around a name or `_` tests its outcome; a name or `_` does not apply to it
+    /// (E0210); any other pattern is not supported yet (E0246), and the names it would bind get the error type.
+    private BoundCondition bindOnMappedCall(
+            IfCondition.LetCondition letCondition, BoundExpression call, boolean stackEmpty) {
+        var pattern = letCondition.pattern();
+        if (isOutcomeTest(pattern)) {
+            if (!stackEmpty) {
+                context.report(DiagnosticCode.RESULT_IF_LET_NESTED, letCondition.span());
+                return nonNullMatch(call, pattern, BuiltinType.ERROR);
+            }
+            return bindResultMatch(call, (ResultType) call.type(), (Pattern.VariantPattern) pattern);
+        }
+        if (isNameOrWildcard(pattern)) {
+            return nonNullMatch(call, pattern, matchedType(call));
+        }
+        context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, pattern.span());
+        var invalid = new BoundPattern.Invalid(pattern.span());
+        return new BoundCondition.PatternMatch(call, invalid, patterns.erroneousBindings(pattern), letCondition.span());
     }
 
+    /// Returns whether `pattern`, over a value of type `type`, is milestone 3's test for `null`: a name or `_` over a
+    /// value that is neither a `Result` nor an `Option`, the name naming no variant of it.
+    private static boolean isNullTest(Pattern pattern, Type type) {
+        if (type instanceof ResultType || type instanceof OptionType || !isNameOrWildcard(pattern)) {
+            return false;
+        }
+        return !(pattern instanceof Pattern.BindingPattern name
+                && type instanceof SumType(var sum)
+                && sum.variant(name.name()) != null);
+    }
+
+    /// Returns whether `pattern` is milestone 3's test of the outcome of a mapped call: `Ok` or `Err` around a name
+    /// or `_`.
+    private static boolean isOutcomeTest(Pattern pattern) {
+        return pattern instanceof Pattern.VariantPattern variant
+                && variant.path().size() == 1
+                && RESULT_VARIANT_NAMES.contains(variant.path().getFirst())
+                && variant.arguments().size() == 1
+                && isNameOrWildcard(variant.arguments().getFirst());
+    }
+
+    /// Returns whether `pattern` is `_` or a name that is not a built-in variant, which is never a binding.
     private static boolean isNameOrWildcard(Pattern pattern) {
-        return pattern instanceof Pattern.BindingPattern || pattern instanceof Pattern.WildcardPattern;
+        return pattern instanceof Pattern.WildcardPattern
+                || (pattern instanceof Pattern.BindingPattern name && !VariantBinder.isBuiltinVariant(name.name()));
     }
 
     /// Returns the test of a nullable `head` against `pattern`, whose binding, if any, has the type `matchedType`.
@@ -156,14 +185,22 @@ final class IfConditionBinder {
     }
 
     /// Binds `Ok(p)` or `Err(p)` over `head`, a call that maps exceptions to results (milestone 3 design 6.2): `Ok`
-    /// binds the call's value, which a `void` method does not have (E0256 for a binding), and `Err` its error.
+    /// binds the call's value, which a `void` method does not have (E0256 for a binding, milestone 4 design 3.7),
+    /// and `Err` its error.
     private BoundCondition bindResultMatch(
             BoundExpression head, ResultType resultType, Pattern.VariantPattern variant) {
         var member = MappedCalls.memberOf(head);
-        var isOk = variant.path().getFirst().equals(OK_NAME);
+        var variantName = variant.path().getFirst();
+        var isOk = variantName.equals(OK_NAME);
         var boundType = isOk ? resultType.valueType() : resultType.errorType();
         if (boundType == BuiltinType.UNIT && variant.arguments().getFirst() instanceof Pattern.BindingPattern binding) {
-            context.report(DiagnosticCode.OK_OF_VOID, binding.span(), MappedCalls.displayName(member));
+            context.report(
+                    DiagnosticCode.NO_VALUE_TO_BIND,
+                    binding.span(),
+                    variantName,
+                    binding.name(),
+                    variantName,
+                    variantName);
             boundType = BuiltinType.ERROR;
         }
         var resultVariant = isOk ? BoundCondition.ResultVariant.OK : BoundCondition.ResultVariant.ERR;
@@ -182,15 +219,11 @@ final class IfConditionBinder {
         return context.javaClasses().model(seenThrough);
     }
 
-    /// Returns the type of the value `pattern` matches in `head`: the non-null type `T` of a nullable `T?` for a name
-    /// or `_`. Anything else is reported, and gives the error type: a name or `_` on a value that is never `null`
-    /// (E0247) or on a `Result` (E0210), and an `Ok` or `Err` pattern on a value that is not a `Result` (E0210).
-    private Type matchedType(Pattern pattern, BoundExpression head) {
+    /// Returns the type of the value a name or `_` matches in `head`: the non-null type `T` of a nullable `T?`.
+    /// Anything else is reported, and gives the error type: a value that is never `null` (E0247), or a mapped call
+    /// (E0210).
+    private Type matchedType(BoundExpression head) {
         var type = head.type();
-        if (pattern instanceof Pattern.VariantPattern) {
-            context.report(DiagnosticCode.TYPE_MISMATCH, head.span(), RESULT_TYPE_NAME, type.displayName());
-            return BuiltinType.ERROR;
-        }
         if (type instanceof NullableType(var base)) {
             return base;
         }

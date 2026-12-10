@@ -362,7 +362,7 @@ final class VariantBinder {
     }
 
     /// Returns how E0278 describes the fields of a variant of form `form`: `named fields`.
-    private static String fieldsDescription(VariantForm form) {
+    static String fieldsDescription(VariantForm form) {
         return switch (form) {
             case NAMED -> "named fields";
             case POSITIONAL -> "positional fields";
@@ -371,7 +371,7 @@ final class VariantBinder {
     }
 
     /// Returns what E0278 asks to write after a variant's path for its form `form`: ` { ... }`, `(...)` or nothing.
-    private static String writtenForm(VariantForm form) {
+    static String writtenForm(VariantForm form) {
         return switch (form) {
             case NAMED -> " { ... }";
             case POSITIONAL -> "(...)";

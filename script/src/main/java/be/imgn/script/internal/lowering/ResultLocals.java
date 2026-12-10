@@ -60,9 +60,7 @@ final class ResultLocals {
         var results = resultLocals(ifValue.type(), span);
         List<BoundIfArm> arms = new ArrayList<>();
         for (var arm : ifValue.arms()) {
-            var condition = arm.condition();
-            var head = lowerer.lowerExpression(condition.head());
-            arms.add(new BoundIfArm(condition.withHead(head), lowerBranch(arm.block(), results)));
+            arms.add(new BoundIfArm(lowerer.lowerCondition(arm.condition()), lowerBranch(arm.block(), results)));
         }
         var elseBlock = lowerBranch(ifValue.elseBlock(), results);
         var cut = firstConditionThatCannotComplete(arms);

@@ -1,0 +1,8 @@
+// A field of type '()' holds no value: '_' or nothing matches it, but no name can bind it.
+fn check(flag: Option<()>) -> i32 {
+    if let Some(x) = flag { // expect error E0256: 'Some' holds no value here, so it cannot bind 'x'; write 'Some(_)' or 'Some()'
+        return 1;
+    }
+    return 0;
+}
+print(check(Some()));

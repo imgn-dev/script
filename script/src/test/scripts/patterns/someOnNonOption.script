@@ -1,0 +1,10 @@
+// 'Some', 'None', 'Ok' and 'Err' match an 'Option' or a 'Result' only; they are never bindings.
+fn describe(n: i32) -> i32 {
+    return match n {
+        Some(x) => x, // expect error E0210: expected a value of type 'Option', found 'i32'
+        None => 0, // expect error E0210: expected a value of type 'Option', found 'i32'
+        Ok(_) => 1, // expect error E0210: expected a value of type 'Result', found 'i32'
+        _ => 2,
+    };
+}
+print(describe(1));

@@ -11,6 +11,7 @@ import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundBlock;
+import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
 import be.imgn.script.internal.semantics.BoundIfArm;
@@ -404,12 +405,18 @@ public final class Lowerer {
                 operator, new BoundExpression.LocalRead(variable, span), right, type, span, span);
     }
 
+    /// Lowers the head of `condition`. A pattern match is not lowered yet.
+    BoundCondition lowerCondition(BoundCondition condition) {
+        if (condition instanceof BoundCondition.PatternMatch) {
+            throw notLowered(condition);
+        }
+        return condition.withHead(lowerExpression(condition.head()));
+    }
+
     private List<BoundIfArm> lowerArms(List<BoundIfArm> arms) {
         var lowered = new ArrayList<BoundIfArm>();
         for (var arm : arms) {
-            var condition = arm.condition();
-            var head = lowerExpression(condition.head());
-            lowered.add(new BoundIfArm(condition.withHead(head), lowerBlock(arm.block())));
+            lowered.add(new BoundIfArm(lowerCondition(arm.condition()), lowerBlock(arm.block())));
         }
         return lowered;
     }

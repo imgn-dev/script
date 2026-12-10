@@ -173,7 +173,7 @@ final class ValuePatternBinder {
     private static boolean accepts(Type expected, Type type) {
         return expected.isError()
                 || expected.equals(type)
-                || type == BuiltinType.STRING && expected.equals(new NullableType(BuiltinType.STRING));
+                || (type == BuiltinType.STRING && expected.equals(new NullableType(BuiltinType.STRING)));
     }
 
     /// Reports a pattern of type `type` on a value of type `expected` (E0210, the pattern's type first).
