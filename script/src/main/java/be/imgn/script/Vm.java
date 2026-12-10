@@ -53,7 +53,7 @@ public final class Vm {
     ///
     /// The module is named after the source (see [Source]). Installation is all or nothing: if compilation
     /// fails or the top-level statements trap, the module is not installed, and a module of the same name can
-    /// be loaded later.
+    /// be loaded later. Compiling needs a thread stack of 512 KiB for the most deeply nested sources ([Engine]).
     ///
     /// @param source the module's source
     /// @return the compiled module, with its warnings

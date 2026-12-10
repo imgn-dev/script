@@ -38,6 +38,10 @@ import java.util.function.Consumer;
 /// ([#compile(Source, VmDefinitions)]) and snippets ([#compileSnippet(String, ScriptType, VmDefinitions)]), so that
 /// a host can compile in the background and install on the VM's thread.
 ///
+/// Compiling recurses once per level of nesting of the code, which the language limits to 256 levels: the deepest
+/// programs it accepts compile on a thread whose stack is 512 KiB or more. On a smaller stack, compiling a deeply
+/// nested source, here or in a VM ([Vm#load(Source)], snippets), may throw a [StackOverflowError].
+///
 /// @since 0.1.0
 public final class Engine {
 
