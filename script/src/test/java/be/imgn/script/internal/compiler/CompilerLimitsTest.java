@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
+import be.imgn.script.RecordMappingTest.Sixteen;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
@@ -13,6 +14,7 @@ import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
 import org.junit.jupiter.api.Test;
 
 /// Hostile or merely huge scripts must get diagnostics, never a JVM error (`docs/design/03-05-emitter.md` 3.5).
@@ -325,6 +327,46 @@ class CompilerLimitsTest {
         assertThat(printed).hasSize(20_000);
         assertThat(printed.getFirst()).isEqualTo("0");
         assertThat(printed.getLast()).isEqualTo("19999");
+    }
+
+    /// A host bridge (milestone 4 design 8.3) is a method of the module class, weighed as a function (design 7.11):
+    /// the bridge of a function with the most parameter slots, 15 records of 16 values and 15 `i32`s, reads 240
+    /// components, each through a Java call with its handler, then builds a record of 16 from the function's
+    /// registers. It passes the size check, verifies and runs.
+    @Test
+    void theBridgeOfAFunctionWithTheMostParameterSlotsCompilesAndRuns() {
+        var vm = Engine.builder().declareStruct(Sixteen.class).build().newVm(_ -> {});
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        var parameters = new StringJoiner(", ");
+        var arguments = new ArrayList<Object>();
+        for (var index = 0; index < 15; index++) {
+            parameters.add("s" + index + ": Sixteen");
+            arguments.add(sixteen(index));
+        }
+        for (var index = 0; index < 15; index++) {
+            parameters.add("n" + index + ": i32");
+            arguments.add(index);
+        }
+        var source = "export fn widest(" + parameters + ") -> Sixteen { return s14; }";
+
+        var result = Compiler.compile(
+                Source.of("wide.script", source), "wide", runtime.globals().scope());
+        assertThat(result.diagnostics()).isEmpty();
+        var bytes = result.classes().getFirst().classBytes();
+        assertThat(ModuleClassEmitter.classFileApi(runtime.globals().scope().javaClasses())
+                        .verify(bytes))
+                .isEmpty();
+        runtime.install(result);
+
+        assertThat(vm.call("wide", "widest", arguments.toArray())).isEqualTo(sixteen(14));
+    }
+
+    /// Returns a record of 16 values, `first` then the 15 next integers.
+    private static Sixteen sixteen(int first) {
+        var n = first;
+        return new Sixteen(
+                n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9, n + 10, n + 11, n + 12, n + 13,
+                n + 14, n + 15);
     }
 
     private static String elseIfChain(int arms) {

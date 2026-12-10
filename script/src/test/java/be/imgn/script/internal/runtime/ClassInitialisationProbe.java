@@ -49,7 +49,9 @@ public final class ClassInitialisationProbe {
     ///
     /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
     /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
-    /// they were defined), host functions that call back into the module and run snippets, and a function and a
+    /// they were defined), host functions that call back into the module (through the typed entry points and boxed
+    /// calls of a function of scalars and of a function taking and returning a struct, called through its host
+    /// bridge, milestone 4 design 8.3) and run snippets, and a function and a
     /// method returning a struct of every register kind, an operator definition returning one, and a struct module
     /// variable updated field by field (milestone 4 design 5, 10.4), then matches the warm-up runs: on a sum type's
     /// tags, on sparse `i32` literals and ranges with a shared guard, with a struct value, an `if let` with a
@@ -140,6 +142,7 @@ public final class ClassInitialisationProbe {
                 return mode;
             }
             export fn identity(n: i32) -> i32 { return n; }
+            export fn flipped(spot: ProbeSpot) -> ProbeSpot { return ProbeSpot { x: spot.y, y: spot.x }; }
             export fn deep(depth: i32, path: i32) -> i32 {
                 if depth > 0 { return deep(depth - 1, path) + 1; }
                 if path == 1 {
@@ -369,6 +372,7 @@ public final class ClassInitialisationProbe {
         defineGlobals(vm, callbacks);
         vm.load(Source.of("probe.script", MODULE));
         callbacks.identity = vm.function("probe", "identity", IntUnaryOperator.class);
+        callbacks.flipped = vm.function("probe", "flipped", SpotFlip.class);
         callbacks.handles = new SnippetHandles(
                 vm.snippet(I32_SNIPPET, IntSupplier.class),
                 vm.snippet(F32_SNIPPET, FloatSnippet.class),
@@ -676,6 +680,12 @@ public final class ClassInitialisationProbe {
         float spotSum(ProbeSpot spot);
     }
 
+    /// A host interface with a parameter and a result of the record [ProbeSpot], declared as a struct, exactly as
+    /// the host bridge of an exported function taking and returning it.
+    public interface SpotFlip {
+        ProbeSpot flip(ProbeSpot spot);
+    }
+
     /// A host interface with a `string` parameter and result.
     public interface Echo {
         String echo(String text);
@@ -721,6 +731,7 @@ public final class ClassInitialisationProbe {
         private final IntUnaryOperator negated = ClassInitialisationProbe::negated;
         private final List<Object> snippetResults = new ArrayList<>();
         private @Nullable IntUnaryOperator identity;
+        private @Nullable SpotFlip flipped;
         private @Nullable SnippetHandles handles;
 
         Callbacks(Vm vm) {
@@ -733,10 +744,20 @@ public final class ClassInitialisationProbe {
             vm.defineFunction("host.twice", IntUnaryOperator.class, negated);
         }
 
-        /// The host function `host.reenter`: calls the module's exported function `identity` through a typed entry
-        /// point, then through a boxed call, each a nested host entry.
+        /// The host function `host.reenter`: calls the module's exported functions `identity` and `flipped`, the
+        /// second through its host bridge, each through a typed entry point, then through a boxed call, each a
+        /// nested host entry.
+        ///
+        /// @throws IllegalStateException if `flipped` does not swap the coordinates of a spot
         int reenter(int value) {
             var boxed = (Integer) requireNonNull(vm.call("probe", "identity", value));
+            var spot = new ProbeSpot(value, -value);
+            var flippedSpot = requireNonNull(flipped).flip(spot);
+            var boxedSpot = vm.call("probe", "flipped", spot);
+            var expected = new ProbeSpot(-value, value);
+            if (!flippedSpot.equals(expected) || !expected.equals(boxedSpot)) {
+                throw new IllegalStateException("flipped " + spot + " into " + flippedSpot + " and " + boxedSpot);
+            }
             return requireNonNull(identity).applyAsInt(value) + boxed;
         }
 

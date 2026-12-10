@@ -330,10 +330,10 @@ class SpillingTest {
     private static BoundModule lower(String text) {
         var source = new SourceText("spilling.script", text);
         var bag = new DiagnosticBag(source);
-        var module =
-                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "spilling", internalScope(), bag);
+        var globals = internalScope();
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "spilling", globals, bag);
         assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
-        return Lowerer.lower(module);
+        return Lowerer.lower(module, globals.javaClasses().structRecords());
     }
 
     /// Returns the definitions of an engine that declares the classes [#engine()] declares, as the compiler sees

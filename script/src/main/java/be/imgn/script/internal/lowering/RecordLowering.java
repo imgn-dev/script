@@ -101,7 +101,7 @@ final class RecordLowering {
 
     /// Returns the record object of `recordClass` that the value of `type` made of `scalars`, literals and reads of
     /// locals, gives Java: the record of a struct, or `null` or the record of `Some`'s struct for an `Option`.
-    private Expansion recordOf(List<BoundExpression> scalars, Type type, Class<?> recordClass, SourceSpan span) {
+    Expansion recordOf(List<BoundExpression> scalars, Type type, Class<?> recordClass, SourceSpan span) {
         if (type instanceof OptionType option) {
             return nullableRecordOf(scalars, option, recordClass, span);
         }
@@ -214,7 +214,7 @@ final class RecordLowering {
 
     /// Returns the value of the record object that `record` holds, of the class `recordClass`, as a value of
     /// `type`: its struct, when the object is not `null`, or an `Option` of it.
-    private Expansion fromRecord(LocalVariable record, Class<?> recordClass, Type type, SourceSpan span) {
+    Expansion fromRecord(LocalVariable record, Class<?> recordClass, Type type, SourceSpan span) {
         if (type instanceof OptionType option) {
             return fromNullableRecord(record, recordClass, option, span);
         }

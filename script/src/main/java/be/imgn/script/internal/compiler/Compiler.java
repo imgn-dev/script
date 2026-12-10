@@ -7,8 +7,10 @@ import be.imgn.script.internal.codegen.ModuleSizeCheck;
 import be.imgn.script.internal.codegen.SnippetClassEmitter;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.java.StructRecords;
 import be.imgn.script.internal.layout.LayoutDescription;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.lowering.HostBridges;
 import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
@@ -45,7 +47,8 @@ public final class Compiler {
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
-        var loweredModule = Lowerer.lower(boundModule);
+        var structRecords = globals.javaClasses().structRecords();
+        var loweredModule = Lowerer.lower(boundModule, structRecords);
         if (!ModuleSizeCheck.check(loweredModule, globals.javaClasses(), diagnostics)) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
@@ -54,7 +57,10 @@ public final class Compiler {
                 source.name(),
                 diagnostics,
                 () -> ModuleClassEmitter.emit(loweredModule, globals.javaClasses()),
-                new UnitFacts(boundModule.dependencies(), exportedFunctionsOf(boundModule), layoutsOf(boundModule)),
+                new UnitFacts(
+                        boundModule.dependencies(),
+                        exportedFunctionsOf(boundModule, structRecords),
+                        layoutsOf(boundModule)),
                 0);
     }
 
@@ -84,15 +90,17 @@ public final class Compiler {
                 syntax.body().span().start());
     }
 
-    /// Returns the exported functions of `module`, in source order.
-    private static List<ExportedFunction> exportedFunctionsOf(BoundModule module) {
+    /// Returns the exported functions of `module`, in source order, compiled for an engine whose struct records are
+    /// `structRecords`.
+    private static List<ExportedFunction> exportedFunctionsOf(BoundModule module, StructRecords structRecords) {
         return module.functions().stream()
                 .filter(function -> function.symbol().exported())
                 .map(function -> new ExportedFunction(
                         function.symbol().name(),
                         function.parameters().stream().map(LocalVariable::name).toList(),
                         function.symbol().parameterTypes(),
-                        function.symbol().returnType()))
+                        function.symbol().returnType(),
+                        HostBridges.typeWithoutRecord(function.symbol(), structRecords)))
                 .toList();
     }
 

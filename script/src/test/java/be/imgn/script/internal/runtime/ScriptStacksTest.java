@@ -8,9 +8,22 @@ import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
+import be.imgn.script.Vm;
+import be.imgn.script.internal.ApiAccess;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ScriptStacksTest {
+
+    /// A module whose exported function `spread`, declared on line 2, takes a [ThrowingSpot] and divides by its
+    /// `i32` argument on line 4, in the function `share` of line 1.
+    private static final String SPREAD = """
+            fn share(n: i32) -> i32 { return 10 / n; }
+            export fn spread(
+                spot: ThrowingSpot, n: i32) -> f32 {
+                return spot.y + f32(share(n));
+            }
+            """;
 
     @Test
     void keepsOnlyFramesOfScriptClassLoaders() {
@@ -76,6 +89,48 @@ class ScriptStacksTest {
                         new ScriptStackFrame("split", "split.script", "halve", 6),
                         new ScriptStackFrame("split", "split.script", "<module initialiser>", 7),
                         new ScriptStackFrame("split", "split.script", "<module initialiser>", 7));
+    }
+
+    /// The host calls a function taking a struct through its host bridge `spread$host` (milestone 4 design 8.3):
+    /// a trap inside the function shows its frames, and no frame of the bridge, through a typed entry point and
+    /// through a boxed call.
+    @Test
+    void aTrapInsideABridgedFunctionShowsNoFrameOfTheBridge() {
+        var vm = Engine.builder().declareStruct(ThrowingSpot.class).build().newVm(_ -> {});
+        vm.load(Source.of("spots.script", SPREAD));
+        var spread = entryPoint(vm, "spots", "spread", Spread.class);
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> spread.spread(new ThrowingSpot(1, 2), 0));
+        var boxedTrap =
+                catchThrowableOfType(ScriptTrap.class, () -> vm.call("spots", "spread", new ThrowingSpot(1, 2), 0));
+
+        for (var each : List.of(trap, boxedTrap)) {
+            assertThat(each.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+            assertThat(each.scriptStackTrace())
+                    .containsExactly(
+                            new ScriptStackFrame("spots", "spots.script", "share", 1),
+                            new ScriptStackFrame("spots", "spots.script", "spread", 4));
+        }
+    }
+
+    /// A trap raised in a host bridge itself, by a record's accessor, shows the bridge as its function, at the line
+    /// of the function's declaration (milestone 4 design 8.3).
+    @Test
+    void aTrapOfAnAccessorInABridgeShowsTheFunctionAtItsDeclaration() {
+        var vm = Engine.builder().declareStruct(ThrowingSpot.class).build().newVm(_ -> {});
+        vm.load(Source.of("spots.script", SPREAD));
+        var spread = entryPoint(vm, "spots", "spread", Spread.class);
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> spread.spread(new ThrowingSpot(-1, 2), 1));
+        var boxedTrap =
+                catchThrowableOfType(ScriptTrap.class, () -> vm.call("spots", "spread", new ThrowingSpot(-1, 2), 1));
+
+        for (var each : List.of(trap, boxedTrap)) {
+            assertThat(each.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
+            assertThat(each.getCause()).isExactlyInstanceOf(IllegalStateException.class);
+            assertThat(each.scriptStackTrace())
+                    .containsExactly(new ScriptStackFrame("spots", "spots.script", "spread", 2));
+        }
     }
 
     /// A trap in an arm of a `match` reports the arm's line, not the line of the `match` or of its decision tree.
@@ -152,5 +207,18 @@ class ScriptStacksTest {
                         new ScriptStackFrame("money", "money.script", "Money.operator /", 5),
                         new ScriptStackFrame("money", "money.script", "share", 8),
                         new ScriptStackFrame("money", "money.script", "<module initialiser>", 9));
+    }
+
+    /// Returns an entry point into the exported function `functionName` of the module `moduleName` of `vm` through
+    /// `functionalInterface`, made as `vm.function` makes it but without its check of a host interface: the
+    /// interfaces of this package are not host interfaces, since the module does not export it.
+    private static <F> F entryPoint(Vm vm, String moduleName, String functionName, Class<F> functionalInterface) {
+        var method = functionalInterface.getMethods()[0];
+        return ApiAccess.factory().runtimeOf(vm).function(moduleName, functionName, functionalInterface, method);
+    }
+
+    /// A host interface taking the record [ThrowingSpot], declared as a struct, and an `i32`.
+    public interface Spread {
+        float spread(ThrowingSpot spot, int n);
     }
 }

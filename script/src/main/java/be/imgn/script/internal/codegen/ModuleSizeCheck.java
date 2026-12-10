@@ -48,6 +48,10 @@ import org.jspecify.annotations.Nullable;
 /// function too large for one method, a function or snippet with too many local slots (its struct locals take one
 /// slot per scalar), or a module with too many constants or too much constant text, is reported as a diagnostic,
 /// never as a JVM error.
+///
+/// The host bridge `f$host` of an exported function taking or returning structs (milestone 4 design 8.3) is a
+/// lowered function of the module, so it is weighed as one (design 7.11): its accessor calls and its record's
+/// construction as Java calls, its register reads as transfers, and its method and members in the constant pool.
 public final class ModuleSizeCheck {
 
     /// More bytes than the code of any bound node: the largest, a string ordering, emits eleven (checked by

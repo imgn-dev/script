@@ -905,6 +905,6 @@ class LowererTest {
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         // Unreachable code is a warning, which some cases have on purpose.
         assertThat(bag.hasErrors()).isFalse();
-        return Lowerer.lower(module);
+        return Lowerer.lower(module, globals.javaClasses().structRecords());
     }
 }

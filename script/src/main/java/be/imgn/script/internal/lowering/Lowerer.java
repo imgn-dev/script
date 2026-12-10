@@ -9,6 +9,7 @@ import static be.imgn.script.internal.lowering.Completion.sequence;
 
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaValueType;
+import be.imgn.script.internal.java.StructRecords;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
@@ -64,15 +65,24 @@ public final class Lowerer {
         this.expansion = new ScalarExpansion(new Layouts(), this, patterns);
     }
 
-    /// Lowers a checked module: a function's compound parameters become their scalars (milestone 4 design 7.3), and the
-    /// initialiser of each compound module variable becomes a function of its own, after the module's functions.
-    public static BoundModule lower(BoundModule module) {
+    /// Lowers a checked module, compiled for an engine whose struct records are `structRecords`: a function's
+    /// compound parameters become their scalars (milestone 4 design 7.3); each exported function whose compound
+    /// types are all structs with a primary record gets its host bridge (design 8.3), after the module's
+    /// functions; and the initialiser of each compound module variable becomes a function of its own, after those.
+    public static BoundModule lower(BoundModule module, StructRecords structRecords) {
         var lowerer = new Lowerer(module.patterns());
         var functions = new ArrayList<BoundFunction>();
         for (var function : module.functions()) {
             var parameters = lowerer.expansion.parameters(function.parameters());
             functions.add(new BoundFunction(
                     function.symbol(), parameters, Spiller.lowerBlock(lowerer.lowerBlock(function.body()))));
+        }
+        var bridges = lowerer.expansion.bridges();
+        for (var function : module.functions()) {
+            var symbol = function.symbol();
+            if (symbol.exported() && HostBridges.isBridged(symbol, structRecords)) {
+                functions.add(bridges.bridgeOf(symbol, function.parameters(), structRecords));
+            }
         }
         var statements = lowerer.lowerTopLevelStatements(module.statements());
         for (var initializer : lowerer.expansion.initializers()) {

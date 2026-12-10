@@ -798,6 +798,40 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
+    /// The host bridge `f$host` of an exported function taking or returning structs (milestone 4 design 8.3, 7.11)
+    /// is weighed as a function: each accessor call and record construction as a Java call, each register read as
+    /// a transfer. The estimate must still cover its real code, and the constant-pool entries of a module of
+    /// bridged functions: nested and nullable records, scalars beside records, a record result and a scalar one.
+    @Test
+    void theEstimateCoversTheRealCodeAndConstantPoolOfBridges() {
+        var globals = RecordFixtures.scope();
+        var text = """
+                export fn moved(plot: Plot, by: vec3, steps: i32) -> Plot {
+                    return Plot { label: plot.label, at: plot.at + by * f32(steps), next: plot.next };
+                }
+                export fn sum(at: vec3) -> f32 { return at.x + at.y + at.z; }
+                export fn origin() -> vec3 { return vec3(0.0, 0.0, 0.0); }
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+        var bridges = new ArrayList<String>();
+        for (var function : lower(text, globals).functions()) {
+            var name = function.symbol().name();
+            if (name.endsWith(ScriptStacks.HOST_BRIDGE_SUFFIX)) {
+                bridges.add(name);
+                assertThat(ModuleSizeCheck.estimateBytes(new BoundStatement.BlockStatement(function.body())))
+                        .as(name)
+                        .isGreaterThanOrEqualTo(codeLength(model, name));
+            }
+        }
+
+        assertThat(bridges).containsExactly("moved$host", "sum$host", "origin$host");
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
     @Test
     void tooManyModuleVariablesForOneClassGetADiagnostic() {
         var text = new StringBuilder();
@@ -835,7 +869,7 @@ class ModuleSizeCheckTest {
         var bag = new DiagnosticBag(source);
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         assertThat(bag.hasErrors()).isFalse();
-        return Lowerer.lower(module);
+        return Lowerer.lower(module, globals.javaClasses().structRecords());
     }
 
     private static String literalOf(Type type) {
@@ -873,5 +907,15 @@ class ModuleSizeCheckTest {
             }
         }
         return length;
+    }
+
+    /// Returns the length of the code of the method `methodName` of `model`.
+    private static int codeLength(ClassModel model, String methodName) {
+        for (var method : model.methods()) {
+            if (method.methodName().equalsString(methodName)) {
+                return method.findAttribute(Attributes.code()).orElseThrow().codeLength();
+            }
+        }
+        throw new AssertionError("no method " + methodName);
     }
 }

@@ -31,6 +31,7 @@ import be.imgn.script.internal.semantics.ExpectedResult;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -294,9 +295,13 @@ final class RuntimeWarmUp {
     /// The exported functions of [#JAVA_MODULE], each of which traps.
     private static final List<String> TRAPPING_JAVA_FUNCTIONS = List.of("fail", "refuseWrongly", "nothing");
 
-    /// A module that installs, so that the host can call its exported function through a typed entry point and
-    /// through a boxed call.
-    private static final String ENTRIES_MODULE = "export fn identity(n: i32) -> i32 { return n; }";
+    /// A module that installs, so that the host can call its exported functions through a typed entry point and
+    /// through a boxed call: one of scalars, called through its own method, and one taking and returning the struct
+    /// of [WarmUpTarget.Spot], called through its host bridge (milestone 4 design 8.3, 10.4).
+    private static final String ENTRIES_MODULE = """
+            export fn identity(n: i32) -> i32 { return n; }
+            export fn flipped(spot: Spot) -> Spot { return Spot { x: spot.y, y: spot.x }; }
+            """;
 
     private static final String MODULE_NAME = "warmUp";
 
@@ -409,14 +414,18 @@ final class RuntimeWarmUp {
         return compiled;
     }
 
-    /// Calls an exported function through a typed entry point and through a boxed call, as a host function deep in
-    /// a script's recursion may (design 5.3).
+    /// Calls each exported function of [#ENTRIES_MODULE] through a typed entry point and through a boxed call, as a
+    /// host function deep in a script's recursion may (design 5.3).
     private static void warmUpHostCalls(VmRuntime runtime, List<Object> results) {
         var moduleName = MODULE_NAME + "Entries";
         runtime.install(compile(runtime, moduleName, ENTRIES_MODULE));
         results.add(
                 runtime.function(moduleName, "identity", IntUnaryOperator.class).applyAsInt(1));
         results.add(String.valueOf(runtime.call(moduleName, "identity", new Object[] {1})));
+        var spot = new WarmUpTarget.Spot(1, 2);
+        var flipped = runtime.function(moduleName, "flipped", SpotFunction.class, spotFunctionMethod());
+        results.add(flipped.apply(spot));
+        results.add(String.valueOf(runtime.call(moduleName, "flipped", new Object[] {spot})));
     }
 
     /// Calls a snippet handle of each result shape, and evaluates a snippet of each, through the proxies and the
@@ -456,6 +465,15 @@ final class RuntimeWarmUp {
         var signature = HostFunctions.signatureOf(
                 path, implementation.type(), runtime.engineState().javaClasses());
         runtime.defineFunction(path, signature, implementation);
+    }
+
+    /// Returns the method of [SpotFunction], which is not a host interface: its package is not exported.
+    private static Method spotFunctionMethod() {
+        try {
+            return SpotFunction.class.getMethod("apply", WarmUpTarget.Spot.class);
+        } catch (NoSuchMethodException exception) {
+            throw new IllegalStateException("the warm-up's interface has no method apply", exception);
+        }
     }
 
     private static MethodHandle lookUp(String methodName, MethodType type) {
@@ -759,6 +777,13 @@ final class RuntimeWarmUp {
     /// interface of a handle must be.
     public interface FloatSnippet {
         float get();
+    }
+
+    /// A typed entry point's interface taking and returning the primary record of the struct `Spot`, exactly as its
+    /// host bridge does (milestone 4 design 8.3). Public, so that a proxy can implement it, though not a host
+    /// interface: its package is not exported.
+    public interface SpotFunction {
+        WarmUpTarget.Spot apply(WarmUpTarget.Spot spot);
     }
 
     /// A snippet handle's interface with a `string` result: `Supplier<String>` returns an `Object` once erased.

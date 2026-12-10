@@ -1,11 +1,14 @@
 package be.imgn.script.internal.runtime;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.ScriptType;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.java.ClassLookup;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.NullableType;
+import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import java.util.Map;
 import java.util.Optional;
@@ -150,13 +153,34 @@ public final class HostTypes {
     }
 
     /// Checks that `value` is a value of `type` as the host API passes it (milestone 3 design 1.3): boxed, of the
-    /// exact class of a built-in type; an instance of a declared class; and `null` only for a nullable type.
+    /// exact class of a built-in type; an instance of a declared class; and `null` only for a nullable type. A
+    /// struct type needs the record class it expects, which
+    /// [#requireValue(Type, Class, Object, String, String)] takes.
     ///
     /// @param parameter the name of the parameter that passed the value, for a `null` one
     /// @param what how the message names the value, such as `the initial value of 'gold'`
     /// @throws NullPointerException if `value` is `null` and `type` is not nullable
     /// @throws IllegalArgumentException if `value` is not a value of `type`
     public static void requireValue(Type type, @Nullable Object value, String parameter, String what) {
+        requireValue(type, null, value, parameter, what);
+    }
+
+    /// Checks that `value` is a value of `type` as the host API passes it, as
+    /// [#requireValue(Type, Object, String, String)] does, and for a struct type, an instance of exactly
+    /// `recordClass`, the record class the caller expects (milestone 4 design 8.3): another record mapped to
+    /// the same struct is not.
+    ///
+    /// @param recordClass the record class of a struct type; `null` for any other type
+    /// @param parameter the name of the parameter that passed the value, for a `null` one
+    /// @param what how the message names the value, such as `argument 1 of function 'move'`
+    /// @throws NullPointerException if `value` is `null` and `type` is not nullable
+    /// @throws IllegalArgumentException if `value` is not a value of `type`
+    public static void requireValue(
+            Type type,
+            @Nullable Class<? extends Record> recordClass,
+            @Nullable Object value,
+            String parameter,
+            String what) {
         if (value == null) {
             if (!(type instanceof NullableType)) {
                 throw new NullPointerException(parameter);
@@ -171,9 +195,14 @@ public final class HostTypes {
             }
             return;
         }
-        var expected = lookUp(BOXED_CLASSES, toScriptType(baseType));
+        var expected = baseType instanceof StructType
+                ? requireNonNull(recordClass, "the record class of a struct type")
+                : lookUp(BOXED_CLASSES, toScriptType(baseType));
         if (value.getClass() != expected) {
-            throw wrongClass(what, article(expected) + " " + expected.getSimpleName(), type.displayName(), value);
+            var expectedText = baseType instanceof StructType
+                    ? "an instance of " + expected.getName()
+                    : article(expected) + " " + expected.getSimpleName();
+            throw wrongClass(what, expectedText, type.displayName(), value);
         }
     }
 

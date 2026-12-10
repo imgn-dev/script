@@ -262,10 +262,17 @@ public final class Vm {
     ///
     /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
     /// the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
-    /// `string` and `string?`, the class for the type of a Java class, nullable or not), and return the
-    /// function's type, or `void` to discard the result. JDK interfaces fit where their types do
-    /// (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its own, since the JDK has
-    /// no `float` functional interfaces.
+    /// `string` and `string?`, the class for the type of a Java class, nullable or not, the primary record for a
+    /// struct), and return the function's type, or `void` to discard the result. JDK interfaces fit where their
+    /// types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its own, since
+    /// the JDK has no `float` functional interfaces.
+    ///
+    /// A struct crosses as a record: its **primary record**, the record of
+    /// [Engine.Builder#declareStruct(Class)], or for a built-in vector type or `quat` the first record
+    /// [Engine.Builder#mapRecord(Class, String)] maps to it. The call reads every component of each record
+    /// argument, then runs the function, then builds a new record of its result. A function whose signature has
+    /// a sum type, an `Option`, a `Result`, a struct the module declares, or a struct without a record cannot be
+    /// called from the host.
     ///
     /// An argument passed as `null` for a parameter of a type that is not nullable, such as `string`, throws a
     /// [NullPointerException] naming the parameter, before the call enters script code.
@@ -285,8 +292,9 @@ public final class Vm {
     /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a host
     ///     interface, no module of that name is installed (a module whose top-level statements are running is not
     ///     installed yet), the module exports no function of that name, the function's signature has a type
-    ///     the host cannot pass or receive (a struct), or the interface's method does not match the function's
-    ///     signature; the message then shows both
+    ///     the host cannot pass or receive (a sum type, an `Option`, a `Result`, or a struct without a primary
+    ///     record), or the interface's method does not match the function's signature, such as a record that is
+    ///     not the primary record of its struct; the message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         requireNonNull(moduleName, "moduleName");
@@ -304,22 +312,25 @@ public final class Vm {
     /// ```
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
-    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for
+    /// [#function(String, String, Class)].
     ///
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function
     /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java class;
-    ///     `null` only for a parameter of a nullable type, such as `string?`
-    /// @return the result, boxed the same way (an object as it is), or `null` for a function without a return
-    ///     type or a `null` result of a nullable type
+    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java class,
+    ///     an instance of the primary record for a struct; `null` only for a parameter of a nullable type, such
+    ///     as `string?`
+    /// @return the result, boxed the same way (an object as it is, a new record for a struct), or `null` for a
+    ///     function without a return type or a `null` result of a nullable type
     /// @throws NullPointerException if `moduleName`, `functionName` or `arguments` is `null`, or an element of
     ///     `arguments` is `null` and its parameter's type is not nullable
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
-    ///     no function of that name, the function's signature has a type the host cannot pass or receive (a
-    ///     struct), `arguments` has not one element per parameter, or an argument is not of its
-    ///     parameter's type: of the exact class of a built-in type, or an instance of a Java class
+    ///     no function of that name, the function's signature has a type the host cannot pass or receive (a sum
+    ///     type, an `Option`, a `Result`, or a struct without a primary record), `arguments` has not one element
+    ///     per parameter, or an argument is not of its parameter's type: of the exact class of a built-in type,
+    ///     an instance of a Java class, or of exactly the primary record of a struct
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {

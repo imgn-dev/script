@@ -162,6 +162,35 @@ class ReturnRegistersTest {
         assertThat(printed).containsExactly("105 2.5 outer");
     }
 
+    /// A host bridge calls every accessor of its record arguments before it calls its function, and reads all the
+    /// function's registers before it builds the result's record (milestone 4 design 8.3): an accessor that calls
+    /// back into the VM, where the bridge of another struct-returning function writes and reads the registers,
+    /// cannot disturb the outer call's value.
+    @Test
+    void aBridgeWhoseAccessorCallsBackIntoTheVmReturnsItsOwnValue() {
+        var vm = Engine.builder().declareStruct(CallingBackSpot.class).build().newVm(_ -> {});
+        vm.load(Source.of("game.script", """
+                export fn far() -> CallingBackSpot { return CallingBackSpot { x: 100.0, y: 200.0 }; }
+                export fn flipped(spot: CallingBackSpot) -> CallingBackSpot {
+                    return CallingBackSpot { x: spot.y, y: spot.x };
+                }
+                """));
+        var far = entryPoint(vm, "game", "far", SpotSource.class);
+        var flipped = entryPoint(vm, "game", "flipped", SpotFlip.class);
+        var farAway = new ArrayList<CallingBackSpot>();
+        CallingBackSpot.callBackOnRead(() -> {
+            farAway.add(far.get());
+            return 0;
+        });
+        try {
+            assertThat(flipped.flip(new CallingBackSpot(1, 2))).isEqualTo(new CallingBackSpot(2, 1));
+            assertThat(vm.call("game", "flipped", new CallingBackSpot(3, 4))).isEqualTo(new CallingBackSpot(4, 3));
+        } finally {
+            CallingBackSpot.callBackOnRead(null);
+        }
+        assertThat(farAway).containsExactly(new CallingBackSpot(100, 200), new CallingBackSpot(100, 200));
+    }
+
     /// A record crosses an engine's host function in generated code, not through registers (milestone 4 design 8.2):
     /// two VMs on two threads call the function's one call site many times at once, and each reads the values of
     /// its own calls.
@@ -315,5 +344,23 @@ class ReturnRegistersTest {
             throw new StackOverflowError();
         }
         return value;
+    }
+
+    /// Returns an entry point into the exported function `functionName` of the module `moduleName` of `vm` through
+    /// `functionalInterface`, made as `vm.function` makes it but without its check of a host interface: the
+    /// interfaces of this package are not host interfaces, since the module does not export it.
+    private static <F> F entryPoint(Vm vm, String moduleName, String functionName, Class<F> functionalInterface) {
+        var method = functionalInterface.getMethods()[0];
+        return ApiAccess.factory().runtimeOf(vm).function(moduleName, functionName, functionalInterface, method);
+    }
+
+    /// A host interface returning the record [CallingBackSpot], declared as a struct.
+    public interface SpotSource {
+        CallingBackSpot get();
+    }
+
+    /// A host interface taking and returning the record [CallingBackSpot], declared as a struct.
+    public interface SpotFlip {
+        CallingBackSpot flip(CallingBackSpot spot);
     }
 }

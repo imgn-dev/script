@@ -301,6 +301,19 @@ class HostCallsTest {
                 .hasMessageEndingWith("not a java.lang.Double");
     }
 
+    /// The signature a message shows has the nullable types as scripts write them.
+    @Test
+    void aMessageShowsNullableTypes() {
+        load("export fn size(text: string?) -> i32 { if let t = text { return t.length; } return 0; }");
+
+        assertThatThrownBy(() -> vm.call("game", "size"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'size' of module 'game', fn(string?) -> i32, takes 1 argument, not 0");
+        assertThatThrownBy(() -> vm.function("game", "size", IntSupplier.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("cannot call function 'size' of module 'game', fn(string?) -> i32, through");
+    }
+
     @SuppressWarnings("NullAway")
     @Test
     void nullArgumentsAreRejected() {
@@ -330,6 +343,25 @@ class HostCallsTest {
                         + "is not nullable");
     }
 
+    /// A function taking and returning a struct with a primary record is called through its host bridge
+    /// (milestone 4 design 8.3); the proxy checks a record argument for `null` before entering script code.
+    @Test
+    void aTypedEntryPointPassesAndReceivesRecordsAndRejectsANullRecord() {
+        var engine = Engine.builder()
+                .mapRecord(RecordMappingTest.Position.class, "vec3")
+                .build();
+        var recordVm = engine.newVm(printed::add);
+        recordVm.load(Source.of("game.script", "export fn scaled(v: vec3, by: f32) -> vec3 { return v * by; }"));
+        var scale = recordVm.function("game", "scaled", Scale.class);
+
+        assertThat(scale.scaled(new RecordMappingTest.Position(1, 2, 3), 2))
+                .isEqualTo(new RecordMappingTest.Position(2, 4, 6));
+        assertThatThrownBy(() -> scale.scaled(nullPosition(), 2))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("argument 1 ('v') of function 'scaled' of module 'game' is null, but its type 'vec3' is "
+                        + "not nullable");
+    }
+
     private void load(String text) {
         vm.load(Source.of("game.script", text));
     }
@@ -338,6 +370,17 @@ class HostCallsTest {
     @SuppressWarnings("NullAway")
     private static String nullString() {
         return null;
+    }
+
+    /// Returns `null` where a host interface takes a non-null record, as a careless host could pass it.
+    @SuppressWarnings("NullAway")
+    private static RecordMappingTest.Position nullPosition() {
+        return null;
+    }
+
+    /// A host interface taking and returning the primary record of `vec3`.
+    public interface Scale {
+        RecordMappingTest.Position scaled(RecordMappingTest.Position v, float by);
     }
 
     /// A host interface with each script type as a parameter, and a `string` result.

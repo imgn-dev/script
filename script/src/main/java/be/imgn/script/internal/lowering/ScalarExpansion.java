@@ -106,6 +106,12 @@ final class ScalarExpansion {
         return matches;
     }
 
+    /// Returns the builder of the host bridges of exported functions (milestone 4 design 8.3), which reads and
+    /// builds records as this expansion does.
+    BridgeLowering bridges() {
+        return new BridgeLowering(records, layouts);
+    }
+
     /// Returns `parameters` with each one of a compound type replaced by its scalars, in layout order (design 7.3).
     List<LocalVariable> parameters(List<LocalVariable> parameters) {
         var scalars = new ArrayList<LocalVariable>();

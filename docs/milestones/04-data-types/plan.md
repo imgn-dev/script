@@ -2105,31 +2105,41 @@ shared by every VM.
 
 **Classes.**
 
-- `internal.codegen.BridgeEmitter` (new): for an exported function whose parameter and result types are M3 host types
-  or struct types with a primary record, at least one a struct, a public static `f$host` in the module class taking and
-  returning the primary records in place of the structs' scalars: it calls every accessor of every record argument
-  (recursively, each a Java call with M3's handler, `checkReturned` on non-null reference components), then calls `f`,
-  then reads every register of the result into locals, then constructs the result record. `ScriptStacks` drops the
-  `f$host` frame when the trap is raised inside `f` (whose own frame already shows `f`), and shows it as `f` only when
-  the trap is raised in the bridge itself, by an accessor or the record's constructor, at the function's declaration
-  line.
-- `ModuleSizeCheck`: weighs each `f$host` (7.11: its accessor calls, register reads, construction and handlers).
-- `internal.compiler.ExportedFunction` gains the bridge's descriptor when there is one; `HostCalls.exportedCalls`
-  targets `f$host` for bridged functions. `vm.function` rejects an interface method whose record types are not the
-  primary records (`IllegalArgumentException` naming the parameter and the primary record). Exported functions with a
-  sum type, `Option`, `Result`, a script-declared struct or a struct without a primary record keep step 4's rejection,
-  whose message names the type: `function 'f' cannot be called from the host: its type 'Outcome' has no record`.
+- `internal.lowering.BridgeLowering` (new, amendment 30): for an exported function whose parameter and result types
+  are M3 host types or struct types with a primary record, at least one a struct (`internal.lowering.HostBridges`), a
+  public static `f$host` in the module class taking and returning the primary records in place of the structs'
+  scalars, built by `Lowerer.lower(module, structRecords)` as a lowered function after the module's functions and
+  emitted by `FunctionEmitter` like any other: it calls every accessor of every record argument (recursively, each a
+  Java call with M3's handler, `checkReturned` on non-null reference components; `RecordLowering.fromRecord`), then
+  calls `f`, then reads every register of the result into locals (`RegisterTransfers.callResult`), then constructs the
+  result record (`RecordLowering.recordOf`). `ScriptStacks` drops the `f$host` frame when the frame it called is `f`
+  (the trap is raised inside `f`, whose own frame already shows `f`), and shows it as `f` otherwise, when the trap is
+  raised in the bridge itself, by an accessor or the record's constructor, at the function's declaration line (every
+  node of the bridge is at the function's name).
+- `ModuleSizeCheck`: weighs each `f$host` as the lowered function it is (7.11: its accessor calls and construction as
+  Java calls, its register reads as transfers, its method and members in the constant pool).
+- `internal.compiler.ExportedFunction` gains `typeWithoutRecord`, the first compound type of the signature that is not
+  a struct with a primary record (`HostBridges.typeWithoutRecord`), and `bridged()`/`methodName()`;
+  `HostCalls.exportedCalls` targets `f$host` for bridged functions, so the call site's type is the bridge's JVM type,
+  which names the primary records. `vm.function` rejects an interface method whose record types are not the primary
+  records (`IllegalArgumentException` naming the parameter or the result and the primary record: `parameter 1 ('v') of
+  type 'vec3' must be its primary record com.example.Position, not com.example.Other`). Exported functions with a sum
+  type, `Option`, `Result`, a script-declared struct or a struct without a primary record keep step 4's rejection,
+  whose message names the first such type: `function 'f' cannot be called from the host: its type 'Outcome' has no
+  record`.
 - `internal.runtime.HostTypes.requireValue` gains an overload taking the expected record class from its caller,
   `requireValue(Type type, @Nullable Class<? extends Record> record, @Nullable Object value, String parameter, String
   what)`, since it is static and has no engine to find a primary record: for a struct type, an instance of exactly
   `record` passes; any other object, another record mapped to the same struct included, is `IllegalArgumentException`
   naming the argument and the expected record class; `null` is `NullPointerException` naming the argument, as for M3's
-  non-null types. `HostCalls` passes, for each struct parameter, the primary record from the bridge descriptor of the
-  `ExportedFunction`; step 32 passes a global's own record. `HostCalls.withNullChecks` adds record parameters to the
-  parameters it checks for `null` (today only `STRING` and `JavaClassType`).
+  non-null types. `HostCalls` passes, for each struct parameter, the primary record from the call site's type, the
+  bridge's JVM type; step 32 passes a global's own record. `HostCalls.withNullChecks` adds struct parameters to the
+  parameters it checks for `null` (besides `STRING` and `JavaClassType`).
 - `RuntimeWarmUp`: an exported function taking and returning `Spot`, called through `vm.call` and through
   `vm.function` with a public interface nested in `RuntimeWarmUp` (like `FloatSnippet`) whose one method is exactly
-  `Spot apply(Spot)`, since `HostCalls.typedEntryPoint` requires exact parameter types.
+  `Spot apply(Spot)`, since `HostCalls.typedEntryPoint` requires exact parameter types. The interface's package is
+  not exported, so it is not a host interface: the warm-up goes through `VmRuntime.function(module, function,
+  interface, method)`, package-private, which skips that one check (amendment 30).
 
 **Tests.**
 
@@ -3473,3 +3483,40 @@ every value form.
       helper `sharedSpots` in path 6 (`PATH_6_OUTPUT` also checks `passedSpots`' value).
     - **Tests beyond the step's list.** `HostFunctionsTest.aBuildersHostFunctionUsesOnlyTheRecordsDeclaredBeforeIt`
       (also two engines from one builder).
+30. **Bridges for `vm.call` and `vm.function` (step 30).**
+    - **Lowered, not emitted by hand.** The step named an `internal.codegen.BridgeEmitter`; the bridge is instead a
+      lowered function that `internal.lowering.BridgeLowering` builds from the nodes records already use
+      (`RecordLowering.fromRecord` and `recordOf`, now package-private, `ScalarOperands`,
+      `RegisterTransfers.callResult`), with a `FunctionSymbol` named `f$host` whose parameter and result types are
+      `OpaqueType(record)` for structs, so that `MethodDescriptors` gives its JVM type. `FunctionEmitter` emits it,
+      the Java-call handlers, line numbers and verification come for free, `ModuleSizeCheck` weighs it as a
+      function with no code of its own, and `RegisterDiscipline` and `LoweringInvariantTest` see it as any lowered
+      function. `Lowerer.lower` takes the engine's `StructRecords` (the compiler and the four lowering test helpers
+      pass their scope's), since only the engine knows the primary records. Every node of a bridge is at the
+      function's name, the line its trap reports.
+    - **What `ExportedFunction` carries.** Not a bridge descriptor but `typeWithoutRecord`, the first compound type
+      that is not a struct with a primary record (`HostBridges.typeWithoutRecord`, so the message of a function
+      taking `vec3` and `Outcome` names `Outcome`); `bridged()` and `methodName()` follow from it. `HostCalls` reads
+      the record class of each struct parameter from the call site's type, which is the bridge's JVM type.
+    - **Messages.** A record other than the primary one in a host interface: `cannot call function 'sum' of module
+      'game', fn(vec3 (com.example.Position)) -> f32, through com.example.OtherSum: parameter 1 ('v') of type 'vec3'
+      must be its primary record com.example.Position, not com.example.OtherPosition` (`the result of type 'vec3'
+      ...` for a result). A wrong record through `vm.call`: `argument 1 of function 'sum' must be an instance of
+      com.example.Position for type 'vec3', not an com.example.OtherPosition`.
+    - **Stack frames.** `ScriptStacks.scriptFrames` drops an `f$host` frame when the frame just inside it in the Java
+      stack trace is `f` of the same class (`HOST_BRIDGE_SUFFIX`); otherwise it shows it as `f`.
+    - **Warm-up interface.** `HostInterfaces.functionalMethod` rejects an interface whose package is not exported,
+      as `RuntimeWarmUp`'s is: `VmRuntime.function(module, function, interface, method)`, package-private, makes
+      the entry point without that check; the public `function` checks, then calls it. The tests of the package
+      `internal.runtime` (`ScriptStacksTest`, `ReturnRegistersTest`) use it for their interfaces too.
+      `ClassInitialisationProbe` exports `flipped(ProbeSpot) -> ProbeSpot`, which `host.reenter` calls through a
+      typed entry point (`SpotFlip`, created before `Start`) and `vm.call`, deep in path 1.
+    - **Fixtures.** `internal.runtime.ThrowingSpot` (an accessor that throws, for `ScriptStacksTest`) and
+      `CallingBackSpot` (an accessor that runs a hook, for `ReturnRegistersTest`).
+    - **Bug fixed.** Since step 29, `HostCalls.describe` built a two-argument `FunctionSignature`, which throws
+      `IllegalStateException` for `string?` and `Hero?`: an arity error of `vm.call`, or a mismatch of `vm.function`,
+      on an exported function with a nullable parameter threw it instead of its `IllegalArgumentException`
+      (`HostCallsTest.aMessageShowsNullableTypes`). `describe` now builds the signature with the call site's type.
+    - **Tests beyond the step's list.** `RecordMappingTest` also calls a function without a value through its bridge
+      and checks the arity message's signature; `CompilerLimitsTest` compiles, verifies and runs the bridge of a
+      function of 255 parameter slots (15 records of 16 values and 15 `i32`s).

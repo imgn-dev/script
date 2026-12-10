@@ -18,6 +18,16 @@ import org.junit.jupiter.api.Test;
 /// that the records nested in it can be declared.
 public class RecordMappingTest {
 
+    /// Exported functions of [#bridgeEngine()]'s structs, each called through its host bridge.
+    private static final String BRIDGED = """
+            export fn moved(p: Placement, by: vec3) -> Placement {
+                return Placement { label: "${p.label}+", at: p.at + by, owner: p.owner, target: Some(by) };
+            }
+            export fn sum(v: vec3) -> f32 { return v.x + v.y + v.z; }
+            export fn origin() -> vec3 { return vec3(0.0, 0.0, 0.0); }
+            export fn show(p: Placement) { print(p.label); }
+            """;
+
     private final List<String> printed = new ArrayList<>();
 
     /// Creates the test; public, as the class is.
@@ -112,6 +122,95 @@ public class RecordMappingTest {
                         "(0.0, 0.0, 0.0) -> (7.0, 8.0, 9.0)",
                         "(0.0, 0.0, 0.0) -> (1.0, 1.0, 1.0)",
                         "(0.0, 0.0, 0.0) -> null");
+    }
+
+    /// The host calls exported functions taking and returning structs through their host bridges, with the
+    /// primary records of the structs (milestone 4 design 8.3): nested and nullable records included, through
+    /// typed entry points and boxed calls.
+    @Test
+    void theHostPassesAndReceivesPrimaryRecords() {
+        var vm = bridgeEngine().newVm(printed::add);
+        vm.load(Source.of("game.script", BRIDGED));
+        var owner = new Owner();
+        var gate = new Placement("gate", new Position(1, 2, 3), owner, null);
+
+        var moved = vm.function("game", "moved", Move.class).move(gate, new Position(1, 1, 1));
+        var boxedMoved = vm.call("game", "moved", gate, new Position(2, 2, 2));
+        var sum = vm.function("game", "sum", Sum.class).sum(new Position(1, 2, 3));
+        var origin = vm.call("game", "origin");
+        var shown = vm.call("game", "show", gate);
+
+        assertThat(moved).isEqualTo(new Placement("gate+", new Position(2, 3, 4), owner, new Position(1, 1, 1)));
+        assertThat(boxedMoved).isEqualTo(new Placement("gate+", new Position(3, 4, 5), owner, new Position(2, 2, 2)));
+        assertThat(sum).isEqualTo(6f);
+        assertThat(origin).isEqualTo(new Position(0, 0, 0));
+        assertThat(shown).isNull();
+        assertThat(printed).containsExactly("gate");
+    }
+
+    /// Only the primary record passes for a struct (milestone 4 design 8.3): another record mapped to the same
+    /// struct is rejected by `vm.function`, naming the parameter or the result and the primary record, and by
+    /// `vm.call`, naming the argument and the primary record; `null` is rejected naming the argument.
+    @Test
+    void anotherRecordOfTheStructIsRejected() {
+        var vm = bridgeEngine().newVm(printed::add);
+        vm.load(Source.of("game.script", BRIDGED));
+        var signature = "fn(vec3 (" + Position.class.getName() + ")) -> f32";
+
+        assertThatThrownBy(() -> vm.function("game", "sum", OtherSum.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("cannot call function 'sum' of module 'game', " + signature + ", through "
+                        + OtherSum.class.getName() + ": parameter 1 ('v') of type 'vec3' must be its primary record "
+                        + Position.class.getName() + ", not " + OtherPosition.class.getName());
+        assertThatThrownBy(() -> vm.function("game", "origin", OtherOrigin.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageEndingWith(": the result of type 'vec3' must be its primary record "
+                        + Position.class.getName() + ", not " + OtherPosition.class.getName());
+        assertThatThrownBy(() -> vm.call("game", "sum", new OtherPosition(1, 2, 3)))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("argument 1 of function 'sum' must be an instance of " + Position.class.getName()
+                        + " for type 'vec3', not an " + OtherPosition.class.getName());
+        assertThatThrownBy(() -> vm.call("game", "sum", (Object) null))
+                .isExactlyInstanceOf(NullPointerException.class)
+                .hasMessage("argument 1");
+        assertThatThrownBy(() -> vm.call("game", "sum"))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'sum' of module 'game', " + signature + ", takes 1 argument, not 0");
+    }
+
+    /// An exported function whose signature has a sum type, an `Option`, a `Result`, a struct of the module or a
+    /// struct no record is mapped to has no bridge: the host cannot call it, and both ways name the first such type
+    /// (milestone 4 design 8.3).
+    @Test
+    void aFunctionWithACompoundTypeWithoutARecordCannotBeCalledFromTheHost() {
+        var vm = bridgeEngine().newVm(printed::add);
+        vm.load(Source.of("game.script", """
+                enum Outcome { Hit, Miss }
+                struct Local { a: i32 }
+                export fn outcome(at: vec3, o: Outcome) -> i32 { return 0; }
+                export fn option(at: Option<vec3>) -> i32 { return 0; }
+                export fn result(at: vec3) -> Result<i32, string> { return Ok(1); }
+                export fn local(l: Local) -> vec3 { return vec3(0.0, 0.0, 0.0); }
+                export fn plane(at: vec2) -> f32 { return at.x; }
+                """));
+        var types = List.of(
+                List.of("outcome", "Outcome"),
+                List.of("option", "Option<vec3>"),
+                List.of("result", "Result<i32, string>"),
+                List.of("local", "Local"),
+                List.of("plane", "vec2"));
+
+        for (var functionAndType : types) {
+            var function = functionAndType.getFirst();
+            var message = "function '" + function + "' cannot be called from the host: its type '"
+                    + functionAndType.getLast() + "' has no record";
+            assertThatThrownBy(() -> vm.function("game", function, Runnable.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> vm.call("game", function))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+        }
     }
 
     @Test
@@ -327,6 +426,17 @@ public class RecordMappingTest {
         assertThat(first.getFirst()).isNotSameAs(second.getFirst());
     }
 
+    /// Returns an engine that declares [Placement] and [Owner], and maps [Position], then [OtherPosition], to
+    /// `vec3`.
+    private static Engine bridgeEngine() {
+        return Engine.builder()
+                .declareClass(Owner.class)
+                .declareStruct(Placement.class)
+                .mapRecord(Position.class, "vec3")
+                .mapRecord(OtherPosition.class, "vec3")
+                .build();
+    }
+
     private static StructRecords structRecords(Engine engine) {
         return ApiAccess.factory()
                 .runtimeOf(engine.newVm(_ -> {}))
@@ -340,6 +450,26 @@ public class RecordMappingTest {
         assertThatThrownBy(builder::build)
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);
+    }
+
+    /// A host interface taking and returning the primary records of `Placement` and `vec3`.
+    public interface Move {
+        Placement move(Placement placement, Position by);
+    }
+
+    /// A host interface taking the primary record of `vec3`.
+    public interface Sum {
+        float sum(Position v);
+    }
+
+    /// A host interface taking another record of `vec3` than its primary record.
+    public interface OtherSum {
+        float sum(OtherPosition v);
+    }
+
+    /// A host interface returning another record of `vec3` than its primary record.
+    public interface OtherOrigin {
+        OtherPosition origin();
     }
 
     /// A declared class that a struct's component may name.

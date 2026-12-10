@@ -13,6 +13,7 @@ import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.MethodHandle;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -167,6 +168,16 @@ public final class VmRuntime {
     ///     function's signature
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         var method = HostInterfaces.functionalMethod(functionalInterface);
+        return function(moduleName, functionName, functionalInterface, method);
+    }
+
+    /// Returns an instance of `functionalInterface`, whose method `method` calls the exported function
+    /// `functionName` of the installed module `moduleName`, as [#function(String, String, Class)] does, without
+    /// checking that the interface is a host interface: the warm-up's are in a package the module does not export.
+    ///
+    /// @throws IllegalArgumentException if the module is not installed, it has no exported function of that name,
+    ///     or the method does not match the function's signature
+    <F> F function(String moduleName, String functionName, Class<F> functionalInterface, Method method) {
         var call = exportedCall(moduleName, functionName);
         return HostCalls.typedEntryPoint(moduleName, call, functionalInterface, method, registers);
     }

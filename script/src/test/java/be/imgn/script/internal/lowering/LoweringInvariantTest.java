@@ -235,7 +235,7 @@ class LoweringInvariantTest {
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         // Every case has unreachable code, a warning.
         assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
-        return Lowerer.lower(module);
+        return Lowerer.lower(module, globals.javaClasses().structRecords());
     }
 
     /// Collects the places where a lowered tree breaks the invariant.
