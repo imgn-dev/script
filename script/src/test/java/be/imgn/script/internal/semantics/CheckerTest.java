@@ -1302,6 +1302,18 @@ class CheckerTest {
         assertThat(diagnostics).isEmpty();
     }
 
+    /// A syntax error in a returned value is the only error: the broken `return` still ends its path, so the
+    /// function is not also reported as missing a value (E0222).
+    @Test
+    void aBrokenReturnStillEndsItsPath() {
+        check("""
+                fn sum(x: i32) -> i32 { return x +; }
+                fn pick(x: i32) -> i32 { return match x { 1 + 1 => 1, _ => 4 }; }
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101", "E0102");
+    }
+
     /// At the end of a function that returns a value, a discarded `Result` is one mistake: a missing `return`
     /// (E0223) when the end can be reached, else the discarded result itself.
     @Test

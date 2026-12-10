@@ -920,6 +920,18 @@ class ParserTest {
         assertThat(block.statements()).hasSize(2);
     }
 
+    /// A broken `return` is kept with an erroneous value, so that its path still ends there.
+    @Test
+    void aBrokenReturnKeepsItsPlaceWithAnErroneousValue() {
+        var module = parse("{ return 1 +; print(1); }");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0101");
+        var block = ((Statement.BlockStatement) module.items().getFirst()).block();
+        assertThat(block.statements()).hasSize(2);
+        var returnStatement = (Statement.ReturnStatement) block.statements().getFirst();
+        assertThat(returnStatement.value()).isInstanceOf(Expression.ErrorExpression.class);
+    }
+
     @Test
     void aBrokenDeclarationKeepsItsNameWithAnErroneousInitialiser() {
         var module = parse("{ let x = 1 +; print(x); }");

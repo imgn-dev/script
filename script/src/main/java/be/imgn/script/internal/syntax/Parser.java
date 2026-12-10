@@ -592,10 +592,17 @@ public final class Parser {
                     tokens.skipToStatementEnd();
                 }
             }
-            return hasError && !(statement instanceof VariableDeclaration) ? null : statement;
+            return hasError && !keepsAfterError(statement) ? null : statement;
         } finally {
             tokens.endStatement(enclosingState);
         }
+    }
+
+    /// Returns whether `statement`, which has a syntax error, is still kept: a declaration, whose name later
+    /// statements use, and a `return` with a value, whose path ends there.
+    private static boolean keepsAfterError(Statement statement) {
+        return statement instanceof VariableDeclaration
+                || (statement instanceof ReturnStatement(var value, var _) && value != null);
     }
 
     /// Returns whether the statement that started at `start` ended with its own `;` or `}`, so that no skipping is
@@ -747,10 +754,16 @@ public final class Parser {
         }
     }
 
+    /// Parses `return`, with or without a value. A `return` whose value has a syntax error is kept, with an
+    /// erroneous value, so that its path still ends there and the error is the only one.
     private Statement parseReturn() {
         var keyword = tokens.advance();
         var value = tokens.at(TokenKind.SEMICOLON) ? null : expressions.parseExpression();
-        return new ReturnStatement(value, keyword.span().to(expectStatementEnd()));
+        var span = keyword.span().to(expectStatementEnd());
+        if (value != null && tokens.statementHasError()) {
+            value = new ErrorExpression(value.span());
+        }
+        return new ReturnStatement(value, span);
     }
 
     /// Reports `fn` inside a block, or `export` before anything but a top-level `fn`, `struct` or `enum`, and skips
