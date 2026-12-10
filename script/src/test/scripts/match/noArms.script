@@ -1,0 +1,5 @@
+// A 'match' without arms covers no value.
+fn describe(count: i32) -> i32 {
+    return match count { }; // expect error E0269: this 'match' does not cover every value: missing case '_'
+}
+print(describe(1));

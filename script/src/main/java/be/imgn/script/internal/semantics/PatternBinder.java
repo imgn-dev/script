@@ -162,7 +162,7 @@ final class PatternBinder {
 
     private @Nullable String lookAlikeDetail(String name, Type expected) {
         if (NullableType.nonNullBase(expected) instanceof JavaClassType(var declaredClass)
-                && isVisibleEnumConstant(declaredClass, name)) {
+                && context.isVisibleEnumConstant(declaredClass, name)) {
             return "it does not compare with the constant '" + declaredClass.scriptName() + "." + name + "'";
         }
         var symbol = context.scope().lookup(name);
@@ -270,7 +270,7 @@ final class PatternBinder {
             return new BoundPattern.Invalid(pattern.span());
         }
         var constant = path.getLast();
-        if (!isVisibleEnumConstant(enumClass, constant)) {
+        if (!context.isVisibleEnumConstant(enumClass, constant)) {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, pattern.span(), typeName, constant);
             return new BoundPattern.Invalid(pattern.span());
         }
@@ -446,24 +446,6 @@ final class PatternBinder {
         var predeclared = PredeclaredNames.lookup(name);
         return context.scope().lookup(name) instanceof TypeSymbol
                 || (predeclared != null && predeclared.kind() == NameKind.TYPE);
-    }
-
-    /// Returns whether `constant` is a constant of `declaredClass`, a Java enum, that scripts can see: an enum
-    /// constant that the class's declaration does not hide.
-    private boolean isVisibleEnumConstant(DeclaredClass declaredClass, String constant) {
-        var field = context.javaClasses().model(declaredClass).field(constant);
-        return field.isPresent() && field.get().isStatic() && isEnumConstant(declaredClass.javaClass(), constant);
-    }
-
-    /// Returns whether `javaClass` declares the enum constant `name`. It reads the declared fields, which does not
-    /// initialise the class.
-    private static boolean isEnumConstant(Class<?> javaClass, String name) {
-        for (var field : javaClass.getDeclaredFields()) {
-            if (field.isEnumConstant() && field.getName().equals(name)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /// Binds alternatives (design 4.2, "Alternatives"): each binds the same names with the same types as the first,

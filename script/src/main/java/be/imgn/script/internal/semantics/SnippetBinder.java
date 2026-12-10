@@ -34,7 +34,8 @@ final class SnippetBinder {
             case ExpectedResult.Exactly(var type) -> bindTyped(snippet, type);
             case ExpectedResult.Any _ -> bindUntyped(snippet);
         };
-        return new BoundSnippet(snippet.source(), result.body(), result.type(), context.dependencies());
+        var patterns = context.analysePatterns(List.of(new BoundStatement.BlockStatement(result.body())));
+        return new BoundSnippet(snippet.source(), result.body(), result.type(), context.dependencies(), patterns);
     }
 
     /// Binds a snippet that must end with a trailing expression of a type assignable to `type` (milestone 3 design

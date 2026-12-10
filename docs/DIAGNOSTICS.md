@@ -580,9 +580,12 @@ if let Ok(5) = Quests.parse("5") { }
 
 ### E0247
 
-`'if let' needs a value that may not match: a nullable value or a 'Result', found 'Hero'`: a name or `_` pattern
-matches any value that is not `null`, so `if let` needs a value of a nullable type (`Hero?`, `string?`), whose
-binding then has the non-null type. On a value that can never be `null`, use it directly, or a `let`.
+`'if let' needs a pattern that can fail; this one matches every value of type 'Hero'`: an `if let` whose pattern
+matches every value of the scrutinee's type always takes its branch, so it says nothing that a `let` would not. A
+name or `_` matches every value that is not `null` at the top of a pattern, so it can fail only on a nullable value
+(`Hero?`, `string?`), whose binding then has the non-null type; on a `Result`, whatever its origin, it matches both
+outcomes. A struct pattern whose fields all match everything, such as `Point { .. }`, cannot fail either. Use the
+value directly, or a `let`; on the literal `null`, the type is `null`, whose one value every name matches.
 
 ```
 let hero = new Hero("Aria");
@@ -779,6 +782,23 @@ struct Point {
 }
 ```
 
+### E0269
+
+`this 'match' does not cover every value: missing case 'Outcome.Hit { critical: false, .. }'`: a `match`, used as a
+value or not, has an arm for every value of its scrutinee. The message names a value no arm covers, written as a
+pattern: a variant with the fields that matter and `..` for the others, `None`, `null`, a Java enum constant, the
+smallest `i32` no arm covers, or `_` when any further value would do, as for `f32` and `string`, whose values no
+list of literals covers. A guarded arm does not count, since its guard may be `false`; a `match` with no arms covers
+nothing. Add the missing arms, or a last arm `_ => ...`; on a nullable value, `null | _` covers everything.
+
+```
+enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
+let score = match outcome {
+    Outcome.Hit { damage, critical: true } => damage * 2,
+    Outcome.Heal(_) | Outcome.Miss => 0,
+};
+```
+
 ### E0270
 
 `the alternatives of this pattern bind different names or types: 'x' is not bound in every alternative`: each
@@ -835,6 +855,21 @@ class that is not final, or of a subclass, can match.
 
 ```
 match entity { Villain villain => print("villain"), _ => {} }
+```
+
+### E0276
+
+`this pattern match is too complex to check; split it`: checking the patterns of a `match` or `if let` costs more
+than its budget, 1,000,000 units, one per pattern of each matrix the check builds. Alternatives multiply the cases to
+check (each field of `Some(true) | Some(false) | None` triples them), so a match with many fields of alternatives
+can pass it. The match is not checked, nor compiled; split it into several matches, or write a catch-all for fields
+whose alternatives cover everything (`_` rather than `true | false`). The matches of a module also share a budget of
+10,000,000 units: past it, `the pattern matches of this module are too complex to check in total; split them` is
+reported once, at the match that passes it, and later matches are not checked.
+
+```
+struct Flags { a: Option<bool>, b: Option<bool>, ... }
+match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, ... } => 1 }
 ```
 
 ### E0277
@@ -914,6 +949,17 @@ statement. Unreachable code is still checked, but no code is generated for it.
 
 `too many warnings; stopping after 100`: the script has more than 100 warnings. The compiler keeps the first 100 in
 report order, as for E0236, reports this warning at the place of the 101st, and drops the rest.
+
+### W0004
+
+`unreachable pattern`: the arms before this one, or the alternatives before it in its arm, match every value it
+matches, so it can never be chosen. Guarded arms do not count, since their guard may be `false`. Integer patterns are
+compared exactly; `f32` and `string` patterns only with an equal literal or range, so a literal inside an earlier range
+is not reported.
+
+```
+match count { 0 => "none", _ => "some", 1 => "one" }
+```
 
 ### W0005
 

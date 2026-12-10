@@ -1,8 +1,8 @@
 // A name or '_' always matches a value that cannot be null, which 'if let' does not accept.
 // setup: object aria = Hero("Aria")
-if let hero = aria { // expect error E0247: 'if let' needs a value that may not match: a nullable value or a 'Result', found 'Hero'
+if let hero = aria { // expect error E0247: 'if let' needs a pattern that can fail; this one matches every value of type 'Hero'
     print(hero.name());
 }
-if let _ = 5 { } // expect error E0247: 'if let' needs a value that may not match: a nullable value or a 'Result', found 'i32'
-if let text = "text" { } // expect error E0247: 'if let' needs a value that may not match: a nullable value or a 'Result', found 'string'
-if let nothing = null { } // expect error E0247: 'if let' needs a value that may not match: a nullable value or a 'Result', found 'null'
+if let _ = 5 { } // expect error E0247: 'if let' needs a pattern that can fail; this one matches every value of type 'i32'
+if let text = "text" { } // expect error E0247: 'if let' needs a pattern that can fail; this one matches every value of type 'string'
+if let nothing = null { } // expect error E0247: 'if let' needs a pattern that can fail; this one matches every value of type 'null'

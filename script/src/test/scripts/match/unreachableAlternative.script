@@ -1,0 +1,8 @@
+// An alternative that the arms before it, or the alternatives before it, already cover can never match.
+fn describe(flag: bool) -> string {
+    return match flag {
+        true | false | true => "known", // expect warning W0004: unreachable pattern
+    };
+}
+print(describe(true));
+let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'

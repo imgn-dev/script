@@ -83,8 +83,7 @@ public enum DiagnosticCode {
     AMBIGUOUS_CALL("E0244", "call of '%s' is ambiguous: both %s and %s apply"),
     JAVA_PRIMITIVE_VALUE("E0245", "a Java '%s' is not a script type; convert it with %s"),
     PATTERN_NOT_SUPPORTED("E0246", "this pattern is not supported until milestone 4"),
-    IF_LET_ALWAYS_MATCHES(
-            "E0247", "'if let' needs a value that may not match: a nullable value or a 'Result', found '%s'"),
+    IF_LET_ALWAYS_MATCHES("E0247", "'if let' needs a pattern that can fail; this one matches every value of type '%s'"),
     RESULT_NOT_MATCHED("E0248", "the result of '%s' must be matched with 'if let'; it can fail with %s"),
     RESULT_IF_LET_NESTED(
             "E0249",
@@ -106,12 +105,14 @@ public enum DiagnosticCode {
     FIELD_GIVEN_TWICE("E0261", "field '%s' is given twice"),
     TYPE_NOT_INFERRED("E0262", "the type of '%s' cannot be inferred here; store it in a typed variable first"),
     INVALID_TO_STRING("E0268", "'toString' must take only 'self' and return 'string'"),
+    MATCH_NOT_EXHAUSTIVE("E0269", "this 'match' does not cover every value: missing case '%s'"),
     ALTERNATIVES_BIND_DIFFERENTLY("E0270", "the alternatives of this pattern bind different names or types: %s"),
     NAME_BOUND_TWICE("E0271", "'%s' is bound twice in this pattern"),
     EMPTY_RANGE_PATTERN("E0272", "this range matches no value"),
     PATTERN_FIELD_COUNT("E0273", "'%s' has %d fields, but the pattern gives %d"),
     PATTERN_FIELD_MISSING("E0274", "the pattern of '%s' does not mention '%s'; add it or '..'"),
     TYPE_PATTERN_NEVER_MATCHES("E0275", "a value of type '%s' is never a '%s'"),
+    MATCH_TOO_COMPLEX("E0276", "%s; split %s"),
     TYPE_ARGUMENT_COUNT("E0277", "'%s' takes %s, found %d"),
     WRONG_CONSTRUCTOR_FORM("E0278", "%s; write '%s'"),
     NOT_RETURNABLE_TO_HOST("E0279", "a value of type '%s' cannot be returned to the host"),
@@ -120,6 +121,7 @@ public enum DiagnosticCode {
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),
+    UNREACHABLE_PATTERN("W0004", "unreachable pattern"),
     BINDING_LOOKS_LIKE_CONSTANT("W0005", "'%s' binds a new name here; %s");
 
     private final String code;

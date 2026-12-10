@@ -34,9 +34,11 @@ public sealed interface BoundCondition {
 
     /// `if let pattern = head` over a nullable value, the pattern a name or `_`: the arm is taken when the value is
     /// not `null`. The value is stored in a hidden variable, so that it is evaluated once and never left on the
-    /// operand stack across the test (plan amendment 17), and then in the binding, if any.
+    /// operand stack across the test (plan amendment 17), and then in the binding, if any. Over a value that cannot
+    /// be `null`, the pattern cannot fail: the pattern analysis reports it (E0247), and the binding has the value's
+    /// type.
     ///
-    /// @param head the scrutinee, of a nullable type `T?`
+    /// @param head the scrutinee, of a nullable type `T?` unless the pattern analysis reports it
     /// @param scrutinee the hidden variable that holds the scrutinee's value, of type `T?`
     /// @param binding the immutable variable the pattern binds, of type `T`, in scope in the arm's block;
     ///     `null` for `_`

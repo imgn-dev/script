@@ -100,8 +100,8 @@ parse → bind (Checker passes; TypeDeclarationBinder first) → pattern analysi
   module has other errors** (the auxiliary-error files rely on it), over every `match` and `if let` of the module and
   its snippets in **source-offset order**, collected with `BoundTreeWalker`. Their results go into an identity-keyed
   side table, `PatternResults` (an `IdentityHashMap` from the bound `match` or `if let` node to a
-  `PatternResult(boolean checked, @Nullable DecisionTree tree)`), carried by `BoundModule` and `BoundSnippet` to the
-  lowering. Bound nodes are never rebuilt for it.
+  `PatternResult(boolean checked)`, to which step 15 adds `@Nullable DecisionTree tree`), carried by `BoundModule`
+  and `BoundSnippet` to the lowering. Bound nodes are never rebuilt for it.
 - **Lowering** runs only on modules without errors. `ScalarExpansion` takes compound values apart (design 7.5 rules
   1–7); `MatchLowering` (step 16) turns each `match` and `if let` into a `LoweredMatch` from its tree; a mapped Java
   call whose value is used is lowered (step 20) to the statement `MaterialisedCall` inside a value block. All three
@@ -1168,7 +1168,8 @@ table of the pipeline section.
   `PatternAnalysis`; past the module's budget, every later match is skipped.
 - `Constructor` (sealed): `Single()` (structs, `()`), `Tag(int tag)`, `BoolValue(boolean)`, `Interval(int low, int
   high)`, `Null()`, `NonNull()`, `EnumConstant(String name)`, `FloatValue(float)`, `FloatInterval(...)`,
-  `StringValue(String)`, `StringInterval(...)`. Step 14 adds `Cell(DeclaredClass cls)`.
+  `StringValue(String)`, `StringInterval(...)`, and `ClassTest(DeclaredClass)` for Java class columns until step 14
+  replaces it with `Cell(DeclaredClass cls)` (amendment 13).
 - `IntervalSplit`: the disjoint intervals of an `i32` column split at every literal and range bound.
 - `PatternMatrix` (rows of pattern vectors) with specialisation, default matrices and lazy expansion of alternatives
   (an alternative is split into rows only when it reaches the head column), every built matrix charging rows ×
@@ -1181,9 +1182,9 @@ table of the pipeline section.
 - `Witness`: prints a witness as a pattern: the variant with the relevant fields and `..` (`Outcome.Hit { critical:
   false, .. }`), `Outcome.Heal(_)`, `None`, `null`, `Direction.WEST`, the smallest uncovered `i32`, `_` for `f32` and
   `string`.
-- `PatternResults` and `PatternResult(boolean checked, @Nullable DecisionTree tree)` (the tree is always `null` until
-  step 15): an identity-keyed table from a bound `MatchValue`, `MatchStatement`, `PatternMatch`, `NonNullMatch` or
-  `ResultMatch` to its result, carried by `BoundModule` and `BoundSnippet` (new component; the lowering reads it).
+- `PatternResults` and `PatternResult(boolean checked)` (step 15 adds the tree, amendment 13): an identity-keyed
+  table from a bound `MatchValue`, `MatchStatement`, `PatternMatch`, `NonNullMatch` or `ResultMatch` to its result,
+  carried by `BoundModule` and `BoundSnippet` (new component, `patterns`; the lowering reads it).
 - `PatternAnalysis`: run by the `Checker` after binding, **also when the module has other errors**, over the module's
   matches and `if let`s in source-offset order (collected with `BoundTreeWalker`): W0004 on each unreachable arm or
   top-level alternative (against the unguarded rows before it); E0269 on the `match` keyword with the witness when the
@@ -1232,7 +1233,7 @@ class columns, sealed hierarchies, and the witnesses that name classes; add the 
 **Classes.**
 
 - `internal.patterns`:
-  - `Constructor.Cell(DeclaredClass cls)`.
+  - `Constructor.Cell(DeclaredClass cls)`, replacing step 13's interim `Constructor.ClassTest` (amendment 13).
   - `ClassCells`: builds `K` and the cells of a class column (4.6 steps 1–3, sealed closure through `DeclaredClass`
     permitted subclasses that are declared; a struct record or an undeclared class stops the closure), and
     classifies a type pattern against a cell as covers, disjoint or may-match.
@@ -1292,9 +1293,10 @@ trees" (2008).
   it is taken without a test; a complete set gets no default. Each node's matrix charges rows × columns to the
   match's budget (so duplicated tests count); past it, E0276 as in step 13.
 - `PatternAnalysis` builds the tree of each checked match right after its usefulness check, with the same
-  per-match budget, and stores it in its `PatternResult`. The tree stays `null` when the match has an error, was not
-  checked, or exceeded a budget: such a match is never compiled, since its module has errors. M3's `NonNullMatch`
-  and `ResultMatch` get no tree: they keep their M3 lowering until step 20.
+  per-match budget, and stores it in its `PatternResult`, which gains the component `@Nullable DecisionTree tree`.
+  The tree stays `null` when the match has an error, was not checked, or exceeded a budget: such a match is never
+  compiled, since its module has errors. M3's `NonNullMatch` and `ResultMatch` get no tree: they keep their M3
+  lowering until step 20.
 
 **Tests.** `internal.patterns.DecisionTreeTest` (new): the 7.7 `Outcome` example's tree; `IntSwitch` versus
 `IntRangeTest`; a type column with the worked example; a sealed interface without default; a guard leaf continuing
@@ -2850,3 +2852,53 @@ every value form.
       step 10 by the errors the patterns now get. `patterns/positionalPatternOnStruct` covers E0278's struct form.
       `CompilerStackTest` gets no `match` case: no `match` compiles before step 16, which should add one (binding a
       nested structural pattern costs two frames per level: `bindAt` and the struct or positional method).
+13. **Usefulness: exhaustiveness, reachability and budgets (step 13).**
+    - **`PatternResult(boolean checked)`.** `DecisionTree` does not exist before step 15, so the record has no
+      `tree` component yet; step 15 adds `@Nullable DecisionTree tree`. `checked` is true only when the analysis ran
+      in full: the scrutinee is not of the error type, no arm (or `if let` pattern) is `Invalid`, and the budgets
+      held. `PatternResults.nodes()` lists the nodes in analysis order (source order), for tests. The component of
+      `BoundModule` and `BoundSnippet` is `patterns`; `Lowerer` carries it over unchanged.
+    - **Java class columns until step 14.** A type pattern naming the column's class or a supertype of it (by
+      `Class.isAssignableFrom`) is a wildcard, so `Hero h` on a `Hero`, or `null | Hero _` on a `Hero?`, covers
+      everything. Any other type pattern is the interim constructor `Constructor.ClassTest(DeclaredClass)`, compared
+      by class like an `f32` literal: a class column is never complete (witness `_`), and a type pattern is
+      unreachable only after the same type pattern or a wildcard. Missed warnings and a required `_` for sealed
+      hierarchies are possible, never a false W0004. Step 14 replaces `ClassTest` with `Cell`.
+    - **Classes beyond the step's list** (`internal.patterns`): `Columns` (the constructors per column type: argument
+      types, complete sets, the missing constructor of a witness; the visible constants of an enum through the public
+      functional interface `EnumConstants`, given by `BindingContext.visibleEnumConstants`, which now also holds
+      `isVisibleEnumConstant`, moved from `PatternBinder`); `Head` (a pattern at the head of a column: `Wildcard`,
+      `Alternatives` or `Constructed(constructor, arguments)`) and `PatternHeads`, which reads bound patterns as heads
+      (4.3's non-null reading, `string s` and type patterns of a supertype as wildcards) and finds, once per match by
+      a walk bounded by the nesting of types, the alternatives that refinement 7 reads as the true wildcard. Entry
+      point: `PatternAnalysis.analyse(roots, EnumConstants, DiagnosticBag)`, called by `BindingContext.analysePatterns`
+      from `Checker.check` (the top-level statements, then each function body as a `BlockStatement`, sorted by offset)
+      and `SnippetBinder.bind`.
+    - **No recursion per column.** Maranget's recursion goes one level deeper per column consumed, and a matrix can
+      have far more columns than the type nesting limit allows levels, so `Usefulness` keeps an explicit stack of
+      frames (alternatives, specialisations, default matrix), each rebuilding its witness from its child's
+      (`UsefulnessTest` searches a row of 5,000 columns on a 128 KiB stack). Only `PatternHeads` and `Witness`
+      recurse, once per level of a type.
+    - **Charges.** Besides every matrix built, the analysis charges the one-column matrices it starts from (one unit
+      per row) and each specialised row of the row under test (its width). An arm's alternatives in the matrix of
+      earlier rows stay one row, expanded lazily. A match's diagnostics are held until its analysis completes, so a
+      match past its budget reports only E0276; when one charge passes both budgets, the module's message is reported.
+      Measured costs: a struct of `n` fields of `Option<bool>`, each `Some(true) | Some(false) | None`, costs 354,249
+      units at `n = 10` and passes 1,000,000 at `n = 11`; one more field after them, left to `..`, makes `n = 10` cost
+      708,539 (`match/moduleTooComplex` relies on these figures).
+    - **Reports.** E0247 is reported on the scrutinee, as in M3. W0004 is reported on the whole pattern when every
+      top-level alternative of an arm is unreachable, else on each unreachable alternative; `if let` patterns get the
+      same check of their top-level alternatives. E0269 is on the `match` keyword. Witnesses: `_` when the head
+      column has no constructor; a missing non-null value as a type pattern of the column's type (`Entity _`, `string
+      _`; `_` for an opaque type), its argument's pattern otherwise (`Some(null)`, `Compass.NORTH`); a fully covered
+      set of visible enum constants of an enum with hidden constants as `_`; a struct or named variant with the
+      fields whose witness is not `_` and `..` when some are (`Point { x: -2147483648, .. }`, `Wrapper { inner: None
+      }`).
+    - **Binding changes.** `if let name = value` on a value that cannot be `null` stays a `NonNullMatch`, its binding
+      of the value's type (the error type for the literal `null`), and the analysis reports E0247. A name or `_` over
+      a mapped call binds as a `PatternMatch` through `PatternBinder` (a binding of the `Result` type); an `if let`
+      over a mapped call that is E0249 is now a `PatternMatch` with an `Invalid` pattern, like the E0246 one, so that
+      the analysis leaves it out.
+    - **Tests.** `PatternBinderTest`'s binding tests ignore W0004 and E0269 (`bindingDiagnostics()`): their arms
+      are written for binding, not coverage. `match/hiddenConstantNeedsWildcard` (a `match` on an enum with a hidden
+      constant needs `_`) is added beyond the step's list.

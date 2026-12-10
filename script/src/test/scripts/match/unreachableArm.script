@@ -1,0 +1,10 @@
+// An arm that the arms before it already cover can never run.
+fn describe(count: i32) -> string {
+    return match count {
+        0 => "none",
+        _ => "some",
+        1 => "one", // expect warning W0004: unreachable pattern
+    };
+}
+print(describe(1));
+let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'

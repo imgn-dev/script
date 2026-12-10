@@ -5,6 +5,8 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.patterns.PatternAnalysis;
+import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.DefinitionRecord;
@@ -13,6 +15,7 @@ import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
@@ -133,6 +136,42 @@ final class BindingContext {
                 .sorted(Comparator.comparingInt(FirstUse::start))
                 .map(FirstUse::dependency)
                 .toList();
+    }
+
+    /// Returns whether `constant` is a constant of `enumClass`, a declared Java enum, that scripts can see: an enum
+    /// constant that the class's declaration does not hide.
+    boolean isVisibleEnumConstant(DeclaredClass enumClass, String constant) {
+        var field = javaClasses().model(enumClass).field(constant);
+        return field.isPresent() && field.get().isStatic() && isEnumConstant(enumClass.javaClass(), constant);
+    }
+
+    /// Returns the names of the constants of `enumClass`, a declared Java enum, that scripts can see, in
+    /// declaration order. It reads the declared fields, which does not initialise the class.
+    List<String> visibleEnumConstants(DeclaredClass enumClass) {
+        var constants = new ArrayList<String>();
+        for (var field : enumClass.javaClass().getDeclaredFields()) {
+            if (field.isEnumConstant() && isVisibleEnumConstant(enumClass, field.getName())) {
+                constants.add(field.getName());
+            }
+        }
+        return constants;
+    }
+
+    /// Returns whether `javaClass` declares the enum constant `name`. It reads the declared fields, which does not
+    /// initialise the class.
+    private static boolean isEnumConstant(Class<?> javaClass, String name) {
+        for (var field : javaClass.getDeclaredFields()) {
+            if (field.isEnumConstant() && field.getName().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Analyses the patterns of every `match` and `if let` of `roots`, the statements of a module or snippet
+    /// (milestone 4 design 4.6), reporting their problems, and returns the results.
+    PatternResults analysePatterns(List<BoundStatement> roots) {
+        return PatternAnalysis.analyse(roots, this::visibleEnumConstants, diagnostics);
     }
 
     void report(DiagnosticCode code, SourceSpan span, Object... arguments) {

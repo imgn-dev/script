@@ -1,0 +1,6 @@
+// An 'if let' needs a pattern that can fail: a struct pattern of '..' matches every value of the struct.
+struct Point { x: i32, y: i32 }
+let origin = Point { x: 0, y: 0 };
+if let Point { .. } = origin { // expect error E0247: 'if let' needs a pattern that can fail; this one matches every value of type 'Point'
+    print("always");
+}

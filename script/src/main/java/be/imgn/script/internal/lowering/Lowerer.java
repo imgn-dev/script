@@ -69,14 +69,24 @@ public final class Lowerer {
         var statements = lowerer.lowerTopLevelStatements(module.statements());
         functions.addAll(lowerer.expansion.initializers());
         return new BoundModule(
-                module.moduleName(), module.source(), module.types(), functions, statements, module.dependencies());
+                module.moduleName(),
+                module.source(),
+                module.types(),
+                functions,
+                statements,
+                module.dependencies(),
+                module.patterns());
     }
 
     /// Lowers a checked snippet: its body like a block's.
     public static BoundSnippet lower(BoundSnippet snippet) {
         var lowerer = new Lowerer();
         return new BoundSnippet(
-                snippet.source(), lowerer.lowerBlock(snippet.body()), snippet.resultType(), snippet.dependencies());
+                snippet.source(),
+                lowerer.lowerBlock(snippet.body()),
+                snippet.resultType(),
+                snippet.dependencies(),
+                snippet.patterns());
     }
 
     /// Lowers the statements of a block; a statement of a compound value becomes several, whose hidden locals are

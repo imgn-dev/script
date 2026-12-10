@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.vm.Dependency;
 import java.util.List;
@@ -10,7 +11,9 @@ import java.util.List;
 /// @param body its statements, with its result as the block's value; a snippet without a value has none
 /// @param resultType the type of its result; the unit type without a value
 /// @param dependencies the global definitions it uses, in the order of their first use (design 4.2)
-public record BoundSnippet(SourceText source, BoundBlock body, Type resultType, List<Dependency> dependencies) {
+/// @param patterns the results of the analysis of its `match`es and `if let`s (milestone 4 design 4.6)
+public record BoundSnippet(
+        SourceText source, BoundBlock body, Type resultType, List<Dependency> dependencies, PatternResults patterns) {
 
     public BoundSnippet {
         dependencies = List.copyOf(dependencies);

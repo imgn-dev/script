@@ -1,0 +1,9 @@
+// A 'match' whose check would take too long is reported rather than checked: each field's alternatives multiply
+// the cases to check.
+struct Flags { a: Option<bool>, b: Option<bool>, c: Option<bool>, d: Option<bool>, e: Option<bool>, f: Option<bool>,
+    g: Option<bool>, h: Option<bool>, i: Option<bool>, j: Option<bool>, k: Option<bool> }
+fn count(flags: Flags) -> i32 {
+    return match flags { // expect error E0276: this pattern match is too complex to check; split it
+        Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(false) | None, c: Some(true) | Some(false) | None, d: Some(true) | Some(false) | None, e: Some(true) | Some(false) | None, f: Some(true) | Some(false) | None, g: Some(true) | Some(false) | None, h: Some(true) | Some(false) | None, i: Some(true) | Some(false) | None, j: Some(true) | Some(false) | None, k: Some(true) | Some(false) | None } => 1,
+    };
+}

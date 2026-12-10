@@ -20,9 +20,6 @@ final class IfConditionBinder {
     /// The name of the hidden variable that holds the value of an `if let` scrutinee.
     private static final String SCRUTINEE_NAME = "scrutinee";
 
-    /// How a type mismatch names the type a name or `_` pattern matches: any nullable type.
-    private static final String NULLABLE_TYPE_NAME = "T?";
-
     /// The name of the pattern that matches the value of a call that returned.
     private static final String OK_NAME = "Ok";
 
@@ -104,11 +101,11 @@ final class IfConditionBinder {
     }
 
     /// Binds `let pattern = scrutinee` (milestone 4 design 4.5). The scrutinee must have a value, or be a call that
-    /// maps exceptions to results. Milestone 3's forms keep their meaning and their checks: a name or `_` over a
-    /// value that is neither a `Result` nor an `Option` tests it for `null` (E0247 if it cannot be `null`), and
-    /// `Ok` or `Err` around a name or `_` over a mapped call tests its outcome. Any other pattern is bound by
-    /// [PatternBinder], except over a mapped call, whose other patterns are not bound until such calls are lowered
-    /// as values (E0246).
+    /// maps exceptions to results. Milestone 3's forms keep their meaning: a name or `_` over a value that is
+    /// neither a `Result` nor an `Option` tests it for `null`, and `Ok` or `Err` around a name or `_` over a mapped
+    /// call tests its outcome. Any other pattern is bound by [PatternBinder], except over a mapped call, whose
+    /// other patterns are not bound until such calls are lowered as values (E0246). Whether the pattern can fail
+    /// (E0247) is checked by the pattern analysis, after binding.
     private BoundCondition bindLet(IfCondition.LetCondition letCondition) {
         var stackEmpty = context.stackEmpty();
         var scrutinee = expressions.bindScrutinee(letCondition.head());
@@ -118,12 +115,16 @@ final class IfConditionBinder {
         var head = context.requireValue(scrutinee);
         var pattern = letCondition.pattern();
         if (isNullTest(pattern, head.type())) {
-            var matchedType = head.type().isError() ? BuiltinType.ERROR : matchedType(head);
-            return nonNullMatch(head, pattern, matchedType);
+            return nonNullMatch(head, pattern, matchedType(head.type()));
         }
+        return bindPatternMatch(letCondition, head);
+    }
+
+    /// Binds `let pattern = head` with [PatternBinder], in a scope of its own.
+    private BoundCondition bindPatternMatch(IfCondition.LetCondition letCondition, BoundExpression head) {
         context.enterScope();
         try {
-            var bound = patterns.bind(pattern, head.type());
+            var bound = patterns.bind(letCondition.pattern(), head.type());
             return new BoundCondition.PatternMatch(head, bound.pattern(), bound.bindings(), letCondition.span());
         } finally {
             context.exitScope();
@@ -131,22 +132,30 @@ final class IfConditionBinder {
     }
 
     /// Binds `let pattern = call`, `call` a mapped Java call bound where the operand stack is empty if
-    /// `stackEmpty`: `Ok` or `Err` around a name or `_` tests its outcome; a name or `_` does not apply to it
-    /// (E0210); any other pattern is not supported yet (E0246), and the names it would bind get the error type.
+    /// `stackEmpty`: `Ok` or `Err` around a name or `_` tests its outcome (E0249 where the stack may not be empty);
+    /// a name or `_` is a pattern that cannot fail, which the pattern analysis reports (E0247); any other
+    /// pattern is not supported yet (E0246). After an error, the names the pattern would bind get the error type.
     private BoundCondition bindOnMappedCall(
             IfCondition.LetCondition letCondition, BoundExpression call, boolean stackEmpty) {
         var pattern = letCondition.pattern();
         if (isOutcomeTest(pattern)) {
             if (!stackEmpty) {
                 context.report(DiagnosticCode.RESULT_IF_LET_NESTED, letCondition.span());
-                return nonNullMatch(call, pattern, BuiltinType.ERROR);
+                return invalidPatternMatch(letCondition, call);
             }
             return bindResultMatch(call, (ResultType) call.type(), (Pattern.VariantPattern) pattern);
         }
         if (isNameOrWildcard(pattern)) {
-            return nonNullMatch(call, pattern, matchedType(call));
+            return bindPatternMatch(letCondition, call);
         }
         context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, pattern.span());
+        return invalidPatternMatch(letCondition, call);
+    }
+
+    /// Returns the condition of `let pattern = call` after an error in it, whose pattern is left out of the pattern
+    /// analysis: the names the pattern would bind get the error type.
+    private BoundCondition invalidPatternMatch(IfCondition.LetCondition letCondition, BoundExpression call) {
+        var pattern = letCondition.pattern();
         var invalid = new BoundPattern.Invalid(pattern.span());
         return new BoundCondition.PatternMatch(call, invalid, patterns.erroneousBindings(pattern), letCondition.span());
     }
@@ -178,7 +187,7 @@ final class IfConditionBinder {
                 || (pattern instanceof Pattern.BindingPattern name && !VariantBinder.isBuiltinVariant(name.name()));
     }
 
-    /// Returns the test of a nullable `head` against `pattern`, whose binding, if any, has the type `matchedType`.
+    /// Returns the test of `head` for `null` against `pattern`, whose binding, if any, has the type `matchedType`.
     private static BoundCondition nonNullMatch(BoundExpression head, Pattern pattern, Type matchedType) {
         var scrutinee = new LocalVariable(SCRUTINEE_NAME, head.type(), LocalKind.HIDDEN, head.span());
         return new BoundCondition.NonNullMatch(head, scrutinee, bindingOf(pattern, matchedType));
@@ -219,20 +228,14 @@ final class IfConditionBinder {
         return context.javaClasses().model(seenThrough);
     }
 
-    /// Returns the type of the value a name or `_` matches in `head`: the non-null type `T` of a nullable `T?`.
-    /// Anything else is reported, and gives the error type: a value that is never `null` (E0247), or a mapped call
-    /// (E0210).
-    private Type matchedType(BoundExpression head) {
-        var type = head.type();
-        if (type instanceof NullableType(var base)) {
-            return base;
-        }
-        if (type instanceof ResultType) {
-            context.report(DiagnosticCode.TYPE_MISMATCH, head.span(), NULLABLE_TYPE_NAME, type.displayName());
+    /// Returns the type of the value a name or `_` matches in a scrutinee of type `type`: the non-null type `T` of
+    /// a nullable `T?`, else the type itself, every value of which the name matches (E0247, which the pattern
+    /// analysis reports). The literal `null` gives the error type, since no variable can have its type.
+    private static Type matchedType(Type type) {
+        if (type == NullType.NULL) {
             return BuiltinType.ERROR;
         }
-        context.report(DiagnosticCode.IF_LET_ALWAYS_MATCHES, head.span(), type.displayName());
-        return BuiltinType.ERROR;
+        return NullableType.nonNullBase(type);
     }
 
     /// Returns the immutable variable of type `type` that `pattern` binds, or `null` if it binds none.

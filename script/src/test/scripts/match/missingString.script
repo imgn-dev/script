@@ -1,0 +1,8 @@
+// The values of a 'string' are never all listed: a 'match' on one needs a wildcard or a name.
+fn describe(name: string) -> string {
+    return match name { // expect error E0269: this 'match' does not cover every value: missing case '_'
+        "north" => "up",
+        "a".."n" => "early",
+    };
+}
+print(describe("north"));

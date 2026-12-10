@@ -1059,6 +1059,45 @@ class CheckerTest {
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("unknown name 'x'");
     }
 
+    /// Every `match` and `if let` of the module gets a result of the pattern analysis, in source order, whether it
+    /// lies in a function or at the top level (milestone 4 design 4.6).
+    @Test
+    void thePatternResultsFollowTheSourceOrder() {
+        var module = check("""
+                let before = match 1 { 0 => "zero", _ => "other" };
+                fn f(o: Option<i32>, n: Entity?) -> i32 {
+                    if let Some(x) = o { return x; }
+                    if let entity = n { return 1; }
+                    return match o { Some(x) => x, None => 0 };
+                }
+                let after = match 2 { _ => 3 };
+                """, TypeFixtures.scopeDeclaring(TypeFixtures.NAMED, TypeFixtures.ENTITY));
+
+        assertThat(diagnostics).isEmpty();
+        var results = module.patterns();
+        assertThat(results.nodes())
+                .extracting(node -> node.getClass().getSimpleName())
+                .containsExactly("MatchValue", "PatternMatch", "NonNullMatch", "MatchValue", "MatchValue");
+        assertThat(results.nodes())
+                .allSatisfy(node ->
+                        assertThat(requireNonNull(results.get(node)).checked()).isTrue());
+    }
+
+    /// The patterns are analysed even when the module has other errors.
+    @Test
+    void thePatternsOfAModuleWithATypeErrorAreAnalysed() {
+        check("""
+                let wrong: i32 = "a";
+                fn f(b: bool) -> i32 { return match b { true => 1 }; }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0210", "expected a value of type 'i32', found 'string'"),
+                        tuple("E0269", "this 'match' does not cover every value: missing case 'false'"));
+    }
+
     private BoundModule check(String text) {
         return check(text, GlobalScope.EMPTY);
     }

@@ -80,7 +80,7 @@ class PatternBinderTest {
     void aPatternIsBoundAgainstTheTypeOfTheScrutinee(String type, String pattern, String bound) {
         var module = check("fn f(x: " + type + ") { match x { " + pattern + " => {} _ => {} } }");
 
-        assertThat(diagnostics).isEmpty();
+        assertThat(bindingDiagnostics()).isEmpty();
         assertThat(describe(firstArm(module).pattern())).isEqualTo(bound);
     }
 
@@ -112,7 +112,7 @@ class PatternBinderTest {
     void aStructuralPatternIsBoundAgainstTheTypeOfTheScrutinee(String type, String pattern, String bound) {
         var module = check(STRUCTURES + "fn f(value: " + type + ") { match value { " + pattern + " => {} _ => {} } }");
 
-        assertThat(diagnostics).isEmpty();
+        assertThat(bindingDiagnostics()).isEmpty();
         assertThat(describe(firstArm(module).pattern())).isEqualTo(bound);
     }
 
@@ -165,6 +165,7 @@ class PatternBinderTest {
                 fn f(x: Entity?) {
                     match x {
                         e if { let guarded: Entity = e; true } => { let kept: Entity = e; }
+                        null => {}
                         _ => {}
                     }
                     print(e);
@@ -186,7 +187,7 @@ class PatternBinderTest {
     void theAlternativesOfAPatternBindTheSameVariables() {
         var module = check("fn f(x: i32) { match x { a | a => {} } }");
 
-        assertThat(diagnostics).isEmpty();
+        assertThat(bindingDiagnostics()).isEmpty();
         var arm = firstArm(module);
         var alternatives = (BoundPattern.Alternatives) arm.pattern();
         assertThat(alternatives.alternatives())
@@ -339,6 +340,15 @@ class PatternBinderTest {
 
     private static String describeBinding(@Nullable LocalVariable binding) {
         return binding == null ? "_" : binding.name() + ": " + binding.type().displayName();
+    }
+
+    /// Returns the diagnostics but the findings of the pattern analysis (W0004, E0269), which `UsefulnessTest` tests:
+    /// the arms of these tests are written for their binding, not their coverage.
+    private List<Diagnostic> bindingDiagnostics() {
+        return diagnostics.stream()
+                .filter(diagnostic ->
+                        !diagnostic.code().equals("W0004") && !diagnostic.code().equals("E0269"))
+                .toList();
     }
 
     private BoundModule check(String text) {

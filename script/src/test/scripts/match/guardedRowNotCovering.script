@@ -1,0 +1,8 @@
+// A guarded arm may not run even when its pattern matches, so it does not count toward covering every value.
+fn describe(count: i32) -> string {
+    return match count { // expect error E0269: this 'match' does not cover every value: missing case '_'
+        n if n > 0 => "positive",
+        _ if true => "other",
+    };
+}
+print(describe(1));
