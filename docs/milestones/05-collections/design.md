@@ -24,6 +24,8 @@ expected types and lowering pipeline, which this document cites as "M4 *n*" for 
 searching), which need M6's lambdas (section 7); exporting collection-typed definitions across modules (M6); saving
 collections and host-array opt-in saving (M7); budgets and size caps below the hard maximum (M8); inspection and
 change notifications (M9); loops that span a coroutine suspension (M10). Section 16 lists them with their owners.
+The counting rules, the cleanup handler and the pin stack are one implementation unit, preceded by the invariant
+checker that tests them (13).
 
 ## 1. Types and syntax
 
@@ -62,7 +64,7 @@ since a collection may be empty: `struct Node { value: i32, children: List<Node>
 cycle) is no longer reported for a cycle that passes through a collection; `Option<Node>` inside `Node` stays E0257.
 The nesting limit (E0259, 32 levels) counts a collection as one level, and a type met again through a collection
 (recursive data) is not counted again, so every walk over types stays bounded. Walks over recursive *data* are
-bounded by 5.3 and R7 (2.3).
+bounded by 5.3 and R6 (2.3).
 
 ### 1.2 Literals and creation
 
@@ -177,7 +179,14 @@ Order of evaluation for `place = v`, `place op= v` and the changing methods, whi
 5. the store, or the method's change.
 
 So a value whose evaluation changes the collection (`list[0] = { list.clear(); 5 }`) is stored into the collection as
-it is after that change, here trapping with `index out of bounds`, and every index is evaluated exactly once.
+it is after that change, here trapping with `index out of bounds`, and every index is evaluated exactly once. Between
+steps 3 and 4, every collection the value and the arguments hold is retained (2.6), so a value that contains the
+place's own storage (`n.children.add(n)`) is stored into a copy, never into itself.
+
+**Reads follow the same order.** An element read or a non-changing member whose collection is a place (`ys[f()]`,
+`m.get(k())`, `c.contains(x)`) evaluates its indices, keys and arguments first, left to right, then reads the place's
+path; so `ys[f()]` reads the `ys` that `f` left. This is the one exception to left-to-right evaluation
+(`docs/language/06-expressions.md` 6.7), shared with places, and what makes such reads safe without counting (2.6).
 
 ### 1.5 `for` loops
 
@@ -247,10 +256,11 @@ changes another. A parameter holds the value passed in for the whole call, whate
 it came from, and a loop without `var` iterates the value its collection had when the loop began.
 
 Two constructs are not values, and both are visible where they are written: a `for var` alias is the element itself
-(3.1 rule 2), and in the body of a `for var` loop the collections it pins are read as they are now (rule 4). When
-value semantics would need a copy of a collection that a `for var` loop is changing, the collection is **lent**
-instead, and any change to it during the loan traps (rule 5): the program computes what it would with a copy, or
-traps. Host arrays add one more case: the host's own writes, which every reader sees when it reads (6.3).
+(3.1 rule 2), and in the body of a `for var` loop a loop over a collection it pins reads it as it is now (rule 4).
+When value semantics would need a copy of a collection that a `for var` loop is changing, the collection is **lent**
+instead, and any change to it during the loan traps (rule 5), or, for a write through the alias in a later operand,
+does not compile (E0289): the program computes what it would with a copy, or stops. Host arrays add one more case:
+the host's own writes, which every reader sees when it reads (6.3).
 
 The implementation shares storage and copies only when a shared storage is about to change (**copy-on-write**), so a
 collection held in one place and changed there is never copied. Copies are never observable: only their cost, which
@@ -286,75 +296,97 @@ number of running `for var` loops whose path passes through it, plus one permane
 
 1. a module variable's cell, per collection scalar;
 2. an entry of a collection column of a storage: an element, a map value, or a collection field nested in one;
-3. a counted JVM local: a named local (`let` or `var`), a pattern binding, the variable of a loop without `var` during
-   an iteration, and the hidden local holding an owned value (rule R6);
-4. a counting protection on the VM's pin stack (rule R3, 3.2);
+3. a counted local (5.4 rule 6): a named local (`let` or `var`), a pattern binding, the variable of a live loop
+   (3.1 rule 4) during an iteration, and a hidden local holding an owned value;
+4. a counting protection on the VM's pin stack (R3, 3.2);
 5. the VM's reference to the storage of each host array (6);
-6. from M6 and M10, a capture and a coroutine frame's slot (section 16).
+6. from M6 and M10, a function value's capture and a coroutine frame's slot (section 16).
 
-Every other reference is **uncounted but covered**: it lives inside the life of a counted reference, a pin or a
-loan to the same storage that nothing can change while it lives. These are: a parameter and `self` (covered by
-the caller's argument, R3); a read used at once (`xs.length`, `xs[i]`); the storage a place resolution or a `for var`
-holds in a hidden local (covered by the place, which nothing changes before the store, or which its pin keeps); the
-storage a loop iterates when its collection is an immutable local, or is pinned (covered by that local, the pin or a
-loan); and the hidden locals of hoisted columns, which hold arrays, not storages.
+**Owned and borrowed values.** The lowering classifies each collection scalar of each value an expression produces.
+**Owned** values carry one count and are held by a counted local from their production until they are moved or
+released: a literal; a `filled`, `toList` or `toArray` result; a call's result; an element that `removeAt`,
+`swapRemove`, `removeLast` or `remove` took out; a construction of a struct, a variant, `Some`, `Ok` or `Err` (which
+retains its borrowed fields at their reads, 2.6); the value of a block, `if`, `match` or `if let` (which retains a
+borrowed branch value before the branch's locals end, 2.6); the projected field of an owned compound value (the
+projection releases the others); a `retain`'s result. **Borrowed** values carry no count: a read of a local,
+parameter, `self`, module or global variable, field, element, map value or alias, and the `Option` that `get` returns.
 
-**Owned and borrowed values.** The lowering classifies every collection scalar of every value an expression produces.
-**Owned** (carrying one count): a literal; a `filled`, `toList` or `toArray` result; a call's result; an element that
-`removeAt`, `swapRemove`, `removeLast` or `remove` took out; a field of an owned compound value, projected (the
-projection moves that field's scalars and releases the others); a `retain`'s result. **Borrowed** (carrying none): a
-read of a local, parameter, `self`, module or global variable, field, element, map value or alias, and the `Option`
-that `get` returns (it holds a borrowed element).
+**The coverage rule.** A borrowed reference is live from its read to its last use. *If any code between those points
+can release, overwrite or change in place the source it was read from (another operand with an effect, a call that
+runs script code when other code can reach the source, the end of the source local, or the operation's own change of
+a place), the reference is protected at its read (R3), or retained at its read (R1), or the read is moved after that
+code.* Section 2.6 applies the rule to every construct of the language.
 
-**Rules.** All are static runtime methods that accept `null` (an unused sum-type slot) and do nothing for it.
+**Operations.** All are static runtime methods that accept `null` (an unused sum-type slot) and do nothing for it.
 
-- **R1. Store.** A value stored into a counted reference (1 to 3 above, a construction's field included) is **moved**
-  if owned. If borrowed, it is **retained**: `holders` is incremented, or, if the storage is pinned, a copy (2.4) is
-  stored instead, so that a pinned storage never has a second holder.
-- **R2. Overwrite.** Overwriting a counted reference releases the old value after the new one is stored (after the
-  replacement check, 5.4).
+- **R1. Retain and move.** A value stored into a counted reference is **moved** if owned: the source local is set to
+  `null` in the same step, so that it is never released twice. If borrowed, it is **retained**: `holders` is
+  incremented, or, if the storage is pinned, a copy (2.4) is taken instead, so that a pinned storage never has a
+  second holder. `filled(n, v)` retains `v` (or copies it once, if pinned) and then counts `n` holders of the result.
+- **R2. Overwrite.** Overwriting a counted reference stores the new value first and releases the old one after (after
+  the replacement check, 5.4).
 - **R3. Protection.** A borrowed operand is **protected** from its read to the end of the operation it belongs to
-  when, between those points, code could change the place it was read from:
-  - read from an immutable local (`let`, a parameter, `self`, a hidden local): never protected;
-  - read from a `var` local: protected when a later operand of the operation assigns or changes that local (a static
+  when, between those points, code could change its source:
+  - read from a `let` local, a parameter, `self`, or a hidden local holding an owned value: never protected;
+  - read from a `var` local: protected when later code of the operation assigns or changes that local (a static
     test: no callee reaches the caller's locals);
   - read from any other place (module or global variable, a field, element or map value of one, an alias): protected
-    when a later operand has an effect (M4 7.5 rule 1), or the operation itself can run script code (a call of a
-    function, method or operator; a text-form helper calling `toString`, 5.3).
+    when later code of the operation has an effect (M4 7.5 rule 1), or the operation itself can run script code (a
+    call of a function, method or operator; a text-form helper calling `toString`, 5.3).
 
-  Operations are calls, constructions, list and map literals, string interpolations, `==` and `!=`, `match` (whose
-  later operands are its guards), and loops without `var` (whose body is a later operand that can run script code).
-  Protecting increments `holders`; if the storage is pinned, it **lends** it instead (3.2). Either way it is a
-  pin-stack entry (3.2), undone at the end of the operation.
+  A hidden local holding a borrowed value (M4 7.5 rule 1 spills module variables and elements into them) takes the
+  protection of the place it was read from, applied at that read. The operations are those of 2.6. Protecting
+  increments `holders`; if the storage is pinned, it **lends** it instead (3.2). Either way it is a pin-stack entry,
+  undone when the operation ends; undoing a counting protection is a release (R6 included, when it was the last
+  holder).
 - **R4. Consume.** An owned value used without being stored (a member read, an index, an iteration, `==`, a text form,
   a call's argument) is released right after the use; for a call, after the call's register reads (M4 7.4).
-- **R5. Last mention.** A counted named local or binding is released right after the last statement of its declaring
-  block that mentions it, where a statement includes everything nested in it (a loop or an `if` counts as one
-  statement), or at the exit that leaves its block first (`break`, `continue`, `return`). A loop variable without
-  `var` is retained at the start of each iteration and released at its end and at every exit. Hidden locals are
-  released at the end of their statement (`StatementScopes`, M4).
-- **R6. Owned values are always held.** An owned value is held by a counted hidden local from its production until it
-  is moved into a counted reference by a store that cannot throw, or released (R4): it never sits on the operand stack
-  across code that can trap, so the cleanup handler of 5.4 finds it.
-- **R7. Storage contents.** Copying a storage retains each entry of its collection columns (R1). A storage whose
+- **R5. Release points.** A named local or binding is released right after the last statement of its declaring block
+  that mentions it, where a statement includes everything nested in it (a loop or an `if` counts as one statement), or
+  at the exit that leaves its block first. A hidden local is released at the end of its statement (`StatementScopes`,
+  M4) or of the construct that owns it (2.6). The variable of a live loop is retained at the start of each iteration
+  and released at its end and at every exit; the variables of other loops are borrowed, covered by the loop's
+  protection or its immutable source.
+- **R6. Storage contents.** Copying a storage retains each entry of its collection columns (R1). A storage whose
   `holders` falls to 0 releases its collection entries; removing, clearing and overwriting elements release the
   collections they held, except those a removal returns (they move to its owned result). The release of nested data
   walks a work list kept in the storages themselves (4.2), so it neither recurses nor allocates.
-- **R8. Immortal storages.** An installation's empty storages (2.4) and a storage whose `holders` reached
+- **R7. Immortal storages.** An installation's empty storages (2.4) and a storage whose `holders` reached
   `Integer.MAX_VALUE` are immortal: no retain, release or protection changes their `holders`, and every change detaches
-  them. A storage reaches the saturation value only through two billion references, more than a JVM heap holds.
+  them. A program reaches saturation only by holding that many references, for example with `Array.filled` of a
+  collection twice at the maximum length; it then copies that storage at each change, which is correct and costly.
+- **R8. Order of effects.** Every runtime method and every emitted sequence is ordered so that a JVM `Error` thrown at
+  any call or allocation inside it (a `StackOverflowError`, an `OutOfMemoryError`) leaves storages consistent and
+  counts too high, never too low: it allocates everything before changing anything (growth, compaction, detach); it
+  retains or copies before it stores; it stores into the holder before it releases what the holder held (a detach
+  publishes the copy, then releases the original); and it records a pin-stack entry before incrementing the counter
+  the entry undoes, the increment being the method's last action, with no call or allocation between.
 
-**Invariant.** For every mortal storage, `holders` equals the number of its counted references, and every other
-reference is covered. So **`holders` at most 1 at a change means that the place being changed is the only reference**,
-and a copy is made exactly when another reference exists. Counts are a function of the VM's state: two VMs in the
-same state make the same copies, whatever their histories, which M7 and M8 rely on (section 16). Traps keep the
-invariant (5.4, 3.2): the one exception is a JVM `Error` that is not a trap (a `StackOverflowError` before M8, an
-`OutOfMemoryError`, an `Error` a Java method throws), which leaves the counts of the frames it crosses too high; that
-costs copies, never a wrong result, and M8 replaces stack overflow by a counted depth that traps (section 16).
+**Invariant.** For every mortal storage, `holders` equals the number of its counted references; every borrowed
+reference is covered by a count, a pin or a loan that outlives its last use; and **no storage is reachable from
+itself**. So `holders` at most 1 at a change means that the place being changed is the only reference, and a copy is
+made exactly when another reference exists. Counts are a function of the VM's state: two VMs in the same state make
+the same copies, whatever their histories, which M7 and M8 rely on (section 16).
+
+No cycle can form, because an edge between storages is made only by a store, and a store retains its value before it
+resolves its place (2.6, "changes of places"): if the place's path contains a storage reachable from the value, the
+first such storage on the path has a second holder through the value (or a pinned one would have been copied by the
+retain), so resolution copies it and every storage after it on the path, and the store goes into a fresh storage the
+value cannot reach. Storages are created without edges to themselves, so none ever reaches itself.
+
+**Traps and errors.** A trap keeps the invariant: the cleanup handler of each frame releases its counted locals (5.4
+rule 6), and the host entry unwinds the pin stack (3.2). A JVM `Error` that is not a trap crosses frames without
+running their cleanup, which by R8 leaves counts too high and storages consistent; so does `call depth exceeded`
+before M8, which the host entry makes from a `StackOverflowError`. In both cases the host entry marks the VM's counts
+**dirty**; the next outermost host entry, or a save, first **recounts**: a walk from the roots (installed units'
+cells, host arrays' storages) with an explicit work list sets every reachable storage's `holders` to the number of
+references found, `lends` to 0 and `pins` to 0 (1 for host arrays). This is the walk M7's loader and the test oracle
+of 13 use; it costs nothing until an `Error` happens. Between the `Error` and the recount, extra counts cost copies,
+never a wrong result.
 
 **What it costs.** Reading a collection never touches a counter: `enemies.length`, `enemies[i].hp`, a loop over a
 local, passing a local. A counter changes when a reference is stored or dropped, or protected across code that could
-change its place. A collection held in one place and changed there is never copied, including when functions read it
+change its source. A collection held in one place and changed there is never copied, including when functions read it
 into locals each frame, as long as those locals' last mention comes before the change (R5):
 
 ```
@@ -365,19 +397,23 @@ fn update() {
 }
 ```
 
-A local mentioned after the change keeps its old value, which costs one copy, as value semantics requires.
+A local mentioned after the change keeps its old value, which costs one copy, as value semantics requires. A function
+that returns a changed copy of its parameter (`fn grown(xs: List<i32>) -> List<i32> { var ys = xs; ys.add(1); ys }`)
+copies the whole collection at each call, since the caller still holds the argument; the copy-free styles are to
+change the module variable directly or to use `for var` (section 16 records the later options).
 
 ### 2.4 Copy-on-write
 
 **Resolving a place** for a change (1.4 step 4, the start of a `for var` loop, 3.1) walks its path from the root. For
 each collection on it: read the storage from its holder; if it is lent, trap with `collection is borrowed` (3.1 rule
 5); if `holders > 1`, **detach**: make a copy, store the copy in the holder (the copy has `holders` 1), and release the
-original; then go on into the (now unique) storage's element. The copy is shallow: each collection entry is retained
-(R7), so a list of lists is copied one level at a time, as each level is changed.
+original (R8's order); then go on into the (now unique) storage's element. The copy is shallow: each collection entry
+is retained (R6), so a list of lists is copied one level at a time, as each level is changed.
 
-A detach made for a change gives the copy the original's capacity, so that an `add` after it does not grow again. The
-**empty storage** of an empty literal (1.2) is immortal (R8), so its first change detaches it like any shared storage;
-there is one per element layout per installed unit, created when the unit is installed in a VM (8.4).
+A detach made for a change gives the copy the original's capacity, so that an `add` after it does not grow again; the
+copy of a host array has exactly its length. The **empty storage** of an empty literal (1.2) is immortal (R7), so its
+first change detaches it like any shared storage; there is one per element layout per installed unit, created when the
+unit is installed in a VM (8.4).
 
 **`toList` and `toArray`** share their storage (a retain): an array and a list with the same elements have the same
 columns, and only the static type says which operations apply.
@@ -393,12 +429,69 @@ is an allocation point for M8 (section 16):
 |--------------------------------------------|-----------------------------------------------------------------|
 | a non-empty literal, `filled`              | a storage and its columns at exactly the length                 |
 | growth (`add`, `insert`, map insertion)    | columns of double the capacity (4.3)                            |
-| a detach, a store of a pinned storage (R1) | a storage and its columns                                       |
+| a detach, a retain of a pinned storage     | a storage and its columns                                       |
 | map index growth and compaction            | the index, hash and removal arrays (4.4)                        |
 | a text form                                | the strings and a `String[]` of the element texts               |
 | the VM's pin stack                         | its arrays, doubled when a depth is first reached (3.2)         |
 
-`removeAt`, `swapRemove`, `removeLast`, `remove` and `clear` never shrink storage.
+A retain of a pinned storage happens on a store, and also at each iteration of a live loop whose variable holds a
+collection that an enclosing `for var` pins (`for var m in squads[i].members { for s in squads { use(s.members) } }`
+copies `members` when `s` reaches `squads[i]`). `removeAt`, `swapRemove`, `removeLast`, `remove` and `clear` never
+shrink storage.
+
+### 2.6 How each construct meets the coverage rule
+
+The constructs of the language reference's chapters 5 to 8 that read, hold, move or store a collection reference, and
+how each meets 2.3's rule:
+
+- **Declarations** (`let`, `var`, `let _ =`; 5.1). The initialiser is read last, then stored: moved if owned,
+  retained if borrowed (R1); `let _ = e` consumes it (R4). The local is released at its last mention (R5).
+- **Changes of places** (assignment, `op=`, the changing methods; 1.4). Every borrowed collection scalar of the value
+  and the arguments is **retained** (R1) after step 3 and before step 4 resolves the place, so a value holding a
+  storage of the path makes it shared and resolution copies it (2.3's acyclicity); step 5 moves them. The current
+  value read for `op=` is an operand of the operator call (R3). Replacement check and release: 5.4 rule 3.
+- **Reads through `[]` and non-changing members** (`c[i]`, `c.get(i)`, `m.contains(k)`). On a place, the indices,
+  keys and arguments run before the path is read (1.4), so nothing runs between a storage's read and its use; on
+  another value (`make()[i]`), the collection is an owned operand.
+- **Calls** (functions, methods with `self`, operator definitions, `print`, conversions, host functions). Arguments
+  are operands of the call, left to right: borrowed ones are protected by R3, owned ones held in counted hidden locals
+  and released after the call's register reads (R4). The callee's parameters and `self` are uncounted, covered by the
+  caller's local, protection or owned local for the whole call.
+- **Constructions and literals** (structs, variants, `Some`, `Ok`, `Err`, list and map literals). Each borrowed
+  collection field, element, key or value is retained at its read (R1), not at the end, so later operands cannot change
+  it; the result is owned.
+- **Interpolation and `==`**. Operations under R3: a collection part or operand read from a source that a later part
+  or operand can change is protected; a text form whose elements have a script `toString` runs script code (5.3).
+- **Block, `if`, `match` and `if let` values** (6.6, 8.1, 8.4). Each branch that completes stores its value into the
+  construct's counted result local (owned, retained if borrowed) before the branch's own locals and bindings are
+  released; a `never` branch stores nothing. The value is owned.
+- **Scrutinees, bindings and guards** (8.1, 8.4). A scrutinee is an operand of its `match`, whose guards are later
+  operands (R3). An owned scrutinee stays in its counted hidden locals until an arm is chosen (its pattern matched and
+  its guard succeeded) and is released after that arm's bindings are made, or at the end of an `if let` that fails.
+  Bindings are counted locals, retained when made and released when their guard fails or at their last mention.
+- **Loops** (1.5, 7). A `for var` resolves and pins its place (5.2); its alias is a place, not a reference. A loop
+  without `var` is an operation whose later code is its body: its collection is protected by R3 (counted or lent),
+  except an owned value or immutable local, and except a live loop (3.1 rule 4), which is covered by the pin of the
+  enclosing `for var`. Its variable is borrowed from the covered storage, or counted per iteration in a live loop (R5).
+  `while` conditions and range bounds are ordinary operands.
+- **Writes through an alias inside an operand.** Alias writes are plain column stores that check no counter, so a
+  loan cannot see them. In the body of a `for var` loop, an operation in which an operand reads a collection on the
+  loop's path and a later operand writes through that loop's alias is E0289 (`'x' is written in an operand after
+  'xs', which its loop iterates, was read: compute that operand in a 'let' first`); indices and keys of the read and
+  of the path are compared as possibly equal. Rule 4's live loops are not operands: their body sees the alias's writes.
+- **`return`, `break`, `continue`** out of loops, statements and operands (5.3, 6.6). A returned value is evaluated
+  into counted hidden locals (owned); then everything the jump leaves is released or undone, innermost first: counted
+  locals and bindings, the owned hidden locals of the statements and operands it leaves, and the pin-stack entries of
+  the loops and operations it leaves (by `unwindTo` the depth recorded at the outermost one, 3.2); then the return
+  registers are written. A `return` inside an argument (`f(log, { if c { return; } 1 })`) thus ends `f`'s protections.
+- **Return registers** (M4 7.4). An owned value in flight: nothing runs between the callee's writes and the caller's
+  reads, and the caller moves the read scalars into counted hidden locals at once.
+- **Module variables** (5.1). Cells are counted references (2.3 item 1); initialisers return owned values, moved in.
+- **Constants and field defaults** (5.2, 5.4). Only empty literals: immortal storages, never counted.
+- **Expression statements** (7). A discarded owned value is released (R4).
+- **Snippets** (11.2). Compiled like functions, under the same rules; their value is never a collection (E0279).
+- **Host entries** (5.6). No collection crosses; each entry records the pin-stack depth, unwinds it when a throwable
+  leaves, and marks the counts dirty for an `Error` (2.3).
 
 ## 3. Element access and stale handles
 
@@ -420,15 +513,18 @@ is an allocation point for M8 (section 16):
    var` loop (in the same function, not in the functions it calls) over a collection that loop pins iterates it
    **live**: it reads each element as it is when it reaches it, so it sees the writes made through the alias, and its
    loop variable is a copy of the element made at the start of each iteration. This is the n-body loop:
-   `for var a in bodies { for b in bodies { a.velocity += force(a, b); } }`, which neither copies nor traps.
+   `for var a in bodies { for b in bodies { a.velocity += force(a, b); } }`, which neither copies nor traps. The rule
+   is lexical: moving the inner loop into a function that receives `bodies` makes it a loan (rule 5), so a write
+   through the module variable inside that function traps; chapter 9 shows both forms.
 5. **Elsewhere, a pinned collection is lent, never shared.** Where value semantics needs a collection unchanged for a
    while and the collection is pinned, it is lent for that while: as an argument of a call (any collection scalar of
    the argument: the collection itself, or one held in a struct, `Option` or variant passed), as the collection of a
    loop without `var` that rule 4 does not cover, and as an operand R3 protects. While lent, any change to it, or to a
    collection inside it, traps with `collection is borrowed`: element writes, changing methods and assignments through
-   any place, and the start of a `for var` loop over it; a host's `bind` and `setLength` throw (6.2). So the callee or
-   the loop sees exactly what a copy would hold, or the program traps; no copy is made. Storing a pinned collection
-   (R1) stores a copy.
+   any place, and the start of a non-empty `for var` loop over it (an empty one changes nothing, 5.2); a host's `bind`
+   and `setLength` throw (6.2). A write through an alias in a later operand of the operation that lent it is a compile
+   error instead (E0289, 2.6). So the callee, the loop or the operation sees exactly what a copy would hold, or the
+   program traps; no copy is made. Storing a pinned collection (R1) stores a copy.
 6. **A `for` loop without `var` iterates a value**: the collection as it was when the loop began (rule 4 aside).
    Changing the collection's variable during the loop (adding, removing, writing elements, assigning it) changes the
    variable, not what the loop iterates, and is allowed: the first such change copies the storage once (2.4); on a
@@ -457,26 +553,32 @@ iteration`) and in the **replacement check** the lowering emits before overwriti
 The VM owns a **pin stack** (`PinStack`, reached through a linkage entry, 8.4) holding every pin, loan and counting
 protection of the running calls, so that a trap can undo them:
 
+- `depth()`, read into a hidden `int` local when a loop or an operation that will push entries begins;
 - `pin(storage)`, once per collection on a `for var` loop's path, root first, after the loop resolved its place:
-  traps with `collection is borrowed` if `lends > 0`, else increments `pins` and pushes the storage;
-- `protect(storage)`, for an operand R3 protects and for a loop without `var` that needs it (5.2): if `pins > 0`,
-  increments `lends` (a loan), otherwise `holders` (a counting protection); it pushes the storage and which counter it
-  incremented;
-- `exit(count)`, when the loop or the operation ends (for a loop: its end, a `break`, and each `return`, or `break`
-  or `continue` of an outer loop, that leaves it; 5.4): pops its `count` entries and decrements the counter each
-  incremented.
+  traps with `collection is borrowed` if `lends > 0`, else pushes the storage and then increments `pins`;
+- `protect(storage)`, for an operand R3 protects and for a loop without `var` that needs it (5.2): pushes the storage
+  with the counter it will increment, then increments `lends` if `pins > 0` (a loan), `holders` otherwise (a counting
+  protection);
+- `unwindTo(depth)`, at every end of that loop or operation (its end, and every `break`, `continue` or `return` that
+  leaves it, from its body or from inside one of its operands; 5.4 rule 4): pops entries down to the recorded depth,
+  undoing each: `pins` or `lends` decremented, a counting protection released (R6 included, when it was the last
+  holder).
 
-A storage cannot become pinned while a counting protection holds it (`holders > 1`, so a `for var` resolving its
-place detaches it first), nor lose its last pin while a loan holds it (pins end in the order they began), so each
-entry undoes exactly what it did. Every host entry (`HostEntry`, `docs/design/05-06-traps.md` 5.6) records the stack's
-depth when it is entered and, when any throwable leaves it, unwinds the stack to that depth, undoing each entry; a
-trap in a nested host entry (a host function calling back into the VM from inside a loop) undoes only its own entries.
-The stack is not saved (M7): between calls from the host, it is empty, and the only pins are host arrays' own.
+Each push grows the stack's arrays first and increments its counter last (R8), so an entry exists for every
+increment. A storage cannot become pinned while a counting protection holds it (`holders > 1`, so a `for var`
+resolving its place detaches it first), nor lose its last pin while a loan holds it (pins end in the order they
+began), so each entry undoes exactly what it did. Exits by depth are idempotent: an exit that finds the stack already
+at or below its depth does nothing. Every host entry (`HostEntry`, `docs/design/05-06-traps.md` 5.6) records the
+stack's depth when it is entered and, when any throwable leaves it, unwinds the stack to that depth; a trap in a nested
+host entry (a host function calling back into the VM from inside a loop) undoes only its own entries. The stack is not
+saved (M7): between calls from the host, it is empty, and the only pins are host arrays' own.
 
-Why loans cannot miss an alias write. A loan made for a call lasts while the frames holding aliases into that storage
-are suspended in the call, and a `for var` started during it traps (rule 5). A loan made for a loop or an operand is
-never lexically inside a `for var` of the same function whose path passes through the lent storage: such a loop is
-rule 4's, which takes no loan (5.2 tests it by identity). So no alias writes into a lent storage.
+**Why no alias write reaches a lent storage.** Alias writes are column stores that check nothing, so the guarantee is
+structural. A loan made for a call lasts while the frames holding aliases are suspended in the call, and a `for var`
+started during the loan traps (rule 5). A loan made for a loop is never taken by a loop that rule 4 makes live, and
+any other loop without `var` lexically inside a `for var` iterates a storage that is not on that `for var`'s path
+(5.2's identity test), so the enclosing alias writes elsewhere. A loan made for an operand can meet an alias write
+only in a later operand of the same operation, which E0289 rejects (2.6). So no alias writes into a lent storage.
 
 ### 3.3 Checked cases
 
@@ -490,7 +592,6 @@ Each case below has a script test (12.2).
 - `for var m in squads[i].members { squads[j] = s; }` with `j == i` at run time: trap at the store, which would replace
   a pinned `members`; with `j != i`, allowed.
 - `for var m in squads[i].members { squads[j].hp = 1; }`: allowed, a write of an element of the pinned `squads`.
-- `for var e in list { let copy = list; }`: allowed; `copy` is a copy made at that moment (one allocation).
 - `for var e in list { g(list); }`: `list` is lent; `g` reading its parameter works without a copy; `g` writing
   `list[0]` through the module variable traps there with `collection is borrowed`.
 - `for var x in enemies { total(enemies); }` where `total` calls `damageAll`, whose `for var e in enemies` would change
@@ -504,19 +605,26 @@ Each case below has a script test (12.2).
 - `for i, e in list { if e.dead { list.removeAt(i); } }`: W0007, and wrong: `i` indexes the old value. Remove with a
   backward index loop (`var i = list.length; while i > 0 { i -= 1; if list[i].dead { list.swapRemove(i); } }`), or
   M6's `removeWhere`.
-- `for i in 0..list.length { list.removeAt(i); }`: `index out of bounds` once `i` reaches the shortened length.
-- `for var e in list` where `list` is shared with a `let` local still in use: the loop detaches `list` first; the local
-  keeps the old value.
 - `f(list)` where `f` changes or assigns the module variable `list`: the argument is protected, so `f`'s change copies
   first and the parameter keeps its value.
 - `show(log, push())` where `push` adds to the module variable `log`: `log` is protected from its read, so `show`
   sees the old value; likewise `Bag { items: a, n: { a.add(2); 1 } }` stores the old `a`.
+- `n.children.add(n)`, and `n.children[0] = n`: the value is retained before the place is resolved, so `children` is
+  shared and copied; `n.children[1].children.length` is the old length, and no storage contains itself.
+- `let v = ys[f()];` where `f` assigns `ys`: `f()` runs first, then `ys` is read (2.6), so `v` is an element of the
+  new `ys`, and nothing reads a released storage.
+- `let y = { let t = make(); t };`, and the same through a `match` arm or `if let` binding: the value is retained into
+  the result local before `t` is released.
+- `match make() { Some(l) if l.length > 5 => {}, Some(l) => { ... } }`: the owned scrutinee stays held until the
+  second arm is chosen.
+- `f(log, { if c { return; } 1 })`: the `return` unwinds the protection of `log` and releases the call's owned locals.
+- `for var x in xs { show(xs, { x += 1; 0 }); }`: E0289.
 - `for p in particles { particles[0].x = 1.0; }` over a host array: W0007, and a trap at the write (a loan).
 - A host function called in a `for var` loop calls `vm.call(...)`, which traps, and catches the trap: the inner host
   entry undoes only its own pin-stack entries, and the outer loop goes on pinned.
 - `particles.bind(...)` from a host function while a script loop iterates `particles`: `IllegalStateException` to the
   host (6.2), which reaches the script as a `java exception` trap.
-- `[]` stored and released ten million times: it stays the empty storage, and the next `add` detaches it (R8).
+- `[]` stored and released ten million times: it stays the empty storage, and the next `add` detaches it (R7).
 
 ### 3.4 Why the rules hold
 
@@ -526,10 +634,8 @@ Each case below has a script test (12.2).
   assignment of the place traps (rule 3).
 - **No alias writes into a reallocated or shifted array.** Growth, insertion, removal and clearing refuse a pinned
   storage, so the columns a loop hoisted (5.2) are the storage's columns until the loop exits.
-- **Values stay values.** A parameter, an operand and a loop's collection are covered by a count (any change copies
-  first), by a loan (any change traps), or are immutable locals or owned values that nothing else holds.
-- **Counts are exact** (2.3's invariant), and the pin stack and the cleanup handlers (5.4) restore pins, loans and
-  counts after a trap. Which changes copy depends only on the program's state.
+- **Values stay values and counts stay exact** by 2.3's coverage rule and invariant, construct by construct (2.6).
+  Which changes copy depends only on the program's state.
 
 ## 4. Structure-of-arrays storage
 
@@ -569,7 +675,7 @@ layout:
   (`LayoutDescription`, M4 7.1: field and variant names, each field's slots) and display name, for M7 and M9. Generated
   code never reads it; it passes it to `create`.
 - **`ColumnStorage`**: arrays, lists and host arrays. Fields: the shape, `length`, `capacity`, `holders`, `pins`,
-  `lends`, a `next` link used only by the release work list (R7), and one array of columns per kind (`int[][]`,
+  `lends`, a `next` link used only by the release work list (R6), and one array of columns per kind (`int[][]`,
   `float[][]`, `boolean[][]`, `byte[][]`, `Object[][]`), the column of kind *k* and number *n* (the *n*-th column of
   that kind in layout order) at index *n* of its kind's array.
 - **`MapStorage`**: maps (4.4): the same counters and columns, for its entries (the key's columns, then the value's),
@@ -590,7 +696,7 @@ unloads. Fixed classes have none of these problems and keep the member allowlist
   too. Literals and `filled` allocate exactly their length; a detach keeps the capacity (2.4); host arrays never grow.
 - `removeAt(i)` and `insert(i, v)` shift each column with `System.arraycopy`, `swapRemove(i)` moves the last element
   into `i`; each removal then writes neutral values into the entry it vacated. `clear()` releases the collections of
-  the first `length` entries (R7), writes neutral values into the reference columns (primitive entries beyond the
+  the first `length` entries (R6), writes neutral values into the reference columns (primitive entries beyond the
   length are never read) and sets the length to 0. None shrinks the capacity.
 - The element a removal returns is owned: the storage stops holding its collections, which move to the result.
 
@@ -604,23 +710,24 @@ array is allocated.
 
 - **Hash.** Defined on the key's scalars in layout order: `h = 31 * h + s` from `h = 0`, where `s` is the value of an
   `int` scalar or tag, `1` or `0` for a `bool`, `Float.floatToIntBits` of an `f32` (`Floats.keyBits`, one bit pattern
-  for every NaN, distinct ones for `0.0` and `-0.0`), `String.hashCode()` for a `string`, and `0` for a `null`
-  `string?`, all specified by the JLS and the JDK. The table spreads it (`h ^ (h >>> 16)`, in `MapStorage.firstSlot`)
-  and probes linearly. Unused variant slots are neutral (4.1), so equal sum-type keys hash equally. No identity hash
-  code is involved, and the hash only decides where a lookup looks, never what it finds or the order of anything.
+  for every NaN, distinct ones for `0.0` and `-0.0`), `String.hashCode()` for a `string` and
+  `Strings.hashNullable` (0 for `null`) for a `string?`, all specified by the JLS and the JDK. The table spreads it
+  (`h ^ (h >>> 16)`, in `MapStorage.firstSlot`) and probes linearly. Unused variant slots are neutral (4.1), so equal
+  sum-type keys hash equally. No identity hash code is involved, and the hash only decides where a lookup looks, never
+  what it finds or the order of anything.
   Keys chosen to collide (`String.hashCode` is not keyed) make lookups linear in the map's size; that costs time,
   never correctness, and M8's budgets charge the probe loops (section 16).
 - **Key equality** is the identity rule per scalar: `int` and tag equality, `Floats.identical` for `f32`,
-  `Objects.equals` for strings.
+  `Strings.equalsNullable` for `string` and `string?`.
 - **Lookup** (`$find`, 5.3) probes from `firstSlot(h)` until an empty slot (absent) or an entry with the same hash, not
   removed, whose key scalars are equal.
 - **Insertion** of a new key calls `appendEntry(h)` (runtime code, which traps if the map is pinned or lent, appends an
   entry, records its hash and writes the index); generated code then writes the key's and the value's columns of that
   entry. Replacing the value of a present key writes its value columns in place and keeps its position. Generated code
   only reads `index`, `hashes` and `removed`: every write to them is runtime code (8.3 enforces it).
-- **Removal** marks the entry removed, releases its value's collections, writes neutral values into its columns and
-  decrements the length; its index slot stays, as a tombstone the probe skips. Re-inserting the key appends a new
-  entry at the end.
+- **Removal** marks the entry removed, moves its value's collections to `remove`'s result (released with it if the
+  result is discarded), writes neutral values into its columns and decrements the length; its index slot stays, as a
+  tombstone the probe skips. Re-inserting the key appends a new entry at the end.
 - **Growth and compaction.** When `appendEntry` finds the entry columns full, it compacts them if at least half the
   entries are removed (moving the live ones down in order and rebuilding the index from `hashes`), and otherwise
   doubles the capacity and rebuilds the index. Neither runs while the map is pinned, since insertion traps first.
@@ -645,15 +752,17 @@ let h = enemies[i].hp;                 // enemies: List<Enemy> module variable, 
 
 enemies[i].hp -= 1;                    // resolve the place (2.4), then write
     ...$s read from the cell...; aload $s; invokevirtual ColumnStorage.isShared()Z; ifeq L
-    aload $s; invokevirtual ColumnStorage.detach()ColumnStorage; astore $s
-    ldc #enemies; aload $s; invokevirtual ReferenceCell.set(Object)V
+    aload $s; invokevirtual ColumnStorage.detach()ColumnStorage; astore $t        // the copy, holders 1
+    ldc #enemies; aload $t; invokevirtual ReferenceCell.set(Object)V             // published first (R8)
+    aload $s; invokestatic ColumnStorage.release(ColumnStorage)ColumnStorage; pop; aload $t; astore $s
 L:  aload $s; iconst_2; invokevirtual ColumnStorage.intColumn(I)[I; astore $c
     aload $s; iload i; invokevirtual ColumnStorage.checkIndex(I)I; istore $k
     aload $c; iload $k; aload $c; iload $k; iaload; iconst_1; isub; iastore
 ```
 
 `isShared()` is `holders > 1 || lends > 0`, one inlined test on the fast path; `detach()` traps with `collection is
-borrowed` when the storage is lent, and copies otherwise. A tag is read with `baload` followed by a masking of the
+borrowed` when the storage is lent, and otherwise returns a copy, leaving the original's count to the release that
+follows the store. A tag is read with `baload` followed by a masking of the
 sign (`sipush 255; iand`, emitted by one named emitter method, `emitTagRead`), and stored with `bastore` of the `int`'s
 low byte; a reference with `aaload` and a `checkcast` to the scalar's class. A collection scalar is never written by a
 bare store when the place may hold one already: the replacement check and the release come with it (5.4).
@@ -669,6 +778,7 @@ for var p in particles { p.position += p.velocity * dt; }       // Particle { po
 
     ...read 'particles' without resolving it; if its length is 0, jump to Lx...
     ...resolve the place 'particles' into $s (2.4)...
+    ldc #pins; invokevirtual PinStack.depth()I; istore $d
     ldc #pins; aload $s; invokevirtual PinStack.pin(ColumnStorage)V
     aload $s; iconst_0; invokevirtual ColumnStorage.floatColumn(I)[F; astore $px       // the six float columns,
     ...                                                                                // only those the body uses
@@ -678,7 +788,7 @@ Lt: iload $i; iload $n; if_icmpge Le
     aload $px; iload $i; aload $px; iload $i; faload; aload $vx; iload $i; faload; fload dt; fmul; fadd; fastore
     ...y, z...
     iinc $i 1; goto Lt
-Le: ldc #pins; iconst_1; invokevirtual PinStack.exit(I)V
+Le: ldc #pins; iload $d; invokevirtual PinStack.unwindTo(I)V
 Lx:
 ```
 
@@ -700,13 +810,14 @@ Lx:
   place, so that two uses see each other's writes and writes made by calls in between. A use as a whole value (`f(p)`,
   `let q = p`) reads every scalar.
 - **Loop variables without `var`** are copied at the start of each iteration into their scalar locals (M4 7.2), only
-  the scalars the body reads; their collection scalars are retained (R1, R5), which collection-free element types
-  never pay.
+  the scalars the body reads. Their collection scalars are borrowed from the iterated storage, which the loop's
+  protection, owned value or immutable source keeps unchanged; in a live loop only, where the alias may change that
+  storage, they are retained at each iteration (R5).
 - **Index variables** are the counter `$i` itself, immutable to the body. **Maps** iterate `$i` over the entry count,
   hoisting the `removed` array too and skipping removed entries; keys are copied like variables without `var`.
-- **Exits.** `PinStack.exit(count)` runs at the loop's end and before every `break` that leaves it, each `return`
-  inside it and every `break` or `continue` of an outer loop that leaves it (5.4), `count` being the number of entries
-  the loop pushed (none, one, or one per collection on a `for var` loop's path); with none, no call is emitted.
+- **Exits.** `PinStack.unwindTo($d)` runs at the loop's end and before every `break` that leaves it, each `return`
+  inside it and every `break` or `continue` of an outer loop that leaves it (5.4 rule 4); a loop that pushes nothing
+  records no depth and emits no exit.
 - **`for i in 0..c.length` with `c[i]`** stays M1's range loop: each access fetches its column and checks its index.
   C2 may still hoist and eliminate both, but `for var` is the form whose shape is guaranteed, and what the
   documentation recommends for hot loops.
@@ -746,7 +857,7 @@ makes it copy, or traps if it is lent, and a host function it calls cannot rebin
 any script recursion does, in a JVM stack overflow that the host entry turns into a `call depth exceeded` trap
 (`docs/design/05-06-traps.md` 5.6); M8's counted call depth counts each helper entry as a function entry, so deep data
 then traps at the same depth on every machine. Runtime code never recurses over data: the release of nested
-collections (R7), and M7's and M9's walks (section 16), use explicit work lists.
+collections (R6), and M7's and M9's walks (section 16), use explicit work lists.
 
 Copying, growth, shifting, neutralising, releasing and the index maintenance do not depend on the element layout beyond
 the shape, so they are written once in Java, in the storage classes.
@@ -756,39 +867,43 @@ the shape, so they are written once in Java, in the storage classes.
 The lowering (`docs/design/03-04-lowering.md` 3.4) takes collection operations apart in its one walk, after scalar
 expansion, with new lowered-only nodes: `ColumnRead` and `ColumnWrite` (an element scalar at an index, through a
 hoisted or fetched column), `PlaceResolution` (2.4's walk), `CollectionLoop` (the counted loop of 5.2), `Ownership`
-(retain, release, protection, replacement check, exit) and `HelperCall`. Rules, in addition to M4 7.5's:
+(retain, move, release, protection, replacement check, depth and unwinding) and `HelperCall`. It applies 2.6 construct
+by construct; in addition to M4 7.5's rules:
 
 1. **Operands.** An element read `c[i]` used as an operand is impure (another operand may change the collection), so
-   M4's rule 1 stores it into hidden locals when a later operand has an effect, like a module variable. A field read
-   of an element reads only that field's columns, as M4 reads only a field's cells. A borrowed collection operand
-   that R3 protects gets its `protect` at its read and its `exit` at the end of the operation, after the call's
-   register reads.
-2. **Ownership.** Each collection scalar of each value carries its classification (2.3). A store of a borrowed scalar
-   gets a retain (R1); a consumer of an owned scalar gets a release after it (R4); an owned scalar is held in a
-   counted hidden local until it is moved or released (R6). A projection of an owned compound moves the projected
-   scalars and releases the others; an owned `match` scrutinee is released once the arm's bindings are made (each
-   binding retains what it binds).
+   M4's rule 1 stores it into hidden locals when a later operand has an effect, like a module variable; such a hidden
+   local takes the protection of the place read (R3). A field read of an element reads only that field's columns, as
+   M4 reads only a field's cells. An operation that protects an operand records the pin-stack depth before its first
+   protection and unwinds to it at its end, after the call's register reads.
+2. **Ownership.** Each collection scalar of each value carries its classification (2.3); stores retain or move (R1),
+   consumers release (R4), and owned scalars live in counted hidden locals until moved or released.
 3. **Places.** An assignment, compound assignment or changing method whose target holds collection scalars (a
-   collection, or a compound value with collection fields) evaluates per 1.4, then emits a **replacement check** on
-   each collection scalar of the old value (`requireReplaceable`: `collection is borrowed` if lent, `collection
-   modified during iteration` if pinned, trapping before any store), then the stores, then a release of each old
-   scalar (R2). All checks come before the first store, so a trap leaves the place unchanged.
+   collection, or a compound value with collection fields) evaluates per 1.4 and 2.6, then emits a **replacement
+   check** on each collection scalar of the old value (`requireReplaceable`: `collection is borrowed` if lent,
+   `collection modified during iteration` if pinned, trapping before any store), then the stores, then a release of
+   each old scalar (R2). All checks come before the first store, so a trap leaves the place unchanged.
 4. **Releases and exits.** Named locals and bindings are released at their last mention (R5), hidden locals at the end
-   of their statement (`StatementScopes`, 3.4), loop variables at the end of each iteration. At each `break`,
-   `continue` and `return`, the lowering emits the releases and pin-stack exits of every scope the jump leaves,
-   innermost first, after evaluating a returned value into hidden locals (retained if borrowed) and **before writing
-   the return registers**, so that M4's register invariant holds.
+   of their statement (`StatementScopes`, 3.4) or construct (2.6). A `break`, `continue` or `return` releases, innermost
+   first, the counted locals of every scope it leaves, the owned hidden locals of every statement and operand it leaves,
+   and unwinds the pin stack to the depth recorded by the outermost loop or operation it leaves (one `unwindTo`);
+   a returned value is first evaluated into counted hidden locals, and all of this comes **before writing the return
+   registers**, so that M4's register invariant holds.
 5. **Iteration.** A collection loop enters and exits as 5.2 says.
-6. **Cleanup handler.** A generated method with counted locals (named, bindings, loop variables or hidden) gets one
-   exception-table entry covering its whole body, placed after every other entry, catching `java/lang/Exception` (the
-   type every trap has, and the only catch type the audit admits, `docs/design/05-04-compiler-runtime-allowlist.md`
-   5.4). Its handler releases each counted local and rethrows the exception (`athrow`). For this, every counted local
-   is set to `null` at the method's entry and set back to `null` whenever the code releases it (`release` returns
-   `null`: `aload x; invokestatic release; astore x`), so the handler releases exactly the references held at the
-   trap, each once. Pins, loans and protections are not the handler's: the host entry unwinds them (3.2). The JIT
-   removes the `null` stores it does not need; the handler costs nothing on the normal path.
+6. **Counted locals and the cleanup handler.** Counted locals (named locals, bindings, live loop variables, hidden
+   locals of owned values, result locals of 2.6) take their slots from a separate method-wide pool of reference slots:
+   a slot of the pool is never used for another kind of value, and is reused only by counted locals of the same storage
+   class, so that its type is the same at every instruction. The method's prologue sets every pool slot to `null`
+   before the handler's range begins. A method with a non-empty pool gets one exception-table entry, placed after every
+   other entry, whose range covers the body after the prologue and excludes the handler itself, catching
+   `java/lang/Exception` (the type every trap has, and the only catch type the audit admits,
+   `docs/design/05-04-compiler-runtime-allowlist.md` 5.4). Its handler releases each pool slot and rethrows the
+   exception (`athrow`). Every release and every move sets its slot back to `null` (`release` returns `null`:
+   `aload x; invokestatic release; astore x`; a move stores `aconst_null` into its source), so the handler releases
+   exactly the references held at the trap, each once. Pins, loans and protections are not the handler's: the host
+   entry unwinds them (3.2). The JIT removes the `null` stores it does not need; the handler costs nothing on the
+   normal path. `ModuleSizeCheck` counts the pool's slots in a method's locals.
 7. **Spilling** (M4 7.5) is unchanged: collection loops are needy, as every loop is; ownership calls and helper calls
-   are ordinary calls, and an operation's `exit` is placed in the evaluation point of the operation.
+   are ordinary calls, and an operation's unwinding is placed in the evaluation point of the operation.
 
 Code size (`ModuleSizeCheck`, M4 7.11) weighs the new nodes as it weighs M4's, by a bound of what they emit measured on
 real classes (column accesses, the loop's prologue per hoisted column, ownership calls, the cleanup handler), and
@@ -833,11 +948,14 @@ particles.setLength(count + 1);         // after the host filled one more entry 
 ### 6.2 Validation and binding
 
 `bind` checks, before it changes anything, with `IllegalArgumentException` naming the column: one array per column,
-none `null`, each of exactly the column's array class, no array given twice (two columns sharing one array would make
-two fields one), and `0 <= length <=` every array's length. `setLength` checks the last condition against the bound
-arrays. Contents need no validation: element types have only `int`, `float` and `boolean` scalars (6.1), and every
-value of an `int[]`, `float[]` or `boolean[]` entry is a valid `i32`, `f32` (NaN included) or `bool`, so every reader
-(equality, hashing, copies, text forms, patterns) gives the same results on host data as on script data. That is why
+none `null`, each of exactly the column's array class, no array given twice, nor already bound to another host array
+of the same VM (two columns sharing one array would make two fields one, and a write through one host array would
+change another during its loan), and `0 <= length <=` every array's length. `setLength` checks the last condition
+against the bound arrays. A host array has no capacity of its own: its storage's capacity is its length, so a copy
+(2.4) has exactly that length. Contents need no validation: element types have only `int`, `float` and `boolean`
+scalars (6.1), and every value of an `int[]`, `float[]` or `boolean[]` entry is a valid `i32`, `f32` (NaN included)
+or `bool`, so every reader (equality, hashing, copies, text forms, patterns) gives the same results on host data as on
+script data. That is why
 sum types and nullable components are refused rather than validated: a tag or a pool slot would need a check at every
 read of every `Array`, host-owned or not.
 
@@ -904,10 +1022,11 @@ Until then, a removal is written with indices (3.3) and `swapRemove`.
 
 New in `be.imgn.script.internal.runtime.support`: `ColumnShape`, `ColumnStorage`, `MapStorage` (4.2) and `PinStack`
 (3.2). `Floats` gains `keyBits(F)I` (`Float.floatToIntBits`, kept in a helper so that `Float` stays off the
-allowlist), and `TextForms` gains `quoted(String)String`, `list(String[])String` and `map(String[], String[])String`.
-`Traps` gains the four new kinds (8.5). Every storage method that generated code calls is static or final and small
-enough for the JIT to inline, except the allocating ones (2.5) and the release of a storage whose `holders` reaches 0,
-which are kept out of line.
+allowlist), `Strings` gains `hashNullable(String)I`, and `TextForms` gains `quoted(String)String`,
+`list(String[])String` and `map(String[], String[])String`. `Traps` gains the four new kinds (8.5). Every storage
+method that generated code calls is static or final and small enough for the JIT to inline, except the allocating
+ones (2.5) and the release of a storage whose `holders` reaches 0, which are kept out of line. `VmCounts` (runtime
+code, not on the allowlist) holds the recount of 2.3, used by the host entry, M7's loader and the test oracle (13).
 
 ### 8.2 Allowlist additions (`docs/design/05-04-compiler-runtime-allowlist.md` 5.4)
 
@@ -920,8 +1039,9 @@ New members, all of milestone 5 (the plan may rename them, and this list changes
   `hashColumn` and `indexColumn`, `firstSlot`, `appendEntry`, `removeEntry`, `clear`, `isShared`, `detach` (maps, 4.4
   and 5.3);
 - both storage classes' static `retain`, `release` and `requireReplaceable` (ownership, 2.3, 5.4);
-- `PinStack.pin` and `protect` (one of each per storage class) and `exit` (3.2);
-- `Floats.keyBits(F)I` (`f32` key hashes, 4.4); `TextForms.quoted`, `list` and `map` (text forms, 1.6).
+- `PinStack.depth`, `pin` and `protect` (one of each per storage class) and `unwindTo` (3.2);
+- `Floats.keyBits(F)I` and `Strings.hashNullable(String)I` (key hashes, 4.4; `Strings.equalsNullable` is already on
+  the list); `TextForms.quoted`, `list` and `map` (text forms, 1.6).
 
 Types: the four classes are support types, and the column array types (`int[]`, `float[]`, `boolean[]`, `byte[]`,
 `Object[]`) are already admitted by the row "arrays of any of these, and of primitives". `ColumnShape` appears only as
@@ -934,13 +1054,13 @@ store today, and admits `aastore` because it cannot tell the interpolation's `St
 data-flow analysis. M5 adds that analysis, so that the audit stays an independent check (the brief's "enforce it with
 a test, not only by construction") instead of relying on what the compiler emits:
 
-- **Provenance.** For each method, the audit runs an abstract interpretation over the method's control flow, with a
-  provenance for every operand-stack entry and local: **column** (the result of a column accessor of 8.2, or of one of
-  `removedColumn`, `hashColumn`, `indexColumn`, which are **read-only columns**), **text array** (the result of an
-  `anewarray` of `String` in the same method), or **other**. A load of a local has the local's provenance; a local slot
-  that is not a parameter has a provenance only if every store into it in the method stores that provenance (computed
-  as a greatest fixpoint, which the verifier's definite assignment makes sound), and **other** otherwise. At a join,
-  entries of different provenances become **other**.
+- **Provenance.** For each method, the audit runs a forward dataflow analysis over the method's control flow, flow
+  sensitive for both the operand stack and the locals, on the finite lattice {**column**, **read-only column**, **text
+  array**, **other**}: a column accessor of 8.2 gives a column, `removedColumn`, `hashColumn` and `indexColumn` give a
+  read-only column, an `anewarray` of `String` in the same method gives a text array, and everything else (parameters
+  included) is other. A store into a local sets the local's value at that point; a load pushes it. At a join, equal
+  values stay and different ones become other. The lattice is finite and the transfer functions monotone, so the
+  analysis terminates; it needs no assumption about how the emitter reuses slots.
 - **Admitted array instructions.** `iaload`, `faload`, `baload` (for `byte[]` and `boolean[]`) and `aaload` need a
   column or read-only column operand; `iastore`, `fastore`, `bastore` need a column operand, never a read-only one;
   `aastore` needs a column or a text array. Everything else stays rejected: `arraylength`, `newarray`,
@@ -948,8 +1068,8 @@ a test, not only by construction") instead of relying on what the compiler emits
   arrays, and every array instruction on an array of other provenance, such as an opaque Java array a declared method
   returned (which no script can index, E0288) or a parameter.
 
-The emitter keeps every fetched column in a dedicated hidden local or uses it at once, so the analysis accepts all it
-emits; `SandboxAuditTest` gains hand-built classes for each rejected case: an array instruction on a declared method's
+The emitter keeps a fetched column in a hidden local for as long as it uses it, so the analysis accepts all it emits;
+`SandboxAuditTest` gains hand-built classes for each rejected case: an array instruction on a declared method's
 array result, on a parameter, on a local also stored from elsewhere, an `aastore` into an opaque `Object[]`, and an
 `iastore` into an `indexColumn` result. The cleanup handlers of 5.4 catch `java/lang/Exception` and rethrow, so the
 existing rule on catch types covers them; M8's check of handler shapes (each rethrows what it catches) includes them.
@@ -980,14 +1100,18 @@ collection types use M3's `ReferenceCell` entries, one per collection scalar.
 
 Each is raised inside a runtime method called from the script line of the operation, so the script stack trace shows
 that line, as for `substring`'s traps (M1). A trap leaves every storage consistent: checks run before any change, the
-cleanup handlers release the counted locals, and the host entry unwinds the pin stack (8.6).
+cleanup handlers release the counted locals, and the host entry unwinds the pin stack (8.6). `call depth exceeded`
+comes from a `StackOverflowError` until M8 and so leaves counts too high, as a JVM `Error` does: the host entry marks
+the counts dirty, and they are recounted before the next call from the host (2.3).
 
 ### 8.6 Host entries
 
 `HostEntry.wrap` (M4 7.4) gains the pin stack: it records the stack's depth on entry (a `foldArguments` step reading
 `PinStack.depth()`) and, in the handler that already clears the reference registers when a throwable leaves, unwinds
-the stack to that depth (`unwindTo`, runtime code, not on the allowlist). The normal path is unchanged: balanced
-loops and operations leave the depth as they found it. Module initialisers, snippets, exported-function call sites and
+the stack to that depth. When that throwable is not a `ScriptTrap`, or is the `call depth exceeded` trap it made from a
+`StackOverflowError`, it also marks the VM's counts dirty (2.3). The outermost host entry, when the counts are dirty,
+recounts them (`VmCounts.recount`) before it runs anything. The normal path is unchanged: balanced loops and operations
+leave the depth as they found it. Module initialisers, snippets, exported-function call sites and
 bridges all go through it, so every way into script code is covered.
 
 ### 8.7 Warm-up
@@ -995,9 +1119,9 @@ bridges all go through it, so every way into script code is covered.
 `RuntimeWarmUp`'s module adds: a list, an array and a map of `i32`, of `string`, of a struct with a `bool`, a sum type
 and a nested collection, and keyed by a struct; every member of 1.3 on each; a `for var`, a live inner loop and a
 snapshot loop over each, a protected argument, a loan, a detach, a store of a pinned storage, the release of nested
-data, the text form and `==` of each; a host array bound, iterated and copied; and a trap inside a `for var` loop, so
-that the cleanup handler and the host entry's unwinding run. `WarmUpCoverageTest` extends to these paths: no class is
-initialised and no `LambdaForm` spun afterwards.
+data, the text form and `==` of each; a host array bound, iterated and copied; a trap inside a `for var` loop, so
+that the cleanup handler and the host entry's unwinding run; and a recount. `WarmUpCoverageTest` extends to
+these paths: no class is initialised and no `LambdaForm` spun afterwards.
 
 ## 9. VM, modules and snippets
 
@@ -1014,7 +1138,8 @@ initialised and no `LambdaForm` spun afterwards.
 - **Background compilation** is unchanged: shapes and helpers are computed per compilation from declaration order;
   host arrays are engine definitions, the same in every snapshot.
 - **State after a trap.** Writes made before the trap stay (`docs/language/15-runtime-errors.md` 15), including element
-  writes through an alias and partial loops; no storage is left pinned or lent, and counts are exact (2.3).
+  writes through an alias and partial loops; no storage is left pinned or lent, and counts are exact, or marked dirty
+  and recounted before the next call after `call depth exceeded` or a JVM `Error` (2.3).
 
 ## 10. Diagnostics
 
@@ -1031,6 +1156,8 @@ New codes (each with script tests and an entry in `docs/DIAGNOSTICS.md`):
 - **E0287** `a map is iterated with two variables: 'for key, value in map'`; `a range has one loop variable`; `'var'
   applies to the element: write 'for i, var e in c'`; `a range's variable cannot be 'var'`
 - **E0288** `cannot index a value of type '%s'`
+- **E0289** `'%s' is written in an operand after '%s', which its loop iterates, was read: compute that operand in a
+  'let' first` (2.6)
 - **W0007** `the loop iterates the value '%s' had when it began, and its body changes '%s': write 'for var' to change
   elements in place` (3.1 rule 7)
 
@@ -1079,7 +1206,9 @@ boolean alive)`. New fixture host functions acting on the file's host array name
 - `collections/values/`: value semantics (2.1) through every way of storing (assignment, fields, elements, map values,
   returns, pattern bindings), parameters keeping their value when the callee changes the module variable they came
   from, protected operands in argument lists, constructions, list and map literals, interpolations, `==` operands and
-  `match` guards (3.3's `show` and `Bag` cases), nested collections changed one level at a time, structs holding
+  `match` guards (3.3's `show` and `Bag` cases), every case of 2.6 (self-stores, `ys[f()]`, block, `if`, `match` and
+  `if let` values from inner locals, guards falling through, `return` from inside arguments and constructions),
+  nested collections changed one level at a time, structs holding
   collections copied and changed, a collection changed in one place every frame (with a Java test checking it is never
   copied, 13).
 - `collections/iteration/`: every form of 1.5 over empty and non-empty collections, `_`, index and key variables,
@@ -1087,7 +1216,7 @@ boolean alive)`. New fixture host functions acting on the file's host array name
   (rule 6), loop variables holding nested collections (3.3's `inner` case), loops over temporaries, E0228, E0287,
   W0007.
 - `collections/aliases/`: `for var` writes, whole-element assignment through an alias, aliases on nested paths, live
-  inner loops (rule 4), every trap of rule 3 reached directly (E0285) and through a call, E0284, E0216.
+  inner loops (rule 4), every trap of rule 3 reached directly (E0285) and through a call, E0284, E0216, E0289.
 - `collections/loans/`: 3.3's loan cases: a pinned collection passed and read, written by the callee through a module
   variable, iterated by a callee's loop, changed in a callee's loop, passed inside a struct, nested collections of a
   lent collection changed, loans in snippets and through host functions calling back.
@@ -1119,24 +1248,35 @@ Every new diagnostic has at least one file (`ScriptSuiteCoverageTest`).
 
 ## 13. Java tests
 
+The counting rules (2.3, 2.6), the cleanup handler (5.4 rule 6) and the pin stack (3.2) are one implementation unit,
+the riskiest of the milestone: the plan gives them a step of their own, and `VmInvariants` below is written first, in
+that step, before any counting rule, so that every later script test checks them.
+
+- `VmInvariants` (test code): `VmInvariants.check(vm)` recounts from the roots with `VmCounts` (2.3) and checks that
+  each reachable storage's `holders` equals the counted references found, that `pins` is 0 except host arrays' 1,
+  `lends` is 0, the pin stack is empty, and no storage is reachable from itself. The script test runner calls it after
+  every host call of every file, traps included; a failure names the file and the storage's path from a root.
 - `ColumnStorageTest`, `MapStorageTest`: growth and capacities, shifting and neutral values after every removal,
   detach (capacity kept, collection columns retained), immortal storages (the empty storage and a saturated one, under
   more releases than retains), the release of a storage reaching 0 holders releasing its nested collections, iteratively
   on a chain a million levels deep, `clear`, the maximum length (with a test-only maximum), the map limit of 2^29
   entries (with a test-only limit), map tombstones, compaction keeping order, index rebuilds, hash and identity-rule
   equality per scalar kind (`null` keys included).
-- `PinStackTest`: entries and exits per loop form and protection, counting against lending decided by pins, unwinding
+- `PinStackTest`: entries and depth-based exits per loop form and protection, counting against lending decided by
+  pins, a counting protection that is the last holder releasing the contents, idempotent exits, unwinding
   by a host entry after a trap, nested host entries (a host function that catches the trap of an inner `vm.call` leaves
   the outer loop's pins intact), growth.
-- `OwnershipTest`: lowered trees of every store, consumer, protection, last mention and exit of 2.3 and 5.4 carry the
-  right ownership nodes; and, on running scripts, `holders` read through a test hook equals the true number of counted
-  references after each statement of a set of programs covering locals, last mentions, bindings, fields, elements,
-  returns, projections, protected operands (3.3's `show` and `Bag`), loop variables over nested collections (3.3's
-  `inner`), `break` and `return` from nested loops, and traps in nested frames and host entries: counts are exact
-  everywhere, after traps included.
-- `CleanupHandlerTest`: generated methods with counted locals have the one catch-all-`Exception` entry, last in the
-  table, whose handler releases and rethrows; locals are `null` at entry and after each release; methods without
-  counted locals have none.
+- `OwnershipTest`: lowered trees of every construct of 2.6 carry the right ownership nodes; and, on running scripts,
+  `holders` equals the true number of counted references after each statement of programs covering each construct of
+  2.6 and each case of 3.3, `return` from inside an argument and a construction, and traps in nested frames and host
+  entries.
+- `CountErrorTest`: an injected `Error` (a test hook in `PinStack`, the storage classes and the cleanup path) at each
+  call and allocation of every runtime sequence of R8 leaves storages consistent, counts never too low and the counts
+  marked dirty; the next host call recounts them, and `VmInvariants` then holds.
+- `CleanupHandlerTest`: generated methods with counted locals have one `Exception` entry, last in the table, whose
+  range starts after the prologue that sets the pool to `null` and excludes the handler, and whose handler releases
+  and rethrows; pool slots hold one storage class throughout the method; each release and each move sets its slot to
+  `null`; methods without counted locals have none.
 - `CopyCountTest`: copies counted through a test hook. A module-variable list changed every frame by a function that
   also reads it into `let` locals whose last mention precedes the change, passes it to functions and iterates it is
   never copied; the same with a local mentioned after the change is copied exactly once per frame; a snapshot loop
@@ -1223,7 +1363,7 @@ exception, as in M4.
   push for each collection local; handlers cost nothing on the normal path.
 - **A catch-all (`any`) cleanup handler.** It would also clean up after JVM errors, but generated code would then
   catch `StackOverflowError` and run code at the stack's limit, where the cleanup itself overflows; the audit's rule
-  that generated code catches only `Exception` stays, and M8's counted depth makes the remaining case vanish.
+  that generated code catches only `Exception` stays, and the recount after an `Error` (2.3) restores exact counts.
 - **Live collections** (a collection a `for var` iterates is seen live by every callee and loop). Free, but
   dynamically scoped: whether a function's parameter keeps its value would depend on its callers' loops, which
   nothing at the function says. Loans give the same cost with value semantics or a trap.
@@ -1232,27 +1372,14 @@ exception, as in M4.
 - **Swift's exclusivity rule** (no access at all to a collection while a `for var` modifies it): forbids the nested
   loop of n-body updates and `nearest(enemies)` inside `for var e in enemies`. Loans are exclusivity restricted to
   writes, and rule 4 exempts the loop body that can see both accesses.
-- **Live iteration for loops without `var`** (Java's model: a loop sees later writes, length changes trap): the result
-  of a function would depend on whether a storage is shared, an implementation detail. Snapshots and loans depend on
-  nothing but the program.
 - **Generation-checked handles** (the brief's other option): a handle stored anywhere, checked at every use against a
   per-element generation column. Costs a column and a check per access, and handles that outlive a statement are
   exactly what value semantics makes unnecessary; aliases in loops and plain indices cover the uses.
-- **Persistent (immutable, structurally shared) collections**: every element write allocates a path; no columns.
 - **Storage classes generated per layout**: section 4.2.
 - **One `int[]` per tag and per `bool`**: four times the memory of `byte[]` and `boolean[]`, and a host's `boolean[]`
   could not bind.
-- **Reference columns typed exactly** (`String[]`, `Hero[]`, made with `java.lang.reflect.Array.newInstance`): no
-  `checkcast` per read, but reflection in the runtime, an array-store check per write, and two classes of failure to
-  reason about; a `checkcast` against a constant class whose profile never fails costs about nothing in C2.
-- **Merging reference pools into shared `Object` columns** (M4 17 allowed it): fewer columns for sum types, but column
-  counts would differ from M4's layouts, which M7's metadata and the host column names follow.
-- **Off-heap columns** through the foreign memory API: the brief makes primitive arrays the default; the benchmarks of
-  14 measure them against Java arrays, and only a miss would reopen the question.
 - **Maps on `java.util.HashMap`**: boxing, hash order, and identity hash codes for Java keys. **Hash-ordered maps**:
   iteration order and saves would depend on hash functions and capacities.
-- **`map[key]` returning `Option`**: `get` already does; `[]` reads a value that the script knows is there, and
-  traps otherwise, which makes `counts[k] += 1` and `table[k].hp -= 1` possible.
 - **A length supplier for host arrays** (the draft's "length supplier"): host code would run at every loop start and
   index check, and the length could change in the middle of a loop; an explicit `setLength` between calls, refused
   during a loop or a loan, keeps it a field read.
@@ -1262,12 +1389,10 @@ exception, as in M4.
 - **Sum types and references in host arrays**, validated or normalised at each read (clamping tags, testing `null`):
   costs every read of every `Array`, since code that receives an `Array` parameter does not know whether the host owns
   it; a host with optional data binds an `int[]` flag and decodes it in script code.
+- **Reading an element's collection before its index** (strict left-to-right for `ys[f()]`): a protection for every
+  such read whose index has an effect; reading the path last, as places already do (1.4), costs nothing.
 - **Auditing array instructions by construction only** (the first draft): the audit would accept an `iaload` on an
   opaque `int[]` a declared method returns, leaving three milestones with a weaker sandbox check (8.3).
-- **`removeWhere` in M5** with a predicate syntax of its own (section 7).
-- **`sort()` in M5** for scalar lists (as `docs/language/06-expressions.md` 6.3 announced): a half feature, without
-  struct lists; it comes with comparators in M6.
-- **`Array.of(a, b, c)`** (the draft): redundant with a list literal whose expected type is an `Array`.
 
 ## 16. Interaction with later milestones
 
@@ -1282,8 +1407,13 @@ reference or covered by one.
   declaring module. A module variable published into the global scope may have a collection type; host access to
   script-owned collections waits for M9's inspection. Function types become element types (a reference column of
   `FunctionValue`), and then a storage can reference generated classes: M6's reload and unloading rules for function
-  values apply to those held in storages. M6's event dispatch, which catches a handler's trap and goes on, is a host
-  entry for the pin stack: it records the depth before each handler and unwinds to it, as `HostEntry` does.
+  values apply to those held in storages. Two constraints keep 2.3's invariant: a function value is a counted object
+  with its own `holders` and R6's release walk, which releases its captures when its last holder lets go (counting
+  only captures would leave a dead function value's captures counted forever, making counts depend on history); and
+  `removeWhere` compacts after its loop has run the predicate on every element (or lends the collection to the
+  predicate), so that an inlined predicate never sees a half-compacted collection. M6's event dispatch, which catches
+  a handler's trap and goes on, is a host entry for the pin stack: it records the depth before each handler and
+  unwinds to it, as `HostEntry` does.
 - **M7.** A storage is enumerable from its shape: its length and capacity, then each element's scalars by the logical
   layout (field and variant names), in index order; a map's live entries in insertion order. M7 writes **each storage
   once**, in a deterministic first-visit order of its walk (cells in declaration order, then storages depth-first by an
@@ -1293,7 +1423,9 @@ reference or covered by one.
   storages; a save is taken between calls, when no local, protection or loan exists), with `pins` 0 except host
   arrays' permanent pin, and `lends` 0; an installation's empty storage is saved as such and loaded as the loading
   installation's empty storage of that shape. A loaded VM then has the counts of the saved one (2.3's invariant), so
-  it makes the same copies. Schema evolution of an element layout (a field added, removed or retyped, a variant added)
+  it makes the same copies. The loader computes the counts with the recount of 2.3 (`VmCounts`), and rejects a save
+  whose back-references make a storage reach itself, which no VM can produce (2.3) and a hostile file could. Schema
+  evolution of an element layout (a field added, removed or retyped, a variant added)
   is M4's matching by name, applied per column: an added field's column is filled with the field's default for every
   element; storages survive hot reload as VM data and are rebuilt only when their element layout changes. Host arrays
   are the host's unless it opts in, as the brief says: M7 adds the opt-in, saving the bound columns' contents by name.
@@ -1305,13 +1437,17 @@ reference or covered by one.
   the instruction budget in one step at its entry; its body's own loops and calls carry their own checks, and a
   call-free body has no back-edge check, so the loop shape of 5.2 and the thresholds of 14 survive M8. Helper probe
   and element loops (5.3) charge likewise. **Call depth:** M8's counted depth counts helper entries (5.3) and traps
-  well before the JVM's stack ends, so the cleanup handlers always run and counts stay exact. **Transactional calls**
-  restore overwritten values on a trap: the undo log retains each collection reference it logs (R1) and releases it
-  when the call commits or after restoring it, so restored references are counted. M8's data-flow audit covers handler
-  shapes, cleanup handlers included.
+  well before the JVM's stack ends, so the cleanup handlers always run and counts stay exact. Before M8, a collection
+  so large that its allocation fails (`List.filled(2_000_000_000, s)` on a small heap) reaches the host as a raw
+  `OutOfMemoryError`, with storages consistent and counts marked dirty (R8, 2.3); M8's caps turn it into a trap.
+  **Transactional calls** restore overwritten values on a trap: the undo log retains each collection reference it logs
+  (R1) and releases it when the call commits or after restoring it, so restored references are counted. M8's
+  data-flow audit covers handler shapes, cleanup handlers included.
 - **M9.** Inspection reads storages through their shapes, with explicit work lists. Element writes are plain array
   stores with no hook, so unwatched collections pay nothing; M9 detects changes of a watched collection after each call
-  by comparing it with a copy taken when it was last reported, a cost paid only by watched collections. Per-module
+  by comparing it with a mirror of its contents taken when it was last reported, a cost paid only by watched
+  collections; the mirror is an uncounted copy of the contents, never a reference to the storage, so watching changes
+  no count, no copy and no allocation charge of the program. Per-module
   timing wraps calls from the caller's side, outside loops' ownership code. The `p$index` entry (5.2) lets a debugger
   find an alias's element.
 - **M10.** A coroutine's locals live in its frame object and are counted references, released when the coroutine ends
@@ -1325,7 +1461,9 @@ reference or covered by one.
 cross-module collection types (M6); saving collections and host-array opt-in (M7); allocation metering, configurable
 length caps, loop and call-depth budgets, and VM-size accounting (M8); inspecting and watching collections (M9);
 loops and calls across suspensions (M10). Not planned: list patterns, a `string` iteration, slices, `Set`, Java arrays
-as script collections, records crossing for collections, sum types and references in host arrays.
+as script collections, records crossing for collections, sum types and references in host arrays, and `inout`
+parameters or moving a dying argument (`xs = f(xs)` copies when `f` returns a changed copy, 2.3); the language
+reference documents the copy-free styles.
 
 ## 17. Departures from the milestone-0 drafts
 
@@ -1342,6 +1480,7 @@ as script collections, records crossing for collections, sum types and reference
 - **Columns**: tags are always `byte[]`, `bool` fields `boolean[]` (the draft: `int[]` or `byte[]`, and no `bool`
   kind); copying, growth, removal and releases are runtime code, and only equality, text forms and key probing are
   generated per layout (the draft generated every layout-dependent operation).
+- **Element reads** evaluate their indices, keys and arguments before the collection's path, as places do (1.4).
 - **Members**: `removeWhere` and sorting move to M6, `Array.of` is dropped, and `swapRemove`, `removeLast`, `filled`
   on lists, `toList`, `toArray`, `map[key]` reads and `map.clear()` are added.
 
@@ -1359,12 +1498,14 @@ changes, its entry in the directory's `README.md` index changes with it.
 - `05-declarations.md`: 5.1 (collection variables), 5.2 (empty literals as constant expressions), 5.4 (collection
   fields, recursion through collections, E0257 and E0259), 5.6 (expected types of literals and members).
 - `06-expressions.md`: 6.1 (indexing), 6.3 (collection equality, maps equal in any order; sorting moves to M6), 6.7
-  (members), 6.10 (text forms of collections), 6.11 (the inlined collection operations are M6's, section 7).
+  (members; indices, keys and arguments of a read are evaluated before the collection's path, 1.4), 6.10 (text
+  forms of collections), 6.11 (the inlined collection operations are M6's, section 7).
 - `07-statements.md`: 7 (element places, the evaluation order of 1.4, every `for` form, live, lent and snapshot loops,
   W0007).
 - `08-pattern-matching.md`: 8.2 and 8.3 (collections in patterns and exhaustiveness).
 - `09-collections.md`: 9 (rewritten from sections 1 to 3, 6 and 7: types, literals, members, value semantics, aliases
-  and their rules, loans, host arrays, what waits for M6).
+  and their rules, loans, host arrays, the n-body loop inline and extracted into a function (rule 4), the copy-free
+  styles of updating a collection (2.3), what waits for M6).
 - `10-java-integration.md`: 10.2 (Java arrays stay opaque and cannot be indexed), 10.x (host arrays declared on the
   engine).
 - `11-scopes-snippets-and-modules.md`: 11.1 (host arrays in the global scope), 11.2 (snippets and collections, E0279).
@@ -1388,7 +1529,8 @@ changes, its entry in the directory's `README.md` index changes with it.
 - `05-02-generated-code-and-vm-state.md`: 5.2 (the linkage entries of 8.4).
 - `05-04-compiler-runtime-allowlist.md`: 5.4 (the rows of 8.2, the provenance analysis of 8.3, `aastore` covered).
 - `05-05-calls.md`: 5.5 (protected arguments and loans; host calls refusing collections).
-- `05-06-traps.md`: 5.6 (the new kinds; cleanup handlers; the host entry unwinding the pin stack).
+- `05-06-traps.md`: 5.6 (the new kinds; cleanup handlers; the host entry unwinding the pin stack, marking counts dirty
+  and recounting them).
 - `05-07-resource-limits.md`: 5.7 (the allocation points of 2.5; loop charging at entry and helper depth, from 16).
 - `05-10-snippets.md`: 5.10 (collections in snippets, host arrays).
 - `05-11-threading-and-snapshots.md`: 5.11 (host arrays and the VM's thread).
@@ -1397,7 +1539,8 @@ changes, its entry in the directory's `README.md` index changes with it.
 - `05-14-determinism.md`: 5.14 (insertion order, hashes that decide nothing observable, colliding keys cost time,
   copies a function of state).
 - `05-17-host-arrays.md` (new): 5.17 (section 6).
-- `06-testing.md`: 6 (the `hostarray` directive, the ownership and copy-count test hooks, the new test classes).
+- `06-testing.md`: 6 (the `hostarray` directive, `VmInvariants` after every host call, the ownership, copy-count and
+  error-injection test hooks, the new test classes).
 
 `docs/DIAGNOSTICS.md` gains the codes of section 10 and the changes listed there. The root `README.md` status line is
 updated by the final check step of the plan when the milestone completes.
