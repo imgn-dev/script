@@ -138,6 +138,27 @@ fn f() {
 }
 ```
 
+### E0112
+
+`a method must take 'self' as its first parameter`: a `fn` in a struct body is a method, called on a value of the
+struct, which it receives as `self`, its first parameter. A function that needs no value is declared at the top level.
+
+```
+struct Money {
+    cents: i32
+    fn zero() -> Money { return Money { cents: 0 }; }
+}
+```
+
+### E0113
+
+`'self' can only be the first parameter of a method or a parameter of an operator`: `self` is the value a method is
+called on, so it is the first parameter of a method, and appears in no other parameter list.
+
+```
+fn describe(self) -> string { return "nothing"; }
+```
+
 ### E0114
 
 `'Point' needs at least one field`: a struct declares at least one field.
@@ -174,7 +195,8 @@ one form of that name (`'new Hero' expects 1 argument but got 0`).
 ### E0205
 
 `cannot print a value of type 'unit'`: `print` takes an `i32`, `f32`, `bool` or `string`. A Java object, a `string?`
-and `null` have no text form either (`cannot print a value of type 'Hero?'`).
+and `null` have no text form either (`cannot print a value of type 'Hero?'`). A struct has a text form only when it
+declares `fn toString(self) -> string`, which `print` calls.
 
 ### E0206
 
@@ -185,7 +207,8 @@ such a trailing expression in a snippet that must produce no value.
 
 `'tick' is a function and must be called`: a function used as a value: a module's, a host function (named by its
 path, `'dice.roll' is a function and must be called`), a built-in one such as `print`, or a method of a declared
-Java class (`'Counter.startingAt'` for a static one). Function values come in a later milestone.
+Java class (`'Counter.startingAt'` for a static one) or of a struct (`money.dollars`). Function values come in a
+later milestone.
 
 ### E0208
 
@@ -242,9 +265,9 @@ let x = print("hi");
 ### E0214
 
 `'x' is already defined in this scope`: a name declared twice in the same block, or by two top-level declarations of a
-module (types, functions, constants and module variables share one namespace), or two fields of a struct with the
-same name. An inner block may shadow a name, but not the name of a type of the module: no local or parameter may be
-named like one.
+module (types, functions, constants and module variables share one namespace), or two members of a struct with the
+same name (its fields and methods share one namespace). An inner block may shadow a name, but not the name of a type
+of the module: no local or parameter may be named like one.
 
 ### E0215
 
@@ -262,7 +285,8 @@ is final`. The variable an `if let` pattern binds is immutable, and is named as 
 
 A field of a struct, at any depth, is assigned only when the struct is held in a `var` local or a module `var`; the
 message names the whole place and its variable: `cannot assign to 'p.x' because 'p' is a 'let' variable`, or `...
-because 'body' is a parameter`.
+because 'body' is a parameter`; `self`, in a method, is a parameter. A struct constant is a value, not a variable:
+`cannot assign to 'origin.x' because it is not a variable`.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -314,7 +338,8 @@ variable, wherever it is declared; a call from top-level code is checked by E023
 ### E0226
 
 `the initialiser of constant 'limit' is not a constant expression`: a `const` is initialised with literals, other
-constants, and operators applied to them; not with variables or calls.
+constants, and operators applied to them; not with variables or calls. Constructions of structs from constant
+expressions, and fields of struct constants, are constant too; methods, and `==` between two structs, are not.
 
 The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
 'Spawn.count' is not a constant expression`. It may use every constant of the module, wherever it is declared.
@@ -366,13 +391,15 @@ Milestone 4 adds the fields of structs, read with `p.x` and named in constructio
 
 `'i32' is a type, not a value`: a type or a namespace used where a value is expected, or assigned. A global namespace
 is named by its path: `'character.current' is a namespace, not a value`. A declared Java class is not a value either:
-`'Monster' is a class, not a value`. Nor is a struct of the module: `'Point' is a struct, not a value`.
+`'Monster' is a class, not a value`. Nor is a struct of the module: `'Point' is a struct, not a value`, nor
+one of its methods named through it: `'Money.dollars' is a method, not a value` (a method is called on a value:
+`money.dollars()`).
 
 ### E0232
 
 `cannot convert 'bool' to 'i32'`: `i32(...)` and `f32(...)` convert between numbers, and `string(...)` converts an
-`i32`, `f32` or `bool` to its text form; converting a value to its own type does nothing. No other conversion exists:
-parsing a number from text arrives with `Option`.
+`i32`, `f32` or `bool` to its text form, and a struct with a `toString` method to the text it returns; converting a
+value to its own type does nothing. No other conversion exists: parsing a number from text arrives with `Option`.
 An interpolated part is converted the same way, so `"${name}"` with a `name` of type `string?` reports
 `cannot convert 'string?' to 'string'` at the part.
 
@@ -677,6 +704,18 @@ struct Point { x: i32, y: i32 }
 let p = Point { x: 0, y: 0, x: 1 };
 ```
 
+### E0268
+
+`'toString' must take only 'self' and return 'string'`: a method named `toString` gives its struct a text form, which
+`print`, `string(...)` and interpolation use, so it has exactly that signature.
+
+```
+struct Point {
+    x: i32
+    fn toString(self) -> i32 { return self.x; }
+}
+```
+
 ### E0277
 
 `'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`.
@@ -692,6 +731,19 @@ A function without a value has no return type.
 
 ```
 fn f() -> () { }
+```
+
+### E0281
+
+`'base' depends on itself through the default of 'Config.size'`: constants and the defaults of fields are folded when
+they are first needed, and a constant may construct a struct and so use its defaults. A chain of constants and
+defaults that leads back to where it started has no value. The cycle is reported once, on its first constant in
+source order (on its first default when it has no constant), with the path back to it: a constant as `'b'`, a default
+as `the default of 'S.f'`, steps joined by `, then `.
+
+```
+struct Config { size: i32 = base.size }
+const base = Config {};
 ```
 
 ## Warnings

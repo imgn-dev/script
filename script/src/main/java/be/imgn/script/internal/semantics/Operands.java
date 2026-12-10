@@ -23,12 +23,13 @@ public final class Operands {
     }
 
     /// Returns the operands of `compound`: the values of a construction in evaluation order, the struct whose field
-    /// is read, or the two compared values.
+    /// is read, or the two compared values; a constant has none.
     public static List<BoundExpression> of(BoundExpression.Compound compound) {
         return switch (compound) {
             case BoundExpression.StructConstruction construction -> valuesOf(construction);
             case BoundExpression.FieldRead read -> List.of(read.target());
             case BoundExpression.CompoundEquality equality -> List.of(equality.left(), equality.right());
+            case BoundExpression.CompoundConstant _ -> List.of();
         };
     }
 

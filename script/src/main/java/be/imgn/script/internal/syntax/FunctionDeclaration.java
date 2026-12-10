@@ -33,6 +33,18 @@ public record FunctionDeclaration(
         return new FunctionDeclaration(exported, name, nameSpan, parameters, returnType, emptyBody, true, span);
     }
 
-    /// A parameter: a name and its type.
-    public record Parameter(String name, SourceSpan nameSpan, TypeSyntax type) {}
+    /// A parameter: a name and its type, or `self`, which has no type written (milestone 4 design 1.5).
+    ///
+    /// @param type the type, or `null` for `self`
+    public record Parameter(
+            String name, SourceSpan nameSpan, @Nullable TypeSyntax type) {
+
+        /// The name of the parameter that receives the value a method is called on.
+        public static final String SELF = "self";
+
+        /// Returns whether this is `self`.
+        public boolean isSelf() {
+            return type == null;
+        }
+    }
 }

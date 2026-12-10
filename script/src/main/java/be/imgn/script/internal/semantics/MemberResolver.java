@@ -20,6 +20,9 @@ import org.jspecify.annotations.Nullable;
 /// conversion forms of `i32` and `f32` are bound by [JavaConversionFormBinder] (milestone 3 design 4.5).
 final class MemberResolver {
 
+    /// How diagnostics describe a method named through its type: `'Money.dollars' is a method, not a value`.
+    private static final String METHOD_DESCRIPTION = "a method";
+
     private final BindingContext context;
     private final ExpressionBinder expressions;
     private final JavaConversionFormBinder conversionForms;
@@ -50,9 +53,25 @@ final class MemberResolver {
                 : bindProperty(receiver, access);
     }
 
-    /// Binds `receiver.name` used as a value where `receiver` names a declared class or a global namespace, or
-    /// returns `null` if it names neither.
+    /// Returns whether `access` names a method through its type, `Money.dollars`, after reporting that it is not a
+    /// value (E0231): a method is called on a value of its type (milestone 4 design 1.5).
+    private boolean reportedMethodThroughType(Expression.MemberAccess access) {
+        if (!(ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name)
+                || !(context.scope().lookup(name.name()) instanceof StructSymbol struct)
+                || struct.method(access.name()) == null) {
+            return false;
+        }
+        context.report(
+                DiagnosticCode.NOT_A_VALUE, access.span(), name.name() + "." + access.name(), METHOD_DESCRIPTION);
+        return true;
+    }
+
+    /// Binds `receiver.name` used as a value where `receiver` names a type of the module whose method it names
+    /// (E0231), a declared class or a global namespace, or returns `null` if it names none of them.
     private @Nullable BoundExpression bindGlobalMember(Expression.MemberAccess access) {
+        if (reportedMethodThroughType(access)) {
+            return new BoundExpression.ErrorExpression(access.span());
+        }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
             return expressions.javaMembers().bindStaticMember(declaredClass, access);
@@ -80,15 +99,28 @@ final class MemberResolver {
         if (predeclared != null) {
             return bindPredeclaredCall(predeclared, access, call);
         }
+        var global = bindGlobalCall(access, call);
+        return global == null ? bindMethodCall(access, call) : global;
+    }
+
+    /// Binds `receiver.name(arguments)` where `receiver` names a type of the module whose method it names (E0231,
+    /// the arguments still bound for their own errors), a declared class or a global namespace, or returns
+    /// `null` if it names none of them.
+    private @Nullable BoundExpression bindGlobalCall(Expression.MemberAccess access, Expression.CallExpression call) {
+        if (reportedMethodThroughType(access)) {
+            for (var argument : call.arguments()) {
+                expressions.bindValue(argument);
+            }
+            return new BoundExpression.ErrorExpression(call.span());
+        }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
             return expressions.javaMembers().bindStaticCall(declaredClass, access, call);
         }
         var namespace = expressions.globalPaths().namespacePath(access.receiver());
-        if (namespace != null) {
-            return expressions.globalPaths().bindCall(namespace + "." + access.name(), access, call);
-        }
-        return bindMethodCall(access, call);
+        return namespace == null
+                ? null
+                : expressions.globalPaths().bindCall(namespace + "." + access.name(), access, call);
     }
 
     /// Binds `name.member(arguments)` where `name` is a predeclared name: a conversion form of `i32` or `f32`
@@ -119,8 +151,7 @@ final class MemberResolver {
             return expressions.javaMembers().bindInstanceCall(receiver, arguments, access, call);
         }
         if (receiver.type() instanceof StructType type) {
-            expressions.structs().reportMethodCall(type, access);
-            return new BoundExpression.ErrorExpression(call.span());
+            return expressions.structs().bindMethodCall(receiver, type, arguments, access, call);
         }
         var member = resolveMethod(receiver, access);
         var checked = member == null

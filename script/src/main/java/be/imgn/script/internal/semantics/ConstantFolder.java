@@ -1,25 +1,54 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /// Folds constant expressions of the bound tree to their values (design 3.2), with exactly the run-time semantics:
 /// wrapping `i32` arithmetic, IEEE `f32` arithmetic in Java `float`, and short-circuit `&&` and `||`, whose right
 /// operand is checked for constness but not evaluated when the left one decides.
 ///
-/// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and operators.
-/// All string work is charged to one [FoldingBudget] per compilation, shared by every fold.
+/// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and
+/// operators; from milestone 4 (design 1.8), also of constructions of structs whose values are constant expressions
+/// or `null` (for a nullable field), and of field reads of constant structs. A struct value folds into a
+/// [BoundExpression.CompoundConstant], one value per scalar. Operators, methods and `==` on structs are not
+/// constant.
+///
+/// All string work, and every scalar of a struct value it builds or copies, is charged to one [FoldingBudget] per
+/// compilation, shared by every fold.
 final class ConstantFolder {
+
+    /// The scalar types a constant can have, and so a field read used as a value on its own.
+    private static final Set<Type> SCALAR_CONSTANT_TYPES =
+            Set.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
 
     private final FoldingBudget budget = new FoldingBudget();
 
-    /// The modified UTF-8 length of each string the folder has seen, so that measuring a string costs its length once:
-    /// strings are values of literals and of folded constants, and each use of a constant shares its string.
+    /// The layouts of the struct types whose values it folds.
+    private final Layouts layouts;
+
+    /// The modified UTF-8 length of each string the folder has seen, so that measuring a string costs its length
+    /// once: strings are values of literals and of folded constants, and each use of a constant shares its string.
     private final IdentityHashMap<String, Long> lengths = new IdentityHashMap<>();
 
     private int operations;
+
+    /// Creates a folder with layouts of its own.
+    ConstantFolder() {
+        this(new Layouts());
+    }
+
+    /// Creates a folder that finds the scalars of struct values in `layouts`.
+    ConstantFolder(Layouts layouts) {
+        this.layouts = layouts;
+    }
 
     /// Folds `expression`: returns its value, or why it has none.
     Result fold(BoundExpression expression) {
@@ -39,7 +68,12 @@ final class ConstantFolder {
         return operations;
     }
 
-    /// Returns the literal node of a folded value, for a use of a constant at `span`.
+    /// Returns the node of a folded value, for a use of a constant at `span`: a literal, or a struct value.
+    static BoundExpression expressionOf(Object value, SourceSpan span) {
+        return value instanceof BoundExpression.CompoundConstant compound ? compound.at(span) : literalOf(value, span);
+    }
+
+    /// Returns the literal node of a folded scalar value, for a use of a constant at `span`.
     static BoundExpression.Literal literalOf(Object value, SourceSpan span) {
         return switch (value) {
             case Integer integer -> new BoundExpression.IntegerLiteral(integer, span);
@@ -61,6 +95,7 @@ final class ConstantFolder {
             case BoundExpression.Binary binary -> evaluateBinary(binary);
             case BoundExpression.Conversion conversion -> evaluateConversion(conversion);
             case BoundExpression.Interpolation interpolation -> evaluateInterpolation(interpolation);
+            case BoundExpression.Compound compound -> evaluateCompound(compound);
             default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
         };
     }
@@ -83,7 +118,144 @@ final class ConstantFolder {
                 requireConstant(binary.left());
                 requireConstant(binary.right());
             }
+            case BoundExpression.Compound compound -> requireConstantCompound(compound);
             default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
+        }
+    }
+
+    /// Checks that a struct value is a constant expression without evaluating it: a constant, a construction whose
+    /// values are constant or `null`, or a field read of a constant struct.
+    private void requireConstantCompound(BoundExpression.Compound compound) {
+        switch (compound) {
+            case BoundExpression.CompoundConstant _ -> {
+                // A folded value is constant.
+            }
+            case BoundExpression.StructConstruction construction -> {
+                for (var value : construction.values()) {
+                    requireConstantFieldValue(value.value());
+                }
+            }
+            case BoundExpression.FieldRead read -> {
+                requireConstant(read.target());
+                if (!Layouts.isCompound(read.type()) && !SCALAR_CONSTANT_TYPES.contains(read.type())) {
+                    throw new FoldingFailure(Reason.NOT_CONSTANT, read.span(), 0);
+                }
+            }
+            case BoundExpression.CompoundEquality equality ->
+                throw new FoldingFailure(Reason.NOT_CONSTANT, equality.span(), 0);
+        }
+    }
+
+    /// Checks that the value of a field in a construction is constant: `null`, a field of a constant struct, or a
+    /// constant expression.
+    private void requireConstantFieldValue(BoundExpression value) {
+        switch (value) {
+            case BoundExpression.NullLiteral _ -> {
+                // `null` is constant as the value of a nullable field (design 1.8).
+            }
+            case BoundExpression.FieldRead read -> requireConstant(read.target());
+            default -> requireConstant(value);
+        }
+    }
+
+    /// Folds a struct value or a field read (design 1.8). An equality of compound values is not constant: it is the
+    /// work of a function, as operators and methods on structs are.
+    private Object evaluateCompound(BoundExpression.Compound compound) {
+        return switch (compound) {
+            case BoundExpression.CompoundConstant constant -> constant;
+            case BoundExpression.StructConstruction construction -> evaluateConstruction(construction);
+            case BoundExpression.FieldRead read -> evaluateFieldRead(read);
+            case BoundExpression.CompoundEquality equality ->
+                throw new FoldingFailure(Reason.NOT_CONSTANT, equality.span(), 0);
+        };
+    }
+
+    /// Folds an expression of a compound type into its value.
+    private BoundExpression.CompoundConstant evaluateStructValue(BoundExpression value) {
+        if (evaluate(value) instanceof BoundExpression.CompoundConstant constant) {
+            return constant;
+        }
+        throw new FoldingFailure(Reason.NOT_CONSTANT, value.span(), 0);
+    }
+
+    /// Folds a construction: the values in written order, each placed at its field's scalars, charged to the budget
+    /// one unit per scalar of the struct.
+    private BoundExpression.CompoundConstant evaluateConstruction(BoundExpression.StructConstruction construction) {
+        var type = construction.type();
+        var scalars = new ArrayList<@Nullable Object>(Collections.nCopies(scalarCount(type), null));
+        for (var value : construction.values()) {
+            var field = value.field();
+            var offset = fieldOffset(type, field);
+            var fieldScalars = scalarsOf(value.value(), field.type());
+            for (var index = 0; index < fieldScalars.size(); index++) {
+                scalars.set(offset + index, fieldScalars.get(index));
+            }
+        }
+        chargeScalars(scalars.size(), construction.span());
+        return new BoundExpression.CompoundConstant(type, scalars, construction.span());
+    }
+
+    /// Returns the scalars of `value`, the value of a field of type `type` in a construction: `null` for the `null`
+    /// literal, a slice of a constant struct for a field read, whatever the field's type, and otherwise the folded
+    /// value's.
+    private List<@Nullable Object> scalarsOf(BoundExpression value, Type type) {
+        if (value instanceof BoundExpression.NullLiteral) {
+            return Collections.singletonList(null);
+        }
+        if (value instanceof BoundExpression.FieldRead read) {
+            return fieldScalars(read);
+        }
+        if (Layouts.isCompound(type)) {
+            return evaluateStructValue(value).scalars();
+        }
+        return List.of(evaluate(value));
+    }
+
+    /// Folds `target.field` used as a value: a struct value, or a scalar of one of the types a constant can have. A
+    /// field of another type, such as `string?`, is not constant on its own; it is only copied into a construction.
+    private Object evaluateFieldRead(BoundExpression.FieldRead read) {
+        var scalars = fieldScalars(read);
+        if (Layouts.isCompound(read.type())) {
+            return new BoundExpression.CompoundConstant(read.type(), scalars, read.span());
+        }
+        var value = scalars.getFirst();
+        if (value == null || !SCALAR_CONSTANT_TYPES.contains(read.type())) {
+            throw new FoldingFailure(Reason.NOT_CONSTANT, read.span(), 0);
+        }
+        return value;
+    }
+
+    /// Returns the scalars of the field `read` reads from a constant struct, charged to the budget one unit each.
+    private List<@Nullable Object> fieldScalars(BoundExpression.FieldRead read) {
+        var target = evaluateStructValue(read.target());
+        var offset = fieldOffset(target.type(), read.field());
+        var count = scalarCount(read.field().type());
+        chargeScalars(count, read.span());
+        return target.scalars().subList(offset, offset + count);
+    }
+
+    /// Returns the index of the first scalar of `field` in the layout of `type`, the struct that declares it.
+    private int fieldOffset(Type type, FieldSymbol field) {
+        if (!(type instanceof StructType struct)) {
+            throw new IllegalArgumentException("not a struct type: " + type.displayName());
+        }
+        var offset = 0;
+        for (var candidate : struct.symbol().fields()) {
+            if (candidate == field) {
+                return offset;
+            }
+            offset += scalarCount(candidate.type());
+        }
+        throw new IllegalArgumentException("'" + field.name() + "' is not a field of " + type.displayName());
+    }
+
+    private int scalarCount(Type type) {
+        return layouts.layoutOf(type).scalarCount();
+    }
+
+    private void chargeScalars(int count, SourceSpan span) {
+        if (!budget.charge(count)) {
+            throw new FoldingFailure(Reason.BUDGET_EXHAUSTED, span, 0);
         }
     }
 
@@ -314,7 +486,7 @@ final class ConstantFolder {
     /// The result of folding an expression.
     sealed interface Result permits Value, Failure {}
 
-    /// A folded value: an `Integer`, `Float`, `Boolean` or `String`.
+    /// A folded value: an `Integer`, `Float`, `Boolean` or `String`, or a [BoundExpression.CompoundConstant].
     record Value(Object value) implements Result {}
 
     /// A failed fold.

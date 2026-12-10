@@ -384,6 +384,61 @@ class CheckerTest {
                 .containsExactly("'score' is used before its initialiser runs (through the call of 'step0')");
     }
 
+    /// A method is a function owned by its struct, whose first parameter is `self` of the struct's type; it is bound
+    /// with the functions, at its struct's place in the source, and a call on a value passes the value as `self`.
+    @Test
+    void methodsAreFunctionsOwnedByTheirStruct() {
+        var module = check("""
+                fn first() { }
+                struct Money {
+                    cents: i32
+                    fn plus(self, other: Money) -> Money { return Money { cents: self.cents + other.cents }; }
+                    fn dollars(self) -> i32 { return self.cents / 100; }
+                }
+                fn last(m: Money) -> i32 { return m.dollars(); }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions())
+                .extracting(function -> function.symbol().qualifiedName())
+                .containsExactly("first", "Money.plus", "Money.dollars", "last");
+        var plus = module.functions().get(1);
+        var money = (StructType) plus.symbol().returnType();
+        assertThat(plus.symbol().owner()).isSameAs(money.symbol());
+        assertThat(plus.symbol().parameterTypes()).containsExactly(money, money);
+        assertThat(plus.parameters()).extracting(LocalVariable::name).containsExactly("self", "other");
+        assertThat(money.symbol().methods()).extracting(FunctionSymbol::name).containsExactly("plus", "dollars");
+        assertThat(money.symbol().method("dollars"))
+                .isSameAs(module.functions().get(2).symbol());
+        assertThat(module.functions().getFirst().symbol().owner()).isNull();
+        var returned = (BoundStatement.Return)
+                module.functions().getLast().body().statements().getFirst();
+        var call = (BoundExpression.Call) requireNonNull(returned.value());
+        assertThat(call.function()).isSameAs(money.symbol().method("dollars"));
+        assertThat(call.arguments()).singleElement().isInstanceOf(BoundExpression.LocalRead.class);
+    }
+
+    /// Constants and defaults are folded on demand, so their order in the source does not matter, as long as
+    /// top-level code uses a constant only after its declaration.
+    @Test
+    void constantsAndDefaultsFoldWhateverTheirOrder() {
+        var module = check("""
+                const total = Config {}.size + Config {}.origin.x;
+                struct Config { size: i32 = base * 2, origin: Point = corner }
+                struct Point { x: i32, y: i32 }
+                const base = 4;
+                const corner = Point { x: base, y: 1 };
+                print(total);
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var statement = (BoundStatement.ExpressionStatement) module.statements().getLast();
+        var print = (BoundExpression.Print) statement.expression();
+        assertThat(print.argument())
+                .isEqualTo(
+                        new BoundExpression.IntegerLiteral(12, print.argument().span()));
+    }
+
     /// Types are declared before anything else, so a type may be named before its declaration, by a function or by
     /// another type's field.
     @Test
@@ -515,32 +570,41 @@ class CheckerTest {
                 .containsExactly(8, "n4");
     }
 
-    /// A default of a struct type is not a constant until struct constants exist; it is reported even when the
-    /// struct it builds is declared later, since the other fields' defaults are bound first.
+    /// A default of a struct type folds into a struct constant, with the defaults of the struct it builds, even when
+    /// that struct is declared later.
     @Test
-    void aStructTypedDefaultIsNotConstant() {
-        check("""
+    void aStructTypedDefaultIsAStructConstant() {
+        var module = check("""
                 struct Holder { inner: Inner = Inner {} }
                 struct Inner { x: i32 = 1 }
+                fn f(holder: Holder) { }
                 """);
 
-        assertThat(diagnostics)
-                .extracting(Diagnostic::message)
-                .containsExactly("the default of field 'Holder.inner' is not a constant expression");
+        assertThat(diagnostics).isEmpty();
+        var holder = (StructType)
+                module.functions().getFirst().symbol().parameterTypes().getFirst();
+        var inner = requireNonNull(holder.symbol().field("inner"));
+        assertThat(inner.defaultValue())
+                .isInstanceOfSatisfying(
+                        BoundExpression.CompoundConstant.class,
+                        constant -> assertThat(constant.scalars()).containsExactly(1));
     }
 
-    /// A constant's initialiser is bound before the defaults; a construction there is reported as not constant,
-    /// whatever its defaults.
+    /// A construction in a constant's initialiser folds with the defaults it uses, which are folded first.
     @Test
-    void aConstructionInAConstantIsNotConstant() {
-        check("""
+    void aConstructionInAConstantFoldsWithItsDefaults() {
+        var module = check("""
                 struct Point { x: i32 = 1 }
                 const c = Point {}.x;
+                print(c);
                 """);
 
-        assertThat(diagnostics)
-                .extracting(Diagnostic::message)
-                .containsExactly("the initialiser of constant 'c' is not a constant expression");
+        assertThat(diagnostics).isEmpty();
+        var statement = (BoundStatement.ExpressionStatement) module.statements().getLast();
+        var print = (BoundExpression.Print) statement.expression();
+        assertThat(print.argument())
+                .isEqualTo(
+                        new BoundExpression.IntegerLiteral(1, print.argument().span()));
     }
 
     @Test

@@ -41,6 +41,7 @@ final class ExpressionBinder {
     private final JavaMemberBinder javaMembers;
     private final JavaValueChecks javaValues;
     private final StructBinder structs;
+    private final ConstantResolution constantResolution;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
@@ -50,6 +51,7 @@ final class ExpressionBinder {
         this.javaMembers = new JavaMemberBinder(context, this);
         this.javaValues = new JavaValueChecks(context);
         this.structs = new StructBinder(context, this);
+        this.constantResolution = new ConstantResolution(context, this);
     }
 
     StatementBinder statements() {
@@ -70,6 +72,11 @@ final class ExpressionBinder {
 
     StructBinder structs() {
         return structs;
+    }
+
+    /// Returns the resolution that folds the top-level constants and the fields' defaults on demand.
+    ConstantResolution constantResolution() {
+        return constantResolution;
     }
 
     /// Binds `expression`. A call that maps exceptions to results is valid only as the scrutinee of an `if let`
@@ -129,12 +136,12 @@ final class ExpressionBinder {
 
     /// Binds a string with interpolations. A part is converted with the rules of `string(...)` (design 6.5), so a
     /// part without a value, or of a type without a text form (a Java reference, `string?` included: milestone 3
-    /// design 3.3), is reported.
+    /// design 3.3; a struct without `toString`: milestone 4 design 1.5), is reported.
     private BoundExpression bindInterpolation(Expression.InterpolatedString interpolated) {
         var parts = new ArrayList<BoundExpression>();
         var valid = true;
         for (var part : interpolated.parts()) {
-            var value = bindValue(part);
+            var value = withTextForm(bindValue(part));
             if (!value.type().isError() && !PRINTABLE_TYPES.contains(value.type())) {
                 context.report(
                         DiagnosticCode.INVALID_CONVERSION,
@@ -148,6 +155,18 @@ final class ExpressionBinder {
         return valid
                 ? new BoundExpression.Interpolation(interpolated.pieces(), parts, interpolated.span())
                 : new BoundExpression.ErrorExpression(interpolated.span());
+    }
+
+    /// Returns `value`, or the call of its `toString` when it is a struct value that has one (milestone 4 design
+    /// 1.5), so that `print`, `string(...)` and interpolation give its text form.
+    private BoundExpression withTextForm(BoundExpression value) {
+        if (value.type() instanceof StructType type) {
+            var textForm = structs.textFormOf(value, type);
+            if (textForm != null) {
+                return textForm;
+            }
+        }
+        return value;
     }
 
     /// Binds an expression whose value is needed: an expression without a value is reported and becomes erroneous.
@@ -315,19 +334,21 @@ final class ExpressionBinder {
         }
     }
 
-    /// A use of a constant is the literal of its value. Top-level code (other constants' initialisers and top-level
-    /// statements) may use a top-level constant only after its declaration; functions may use it anywhere
-    /// (design 2).
+    /// A use of a constant is the literal of its value, or the value of a struct constant (milestone 4 design 1.8).
+    /// Top-level code (other constants' initialisers and top-level statements) may use a top-level constant only
+    /// after its declaration; functions and fields' defaults may use it anywhere (design 2): a constant not folded
+    /// yet is folded first.
     private BoundExpression bindConstantUse(ConstantSymbol constant, Expression.NameExpression name) {
         if (context.isUsedBeforeDeclaration(name.span(), constant.declarationSpan())) {
             context.report(DiagnosticCode.USED_BEFORE_DECLARATION, name.span(), name.name());
             return new BoundExpression.ErrorExpression(name.span());
         }
+        constantResolution.resolve(constant);
         var value = constant.value();
         if (value == null) {
             return new BoundExpression.ErrorExpression(name.span());
         }
-        return ConstantFolder.literalOf(value, name.span());
+        return ConstantFolder.expressionOf(value, name.span());
     }
 
     /// A use of a module variable reads its cell. Like a constant, top-level code may use it only after its
@@ -449,7 +470,7 @@ final class ExpressionBinder {
             reportArgumentCount(target.displayName(), 1, arguments.size(), call.span());
             return new BoundExpression.ErrorExpression(call.span());
         }
-        var operand = arguments.getFirst();
+        var operand = conversionOperand(target, arguments.getFirst());
         var source = operand.type();
         var convertible = source == target
                 || (target == BuiltinType.STRING && PRINTABLE_TYPES.contains(source))
@@ -463,13 +484,19 @@ final class ExpressionBinder {
                 : new BoundExpression.ErrorExpression(call.span());
     }
 
+    /// Returns what `string(...)` converts: a struct's text form, the result of its `toString` (milestone 4 design
+    /// 1.5), or `value` itself.
+    private BoundExpression conversionOperand(BuiltinType target, BoundExpression value) {
+        return target == BuiltinType.STRING ? withTextForm(value) : value;
+    }
+
     private BoundExpression bindPrint(Expression.CallExpression call) {
         var arguments = bindArguments(call.arguments());
         if (arguments.size() != 1) {
             reportArgumentCount(PRINT_FUNCTION_NAME, 1, arguments.size(), call.span());
             return new BoundExpression.ErrorExpression(call.span());
         }
-        var argument = arguments.getFirst();
+        var argument = withTextForm(arguments.getFirst());
         var type = argument.type();
         var isPrintable = PRINTABLE_TYPES.contains(type);
         if (type instanceof JavaPrimitiveType) {

@@ -58,12 +58,13 @@ public final class ScriptStacks {
     }
 
     /// Returns how a frame names the function of the method `methodName`: the module initialiser for its methods, a
-    /// snippet for its method, and otherwise the function the method compiles.
+    /// snippet for its method, `T.m` for the method `T$m` of a type's method (milestone 4 design 7.10), and
+    /// otherwise the function the method compiles.
     private static String functionNameOf(String methodName) {
         if (isInitializerMethod(methodName)) {
             return INITIALIZER_FUNCTION_NAME;
         }
-        return methodName.equals(SNIPPET_METHOD_NAME) ? SNIPPET_NAME : methodName;
+        return methodName.equals(SNIPPET_METHOD_NAME) ? SNIPPET_NAME : methodName.replace('$', '.');
     }
 
     /// Returns whether `methodName` names a method of the module initialiser: `$initialize`, the parts

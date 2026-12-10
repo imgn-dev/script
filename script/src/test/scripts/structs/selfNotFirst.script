@@ -1,0 +1,7 @@
+// 'self' is the first parameter of a method.
+struct Money {
+    cents: i32
+    fn plus(other: Money, self) -> Money { // expect error E0113: 'self' can only be the first parameter of a method or a parameter of an operator
+        return other;
+    }
+}

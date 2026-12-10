@@ -6,8 +6,8 @@ import org.jspecify.annotations.Nullable;
 /// A field of a struct or of a sum type's variant (milestone 4 design 1.1, 2.1). The fields of a positional variant
 /// are named by their position: `0`, `1`, ... Compared by identity, as every declaration is.
 ///
-/// A field declared with a default gets its value once every top-level constant is folded (design 1.8): until then,
-/// and for a default with an error, it has none.
+/// A field declared with a default gets its value when [ConstantResolution] folds it (design 1.8): until then, and
+/// for a default with an error, it has none.
 public final class FieldSymbol {
 
     private final String name;
@@ -15,7 +15,7 @@ public final class FieldSymbol {
     private final SourceSpan span;
     private final boolean hasDefault;
     private boolean defaultBound;
-    private BoundExpression.@Nullable Literal defaultValue;
+    private @Nullable BoundExpression defaultValue;
 
     /// Creates a field without a default.
     ///
@@ -61,14 +61,15 @@ public final class FieldSymbol {
         return defaultBound;
     }
 
-    /// Returns the folded default, a scalar constant or `null` literal, or `null` without a default, before it is
-    /// bound, and for a default with an error.
-    public BoundExpression.@Nullable Literal defaultValue() {
+    /// Returns the folded default, a [BoundExpression.Literal] (a `null` literal for `null`) or a
+    /// [BoundExpression.CompoundConstant]; or `null` without a default, before it is bound, and for a default with
+    /// an error.
+    public @Nullable BoundExpression defaultValue() {
         return defaultValue;
     }
 
     /// Records the bound default: its folded value, or `null` after its error was reported.
-    void resolveDefault(BoundExpression.@Nullable Literal value) {
+    void resolveDefault(@Nullable BoundExpression value) {
         if (!hasDefault || defaultBound) {
             throw new IllegalStateException("the default of '" + name + "' cannot be resolved");
         }

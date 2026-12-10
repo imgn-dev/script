@@ -1,0 +1,4 @@
+// Only a method takes 'self'.
+fn describe(self) -> string { // expect error E0113: 'self' can only be the first parameter of a method or a parameter of an operator
+    return "nothing";
+}

@@ -1,0 +1,13 @@
+// Fields and methods share the struct's member names.
+struct Money {
+    cents: i32
+    fn cents(self) -> i32 { // expect error E0214: 'cents' is already defined in this scope
+        return 0;
+    }
+    fn dollars(self) -> i32 {
+        return 0;
+    }
+    fn dollars(self) -> i32 { // expect error E0214: 'dollars' is already defined in this scope
+        return 1;
+    }
+}

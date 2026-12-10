@@ -1,0 +1,3 @@
+// A constant and a default may not depend on each other.
+struct Config { size: i32 = base.size }
+const base = Config {}; // expect error E0281: 'base' depends on itself through the default of 'Config.size'

@@ -1,0 +1,7 @@
+// 'self' is a parameter, so its fields cannot be assigned.
+struct Money {
+    cents: i32
+    fn reset(self) {
+        self.cents = 0; // expect error E0216: cannot assign to 'self.cents' because 'self' is a parameter
+    }
+}

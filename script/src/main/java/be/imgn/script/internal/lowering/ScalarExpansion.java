@@ -36,7 +36,8 @@ import java.util.Map;
 ///   the local's kind and span, so a hidden local stays hidden; a compound parameter likewise.
 /// - A compound expression becomes an [Expansion]: a read of a local, the reads of its scalar locals; a construction,
 ///   its initialisers in layout order, those that are not pure first stored in hidden locals, in written order,
-///   when the written order differs from the layout order (rule 3); a field read, the slice of its target's scalars.
+///   when the written order differs from the layout order (rule 3); a field read, the slice of its target's scalars;
+///   a struct constant, a literal per scalar (design 1.8).
 /// - An operation on compound operands, a call or an equality, gathers their scalars with [ScalarOperands] (rule 1),
 ///   in a value block where the operation stood when operands need hidden locals.
 /// - Equality becomes the comparisons of the scalars, combined with an eager `&`, negated for `!=` (rule 5).
@@ -166,6 +167,8 @@ final class ScalarExpansion {
             case BoundExpression.ModuleVariableRead read ->
                 Expansion.of(moduleVariables.readsOf(read.variable(), read.span()));
             case BoundExpression.StructConstruction construction -> expandConstruction(construction);
+            case BoundExpression.CompoundConstant constant ->
+                Expansion.of(List.<BoundExpression>copyOf(constant.literals()));
             case BoundExpression.FieldRead read -> expandFieldRead(read);
             case BoundExpression.Call call -> expandCall(call);
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);

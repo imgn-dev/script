@@ -67,7 +67,7 @@ final class InitialisationOrder {
                     DiagnosticCode.USED_BEFORE_INITIALISATION,
                     call.span(),
                     variables.get(index).name(),
-                    call.function().name());
+                    call.function().qualifiedName());
         }
     }
 

@@ -69,9 +69,11 @@ public final class Parser {
             var item = parseTopLevelItem();
             if (tokens.abandoned()) {
                 tokens.skipAbandonedItem(itemStart);
-                // A function stays declared, so that its calls report nothing more.
+                // A function or struct stays declared, so that its uses report nothing more.
                 if (item instanceof FunctionDeclaration function) {
                     items.add(function.abandoned());
+                } else if (item instanceof StructDeclaration struct) {
+                    items.add(struct.abandoned());
                 }
             } else if (item != null) {
                 items.add(item);
@@ -148,38 +150,39 @@ public final class Parser {
                 return null;
             }
             var fields = new ArrayList<FieldDeclaration>();
-            var end = parseStructBody(fields);
+            var methods = new ArrayList<FunctionDeclaration>();
+            var end = parseStructBody(fields, methods);
             var broken = tokens.statementHasError();
             if (!broken && fields.isEmpty()) {
                 tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "field");
             }
             return new StructDeclaration(
-                    name.text(), name.span(), fields, broken, keyword.span().to(end));
+                    name.text(),
+                    name.span(),
+                    fields,
+                    methods,
+                    broken,
+                    keyword.span().to(end));
         } finally {
             tokens.endStatement(enclosingState);
         }
     }
 
-    /// Parses `{ field: type = default, ... }`, fields separated by `,` with an optional trailing comma, adding
-    /// each field to `fields`, and returns the span of the body's last token. After a syntax error, which the
-    /// caller sees in the statement state, the rest of the body is skipped.
-    private SourceSpan parseStructBody(List<FieldDeclaration> fields) {
+    /// Parses `{ field: type = default, ... fn method(self) { ... } ... }`: fields separated by `,` with an
+    /// optional trailing comma, then methods (milestone 4 design 1.5), adding them to `fields` and `methods`;
+    /// returns the span of the body's last token. After a syntax error, which the caller sees in the statement
+    /// state, the rest of the body is skipped; a method reports its own errors and is kept as [#parseFunction()]
+    /// keeps a function.
+    private SourceSpan parseStructBody(List<FieldDeclaration> fields, List<FunctionDeclaration> methods) {
         if (!tokens.at(TokenKind.LEFT_BRACE)) {
             tokens.reportExpected(TokenKind.LEFT_BRACE);
             tokens.skipBracedDeclaration();
             return tokens.previous().span();
         }
         tokens.advance();
-        while (!tokens.at(TokenKind.RIGHT_BRACE) && !tokens.at(TokenKind.END_OF_FILE) && !tokens.abandoned()) {
-            var field = parseField();
-            if (field == null) {
-                break;
-            }
-            fields.add(field);
-            if (!tokens.at(TokenKind.COMMA)) {
-                break;
-            }
-            tokens.advance();
+        parseFields(fields);
+        if (!tokens.statementHasError()) {
+            parseMethods(methods);
         }
         if (!tokens.statementHasError() && tokens.at(TokenKind.RIGHT_BRACE)) {
             return tokens.advance().span();
@@ -191,6 +194,37 @@ public final class Parser {
         tokens.reportExpected(TokenKind.RIGHT_BRACE);
         tokens.skipRestOfBody();
         return tokens.previous().span();
+    }
+
+    /// Parses the fields of a struct body, separated by `,` with an optional trailing comma, up to its `}` or its
+    /// first method; stops at the first syntax error.
+    private void parseFields(List<FieldDeclaration> fields) {
+        while (!tokens.at(TokenKind.RIGHT_BRACE)
+                && !tokens.at(TokenKind.FN_KEYWORD)
+                && !tokens.at(TokenKind.END_OF_FILE)
+                && !tokens.abandoned()) {
+            var field = parseField();
+            if (field == null) {
+                return;
+            }
+            fields.add(field);
+            if (!tokens.at(TokenKind.COMMA)) {
+                return;
+            }
+            tokens.advance();
+        }
+    }
+
+    /// Parses the methods of a struct body: functions, each with its own error state, so that an error in one
+    /// leaves the struct and the other methods intact. A `fn` in the first column of a line is not a method but the
+    /// next top-level function, after a struct missing its `}`, as it ends a block missing its `}`.
+    private void parseMethods(List<FunctionDeclaration> methods) {
+        while (tokens.at(TokenKind.FN_KEYWORD) && !tokens.atDeclarationInFirstColumn() && !tokens.abandoned()) {
+            var method = parseFunction();
+            if (method != null) {
+                methods.add(method);
+            }
+        }
     }
 
     /// Parses `name: type`, optionally followed by `= default`; returns `null` after a syntax error.
@@ -266,20 +300,20 @@ public final class Parser {
         }
     }
 
-    /// Parses `(name: type, ...)`; stops at the first syntax error, which the caller sees in the statement state.
+    /// Parses `(name: type, ...)`, where any parameter may be `self` without a type (milestone 4 design 1.5: the
+    /// binder checks where it may stand); stops at the first syntax error, which the caller sees in the statement
+    /// state.
     private List<Parameter> parseParameters() {
         var parameters = new ArrayList<Parameter>();
         if (tokens.expect(TokenKind.LEFT_PARENTHESIS).kind() != TokenKind.LEFT_PARENTHESIS) {
             return parameters;
         }
         while (!tokens.at(TokenKind.RIGHT_PARENTHESIS) && !tokens.statementHasError()) {
-            var name = tokens.expect(TokenKind.IDENTIFIER);
-            tokens.expect(TokenKind.COLON);
-            var type = parseType();
-            if (type == null || tokens.statementHasError()) {
+            var parameter = parseParameter();
+            if (parameter == null) {
                 return parameters;
             }
-            parameters.add(new Parameter(name.text(), name.span(), type));
+            parameters.add(parameter);
             if (!tokens.at(TokenKind.COMMA)) {
                 break;
             }
@@ -289,7 +323,23 @@ public final class Parser {
         return parameters;
     }
 
-    /// Parses a statement with its own error state; returns `null` for a statement dropped because of a syntax error.
+    /// Parses `name: type` or `self`; returns `null` after a syntax error.
+    private @Nullable Parameter parseParameter() {
+        if (tokens.at(TokenKind.SELF_KEYWORD)) {
+            var self = tokens.advance();
+            return new Parameter(Parameter.SELF, self.span(), null);
+        }
+        var name = tokens.expect(TokenKind.IDENTIFIER);
+        tokens.expect(TokenKind.COLON);
+        var type = parseType();
+        if (type == null || tokens.statementHasError()) {
+            return null;
+        }
+        return new Parameter(name.text(), name.span(), type);
+    }
+
+    /// Parses a statement with its own error state; returns `null` for a statement dropped because of a syntax
+    /// error.
     ///
     /// @param blockEnd the token that ends the enclosing block (`}`, or the end of the text in a snippet), before
     ///     which an expression without `;` is the block's trailing expression rather than a statement missing its

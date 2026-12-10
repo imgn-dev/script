@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 /// A constant declared with `const` (design 3.2). Its type and value are set once its initialiser has been folded;
 /// until then, and for a constant whose initialiser has an error, it has the error type and no value.
 ///
-/// A constant has no storage: each use becomes a literal of its value.
+/// A constant has no storage: each use becomes a literal of its value, or a [BoundExpression.CompoundConstant].
 public final class ConstantSymbol implements Symbol {
 
     private final String name;
@@ -33,7 +33,8 @@ public final class ConstantSymbol implements Symbol {
         return type;
     }
 
-    /// Returns the folded value (an `Integer`, `Float`, `Boolean` or `String`), or `null` for an erroneous constant.
+    /// Returns the folded value (an `Integer`, `Float`, `Boolean` or `String`, or a
+    /// [BoundExpression.CompoundConstant] for a struct), or `null` for an erroneous constant.
     public @Nullable Object value() {
         return value;
     }

@@ -328,6 +328,8 @@ final class ExpressionParser {
         var token = tokens.current();
         return switch (token.kind()) {
             case IDENTIFIER -> new NameExpression(tokens.advance().text(), token.span());
+            // `self` reads the parameter of that name, which only a method declares (milestone 4 design 1.5).
+            case SELF_KEYWORD -> new NameExpression(tokens.advance().text(), token.span());
             case LEFT_PARENTHESIS -> parseParenthesized();
             case LEFT_BRACE -> tokens.inCondition() ? reportExpectedExpression() : parseBlockExpression();
             case IF_KEYWORD -> statements.parseIf();

@@ -1,0 +1,4 @@
+// A struct constant is a value, not a variable: its fields cannot be assigned.
+struct Point { x: i32, y: i32 }
+const origin = Point { x: 0, y: 0 };
+origin.x = 1; // expect error E0216: cannot assign to 'origin.x' because it is not a variable

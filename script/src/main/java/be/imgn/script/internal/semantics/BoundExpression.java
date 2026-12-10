@@ -6,6 +6,8 @@ import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -282,9 +284,35 @@ public sealed interface BoundExpression {
         }
     }
 
-    /// Reads return register `index` of kind `kind` (milestone 4 design 7.4), right after the call of a function whose
-    /// result has more than one scalar: a reference register is taken, which clears it, and its value cast to the
-    /// class of `type`.
+    /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
+    /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, or `null` for a nullable field
+    /// holding `null`. Each use of a struct constant is one, which lowering turns into a literal per scalar.
+    ///
+    /// @param scalars the values, unmodifiable
+    record CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span) implements Compound {
+
+        public CompoundConstant {
+            scalars = Collections.unmodifiableList(new ArrayList<>(scalars));
+        }
+
+        /// Returns this value used at `useSpan`.
+        public CompoundConstant at(SourceSpan useSpan) {
+            return new CompoundConstant(type, scalars, useSpan);
+        }
+
+        /// Returns the literal of each scalar, in layout order: a `null` literal for `null`.
+        public List<Literal> literals() {
+            var literals = new ArrayList<Literal>();
+            for (var scalar : scalars) {
+                literals.add(scalar == null ? new NullLiteral(span) : ConstantFolder.literalOf(scalar, span));
+            }
+            return literals;
+        }
+    }
+
+    /// Reads return register `index` of kind `kind` (milestone 4 design 7.4), right after the call of a function
+    /// whose result has more than one scalar: a reference register is taken, which clears it, and its value cast to
+    /// the class of `type`.
     ///
     /// @param type the type of the scalar the register holds
     record RegisterRead(ScalarKind kind, int index, Type type, SourceSpan span) implements Lowered {}

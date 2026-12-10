@@ -6,9 +6,10 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement.ConstantDeclaration;
 import java.util.List;
 
-/// Binds `const` declarations (design 3.2): each initialiser is checked and folded once, and its value is stored with
-/// the constant's symbol, so that every use reads it. Top-level constants are declared, then folded in source order,
-/// before any function body or top-level statement is bound; a constant in a block is bound where it is declared.
+/// Binds `const` declarations (design 3.2): each initialiser is checked and folded once, and its value is stored
+/// with the constant's symbol, so that every use reads it. Top-level constants are declared, then folded on demand
+/// by [ConstantResolution] (milestone 4 design 1.8), before any function body or top-level statement is bound; a
+/// constant in a block is bound where it is declared.
 final class ConstantBinder {
 
     /// How E0226 names the initialiser of a constant: `the initialiser of constant 'c' is not a constant expression`.

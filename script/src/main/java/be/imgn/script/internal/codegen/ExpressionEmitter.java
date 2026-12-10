@@ -121,7 +121,7 @@ final class ExpressionEmitter {
         context.code()
                 .invokestatic(
                         context.moduleClass(),
-                        function.name(),
+                        FunctionEmitter.methodNameOf(function),
                         context.descriptors().of(function));
     }
 

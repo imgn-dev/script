@@ -1,0 +1,8 @@
+// A trap in a method reports the method's line.
+struct Ratio {
+    over: i32, under: i32
+    fn value(self) -> i32 {
+        return self.over / self.under; // expect trap: integer division by zero
+    }
+}
+print(Ratio { over: 1, under: 0 }.value());

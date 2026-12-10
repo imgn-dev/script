@@ -77,4 +77,29 @@ class ScriptStacksTest {
                         new ScriptStackFrame("split", "split.script", "<module initialiser>", 7),
                         new ScriptStackFrame("split", "split.script", "<module initialiser>", 7));
     }
+
+    /// A method `m` of a type `T` is the static method `T$m`, whose frame names it `T.m` (milestone 4 design 7.10).
+    @Test
+    void aTrapInAMethodShowsTheMethodThroughItsType() {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                struct Money {
+                    cents: i32
+                    fn dollars(self) -> i32 {
+                        return self.cents / (self.cents - self.cents);
+                    }
+                }
+                fn total(m: Money) -> i32 { return m.dollars(); }
+                print(total(Money { cents: 250 }));
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("money.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("money", "money.script", "Money.dollars", 4),
+                        new ScriptStackFrame("money", "money.script", "total", 7),
+                        new ScriptStackFrame("money", "money.script", "<module initialiser>", 8));
+    }
 }

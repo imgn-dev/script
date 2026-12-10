@@ -9,12 +9,13 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Its variants are defined once, after the symbol is created, so that every type of a module can exist before the
 /// types of fields that refer to one another are resolved.
-public final class SumTypeSymbol {
+public final class SumTypeSymbol implements TypeSymbol {
 
     private final String name;
     private final TypeOrigin origin;
     private final SourceSpan span;
     private @Nullable List<VariantSymbol> variants;
+    private @Nullable List<FunctionSymbol> methods;
 
     /// Creates a sum type whose variants are not defined yet.
     ///
@@ -27,14 +28,17 @@ public final class SumTypeSymbol {
         this.span = span;
     }
 
+    @Override
     public String name() {
         return name;
     }
 
+    @Override
     public TypeOrigin origin() {
         return origin;
     }
 
+    @Override
     public SourceSpan span() {
         return span;
     }
@@ -68,6 +72,25 @@ public final class SumTypeSymbol {
             }
         }
         return null;
+    }
+
+    @Override
+    public List<FunctionSymbol> methods() {
+        var defined = methods;
+        if (defined == null) {
+            throw new IllegalStateException("the methods of '" + name + "' are not defined yet");
+        }
+        return defined;
+    }
+
+    /// Defines the methods, in declaration order.
+    ///
+    /// @throws IllegalStateException if they are already defined
+    public void defineMethods(List<FunctionSymbol> definedMethods) {
+        if (methods != null) {
+            throw new IllegalStateException("the methods of '" + name + "' are already defined");
+        }
+        methods = List.copyOf(definedMethods);
     }
 
     @Override

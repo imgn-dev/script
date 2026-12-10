@@ -724,8 +724,8 @@ and cycle detection (1.8, E0281).
   - `TypeSymbol`, a sealed interface permitting `StructSymbol` and `SumTypeSymbol`, with `name()`, `origin()`,
     `methods()` and `method(String)`. `FunctionSymbol` gains `@Nullable TypeSymbol owner`.
   - `TypeDeclarationBinder` declares methods after field types: a `fn` in a type body whose first parameter is not
-    `self` is E0112 on its name; `self` as a later parameter, or as a parameter of a top-level function, is E0113 on
-    `self`. A method's `self` is a `PARAMETER` local of the owner's type. A method named like a field, or two methods
+    `self` is E0112 on its name (only E0113 when a later parameter is `self`: amendment 6); `self` as a later
+    parameter, or as a parameter of a top-level function, is E0113 on `self`. A method's `self` is a `PARAMETER` local of the owner's type. A method named like a field, or two methods
     with one name, is E0214. `toString` with another signature than `(self) -> string` is E0268 on its name.
   - `MemberResolver`: `value.m(...)` on a struct value finds the method (E0230 for an unknown member);
     `value.m` without a call is E0207 (`'m' is a function and must be called`); `Type.m` is E0231 (`'Money.dollars'
@@ -735,13 +735,15 @@ and cycle detection (1.8, E0281).
   - `print`, `string(...)` and interpolation of a struct with `toString` call it (bound as a `Call`); without it they
     stay E0205 and E0232.
   - Constants: `ConstantFolder` folds constructions whose initialisers are constant, the defaults they omit, and
-    field reads of constant structs into a `CompoundConstant(Type type, List<@Nullable Object> scalars)` (one value
-    per scalar, layout order); `null` is a constant as a nullable field's initialiser. `FoldingBudget` charges one
-    unit per scalar. A struct constant used in an expression is folded at each use (a `Literal` per scalar after
-    expansion). `==` of two constant structs, methods and operators are not constant (E0226 in a constant).
+    field reads of constant structs into a `CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan
+    span)` (one value per scalar, layout order; a bound node of the group `Compound`: amendment 6); `null` is a
+    constant as a nullable field's initialiser. `FoldingBudget` charges one unit per scalar. A struct constant used
+    in an expression is folded at each use (a `Literal` per scalar after expansion). `==` of two constant structs,
+    methods and operators are not constant (E0226 in a constant).
   - `ConstantResolution` (new) replaces the order-based folding of constants and defaults: each constant and field
     default is folded on demand when first needed, with a set of declarations in progress. Reaching one in progress is
-    E0281, reported once per cycle on the declaration of the cycle that comes first in the source, at its name: `'base'
+    E0281, reported once per cycle on the member of the cycle resolved first (the constants in source order, then the
+    defaults in declaration order: amendment 6), at its name: `'base'
     depends on itself through the default of 'Config.size'`; longer paths list each further step joined by `, then `,
     a constant as `'b'` and a default as `the default of 'S.f'` (`'a' depends on itself through the default of 'S.f',
     then 'b'`). Every declaration of the cycle then folds to an error value and reports nothing more. E0225 keeps its
@@ -2600,3 +2602,36 @@ every value form.
      package is not exported to the script class loaders outside the suite. `ScriptStacksTest` runs a module in a
      VM to get the frames of the trap; the initialiser of a struct module variable shows as the module initialiser.
      `RegisterDiscipline` lists no support callee yet. `RuntimeWarmUp`'s struct also has a `bool` field.
+6. **Methods, `toString` and struct constants (step 6).**
+   - **Parsing.** `self` in an expression parses as a name, which only a method's parameter declares. A `fn` in the
+     first column of a line is not a method: it ends a struct missing its `}`, as it ends a block. A struct whose body
+     is nested too deeply is kept, broken, with its methods abandoned (`StructDeclaration.abandoned()`).
+   - **Method declarations.** `TypeDeclarationBinder.declareMethods(FunctionBinder, Map)` creates each method's
+     symbol with `FunctionBinder.declareMethod` and records it for the Checker, which binds the bodies of functions
+     and methods in source order, a struct's methods at the struct's place: `BoundModule.functions` holds both.
+     A method whose first parameter is not `self` is E0112 only when no later parameter is `self`; otherwise only
+     E0113 (one mistake, one diagnostic). Either way, and for a broken header, its signature is unknown, so its
+     calls report nothing. A method named like a field or an earlier method (E0214) is left out of the type, its
+     body still bound. The `self` of an erroneous struct's methods has the error type. `TypeSymbol` also has
+     `span()`; `FunctionSymbol.qualifiedName()` is `Money.dollars` for a method, used by E0234, E0239 and the size
+     diagnostics; `FunctionEmitter.methodNameOf` gives `Money$dollars`.
+   - **Calls through the type.** `Money.dollars(m)` is E0231 like `Money.dollars`, its arguments still bound.
+   - **Invalid `toString`.** After E0268, `print`, `string(...)` and interpolation of the struct report nothing more.
+   - **Constant values.** `CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span)` is a bound
+     node of the group `BoundExpression.Compound`; `ConstantSymbol.value()` and `FieldSymbol.defaultValue()` (now a
+     `BoundExpression`) hold it, each use getting its own span (`ConstantFolder.expressionOf`). `ConstantFolder`
+     takes the compilation's `Layouts`. A field read of a constant struct used as a value on its own folds only to a
+     struct or to a non-null `i32`, `f32`, `bool` or `string`; a field of another type (`string?`, a Java class) is
+     constant only copied into a construction. The budget is charged the scalar count of each construction folded
+     and of each field read; a use of a constant copies nothing and is not charged.
+   - **Cycles.** `ConstantResolution` resolves the constants in source order, then the defaults in declaration order,
+     and reports a cycle on its member resolved first (so on its first constant in source order, or its first
+     default when it has none), which gives the design's example its message whatever the source order. A cycle
+     meeting a member of a cycle already reported is erroneous silently. A default that needs itself (`struct S { f:
+     i32 = S {}.f }`) names itself as its path. A constant reached from a default is bound as top-level code, where
+     E0225 applies; a module variable named by a declaration bound inside another is that declaration's E0226.
+   - **Assigning a field of a struct constant** is E0216 `cannot assign to 'origin.x' because it is not a variable`
+     (`structs/assignConstantField`).
+   - **Tests.** `CheckerTest`'s interim cases `aStructTypedDefaultIsNotConstant` and
+     `aConstructionInAConstantIsNotConstant` assert the folding instead. `structs/defaultUsesLaterConstant` also uses
+     a later struct constant. Field names avoid the keywords `from`, `start` and `end`.

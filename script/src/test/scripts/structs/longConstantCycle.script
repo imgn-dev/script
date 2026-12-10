@@ -1,0 +1,4 @@
+// A cycle of constants and defaults is reported once, with its whole path.
+const a = S {}.f; // expect error E0281: 'a' depends on itself through the default of 'S.f', then 'b'
+struct S { f: i32 = b }
+const b = a + 1;

@@ -291,7 +291,13 @@ class ParserTest {
                         + "struct Hero {hp: i32 = (10 + 1), name: string? = null, home: Point}",
                 "struct Slot { item: Option<Option<i32>> } ~ struct Slot {item: Option<Option<i32>>}",
                 "struct Slot { item: Result<(), Option<Monster?>>? } ~ "
-                        + "struct Slot {item: Result<(), Option<Monster?>>?}"
+                        + "struct Slot {item: Result<(), Option<Monster?>>?}",
+                "struct Money { cents: i32, fn dollars(self) -> i32 { return self.cents / 100; } } ~ "
+                        + "struct Money {cents: i32 fn dollars(self) -> i32 {return (self.cents / 100);}}",
+                "struct Money { cents: i32 fn add(self, other: Money) -> Money { return other; } fn zero(self) { } } ~ "
+                        + "struct Money {cents: i32 fn add(self, other: Money) -> Money {return other;} "
+                        + "fn zero(self) {}}",
+                "fn f(x: i32, self) { } ~ fn f(x: i32, self) {}"
             })
     void structsHaveTheExpectedShape(String source, String expectedTree) {
         var module = parse(source);
@@ -395,6 +401,16 @@ class ParserTest {
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ':', found identifier 'i32'");
         assertThat(module.items()).hasSize(2);
         assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct P {a: i32} <broken>");
+    }
+
+    @Test
+    void aMethodWithASyntaxErrorIsKeptBrokenWithTheStructAndTheOtherMethods() {
+        var module = parse("struct P { a: i32\n    fn m(self x) { }\n    fn n(self) { }\n}\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected ')', found identifier 'x'");
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst()))
+                .isEqualTo("struct P {a: i32 fn m(self) <broken> {} fn n(self) {}}");
     }
 
     @Test

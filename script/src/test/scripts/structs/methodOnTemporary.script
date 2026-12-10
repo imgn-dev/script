@@ -1,0 +1,12 @@
+// A method can be called on a temporary value, such as a function's result.
+struct Segment {
+    low: i32, high: i32
+    fn length(self) -> i32 {
+        return self.high - self.low;
+    }
+}
+fn make() -> Segment {
+    return Segment { low: 3, high: 10 };
+}
+print((make()).length()); // expect: 7
+print(Segment { low: 1, high: 2 }.length()); // expect: 1

@@ -198,7 +198,7 @@ public final class ModuleSizeCheck {
     /// of a compound module variable, which lowering made a function of its own (milestone 4 design 7.6) and whose
     /// diagnostics are at its declaration, as for the initialiser of a scalar variable.
     private static String describe(BoundFunction function) {
-        var name = function.symbol().name();
+        var name = function.symbol().qualifiedName();
         return name.startsWith(ScriptStacks.VARIABLE_INITIALIZER_PREFIX) ? "this statement" : "function '" + name + "'";
     }
 

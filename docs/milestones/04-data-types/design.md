@@ -163,9 +163,10 @@ as `Spawn {}` is when `target` defaults to `null`. Host constants stay scalar (`
 function may), and the global constants. Since a constant may construct a struct and so use its defaults, constants and
 defaults can now depend on each other in a cycle that E0225 does not catch:
 `struct Config { size: i32 = base.size } const base = Config {};`. The compiler folds constants and defaults on demand,
-remembering each one it is folding; reaching one again is E0281, reported once per cycle on the declaration that comes
-first in the source and naming the path (`'base' depends on itself through the default of 'Config.size'`). Every
-declaration of the cycle is then treated as an error value, so no further diagnostic follows from it.
+remembering each one it is folding; reaching one again is E0281, reported once per cycle on its first constant in
+source order (on its first default, in declaration order, when it has no constant) and naming the path (`'base'
+depends on itself through the default of 'Config.size'`). Every declaration of the cycle is then treated as an error
+value, so no further diagnostic follows from it.
 
 ## 2. Sum types
 

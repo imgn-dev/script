@@ -39,7 +39,7 @@ final class BindingContext {
     /// The layouts of the types of this compilation (milestone 4 design 7.1).
     private final Layouts layouts = new Layouts();
 
-    private final ConstantFolder folder = new ConstantFolder();
+    private final ConstantFolder folder = new ConstantFolder(layouts);
     private final Deque<EnclosingLoop> loops = new ArrayDeque<>();
     private Scope scope;
     private boolean reachable = true;
@@ -210,6 +210,13 @@ final class BindingContext {
         return isUndeclaredVariable;
     }
 
+    /// Notes again that an undeclared module variable was named, when `named`: what the last call of
+    /// [#takeUndeclaredModuleVariableUse()] took before [ConstantResolution] bound another declaration inside the
+    /// one being bound.
+    void restoreUndeclaredModuleVariableUse(boolean named) {
+        undeclaredModuleVariableNamed |= named;
+    }
+
     /// Returns whether an undeclared module variable was named since the last call, and forgets it.
     boolean takeUndeclaredModuleVariableUse() {
         var named = undeclaredModuleVariableNamed;
@@ -224,13 +231,24 @@ final class BindingContext {
         return currentFunction == null && !bindingFieldDefault && use.start() < declaration.end();
     }
 
-    /// Returns what `binder` binds as a field's default.
-    <T> T inFieldDefault(Supplier<T> binder) {
-        bindingFieldDefault = true;
+    /// Runs `binder` as the binding of a constant's initialiser, outside any field's default, then restores what
+    /// was being bound.
+    void outsideFieldDefault(Runnable binder) {
+        withFieldDefault(false, () -> {
+            binder.run();
+            return Boolean.TRUE;
+        });
+    }
+
+    /// Returns what `binder` binds as a field's default when `fieldDefault`, or as a constant's initialiser
+    /// otherwise, then restores what was being bound: [ConstantResolution] binds one inside the other.
+    <T> T withFieldDefault(boolean fieldDefault, Supplier<T> binder) {
+        var enclosing = bindingFieldDefault;
+        bindingFieldDefault = fieldDefault;
         try {
             return binder.get();
         } finally {
-            bindingFieldDefault = false;
+            bindingFieldDefault = enclosing;
         }
     }
 

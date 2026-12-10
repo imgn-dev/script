@@ -104,7 +104,7 @@ final class SyntaxPrinter {
 
     private static String printFunction(FunctionDeclaration function) {
         var parameters = function.parameters().stream()
-                .map(parameter -> parameter.name() + ": " + printType(parameter.type()))
+                .map(SyntaxPrinter::printParameter)
                 .collect(Collectors.joining(", "));
         var returnType = function.returnType();
         return (function.exported() ? "export " : "")
@@ -112,6 +112,11 @@ final class SyntaxPrinter {
                 + (returnType == null ? "" : " -> " + printType(returnType))
                 + (function.broken() ? " <broken>" : "")
                 + " " + print(function.body());
+    }
+
+    private static String printParameter(FunctionDeclaration.Parameter parameter) {
+        var type = parameter.type();
+        return type == null ? parameter.name() : parameter.name() + ": " + printType(type);
     }
 
     private static String printLiteral(Literal literal) {
@@ -186,7 +191,10 @@ final class SyntaxPrinter {
 
     private static String printStruct(StructDeclaration struct) {
         var fields = struct.fields().stream().map(SyntaxPrinter::printField).collect(Collectors.joining(", "));
-        return "struct " + struct.name() + " {" + fields + "}" + (struct.broken() ? " <broken>" : "");
+        var methods = struct.methods().stream()
+                .map(method -> " " + printFunction(method))
+                .collect(Collectors.joining());
+        return "struct " + struct.name() + " {" + fields + methods + "}" + (struct.broken() ? " <broken>" : "");
     }
 
     private static String printField(FieldDeclaration field) {

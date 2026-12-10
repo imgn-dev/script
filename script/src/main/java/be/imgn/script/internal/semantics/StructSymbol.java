@@ -9,12 +9,13 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Its fields are defined once, after the symbol is created, so that every type of a module can exist before the
 /// types of fields that refer to one another are resolved. Its name is a top-level name of its module (design 1.1).
-public final class StructSymbol implements Symbol {
+public final class StructSymbol implements Symbol, TypeSymbol {
 
     private final String name;
     private final TypeOrigin origin;
     private final SourceSpan span;
     private @Nullable List<FieldSymbol> fields;
+    private @Nullable List<FunctionSymbol> methods;
 
     /// Creates a struct whose fields are not defined yet.
     ///
@@ -32,10 +33,12 @@ public final class StructSymbol implements Symbol {
         return name;
     }
 
+    @Override
     public TypeOrigin origin() {
         return origin;
     }
 
+    @Override
     public SourceSpan span() {
         return span;
     }
@@ -69,6 +72,25 @@ public final class StructSymbol implements Symbol {
             }
         }
         return null;
+    }
+
+    @Override
+    public List<FunctionSymbol> methods() {
+        var defined = methods;
+        if (defined == null) {
+            throw new IllegalStateException("the methods of '" + name + "' are not defined yet");
+        }
+        return defined;
+    }
+
+    /// Defines the methods, in declaration order.
+    ///
+    /// @throws IllegalStateException if they are already defined
+    public void defineMethods(List<FunctionSymbol> definedMethods) {
+        if (methods != null) {
+            throw new IllegalStateException("the methods of '" + name + "' are already defined");
+        }
+        methods = List.copyOf(definedMethods);
     }
 
     @Override

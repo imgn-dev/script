@@ -8,6 +8,7 @@ import be.imgn.script.internal.syntax.ModuleSyntax;
 import be.imgn.script.internal.syntax.SnippetSyntax;
 import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.Statement.ConstantDeclaration;
+import be.imgn.script.internal.syntax.StructDeclaration;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -21,11 +22,12 @@ import java.util.Set;
 /// [InitialisationOrder] checks that no call reads a module variable before its initialiser runs; [BindingContext]
 /// holds what they share.
 ///
-/// The module is checked in seven passes (design 2.1): every type is declared, with its fields
-/// ([TypeDeclarationBinder], milestone 4 design 1.1); every function is declared; every top-level constant is declared
-/// and folded in source order (design 3.2); the fields' defaults are bound and folded (milestone 4 design 1.8);
-/// every module variable is declared; top-level statements and variable declarations are bound in source order, which
-/// fixes each variable's type; then function bodies are bound, so that they see every module variable with its type.
+/// The module is checked in six passes (design 2.1): every type is declared, with its fields and methods
+/// ([TypeDeclarationBinder], milestone 4 design 1.1, 1.5); every function is declared; every top-level constant is
+/// declared, and the constants and the fields' defaults are folded on demand ([ConstantResolution], design 3.2,
+/// milestone 4 design 1.8); every module variable is declared; top-level statements and variable declarations are
+/// bound in source order, which fixes each variable's type; then the bodies of functions and methods are bound, so
+/// that they see every module variable with its type.
 /// Diagnostics are reported in that order; the API sorts them by position.
 ///
 /// One mistake gives one diagnostic: an expression with an error has the error type, and no diagnostic is ever
@@ -49,14 +51,14 @@ public final class Checker {
         var statements = expressions.statements();
         var functionBinder = new FunctionBinder(context, statements);
         var symbols = new IdentityHashMap<FunctionDeclaration, FunctionSymbol>();
+        types.declareMethods(functionBinder, symbols);
         for (var item : module.items()) {
             if (item instanceof FunctionDeclaration declaration) {
                 symbols.put(declaration, functionBinder.declare(declaration));
             }
         }
         context.startFoldingConstants(moduleVariableNames(module));
-        bindTopLevelConstants(module, statements.constants());
-        types.bindDefaults(expressions, statements.constants());
+        resolveConstants(module, types, expressions);
         context.endFoldingConstants();
         var moduleVariables = statements.moduleVariables();
         for (var item : module.items()) {
@@ -66,14 +68,26 @@ public final class Checker {
         }
         var boundStatements = bindTopLevelStatements(module, statements, context);
         var functions = new ArrayList<BoundFunction>();
-        for (var item : module.items()) {
-            if (item instanceof FunctionDeclaration declaration) {
-                functions.add(functionBinder.bind(declaration, requireNonNull(symbols.get(declaration))));
-            }
+        for (var declaration : functionDeclarations(module)) {
+            functions.add(functionBinder.bind(declaration, requireNonNull(symbols.get(declaration))));
         }
         InitialisationOrder.check(functions, boundStatements, moduleVariables.variables(), context);
         return new BoundModule(
                 moduleName, module.source(), types.declaredTypes(), functions, boundStatements, context.dependencies());
+    }
+
+    /// Returns the declarations of the functions and methods of `module`, in source order: a struct's methods where
+    /// the struct is declared.
+    private static List<FunctionDeclaration> functionDeclarations(ModuleSyntax module) {
+        var declarations = new ArrayList<FunctionDeclaration>();
+        for (var item : module.items()) {
+            if (item instanceof FunctionDeclaration declaration) {
+                declarations.add(declaration);
+            } else if (item instanceof StructDeclaration struct) {
+                declarations.addAll(struct.methods());
+            }
+        }
+        return declarations;
     }
 
     /// Checks `snippet` against the global definitions of `globals` and the result the host expects (milestone 2
@@ -112,19 +126,19 @@ public final class Checker {
         return variableNames;
     }
 
-    /// Declares every top-level constant, then folds them in source order, so that a constant's initialiser sees the
-    /// constants declared before it, and every function sees all of them.
-    private static void bindTopLevelConstants(ModuleSyntax module, ConstantBinder constants) {
-        var declarations = new ArrayList<ConstantDeclaration>();
-        var symbols = new ArrayList<ConstantSymbol>();
+    /// Declares every top-level constant, then folds the constants and the fields' defaults on demand (milestone 4
+    /// design 1.8), so that a constant's initialiser sees the constants declared before it, a default every
+    /// constant, and every function all of them.
+    private static void resolveConstants(
+            ModuleSyntax module, TypeDeclarationBinder types, ExpressionBinder expressions) {
+        var constants = expressions.statements().constants();
+        var resolution = expressions.constantResolution();
         for (var item : module.items()) {
             if (item instanceof ConstantDeclaration declaration) {
-                declarations.add(declaration);
-                symbols.add(constants.declareTopLevel(declaration));
+                resolution.addConstant(declaration, constants.declareTopLevel(declaration));
             }
         }
-        for (var index = 0; index < declarations.size(); index++) {
-            constants.bindInitializer(declarations.get(index), symbols.get(index));
-        }
+        resolution.addDefaults(types.defaults());
+        resolution.resolveAll();
     }
 }

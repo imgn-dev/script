@@ -1,6 +1,7 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.semantics.BoundFunction;
+import be.imgn.script.internal.semantics.FunctionSymbol;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
@@ -8,12 +9,16 @@ import java.lang.classfile.attribute.MethodParameterInfo;
 import java.lang.classfile.attribute.MethodParametersAttribute;
 import java.util.Optional;
 
-/// Generates the static method of a function (design 4): named after the function, `public` if exported and `private`
-/// otherwise, with the JVM types of its parameters and return type, and a `MethodParameters` attribute naming its
-/// parameters. A parameter of a compound type is passed as its scalars (milestone 4 design 7.3), which lowering has
-/// made parameters of their own, named like their locals: `p$x`, `p$y`. The parameters take the first local slots,
-/// and are described in the `LocalVariableTable` for the whole method.
+/// Generates the static method of a function (design 4): named after the function (`T$m` for a method `m` of `T`),
+/// `public` if exported and `private` otherwise, with the JVM types of its parameters and return type, and a
+/// `MethodParameters` attribute naming its parameters. A parameter of a compound type is passed as its scalars
+/// (milestone 4 design 7.3), which lowering has made parameters of their own, named like their locals: `p$x`,
+/// `p$y`. The parameters take the first local slots, and are described in the `LocalVariableTable` for the whole
+/// method.
 final class FunctionEmitter {
+
+    /// Joins a type's name and its method's in the name of the method's static method.
+    private static final String METHOD_SEPARATOR = "$";
 
     private FunctionEmitter() {}
 
@@ -24,11 +29,18 @@ final class FunctionEmitter {
                 .map(parameter -> MethodParameterInfo.ofParameter(Optional.of(parameter.name()), 0))
                 .toList();
         classBuilder.withMethod(
-                symbol.name(),
+                methodNameOf(symbol),
                 classContext.descriptors().of(symbol),
                 access | ClassFile.ACC_STATIC,
                 method -> method.with(MethodParametersAttribute.of(parameterInfos))
                         .withCode(code -> emitBody(code, classContext, function)));
+    }
+
+    /// Returns the name of the static method `function` compiles to: the function's name, or `T$m` for the method
+    /// `m` of the type `T` (milestone 4 design 7.10). Script names never contain `$`, so no two can collide.
+    static String methodNameOf(FunctionSymbol function) {
+        var owner = function.owner();
+        return owner == null ? function.name() : owner.name() + METHOD_SEPARATOR + function.name();
     }
 
     private static void emitBody(CodeBuilder code, ClassContext classContext, BoundFunction function) {

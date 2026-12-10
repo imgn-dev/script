@@ -5,6 +5,7 @@ import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.syntax.FunctionDeclaration;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// Declares the module's functions and binds their bodies (design 4). Every function is declared before any code is
 /// bound, so that calls may precede the declaration and functions may call each other.
@@ -24,28 +25,59 @@ final class FunctionBinder {
     /// Creates the symbol of a function and declares it in the module scope, unless its name cannot be declared there;
     /// the symbol is returned either way, so that its body is still checked.
     FunctionSymbol declare(FunctionDeclaration declaration) {
+        var symbol = createSymbol(declaration, null, null);
+        if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
+            context.scope().declare(symbol);
+        }
+        return symbol;
+    }
+
+    /// Creates the symbol of a method of `owner` (milestone 4 design 1.5), whose `self` has the type `selfType`;
+    /// the type declares it, not a scope. A method whose first parameter is not `self` is reported (E0112),
+    /// unless a later parameter is `self`, which is reported as misplaced (E0113): one mistake, one diagnostic.
+    /// Either way its signature is unknown, so that its calls report nothing more.
+    FunctionSymbol declareMethod(FunctionDeclaration declaration, TypeSymbol owner, Type selfType) {
+        var parameters = declaration.parameters();
+        var takesSelf = !parameters.isEmpty() && parameters.getFirst().isSelf();
+        if (!takesSelf && parameters.stream().noneMatch(FunctionDeclaration.Parameter::isSelf)) {
+            context.report(DiagnosticCode.METHOD_WITHOUT_SELF, declaration.nameSpan());
+        }
+        return createSymbol(declaration, owner, takesSelf ? selfType : null);
+    }
+
+    /// Creates the symbol of a function, or of a method of `owner` whose first parameter is `self` of type
+    /// `selfType` when that is not `null`. Any other `self` is reported (E0113) and has the error type.
+    private FunctionSymbol createSymbol(
+            FunctionDeclaration declaration, @Nullable TypeSymbol owner, @Nullable Type selfType) {
         var parameterTypes = new ArrayList<Type>();
         for (var parameter : declaration.parameters()) {
-            parameterTypes.add(context.resolveType(parameter.type()));
+            var typeSyntax = parameter.type();
+            if (typeSyntax != null) {
+                parameterTypes.add(context.resolveType(typeSyntax));
+            } else if (parameterTypes.isEmpty() && selfType != null) {
+                parameterTypes.add(selfType);
+            } else {
+                context.report(DiagnosticCode.SELF_MISPLACED, parameter.nameSpan());
+                parameterTypes.add(BuiltinType.ERROR);
+            }
         }
         var returnTypeSyntax = declaration.returnType();
         Type returnType = returnTypeSyntax == null ? BuiltinType.UNIT : context.resolveType(returnTypeSyntax);
         if (declaration.broken()) {
             returnType = BuiltinType.ERROR;
         }
-        var slots = parameterSlots(parameterTypes);
-        if (slots > MAXIMUM_PARAMETER_SLOTS) {
-            context.report(DiagnosticCode.TOO_MANY_PARAMETER_SLOTS, declaration.nameSpan(), declaration.name(), slots);
-        }
         var symbol = new FunctionSymbol(
                 declaration.name(),
                 parameterTypes,
                 returnType,
                 declaration.exported(),
-                !declaration.broken(),
-                declaration.nameSpan());
-        if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
-            context.scope().declare(symbol);
+                !declaration.broken() && (owner == null || selfType != null),
+                declaration.nameSpan(),
+                owner);
+        var slots = parameterSlots(parameterTypes);
+        if (slots > MAXIMUM_PARAMETER_SLOTS) {
+            context.report(
+                    DiagnosticCode.TOO_MANY_PARAMETER_SLOTS, declaration.nameSpan(), symbol.qualifiedName(), slots);
         }
         return symbol;
     }

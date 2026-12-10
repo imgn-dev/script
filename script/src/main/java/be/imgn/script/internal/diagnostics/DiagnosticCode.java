@@ -32,6 +32,8 @@ public enum DiagnosticCode {
     ONLY_FUNCTIONS_EXPORTED("E0108", "only functions can be exported"),
     RANGES_CHAINED("E0109", "ranges cannot be chained"),
     TYPE_NOT_AT_TOP_LEVEL("E0110", "types can only be declared at the top level of a module"),
+    METHOD_WITHOUT_SELF("E0112", "a method must take 'self' as its first parameter"),
+    SELF_MISPLACED("E0113", "'self' can only be the first parameter of a method or a parameter of an operator"),
     TYPE_WITHOUT_MEMBERS("E0114", "'%s' needs at least one %s"),
 
     // Semantic errors: E02xx.
@@ -101,8 +103,10 @@ public enum DiagnosticCode {
     TYPE_NESTED_TOO_DEEPLY("E0259", "'%s' nests types too deeply: %d levels, the limit is %d"),
     MISSING_FIELD_VALUE("E0260", "'%s' needs a value for '%s'"),
     FIELD_GIVEN_TWICE("E0261", "field '%s' is given twice"),
+    INVALID_TO_STRING("E0268", "'toString' must take only 'self' and return 'string'"),
     TYPE_ARGUMENT_COUNT("E0277", "'%s' takes %s, found %d"),
     EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument"),
+    CONSTANT_CYCLE("E0281", "'%s' depends on itself through %s"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d");
