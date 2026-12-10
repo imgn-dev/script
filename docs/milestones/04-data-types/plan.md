@@ -3737,3 +3737,34 @@ every value form.
       one-`float` cell objects costs the same as the script. Design 15 states this benchmark's threshold against Java
       on cell objects and records the gap to `static` fields as a known cost; `benchmarks.md` has an "Exceptions"
       section, and design 5.2 describes the cost with its numbers.
+38. **Final check (step 39).**
+    - **A JMH baseline for `ModuleVariableBenchmark`'s exception.** Amendment 37 stated the benchmark's threshold
+      against Java on one-`float` cell objects from a probe outside JMH. `ModuleVariableBenchmark.javaFloatCells`
+      now measures it: six instances of a nested final class `FloatCell` (one non-final `float` field, `get` and
+      `set`) held in `static final` fields, as the generated code holds its six `F32Cell`s as dynamic constants,
+      updated in the generated code's order (the three sums, then the stores, the last component first). The four
+      methods ran together with three forks of five warm-up and five measured iterations of one second: script
+      1286.2 ± 14.4 ns, cells 1290.5 ± 26.8 ns, `static float` fields 915.8 ± 12.8 ns, `static Vec3` fields
+      3849.0 ± 148.6 ns. Under the noise rule the script is at 0.97 of the cells (met) and 1.37 of the `float`
+      fields; the JMH figure agrees with the probe. `benchmarks.md`, design 15 and design 5.2 give these figures.
+    - **Stale comments.** `PatternResult.tree` and `PatternAnalysis.checkIfLet` described M3's `if let` forms as
+      having no decision tree; since amendment 20 every `if let` condition is a `BoundCondition.PatternMatch`, so
+      the check that returned no tree for other conditions was dead and is removed. The retired E0246 entry of
+      `DIAGNOSTICS.md` described the rule of steps 12–19 rather than M3's; it now gives M3's rule, and the retired
+      E0249 entry lists the positions M3 rejected more fully.
+    - **Placeholders.** No script carries an auxiliary error, no TODO or FIXME was added, and no "not supported
+      until" path remains. The remaining `IllegalStateException("not lowered: ...")` throws guard the pipeline's
+      order and are unreachable from a valid program by construction: `JvmTypes` (compound types, which lowering
+      always takes apart), `ExpressionEmitter` (`MatchValue`, which `MatchLowering` always replaces), `Lowerer`
+      (`FieldStore`, handled by `ScalarExpansion.handles`; `Lowered` nodes, which only lowering creates; a
+      `PatternMatch` condition, lowered with its `if` by `MatchLowering`), `Spiller` (the forms the `Lowerer` has
+      already rewritten: `FieldStore`, `Discard`, compound stores, `match` and `for` statements), `Completion`
+      (only a block or an `if` can fail to complete), `ScalarExpansion.expandOperation`, `OptionCallLowering` and
+      `VectorLowering` (defaults of switches whose callers pass only compound-valued operations, `Option`-valued
+      built-ins and the operators of the matching result kind).
+    - **Documents brought in line with earlier amendments.** `DIAGNOSTICS.md`: E0229 lists the types M4 adds and
+      its pattern and `new` cases (amendments 11, 12, 26); E0226 and language 5.2 say which fields of a struct
+      constant fold on their own (amendment 6); E0209 gives the snippet's local-slot message (amendment 4); E0202
+      and language 8.2 give the message of a range whose bounds differ in type (amendment 11); E0105 and language
+      6.1 count a struct construction as a level (amendment 3); E0214 covers engine struct names (amendment 26).
+      Design 5.9 gives the signature texts of a rejected redefinition (amendments 29, 32).

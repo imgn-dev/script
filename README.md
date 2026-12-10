@@ -5,8 +5,9 @@ gameplay logic in scripts; the host game compiles them at run time to JVM byteco
 runs them against a persistent, serializable VM.
 
 **Status:** under construction, milestone by milestone; milestones 1 (the core language), 2 (the VM: module
-variables, global definitions, host functions, snippets, the random generator) and 3 (Java integration: declared
-classes, nullable types, `if let`, Java exceptions as traps or results) are implemented. See
+variables, global definitions, host functions, snippets, the random generator), 3 (Java integration: declared
+classes, nullable types, `if let`, Java exceptions as traps or results) and 4 (data types: structs, sum types,
+`Option` and `Result`, pattern matching, vectors, records at the Java boundary) are implemented. See
 [docs/MILESTONES.md](docs/MILESTONES.md) for where the project stands. Not released yet.
 
 ## Embedding

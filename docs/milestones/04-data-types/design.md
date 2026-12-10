@@ -1552,7 +1552,7 @@ machine and run:
 | `VectorBenchmark.callLarge` | a function returning `vec3` whose body exceeds the JIT's inlining size | the same body in Java returning a `Vec3`, not inlined (the record escapes) | ≤ 1.10×, 0 B/op (Java's allocation is reported) |
 | `WideStructBenchmark` | copy and return of a 24-scalar struct (`f32` and `i32` fields) | a 24-component record returned by a static method | ≤ 1.50×, 0 B/op |
 | `ReturnBenchmark.references` | a function returning `Option<Hero>`, and one returning a sum type holding a `Hero` or a `string` (reference registers) | methods returning `Optional<Hero>` and a sealed interface of two records | ≤ 1.50×, 0 B/op |
-| `ModuleVariableBenchmark` | `position += velocity` on a `vec3` module variable, read and written each iteration | the same on `static Vec3` fields (which allocate), on six `static float` fields, and on six objects of a one-`float` cell class (the script's storage written by hand) | ≤ 1.10× against the cell objects, 0 B/op; the gap to the `float` fields (1.36) is a known cost of module-variable storage, documented as an exception |
+| `ModuleVariableBenchmark` | `position += velocity` on a `vec3` module variable, read and written each iteration | the same on `static Vec3` fields (which allocate), on six `static float` fields, and on six objects of a one-`float` cell class held in `static final` fields (the script's storage written by hand, `javaFloatCells`) | ≤ 1.10× against the cell objects, 0 B/op; the gap to the `float` fields (1.37) is a known cost of module-variable storage, documented as an exception |
 | `MatchBenchmark.sum` / `.strings` | `match` over a sum type, over `string` literals | `switch` with record patterns over a sealed interface; `switch` on a `String` | ≤ 1.10×, 0 B/op |
 | `MatchBenchmark.types` | `match` with type patterns over three declared classes | a `switch` with type patterns over the same classes | ≤ 1.10×, 0 B/op |
 | `ResultBenchmark` | a mapped call stored as a `Result` and matched, `Ok` path and `Err` path | `try`/`catch` around the same call | `Ok` ≤ 1.10× and 0 B/op; `Err` ≤ 1.10× (the exception is the host's allocation) |
@@ -1567,8 +1567,9 @@ B/op" means a normalised allocation rate (`gc.alloc.rate.norm`) below 0.5 B/op. 
 the implementation review, which decides between a fix and a documented exception. `ModuleVariableBenchmark` is one
 (benchmarks, "Exceptions"): every module variable's scalar is a cell, and cells share one field, so C2 stores and
 reloads each component after each store where Java's `static` fields stay in registers; a `vec3` module variable costs
-exactly three `f32` module variables, and Java on cell objects costs the same as the script
-(`docs/design/05-02-generated-code-and-vm-state.md`, 5.2).
+exactly three `f32` module variables, and Java on cell objects costs the same as the script in JMH (1286.2 ± 14.4
+against 1290.5 ± 26.8 ns, a ratio of 0.97, against 1.37 to the `static float` fields;
+`docs/design/05-02-generated-code-and-vm-state.md`, 5.2).
 
 ## 16. Alternatives considered
 

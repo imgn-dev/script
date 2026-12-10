@@ -99,10 +99,10 @@ identifier, found '='`.
 ### E0105
 
 `code is nested too deeply; the limit is 256 levels`: blocks, `if`, `while` and `for` statements, parentheses, prefix
-operators, calls, member accesses, string interpolations and chains of binary operators (each operator of `1 + 1 + 1`
-counts as a level) nested more than 256 deep. An `else if` chain counts as one level however long it is. The limit
-keeps a hostile script from overflowing the compiler's stack; the rest of the top-level statement is skipped, so the
-error is reported once.
+operators, calls, struct constructions, member accesses, string interpolations and chains of binary operators (each
+operator of `1 + 1 + 1` counts as a level) nested more than 256 deep. An `else if` chain counts as one level however
+long it is. The limit keeps a hostile script from overflowing the compiler's stack; the rest of the top-level
+statement is skipped, so the error is reported once.
 
 ### E0106
 
@@ -204,7 +204,9 @@ a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opa
 `name` that cannot be null are this error ([language 6.3](language/06-expressions.md)). On a struct or an enum, `==`
 and `!=` compare two values of one type, and the other operators apply only as the operands' types define them
 (operator definitions): `money * money` without a definition of `*` for two `Money` values is this error. A compound
-assignment `a op= b` is also this error when the operator's result does not have `a`'s type.
+assignment `a op= b` is also this error when the operator's result does not have `a`'s type. So is a range pattern
+whose bounds have different types, or are not `i32`, `f32` or `string`: `operator '..' cannot be applied to 'i32' and
+'f32'` (`'..='` for an inclusive range).
 
 ### E0203
 
@@ -265,7 +267,8 @@ cannot fit in one JVM method (64 KiB; the reason then names the function), a fun
 scalar of a struct local takes a slot of its own), a module with too many distinct constants for one class file, or
 one whose distinct string constants take more than 8 MiB. Large modules are otherwise split across several methods.
 A snippet compiles to one method, estimated like a function's: one too large for it gets
-`module is too large to compile: the snippet generates too much code` at its start. Tested from Java
+`module is too large to compile: the snippet generates too much code` at its start, and one whose locals need more
+than 65,535 slots `module is too large to compile: the snippet needs more than 65535 local slots`. Tested from Java
 (`CompilerLimitsTest`), since its script would be megabytes.
 
 ### E0210
@@ -312,7 +315,8 @@ module (types, functions, constants and module variables share one namespace), o
 same name (its fields and methods share one namespace). The same goes for two variants of a sum type, two fields of
 one variant, a method named like a variant of its sum type, and two definitions of one operator with the same
 parameter types (`'operator +' is already defined in this scope`). An inner block may shadow a name, but not the
-name of a type of the module: no local or parameter may be named like one.
+name of a type of the module or of a struct type the engine declares: no local, parameter, function, constant or
+module variable may be named like one.
 
 ### E0215
 
@@ -385,7 +389,9 @@ variable, wherever it is declared; a call from top-level code is checked by E023
 
 `the initialiser of constant 'limit' is not a constant expression`: a `const` is initialised with literals, other
 constants, and operators applied to them; not with variables or calls. Constructions of structs from constant
-expressions, and fields of struct constants, are constant too; methods, and `==` between two structs, are not.
+expressions, and fields of struct constants, are constant too; methods, and `==` between two structs, are not. A
+field of a struct constant is a constant expression on its own when its type is a struct, `i32`, `f32`, `bool` or
+`string`; a field of another type (`string?`, a Java class) is constant only as a value copied into a construction.
 
 The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
 'Spawn.count' is not a constant expression`. It may use every constant of the module, wherever it is declared.
@@ -411,8 +417,12 @@ let r = 0..10;
 ### E0229
 
 `unknown type 'float'`: a type annotation names no type. The types that can be written are `i32`, `f32`, `bool`,
-`string`, the structs of the module, and the Java classes the engine declares, by their script names; a struct of the
-module hides a Java class of the same name. `new` names a type too: `new Monstr()` is this error.
+`string`, `vec2`, `vec3`, `vec4`, `quat`, `Option<T>`, `Result<T, E>`, the structs and sum types of the module, and the
+struct types and Java classes the engine declares, by their script names; a type of the module hides an engine type of
+the same name. `new` names a Java class: `new Monstr()` is this error, and so is `new Position(...)` for a record the
+engine maps to a struct, which is no class to scripts. Patterns name types too: a type pattern names a declared class
+or `string`, so `Point p` for a struct or `Position p` for a mapped record is this error, as are `Point { .. }` and
+`Monstr.NORTH` when no such struct or type exists.
 
 ### E0230
 
@@ -1058,15 +1068,15 @@ reported for a top-level `let` or `var` until milestone 2 brought module variabl
 
 ### E0246
 
-`this pattern is not supported until milestone 4`: reported for the patterns over the value of a mapped Java call
-(every arm of a `match` over one, and every `if let` pattern over one but `Ok` or `Err` around a name or `_`) until
-milestone 4 lowered such calls as values. It is retired in milestone 4: the call's `Result` is materialised into
-hidden locals, without allocation, and matched as any other `Result`.
+`this pattern is not supported until milestone 4`: reported in milestone 3 for every pattern of an `if let` but a
+name, `_`, or `Ok` or `Err` around a name or `_`. It is retired in milestone 4, which brings the full pattern grammar,
+in `match` and `if let`, over every value, the `Result` of a mapped Java call included: the call's `Result` is
+materialised into hidden locals, without allocation, and matched as any other `Result`.
 
 ### E0249
 
 `'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first`: reported
 for an `if let` over a mapped Java call where the operand stack might not be empty (an operand, an argument, a
-receiver, the value of a store in a module or global variable or a Java field, and the statements of a block or `if`
-used there) until milestone 4. It is retired in milestone 4: lowering spills what is pending on the operand stack
-into hidden locals, so the call runs on an empty stack wherever it stands.
+receiver, an interpolation, a compound assignment, the value of a store in a module or global variable or a Java
+field, and the statements of a block or `if` used there) until milestone 4. It is retired in milestone 4: lowering
+spills what is pending on the operand stack into hidden locals, so the call runs on an empty stack wherever it stands.

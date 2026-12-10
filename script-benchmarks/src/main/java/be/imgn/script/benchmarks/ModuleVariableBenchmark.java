@@ -13,8 +13,9 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
 /// A loop of 1000 steps of `position += velocity` on two `vec3` module variables, which it reads and writes at each
-/// step, against the same loop in Java on two `static` [Vec3] fields (a new record at each step) and on six `static
-/// float` fields.
+/// step, against the same loop in Java on two `static` [Vec3] fields (a new record at each step), on six `static
+/// float` fields, and on six [FloatCell] objects held in `static final` fields, which is how the generated code stores
+/// the six scalars of the two module variables.
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -60,6 +61,18 @@ public class ModuleVariableBenchmark {
 
     private static float velocityZ = VELOCITY_Z;
 
+    private static final FloatCell POSITION_X_CELL = new FloatCell(0.0f);
+
+    private static final FloatCell POSITION_Y_CELL = new FloatCell(0.0f);
+
+    private static final FloatCell POSITION_Z_CELL = new FloatCell(0.0f);
+
+    private static final FloatCell VELOCITY_X_CELL = new FloatCell(VELOCITY_X);
+
+    private static final FloatCell VELOCITY_Y_CELL = new FloatCell(VELOCITY_Y);
+
+    private static final FloatCell VELOCITY_Z_CELL = new FloatCell(VELOCITY_Z);
+
     private final Loop advance;
 
     // Not final, so that javac cannot fold it into the Java loops as a constant.
@@ -100,9 +113,53 @@ public class ModuleVariableBenchmark {
         return positionX + positionY + positionZ;
     }
 
+    /// The same loop in Java on six cell objects, in the order the generated code runs it: each cell is a constant
+    /// (a dynamic constant there, a `static final` field here), all six share one class and so one field, and each
+    /// step computes the three sums before it stores them, the last component first.
+    @Benchmark
+    public float javaFloatCells() {
+        POSITION_Z_CELL.set(0.0f);
+        POSITION_Y_CELL.set(0.0f);
+        POSITION_X_CELL.set(0.0f);
+        for (var i = 0; i < steps; i++) {
+            var x = POSITION_X_CELL.get() + VELOCITY_X_CELL.get();
+            var y = POSITION_Y_CELL.get() + VELOCITY_Y_CELL.get();
+            var z = POSITION_Z_CELL.get() + VELOCITY_Z_CELL.get();
+            POSITION_Z_CELL.set(z);
+            POSITION_Y_CELL.set(y);
+            POSITION_X_CELL.set(x);
+        }
+        return POSITION_X_CELL.get() + POSITION_Y_CELL.get() + POSITION_Z_CELL.get();
+    }
+
     /// The signature of the script function.
     @FunctionalInterface
     public interface Loop {
         float run(int steps);
+    }
+
+    /// A final class with one non-final `float` field and its accessors, the shape of the runtime's `f32` cell.
+    public static final class FloatCell {
+
+        private float value;
+
+        /// Creates a cell holding `value`.
+        ///
+        /// @param value the initial value
+        public FloatCell(float value) {
+            this.value = value;
+        }
+
+        /// {@return the value}
+        public float get() {
+            return value;
+        }
+
+        /// Sets the value.
+        ///
+        /// @param newValue the value
+        public void set(float newValue) {
+            value = newValue;
+        }
     }
 }

@@ -203,7 +203,7 @@ public final class PatternAnalysis {
     }
 
     /// Checks that the pattern of an `if let` can fail, and that each of its top-level alternatives is reachable,
-    /// then builds its decision tree if it can fail and is not one of milestone 3's conditions.
+    /// then builds its decision tree if it can fail.
     private PatternResult checkIfLet(IfLetSite ifLet) {
         var heads = new PatternHeads(columns);
         var type = ifLet.scrutinee().type();
@@ -213,9 +213,6 @@ public final class PatternAnalysis {
         if (usefulness.missingValue(matrixOf(ifLet, List.of(List.of(ifLet.pattern())))) == null) {
             pending.add(new PendingReport(
                     DiagnosticCode.IF_LET_ALWAYS_MATCHES, ifLet.scrutinee().span(), List.of(type.displayName())));
-            return new PatternResult(true, null);
-        }
-        if (!(ifLet.node() instanceof BoundCondition.PatternMatch)) {
             return new PatternResult(true, null);
         }
         var row = new DecisionTreeBuilder.Row(ifLet.pattern(), 0, false);

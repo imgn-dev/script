@@ -111,8 +111,9 @@ Patterns nest: `Some(Hit { damage: 1..=10, .. })`.
   `f32.nan`, `f32.infinity`, `f32.max`, `f32.min`, `f32.minPositive` and `f32.epsilon` (14.2), negated or not, are
   patterns. A string literal pattern cannot contain `${...}`. Other named constants, of the script or of the host, are
   not patterns.
-- **Ranges.** Both bounds have the same type, `i32`, `f32` or `string`, and the range must contain a value: `5..5`,
-  `5..=4`, `"b".."a"` and a range with a NaN bound are compile errors (`this range matches no value`).
+- **Ranges.** Both bounds have the same type, `i32`, `f32` or `string` (otherwise `operator '..' cannot be applied
+  to 'i32' and 'f32'`), and the range must contain a value: `5..5`, `5..=4`, `"b".."a"` and a range with a NaN bound
+  are compile errors (`this range matches no value`).
 - **Type patterns** name a declared Java class or interface, or `string` on a `string?`; the type is written without
   `?` and without type arguments. They never match `null`. A type pattern whose class can have no instance in common
   with the matched type is a compile error (`a value of type 'Entity' is never a 'Villain'`): both are classes and

@@ -86,7 +86,8 @@ functions and `random` included) are not constant. *(M4)* Constant expressions a
   constant expressions, `null` included as the value of a nullable field;
 - a variant of a sum type whose values are constant expressions, a unit variant, `None`, and `Some`, `Ok` and `Err` of
   a constant expression (`Ok()` included);
-- a field of a constant struct (`origin.x`).
+- a field of a constant struct (`origin.x`) whose type is a struct, `i32`, `f32`, `bool` or `string`; a field of
+  another type (`string?`, a Java class) is constant only as a value copied into a construction.
 
 Operators and methods applied to structs call functions, and `==` between two structs is not folded: neither is a
 constant expression. Later milestones may add forms.

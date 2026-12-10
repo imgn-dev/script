@@ -67,8 +67,9 @@ module variables, C2 cannot prove that a store into one cell leaves another's va
 each value and loads it again from memory, where Java's distinct `static` fields stay in registers. One variable alone
 is not affected, since C2 keeps its cell's field in a register across the loop (M2's `StateAccessBenchmark`). Measured
 by `ModuleVariableBenchmark` (milestone 4 benchmarks): `position += velocity` for 1000 steps on two `vec3` module
-variables, six `F32Cell`s, takes 1253.9 ± 18.0 ns against 902.3 ± 8.1 ns on six `static float` fields in Java, a ratio
-of 1.36 under the noise rule; the same loop on six `f32` module variables takes the same time, and so does hand-written
-Java on six objects of a one-`float` cell class (about 1250 ns). It allocates nothing, and runs 2.9 times as fast as
-Java on two `static Vec3` fields, which allocate a record per step. This is a known cost of module-variable storage, not
-of structs, and a documented exception to that benchmark's threshold of 1.10.
+variables, six `F32Cell`s, takes 1286.2 ± 14.4 ns against 915.8 ± 12.8 ns on six `static float` fields in Java, a ratio
+of 1.37 under the noise rule; the same loop on six `f32` module variables takes the same time, and so does Java on six
+objects of a one-`float` cell class held in `static final` fields, as the generated code holds its cells: 1290.5 ± 26.8
+ns in the same JMH run, a ratio of 0.97. It allocates nothing, and runs 3.0 times as fast as Java on two `static Vec3`
+fields, which allocate a record per step. This is a known cost of module-variable storage, not of structs, recorded as
+a documented exception: that benchmark's threshold of 1.10 is stated against Java on cell objects, which it meets.

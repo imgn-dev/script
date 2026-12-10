@@ -21,9 +21,10 @@ From lowest to highest; binary operators of the same level associate to the left
 | 13    | `.` `()` `[]`                      | postfix                            |
 
 Code may nest at most 256 levels deep: each block, each `if`, `while` and `for`, each parenthesised or argument
-expression, each prefix operator, each call and member access, and each operator of a chain such as `a + b + c` is a
-level; an `else if` chain counts once however long it is, and an interpolated expression is one level inside its
-string. Deeper code is a compile error (`E0105`); the limit keeps a hostile script from exhausting the compiler.
+expression, each prefix operator, each call, struct construction and member access, and each operator of a chain such
+as `a + b + c` is a level; an `else if` chain counts once however long it is, and an interpolated expression is one
+level inside its string. Deeper code is a compile error (`E0105`); the limit keeps a hostile script from exhausting
+the compiler.
 
 Comparison operators do not chain: `a < b < c` is a compile error, as is `a == b == c`; neither do ranges (`0..1..2`).
 Bitwise operators bind tighter than comparisons, unlike C, so `flags & mask == 0` means `(flags & mask) == 0`.
