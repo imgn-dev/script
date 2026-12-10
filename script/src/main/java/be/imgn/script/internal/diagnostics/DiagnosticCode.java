@@ -36,6 +36,7 @@ public enum DiagnosticCode {
     METHOD_WITHOUT_SELF("E0112", "a method must take 'self' as its first parameter"),
     SELF_MISPLACED("E0113", "'self' can only be the first parameter of a method or a parameter of an operator"),
     TYPE_WITHOUT_MEMBERS("E0114", "'%s' needs at least one %s"),
+    CONSTRUCTION_IN_HEAD("E0115", "a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses"),
 
     // Semantic errors: E02xx.
     UNKNOWN_NAME("E0201", "unknown name '%s'"),
@@ -111,7 +112,7 @@ public enum DiagnosticCode {
     ALTERNATIVES_BIND_DIFFERENTLY("E0270", "the alternatives of this pattern bind different names or types: %s"),
     NAME_BOUND_TWICE("E0271", "'%s' is bound twice in this pattern"),
     EMPTY_RANGE_PATTERN("E0272", "this range matches no value"),
-    PATTERN_FIELD_COUNT("E0273", "'%s' has %d fields, but the pattern gives %d"),
+    PATTERN_FIELD_COUNT("E0273", "'%s' has %d field%s, but the pattern gives %d"),
     PATTERN_FIELD_MISSING("E0274", "the pattern of '%s' does not mention '%s'; add it or '..'"),
     TYPE_PATTERN_NEVER_MATCHES("E0275", "a value of type '%s' is never a '%s'"),
     MATCH_TOO_COMPLEX("E0276", "%s; split %s"),

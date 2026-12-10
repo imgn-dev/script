@@ -663,6 +663,21 @@ class ParserTest {
         assertThat(module.items()).extracting(SyntaxPrinter::print).containsExactly("if (p == Point) {x}", "{}");
     }
 
+    /// A `{` whose first field cannot start a body makes a construction in a condition: it is reported once (E0115)
+    /// and read as if it were in parentheses.
+    @Test
+    void aConstructionInAConditionIsReportedOnceAndReadAsMeant() {
+        var module = parse("if p == Point { x: 0, y } { }\nwhile p == Point { x, y: 1 } { }");
+
+        assertThat(diagnostics)
+                .extracting(diagnostic ->
+                        diagnostic.code() + " at " + diagnostic.location().startOffset())
+                .containsExactly("E0115 at 8", "E0115 at 41");
+        assertThat(module.items())
+                .extracting(SyntaxPrinter::print)
+                .containsExactly("if (p == Point {x: 0, y}) {}", "while (p == Point {x, y: 1}) {}");
+    }
+
     @Test
     void aConstructionKeepsTheSpansOfItsPathAndFieldNames() {
         var construction = (Expression.ConstructionExpression) parseExpression("Point { x: 1, y }");

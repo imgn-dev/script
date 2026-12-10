@@ -421,7 +421,9 @@ final class PatternBinder {
             reportMismatch(fieldType.displayName(), BuiltinType.UNIT, span);
             return false;
         }
-        context.report(DiagnosticCode.PATTERN_FIELD_COUNT, span, target.path(), fields.size(), arguments.size());
+        var plural = fields.size() == 1 ? "" : "s";
+        context.report(
+                DiagnosticCode.PATTERN_FIELD_COUNT, span, target.path(), fields.size(), plural, arguments.size());
         return false;
     }
 

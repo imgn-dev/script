@@ -93,8 +93,9 @@ is a statement, like a block or an `if`, and needs no `;`; an arm whose body is 
 restriction:** in a `head-expression` (the condition of `if` and `while`, the collection of `for`, the scrutinee of
 `match`), a construction `Name { ... }` is not allowed anywhere outside parentheses, brackets or a call's argument list,
 so that `while i < n { ... }` and `if flag { ... }` are unambiguous; write `if (point == Point { x: 0.0, y: 0.0 }) { ...
-}`. For the same reason a block is not allowed in a `head-expression` outside parentheses, a call's argument list, an
-interpolation or another block: write `if ({ ... }) { ... }`.
+}`. A construction written there without parentheses, whose first field (`Name { x: ...` or `Name { x, ...`) shows it
+cannot be the body, is error E0115. For the same reason a block is not allowed in a `head-expression` outside
+parentheses, a call's argument list, an interpolation or another block: write `if ({ ... }) { ... }`.
 
 ### 16.1 Implemented subset
 

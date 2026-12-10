@@ -1,6 +1,6 @@
 // 'Ok' and 'Err' patterns match a 'Result' only: a nullable value, or any other, is a type mismatch.
 let maybe: string? = "a";
-if let Ok(text) = maybe { // expect error E0210: expected a value of type 'Result', found 'string?'
+if let Ok(text) = maybe { // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
     print(text.length);
 }
-if let Err(_) = 5 { } // expect error E0210: expected a value of type 'Result', found 'i32'
+if let Err(_) = 5 { } // expect error E0210: expected a value of type 'Result<_, _>', found 'i32'

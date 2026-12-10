@@ -188,6 +188,19 @@ The same holds for a sum type and its variants: `'Outcome' needs at least one va
 enum Outcome { }
 ```
 
+### E0115
+
+`a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses`: in the condition of `if` and
+`while`, the scrutinee of `match` and the collection of `for`, a `{` after a name opens the body, so a construction
+there is written in parentheses. The parser reports a construction whose first field (`x:` or `x,`) shows it is not
+the body, and reads it as if it had them.
+
+```
+if position == Point { x: 0.0, y: 0.0 } { print("origin"); }
+```
+
+Write `if (position == Point { x: 0.0, y: 0.0 }) { ... }`.
+
 ## Semantic errors
 
 ### E0201
@@ -281,7 +294,7 @@ A value stored in a Java field must have a type whose Java class the field's typ
 nullable value only for a nullable field ([language 10.6](language/10-java-integration.md)). A Java parameter or field of type `short`, `byte` or
 `char` takes an argument form or a Java value of a type it accepts: `expected a value of type 'short', found 'i32'`.
 An `Ok` or `Err` pattern of `if let` matches a `Result` only, so on any other value, a nullable one included, it
-is `expected a value of type 'Result', found 'Hero?'`. Conversely a name or `_` pattern tests for `null`, so on a
+is `expected a value of type 'Result<_, _>', found 'Hero?'`. Conversely a name or `_` pattern tests for `null`, so on a
 `Result` it is `expected a value of type 'T?', found 'Result<i32, string>'`: match it with `Ok` or `Err`.
 
 ```

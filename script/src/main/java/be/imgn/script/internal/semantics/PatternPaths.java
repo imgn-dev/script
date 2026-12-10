@@ -18,11 +18,11 @@ import org.jspecify.annotations.Nullable;
 /// single name in parentheses that names nothing, which is taken for a variant of another type (E0210).
 final class PatternPaths {
 
-    /// How a type mismatch names the type that `Some` and `None` match.
-    private static final String OPTION_TYPE_NAME = "Option";
+    /// How a type mismatch names the type that `Some` and `None` match: an `Option` of any value type.
+    private static final String OPTION_TYPE_NAME = "Option<_>";
 
-    /// How a type mismatch names the type that `Ok` and `Err` match.
-    private static final String RESULT_TYPE_NAME = "Result";
+    /// How a type mismatch names the type that `Ok` and `Err` match: a `Result` of any value and error types.
+    private static final String RESULT_TYPE_NAME = "Result<_, _>";
 
     private final BindingContext context;
 

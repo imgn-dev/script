@@ -9,12 +9,12 @@ if let Direction.NORTH = maybe { } // expect error E0210: expected a value of ty
 if let Point { x, y: 0.0, .. } = maybe { } // expect error E0229: unknown type 'Point'
 if let a | b = maybe { } // expect error E0270: the alternatives of this pattern bind different names or types: 'b' is not bound in every alternative
 if let Hero hero = maybe { } // expect error E0210: expected a value of type 'Hero', found 'string?'
-if let Some(text) = maybe { } // expect error E0210: expected a value of type 'Option', found 'string?'
+if let Some(text) = maybe { } // expect error E0210: expected a value of type 'Option<_>', found 'string?'
 if let Hit(a, b) = maybe { } // expect error E0210: expected a value of type 'Hit', found 'string?'
-if let Ok(a, b) = maybe { } // expect error E0210: expected a value of type 'Result', found 'string?'
-if let Ok(1) = maybe { } // expect error E0210: expected a value of type 'Result', found 'string?'
-if let Err(Some(text)) = maybe { } // expect error E0210: expected a value of type 'Result', found 'string?'
-if let Ok(text) | Err(text) = maybe { } // expect error E0210: expected a value of type 'Result', found 'string?'
+if let Ok(a, b) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
+if let Ok(1) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
+if let Err(Some(text)) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
+if let Ok(text) | Err(text) = maybe { } // expect error E0210: expected a value of type 'Result<_, _>', found 'string?'
 let value = if let 0 = maybe { 1 } else { 2 }; // expect error E0210: expected a value of type 'i32', found 'string?'
 if let 5 { // expect error E0102: expected '=', found '{'
     print(1);

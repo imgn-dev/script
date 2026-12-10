@@ -173,9 +173,19 @@ final class ExpressionParser {
 
     /// Returns whether a `{` after `expression` starts a construction (milestone 4 design 1.2): it follows a path,
     /// and the parser is not at the outer level of a condition, where the `{` opens the body. A construction there
-    /// is written in parentheses, which reset the condition's flag.
+    /// is written in parentheses, which reset the condition's flag; one written without them is still taken for a
+    /// construction when its first field cannot start a body, and reported.
     private boolean startsConstruction(Expression expression) {
-        return tokens.at(TokenKind.LEFT_BRACE) && !tokens.inCondition() && Parser.isPath(expression);
+        return tokens.at(TokenKind.LEFT_BRACE)
+                && Parser.isPath(expression)
+                && (!tokens.inCondition() || startsFieldList());
+    }
+
+    /// Returns whether the `{` the parser stands on is followed by `name:` or `name,`, which start the fields of a
+    /// construction and no block.
+    private boolean startsFieldList() {
+        var next = tokens.peek(2).kind();
+        return tokens.peek(1).kind() == TokenKind.IDENTIFIER && (next == TokenKind.COLON || next == TokenKind.COMMA);
     }
 
     private Expression parsePostfix(Expression expression) {
@@ -183,9 +193,27 @@ final class ExpressionParser {
             return parseMemberAccess(expression);
         }
         if (tokens.at(TokenKind.LEFT_BRACE)) {
-            return parseConstruction(expression);
+            return tokens.inCondition() ? parseConstructionInHead(expression) : parseConstruction(expression);
         }
         return parseCallArguments(expression);
+    }
+
+    /// Reports a construction without parentheses in the head of an `if`, `while`, `match` or `for`, then parses it
+    /// as if it had them, to its `}`: the mistake is reported once, and the rest of the statement is read as meant.
+    private Expression parseConstructionInHead(Expression path) {
+        var hadError = tokens.statementHasError();
+        tokens.report(
+                DiagnosticCode.CONSTRUCTION_IN_HEAD,
+                path.span().to(tokens.current().span()));
+        if (!hadError) {
+            tokens.clearStatementError();
+        }
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            return parseConstruction(path);
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
     }
 
     /// Parses a construction of `path`, from its `{`, where the parser stands: field initialisers separated by `,`,
