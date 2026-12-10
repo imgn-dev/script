@@ -6,8 +6,10 @@ import org.jspecify.annotations.Nullable;
 /// A class [ClassInitialisationProbe]'s engine declares, for the Java calls its module makes deep in a
 /// recursion: construction, instance and static methods, instance and static fields read and written, the Java
 /// primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or that a
-/// mapping turns into an `Err` of a `string` or of the declared class [Refusal]. Every exception it throws is of a
-/// class initialised before the probe's check starts: by the warm-up, or by the engine's `build()`.
+/// mapping turns into an `Err` of a `string` or of the declared class [Refusal]; and its nested types [Figure],
+/// [Round], [Flat] and [Mode], which the probe's engine declares too, for matches by type and by enum constant.
+/// Every exception it throws, and every object it returns, is of a class initialised before the probe's check
+/// starts: by the warm-up, or by the engine's `build()`, which initialises the declared classes.
 public final class ProbeGadget {
 
     /// A static field, read and written.
@@ -90,6 +92,37 @@ public final class ProbeGadget {
     /// Returns `null`, which the probe's engine declares non-null.
     public @Nullable String nothing() {
         return null;
+    }
+
+    /// Returns a [Round] for `kind` 0 and a [Flat] otherwise.
+    public static Figure figure(int kind) {
+        if (kind == 0) {
+            return new Round();
+        }
+        return new Flat();
+    }
+
+    /// Returns [Mode#ON] for `index` 0 and [Mode#OFF] otherwise.
+    public static Mode mode(int index) {
+        if (index == 0) {
+            return Mode.ON;
+        }
+        return Mode.OFF;
+    }
+
+    /// A sealed interface whose permitted classes are all declared.
+    public sealed interface Figure permits Round, Flat {}
+
+    /// A [Figure].
+    public static final class Round implements Figure {}
+
+    /// The other [Figure].
+    public static final class Flat implements Figure {}
+
+    /// A declared Java enum.
+    public enum Mode {
+        ON,
+        OFF
     }
 
     /// The exception of [#refuse(int)], a declared class.

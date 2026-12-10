@@ -3025,3 +3025,13 @@ every value form.
       `patterns/bindingLooksLikeConstant` and `patterns/bindingLooksLikeType` (a name, not a type test), and kept in
       `match/allPermittedDeclared`, `match/nullOrTypeCovers` and `patterns/bindingLooksLikeEnumConstant` until step
       17.
+17. **Match compilation: Java types and enums (step 17).**
+    - **Size check.** A type test and an enum test count as any other test (24 bytes); `ModuleSizeCheck` counts the
+      class a type test names as a referenced class, and the static field an enum test reads as a Java member, in
+      the constant pool.
+    - **Probe.** `ClassInitialisationProbe` declares its own nested types of `ProbeGadget`: a sealed interface
+      `Figure` (not `Shape`, which its module declares as a sum type) permitting `Round` and `Flat`, and an enum
+      `Mode`, matched deep in path 6. `RuntimeWarmUpTest` checks that `WarmUpTarget`'s factories give each
+      permitted class and each constant, so that the warm-up's matches take every path.
+    - **Tests beyond the step's list.** `ModuleSizeCheckTest` covers the code and the constant pool of type and
+      enum tests; `match/nullOrTypeCovers` also runs a hero.

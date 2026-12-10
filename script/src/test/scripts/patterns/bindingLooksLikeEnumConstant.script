@@ -6,5 +6,4 @@ fn describe(direction: Direction) -> string {
         NORTH => "north", // expect warning W0005: 'NORTH' binds a new name here; it does not compare with the constant 'Direction.NORTH'
     };
 }
-print(describe(Direction.NORTH));
-let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'
+print(describe(Direction.NORTH)); // expect: north

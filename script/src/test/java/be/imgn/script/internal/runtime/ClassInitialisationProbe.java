@@ -32,9 +32,9 @@ import org.jspecify.annotations.Nullable;
 /// traps, a stack overflow), deep in a recursion the paths by which the host and scripts call each other (host
 /// functions of the warm-up's shapes and of new ones, calls back into the module, snippet handles of each result
 /// shape across an invalidation, evaluations, and calls of a declared Java class with both exception paths, null
-/// checks and conversions), then initialises [End]. A class initialised between the two markers is one the warm-up
-/// missed, which a script could initialise first at the edge of the stack (design 4, milestone 2 design 10.2,
-/// milestone 3 design 10).
+/// checks, conversions and matches of its nested types), then initialises [End]. A class initialised between the
+/// two markers is one the warm-up missed, which a script could initialise first at the edge of the stack (design
+/// 4, milestone 2 design 10.2, milestone 3 design 10).
 ///
 /// It exits with a failure if a path did not end as it should, so that the check cannot pass by skipping one.
 public final class ClassInitialisationProbe {
@@ -51,9 +51,10 @@ public final class ClassInitialisationProbe {
     /// ranges with a shared guard, with a struct value, and an `if let` with a struct pattern (design 7.7); paths 2
     /// to 5 end with the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls
     /// the declared class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell`
-    /// variable, and the `Ok` and the `Err` of mapped calls with a `string` error and an error of a declared
-    /// class); paths 7 to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out
-    /// of range, and an exception a mapped call does not match.
+    /// variable, the `Ok` and the `Err` of mapped calls with a `string` error and an error of a declared class,
+    /// and matches of its nested types by type and by enum constant, design 7.7); paths 7 to 10 end with its traps:
+    /// an exception no mapping covers, a `null` result, a conversion out of range, and an exception a mapped call
+    /// does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -71,6 +72,8 @@ public final class ClassInitialisationProbe {
             fn twice(n: i32) -> i32 { return n * 2; }
             fn sampled(n: i32) -> Sample { return Sample { count: n, ratio: 0.25, name: "n", ready: true }; }
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
+            fn sides(figure: Figure) -> i32 { return match figure { Round round => 1, Flat flat => 2 }; }
+            fn power(mode: Mode) -> i32 { return match mode { Mode.ON => 1, Mode.OFF => 0 }; }
             enum Shape { Circle(f32), Square(i32), Point }
             fn area(shape: Shape) -> f32 {
                 return match shape { Shape.Circle(r) => r * 2.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0 };
@@ -156,6 +159,8 @@ public final class ClassInitialisationProbe {
                     if let Err(message) = gadget.parse("twelve") { print(message); }
                     if let Ok(code) = gadget.refuse(0) { print(code); }
                     if let Err(refusal) = gadget.refuse(7) { print(refusal.code()); }
+                    let figures = sides(ProbeGadget.figure(0)) * 10 + sides(ProbeGadget.figure(1));
+                    print("${figures} ${power(ProbeGadget.mode(0))} ${power(ProbeGadget.mode(1))}");
                 }
                 if path == 7 {
                     let gadget = new ProbeGadget(0);
@@ -208,10 +213,10 @@ public final class ClassInitialisationProbe {
     private static final List<TrapKind> PATH_TRAPS = List.of(
             TrapKind.JAVA_EXCEPTION, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_EXCEPTION);
 
-    /// What path 6 prints, in order: the fields after their writes, the conversions, then the `Ok` and the `Err`
-    /// of the mapped calls, the `string` error first.
-    private static final List<String> PATH_6_OUTPUT =
-            List.of("6 12 gadget!", "-2147483642", "1.5", "6", "12", "For input string: \"twelve\"", "0", "7");
+    /// What path 6 prints, in order: the fields after their writes, the conversions, the `Ok` and the `Err` of the
+    /// mapped calls, the `string` error first, then the results of the type and enum matches.
+    private static final List<String> PATH_6_OUTPUT = List.of(
+            "6 12 gadget!", "-2147483642", "1.5", "6", "12", "For input string: \"twelve\"", "0", "7", "12 1 0");
 
     /// The trap of each of the paths 7 to 10: an exception no mapping covers, a `null` result under a non-null
     /// type, a conversion out of range, and an exception that the call's mapping does not match.
@@ -252,6 +257,10 @@ public final class ClassInitialisationProbe {
                 .defineFunction("shared.scale", Scale.class, ClassInitialisationProbe::scale)
                 .declareClass(Token.class)
                 .declareClass(ProbeGadget.Refusal.class)
+                .declareClass(ProbeGadget.Figure.class)
+                .declareClass(ProbeGadget.Round.class)
+                .declareClass(ProbeGadget.Flat.class)
+                .declareClass(ProbeGadget.Mode.class)
                 .declareClass(
                         ProbeGadget.class,
                         gadget -> gadget.nullMarked()

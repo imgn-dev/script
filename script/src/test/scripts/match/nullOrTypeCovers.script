@@ -4,5 +4,5 @@ fn describe(hero: Hero?) -> string {
         null | Hero _ => "anyone",
     };
 }
-print(describe(null));
-let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'
+print(describe(null)); // expect: anyone
+print(describe(new Hero("Aria"))); // expect: anyone

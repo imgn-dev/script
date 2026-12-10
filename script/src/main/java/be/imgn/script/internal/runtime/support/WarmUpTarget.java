@@ -5,7 +5,9 @@ import org.jspecify.annotations.Nullable;
 /// The Java class the runtime warm-up's engine declares, so that its module runs the generated code of Java calls
 /// once before any script does (milestone 3 design 10): a construction, instance and static calls, field reads, the
 /// Java primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or
-/// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal].
+/// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal]. Its nested types [Shape],
+/// [Round], [Flat] and [Mode], which the engine declares too, are matched by type and by enum constant (milestone 4
+/// design 10.4).
 ///
 /// It is not part of the runtime library generated code calls, and no other engine can declare it: its package is not
 /// exported, which the public `declareClass` checks, and only the warm-up's engine skips that check.
@@ -87,6 +89,46 @@ public final class WarmUpTarget {
     /// Returns `null`, which the warm-up's engine declares non-null, so that the call traps.
     public @Nullable String nothing() {
         return null;
+    }
+
+    /// Returns a [Round] for `kind` 0 and a [Flat] otherwise, so that a `match` on the [Shape] takes each path.
+    public static Shape shape(int kind) {
+        if (kind == 0) {
+            return new Round();
+        }
+        return new Flat();
+    }
+
+    /// Returns [Mode#ON] for `index` 0 and [Mode#OFF] otherwise, so that a `match` on the [Mode] takes each path.
+    public static Mode mode(int index) {
+        if (index == 0) {
+            return Mode.ON;
+        }
+        return Mode.OFF;
+    }
+
+    /// A sealed interface whose permitted classes are all declared: a `match` tests [Round] with `instanceof`
+    /// and takes [Flat], the last cell, without a test.
+    public sealed interface Shape permits Round, Flat {}
+
+    /// A [Shape].
+    public static final class Round implements Shape {
+
+        /// Creates a round shape.
+        public Round() {}
+    }
+
+    /// The other [Shape].
+    public static final class Flat implements Shape {
+
+        /// Creates a flat shape.
+        public Flat() {}
+    }
+
+    /// A declared Java enum, whose constants a `match` compares by identity.
+    public enum Mode {
+        ON,
+        OFF
     }
 
     /// The exception of [#refuse(int)], a declared class: the error of a mapped call is cast to it.

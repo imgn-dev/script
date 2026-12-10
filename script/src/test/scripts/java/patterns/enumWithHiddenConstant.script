@@ -1,0 +1,15 @@
+// A constant that the class's declaration hides still exists at run time: the catch-all, which the 'match' needs,
+// takes it.
+// setup: class Direction hide WEST
+fn describe(direction: Direction) -> string {
+    return match direction {
+        Direction.NORTH => "north",
+        Direction.EAST => "east",
+        Direction.SOUTH => "south",
+        _ => "hidden",
+    };
+}
+print(describe(Direction.EAST)); // expect: east
+if let west = Direction.EAST.opposite() {
+    print(describe(west)); // expect: hidden
+}

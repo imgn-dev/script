@@ -7,5 +7,4 @@ fn size(shape: Shape) -> i32 {
         Triangle triangle => triangle.size(),
     };
 }
-print(size(new Triangle(3)));
-let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'
+print(size(new Triangle(3))); // expect: 3

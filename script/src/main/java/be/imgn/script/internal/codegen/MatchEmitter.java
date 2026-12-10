@@ -2,6 +2,7 @@ package be.imgn.script.internal.codegen;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.BindingSource;
 import be.imgn.script.internal.patterns.DecisionTree;
@@ -15,6 +16,7 @@ import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.LocalVariable;
 import java.lang.classfile.Label;
 import java.lang.classfile.instruction.SwitchCase;
+import java.lang.constant.ClassDesc;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -27,7 +29,8 @@ import org.jspecify.annotations.Nullable;
 /// The tree tests the scrutinee's locals: a tag switch is a `tableswitch` over the tags present, without default path
 /// when they are every tag (the last case is the default); a switch on `i32` literals a `tableswitch` or a
 /// `lookupswitch`, chosen by javac's cost rule; a range test compares at the bounds the binary search left open; a
-/// `bool` test is an `ifeq`, a `null` test an `ifnonnull`. Each leaf stores its arm's bindings (the same locals on
+/// `bool` test is an `ifeq`, a `null` test an `ifnonnull`, a type test an `instanceof` and a Java enum test an
+/// `if_acmpne` against the constant's static field. Each leaf stores its arm's bindings (the same locals on
 /// every path to the arm, so the stack map frames agree at its label) and jumps to the arm. So no path of the code
 /// is dead and none can fail: there is no default that traps.
 ///
@@ -109,6 +112,11 @@ final class MatchEmitter {
         return counts;
     }
 
+    /// Returns the descriptor of the class `declaredClass` declares.
+    private static ClassDesc describe(DeclaredClass declaredClass) {
+        return declaredClass.javaClass().describeConstable().orElseThrow();
+    }
+
     /// Returns whether javac would compile a switch over `count` keys from `low` to `high` as a `tableswitch`
     /// rather than a `lookupswitch` (`Gen.visitSwitch`).
     private static boolean prefersTableSwitch(int low, int high, int count) {
@@ -164,25 +172,56 @@ final class MatchEmitter {
         }
 
         private void emitTest(DecisionTree tree) {
-            var code = context.code();
             switch (tree) {
                 case DecisionTree.TagSwitch tagSwitch -> emitTagSwitch(tagSwitch);
                 case DecisionTree.IntSwitch intSwitch -> emitIntSwitch(intSwitch);
                 case DecisionTree.IntRangeTest rangeTest -> emitRangeTest(rangeTest);
-                case DecisionTree.BoolTest boolTest -> {
-                    var whenFalse = code.newLabel();
-                    load(valueAt(boolTest.occurrence()));
-                    code.ifeq(whenFalse);
-                    branch(boolTest.whenTrue(), whenFalse, boolTest.whenFalse());
-                }
-                case DecisionTree.NullTest nullTest -> {
-                    var notNull = code.newLabel();
-                    load(valueAt(nullTest.occurrence()));
-                    code.ifnonnull(notNull);
-                    branch(nullTest.whenNull(), notNull, nullTest.otherwise());
-                }
+                case DecisionTree.BoolTest boolTest -> emitBoolTest(boolTest);
+                case DecisionTree.NullTest nullTest -> emitNullTest(nullTest);
+                case DecisionTree.TypeTest typeTest -> emitTypeTest(typeTest);
+                case DecisionTree.EnumTest enumTest -> emitEnumTest(enumTest);
                 default -> throw new IllegalStateException("no code for this test yet: " + tree.getClass());
             }
+        }
+
+        private void emitBoolTest(DecisionTree.BoolTest boolTest) {
+            var whenFalse = context.code().newLabel();
+            load(valueAt(boolTest.occurrence()));
+            context.code().ifeq(whenFalse);
+            branch(boolTest.whenTrue(), whenFalse, boolTest.whenFalse());
+        }
+
+        private void emitNullTest(DecisionTree.NullTest nullTest) {
+            var notNull = context.code().newLabel();
+            load(valueAt(nullTest.occurrence()));
+            context.code().ifnonnull(notNull);
+            branch(nullTest.whenNull(), notNull, nullTest.otherwise());
+        }
+
+        /// An `instanceof` of the tested class; the bindings of the *yes* path cast the value to it as
+        /// they store it. A type pattern that the cells still possible settle has no test of its own: the
+        /// builder left none.
+        private void emitTypeTest(DecisionTree.TypeTest typeTest) {
+            var code = context.code();
+            var no = code.newLabel();
+            load(valueAt(typeTest.occurrence()));
+            code.instanceOf(describe(typeTest.type()));
+            // Stack: whether the value is an instance of the class.
+            code.ifeq(no);
+            branch(typeTest.yes(), no, typeTest.no());
+        }
+
+        /// A comparison by identity with the enum constant, read from its static field: a declared enum's
+        /// constants are its only instances, so identity is equality.
+        private void emitEnumTest(DecisionTree.EnumTest enumTest) {
+            var code = context.code();
+            var other = code.newLabel();
+            var enumClass = describe(enumTest.enumClass());
+            load(valueAt(enumTest.occurrence()));
+            code.getstatic(enumClass, enumTest.constant(), enumClass);
+            // Stack: value, constant.
+            code.if_acmpne(other);
+            branch(enumTest.yes(), other, enumTest.no());
         }
 
         /// Schedules `first`, emitted right after the test, then `second`, emitted at `secondLabel`.

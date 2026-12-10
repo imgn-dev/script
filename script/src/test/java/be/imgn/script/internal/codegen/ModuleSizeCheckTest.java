@@ -8,6 +8,7 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.lowering.Lowerer;
+import be.imgn.script.internal.patterns.CellFixtures;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -558,6 +559,45 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
+    /// Matches by type and by Java enum constant (milestone 4 design 7.7): `instanceof` tests, bindings cast to
+    /// their class, the constants' static fields. The estimate must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let s: Shape = new Circle(); print(match s { Circle c => 1, Square q => 2, Triangle t => 3 }); }",
+                "{ let c = Compass.NORTH; print(match c { Compass.NORTH => 1, Compass.SOUTH => 2 }); }",
+                "{ let o: Option<Shape> = Some(new Square()); if let Some(Square q) = o { print(1); } }"
+            })
+    void theEstimateCoversTheRealCodeOfTypeAndEnumTests(String text) {
+        var globals = javaPatternScope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// The classes type tests name and the enum constants enum tests read are entries of the constant pool.
+    @Test
+    void theEstimateCoversTheConstantPoolOfTypeAndEnumTests() {
+        var globals = javaPatternScope();
+        var text = """
+                fn sides(shape: Shape) -> i32 {
+                    return match shape { Circle c => 1, Square q => 2, Triangle t => 3 };
+                }
+                fn turn(compass: Compass) -> i32 {
+                    return match compass { Compass.NORTH => 1, Compass.SOUTH => 2 };
+                }
+                print(sides(new Triangle()) + turn(Compass.SOUTH));
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text, globals))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
     @Test
     void tooManyModuleVariablesForOneClassGetADiagnostic() {
         var text = new StringBuilder();
@@ -570,6 +610,16 @@ class ModuleSizeCheckTest {
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
                 .containsExactly("module is too large to compile: it has too many distinct constants");
+    }
+
+    /// Returns a scope declaring a sealed interface whose permitted classes are all declared, and a Java enum.
+    private static GlobalScope javaPatternScope() {
+        return TypeFixtures.scopeDeclaring(
+                CellFixtures.SHAPE,
+                CellFixtures.CIRCLE,
+                CellFixtures.SQUARE,
+                CellFixtures.TRIANGLE,
+                TypeFixtures.COMPASS);
     }
 
     private static int estimate(String text, GlobalScope globals) {

@@ -1,0 +1,12 @@
+// When the engine declares every class a sealed interface permits, arms for them all cover every value, here with
+// alternatives of type patterns.
+// setup: class Triangle
+fn size(shape: Shape) -> i32 {
+    return match shape {
+        Circle circle => circle.size(),
+        Square _ | Triangle _ => 0,
+    };
+}
+print(size(new Circle(2))); // expect: 2
+print(size(new Square(3))); // expect: 0
+print(size(new Triangle(4))); // expect: 0

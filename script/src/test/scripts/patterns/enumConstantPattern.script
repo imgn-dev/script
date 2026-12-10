@@ -1,0 +1,12 @@
+// A constant of a Java enum, written with its enum's name, matches that constant only.
+fn turn(direction: Direction) -> string {
+    return match direction {
+        Direction.NORTH => "up",
+        Direction.SOUTH => "down",
+        Direction.EAST | Direction.WEST => "sideways",
+    };
+}
+print(turn(Direction.NORTH)); // expect: up
+print(turn(Direction.SOUTH)); // expect: down
+print(turn(Direction.EAST)); // expect: sideways
+print(turn(Direction.WEST)); // expect: sideways

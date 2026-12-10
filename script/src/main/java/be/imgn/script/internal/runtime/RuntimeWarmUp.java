@@ -154,8 +154,11 @@ final class RuntimeWarmUp {
     /// keeps an object in a `ReferenceCell` variable and narrows it with `if let`, runs each conversion form, and
     /// takes the `Ok` and the `Err` of mapped calls, with a `string` error (the first load of an exception
     /// mapping's linkage constant, its handler, `messageOf`) and with an error of a declared class (the handler's
-    /// `checkcast`). Its exported functions trap: through an exception no mapping covers, through one a mapped call
-    /// does not match, and on a `null` result under a non-null type.
+    /// `checkcast`). It matches a sealed interface by type (an `instanceof`, a `checkcast` into the
+    /// binding, and the last cell taken without a test) and a Java enum by constant (a `getstatic` and an
+    /// `if_acmpne`), each on both paths (milestone 4 design 7.7, 10.4). Its exported functions trap: through an
+    /// exception no mapping covers, through one a mapped call does not match, and on a `null` result under a
+    /// non-null type.
     private static final String JAVA_MODULE = """
             let target = new WarmUpTarget(1);
             var kept: WarmUpTarget? = null;
@@ -181,6 +184,14 @@ final class RuntimeWarmUp {
             if let Err(refusal) = target.refuse(9) {
                 print(refusal.code());
             }
+            fn sides(shape: Shape) -> i32 {
+                return match shape { Round round => 1, Flat flat => 2 };
+            }
+            fn power(mode: Mode) -> i32 {
+                return match mode { Mode.ON => 1, Mode.OFF => 0 };
+            }
+            print(sides(WarmUpTarget.shape(0)) + sides(WarmUpTarget.shape(1)));
+            print(power(WarmUpTarget.mode(0)) + power(WarmUpTarget.mode(1)));
             export fn fail() {
                 target.fail();
             }
@@ -246,13 +257,18 @@ final class RuntimeWarmUp {
         return frames;
     }
 
-    /// Creates a runtime as a VM of the warm-up's engine has: the engine declares [WarmUpTarget] and its exception
-    /// [WarmUpTarget.Refusal] through the internal entry that accepts the runtime library's package, maps the
-    /// exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it returns `null`.
+    /// Creates a runtime as a VM of the warm-up's engine has: the engine declares [WarmUpTarget], its exception
+    /// [WarmUpTarget.Refusal] and the types of its matches through the internal entry that accepts the runtime
+    /// library's package, maps the exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it
+    /// returns `null`.
     private static VmRuntime newRuntime() {
         var builder = Engine.builder().snippetCacheCapacity(SNIPPET_CACHE_CAPACITY);
         var api = ApiAccess.factory();
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Refusal.class, _ -> {});
+        api.declareRuntimeSupportClass(builder, WarmUpTarget.Shape.class, _ -> {});
+        api.declareRuntimeSupportClass(builder, WarmUpTarget.Round.class, _ -> {});
+        api.declareRuntimeSupportClass(builder, WarmUpTarget.Flat.class, _ -> {});
+        api.declareRuntimeSupportClass(builder, WarmUpTarget.Mode.class, _ -> {});
         api.declareRuntimeSupportClass(
                 builder,
                 WarmUpTarget.class,

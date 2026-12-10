@@ -4,24 +4,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.patterns.CellFixtures;
 import be.imgn.script.internal.runtime.SandboxAudit;
+import be.imgn.script.internal.semantics.TypeFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeModel;
 import java.lang.classfile.Instruction;
 import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LookupSwitchInstruction;
 import java.lang.classfile.instruction.TableSwitchInstruction;
+import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /// The code of a `match` compiled from its decision tree (milestone 4 design 7.7): switches on tags and literals,
-/// no path for a value a complete match cannot see, and each arm's body and guard once. The classes are verified
-/// and audited; they are not loaded.
+/// no path for a value a complete match cannot see, each arm's body and guard once, and type and Java enum tests.
+/// The classes are verified and audited; they are not loaded.
 class MatchBytecodeTest {
 
     private static final String OUTCOME = "enum Outcome { Hit(i32), Heal(i32), Miss, Taunt(string) }\n";
+
+    /// A scope declaring a sealed interface whose permitted classes are all declared, and a Java enum.
+    private static final GlobalScope JAVA_TYPES = TypeFixtures.scopeDeclaring(
+            CellFixtures.SHAPE, CellFixtures.CIRCLE, CellFixtures.SQUARE, CellFixtures.TRIANGLE, TypeFixtures.COMPASS);
 
     @Test
     void theTagsOfASumTypeAreATableSwitch() {
@@ -106,15 +114,55 @@ class MatchBytecodeTest {
         assertThat(callsOf(code, "guard")).isEqualTo(1);
     }
 
+    /// The type patterns of a sealed interface are tested with `instanceof` in arm order, but the last, whose cell
+    /// is the only one left: each binding is stored after a `checkcast` to its class.
+    @Test
+    void typePatternsAreInstanceofTestsAndTheLastCellIsTakenWithoutATest() {
+        var code = codeOf(JAVA_TYPES, """
+                fn f(shape: Shape) -> i32 {
+                    return match shape { Circle c => 1, Square s => 2, Triangle t => 3 };
+                }
+                """);
+
+        assertThat(typeChecks(code, Opcode.INSTANCEOF))
+                .containsExactly(className(CellFixtures.Circle.class), className(CellFixtures.Square.class));
+        assertThat(typeChecks(code, Opcode.CHECKCAST))
+                .containsExactlyInAnyOrder(
+                        className(CellFixtures.Circle.class),
+                        className(CellFixtures.Square.class),
+                        className(CellFixtures.Triangle.class));
+        assertThat(opcodesOf(code)).doesNotContain(Opcode.ATHROW);
+    }
+
+    /// The constants of a Java enum are compared by identity with their static fields, in arm order; when the arms
+    /// list every constant, the last is taken without a test.
+    @Test
+    void enumConstantsAreReadWithGetstaticAndComparedByIdentity() {
+        var code = codeOf(JAVA_TYPES, """
+                fn f(compass: Compass) -> i32 {
+                    return match compass { Compass.NORTH => 1, Compass.SOUTH => 2 };
+                }
+                """);
+
+        var reads = instructionsOf(code, FieldInstruction.class);
+        assertThat(reads).hasSize(1);
+        assertThat(reads.getFirst().opcode()).isEqualTo(Opcode.GETSTATIC);
+        assertThat(reads.getFirst().name().stringValue()).isEqualTo("NORTH");
+        assertThat(reads.getFirst().owner().asInternalName()).isEqualTo(className(TypeFixtures.Compass.class));
+        assertThat(opcodesOf(code)).contains(Opcode.IF_ACMPNE).doesNotContain(Opcode.ATHROW);
+    }
+
     private static CodeModel codeOf(String text) {
-        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY);
+        return codeOf(GlobalScope.EMPTY, text);
+    }
+
+    private static CodeModel codeOf(GlobalScope scope, String text) {
+        var result = Compiler.compile(Source.of("test.script", text), "test", scope);
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         var bytes = result.classes().getFirst().classBytes();
-        assertThat(ModuleClassEmitter.classFileApi(GlobalScope.EMPTY.javaClasses())
-                        .verify(bytes))
+        assertThat(ModuleClassEmitter.classFileApi(scope.javaClasses()).verify(bytes))
                 .isEmpty();
-        assertThat(SandboxAudit.violations(bytes, GlobalScope.EMPTY.javaClasses()))
-                .isEmpty();
+        assertThat(SandboxAudit.violations(bytes, scope.javaClasses())).isEmpty();
         return ClassFile.of().parse(bytes).methods().stream()
                 .filter(method -> method.methodName().equalsString("f"))
                 .findFirst()
@@ -131,6 +179,18 @@ class MatchBytecodeTest {
         return instructionsOf(code, Instruction.class).stream()
                 .map(Instruction::opcode)
                 .toList();
+    }
+
+    /// Returns the internal names of the classes of the type checks of `code` of opcode `opcode`, in order.
+    private static List<String> typeChecks(CodeModel code, Opcode opcode) {
+        return instructionsOf(code, TypeCheckInstruction.class).stream()
+                .filter(check -> check.opcode() == opcode)
+                .map(check -> check.type().asInternalName())
+                .toList();
+    }
+
+    private static String className(Class<?> type) {
+        return type.getName().replace('.', '/');
     }
 
     private static long callsOf(CodeModel code, String name) {

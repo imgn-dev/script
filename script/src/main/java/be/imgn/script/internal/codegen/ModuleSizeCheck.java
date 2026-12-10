@@ -88,8 +88,9 @@ public final class ModuleSizeCheck {
     private static final int SWITCH_CASE_ALLOWANCE = 8;
 
     /// The bytes a lowered `match` (milestone 4 design 7.7) emits for a test of its decision tree: at most two
-    /// comparisons, each a load (four bytes with `wide`), a constant (three with `ldc_w`) and a jump (three), or a
-    /// `null` or `bool` test: at most 20 bytes.
+    /// comparisons, each a load (four bytes with `wide`), a constant (three with `ldc_w`) and a jump (three); a
+    /// `null` or `bool` test; or a type or Java enum test, a load, an `instanceof` or a `getstatic` (three) and a
+    /// jump (three): at most 20 bytes.
     private static final int TREE_TEST_BYTES = 24;
 
     /// The bytes of a switch of a decision tree besides its entries: the load of its value, at most 3 bytes of
@@ -635,8 +636,8 @@ public final class ModuleSizeCheck {
             }
         }
 
-        /// Collects the variables the arms of a lowered `match` bind, and the bounds its range tests load, which may
-        /// be constants of the pool.
+        /// Collects the variables the arms of a lowered `match` bind, the bounds its range tests load, which may be
+        /// constants of the pool, the classes its type tests name and the enum constants its enum tests read.
         private void collectMatch(BoundStatement.LoweredMatch match) {
             for (var arm : match.arms()) {
                 for (var binding : arm.bindings()) {
@@ -647,12 +648,29 @@ public final class ModuleSizeCheck {
             pending.push(match.tree());
             while (!pending.isEmpty()) {
                 var tree = pending.pop();
-                if (tree instanceof DecisionTree.IntRangeTest rangeTest) {
+                collectTest(tree);
+                for (var child : tree.children()) {
+                    pending.push(child);
+                }
+            }
+        }
+
+        /// Collects what the test of `tree`'s own node puts in the pool.
+        private void collectTest(DecisionTree tree) {
+            switch (tree) {
+                case DecisionTree.IntRangeTest rangeTest -> {
                     constants.add(rangeTest.low());
                     constants.add(rangeTest.high());
                 }
-                for (var child : tree.children()) {
-                    pending.push(child);
+                case DecisionTree.TypeTest typeTest ->
+                    classes.add(typeTest.type().javaClass().describeConstable().orElseThrow());
+                case DecisionTree.EnumTest enumTest ->
+                    addJavaMember(javaClasses
+                            .model(enumTest.enumClass())
+                            .field(enumTest.constant())
+                            .orElseThrow());
+                default -> {
+                    // Other tests put nothing in the pool.
                 }
             }
         }
