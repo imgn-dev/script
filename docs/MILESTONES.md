@@ -11,7 +11,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 2  | The VM                                     | complete    |        |              |
 | 3  | Java integration                           | complete    |        |              |
 | 4  | Data types                                 | complete    |        |              |
-| 5  | Collections and data layout                | not started |        |              |
+| 5  | Collections and data layout                | in progress | design | 1            |
 | 6  | Modules, functions as values, events       | not started |        |              |
 | 7  | Serialization and hot reload               | not started |        |              |
 | 8  | Limits and fault handling                  | not started |        |              |
@@ -69,3 +69,4 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 4: implementation review round 1 done (0 blockers, 4 should fix, 12 minor; all addressed); round 2 next.
 - Milestone 4: implementation review round 2 done (0 blockers, 4 should fix, 15 minor; all addressed, amendment 40).
 - Milestone 4 complete (3339 tests green, 2 skipped; 1316 script files).
+- Milestone 5: design phase started.
