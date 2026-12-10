@@ -57,6 +57,8 @@ import java.util.Map;
 /// - An operation of the built-in structs (`v + w`, `-v`, `v.dot(w)`, their text form) is expanded inline into `f32`
 ///   operations, and `v.normalized()` calls a support method that returns the value through the return registers
 ///   ([VectorLowering], design 7.9).
+/// - A call of `s.indexOf(t)`, `i32.parse(s)` or `f32.parse(s)`, whose value is an `Option`, gives its scalars after
+///   the call ([OptionCallLowering], design 3.6).
 final class ScalarExpansion {
 
     /// Joins a local's name and a scalar's path in the name of a scalar local, as the JVM forbids `.` in local names.
@@ -69,6 +71,7 @@ final class ScalarExpansion {
     private final MatchLowering matches;
     private final ResultMaterialisation materialisation;
     private final VectorLowering vectors;
+    private final OptionCallLowering optionCalls;
 
     /// The initialiser functions of the compound module variables lowered so far, in declaration order.
     private final List<BoundFunction> initializers = new ArrayList<>();
@@ -84,6 +87,7 @@ final class ScalarExpansion {
         this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
         this.materialisation = new ResultMaterialisation(lowerer, this);
         this.vectors = new VectorLowering(this, layouts);
+        this.optionCalls = new OptionCallLowering(this, layouts);
     }
 
     /// Returns the lowering of `match` and `if let` (milestone 4 design 7.7), which takes their compound values
@@ -253,12 +257,13 @@ final class ScalarExpansion {
 
     /// Returns `compound`, an operation that gives a compound value, taken apart: a call of an operator definition
     /// (milestone 4 design 5), as the call of the operator's function it makes; an operation of the built-in
-    /// structs, expanded inline (design 7.9).
+    /// structs, expanded inline (design 7.9); a call of a built-in whose value is an `Option` (design 3.6).
     private Expansion expandOperation(BoundExpression compound) {
         return switch (compound) {
             case BoundExpression.VectorOperation operation -> vectors.expand(operation);
             case BoundExpression.OperatorCall call -> expandCall(callOf(call));
             case BoundExpression.UnaryOperatorCall call -> expandCall(callOf(call));
+            case BoundExpression.BuiltinCall call -> optionCalls.expand(call);
             default -> throw new IllegalStateException("not lowered: " + compound);
         };
     }

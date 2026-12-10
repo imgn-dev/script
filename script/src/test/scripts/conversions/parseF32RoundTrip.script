@@ -1,0 +1,17 @@
+// `f32.parse(string(x))` gives `x` back: `f32.parse` reads every text form of an `f32`.
+fn same(x: f32) -> bool {
+    return match f32.parse(string(x)) { Some(y) => string(y) == string(x), None => false };
+}
+print(same(0.1)); // expect: true
+print(same(-0.0)); // expect: true
+print(same(1.0e20)); // expect: true
+print(same(f32.max)); // expect: true
+print(same(f32.min)); // expect: true
+print(same(f32.minPositive)); // expect: true
+print(same(f32.minPositive / 1024.0)); // expect: true
+print(same(f32.epsilon)); // expect: true
+print(same(1.0 / 3.0)); // expect: true
+print(same(f32.infinity)); // expect: true
+print(same(f32.nan)); // expect: true
+print(same(f32.minPositive / 8388608.0)); // expect: true
+print(string(f32.minPositive / 8388608.0)); // expect: 1.4E-45

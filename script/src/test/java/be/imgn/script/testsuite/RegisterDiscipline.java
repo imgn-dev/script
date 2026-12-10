@@ -35,11 +35,14 @@ import org.jspecify.annotations.Nullable;
 final class RegisterDiscipline {
 
     /// The support methods that write registers, by owner, name and descriptor, with the registers each writes:
-    /// `VectorMath`'s, which write a vector's components after the first in the `float` registers from 0.
+    /// `VectorMath`'s, which write a vector's components after the first in the `float` registers from 0, and
+    /// `Numbers`', which write the value of an `Option<i32>` or `Option<f32>` in `int` or `float` register 0.
     private static final Map<Callee, Set<Register>> SUPPORT_CALLEES = Map.of(
             Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_2), floatRegisters(1),
             Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_3), floatRegisters(2),
-            Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_4), floatRegisters(3));
+            Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_4), floatRegisters(3),
+            Callee.of(CompilerRuntime.NUMBERS_PARSE_I32), Set.of(new Register("int", 0)),
+            Callee.of(CompilerRuntime.NUMBERS_PARSE_F32), floatRegisters(1));
 
     private static final Map<String, Accessor> ACCESSORS = accessors();
 

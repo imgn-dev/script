@@ -17,6 +17,7 @@ import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
+import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
@@ -67,6 +68,39 @@ final class RuntimeWarmUp {
 
     private static final float NEGATIVE_ZERO = -0f;
 
+    /// Texts for `Numbers` to parse, each parser's every path among them: an integer, `i32.min` and `i32.max`, out
+    /// of range and far out of range; decimals with a fraction, an exponent and both, one that overflows `f32` and
+    /// one that underflows it, a subnormal, `f32.max`, a halfway case and a text past it by more digits than
+    /// `Float.parseFloat` reads in its fast path; the special values; and texts that are not numbers, cut short at
+    /// each step of the grammar.
+    private static final List<String> NUMBER_TEXTS = List.of(
+            "0",
+            "-2147483648",
+            "2147483647",
+            "2147483648",
+            "99999999999999999999",
+            "1.5",
+            "-25e-1",
+            "0.1E+2",
+            "1e60",
+            "1e-60",
+            "1.4E-45",
+            "3.4028235E38",
+            "1.000000059604644775390625",
+            "1.00000005960464477539062500000000000000001",
+            "NaN",
+            "Infinity",
+            "-Infinity",
+            "",
+            "-",
+            "1.",
+            ".5",
+            "1e",
+            "1e+",
+            "1x",
+            "+1",
+            "\u0661");
+
     /// A module that prints, calls a function, reads and writes a module variable of each cell class (a `string?`
     /// one compared with `null` and with a `string`) and a global variable, calls host functions, draws from the
     /// random generator, and traps, for the paths only generated code reaches: the first execution of each `ldc` of
@@ -84,7 +118,8 @@ final class RuntimeWarmUp {
     /// `string` literals (a switch on their hash codes, with two literals of one hash code) and a range run the
     /// code of decision trees (milestone 4 design 7.7). The operations of the built-in structs, compound
     /// assignment included, run inline, and their text form is printed; `normalized` calls `VectorMath`, and
-    /// `slerp` takes each of its four paths (design 7.9).
+    /// `slerp` takes each of its four paths (design 7.9). `indexOf`, `i32.parse` and `f32.parse` give an `Option`
+    /// read by a `match`, `Some` and `None` (design 3.6).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
@@ -170,6 +205,10 @@ final class RuntimeWarmUp {
             print("${still.slerp(near, 0.5)} ${still.slerp(-near, 0.5)}");
             print("${drift.normalized()} ${vec2(0.0, 0.0).normalized()} ${vec4(1.0, 2.0, 2.0, 4.0).normalized()}");
             print("${drift.dot(drift)} ${drift.cross(vec3(0.0, 0.0, 1.0))} ${(turn * near).conjugate().rotate(drift)}");
+            fn found(at: Option<i32>) -> i32 { return match at { Some(i) => i, None => -1 }; }
+            fn parsed(text: string) -> f32 { return match f32.parse(text) { Some(x) => x, None => 0.0 }; }
+            print("${found("warm".indexOf("rm"))} ${found("warm".indexOf("x"))} ${found(i32.parse("-12"))}");
+            print("${found(i32.parse("12x"))} ${parsed("2.5e1")} ${parsed("x")}");
             print(inverse(0));
             """;
 
@@ -460,6 +499,7 @@ final class RuntimeWarmUp {
     private static void warmUpRegisters(List<Object> results) {
         var registers = new ReturnRegisters();
         warmUpVectorMath(results, registers);
+        warmUpNumbers(results, registers);
         registers.setInt(0, 1);
         results.add(registers.getInt(0));
         registers.setFloat(0, 1f / 2);
@@ -479,6 +519,14 @@ final class RuntimeWarmUp {
         results.add(VectorMath.normalized3(registers, 1, 1, 1));
         results.add(VectorMath.normalized4(registers, 0, 0, 0, 0));
         results.add(VectorMath.normalized4(registers, 1, 1, 1, 1));
+    }
+
+    /// Calls each method of `Numbers` on every path of its grammar, and of `Float.parseFloat`.
+    private static void warmUpNumbers(List<Object> results, ReturnRegisters registers) {
+        for (var text : NUMBER_TEXTS) {
+            results.add(Numbers.parseI32(registers, text));
+            results.add(Numbers.parseF32(registers, text));
+        }
     }
 
     /// Calls the methods of the boundary with Java classes on every path: a value checked, a `null` trapping, an
@@ -619,23 +667,7 @@ final class RuntimeWarmUp {
         results.add("a".compareTo("b"));
         // The empty string's hash code is zero, which `String.hashCode` records apart from the others.
         results.add("".hashCode());
-        // Latin-1 and UTF-16 strings take different paths through the `String` methods.
-        for (var receiver : List.of(" ab ", " \u00e9\u0101 ")) {
-            results.add(receiver.length());
-            results.add(receiver.hashCode());
-            results.add(receiver.startsWith(receiver));
-            results.add(receiver.endsWith(receiver));
-            results.add(receiver.compareTo("a\u0101"));
-            results.add(receiver.equals("a\u0101"));
-            results.add(Strings.substring(receiver, 1, 2));
-            results.add(Strings.contains(receiver, "a\u0101"));
-            results.add(Strings.trim(receiver));
-            results.add(Strings.concat(receiver, "a\u0101"));
-            results.add(Strings.interpolate(receiver, "a"));
-            results.add(Strings.interpolate(receiver, "a", "\u0101"));
-            results.add(Strings.interpolate(receiver, "a", "\u0101", receiver));
-            results.add(Strings.interpolate(new String[] {receiver, "a", "\u0101", receiver, "b"}));
-        }
+        warmUpStrings(results);
         results.add(IntegerArithmetic.divide(2, 1));
         results.add(IntegerArithmetic.remainder(2, 1));
         warmUpFloats(results);
@@ -666,6 +698,31 @@ final class RuntimeWarmUp {
         if (results.contains(null)) {
             throw new IllegalStateException("the runtime warm-up failed");
         }
+    }
+
+    /// Calls the methods of strings on Latin-1 and UTF-16 strings, which take different paths through the `String`
+    /// methods; `indexOf` finds a string, misses one, and finds the empty one.
+    private static void warmUpStrings(List<Object> results) {
+        for (var receiver : List.of(" ab ", " \u00e9\u0101 ")) {
+            results.add(receiver.length());
+            results.add(receiver.hashCode());
+            results.add(receiver.startsWith(receiver));
+            results.add(receiver.endsWith(receiver));
+            results.add(receiver.compareTo("a\u0101"));
+            results.add(receiver.equals("a\u0101"));
+            results.add(Strings.substring(receiver, 1, 2));
+            results.add(Strings.contains(receiver, "a\u0101"));
+            results.add(Strings.trim(receiver));
+            results.add(Strings.concat(receiver, "a\u0101"));
+            results.add(Strings.interpolate(receiver, "a"));
+            results.add(Strings.interpolate(receiver, "a", "\u0101"));
+            results.add(Strings.interpolate(receiver, "a", "\u0101", receiver));
+            results.add(Strings.interpolate(new String[] {receiver, "a", "\u0101", receiver, "b"}));
+            results.add(receiver.indexOf(receiver));
+            results.add(receiver.indexOf("a\u0101"));
+            results.add(receiver.indexOf("b"));
+        }
+        results.add("".indexOf(""));
     }
 
     /// A snippet handle's interface with an `f32` result, which no JDK functional interface has. Public, as every

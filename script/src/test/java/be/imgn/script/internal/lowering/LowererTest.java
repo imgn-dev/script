@@ -9,6 +9,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
+import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
@@ -783,6 +784,51 @@ class LowererTest {
                         .variable()
                         .name())
                 .containsExactly("n$x", "n$y");
+    }
+
+    @Test
+    void parseCallsNumbersAndReadsTheRegisterRightAfter() {
+        var statements = functionBody("fn f(s: string) { let parsed = f32.parse(s); }");
+
+        var call = (BoundStatement.VariableDeclaration) statements.get(0);
+        var helper = (BoundExpression.BuiltinCall) call.initializer();
+        assertThat(helper.function().compilation())
+                .isEqualTo(new BuiltinFunction.CompoundHelper(CompilerRuntime.NUMBERS_PARSE_F32));
+        assertThat(helper.type()).isEqualTo(BuiltinType.I32);
+        assertThat(((BoundExpression.LocalRead) helper.arguments().getFirst())
+                        .variable()
+                        .name())
+                .isEqualTo("s");
+        var read = (BoundStatement.VariableDeclaration) statements.get(1);
+        assertThat(read.initializer())
+                .isEqualTo(new BoundExpression.RegisterRead(
+                        ScalarKind.FLOAT, 0, BuiltinType.F32, read.initializer().span()));
+        assertThat(statements).hasSize(4);
+    }
+
+    /// `s.indexOf(t)` stores the index, then makes the tag and the value of the `Option<i32>` from it, `None`
+    /// holding zero.
+    @Test
+    void indexOfStoresTheIndexAndTestsItsSign() {
+        var statements = functionBody("fn f(s: string) { let at = s.indexOf(\"a\"); }");
+
+        var stored = (BoundStatement.VariableDeclaration) statements.get(0);
+        var search = (BoundExpression.BuiltinCall) stored.initializer();
+        assertThat(search.function().compilation())
+                .isEqualTo(new BuiltinFunction.Helper(CompilerRuntime.STRING_INDEX_OF));
+        assertThat(search.type()).isEqualTo(BuiltinType.I32);
+        var tag = (BoundExpression.IfValue) ((BoundStatement.VariableDeclaration) statements.get(1)).initializer();
+        var value = (BoundExpression.IfValue) ((BoundStatement.VariableDeclaration) statements.get(2)).initializer();
+        var notFound = (BoundExpression.Binary)
+                ((BoundCondition.BooleanCondition) tag.arms().getFirst().condition()).head();
+        assertThat(notFound.operator()).isEqualTo(BoundBinaryOperator.I32_LESS);
+        assertThat(((BoundExpression.LocalRead) notFound.left()).variable()).isSameAs(stored.variable());
+        assertThat(tag.arms().getFirst().block().value()).isEqualTo(new BoundExpression.IntegerLiteral(1, tag.span()));
+        assertThat(tag.elseBlock().value()).isEqualTo(new BoundExpression.IntegerLiteral(0, tag.span()));
+        assertThat(value.arms().getFirst().block().value())
+                .isEqualTo(new BoundExpression.IntegerLiteral(0, value.span()));
+        assertThat(((BoundExpression.LocalRead) requireNonNull(value.elseBlock().value())).variable())
+                .isSameAs(stored.variable());
     }
 
     @Test

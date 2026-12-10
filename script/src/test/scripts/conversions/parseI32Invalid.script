@@ -1,0 +1,15 @@
+// `i32.parse(s)` is `None` unless the whole text is an optional `-` and ASCII digits: no `+`, no spaces, no
+// fraction, no other digits than ASCII ones.
+fn show(parsed: Option<i32>) -> string {
+    return match parsed { Some(value) => "Some(${value})", None => "None" };
+}
+print(show(i32.parse(""))); // expect: None
+print(show(i32.parse("-"))); // expect: None
+print(show(i32.parse("+1"))); // expect: None
+print(show(i32.parse(" 1"))); // expect: None
+print(show(i32.parse("1 "))); // expect: None
+print(show(i32.parse("1.0"))); // expect: None
+print(show(i32.parse("1e3"))); // expect: None
+print(show(i32.parse("--1"))); // expect: None
+print(show(i32.parse("0x10"))); // expect: None
+print(show(i32.parse("١٢"))); // expect: None

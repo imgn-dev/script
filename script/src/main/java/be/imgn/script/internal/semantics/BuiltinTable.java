@@ -41,17 +41,17 @@ public final class BuiltinTable {
                     "epsilon",
                     Math.ulp(1.0f)));
 
-    /// The functions of each namespace, and the conversion forms of `i32` and `f32`, by its name and the function
-    /// name: every form of each function.
+    /// The functions of each namespace, and the conversion forms and `parse` of `i32` and `f32`, by its name and the
+    /// function name: every form of each function.
     private static final Map<String, Map<String, List<BuiltinFunction>>> NAMESPACE_FUNCTIONS = Map.of(
             "math",
             formsByName(CompilerRuntime.MATH_FUNCTIONS),
             "random",
             randomFunctions(),
             "i32",
-            javaConversionForms(BuiltinType.I32),
+            functionsOf(BuiltinType.I32, CompilerRuntime.NUMBERS_PARSE_I32),
             "f32",
-            javaConversionForms(BuiltinType.F32));
+            functionsOf(BuiltinType.F32, CompilerRuntime.NUMBERS_PARSE_F32));
 
     /// The helpers that join two, three and four strings without an array.
     private static final List<CompilerRuntime.RuntimeMember> INTERPOLATE_BY_ARITY = List.of(
@@ -86,7 +86,13 @@ public final class BuiltinTable {
                     CompilerRuntime.STRING_STARTS_WITH),
             stringMember(
                     "endsWith", List.of(BuiltinType.STRING), BuiltinType.BOOL, false, CompilerRuntime.STRING_ENDS_WITH),
-            stringMember("trim", List.of(), BuiltinType.STRING, false, CompilerRuntime.STRINGS_TRIM)));
+            stringMember("trim", List.of(), BuiltinType.STRING, false, CompilerRuntime.STRINGS_TRIM),
+            stringMember(
+                    "indexOf",
+                    List.of(BuiltinType.STRING),
+                    new OptionType(BuiltinType.I32),
+                    false,
+                    CompilerRuntime.STRING_INDEX_OF)));
 
     private BuiltinTable() {}
 
@@ -155,12 +161,23 @@ public final class BuiltinTable {
         return Map.copyOf(copy);
     }
 
-    /// Returns the conversion forms of the built-in type `type` by name (milestone 3 design 4.5): one form each.
-    private static Map<String, List<BuiltinFunction>> javaConversionForms(BuiltinType type) {
+    /// Returns the functions of the built-in type `type` by name, one form each: its conversion forms (milestone 3
+    /// design 4.5), and `parse`, a call of the support method `parse` that returns an `Option` of `type`
+    /// (milestone 4 design 3.6).
+    private static Map<String, List<BuiltinFunction>> functionsOf(
+            BuiltinType type, CompilerRuntime.RuntimeMember parse) {
         var byName = new HashMap<String, List<BuiltinFunction>>();
         for (var function : JavaConversionForm.functionsOf(type)) {
             byName.put(function.name(), List.of(function));
         }
+        var parseFunction = new BuiltinFunction(
+                "parse",
+                null,
+                List.of(BuiltinType.STRING),
+                new OptionType(type),
+                false,
+                new BuiltinFunction.CompoundHelper(parse));
+        byName.put(parseFunction.name(), List.of(parseFunction));
         return Map.copyOf(byName);
     }
 

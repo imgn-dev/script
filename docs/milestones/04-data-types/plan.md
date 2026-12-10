@@ -1828,16 +1828,18 @@ support class `VectorMath` for `normalized`; `slerp` lowered from its definition
 - `internal.runtime.support.Numbers` (new, public final): `parseI32(ReturnRegisters, String)` and
   `parseF32(ReturnRegisters, String)`, returning the tag (`0` for `Some`, `1` for `None`) and writing the value into
   int register 0 or float register 0 (zero for `None`). `parseI32`: an optional `-`, then one or more ASCII digits,
-  nothing else, within `i32` range (accumulated negatively to accept `-2147483648`). `parseF32`: the ASCII grammar of
-  3.6 validated by hand, the exact texts `NaN`, `Infinity`, `-Infinity`, then `Float.parseFloat` on the validated text
-  (correctly rounded to nearest, ties to even).
+  nothing else, within `i32` range (the magnitude accumulated in a `long` capped at 2³², so that `-2147483648` is
+  accepted and nothing overflows). `parseF32`: the ASCII grammar of 3.6 validated by hand, the exact texts `NaN`,
+  `Infinity`, `-Infinity`, then `Float.parseFloat` on the validated text (correctly rounded to nearest, ties to
+  even).
 - `CompilerRuntime`: `NUMBERS_PARSE_I32`, `NUMBERS_PARSE_F32` and `STRING_INDEX_OF`
   (`String.indexOf(Ljava/lang/String;)I`). `RuntimeWarmUp`: direct calls on the success and failure paths of each
   parser, and of `"".indexOf("")`; module text using each; probe deep paths.
 - `MemberResolver`/`BuiltinTable`: `s.indexOf(t)` (both `string`) has type `Option<i32>`; `i32.parse(s)` and
-  `f32.parse(s)` have types `Option<i32>` and `Option<f32>`. Lowering: `indexOf` stores the index into a hidden local
-  `$i` and gives the scalars `tag = if $i < 0 { 1 } else { 0 }` and `value = if $i < 0 { 0 } else { $i }`; `parse`
-  is a call returning the first scalar with register reads, like a script function.
+  `f32.parse(s)` have types `Option<i32>` and `Option<f32>`. Lowering (`OptionCallLowering`): `indexOf` stores the
+  index into a hidden local `$i` and gives the scalars `tag = if $i < 0 { 1 } else { 0 }` and
+  `value = if $i < 0 { 0 } else { $i }`; `parse` is a call returning the first scalar with register reads, like a
+  script function.
 
 **Tests.**
 
@@ -3292,3 +3294,23 @@ every value form.
       `quatScaleUndefined`, `methodArguments`, `methodOperandEffects`; `LowererTest` (the order of `dot`, the
       `normalized` call and its register reads), `LoweringInvariantTest` (method operands that cannot complete),
       `NoAllocationTest.vectorMathAllocatesNothing`.
+25. **`indexOf` and `parse` (step 25).**
+    - **Binding.** `parse` is a namespace function of `i32` and of `f32` in `BuiltinTable`, beside their conversion
+      forms: a `BuiltinCall` whose function is a `CompoundHelper` of `Numbers` and whose result type is the
+      `Option`. `indexOf` is a string member compiled as a `Helper` of `String.indexOf`, whose result type is
+      `Option<i32>`. Neither needs a change in `MemberResolver`.
+    - **Lowering.** A `BuiltinCall` whose value is compound reaches `ScalarExpansion.expandOperation`, which hands
+      it to `OptionCallLowering`: the operands are gathered left to right, then the call is rebuilt with the type
+      of the first scalar (`i32`), a `CompoundHelper` call read with `RegisterTransfers.callResult`, a `Helper`
+      call stored in a hidden local whose sign gives the tag and the value as the step says.
+    - **`parseI32`** accumulates the magnitude in a `long` capped at 2³² instead of negatively in an `int`: the
+      same results, with fewer branches and returns (Checkstyle allows four).
+    - **Warm-up.** `RuntimeWarmUp.run()` reached the 60-line limit: its loop over strings moved to
+      `warmUpStrings`, which also calls `String.indexOf` on both string coders, found and missing, and
+      `"".indexOf("")`. `warmUpNumbers` parses a list of texts that takes each path of both grammars, and of
+      `Float.parseFloat` (overflow, underflow, subnormals, a halfway case and a long text past it). The probe parses
+      its strings and the text forms of its extreme values after the warm-up, and path 1 matches the `Option`s of
+      `indexOf` and `parse` on both paths.
+    - **Tests beyond the step's list.** `LowererTest` (the `parse` call and its register read; `indexOf`'s stored
+      index and sign tests), `CompilerRuntimeTest.theParsersAndIndexOfAreListed`; `RegisterDiscipline` lists the
+      two parsers as support callees (`int` and `float` register 0).

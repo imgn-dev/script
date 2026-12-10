@@ -1,0 +1,6 @@
+// The empty string occurs at index 0 of every string, the empty string included.
+fn show(found: Option<i32>) -> string {
+    return match found { Some(index) => "Some(${index})", None => "None" };
+}
+print(show("abc".indexOf(""))); // expect: Some(0)
+print(show("".indexOf(""))); // expect: Some(0)

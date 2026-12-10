@@ -1,4 +1,5 @@
-// Parsing text needs a way to fail, which arrives with `Option`.
+// A string is not converted to a number with a conversion: `f32.parse` reads one, and gives `None` when the text is
+// not a number.
 {
     let x = f32("1.5"); // expect error E0232: cannot convert 'string' to 'f32'
 }

@@ -26,6 +26,7 @@ import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
+import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
@@ -73,6 +74,7 @@ public final class CompilerRuntime {
     public static final ClassDesc RETURN_REGISTERS = describe(ReturnRegisters.class);
     public static final ClassDesc FLOATS = describe(Floats.class);
     public static final ClassDesc VECTOR_MATH = describe(VectorMath.class);
+    public static final ClassDesc NUMBERS = describe(Numbers.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -129,6 +131,11 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember STRING_ENDS_WITH = new RuntimeMember(
             CD_String, "endsWith", MethodTypeDesc.of(CD_boolean, CD_String), MemberKind.INSTANCE_METHOD);
+
+    /// Implements `s.indexOf(t)` (milestone 4 design 3.6): the first index of `t`, or `-1`, which the lowering turns
+    /// into `None`.
+    public static final RuntimeMember STRING_INDEX_OF =
+            new RuntimeMember(CD_String, "indexOf", MethodTypeDesc.of(CD_int, CD_String), MemberKind.INSTANCE_METHOD);
 
     public static final RuntimeMember STRINGS_SUBSTRING = new RuntimeMember(
             STRINGS, "substring", MethodTypeDesc.of(CD_String, CD_String, CD_int, CD_int), MemberKind.STATIC_METHOD);
@@ -281,6 +288,14 @@ public final class CompilerRuntime {
     public static final RuntimeMember VECTOR_MATH_NORMALIZED_4 =
             vectorMath("normalized4", RETURN_REGISTERS, CD_float, CD_float, CD_float, CD_float);
 
+    /// `i32.parse(s)` and `f32.parse(s)` (milestone 4 design 3.6): the registers first, then the text, returning
+    /// the tag of the `Option`.
+    public static final RuntimeMember NUMBERS_PARSE_I32 = new RuntimeMember(
+            NUMBERS, "parseI32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember NUMBERS_PARSE_F32 = new RuntimeMember(
+            NUMBERS, "parseF32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -369,7 +384,10 @@ public final class CompilerRuntime {
                             RETURN_REGISTERS_TAKE_REFERENCE,
                             VECTOR_MATH_NORMALIZED_2,
                             VECTOR_MATH_NORMALIZED_3,
-                            VECTOR_MATH_NORMALIZED_4),
+                            VECTOR_MATH_NORMALIZED_4,
+                            STRING_INDEX_OF,
+                            NUMBERS_PARSE_I32,
+                            NUMBERS_PARSE_F32),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -395,7 +413,8 @@ public final class CompilerRuntime {
             JavaConversions.class,
             ExceptionMapping.class,
             ReturnRegisters.class,
-            VectorMath.class);
+            VectorMath.class,
+            Numbers.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =

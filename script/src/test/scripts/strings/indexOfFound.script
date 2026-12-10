@@ -1,0 +1,13 @@
+// `s.indexOf(t)` is `Some` of the code-unit index of the first occurrence of `t` in `s`.
+fn show(found: Option<i32>) -> string {
+    return match found { Some(index) => "Some(${index})", None => "None" };
+}
+{
+    let s = "banana";
+    print(show(s.indexOf("an"))); // expect: Some(1)
+    print(show(s.indexOf("a"))); // expect: Some(1)
+    print(show(s.indexOf("b"))); // expect: Some(0)
+    print(show(s.indexOf("banana"))); // expect: Some(0)
+    print(show("a😀b".indexOf("b"))); // expect: Some(3)
+    print(s.indexOf("na") == Some(2)); // expect: true
+}

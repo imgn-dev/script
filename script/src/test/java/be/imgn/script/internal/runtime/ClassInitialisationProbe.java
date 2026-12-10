@@ -13,6 +13,7 @@ import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
+import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -53,8 +54,9 @@ public final class ClassInitialisationProbe {
     /// variable updated field by field (milestone 4 design 5, 10.4), then matches the warm-up runs: on a sum type's
     /// tags, on sparse `i32` literals and ranges with a shared guard, with a struct value, an `if let` with a
     /// struct pattern, and on `f32` and `string` values (design 7.7), and runs the operations of the built-in
-    /// structs and prints their text form (design 7.9); paths 2 to 5 end with the traps of host functions, from the
-    /// warm-up's shapes and from the new ones. Path 6 calls the declared class [ProbeGadget]
+    /// structs and prints their text form (design 7.9), and matches the `Option`s of `indexOf` and `parse` on both
+    /// paths (design 3.6); paths 2 to 5 end with the traps of host functions, from the warm-up's shapes and from
+    /// the new ones. Path 6 calls the declared class [ProbeGadget]
     /// (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of
     /// mapped calls with a `string` error and an error of a declared class, and matches of its nested types by type
     /// and by enum constant, design 7.7); paths 7 to 10 end with its traps: an exception no mapping covers, a
@@ -164,6 +166,13 @@ public final class ClassInitialisationProbe {
                     print("${product.normalized()} ${vec2(0.0, 0.0).normalized()} ${unit}");
                     let turned = (turn * near).conjugate().rotate(product);
                     print("${product.dot(product)} ${product.cross(vec3(0.0, 0.0, 1.0))} ${turned}");
+                    let at = match "probe".indexOf("ob") { Some(i) => i, None => -1 };
+                    let missing = match "probe".indexOf("x") { Some(i) => i, None => -1 };
+                    let number = match i32.parse("-34") { Some(n) => n, None => 0 };
+                    let notNumber = match i32.parse("3x") { Some(n) => n, None => 0 };
+                    let real = match f32.parse("1.5e1") { Some(x) => x, None => 0.0 };
+                    let notReal = match f32.parse("1.") { Some(x) => x, None => -1.0 };
+                    print("${at} ${missing} ${number} ${notNumber} ${real} ${notReal}");
                 }
                 if path == 2 { host.fail(); }
                 if path == 3 { print(host.nothing()); }
@@ -240,7 +249,8 @@ public final class ClassInitialisationProbe {
     /// the struct a method returns, the count of the struct an operator definition returns, then the results of the
     /// matches and the binding of the `if let`, then those of the `f32` and `string` matches, then the text
     /// forms of the results of vector operations: component-wise ones, `slerp` on its four paths, `normalized` of
-    /// each size, a zero vector's included, and the other methods.
+    /// each size, a zero vector's included, and the other methods; then the `Option`s of `indexOf`, `i32.parse` and
+    /// `f32.parse`, read by `match`es.
     private static final List<String> PATH_1_STRUCT_OUTPUT = List.of(
             "3 0.25 n true",
             "3 n",
@@ -254,7 +264,8 @@ public final class ClassInitialisationProbe {
             "quat(0.0, 0.0, 0.24740398, 0.9689125) quat(0.0, 0.0, 0.24740398, 0.9689125)",
             "quat(0.0, 0.0, 0.0050000628, 0.99998754) quat(0.0, 0.0, 0.0050000628, 0.99998754)",
             "vec3(0.42399916, 0.8479983, 0.31799936) vec2(0.0, 0.0) vec4(0.2, 0.4, 0.4, 0.8)",
-            "22.25 vec3(4.0, -2.0, 0.0) vec3(4.455164, 0.389246, 1.5)");
+            "22.25 vec3(4.0, -2.0, 0.0) vec3(4.455164, 0.389246, 1.5)",
+            "2 -1 -34 0 15.0 -1.0");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(
@@ -370,6 +381,7 @@ public final class ClassInitialisationProbe {
                 randomIntegers(results, random, i, j);
             }
         }
+        numbers(results, registers);
         for (var s : STRINGS) {
             for (var t : STRINGS) {
                 strings(results, s, t);
@@ -564,6 +576,21 @@ public final class ClassInitialisationProbe {
         }
     }
 
+    /// Parses each of the strings as an `i32` and as an `f32`, and the text forms of the extreme `i32` and `f32`
+    /// values.
+    private static void numbers(List<Object> results, ReturnRegisters registers) {
+        for (var s : STRINGS) {
+            results.add(Numbers.parseI32(registers, s));
+            results.add(Numbers.parseF32(registers, s));
+        }
+        for (var i : INTEGERS) {
+            results.add(Numbers.parseI32(registers, TextForms.of(i)));
+        }
+        for (var x : FLOATS) {
+            results.add(Numbers.parseF32(registers, TextForms.of(x)));
+        }
+    }
+
     private static void strings(List<Object> results, String s, String t) {
         results.add(s.length());
         results.add(s.hashCode());
@@ -572,6 +599,7 @@ public final class ClassInitialisationProbe {
         results.add(s.startsWith(t));
         results.add(s.endsWith(t));
         results.add(Strings.contains(s, t));
+        results.add(s.indexOf(t));
         results.add(Strings.trim(s));
         results.add(Strings.concat(s, t));
         results.add(Strings.equalsNullable(s, t));

@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.VectorMath;
 import java.lang.reflect.Method;
@@ -50,6 +51,18 @@ class CompilerRuntimeTest {
                         CompilerRuntime.VECTOR_MATH_NORMALIZED_3,
                         CompilerRuntime.VECTOR_MATH_NORMALIZED_4);
         assertThat(CompilerRuntime.operandClasses()).contains(VectorMath.class);
+    }
+
+    /// `i32.parse` and `f32.parse` call `Numbers`, an operand class, and `s.indexOf(t)` calls `String.indexOf`
+    /// (milestone 4 design 3.6, 10.2).
+    @Test
+    void theParsersAndIndexOfAreListed() {
+        assertThat(CompilerRuntime.members())
+                .contains(
+                        CompilerRuntime.NUMBERS_PARSE_I32,
+                        CompilerRuntime.NUMBERS_PARSE_F32,
+                        CompilerRuntime.STRING_INDEX_OF);
+        assertThat(CompilerRuntime.operandClasses()).contains(Numbers.class);
     }
 
     private static String describe(Method method) {
