@@ -27,8 +27,10 @@ import org.jspecify.annotations.Nullable;
 /// - `string s` on a `string` column, and a type pattern naming the column's class or a supertype of it, are
 ///   wildcards.
 /// - Alternatives that bind no name and either have an irrefutable branch or list a complete set of constructors
-///   with irrefutable arguments are the true wildcard (plan refinement 7: `null | _` on a `T?` column, `true |
-///   false`), so that their expansion costs nothing. Which alternatives qualify is found once, by [#add].
+///   with irrefutable arguments (type patterns that cover every cell of a class column included) are the true
+///   wildcard (plan refinement 7: `null | _` on a `T?` column, `true | false`, `Circle _ | Square _` on a sealed
+///   `Shape` of those two), so that their expansion costs nothing. Which alternatives qualify is found once, by
+///   [#add].
 ///
 /// [#add] recurses once per level of a pattern; patterns follow the levels of their types, so the nesting limit of
 /// types bounds it.
@@ -110,8 +112,8 @@ final class PatternHeads {
         return patterns;
     }
 
-    /// Returns a type pattern on a column: a wildcard if every value of the column is of the tested class, else a
-    /// test of that class.
+    /// Returns a type pattern on a column: a wildcard if every value of the column is of the tested class, else the
+    /// cell of that class, which covers the cells of its subclasses ([ClassCells]).
     private static Head typeTestHead(BoundPattern.TypeTest test, Type column) {
         var columnClass = switch (column) {
             case JavaClassType(var declaredClass) -> declaredClass.javaClass();
@@ -121,7 +123,7 @@ final class PatternHeads {
         if (columnClass != null && test.type().javaClass().isAssignableFrom(columnClass)) {
             return WILDCARD;
         }
-        return new Head.Constructed(new Constructor.ClassTest(test.type()), List.of());
+        return new Head.Constructed(new Constructor.Cell(test.type()), List.of());
     }
 
     /// Adds `pattern`, a whole pattern on a column of type `column`, finding which of its alternatives are read as
@@ -145,7 +147,7 @@ final class PatternHeads {
             argumentsIrrefutable &= argument.irrefutable();
             bindsName |= argument.bindsName();
         }
-        var irrefutable = argumentsIrrefutable && columns.completeSet(List.of(constructor), column) != null;
+        var irrefutable = argumentsIrrefutable && columns.coverEveryValue(List.of(constructor), column);
         return new Facts(irrefutable, bindsName, argumentsIrrefutable ? constructor : null);
     }
 
@@ -162,7 +164,7 @@ final class PatternHeads {
                 constructors.add(constructor);
             }
         }
-        var irrefutable = anyIrrefutable || columns.completeSet(constructors, column) != null;
+        var irrefutable = anyIrrefutable || columns.coverEveryValue(constructors, column);
         if (irrefutable && !bindsName) {
             wildcardAlternatives.add(alternatives);
         }

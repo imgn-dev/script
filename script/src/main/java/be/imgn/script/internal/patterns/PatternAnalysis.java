@@ -2,6 +2,7 @@ package be.imgn.script.internal.patterns;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.java.ClassLookup;
 import be.imgn.script.internal.semantics.BoundArm;
 import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
@@ -44,23 +45,29 @@ public final class PatternAnalysis {
     /// The diagnostics of the match being analysed, reported once its analysis completes.
     private final List<PendingReport> pending = new ArrayList<>();
 
-    private PatternAnalysis(DiagnosticBag diagnostics, EnumConstants enumConstants, PatternBudget budget) {
+    private PatternAnalysis(
+            DiagnosticBag diagnostics, EnumConstants enumConstants, ClassLookup classes, PatternBudget budget) {
         this.diagnostics = diagnostics;
-        this.columns = new Columns(enumConstants);
+        this.columns = new Columns(enumConstants, classes);
         this.budget = budget;
     }
 
     /// Analyses the matches of `roots`, the statements of a module or snippet (a function's body as a block
-    /// statement), reporting to `diagnostics`, and returns their results.
+    /// statement), reporting to `diagnostics`, and returns their results. `classes` gives the classes the engine
+    /// declares, through which the sealed hierarchies of class columns are closed ([ClassCells]).
     public static PatternResults analyse(
-            List<BoundStatement> roots, EnumConstants enumConstants, DiagnosticBag diagnostics) {
-        return analyse(roots, enumConstants, diagnostics, new PatternBudget());
+            List<BoundStatement> roots, EnumConstants enumConstants, ClassLookup classes, DiagnosticBag diagnostics) {
+        return analyse(roots, enumConstants, classes, diagnostics, new PatternBudget());
     }
 
-    /// Analyses as [#analyse(List, EnumConstants, DiagnosticBag)] does, within `budget`.
+    /// Analyses as [#analyse(List, EnumConstants, ClassLookup, DiagnosticBag)] does, within `budget`.
     static PatternResults analyse(
-            List<BoundStatement> roots, EnumConstants enumConstants, DiagnosticBag diagnostics, PatternBudget budget) {
-        var analysis = new PatternAnalysis(diagnostics, enumConstants, budget);
+            List<BoundStatement> roots,
+            EnumConstants enumConstants,
+            ClassLookup classes,
+            DiagnosticBag diagnostics,
+            PatternBudget budget) {
+        var analysis = new PatternAnalysis(diagnostics, enumConstants, classes, budget);
         for (var site : sitesOf(roots)) {
             analysis.analyseSite(site);
         }

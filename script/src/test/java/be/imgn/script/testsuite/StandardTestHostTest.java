@@ -21,6 +21,22 @@ class StandardTestHostTest {
                 .isNotSameAs(TestEngines.forDirectives(directive));
     }
 
+    /// `Triangle` is declared only on request: the standard engine leaves it out, and a class directive naming it,
+    /// without options, declares it.
+    @Test
+    void aFixtureDeclaredOnRequestNeedsAClassDirective() {
+        var program = "print(new Triangle(3).size()); // expect: 3";
+
+        var standard = StandardTestHost.run(parse(program));
+        var onRequest = StandardTestHost.run(parse("// setup: class Triangle\n" + program));
+
+        assertThat(standard.diagnostics())
+                .extracting(diagnostic -> diagnostic.message())
+                .containsExactly("unknown type 'Triangle'");
+        assertThat(onRequest.diagnostics()).isEmpty();
+        assertThat(onRequest.output()).containsExactly("3");
+    }
+
     @Test
     void aSnippetSectionCannotPrintAJavaObject() {
         var script = parse("""

@@ -1,0 +1,11 @@
+// When the engine declares every class a sealed interface permits, an arm for each covers every value.
+// setup: class Triangle
+fn size(shape: Shape) -> i32 {
+    return match shape {
+        Circle circle => circle.size(),
+        Square square => square.size(),
+        Triangle triangle => triangle.size(),
+    };
+}
+print(size(new Triangle(3)));
+let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'

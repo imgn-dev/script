@@ -1,5 +1,6 @@
 package be.imgn.script.internal.patterns;
 
+import be.imgn.script.internal.java.ClassLookup;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.patterns.Constructor.Interval;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -32,7 +33,8 @@ import org.jspecify.annotations.Nullable;
 /// | the type of `null`           | `null`                                           |
 /// | `i32`                        | intervals covering every value                   |
 /// | declared Java enum           | every constant, if scripts can see every one     |
-/// | `f32`, `string`, classes     | never: a wildcard is needed                      |
+/// | declared Java class          | its cells ([ClassCells]), given a type pattern   |
+/// | `f32`, `string`, opaque type | never: a wildcard is needed                      |
 final class Columns {
 
     static final Constructor SINGLE = new Constructor.Single();
@@ -42,12 +44,14 @@ final class Columns {
     private static final Constructor TRUE = new Constructor.BoolValue(true);
 
     private final EnumConstants enumConstants;
+    private final ClassCells classCells;
 
     /// The constants of each enum met so far, the visible ones, or `null` when scripts cannot see every one.
     private final Map<DeclaredClass, @Nullable List<Constructor>> enumSets = new HashMap<>();
 
-    Columns(EnumConstants enumConstants) {
+    Columns(EnumConstants enumConstants, ClassLookup classes) {
         this.enumConstants = enumConstants;
+        this.classCells = new ClassCells(classes);
     }
 
     /// Returns the types of the arguments of `constructor` on a column of type `column`: the fields of a struct or
@@ -72,7 +76,8 @@ final class Columns {
 
     /// Returns the constructors to specialise by when `present`, the distinct constructors at the head of a column
     /// of type `column`, form a complete set, in the order witnesses are searched; or `null` if they do not. The
-    /// intervals of an `i32` column are split into disjoint ones.
+    /// intervals of an `i32` column are split into disjoint ones. A column of a Java class that is not an enum is
+    /// split into its cells, which always form a complete set, once a type pattern names a class there.
     @Nullable
     List<Constructor> completeSet(Collection<Constructor> present, Type column) {
         if (present.isEmpty()) {
@@ -84,9 +89,51 @@ final class Columns {
             case SumType _, OptionType _, ResultType _ -> completeVariantSet(present, column);
             case NullableType _ -> present.size() == 2 ? List.of(NULL, NON_NULL) : null;
             case NullType _ -> List.of(NULL);
-            case JavaClassType(var declaredClass) -> completeEnumSet(present, declaredClass);
+            case JavaClassType(var declaredClass) ->
+                declaredClass.javaClass().isEnum()
+                        ? completeEnumSet(present, declaredClass)
+                        : cellsOf(present, declaredClass).constructors();
             default -> null;
         };
+    }
+
+    /// Returns whether the constructors `present` together match every value of a column of type `column`: they
+    /// form a complete set or, on a column of a Java class, their type patterns cover every cell.
+    boolean coverEveryValue(Collection<Constructor> present, Type column) {
+        if (column instanceof JavaClassType(var declaredClass)
+                && !declaredClass.javaClass().isEnum()) {
+            return !present.isEmpty() && cellsOf(present, declaredClass).coveredBy(classesOf(present));
+        }
+        return completeSet(present, column) != null;
+    }
+
+    /// Returns the cells to specialise by for a row whose head is `typeTest`, a type pattern on a column of type
+    /// `column` whose matrix has the constructors `present` at its head: the cells the pattern covers or may
+    /// match. Returns `null` on a column of an opaque type, whose one cell only a wildcard covers (design 4.6):
+    /// there a type pattern may match the cell and covers nothing.
+    @Nullable
+    List<Constructor> cellsMatchedBy(Constructor.Cell typeTest, Collection<Constructor> present, Type column) {
+        if (!(column instanceof JavaClassType(var declaredClass))) {
+            return null;
+        }
+        var named = new ArrayList<Constructor>(present);
+        named.add(typeTest);
+        return cellsOf(named, declaredClass).matchedBy(typeTest.cls());
+    }
+
+    private ClassCells.Cells cellsOf(Collection<Constructor> present, DeclaredClass column) {
+        return classCells.of(column, classesOf(present));
+    }
+
+    /// Returns the classes the type patterns among `constructors` name, in order.
+    private static List<DeclaredClass> classesOf(Collection<Constructor> constructors) {
+        var classes = new ArrayList<DeclaredClass>();
+        for (var constructor : constructors) {
+            if (constructor instanceof Constructor.Cell(var cls)) {
+                classes.add(cls);
+            }
+        }
+        return classes;
     }
 
     private static @Nullable List<Constructor> completeBuiltinSet(Collection<Constructor> present, BuiltinType column) {

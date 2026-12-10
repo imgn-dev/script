@@ -16,7 +16,8 @@ import org.jspecify.annotations.Nullable;
 /// [allowerased] [map m: E, ...]`.
 ///
 /// Words are separated by one space, and the items of a list by a comma and a space. Each option may appear once,
-/// in any order, and at least one must appear, since a directive without options would change nothing. `map`
+/// in any order, and at least one must appear, since a directive without options would change nothing, but for a
+/// fixture declared only on request, which such a directive declares with default options (`Triangle`). `map`
 /// maps exception fixture classes to results (milestone 3 design 6.2), for every method of a name (`new` for the
 /// constructors) or for one method or constructor, named with its parameter types: `pick(String)`. Member names
 /// are checked by the engine when it declares the class.
@@ -73,7 +74,7 @@ final class ClassDirectiveParser {
         while (nextWord < words.length) {
             option();
         }
-        if (options.isEmpty()) {
+        if (options.isEmpty() && !FixtureClasses.isOnRequest(fixture)) {
             throw new TestScriptException("line " + line + ": a setup class directive needs at least one option, or "
                     + "it would change nothing: // " + comment);
         }

@@ -23,13 +23,14 @@ import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.StringJoiner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/// The usefulness algorithm on the matrices of each type of column of milestone 4 design 4.6 but classes, which
-/// only get a sound approximation: exhaustiveness (E0269 and its witness), reachability (W0004), the refutability
+/// The usefulness algorithm on the matrices of each type of column of milestone 4 design 4.6, the cells of Java
+/// classes included: exhaustiveness (E0269 and its witness), reachability (W0004), the refutability
 /// of `if let` (E0247) and the budgets (E0276). Diagnostics are described as `code message @text`, `text` being the
 /// source they are reported on.
 class UsefulnessTest {
@@ -91,7 +92,7 @@ class UsefulnessTest {
                 "Entity? ~ null | _ => 1 ~ ",
                 "Entity? ~ null | Entity _ => 1 ~ ",
                 "Entity ~ Hero h => 1, Entity _ => 2 ~ ",
-                "Entity ~ Hero h => 1 ~ '_'",
+                "Entity ~ Hero h => 1 ~ 'Entity _'",
                 "Option<Entity?> ~ Some(e) => 1, None => 2 ~ ",
                 "Option<Entity?> ~ Some(Entity e) => 1, None => 2 ~ 'Some(null)'",
                 "Option<Entity?> ~ Some(null) => 1, None => 2 ~ 'Some(Entity _)'",
@@ -253,7 +254,7 @@ class UsefulnessTest {
             columns.add(BuiltinType.BOOL);
             row.add(new BoundPattern.BoolLiteral(true, span));
         }
-        var types = new Columns(enumClass -> List.of());
+        var types = new Columns(enumClass -> List.of(), javaClass -> Optional.empty());
         var unlimited = new PatternBudget(Long.MAX_VALUE / 4, Long.MAX_VALUE / 2);
         var usefulness = new Usefulness(new PatternHeads(types), types, unlimited);
         var answers = new ArrayList<Object>();
@@ -266,6 +267,112 @@ class UsefulnessTest {
         thread.join();
 
         assertThat(answers).containsExactly(false);
+    }
+
+    /// A column of a Java class is split into cells (design 4.6): its class's own, those of the classes its type
+    /// patterns name below it, and those of the permitted subclasses of sealed classes when every one is declared.
+    /// A `match` must cover every cell; the first one it misses is the witness. An open class or interface keeps a
+    /// cell of its own, as does a sealed class that is not abstract, and a sealed type that permits a class the
+    /// engine does not declare (`Pin` stands for a record declared as a struct).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "Entity ~ Hero h => 1, Named n => 2, Entity _ => 3 ~ ",
+                "Entity ~ Hero h => 1, Named n => 2 ~ 'Entity _'",
+                "Entity ~ Monster m => 1, Hero h => 2 ~ 'Entity _'",
+                "Named ~ Monster m => 1 ~ 'Named _'",
+                "Shape ~ Circle c => 1, Square s => 2, Triangle t => 3 ~ ",
+                "Shape ~ Circle c => 1 ~ 'Square _'",
+                "Shape ~ Circle _ | Square _ | Triangle _ => 1 ~ ",
+                "Shape ~ Square s => 1, Circle c => 2 ~ 'Triangle _'",
+                "Token ~ Coin c => 1 ~ 'Token _'",
+                "Token ~ Coin c => 1, Token t => 2 ~ ",
+                "Vehicle ~ Car c => 1, Raft r => 2, Yacht y => 3 ~ ",
+                "Vehicle ~ Car c => 1, Boat b => 2 ~ ",
+                "Vehicle ~ Car c => 1, Raft r => 2 ~ 'Yacht _'",
+                "Vehicle ~ Raft r => 1, Yacht y => 2 ~ 'Car _'",
+                "Marker ~ Flag f => 1 ~ 'Marker _'",
+                "Hero? ~ null | Hero _ => 1 ~ ",
+                "Shape? ~ null => 1, Circle c => 2, Square s => 3 ~ 'Triangle _'",
+                "Shape? ~ Circle c => 1, Square s => 2, Triangle t => 3 ~ 'null'",
+                "Option<Shape> ~ None => 1, Some(Circle c) => 2, Some(Square s) => 3, Some(Triangle t) => 4 ~ ",
+                "Option<Entity?> ~ Some(Hero h) => 1, Some(null) => 2, None => 3 ~ 'Some(Entity _)'",
+            })
+    void aMatchOnAJavaClassCoversEveryCell(String type, String arms, String missing) {
+        check(match(type, arms), CellFixtures.everyClass());
+
+        assertThat(diagnostics)
+                .containsExactlyElementsOf(missing == null ? List.of() : List.of(notExhaustive(missing)));
+    }
+
+    /// A sealed type that permits a class the engine does not declare keeps a cell of its own, whose witness is the
+    /// sealed type: the closure stops there.
+    @Test
+    void anUndeclaredPermittedClassKeepsTheSealedTypesCell() {
+        var arms = "Circle c => 1, Square s => 2";
+
+        check("fn f(x: Shape) -> i32 { return match x { " + arms + " }; }", CellFixtures.shapesWithoutTriangle());
+
+        assertThat(diagnostics).containsExactly(notExhaustive("Shape _"));
+    }
+
+    /// A type pattern is unreachable when every cell it covers or may match is covered by the arms before it. A row
+    /// that only may match a cell (an interface that an unknown subclass may implement) never covers it, so a
+    /// warning may be missed (`Named m` after `Named n`), never a false one given.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "Entity ~ Hero h => 1, Named n => 2, Entity _ => 3 ~ ",
+                "Entity ~ Named n => 1, Monster m => 2, _ => 3 ~ Monster m",
+                "Entity ~ Monster m => 1, Named n => 2, _ => 3 ~ ",
+                "Entity ~ Named n => 1, Named m => 2, _ => 3 ~ ",
+                "Entity ~ Hero h => 1, Monster m => 2, Entity _ => 3, Hero _ => 4 ~ Hero _",
+                "Shape ~ Circle c => 1, Square s => 2, Triangle t => 3, _ => 4 ~ _",
+                "Token ~ Coin c => 1, Token t => 2, _ => 3 ~ _",
+                "Vehicle ~ Boat b => 1, Raft r => 2, _ => 3 ~ Raft r",
+                "Vehicle ~ Raft r => 1, Yacht y => 2, Boat b => 3, _ => 4 ~ Boat b",
+                "Marker ~ Flag f => 1, _ => 2 ~ ",
+                "Shape ~ Circle c => 1, Named n => 2, _ => 3 ~ Named n",
+                "Option<Shape> ~ Some(Circle c) => 1, Some(Circle d) => 2, _ => 3 ~ Some(Circle d)",
+            })
+    void aTypePatternThatIsCoveredIsUnreachable(String type, String arms, String unreachable) {
+        check(match(type, arms), CellFixtures.everyClass());
+
+        assertThat(diagnostics)
+                .containsExactlyElementsOf(unreachable == null ? List.of() : List.of(UNREACHABLE + unreachable));
+    }
+
+    /// An `if let` whose type patterns cover every cell cannot fail.
+    @Test
+    void anIfLetOfTypePatternsCoveringEveryCellCannotFail() {
+        check(
+                "fn f(x: Shape) { if let Circle _ | Square _ | Triangle _ = x { } if let Circle c = x { } }",
+                CellFixtures.everyClass());
+
+        assertThat(diagnostics)
+                .containsExactly("E0247 'if let' needs a pattern that can fail; this one matches every value of type "
+                        + "'Shape' @x");
+    }
+
+    /// A column of an opaque type has one cell, which only a wildcard covers (design 4.6): a type pattern there
+    /// covers nothing, so the rows after it are reachable and a wildcard is needed.
+    @Test
+    void onAnOpaqueColumnOnlyAWildcardCovers() {
+        var span = SourceSpan.emptyAt(0);
+        var column = List.<Type>of(TypeFixtures.OBJECT_TYPE);
+        List<BoundPattern> entityRow = List.of(new BoundPattern.TypeTest(ENTITY, null, span));
+        List<BoundPattern> heroRow = List.of(new BoundPattern.TypeTest(HERO, null, span));
+        var types = new Columns(enumClass -> List.of(), GLOBALS.javaClasses());
+        var usefulness = new Usefulness(new PatternHeads(types), types, new PatternBudget());
+        var matrix = new PatternMatrix(column, List.of(entityRow));
+
+        assertThat(usefulness.isUseful(matrix, heroRow)).isTrue();
+        assertThat(usefulness.isUseful(matrix, entityRow)).isTrue();
+        assertThat(usefulness.missingValue(matrix))
+                .extracting(Witness::toPattern)
+                .isEqualTo("_");
     }
 
     /// A module whose function `name` matches a struct of `fieldCount` fields of type `Option<bool>`, each with the
@@ -294,10 +401,14 @@ class UsefulnessTest {
     }
 
     private BoundModule check(String text) {
+        return check(text, GLOBALS);
+    }
+
+    private BoundModule check(String text, GlobalScope scope) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
         var syntax = Parser.parse(source, Lexer.tokenize(source, bag), bag);
-        var module = Checker.check(syntax, "test", GLOBALS, bag);
+        var module = Checker.check(syntax, "test", scope, bag);
         diagnostics = describe(bag.diagnostics(), text);
         return module;
     }
@@ -309,7 +420,7 @@ class UsefulnessTest {
         }
         var text = module.source().text();
         var bag = new DiagnosticBag(module.source());
-        var results = PatternAnalysis.analyse(roots, enumClass -> List.of(), bag, budget);
+        var results = PatternAnalysis.analyse(roots, enumClass -> List.of(), GLOBALS.javaClasses(), bag, budget);
         diagnostics = describe(bag.diagnostics(), text);
         return new Reanalysis(results, budget);
     }

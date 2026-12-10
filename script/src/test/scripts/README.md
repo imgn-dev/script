@@ -108,10 +108,11 @@ test. The fixtures are:
 | `callingBack() -> Failing`  | a `Failing` whose `callBack(module, function)` calls that exported function of the VM, without arguments |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
-under their simple names. They are small and deterministic. Scripts reach their objects through `// setup: object`,
-host functions and `new`, and use their members. A class marked *unmarked* is outside the package's `@NullMarked`
-scope (it carries `@NullUnmarked`), so the reference types of its members are nullable; in the others they are
-non-null unless annotated `@Nullable`.
+under their simple names, except those marked as declared only on request, which an engine declares only when a
+`// setup: class` directive names them. They are small and deterministic. Scripts reach their objects through
+`// setup: object`, host functions and `new`, and use their members. A class marked *unmarked* is outside the
+package's `@NullMarked` scope (it carries `@NullUnmarked`), so the reference types of its members are nullable; in
+the others they are non-null unless annotated `@Nullable`.
 
 | Class                        | What it is                                                                 |
 |------------------------------|----------------------------------------------------------------------------|
@@ -132,13 +133,23 @@ non-null unless annotated `@Nullable`.
 | `GameException`              | a declared exception class (milestone 3 design 6.2), `GameException(string message, int code)`, `code()`, `reason()` (the message); its undeclared subclasses `NotFoundException` (code 404) and `RuleException` (code 400) are mapped by `map` options, as are the undeclared `BadInputException` (with a message), `QuietException` (without one) and `GarbledException` (whose `getMessage()` throws) |
 | `Quests`                     | members that throw, for `map` options: `Quests(int level)` (`RuleException` unless positive), `level()`, static `parse(string) -> int` (`QuietException` for `""`, `BadInputException` `not a number: TEXT`), `find(string) -> string` (`the dragon's lair` for `dragon`, `RuleException` for `king`, `NotFoundException` `no quest named NAME` otherwise), `hero(string) -> Hero` (`NotFoundException` for `""`), `launch(int)` (`RuleException` `cannot launch at N` below 0, `QuietException` at 0, the unmapped `IllegalStateException` above 100), `launched() -> string` (the steps launched, separated by `, `), `pick(int) -> string` and `pick(string) -> string` (`quest X`; `BadInputException` for a negative index or `""`), `riddle(string) -> string` (`riddle NAME`; `GarbledException` for `""`) |
 | `Strongbox`                  | an abstract class with a public constructor, `locked() -> Strongbox` (holding `gold`), `contents()`; its package-private superclass `StrongboxBase` has a public `combination()` and a static `CODE`, neither visible |
+| `Shape`                      | a sealed interface permitting the final classes `Circle`, `Square` and `Triangle`, without members of its own; the standard engine does not declare `Triangle`, so a `match` over a `Shape` needs a catch-all unless the file declares it |
+| `Circle`                     | a final `Shape`: `Circle(int size)`, `size()` |
+| `Square`                     | a final `Shape`: `Square(int size)`, `size()` |
+| `Token`                      | a sealed class that is not abstract, permitting `Coin`: `Token(int value)`, `value()`; a token may be a plain `Token` |
+| `Coin`                       | a final `Token`: `Coin(int value)` |
+| `Marker`                     | a sealed interface permitting the final class `Flag` and the record `Pin`, without members of its own |
+| `Flag`                       | a final `Marker`: `Flag(string label)`, `label()` |
+| `Pin`                        | a record `Pin(int x, int y)` implementing `Marker`, declared as a class |
+| `Triangle`                   | a final `Shape`: `Triangle(int size)`, `size()`; declared **only on request**, by `// setup: class Triangle` |
 
 **Class directives.** `// setup: class CLASS [as NAME] [expose m, ...] [hide m, ...] [nullable m, ...]
 [nonnull m, ...] [nullmarked] [allowerased] [map m: E, ...]` gives the file an engine of its own, which declares the
 fixture class `CLASS` with these options (`ClassDeclaration`'s `name`, `expose`, `hide`, `nullable`, `nonNull`,
 `nullMarked`, `allowErasedParameters` and `mapException`) and every other fixture class as the standard engine does.
 Words are separated by one space and list items by a comma and a space; each option appears at most once, and at
-least one appears. Class directives come before every section, every other setup directive and all code, at most one
+least one appears, except for a fixture declared only on request: `// setup: class Triangle` alone declares it with
+default options. Class directives come before every section, every other setup directive and all code, at most one
 per class. A class renamed with `as` goes by its new name in scripts and in the file's other directives. A
 declaration the engine rejects (an unknown member name, a name taken) fails the test.
 `map member: ExceptionFixture, ...` maps one of the exception fixtures (`GameException`, `NotFoundException`,

@@ -1,0 +1,7 @@
+// A sealed class that is not abstract has instances of its own, which no arm for its subclasses covers.
+fn worth(token: Token) -> i32 {
+    return match token { // expect error E0269: this 'match' does not cover every value: missing case 'Token _'
+        Coin coin => coin.value(),
+    };
+}
+print(worth(new Coin(5)));

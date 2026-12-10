@@ -5,10 +5,10 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// The engines test files run on (milestone 3 plan, amendments 15 and 29). Every engine declares each fixture class
-/// of [FixtureClasses]. The **standard engine**, which declares them with default options, is built once per test run
-/// and shared by every file without `// setup: class` directives; a file with such directives gets an engine of its
-/// own, which declares the classes those directives name with their options, and the others as the standard engine
-/// does.
+/// of [FixtureClasses], but those declared only on request, which it declares only when a directive names them. The
+/// **standard engine**, which declares them with default options, is built once per test run and shared by every
+/// file without `// setup: class` directives; a file with such directives gets an engine of its own, which declares
+/// the classes those directives name with their options, and the others as the standard engine does.
 final class TestEngines {
 
     private static @Nullable Engine standard;
@@ -37,6 +37,9 @@ final class TestEngines {
             var directive = directives.stream()
                     .filter(candidate -> candidate.fixture().equals(fixture))
                     .findFirst();
+            if (directive.isEmpty() && FixtureClasses.isOnRequest(fixture)) {
+                continue;
+            }
             try {
                 directive.ifPresentOrElse(
                         options -> builder.declareClass(fixture, options::configure),

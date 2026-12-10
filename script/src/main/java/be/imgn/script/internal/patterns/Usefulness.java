@@ -98,9 +98,10 @@ final class Usefulness {
     }
 
     /// Returns the frame of the problem of `row`, which has a column, against `matrix`, which has a row: by the
-    /// head of the row, alternatives are tried in turn, a constructor specialises both, and a wildcard specialises
-    /// by every constructor of the column when the matrix's head constructors form a complete set, or else goes on
-    /// with the default matrix.
+    /// head of the row, alternatives are tried in turn, a constructor specialises both, a type pattern specialises
+    /// by the cells it may match, and a wildcard specialises by every constructor of the column when the matrix's
+    /// head constructors form a complete set (the cells of a class column always do), or else goes on with the
+    /// default matrix.
     private Frame frameFor(PatternMatrix matrix, List<BoundPattern> row) {
         var type = matrix.headType();
         var head = heads.head(row.getFirst(), type);
@@ -110,12 +111,27 @@ final class Usefulness {
         var expanded = matrix.withHeadAlternativesExpanded(heads, budget);
         var present = expanded.headConstructors(heads);
         if (head instanceof Head.Constructed(var constructor, var _)) {
-            return new SpecialisingFrame(expanded, row, specialisationsOf(constructor, present));
+            return constructor instanceof Constructor.Cell typeTest
+                    ? typeTestFrame(expanded, row, typeTest, present)
+                    : new SpecialisingFrame(expanded, row, specialisationsOf(constructor, present));
         }
         var complete = columns.completeSet(present, type);
         return complete != null
                 ? new SpecialisingFrame(expanded, row, complete)
                 : new DefaultFrame(expanded, row, columns.missing(present, type));
+    }
+
+    /// Returns the frame of `row`, whose head is a type pattern, against `matrix`: on a column of a Java class, the
+    /// cells the pattern covers or may match, the row being kept in each, so that it is found unreachable only when
+    /// every cell it may match is covered (design 4.6); on a column of an opaque type, whose one cell only a
+    /// wildcard covers, the default matrix.
+    private Frame typeTestFrame(
+            PatternMatrix matrix, List<BoundPattern> row, Constructor.Cell typeTest, Collection<Constructor> present) {
+        var type = matrix.headType();
+        var cells = columns.cellsMatchedBy(typeTest, present, type);
+        return cells == null
+                ? new DefaultFrame(matrix, row, Witness.any(type))
+                : new SpecialisingFrame(matrix, row, cells);
     }
 
     /// Returns the constructors to specialise by for a row whose head is `constructor`: the disjoint intervals of
@@ -207,14 +223,22 @@ final class Usefulness {
                 var constructor = constructors.get(next++);
                 var type = matrix.headType();
                 var arity = columns.argumentTypes(constructor, type).size();
-                var specialisedRow =
-                        PatternMatrix.specialiseRow(row, constructor, arity, heads.head(row.getFirst(), type));
+                var specialisedRow = specialiseRow(constructor, arity, type);
                 if (specialisedRow != null) {
                     budget.charge(specialisedRow.size());
                     return new Problem(matrix.specialise(constructor, heads, columns, budget), specialisedRow);
                 }
             }
             return null;
+        }
+
+        /// Returns the row specialised by `constructor`. The row's head covers or may match every cell of the frame
+        /// (a wildcard, or a type pattern and the cells [Columns#cellsMatchedBy] gives), so it is kept in each.
+        private @Nullable List<BoundPattern> specialiseRow(Constructor constructor, int arity, Type type) {
+            if (constructor instanceof Constructor.Cell) {
+                return PatternMatrix.replacingHead(row, List.of());
+            }
+            return PatternMatrix.specialiseRow(row, constructor, arity, heads.head(row.getFirst(), type));
         }
 
         @Override

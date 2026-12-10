@@ -3,7 +3,7 @@ package be.imgn.script.internal.semantics;
 import java.lang.reflect.Modifier;
 
 /// Relations between the Java classes of script types that pattern matching relies on (milestone 4 design 7.7).
-final class TypeRelations {
+public final class TypeRelations {
 
     private TypeRelations() {}
 
@@ -11,7 +11,7 @@ final class TypeRelations {
     /// and neither is a subclass of the other; or one is a final class (records and enums included) that does not
     /// implement the other, an interface. Two interfaces are never disjoint, nor an interface and a class that
     /// is not final, since a subclass may implement it.
-    static boolean provablyDisjoint(Class<?> first, Class<?> second) {
+    public static boolean provablyDisjoint(Class<?> first, Class<?> second) {
         if (first.isAssignableFrom(second) || second.isAssignableFrom(first)) {
             return false;
         }

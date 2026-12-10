@@ -201,4 +201,21 @@ class FixtureClassesTest {
         assertThat(quests.pick(1)).isEqualTo("quest 1");
         assertThatThrownBy(() -> quests.pick("")).isInstanceOf(BadInputException.class);
     }
+
+    @Test
+    void sealedFixturesPermitTheirSubclasses() {
+        assertThat(Shape.class.getPermittedSubclasses())
+                .containsExactlyInAnyOrder(Circle.class, Square.class, Triangle.class);
+        assertThat(Token.class.getPermittedSubclasses()).containsExactly(Coin.class);
+        assertThat(Marker.class.getPermittedSubclasses()).containsExactlyInAnyOrder(Flag.class, Pin.class);
+        assertThat(new Circle(1).size() + new Square(2).size() + new Triangle(3).size())
+                .isEqualTo(6);
+        assertThat(new Coin(5))
+                .isInstanceOf(Token.class)
+                .extracting(Token::value)
+                .isEqualTo(5);
+        assertThat(new Token(1).getClass()).isEqualTo(Token.class);
+        assertThat(new Flag("start").label()).isEqualTo("start");
+        assertThat(new Pin(1, 2)).isInstanceOf(Marker.class).isEqualTo(new Pin(1, 2));
+    }
 }

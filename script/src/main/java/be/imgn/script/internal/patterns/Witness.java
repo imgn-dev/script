@@ -18,8 +18,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// It prints as a pattern (milestone 4 design 4.6): a struct or a variant with its relevant fields and `..`
 /// (`Outcome.Hit { critical: false, .. }`), `Outcome.Heal(_)`, `None`, `null`, `Direction.WEST`, the smallest
-/// uncovered `i32` value of an interval, and `_` for any value, `f32` and `string` values included. Printing
-/// recurses once per level of the type, which the nesting limit of types bounds.
+/// uncovered `i32` value of an interval, a cell of a Java class as `Hero _` (`Token _` for the own instances of a
+/// non-abstract sealed class; `Marker _` for a sealed type whose permitted struct record is uncovered, design 8.4),
+/// and `_` for any value, `f32` and `string` values included. Printing recurses once per level of the type, which
+/// the nesting limit of types bounds.
 ///
 /// @param constructor the constructor, or `null` for any value of the column
 /// @param type the type of the column
@@ -57,8 +59,8 @@ record Witness(@Nullable Constructor constructor, Type type, List<Witness> argum
             case Constructor.FloatValue _,
                     Constructor.FloatInterval _,
                     Constructor.StringValue _,
-                    Constructor.StringInterval _,
-                    Constructor.ClassTest _ -> "_";
+                    Constructor.StringInterval _ -> "_";
+            case Constructor.Cell(var cls) -> cls.scriptName() + " _";
         };
     }
 

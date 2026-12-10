@@ -18,6 +18,7 @@ import be.imgn.script.testsuite.fixtures.NotFoundException;
 import be.imgn.script.testsuite.fixtures.Probe;
 import be.imgn.script.testsuite.fixtures.Quests;
 import be.imgn.script.testsuite.fixtures.RuleException;
+import be.imgn.script.testsuite.fixtures.Triangle;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -280,6 +281,16 @@ class TestScriptParserTest {
         assertFails(
                 "// setup: class Hero as Champion\n// setup: object h = Hero(\"a\")\nprint(1); // expect: 1",
                 "line 2: unknown fixture class 'Hero'");
+    }
+
+    /// A fixture declared only on request needs no option: the directive is what declares it.
+    @Test
+    void aClassDirectiveOfAFixtureDeclaredOnRequestNeedsNoOption() {
+        var script = parse("// setup: class Triangle\nprint(1); // expect: 1");
+
+        assertThat(script.classDirectives())
+                .containsExactly(new ClassDirective(
+                        1, Triangle.class, null, List.of(), List.of(), List.of(), List.of(), false, false, List.of()));
     }
 
     @Test

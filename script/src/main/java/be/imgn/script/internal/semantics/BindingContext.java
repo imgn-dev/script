@@ -171,7 +171,7 @@ final class BindingContext {
     /// Analyses the patterns of every `match` and `if let` of `roots`, the statements of a module or snippet
     /// (milestone 4 design 4.6), reporting their problems, and returns the results.
     PatternResults analysePatterns(List<BoundStatement> roots) {
-        return PatternAnalysis.analyse(roots, this::visibleEnumConstants, diagnostics);
+        return PatternAnalysis.analyse(roots, this::visibleEnumConstants, javaClasses(), diagnostics);
     }
 
     void report(DiagnosticCode code, SourceSpan span, Object... arguments) {

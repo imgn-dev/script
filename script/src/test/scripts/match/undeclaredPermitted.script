@@ -1,0 +1,8 @@
+// The standard engine does not declare 'Triangle', which 'Shape' permits, so arms for the other shapes miss it.
+fn size(shape: Shape) -> i32 {
+    return match shape { // expect error E0269: this 'match' does not cover every value: missing case 'Shape _'
+        Circle circle => circle.size(),
+        Square square => square.size(),
+    };
+}
+print(size(new Circle(1)));

@@ -7,11 +7,12 @@ import be.imgn.script.internal.java.DeclaredClass;
 /// arguments, or is a wildcard.
 ///
 /// Constructors are compared with `equals`: two patterns with equal constructors match the same values at the head,
-/// except for [Interval]s, which [#covers(Constructor)] compares by inclusion.
+/// except for [Interval]s and [Cell]s, which [#covers(Constructor)] compares by inclusion.
 sealed interface Constructor {
 
     /// Returns whether every value this constructor, as the head of a pattern, matches at the head of a value built
-    /// by `other` matches it too: an interval containing `other`, or a constructor equal to it.
+    /// by `other` matches it too: an interval containing `other`, a type pattern of a supertype of a cell's
+    /// class, or a constructor equal to it.
     default boolean covers(Constructor other) {
         return equals(other);
     }
@@ -58,8 +59,14 @@ sealed interface Constructor {
     /// A range of strings, compared as [FloatInterval]s are.
     record StringInterval(String low, String high, boolean inclusive) implements Constructor {}
 
-    /// A type pattern that tests for `type` on a column whose class is not a subtype of `type`. Type patterns are
-    /// compared by the class they name, as literals are, so a column of them is never complete: a missed warning is
-    /// possible, never a false one.
-    record ClassTest(DeclaredClass type) implements Constructor {}
+    /// The cell of the declared class `cls` in a column of a Java class or interface ([ClassCells]): the instances
+    /// of `cls` that are not instances of another class of the column's `K` below it. A type pattern of `cls` that
+    /// is not a wildcard is at the head of its row as `Cell(cls)`, which covers the cell of every subtype of `cls`.
+    record Cell(DeclaredClass cls) implements Constructor {
+
+        @Override
+        public boolean covers(Constructor other) {
+            return other instanceof Cell(var otherClass) && cls.javaClass().isAssignableFrom(otherClass.javaClass());
+        }
+    }
 }

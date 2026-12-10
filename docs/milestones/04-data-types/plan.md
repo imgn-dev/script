@@ -1233,12 +1233,15 @@ class columns, sealed hierarchies, and the witnesses that name classes; add the 
 **Classes.**
 
 - `internal.patterns`:
-  - `Constructor.Cell(DeclaredClass cls)`, replacing step 13's interim `Constructor.ClassTest` (amendment 13).
-  - `ClassCells`: builds `K` and the cells of a class column (4.6 steps 1–3, sealed closure through `DeclaredClass`
-    permitted subclasses that are declared; a struct record or an undeclared class stops the closure), and
-    classifies a type pattern against a cell as covers, disjoint or may-match.
+  - `Constructor.Cell(DeclaredClass cls)`, replacing step 13's interim `Constructor.ClassTest` (amendment 13); a
+    type pattern that is not a wildcard heads its row as `Cell` of its class, which covers the cells of subtypes
+    (amendment 14).
+  - `ClassCells`: builds `K` and the cells of a class column (4.6 steps 1–3, sealed closure through the permitted
+    subclasses that the engine's `ClassLookup` declares; a struct record or an undeclared class stops the closure),
+    and classifies a type pattern against a cell as covers, disjoint or may-match.
   - `Usefulness` and `PatternMatrix` specialise class columns by cell; refinement 7 applies on them (`null | Hero _`
-    on a `Hero?` column is the true wildcard).
+    on a `Hero?` column is the true wildcard, and so are type patterns that cover every cell, through
+    `Columns.coverEveryValue`).
   - `Witness`: `Villain _` (a non-abstract sealed class as itself, a sealed type whose permitted struct record is
     uncovered as the sealed type).
 - Test fixtures (`be.imgn.script.testsuite.fixtures`), each declared by the standard engine unless stated: `Shape`
@@ -2902,3 +2905,33 @@ every value form.
     - **Tests.** `PatternBinderTest`'s binding tests ignore W0004 and E0269 (`bindingDiagnostics()`): their arms
       are written for binding, not coverage. `match/hiddenConstantNeedsWildcard` (a `match` on an enum with a hidden
       constant needs `_`) is added beyond the step's list.
+14. **Java class cells and test fixtures (step 14).**
+    - **Type patterns as cells.** A type pattern that is not a wildcard heads its row as `Constructor.Cell` of the
+      class it names; `Cell.covers` is the subtype test, so specialising the matrix of earlier rows by a cell keeps
+      exactly the rows that cover it and the wildcards. The row under test, when its head is a type pattern, is
+      specialised by the cells `ClassCells.Cells.matchedBy` gives (covers or may match) and kept in each
+      (`SpecialisingFrame` keeps every row in every cell). A wildcard row on a class column specialises by every
+      cell (`Columns.completeSet`); with no type pattern in the column it goes on with the default matrix, as
+      before, so a witness there stays `_` (or `..` in a struct).
+    - **Lookup.** `PatternAnalysis.analyse` takes the engine's `ClassLookup` (`BindingContext` gives
+      `javaClasses()`), through which `ClassCells` finds the declared permitted subclasses; they are sorted by script
+      name, since `Class.getPermittedSubclasses` gives them in no specified order. Step 26 must make sure the lookup
+      gives no struct record (design 8.4), or have `ClassCells` skip them, so that a struct record stops the
+      closure. `TypeRelations` and `provablyDisjoint` are public, for `ClassCells`.
+    - **Opaque columns.** A type pattern on an opaque type's column goes on with the default matrix
+      (`Columns.cellsMatchedBy` returns `null`): its one cell only a wildcard covers, so such a pattern covers
+      nothing and a wildcard is needed (witness `_`).
+    - **Refinement 7** reads alternatives of type patterns that cover every cell (`Circle _ | Square _ | Triangle
+      _` on a fully declared `Shape`) as the true wildcard: `PatternHeads` asks `Columns.coverEveryValue` rather
+      than whether a complete set exists, since on a class column the cells always form one.
+    - **Precision.** A type pattern that no cell admits (`Named n` on a `Shape` none of whose final classes
+      implements `Named`) is reported unreachable only after another arm: against no earlier row the algorithm
+      answers "useful" at once. A missed warning, never a false one.
+    - **Fixtures.** `Shape` has no members; `Circle`, `Square` and `Triangle` take `(int size)`; `Token(int
+      value)`, `Coin(int value)`, `Flag(String label)`, `Pin(int x, int y)`; `Pin` gets a README row too, since it
+      is in `DECLARED`. A `// setup: class` directive of a fixture declared only on request may have no option
+      (`ClassDirectiveParser`); `TestEngines` skips such a fixture unless a directive names it.
+    - **Tests beyond the step's list.** `ClassCellsTest` (`K`, the closure and the relations) and the test
+      hierarchy `CellFixtures` (the worked example, `Shape`, `Token`, a nested sealed `Vehicle`, `Marker` with an
+      undeclared record `Pin`) in `internal.patterns`; `TestScriptParserTest` and `StandardTestHostTest` for the
+      on-request rule.
