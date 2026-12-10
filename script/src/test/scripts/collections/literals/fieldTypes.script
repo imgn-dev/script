@@ -1,0 +1,26 @@
+// A literal in a field takes the field's element type, as does '[]', the default of a list field: the empty storage,
+// which the first change of the field detaches.
+// setup: function check as invariants.check
+struct Inventory { weights: List<f32>, nested: List<List<f32>>, tags: List<string> = [] }
+
+enum Shape { Points(List<f32>), Empty }
+
+var inventory = Inventory { weights: [1.0, 2.5], nested: [[], [3.0]] };
+print(inventory.tags.length); // expect: 0
+inventory.tags.add("light");
+inventory.nested[0].add(4.0);
+invariants.check();
+print(inventory.tags[0]); // expect: light
+print(inventory.nested[0][0] + inventory.weights[1]); // expect: 6.5
+let other = Inventory { weights: [], nested: [] };
+print(other.tags.length + other.weights.length); // expect: 0
+let shape = Shape.Points([1.0]);
+print(match shape { Shape.Points(points) => points[0], Shape.Empty => 0.0 }); // expect: 1.0
+let maybe: Option<List<f32>> = Some([]);
+print(match maybe { Some(l) => l.length, None => -1 }); // expect: 0
+invariants.check();
+const BLANK = Inventory { weights: [], nested: [] };
+var blank = BLANK;
+blank.weights.add(1.0);
+invariants.check();
+print(BLANK.weights.length + blank.weights.length); // expect: 1

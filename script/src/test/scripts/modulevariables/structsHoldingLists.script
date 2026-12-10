@@ -1,0 +1,39 @@
+// A module variable of a struct holding lists: its fields are read and changed in place, from the top level and from
+// functions, and a whole assignment releases the lists it replaces; an argument read from it is protected while a later
+// argument changes it.
+// setup: function check as invariants.check
+struct Party { members: List<string>, gold: List<i32> }
+
+var party = Party { members: ["Aria"], gold: [10] };
+
+fn recruit(name: string) {
+    party.members.add(name);
+}
+
+fn reset() {
+    party = Party { members: [], gold: [0] };
+}
+
+recruit("Brom");
+invariants.check();
+print(party.members.length); // expect: 2
+let snapshot = party;
+party.gold[0] += 5;
+invariants.check();
+print(party.gold[0] + snapshot.gold[0]); // expect: 25
+reset();
+invariants.check();
+print(party.members.length + snapshot.members.length); // expect: 2
+fn change() -> i32 {
+    party.gold.add(1);
+    party = Party { members: ["Cid", "Dan"], gold: [] };
+    return 0;
+}
+
+fn count(p: Party, n: i32) -> i32 {
+    return p.members.length + p.gold.length + n;
+}
+
+print(count(party, change())); // expect: 1
+invariants.check();
+print(party.members[0]); // expect: Cid

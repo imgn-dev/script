@@ -669,9 +669,6 @@ unknown name is E0229.
 ... }'`. A construction `Name { ... }` whose name is a type but not a struct is this error too: `it is not a struct`,
 or, for a declared Java class, `it is a Java class; write 'new Hero(...)'`.
 
-A struct construction, a variant, `Some`, `Ok` or `Err` whose value would hold an array or a list cannot be
-constructed yet: `'Bag' cannot be constructed: it holds a collection`.
-
 ```
 let named = new Named();
 ```

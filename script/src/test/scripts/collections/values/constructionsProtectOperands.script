@@ -1,0 +1,31 @@
+// A construction reads each borrowed collection it stores at its initialiser: a later initialiser that changes the
+// variable leaves the stored value as it was (design 3.3).
+// setup: function check as invariants.check
+struct Bag { items: List<i32>, n: i32 }
+
+enum Holder { Empty, Full(List<i32>, i32) }
+
+var a = [1];
+var shared = [1];
+
+fn grow() -> i32 {
+    shared.add(2);
+    return 1;
+}
+
+let bag = Bag { items: a, n: { a.add(2); 1 } };
+invariants.check();
+print(bag.items.length); // expect: 1
+print(a.length); // expect: 2
+let other = Bag { items: shared, n: grow() };
+invariants.check();
+print(other.items.length); // expect: 1
+print(shared.length); // expect: 2
+let full = Holder.Full(shared, grow());
+invariants.check();
+print(match full { Holder.Full(l, n) => l.length + n, Holder.Empty => 0 }); // expect: 3
+print(shared.length); // expect: 3
+let some = Some(a);
+a = [];
+invariants.check();
+print(match some { Some(l) => l.length, None => 0 }); // expect: 2

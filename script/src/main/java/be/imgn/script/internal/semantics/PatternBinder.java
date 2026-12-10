@@ -160,8 +160,7 @@ final class PatternBinder {
             return null;
         } else {
             // A name of a later alternative that differs from the first is reported once all are bound (E0270).
-            var kind = type instanceof CollectionType ? LocalKind.BINDING : LocalKind.LET;
-            variable = new LocalVariable(name, type, kind, span);
+            variable = new LocalVariable(name, type, LocalKind.LET, span);
         }
         bound.put(name, variable);
         return variable;

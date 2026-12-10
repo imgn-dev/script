@@ -26,6 +26,7 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -127,7 +128,7 @@ final class ElementPlaces {
         var slot = CollectionLowering.hidden(
                 LENGTH_NAME, BuiltinType.I32, statements, CollectionLowering.lengthOf(storage, span), span);
         var holder = new Holder.Element(storage, slot, collections.columnsOf(type.elementType()));
-        writeFresh(holder, type.elementType(), value, statements, span);
+        writeFresh(holder, value, statements, span);
         statements.add(RuntimeCalls.statement(
                 RuntimeCalls.call(CompilerRuntime.COLUMN_STORAGE_APPEND_SLOT, BuiltinType.UNIT, span, storage)));
         addIfPresent(statements, frames.changed(storage));
@@ -135,7 +136,9 @@ final class ElementPlaces {
     }
 
     /// Returns `place.removeLast()` taken apart: `None` when the resolved collection is empty, otherwise `Some` of
-    /// its last element, read before the element is removed.
+    /// its last element, read before the element is removed. The element's collections, read into hidden locals
+    /// that count nothing, move to owned locals only once the removal returned, as the storage no longer holds them
+    /// (plan refinement 13).
     Expansion removeLast(BoundExpression.CollectionChange change) {
         requireMember(change, CollectionMember.REMOVE_LAST);
         var span = change.span();
@@ -154,7 +157,8 @@ final class ElementPlaces {
                 BoundBinaryOperator.I32_SUBTRACT, length, RuntimeCalls.integer(1, span), BuiltinType.I32, span, span);
         var removal = new ArrayList<BoundStatement>();
         var index = CollectionLowering.hidden(LENGTH_NAME, BuiltinType.I32, removal, last, span);
-        removal.addAll(collections.someOf(option, results, storage, index, span));
+        var noOwners = Collections.<@Nullable LocalVariable>nCopies(results.size(), null);
+        removal.addAll(collections.someOf(option, results, noOwners, storage, index, span));
         removal.add(RuntimeCalls.statement(
                 RuntimeCalls.call(CompilerRuntime.COLUMN_STORAGE_REMOVE_LAST, BuiltinType.UNIT, span, storage)));
         addIfPresent(removal, frames.changed(storage));
@@ -162,7 +166,8 @@ final class ElementPlaces {
                 BoundBinaryOperator.I32_GREATER, length, RuntimeCalls.integer(0, span), BuiltinType.BOOL, span, span);
         statements.add(new BoundStatement.If(
                 List.of(new BoundIfArm(notEmpty, new BoundBlock(removal, null, true, span))), null, true, span));
-        return new Expansion(statements, CollectionLowering.readsOf(results, span), true);
+        var value = Expansion.of(CollectionLowering.readsOf(results, span));
+        return lowerer.ownership().adoptResult(value.after(statements), option);
     }
 
     private static void requireMember(BoundExpression.CollectionChange change, CollectionMember member) {
@@ -191,10 +196,8 @@ final class ElementPlaces {
     /// a collection owned; or `null` when it cannot complete normally.
     private @Nullable Evaluated evaluate(BoundExpression value, List<BoundStatement> statements) {
         var span = value.span();
-        if (value.type() instanceof CollectionType) {
-            var owned = collections.owned(value);
-            statements.addAll(owned.prelude());
-            return owned.completes() ? new Evaluated(List.of(owned.read()), owned.owner()) : null;
+        if (lowerer.ownership().holdsCollection(value.type())) {
+            return evaluateOwned(value, statements);
         }
         if (Layouts.isCompound(value.type())) {
             return evaluateCompound(value, statements);
@@ -204,7 +207,22 @@ final class ElementPlaces {
             statements.add(asStatement(lowered, span));
             return null;
         }
-        return new Evaluated(List.of(pure(lowered, statements)), null);
+        return new Evaluated(List.of(pure(lowered, statements)));
+    }
+
+    /// Evaluates `value`, of a type holding collections, into `statements`, and returns its scalars, each a literal
+    /// or a read of a local, its collections owned (R1); or `null` when it cannot complete normally.
+    private @Nullable Evaluated evaluateOwned(BoundExpression value, List<BoundStatement> statements) {
+        var owned = lowerer.ownership().owned(value);
+        statements.addAll(owned.prelude());
+        if (!owned.completes()) {
+            return null;
+        }
+        var reads = new ArrayList<BoundExpression>();
+        for (var scalar : owned.scalars()) {
+            reads.add(pure(scalar, statements));
+        }
+        return new Evaluated(reads);
     }
 
     /// Evaluates `value`, a compound value, into `statements`, and returns its scalars, each a literal or a read of a
@@ -219,7 +237,7 @@ final class ElementPlaces {
         for (var scalar : scalars.scalars()) {
             reads.add(pure(scalar, statements));
         }
-        return new Evaluated(reads, null);
+        return new Evaluated(reads);
     }
 
     private static BoundExpression pure(BoundExpression scalar, List<BoundStatement> statements) {
@@ -319,27 +337,26 @@ final class ElementPlaces {
         return storage;
     }
 
-    /// Writes `value`, of type `type`, at the place `holder` reaches (step 5): a collection replacing the one held
-    /// there, which is released after the store (R2).
+    /// Writes `value`, of type `type`, at the place `holder` reaches (step 5): the collections it holds replace
+    /// those held there, which are released after the store (R2).
     private void write(Holder holder, Type type, Evaluated value, List<BoundStatement> statements, SourceSpan span) {
-        if (type instanceof CollectionType) {
-            var old = CollectionLowering.hidden(
-                    OLD_NAME, type, statements, holder.read(holder.offset(), type, span), span);
-            statements.add(holder.write(holder.offset(), value.scalars().getFirst(), span));
-            clearOwner(value, statements, span);
-            statements.add(RuntimeCalls.releaseValue(old));
-            return;
+        var olds = new ArrayList<BoundExpression>();
+        for (var position : lowerer.ownership().collectionPositions(type)) {
+            var oldType = value.scalars().get(position).type();
+            var old = holder.read(holder.offset() + position, oldType, span);
+            olds.add(CollectionLowering.hidden(OLD_NAME, oldType, statements, old, span));
         }
         writeScalars(holder, value, statements, span);
+        clearOwners(value, statements, span);
+        for (var old : olds) {
+            statements.add(RuntimeCalls.releaseValue(old));
+        }
     }
 
-    /// Writes `value`, of type `type`, at a fresh entry that `holder` reaches, which holds no collection.
-    private void writeFresh(
-            Holder holder, Type type, Evaluated value, List<BoundStatement> statements, SourceSpan span) {
+    /// Writes `value` at a fresh entry that `holder` reaches, which holds no collection.
+    private static void writeFresh(Holder holder, Evaluated value, List<BoundStatement> statements, SourceSpan span) {
         writeScalars(holder, value, statements, span);
-        if (type instanceof CollectionType) {
-            clearOwner(value, statements, span);
-        }
+        clearOwners(value, statements, span);
     }
 
     private static void writeScalars(Holder holder, Evaluated value, List<BoundStatement> statements, SourceSpan span) {
@@ -349,11 +366,8 @@ final class ElementPlaces {
         }
     }
 
-    private static void clearOwner(Evaluated value, List<BoundStatement> statements, SourceSpan span) {
-        var owner = value.owner();
-        if (owner != null) {
-            statements.add(RuntimeCalls.clear(owner, span));
-        }
+    private static void clearOwners(Evaluated value, List<BoundStatement> statements, SourceSpan span) {
+        CompoundOwnership.addClears(statements, Expansion.of(value.scalars()), span);
     }
 
     private Type rootTypeOf(FieldPlace.PlaceRoot root) {
@@ -387,10 +401,9 @@ final class ElementPlaces {
         }
     }
 
-    /// The scalars of an evaluated value, each a literal or a read of a local, and the counted local an owned
-    /// collection among them is moved out of.
-    private record Evaluated(
-            List<BoundExpression> scalars, @Nullable LocalVariable owner) {}
+    /// The scalars of an evaluated value, each a literal or a read of a local; those of its collections that it
+    /// owns read the counted locals they are moved out of.
+    private record Evaluated(List<BoundExpression> scalars) {}
 
     /// What holds the scalars of a place: the root variable's locals or cells, or an element of a storage; `offset`
     /// is the position of the place's first scalar among them.

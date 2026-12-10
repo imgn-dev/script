@@ -208,7 +208,7 @@ final class RecordLowering {
                 span,
                 span);
         var ifStatement = ifElse(isOk, okStatements, errStatements, span);
-        var value = ResultLocals.withResults(results, List.of(ifStatement), true);
+        var value = resultLocals.withResults(results, List.of(ifStatement), true);
         return after(materialised, value);
     }
 
@@ -262,7 +262,7 @@ final class RecordLowering {
                 span,
                 span);
         var ifStatement = ifElse(isNull, List.of(none), someStatements, span);
-        return ResultLocals.withResults(results, List.of(ifStatement), true);
+        return resultLocals.withResults(results, List.of(ifStatement), true);
     }
 
     /// Returns the assignment of the variant of tag `tag` of `type`, an `Option` or a `Result`, whose one field has

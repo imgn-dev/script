@@ -1,4 +1,0 @@
-// 'Some' of a collection cannot be made yet either.
-fn make() {
-    let maybe = Some([1]); // expect error E0251: 'Option<List<i32>>' cannot be constructed: it holds a collection
-}

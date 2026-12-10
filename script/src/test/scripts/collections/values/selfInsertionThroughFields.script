@@ -1,0 +1,18 @@
+// A struct whose field is a list of its own type: adding the struct to its own list, or storing it into an element
+// of that list, retains it before the place is resolved, so the list is shared and copied, and no storage reaches
+// itself (design 3.3).
+// setup: function check as invariants.check
+struct Node { children: List<Node>, id: i32 }
+
+var n = Node { children: [], id: 1 };
+n.children.add(n);
+invariants.check();
+print(n.children.length); // expect: 1
+print(n.children[0].children.length); // expect: 0
+n.children.add(n);
+invariants.check();
+print(n.children[1].children.length); // expect: 1
+n.children[0] = n;
+invariants.check();
+print(n.children[0].children.length); // expect: 2
+print(n.children[0].children[1].children.length); // expect: 1

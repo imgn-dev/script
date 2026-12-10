@@ -489,13 +489,25 @@ public final class ModuleSizeCheck {
             }
         }
 
-        /// Collects the variables the arms of a lowered `match` bind, the bounds and literals its tests
-        /// load, which may be constants of the pool, the runtime methods its `f32` and `string` tests
-        /// call, the classes its type tests name and the enum constants its enum tests read.
+        /// Collects the retain and the release of `binding`, when one of its scalars is counted.
+        private void collectCountedBinding(BoundStatement.LoweredMatch.ArmBinding binding) {
+            for (var scalar : binding.scalars()) {
+                if (scalar.isCounted()) {
+                    runtimeMembers.add(CompilerRuntime.COLUMN_STORAGE_RETAIN);
+                    runtimeMembers.add(CompilerRuntime.COLUMN_STORAGE_RELEASE);
+                }
+            }
+        }
+
+        /// Collects the variables the arms of a lowered `match` bind, the retain and the release of its counted
+        /// bindings, the bounds and literals its tests load, which may be constants of the pool, the runtime
+        /// methods its `f32` and `string` tests call, the classes its type tests name and the enum constants
+        /// its enum tests read.
         private void collectMatch(BoundStatement.LoweredMatch match) {
             for (var arm : match.arms()) {
                 for (var binding : arm.bindings()) {
                     binding.scalars().forEach(this::addLocal);
+                    collectCountedBinding(binding);
                 }
             }
             Deque<DecisionTree> pending = new ArrayDeque<>();

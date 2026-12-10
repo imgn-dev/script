@@ -1,0 +1,46 @@
+// A struct holds its lists as values: a construction owns what it stores, a field read is a value of its own, and a
+// change through a field changes only that struct's list.
+// setup: function check as invariants.check
+struct Bag { items: List<i32>, n: i32 }
+
+fn make() -> Bag {
+    return Bag { items: [1, 2, 3], n: 3 };
+}
+
+fn total(bag: Bag) -> i32 {
+    return bag.items.length + bag.n;
+}
+
+let a = [1];
+let bag = Bag { items: a, n: 1 };
+invariants.check();
+var copy = bag;
+copy.items.add(2);
+invariants.check();
+print(bag.items.length); // expect: 1
+print(copy.items.length); // expect: 2
+print(a.length); // expect: 1
+print(make().items[0]); // expect: 1
+print(make().items.length); // expect: 3
+print(total(make())); // expect: 6
+print(total(copy)); // expect: 3
+var held = make();
+held.items[1] = 20;
+held.items = [7];
+invariants.check();
+print(held.items[0] + held.n); // expect: 10
+let items = make().items;
+invariants.check();
+print(items.length); // expect: 3
+print(match bag { Bag { items: bound, n } => bound.length + n }); // expect: 2
+make();
+let _ = make();
+var bags = [make(), bag];
+bags[0] = Bag { items: [5, 6], n: 2 };
+bags[1].n += 1;
+invariants.check();
+print(bags[0].items[1] + bags[1].items.length); // expect: 7
+bags[1] = bags[0];
+bags[0].items.add(7);
+invariants.check();
+print(bags[0].items.length + bags[1].items.length); // expect: 5

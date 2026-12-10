@@ -77,9 +77,6 @@ final class StructBinder {
     /// Returns the construction of `type` whose field values are `values`, or, if one of them has the type `never`,
     /// the evaluation of the values up to it, of that type: the construction never completes (design 3.5).
     private BoundExpression structConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) {
-        if (context.reportedCollectionHolder(type, values, span)) {
-            return new BoundExpression.ErrorExpression(span);
-        }
         var never = NeverOperands.firstNeverField(values, span);
         return never == null ? new BoundExpression.StructConstruction(type, values, span) : never;
     }

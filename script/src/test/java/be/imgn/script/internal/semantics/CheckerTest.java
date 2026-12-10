@@ -139,10 +139,29 @@ class CheckerTest {
     }
 
     @Test
-    void compoundValuesHoldingCollectionsCannotBeConstructedYet() {
-        check("struct Bag { items: List<i32> }\nlet b = Bag { items: [] };\nlet s = Some([1]);");
+    void compoundValuesHoldingCollectionsAreConstructed() {
+        check("""
+                struct Bag { items: List<f32>, tags: List<string> = [] }
+                enum Shape { Points(List<f32>), Empty }
+                let b = Bag { items: [] };
+                let s = Some([1]);
+                let p = Shape.Points([2.0]);
+                let r: Result<List<i32>, string> = Ok([]);
+                """);
 
-        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0251", "E0251");
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void literalsInFieldsTakeTheFieldTypes() {
+        check("""
+                struct Bag { items: List<f32> }
+                let b = Bag { items: ["a"] };
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple("E0210", "expected a value of type 'f32', found 'string'"));
     }
 
     @Test

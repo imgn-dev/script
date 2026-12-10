@@ -33,6 +33,8 @@ class OwnershipTest {
 
     private static final String MAKE = "fn make() -> List<i32> { return [1, 2]; }\n";
 
+    private static final String BAG = "struct Bag { items: List<i32>, n: i32 }\n";
+
     @Test
     void aBorrowedParameterReadIsNeitherRetainedNorReleased() {
         assertThat(runtimeCallsOf("fn f(xs: List<i32>) -> i32 { return xs[0] + xs.length; }"))
@@ -183,13 +185,171 @@ class OwnershipTest {
         VmInvariants.check(vm);
     }
 
+    @Test
+    void aConstructionRetainsABorrowedCollectionAndTheLetReleasesIt() {
+        var calls = runtimeCallsOf(BAG + "fn f(xs: List<i32>) -> i32 { let b = Bag { items: xs, n: 1 }; return b.n; }");
+
+        assertThat(calls).containsSubsequence("retain", "release");
+    }
+
+    @Test
+    void aConstructionMovesAnOwnedCollectionWithoutARetain() {
+        var calls = runtimeCallsOf(BAG + MAKE + "fn f() -> i32 { let b = Bag { items: make(), n: 1 }; return b.n; }");
+
+        assertThat(calls).doesNotContain("retain").containsExactly("release");
+    }
+
+    @Test
+    void aFieldOfAFreshValueMovesThatFieldAndReleasesTheOthers() {
+        var calls = runtimeCallsOf("""
+                struct Pair { a: List<i32>, b: List<i32> }
+                fn pair() -> Pair { return Pair { a: [1], b: [2, 3] }; }
+                fn f() -> i32 { let xs = pair().a; return xs.length; }
+                """);
+
+        assertThat(calls).doesNotContain("retain").filteredOn("release"::equals).hasSize(2);
+    }
+
+    @Test
+    void aReturnedConstructionMovesItsCollectionsOut() {
+        var calls = runtimeCallsOf(BAG + "fn f(xs: List<i32>) -> Bag { return Bag { items: xs, n: 1 }; }");
+
+        assertThat(calls).containsExactly("retain");
+    }
+
+    @Test
+    void aDiscardedCompoundValueReleasesItsCollections() {
+        var calls = runtimeCallsOf(BAG + "fn make() -> Bag { return Bag { items: [1], n: 1 }; }\nfn f() { make(); }");
+
+        assertThat(calls).containsExactly("release");
+    }
+
+    @Test
+    void aCompoundArgumentReadFromAModuleVariableIsProtectedWhileLaterArgumentsRunScriptCode() {
+        var calls = runtimeCallsOf(BAG + """
+                var bag = Bag { items: [1], n: 1 };
+                fn push() -> i32 { bag.items.add(2); return 0; }
+                fn show(b: Bag, n: i32) -> i32 { return b.items.length + n; }
+                fn f() -> i32 { return show(bag, push()); }
+                """);
+
+        assertThat(calls).containsSubsequence("depth", "protect", "unwindTo");
+    }
+
+    @Test
+    void aStoreOfACompoundElementReleasesTheCollectionsItReplaces() {
+        var calls = runtimeCallsOf(BAG + "fn f(xs: List<i32>) { var bags = [Bag { items: [], n: 0 }]; "
+                + "bags[0] = Bag { items: xs, n: 1 }; }");
+
+        assertThat(calls).containsSubsequence("retain", "release", "release");
+    }
+
+    @Test
+    void aFieldOfAVariableIsBorrowed() {
+        var calls = runtimeCallsOf(BAG + "fn f(bag: Bag) -> i32 { return bag.items.length + bag.items[0]; }");
+
+        assertThat(calls).doesNotContain("retain", "release");
+    }
+
+    @Test
+    void aBindingOfACollectionIsReleasedAfterItsLastMention() {
+        var calls = runtimeCallsOf(
+                "fn f(o: Option<List<i32>>) -> i32 { return match o { Some(l) => l.length, None => 0 }; }");
+
+        assertThat(calls).containsExactly("length", "release");
+    }
+
+    @Test
+    void anOwnedScrutineeIsReleasedOnceAnArmIsChosen() {
+        var calls = runtimeCallsOf("""
+                fn make() -> Option<List<i32>> { return Some([1, 2]); }
+                fn f() -> i32 { return match make() { Some(l) => l.length, None => 0 }; }
+                """);
+
+        // One release of the scrutinee in each arm, then the one of the binding.
+        assertThat(calls).doesNotContain("retain").filteredOn("release"::equals).hasSize(3);
+    }
+
+    @Test
+    void guardsThatFailReleaseTheirBindingsAndKeepTheCountsExact() {
+        var vm = vmWith("""
+                fn make(n: i32) -> Option<List<i32>> { return if n > 0 { Some([1, 2, 3, 4, 5, 6]) } else { None }; }
+                export fn pick(n: i32) -> i32 {
+                    return match make(n) {
+                        Some(l) if l.length > 10 => 0,
+                        Some(l) if l.length > n => l[n],
+                        Some(l) => l.length,
+                        None => -1,
+                    };
+                }
+                export fn chosen(n: i32) -> i32 {
+                    var total = 0;
+                    match make(n) {
+                        Some(l) if l.length > 5 => {},
+                        Some(l) => { total = l.length; },
+                        None => {},
+                    }
+                    return total;
+                }
+                """);
+        var pick = vm.function("ownership", "pick", IntUnaryOperator.class);
+        var chosen = vm.function("ownership", "chosen", IntUnaryOperator.class);
+
+        assertThat(pick.applyAsInt(2)).isEqualTo(3);
+        VmInvariants.check(vm);
+        assertThat(pick.applyAsInt(8)).isEqualTo(6);
+        VmInvariants.check(vm);
+        assertThat(pick.applyAsInt(0)).isEqualTo(-1);
+        VmInvariants.check(vm);
+        assertThat(chosen.applyAsInt(1)).isZero();
+        VmInvariants.check(vm);
+    }
+
+    @Test
+    void anIfLetReleasesItsOwnedScrutineeOnEachPath() {
+        var vm = vmWith(BAG + """
+                fn make(n: i32) -> Option<Bag> {
+                    return if n > 0 { Some(Bag { items: [n, n], n: n }) } else { None };
+                }
+                export fn sum(n: i32) -> i32 {
+                    let y = if let Some(bag) = make(n) { bag.items } else { [] };
+                    if let Some(bag) = make(n) { return bag.n + y.length; } else { return -1; }
+                }
+                """);
+        var sum = vm.function("ownership", "sum", IntUnaryOperator.class);
+
+        assertThat(sum.applyAsInt(3)).isEqualTo(5);
+        VmInvariants.check(vm);
+        assertThat(sum.applyAsInt(0)).isEqualTo(-1);
+        VmInvariants.check(vm);
+    }
+
+    @Test
+    void anElementRemovedFromAListOfStructsIsMovedOut() {
+        var vm = vmWith(BAG + """
+                var bags = [Bag { items: [1], n: 1 }, Bag { items: [1, 2], n: 2 }];
+                export fn take(n: i32) -> i32 {
+                    let first = bags.get(0);
+                    bags.add(Bag { items: [n], n: n });
+                    let last = bags.removeLast();
+                    return match last { Some(bag) => bag.items[0], None => 0 }
+                            + match first { Some(bag) => bag.n, None => 0 };
+                }
+                """);
+        var take = vm.function("ownership", "take", IntUnaryOperator.class);
+
+        assertThat(take.applyAsInt(7)).isEqualTo(8);
+        VmInvariants.check(vm);
+    }
+
     private static Vm vmWith(String text) {
         var vm = Engine.create().newVm(_ -> {});
         vm.load(Source.of("ownership.script", text));
         return vm;
     }
 
-    /// Returns the names of the runtime calls in the lowered body of the last function of `text`, in tree order.
+    /// Returns the names of the runtime calls in the lowered body of the last function of `text`, in tree order;
+    /// the initialisers of module variables, which lowering adds as functions, are not functions of the text.
     private static List<String> runtimeCallsOf(String text) {
         var names = new ArrayList<String>();
         walkLastFunction(text, _ -> {}, expression -> {
@@ -210,7 +370,10 @@ class OwnershipTest {
     private static void walkLastFunction(
             String text, Consumer<BoundStatement> onStatement, Consumer<BoundExpression> onExpression) {
         var walker = new BoundTreeWalker(onStatement, onExpression);
-        for (var statement : lower(text).functions().getLast().body().statements()) {
+        var functions = lower(text).functions().stream()
+                .filter(function -> !function.symbol().name().startsWith("$init$"))
+                .toList();
+        for (var statement : functions.getLast().body().statements()) {
             walker.walk(statement);
         }
     }

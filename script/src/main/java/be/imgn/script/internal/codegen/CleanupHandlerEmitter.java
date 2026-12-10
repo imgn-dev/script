@@ -100,7 +100,24 @@ final class CleanupHandlerEmitter {
         return released;
     }
 
-    /// Walks a loop and records the counted locals its code declares, and the owned values it assigns.
+    /// Returns the counted scalars of the bindings of `match`'s arms, which retain what they bind (milestone 5
+    /// design 1.7).
+    private static List<LocalVariable> countedBindingsOf(BoundStatement.LoweredMatch match) {
+        var counted = new ArrayList<LocalVariable>();
+        for (var arm : match.arms()) {
+            for (var binding : arm.bindings()) {
+                for (var scalar : binding.scalars()) {
+                    if (scalar.isCounted()) {
+                        counted.add(scalar);
+                    }
+                }
+            }
+        }
+        return counted;
+    }
+
+    /// Walks a loop and records the counted locals its code declares, the counted bindings of its `match`es, and
+    /// the owned values it assigns.
     private static final class LoopLocals {
 
         private final List<LocalVariable> locals = new ArrayList<>();
@@ -111,6 +128,13 @@ final class CleanupHandlerEmitter {
         private final BoundTreeWalker walker = new BoundTreeWalker(this::visit, LoopLocals::ignore);
 
         private void visit(BoundStatement statement) {
+            if (statement instanceof BoundStatement.LoweredMatch match) {
+                for (var binding : countedBindingsOf(match)) {
+                    if (seen.add(binding)) {
+                        locals.add(binding);
+                    }
+                }
+            }
             var declared = switch (statement) {
                 case BoundStatement.VariableDeclaration declaration -> declaration.variable();
                 case BoundStatement.Assignment assignment
@@ -127,7 +151,8 @@ final class CleanupHandlerEmitter {
         }
     }
 
-    /// Walks a lowered tree and records the counted locals it declares, assigns or reads.
+    /// Walks a lowered tree and records the counted locals it declares, assigns or reads, and the counted bindings
+    /// of its `match`es.
     private static final class CountedLocals {
 
         private final List<LocalVariable> locals = new ArrayList<>();
@@ -140,6 +165,11 @@ final class CleanupHandlerEmitter {
         private void visit(BoundStatement statement) {
             if (statement instanceof BoundStatement.Store store) {
                 add(store.variable());
+            }
+            if (statement instanceof BoundStatement.LoweredMatch match) {
+                for (var binding : countedBindingsOf(match)) {
+                    add(binding);
+                }
             }
         }
 

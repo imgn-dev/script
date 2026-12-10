@@ -36,15 +36,32 @@ final class Protections {
         SHARED
     }
 
-    /// Returns where the value of `operand`, a bound expression of a collection type, comes from.
+    /// Returns where the value of `operand`, a bound expression of a type holding collections, comes from: a field
+    /// of a variable, at any depth, comes from that variable.
     static Source sourceOf(BoundExpression operand) {
-        return switch (operand) {
+        return switch (rootOf(operand)) {
             case BoundExpression.LocalRead read ->
                 read.variable().kind() == LocalKind.VAR ? Source.VAR_LOCAL : Source.STABLE;
             case BoundExpression.ModuleVariableRead _, BoundExpression.GlobalVariableRead _ -> Source.SHARED;
             case BoundExpression.EmptyCollection _ -> Source.STABLE;
             default -> Source.OWNED;
         };
+    }
+
+    /// Returns the expression `operand` reads a field of, at any depth, or `operand` itself if it is no field read.
+    static BoundExpression rootOf(BoundExpression operand) {
+        var root = operand;
+        while (root instanceof BoundExpression.FieldRead read) {
+            root = read.target();
+        }
+        return root;
+    }
+
+    /// Returns whether `expression` is a read of a local, a module variable or a global variable.
+    static boolean isVariableRead(BoundExpression expression) {
+        return expression instanceof BoundExpression.LocalRead
+                || expression instanceof BoundExpression.ModuleVariableRead
+                || expression instanceof BoundExpression.GlobalVariableRead;
     }
 
     /// Returns whether the value of `operand`, a bound collection expression, is borrowed.
@@ -57,7 +74,7 @@ final class Protections {
         var later = operands.subList(index + 1, operands.size());
         return switch (sourceOf(operands.get(index))) {
             case OWNED, STABLE -> false;
-            case VAR_LOCAL -> anyChanges(later, ((BoundExpression.LocalRead) operands.get(index)).variable());
+            case VAR_LOCAL -> anyChanges(later, ((BoundExpression.LocalRead) rootOf(operands.get(index))).variable());
             case SHARED -> runsScriptCode || anyHasEffect(later);
         };
     }

@@ -1,0 +1,23 @@
+// 'Ok' and 'Err' hold lists like any value, as do structs nested in structs and options of lists of structs.
+// setup: function check as invariants.check
+struct Bag { items: List<i32>, n: i32 }
+
+struct Crate { bag: Bag, labels: List<string> }
+
+fn parse(text: string) -> Result<List<i32>, List<string>> {
+    if text == "" {
+        return Err(["empty"]);
+    }
+    return Ok([1, 2]);
+}
+
+let crate = Crate { bag: Bag { items: [1, 2, 3], n: 3 }, labels: ["a"] };
+var copy = crate;
+copy.bag.items.add(4);
+invariants.check();
+print(crate.bag.items.length + copy.bag.items.length); // expect: 7
+print(match parse("x") { Ok(values) => values.length, Err(errors) => -errors.length }); // expect: 2
+print(match parse("") { Ok(values) => values.length, Err(errors) => -errors.length }); // expect: -1
+let bags: Option<List<Bag>> = Some([crate.bag]);
+print(match bags { Some(list) => list[0].items.length, None => 0 }); // expect: 3
+invariants.check();

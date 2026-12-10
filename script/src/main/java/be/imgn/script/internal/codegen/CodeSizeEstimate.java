@@ -200,6 +200,14 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// `checkcast` (three).
     private static final int BINDING_SCALAR_BYTES = 11;
 
+    /// The bytes of each counted scalar a leaf binds besides [#BINDING_SCALAR_BYTES]: the `invokestatic` of its
+    /// retain (three).
+    private static final int COUNTED_BINDING_BYTES = 3;
+
+    /// The bytes of each counted scalar a guarded leaf binds, released when its guard is `false`: its load and its
+    /// store (four bytes each with `wide`) and the `invokestatic` of the release (three).
+    private static final int GUARD_RELEASE_BYTES = 11;
+
     /// The bytes of an arm whose guard several leaves share besides its jumps: the load of the continuation index
     /// and its `tableswitch`, at most 20 bytes besides its entries (four bytes each, counted with the leaves).
     private static final int SHARED_GUARD_BYTES = 24;
@@ -306,9 +314,12 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             case DecisionTree.StringSwitch stringSwitch ->
                 STRING_SWITCH_BYTES + STRING_CASE_BYTES * stringSwitch.cases().size();
             case DecisionTree.StringRangeTest _ -> STRING_RANGE_TEST_BYTES;
-            case DecisionTree.Leaf leaf -> JUMP_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
+            case DecisionTree.Leaf leaf -> JUMP_BYTES + bindingBytes(match, leaf.arm());
             case DecisionTree.GuardLeaf leaf ->
-                GUARD_LEAF_BYTES + TAG_ENTRY_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
+                GUARD_LEAF_BYTES
+                        + TAG_ENTRY_BYTES
+                        + bindingBytes(match, leaf.arm())
+                        + GUARD_RELEASE_BYTES * countedBindingScalars(match, leaf.arm());
             case DecisionTree.Fail _ -> JUMP_BYTES;
             default -> TREE_TEST_BYTES;
         };
@@ -347,6 +358,26 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         var lowIsCompared = rangeTest.low() != Integer.MIN_VALUE;
         var highIsCompared = rangeTest.high() != Integer.MAX_VALUE || !lowIsCompared;
         return (lowIsCompared ? 1 : 0) + (highIsCompared ? 1 : 0);
+    }
+
+    /// Returns the bytes of the stores of the bindings of arm `arm` of `match`, with the retains of the counted
+    /// ones.
+    private static int bindingBytes(BoundStatement.LoweredMatch match, int arm) {
+        return BINDING_SCALAR_BYTES * bindingScalars(match, arm)
+                + COUNTED_BINDING_BYTES * countedBindingScalars(match, arm);
+    }
+
+    /// Returns the number of counted scalars that arm `arm` of `match` binds.
+    private static int countedBindingScalars(BoundStatement.LoweredMatch match, int arm) {
+        var count = 0;
+        for (var binding : match.arms().get(arm).bindings()) {
+            for (var scalar : binding.scalars()) {
+                if (scalar.isCounted()) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     /// Returns the number of scalars the bindings of arm `arm` of `match` hold.

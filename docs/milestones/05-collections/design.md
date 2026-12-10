@@ -490,10 +490,10 @@ how each meets 2.3's rule:
   released; a `never` branch stores nothing. The value is owned; a pinned branch value is copied (3.1 rule 5).
 - **Scrutinees, bindings and guards** (8.1, 8.4). A scrutinee is an operand of its `match` or `if let`, an operation
   whose later code is its patterns and guards and which **ends when an arm is chosen** (its pattern matched and its
-  guard succeeded): a scrutinee read from a place is protected only when a guard has an effect (R3), undone
-  (`unwindTo`) at the choice, and an owned one is released then, once the arm's bindings are made (R4). Bindings are
-  counted locals, retained when made and released when their guard fails or at their last mention, so the arm's body
-  needs nothing more: `if let Some(_) = groups.get(id) { groups[id].add(x); }` neither copies nor traps.
+  guard succeeded): a scrutinee read from a place is protected only when an arm has a guard (R3; plan amendment
+  25), undone (`unwindTo`) at the choice, and an owned one is released then, once the arm's bindings are made (R4).
+  Bindings are counted locals, retained when made and released when their guard fails or at their last mention, so
+  the arm's body needs nothing more: `if let Some(_) = groups.get(id) { groups[id].add(x); }` neither copies nor traps.
 - **Loops** (1.5, 7). A `for var` resolves and pins its place (5.2); its alias is a place, not a reference. A loop
   without `var` is an operation whose later code is its body: its collection is protected by R3 (counted or lent),
   except an owned value (a read through a temporary source included) or immutable local, and except a live loop (3.1

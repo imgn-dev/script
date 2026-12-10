@@ -1,0 +1,44 @@
+// A field or an element read from a fresh struct is retained before the struct is released, so a later change of its
+// source copies and the read keeps its value (design 3.3).
+// setup: function check as invariants.check
+struct Bag { items: List<i32>, n: i32 }
+
+var g = [1];
+
+fn make() -> Bag {
+    return Bag { items: g, n: 1 };
+}
+
+fn wrapped() -> List<Bag> {
+    return [make(), make()];
+}
+
+fn grow() -> i32 {
+    g.add(9);
+    return 0;
+}
+
+fn show(items: List<i32>, n: i32) -> i32 {
+    return items.length + n;
+}
+
+print(make().items[0]); // expect: 1
+print(show(make().items, grow())); // expect: 1
+invariants.check();
+print(g.length); // expect: 2
+let first = make().items;
+g.add(3);
+invariants.check();
+print(first.length); // expect: 2
+print(match wrapped().get(0) { Some(bag) => bag.items.length, None => 0 }); // expect: 3
+let fromList = wrapped()[1].items;
+g = [];
+invariants.check();
+print(fromList.length); // expect: 3
+let y = { let t = make(); t };
+print(y.items.length); // expect: 0
+let z = match Some(make()) { Some(t) => t, None => Bag { items: [], n: 0 } };
+let w = if let Some(t) = Some(make()) { t } else { Bag { items: [5], n: 0 } };
+g.add(1);
+invariants.check();
+print(z.items.length + w.items.length); // expect: 0

@@ -205,20 +205,6 @@ final class BindingContext {
         report(DiagnosticCode.NOT_ASSIGNABLE, span, "assign to", place, "it is " + description);
     }
 
-    /// Returns whether a construction of `type` from `values` would hold a collection, after reporting that it cannot
-    /// be constructed (E0251): until compound values can hold collections, none is ever made (plan, "Interim
-    /// rules").
-    boolean reportedCollectionHolder(Type type, List<BoundFieldValue> values, SourceSpan span) {
-        for (var value : values) {
-            var valueType = value.value().type();
-            if (layouts().holdsCollection(valueType)) {
-                report(DiagnosticCode.NOT_CONSTRUCTIBLE, span, type.displayName(), "it holds a collection");
-                return true;
-            }
-        }
-        return false;
-    }
-
     ConstantFolder folder() {
         return folder;
     }

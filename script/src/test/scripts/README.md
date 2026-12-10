@@ -129,7 +129,7 @@ test. The fixtures are:
 | `statsOf(i32) -> Stats`      | the record `Stats(n, n * 2)`                      |
 | `resetSpawn()`               | sets the global variable `world.spawn` to `Position(0, 0, 0)` through `vm.variable`'s handle, while the script runs |
 | `spawnText() -> string`      | the text form of the record the global variable `world.spawn` holds, read through `vm.variable`'s handle while the script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]` |
-| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each storage's holders at least what the VM's roots and the pin stack's protections hold, its pins and loans as the pin stack says, and no storage reaching itself; the `collections/values/` scripts define it as `invariants.check` and call it between statements |
+| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each storage's holders at least what the VM's roots and the pin stack's protections hold, its pins and loans as the pin stack says, and no storage reaching itself; the scripts that change collections define it as `invariants.check` and call it between statements |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
 under their simple names, except those marked as declared only on request, which an engine declares only when a

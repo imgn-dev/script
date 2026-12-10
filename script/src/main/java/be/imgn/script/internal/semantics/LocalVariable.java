@@ -36,8 +36,9 @@ public final class LocalVariable implements Symbol {
     }
 
     /// Returns whether the variable is a counted reference to a collection (milestone 5 design 2.3, 5.4 rule 6): a
-    /// `let` or `var` local, or a hidden variable holding an owned value, of a collection type. Its JVM
-    /// local is a slot of the method's pool of counted references, which the cleanup handler releases.
+    /// `let` or `var` local, a pattern binding, or a hidden variable holding an owned value, of a collection type;
+    /// the scalars of a compound local of these kinds take its kind, so its collection scalars are counted too. Its
+    /// JVM local is a slot of the method's pool of counted references, which the cleanup handler releases.
     public boolean isCounted() {
         return type instanceof CollectionType
                 && (kind == LocalKind.LET || kind == LocalKind.VAR || kind == LocalKind.OWNED);
@@ -70,11 +71,7 @@ public final class LocalVariable implements Symbol {
         /// A variable that the compiler introduces to hold the depth of the VM's pin stack before an operation's
         /// first protection, which the operation and the jumps out of it unwind to (milestone 5 design 5.4
         /// rule 1).
-        PIN_DEPTH("a hidden variable"),
-
-        /// A name that a pattern binds to a collection: a borrowed alias of the scrutinee's storage, which the
-        /// `match` owns or protects while its arms run, so it is never counted (milestone 5 design 1.7, 2.6).
-        BINDING("a 'let' variable");
+        PIN_DEPTH("a hidden variable");
 
         private final String description;
 

@@ -10,8 +10,9 @@ import java.util.function.IntUnaryOperator;
 import org.junit.jupiter.api.Test;
 
 /// The copies value semantics costs (milestone 5 design 2.3, 13), counted through [RuntimeHooks]: a module variable
-/// changed every frame by a function that reads it into `let`s whose last mention precedes the change, and passes it
-/// to functions, is never copied; with a `let` mentioned after the change, it is copied once per frame.
+/// changed every frame by a function that reads it into `let`s whose last mention precedes the change, and passes
+/// it to functions, is never copied, nor is one changed in the arm of an `if let` whose scrutinee is its element;
+/// with a `let` mentioned after the change, it is copied once per frame.
 class CopyCountTest {
 
     private static final int FRAMES = 20;
@@ -27,6 +28,15 @@ class CopyCountTest {
                 enemies[0] = count;
                 return count;
             }
+            var groups = [[1], [2]];
+            export fn frameGroups(n: i32) -> i32 {
+                if let Some(_) = groups.get(1) { groups[1].add(n); }
+                if let Some(group) = groups.get(0) {
+                    let length = group.length;
+                    groups[0].add(length);
+                }
+                return groups[1].length;
+            }
             export fn frameKeeping(n: i32) -> i32 {
                 let seen = enemies;
                 enemies.add(n);
@@ -40,6 +50,15 @@ class CopyCountTest {
     void aVariableWhoseLetsAreReleasedBeforeTheChangeIsNeverCopied() {
         vm.load(Source.of("copies.script", MODULE));
         var frame = vm.function("copies", "frame", IntUnaryOperator.class);
+
+        assertThat(copiesOver(frame)).isZero();
+        VmInvariants.check(vm);
+    }
+
+    @Test
+    void anIfLetScrutineeIsNotHeldIntoItsArm() {
+        vm.load(Source.of("copies.script", MODULE));
+        var frame = vm.function("copies", "frameGroups", IntUnaryOperator.class);
 
         assertThat(copiesOver(frame)).isZero();
         VmInvariants.check(vm);

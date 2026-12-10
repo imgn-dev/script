@@ -103,9 +103,6 @@ final class VariantBinder {
     /// them has the type `never`, the evaluation of the values up to it, of that type: the construction never
     /// completes (design 3.5).
     private BoundExpression variantConstruction(Type type, int tag, List<BoundFieldValue> values, SourceSpan span) {
-        if (context.reportedCollectionHolder(type, values, span)) {
-            return new BoundExpression.ErrorExpression(span);
-        }
         var never = NeverOperands.firstNeverField(values, span);
         return never == null ? new BoundExpression.VariantConstruction(type, tag, values, span) : never;
     }

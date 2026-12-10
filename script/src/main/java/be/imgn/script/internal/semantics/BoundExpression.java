@@ -381,9 +381,10 @@ public sealed interface BoundExpression {
     }
 
     /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
-    /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, or `null` for a nullable field
-    /// holding `null` and for a reference slot a variant does not use. Each use of a struct or sum type constant is
-    /// one, which lowering turns into a literal per scalar.
+    /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, an [EmptyCollection] for a
+    /// collection field holding `[]` (milestone 5 design 1.2), or `null` for a nullable field holding `null` and
+    /// for a reference slot a variant does not use. Each use of a struct or sum type constant is one, which
+    /// lowering turns into a literal per scalar, and the empty storage for an empty collection.
     ///
     /// @param scalars the values, unmodifiable
     record CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span) implements Compound {
@@ -397,13 +398,19 @@ public sealed interface BoundExpression {
             return new CompoundConstant(type, scalars, useSpan);
         }
 
-        /// Returns the literal of each scalar, in layout order: a `null` literal for `null`.
-        public List<Literal> literals() {
-            var literals = new ArrayList<Literal>();
+        /// Returns the value of each scalar, in layout order: a literal, a `null` literal for `null`, or an
+        /// empty collection.
+        public List<BoundExpression> values() {
+            var values = new ArrayList<BoundExpression>();
             for (var scalar : scalars) {
-                literals.add(scalar == null ? new NullLiteral(span) : ConstantFolder.literalOf(scalar, span));
+                values.add(
+                        switch (scalar) {
+                            case null -> new NullLiteral(span);
+                            case EmptyCollection empty -> empty.at(span);
+                            default -> ConstantFolder.literalOf(scalar, span);
+                        });
             }
-            return literals;
+            return values;
         }
     }
 

@@ -14,9 +14,7 @@ import org.jspecify.annotations.Nullable;
 /// element places that assignments and changing methods reach (design 1.4).
 ///
 /// A literal takes its type from its expected type, or from its first element whose type needs no expected type,
-/// which then is the expected type of the others (M4 3.4's rule for branches). `get` and `removeLast` on an element
-/// type holding a collection are unknown members until compound values can hold collections (plan, "Interim
-/// rules").
+/// which then is the expected type of the others (M4 3.4's rule for branches).
 final class CollectionBinder {
 
     private final BindingContext context;
@@ -197,14 +195,10 @@ final class CollectionBinder {
                 : never;
     }
 
-    /// Returns the member of `type` that `access` names, or `null` after reporting that it has none (E0230): an
-    /// unknown name, or, until compound values can hold collections, `get` and `removeLast` on an element type that
-    /// holds one.
+    /// Returns the member of `type` that `access` names, or `null` after reporting that it has none (E0230).
     private @Nullable CollectionMember resolve(CollectionType type, Expression.MemberAccess access) {
         var member = CollectionMember.lookup(type, access.name());
-        var holdsCollection = context.layouts().holdsCollection(type.elementType());
-        var takesElementOut = member == CollectionMember.GET || member == CollectionMember.REMOVE_LAST;
-        if (member == null || (takesElementOut && holdsCollection)) {
+        if (member == null) {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), type.displayName(), access.name());
             return null;
         }

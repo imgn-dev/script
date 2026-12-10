@@ -84,8 +84,9 @@ final class ResultLocals {
     }
 
     /// Returns the expansion whose prelude declares `results` with neutral values and runs `statements`, and whose
-    /// scalars are the reads of `results`; or, when `statements` cannot complete normally, theirs alone.
-    static Expansion withResults(List<LocalVariable> results, List<BoundStatement> statements, boolean completes) {
+    /// scalars are the reads of `results`; or, when `statements` cannot complete normally, theirs alone. The
+    /// innermost frame owns the owned collections of `results`, which it releases unless their value moves out.
+    Expansion withResults(List<LocalVariable> results, List<BoundStatement> statements, boolean completes) {
         if (!completes) {
             return Expansion.never(statements);
         }
@@ -93,6 +94,9 @@ final class ResultLocals {
         var reads = new ArrayList<BoundExpression>();
         for (var result : results) {
             var span = result.declarationSpan();
+            if (result.kind() == LocalKind.OWNED) {
+                lowerer.collections().frames().adopt(result);
+            }
             prelude.add(new BoundStatement.VariableDeclaration(result, neutralValueOf(result.type(), span), span));
             reads.add(new BoundExpression.LocalRead(result, span));
         }
@@ -103,8 +107,13 @@ final class ResultLocals {
     /// Lowers `block`, a branch of a value, into a statement block that ends with the assignment of its value into
     /// `results`, when its value is reached.
     BoundBlock lowerBranch(BoundBlock block, List<LocalVariable> results) {
+        return lowerBranch(block, results, List.of());
+    }
+
+    /// Lowers `block`, the body of an arm whose pattern binds `bindings`, as [#lowerBranch(BoundBlock, List)] does.
+    BoundBlock lowerBranch(BoundBlock block, List<LocalVariable> results, List<LocalVariable> bindings) {
         var value = block.value();
-        var body = lowerer.lowerBody(block.statements(), value);
+        var body = lowerer.lowerBody(block.statements(), value, bindings);
         var statements = new ArrayList<>(body.statements());
         if (value != null && Completion.endsNormally(statements)) {
             var frames = lowerer.collections().frames();
@@ -128,7 +137,7 @@ final class ResultLocals {
             for (var result : results) {
                 places.add(new ScalarPlace.LocalPlace(result));
             }
-            return expansion.assignWhole(places, value, span);
+            return expansion.initialiseWhole(places, value, span);
         }
         if (value.type() instanceof CollectionType && !results.isEmpty()) {
             return lowerer.collections().assignOwned(value, results.getFirst());
@@ -153,7 +162,8 @@ final class ResultLocals {
             return locals;
         }
         for (var scalar : layouts.layoutOf(type).scalars()) {
-            locals.add(new LocalVariable(RESULT_NAME, scalar.type(), LocalKind.HIDDEN, span));
+            var kind = scalar.type() instanceof CollectionType ? LocalKind.OWNED : LocalKind.HIDDEN;
+            locals.add(new LocalVariable(RESULT_NAME, scalar.type(), kind, span));
         }
         return locals;
     }

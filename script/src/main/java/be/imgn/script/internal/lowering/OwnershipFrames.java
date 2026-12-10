@@ -1,11 +1,11 @@
 package be.imgn.script.internal.lowering;
 
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.Type;
@@ -55,10 +55,12 @@ final class OwnershipFrames {
 
     private final boolean borrowChecks;
     private final SourceText source;
+    private final Layouts layouts;
 
-    OwnershipFrames(boolean borrowChecks, SourceText source) {
+    OwnershipFrames(boolean borrowChecks, SourceText source, Layouts layouts) {
         this.borrowChecks = borrowChecks;
         this.source = source;
+        this.layouts = layouts;
     }
 
     /// Returns whether the code calls the borrow checker.
@@ -79,7 +81,7 @@ final class OwnershipFrames {
         var frame = open(span);
         for (var index = 0; index < operands.size(); index++) {
             var operand = operands.get(index);
-            if (!(operand.type() instanceof CollectionType)) {
+            if (!layouts.holdsCollection(operand.type())) {
                 continue;
             }
             if (Protections.needsProtection(operands, index, runsScriptCode)) {
@@ -118,6 +120,30 @@ final class OwnershipFrames {
     /// Makes the innermost frame release `owned`, an owned local made elsewhere, when it ends.
     void adopt(LocalVariable owned) {
         innermost().temps.add(owned);
+    }
+
+    /// Adds to `statements` the capture of `value`, a borrowed storage read from a place: its read into a hidden
+    /// local, protected when `protect`, its version recorded for the frame's end when `check`; returns that local.
+    LocalVariable capture(
+            BoundExpression value, boolean protect, boolean check, List<BoundStatement> statements, SourceSpan span) {
+        var captured = protect ? protect(value, span) : check(value, span);
+        statements.addAll(captured.statements());
+        if (protect && check) {
+            addVersionCheck(statements, captured.local(), span);
+        }
+        return captured.local();
+    }
+
+    /// Takes from `frame`, the innermost, the owned values it holds so far, which a `match` or an `if let` whose
+    /// scrutinee they are releases itself once an arm is chosen or its match fails (design 2.6), and returns what
+    /// that choice runs.
+    Choice takeChoice(Frame frame) {
+        if (innermost() != frame) {
+            throw new IllegalStateException("a choice taken from a frame that is not the innermost");
+        }
+        var owned = List.copyOf(frame.temps);
+        frame.temps.clear();
+        return new Choice(owned, frame.depth);
     }
 
     /// Returns the statements that read `value`, a borrowed storage, into a hidden local and protect it, the
@@ -239,9 +265,11 @@ final class OwnershipFrames {
     }
 
     /// Ends `frame`, the innermost, around `value`, a value taken apart: its scalars are stored in hidden locals,
-    /// unless they are literals or reads of locals, before the frame's end runs.
+    /// unless they are literals or reads of locals, before the frame's end runs. An owned value of the frame that a
+    /// scalar reads is the value's, not a consumed operand's: the enclosing frame releases it instead.
     Expansion closeExpansion(Frame frame, Expansion value) {
         pop(frame);
+        passOutward(frame, value.scalars());
         if (frame.isEmpty()) {
             return value;
         }
@@ -265,6 +293,20 @@ final class OwnershipFrames {
         return new Expansion(statements, scalars, true);
     }
 
+    /// Returns the statements that `choice` runs: the release of each owned value of the scrutinee, then the
+    /// unwinding of its protections.
+    List<BoundStatement> choiceStatements(Choice choice, SourceSpan span) {
+        var statements = new ArrayList<BoundStatement>();
+        for (var owned : choice.owned()) {
+            statements.addAll(releaseOf(owned, span));
+        }
+        var depth = choice.depth();
+        if (depth != null) {
+            statements.add(RuntimeCalls.unwindTo(depth, span));
+        }
+        return statements;
+    }
+
     /// Returns the line of `span`, as the borrow checker reports it.
     int lineOf(SourceSpan span) {
         return source.lineOf(span.start());
@@ -276,6 +318,15 @@ final class OwnershipFrames {
             throw new IllegalStateException("an owned value outside every frame");
         }
         return frame;
+    }
+
+    /// Moves the owned values of `frame`, which has just ended, that `scalars` read to the frame that encloses it.
+    private void passOutward(Frame frame, List<BoundExpression> scalars) {
+        for (var scalar : scalars) {
+            if (scalar instanceof BoundExpression.LocalRead read && frame.temps.remove(read.variable())) {
+                innermost().temps.add(read.variable());
+            }
+        }
     }
 
     private void pop(Frame frame) {
@@ -337,6 +388,15 @@ final class OwnershipFrames {
         BoundExpression value(SourceSpan span) {
             var read = RuntimeCalls.read(local, span);
             return new BoundExpression.BlockValue(new BoundBlock(statements, read, true, span), local.type());
+        }
+    }
+
+    /// What a `match` or an `if let` runs once an arm is chosen or its match fails (design 2.6): the release of the
+    /// owned values its scrutinee holds, and the unwinding to `depth` of its protections, if any.
+    record Choice(List<LocalVariable> owned, @Nullable LocalVariable depth) {
+
+        Choice {
+            owned = List.copyOf(owned);
         }
     }
 

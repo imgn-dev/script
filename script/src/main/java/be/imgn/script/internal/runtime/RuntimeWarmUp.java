@@ -270,6 +270,13 @@ final class RuntimeWarmUp {
             print(total(cells, grown()));
             // warm-up: nested-release
             print(nested()[1][0] + { let t = nested(); t }[0].length);
+            // warm-up: collection-in-compound
+            struct Bag { items: List<i32>, n: i32 }
+            var bags = [Bag { items: cells, n: 1 }];
+            print(bags[0].items.length + Bag { items: [1], n: 2 }.items[0]);
+            // warm-up: collection-option
+            print(match grid.get(0) { Some(row) if row.length > 5 => 0, Some(row) => row.length, None => 0 });
+            print(if let Some(bag) = bags.removeLast() { bag.n } else { 0 });
             // warm-up: trap-with-counted-locals
             fn held(rows: List<List<i32>>, n: i32) -> i32 {
                 var local = rows;

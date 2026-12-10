@@ -142,6 +142,58 @@ class CountErrorTest {
         VmInvariants.check(vm);
     }
 
+    /// An `Error` at each retain of a construction that stores borrowed collections, and of the field read and the
+    /// binding that take them out again, leaves the counts never too low; the next call recounts them and runs.
+    @Test
+    void anErrorAtEachRetainOfAConstructionLeavesCountsNeverTooLow() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.load(Source.of("constructions.script", """
+                struct Bag { items: List<i32>, tags: List<i32>, n: i32 }
+                var log = [1, 2];
+                var bags = [Bag { items: [], tags: [], n: 0 }];
+                export fn store(n: i32) -> i32 {
+                    let bag = Bag { items: log, tags: log, n: n };
+                    bags.add(bag);
+                    let items = bags[0].items;
+                    let first = match bags.get(bags.length - 1) { Some(b) => b.tags.length, None => 0 };
+                    return items.length + first + bag.n;
+                }
+                """));
+        var store = vm.function("constructions", "store", IntUnaryOperator.class);
+        var retains = new int[1];
+        RuntimeHooks.install(point -> {
+            if (point.equals(RuntimeHooks.RETAIN)) {
+                retains[0]++;
+            }
+        });
+        try {
+            assertThat(store.applyAsInt(1)).isEqualTo(3);
+        } finally {
+            RuntimeHooks.remove();
+        }
+        VmInvariants.check(vm);
+
+        for (var failing = 0; failing < retains[0]; failing++) {
+            var reached = new int[1];
+            var target = failing;
+            RuntimeHooks.install(point -> {
+                if (point.equals(RuntimeHooks.RETAIN) && reached[0]++ == target) {
+                    throw new InjectedError();
+                }
+            });
+            try {
+                assertThatThrownBy(() -> store.applyAsInt(1)).isInstanceOf(InjectedError.class);
+            } finally {
+                RuntimeHooks.remove();
+            }
+            assertThat(VmInvariants.countsDirty(vm)).isTrue();
+            VmInvariants.check(vm);
+            assertThat(store.applyAsInt(1)).isEqualTo(3);
+            VmInvariants.check(vm);
+        }
+        assertThat(retains[0]).isGreaterThanOrEqualTo(3);
+    }
+
     /// The host function `host.overflow`, which throws the error of a too deep recursion.
     private static int overflow() {
         throw new StackOverflowError("injected");

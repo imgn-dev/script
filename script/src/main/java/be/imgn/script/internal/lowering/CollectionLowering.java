@@ -46,6 +46,8 @@ final class CollectionLowering {
 
     private static final String RETURNED_NAME = "returned";
 
+    private static final String RESULT_NAME = "result";
+
     private final Lowerer lowerer;
     private final ScalarExpansion expansion;
     private final OwnershipFrames frames;
@@ -87,26 +89,27 @@ final class CollectionLowering {
         return top != null && top;
     }
 
-    /// Returns whether `body` handles collections: whether any expression in it is one this class lowers.
-    static boolean handlesCollections(BoundBlock body) {
-        var finder = new CollectionFinder();
+    /// Returns whether `body` handles collections: whether any expression in it is one this class lowers, or has a
+    /// type that holds a collection.
+    boolean handlesCollections(BoundBlock body) {
+        var finder = new CollectionFinder(layouts);
         finder.walker.walk(new BoundStatement.BlockStatement(body));
         return finder.found;
     }
 
     /// Returns whether one of `statements` handles collections.
-    static boolean handlesCollections(List<BoundStatement> statements) {
-        var finder = new CollectionFinder();
+    boolean handlesCollections(List<BoundStatement> statements) {
+        var finder = new CollectionFinder(layouts);
         for (var statement : statements) {
             finder.walker.walk(statement);
         }
         return finder.found;
     }
 
-    /// Returns whether one of `operands` is of a collection type.
-    static boolean anyCollection(List<BoundExpression> operands) {
+    /// Returns whether one of `operands` is of a type that holds a collection.
+    boolean anyCollection(List<BoundExpression> operands) {
         for (var operand : operands) {
-            if (operand.type() instanceof CollectionType) {
+            if (layouts.holdsCollection(operand.type())) {
                 return true;
             }
         }
@@ -187,16 +190,6 @@ final class CollectionLowering {
         return List.of(new BoundStatement.ModuleVariableDeclaration(declaration.variable(), value, span));
     }
 
-    /// Lowers `scrutinee`, the scrutinee of a `match` or an `if let` of a collection type: a borrowed `var` local or
-    /// module variable is protected, since the names its patterns bind alias it while the arms run.
-    BoundExpression scrutinee(BoundExpression scrutinee) {
-        var source = Protections.sourceOf(scrutinee);
-        if (source == Protections.Source.VAR_LOCAL || source == Protections.Source.SHARED) {
-            frames.markProtected(scrutinee);
-        }
-        return lower(scrutinee);
-    }
-
     /// Returns whether lowering `expression` is this class's: an expression on a collection, or a value of a
     /// collection type.
     static boolean handles(BoundExpression expression) {
@@ -221,10 +214,12 @@ final class CollectionLowering {
     /// `get`, `removeLast`, or the current value of a place.
     Expansion expand(BoundExpression.CollectionExpression expression) {
         return switch (expression) {
-            case BoundExpression.ElementRead read -> compoundRead(read);
+            case BoundExpression.ElementRead read ->
+                readFields(read, 0, layouts.layoutOf(read.type()).scalarCount());
             case BoundExpression.CollectionCall call -> get(call);
             case BoundExpression.CollectionChange change -> places.removeLast(change);
-            case BoundExpression.PlaceValue value -> Expansion.of(places.currentValue(value));
+            case BoundExpression.PlaceValue value ->
+                lowerer.ownership().retainBorrowed(Expansion.of(places.currentValue(value)), value.type());
             default -> throw new IllegalStateException("not a compound value: " + expression);
         };
     }
@@ -240,12 +235,8 @@ final class CollectionLowering {
             return value.expression(span);
         }
         var statements = new ArrayList<>(value.prelude());
-        var captured = protect ? frames.protect(value.read(), span) : frames.check(value.read(), span);
-        statements.addAll(captured.statements());
-        if (protect && check) {
-            frames.addVersionCheck(statements, captured.local(), span);
-        }
-        var read = RuntimeCalls.read(captured.local(), span);
+        var captured = frames.capture(value.read(), protect, check, statements, span);
+        var read = RuntimeCalls.read(captured, span);
         return new BoundExpression.BlockValue(new BoundBlock(statements, read, true, span), expression.type());
     }
 
@@ -260,6 +251,7 @@ final class CollectionLowering {
             case BoundExpression.EmptyCollection empty ->
                 Value.borrowed(emptyStorage(empty), Protections.Source.STABLE);
             case BoundExpression.ListLiteral literal -> literal(literal);
+            case BoundExpression.FieldRead read -> fieldValue(read);
             case BoundExpression.ElementRead read -> collectionRead(read);
             case BoundExpression.BlockValue block -> blockValue(block);
             case BoundExpression.IfValue ifValue -> adopted(expansion.expand(ifValue), ifValue.type());
@@ -407,8 +399,8 @@ final class CollectionLowering {
         return adopted(lowerer.resultLocals().expandBlock(block), block.type());
     }
 
-    /// Returns the value of `expansion`, which a block, an `if` or a `match` of the collection type `type` gives: its
-    /// result local, a counted local that the innermost frame now owns.
+    /// Returns the value of `expansion`, which a block, an `if` or a `match` of the collection type `type` gives:
+    /// its result local, a counted local that the innermost frame owns ([ResultLocals#withResults]).
     private Value adopted(Expansion expansion, Type type) {
         if (!expansion.completes()) {
             return Value.never(expansion.prelude(), type);
@@ -418,8 +410,25 @@ final class CollectionLowering {
                 || local.variable().kind() != LocalKind.OWNED) {
             throw new IllegalStateException("the result of a value of type " + type.displayName() + " is " + read);
         }
-        frames.adopt(local.variable());
         return Value.owned(expansion.prelude(), local.variable(), read.span());
+    }
+
+    /// The value of a field of a collection type: borrowed from the variable whose field it is, at any depth, or
+    /// owned as the value it is a field of is (design 2.3).
+    private Value fieldValue(BoundExpression.FieldRead read) {
+        var field = expansion.expandFieldRead(read);
+        if (!field.completes()) {
+            return Value.never(field.prelude(), read.type());
+        }
+        var scalar = field.scalars().getFirst();
+        var owner = CompoundOwnership.ownerOf(scalar);
+        if (owner != null) {
+            return Value.owned(field.prelude(), owner, read.span());
+        }
+        var source = Protections.isVariableRead(Protections.rootOf(read))
+                ? Protections.sourceOf(read)
+                : Protections.Source.STABLE;
+        return new Value(field.prelude(), scalar, null, true, source, read.type());
     }
 
     /// The value of a call of a script function: owned, held by a counted local from its return (design 2.6, return
@@ -470,7 +479,7 @@ final class CollectionLowering {
     }
 
     /// Returns the statements that evaluate `element`, a value of the element type of `type`, and write its scalars
-    /// at `index` of `storage`, a fresh entry: an owned collection is moved into its column.
+    /// at `index` of `storage`, a fresh entry: each owned collection it holds is moved into its column.
     List<BoundStatement> writeElement(
             BoundExpression storage, BoundExpression index, BoundExpression element, CollectionType type) {
         var elementType = type.elementType();
@@ -487,13 +496,15 @@ final class CollectionLowering {
             return statements;
         }
         if (Layouts.isCompound(elementType)) {
-            var scalars = expansion.expand(element);
+            var holdsCollection = lowerer.ownership().holdsCollection(elementType);
+            var scalars = holdsCollection ? lowerer.ownership().owned(element) : expansion.expand(element);
             statements.addAll(scalars.prelude());
             if (scalars.completes()) {
                 for (var position = 0; position < scalars.scalars().size(); position++) {
                     statements.add(columnWrite(
                             storage, columns, position, index, scalars.scalars().get(position)));
                 }
+                CompoundOwnership.addClears(statements, scalars, span);
             }
             return statements;
         }
@@ -534,9 +545,17 @@ final class CollectionLowering {
         return Completion.endsNormally(closed) ? Value.owned(closed, owner, span) : Value.never(closed, read.type());
     }
 
-    /// `c[i]` of a compound type: each of the element's columns read at the index, checked once.
-    private Expansion compoundRead(BoundExpression.ElementRead read) {
+    /// Reads the scalars from `from`, inclusive, to `to`, exclusive, of the element `read` reads, of a compound
+    /// type: the whole element, or a field of it, whose columns alone are read at the index, checked once (design
+    /// 5.4 rule 1). Each collection among them is read through its source, which covers it only for the read, so it
+    /// is retained into an owned local of the enclosing frame before the read's frame ends (design 2.3).
+    Expansion readFields(BoundExpression.ElementRead read, int from, int to) {
         var span = read.span();
+        var scalars = layouts.layoutOf(read.type()).scalars().subList(from, to);
+        var owners = new ArrayList<@Nullable LocalVariable>();
+        for (var scalar : scalars) {
+            owners.add(scalar.type() instanceof CollectionType ? frames.ownedTemp(scalar.type(), span) : null);
+        }
         var frame = frames.openOperation(List.of(read.collection(), read.index()), false, span);
         var statements = new ArrayList<BoundStatement>();
         var storage = storageOperand(read.collection(), statements);
@@ -545,20 +564,31 @@ final class CollectionLowering {
             return frames.closeExpansion(frame, Expansion.never(statements));
         }
         var columns = columnsOf(read.type());
-        var scalars = layouts.layoutOf(read.type()).scalars();
         var checked = checkedIndex(storage, index, statements, span);
         var reads = new ArrayList<BoundExpression>();
         for (var position = 0; position < scalars.size(); position++) {
-            reads.add(columnRead(
+            var column = columnRead(
                     storage,
                     columns,
-                    position,
+                    from + position,
                     checked,
                     false,
                     scalars.get(position).type(),
-                    span));
+                    span);
+            reads.add(ownedRead(owners.get(position), column, statements));
         }
         return frames.closeExpansion(frame, new Expansion(statements, reads, true));
+    }
+
+    /// Returns `column`, the read of a scalar of an element, or, when `owner` is not `null`, the read of `owner`
+    /// after the statement added to `statements` that retains the collection `column` reads into it.
+    private static BoundExpression ownedRead(
+            @Nullable LocalVariable owner, BoundExpression column, List<BoundStatement> statements) {
+        if (owner == null) {
+            return column;
+        }
+        statements.add(new BoundStatement.Assignment(owner, RuntimeCalls.retain(column), column.span()));
+        return RuntimeCalls.read(owner, column.span());
     }
 
     /// `c.length`.
@@ -576,11 +606,18 @@ final class CollectionLowering {
         return frames.close(frame, around(statements, length, call.span()));
     }
 
-    /// `c.get(i)`: `Some` of element `i` when `0 <= i < length`, `None` otherwise.
+    /// `c.get(i)`: `Some` of element `i` when `0 <= i < length`, `None` otherwise. The element's collections are
+    /// read through their source, which covers them only for the read, so they are retained into owned locals of
+    /// the enclosing frame (design 2.3).
     private Expansion get(BoundExpression.CollectionCall call) {
         var span = call.span();
         var receiver = call.receiver();
         var index = call.arguments().getFirst();
+        var option = (OptionType) call.type();
+        var owners = new ArrayList<@Nullable LocalVariable>();
+        for (var scalar : layouts.layoutOf(option).scalars()) {
+            owners.add(scalar.type() instanceof CollectionType ? frames.ownedTemp(scalar.type(), span) : null);
+        }
         var frame = frames.openOperation(List.of(receiver, index), false, span);
         var statements = new ArrayList<BoundStatement>();
         var storage = storageOperand(receiver, statements);
@@ -596,20 +633,21 @@ final class CollectionLowering {
                 BuiltinType.BOOL,
                 span,
                 span);
-        var option = (OptionType) call.type();
         var results = optionResults(option, statements, span);
-        var some = someOf(option, results, storage, position, span);
+        var some = someOf(option, results, owners, storage, position, span);
         statements.add(new BoundStatement.If(
                 List.of(new BoundIfArm(inRange, new BoundBlock(some, null, true, span))), null, true, span));
-        return frames.closeExpansion(frame, new Expansion(statements, readsOf(results, span), true));
+        return frames.closeExpansion(frame, new Expansion(statements, readsOf(results, owners, span), true));
     }
 
     /// Returns the result locals of a value of type `option`, declared in `statements`: its tag `None`, every other
-    /// scalar neutral.
+    /// scalar neutral. They are hidden locals, never counted: an owned collection goes into an owned local.
     List<LocalVariable> optionResults(OptionType option, List<BoundStatement> statements, SourceSpan span) {
-        var results = lowerer.resultLocals().resultLocals(option, span);
-        for (var index = 0; index < results.size(); index++) {
-            var result = results.get(index);
+        var results = new ArrayList<LocalVariable>();
+        var scalars = layouts.layoutOf(option).scalars();
+        for (var index = 0; index < scalars.size(); index++) {
+            var result = new LocalVariable(RESULT_NAME, scalars.get(index).type(), LocalKind.HIDDEN, span);
+            results.add(result);
             var initial = index == 0
                     ? RuntimeCalls.integer(BuiltinVariants.NONE_TAG, span)
                     : ResultLocals.neutralValueOf(result.type(), span);
@@ -619,10 +657,12 @@ final class CollectionLowering {
     }
 
     /// Returns the statements that make `results`, the result locals of a value of type `option`, `Some` of element
-    /// `index`, checked already, of `storage`.
+    /// `index`, checked already, of `storage`; a scalar whose slot has an owner in `owners` is retained into it
+    /// instead.
     List<BoundStatement> someOf(
             OptionType option,
             List<LocalVariable> results,
+            List<@Nullable LocalVariable> owners,
             BoundExpression storage,
             BoundExpression index,
             SourceSpan span) {
@@ -642,7 +682,12 @@ final class CollectionLowering {
                     false,
                     scalars.get(position).type(),
                     span);
-            statements.add(new BoundStatement.Assignment(results.get(slots.get(position)), read, span));
+            var slot = slots.get(position);
+            var owner = owners.get(slot);
+            statements.add(
+                    owner == null
+                            ? new BoundStatement.Assignment(results.get(slot), read, span)
+                            : new BoundStatement.Assignment(owner, RuntimeCalls.retain(read), span));
         }
         return statements;
     }
@@ -734,6 +779,17 @@ final class CollectionLowering {
         return new BoundExpression.Binary(operator, left, right, BuiltinType.BOOL, left.span(), left.span());
     }
 
+    /// Returns the reads of `results`, each replaced by the read of its owner in `owners`, if it has one.
+    static List<BoundExpression> readsOf(
+            List<LocalVariable> results, List<@Nullable LocalVariable> owners, SourceSpan span) {
+        var reads = new ArrayList<BoundExpression>();
+        for (var index = 0; index < results.size(); index++) {
+            var owner = owners.get(index);
+            reads.add(RuntimeCalls.read(owner == null ? results.get(index) : owner, span));
+        }
+        return reads;
+    }
+
     static List<BoundExpression> readsOf(List<LocalVariable> locals, SourceSpan span) {
         var reads = new ArrayList<BoundExpression>();
         for (var local : locals) {
@@ -753,18 +809,24 @@ final class CollectionLowering {
         return new BoundExpression.BlockValue(new BoundBlock(statements, null, false, span), type);
     }
 
-    /// Walks a bound tree and records whether it holds an expression this class lowers.
+    /// Walks a bound tree and records whether it holds an expression this class lowers, or a value holding a
+    /// collection.
     private static final class CollectionFinder {
 
         private final BoundTreeWalker walker = new BoundTreeWalker(this::visit, this::visit);
+        private final Layouts layouts;
         private boolean found;
+
+        CollectionFinder(Layouts layouts) {
+            this.layouts = layouts;
+        }
 
         private void visit(BoundStatement statement) {
             found |= statement instanceof BoundStatement.ElementStore;
         }
 
         private void visit(BoundExpression expression) {
-            found |= handles(expression);
+            found |= handles(expression) || layouts.holdsCollection(expression.type());
         }
     }
 

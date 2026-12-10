@@ -67,17 +67,24 @@ public final class Lowerer {
     private final CompilerSettings settings;
     private final OwnershipFrames frames;
     private final CollectionLowering collections;
+    private final CompoundOwnership ownership;
 
     private Lowerer(PatternResults patterns, CompilerSettings settings, SourceText source) {
         this.expansion = new ScalarExpansion(new Layouts(), this, patterns);
         this.settings = settings;
-        this.frames = new OwnershipFrames(settings.borrowChecks(), source);
+        this.frames = new OwnershipFrames(settings.borrowChecks(), source, expansion.layouts());
         this.collections = new CollectionLowering(this, expansion, frames);
+        this.ownership = new CompoundOwnership(expansion.layouts(), frames, expansion, this);
     }
 
     /// Returns the lowering of collection values and of the stores that hold them (milestone 5 design 5.4).
     CollectionLowering collections() {
         return collections;
+    }
+
+    /// Returns the ownership of the collections that compound values hold (milestone 5 design 2.3).
+    CompoundOwnership ownership() {
+        return ownership;
     }
 
     /// Returns the result locals of block, `if` and `match` values.
@@ -100,7 +107,7 @@ public final class Lowerer {
         var functions = new ArrayList<BoundFunction>();
         for (var function : module.functions()) {
             var parameters = lowerer.expansion.parameters(function.parameters());
-            lowerer.collections.enterBody(CollectionLowering.handlesCollections(function.body()));
+            lowerer.collections.enterBody(lowerer.collections.handlesCollections(function.body()));
             var body = lowerer.lowerBlock(function.body());
             lowerer.collections.exitBody();
             functions.add(new BoundFunction(function.symbol(), parameters, Spiller.lowerBlock(body)));
@@ -112,7 +119,7 @@ public final class Lowerer {
                 functions.add(bridges.bridgeOf(symbol, function.parameters(), structRecords));
             }
         }
-        lowerer.collections.enterBody(CollectionLowering.handlesCollections(module.statements()));
+        lowerer.collections.enterBody(lowerer.collections.handlesCollections(module.statements()));
         var statements = lowerer.lowerTopLevelStatements(module.statements());
         lowerer.collections.exitBody();
         for (var initializer : lowerer.expansion.initializers()) {
@@ -135,7 +142,7 @@ public final class Lowerer {
     public static BoundSnippet lower(BoundSnippet snippet, CompilerSettings settings) {
         var lowerer = new Lowerer(snippet.patterns(), settings, snippet.source());
         var record = snippet.resultRecord();
-        lowerer.collections.enterBody(CollectionLowering.handlesCollections(snippet.body()));
+        lowerer.collections.enterBody(lowerer.collections.handlesCollections(snippet.body()));
         var body =
                 record == null ? lowerer.lowerBlock(snippet.body()) : lowerer.lowerRecordResult(snippet.body(), record);
         lowerer.collections.exitBody();
@@ -193,15 +200,26 @@ public final class Lowerer {
     /// operation frame of its own (milestone 5 design 5.4 rule 1), and each counted local released after its last
     /// mention (R5); those that the value mentions are returned, for release after the value.
     LoweredBody lowerBody(List<BoundStatement> statements, @Nullable BoundExpression value) {
-        var mentions = LastMentions.of(statements, value);
+        return lowerBody(statements, value, List.of());
+    }
+
+    /// Lowers the statements of a block whose value is `value`, if any, as [#lowerBody(List, BoundExpression)]
+    /// does, the block being the body of an arm whose pattern binds `bindings`, which are released after their last
+    /// mention too (milestone 5 design 1.7).
+    LoweredBody lowerBody(
+            List<BoundStatement> statements, @Nullable BoundExpression value, List<LocalVariable> bindings) {
+        var mentions = LastMentions.of(statements, value, bindings, ownership::holdsCountedReferences);
         var lowered = new ArrayList<BoundStatement>();
+        for (var local : mentions.atStart()) {
+            lowered.addAll(ownership.releasesOf(local, local.declarationSpan()));
+        }
         for (var index = 0; index < statements.size(); index++) {
             var statement = statements.get(index);
             var frame = frames.open(statement.span());
             var parts = new ArrayList<>(frames.closeStatements(frame, lowerOne(statement)));
             if (Completion.endsNormally(parts)) {
                 for (var local : mentions.afterStatement().get(index)) {
-                    parts.addAll(frames.releaseOf(local, statement.span()));
+                    parts.addAll(ownership.releasesOf(local, statement.span()));
                 }
             }
             var part = index == statements.size() - 1 ? parts : StatementScopes.scoped(statement, parts);
@@ -217,7 +235,7 @@ public final class Lowerer {
     List<BoundStatement> releasesAfterValue(LoweredBody body, SourceSpan span) {
         var releases = new ArrayList<BoundStatement>();
         for (var local : body.afterValue()) {
-            releases.addAll(frames.releaseOf(local, span));
+            releases.addAll(ownership.releasesOf(local, span));
         }
         return releases;
     }
@@ -739,7 +757,7 @@ public final class Lowerer {
     /// takes are released, and its protections undone, once it returns (milestone 5 design 2.3, R3 and R4).
     private BoundExpression lowerFramedInvocation(BoundExpression.Invocation invocation) {
         var operands = Operands.of(invocation);
-        if (!CollectionLowering.anyCollection(operands)) {
+        if (!collections.anyCollection(operands)) {
             return lowerInvocation(invocation);
         }
         var frame = frames.openOperation(operands, true, invocation.span());

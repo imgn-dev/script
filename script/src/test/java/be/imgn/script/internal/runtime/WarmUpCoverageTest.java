@@ -59,7 +59,9 @@ class WarmUpCoverageTest {
             "protected-argument",
             "nested-release",
             "collection-module-variable",
-            "trap-with-counted-locals");
+            "trap-with-counted-locals",
+            "collection-in-compound",
+            "collection-option");
 
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 

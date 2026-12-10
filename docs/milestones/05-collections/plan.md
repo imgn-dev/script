@@ -1217,3 +1217,46 @@ index `docs/design/README.md` (titles and milestone tags).
 21. **Step 3: tests not written as the step lists them.** E0279 for a struct holding a list has no script, since no
     such value can be built before step 4 (E0251); `CheckerTest` pins E0251 instead. `RegisterDisciplineTest` gains
     no case: the suite checks the register discipline of every generated class, collection code included.
+22. **Step 4: `CompoundOwnership`.** The ownership of compound values is one lowering class beside
+    `CollectionLowering`. An owned value taken apart has each collection scalar either a read of an owned hidden
+    local that a frame releases unless a store moves it out, or the empty storage or `null`, never counted; a
+    borrowed one is retained into such a local (`retainBorrowed`), a call's result moved into them (`adoptResult`).
+    Declarations and result locals take an owned value and clear its owners (`initialise`); a whole assignment reads
+    the old collection scalars, stores, clears, then releases them (`replace`, 5.4 rule 3); a `return` moves them
+    into hidden locals (`movedOut`). A compound local of a counted kind holds counted references when its type holds
+    a collection: its collection scalars, which take its kind, are pool slots released at its last mention.
+23. **Step 4: field reads.** A field of a variable, at any depth, is borrowed from that variable: `Protections`
+    takes the source of a field read from the variable at its root, so it is protected and checked as the variable
+    is. A field of an element (`bags[0].items`) reads only that field's columns at the checked index
+    (`CollectionLowering.readFields`), and retains its collections before the read's frame ends, as a whole element
+    read does. A field of any other compound value is a slice of the value owned: the frame releases the other
+    fields' collections when it ends. `OwnershipFrames.closeExpansion` passes the owned locals its result reads to
+    the enclosing frame, so that a value read out of an operation outlives the operation's frame.
+24. **Step 4: counted bindings.** Amendment 15's `LocalKind.BINDING` is removed: a pattern binding is a `let`
+    local, counted when its type is a collection, its collection scalars when compound. `MatchEmitter` retains each
+    counted binding scalar as it stores it at a leaf, and releases them when the arm's guard is `false`; the arm's
+    body releases them after their last mention (`LastMentions` takes the arm's bindings, and releases one the body
+    never mentions before its first statement). `CleanupHandlerEmitter` gives the counted binding scalars of every
+    lowered `match` pool slots and releases them at loop exits; `CodeSizeEstimate` weighs the retains and the
+    releases of a failed guard, and `ModuleSizeCheck` the runtime methods they call.
+25. **Step 4: the frame of a scrutinee.** Each `match` and `if let` opens a frame around its scrutinee. Once the
+    scrutinee is stored, `OwnershipFrames.takeChoice` takes the frame's owned values and protection depth, which the
+    choice (`choiceStatements`) releases and unwinds at the start of each reached arm's body and of the failed path,
+    after the bindings are made; an `if let` without `else` whose match can fail gets a block that runs only the
+    choice. Each guard is lowered in a frame of its own. A scrutinee read from a `var` local or a module variable is
+    protected when any arm has a guard, not only one with an effect (design 2.6): a guard's effects are not
+    analysed. This ends amendment 15's protection of collection scrutinees to the end of their frame.
+26. **Step 4: results of `get`, `removeLast` and branches.** `optionResults` makes uncounted hidden locals. `get`
+    retains the element's collections straight into owned locals made before its operation frame, so they outlive
+    it; `removeLast` reads them into its hidden results and moves them into owned locals after the removal (plan
+    refinement 13). The collection result locals of a block, `if` or `match` value of a compound type are owned
+    hidden locals, as a collection one is since step 3; `ResultLocals.withResults` makes the innermost frame own
+    them, in place of `CollectionLowering.adopted`.
+27. **Step 4: smaller changes.** `CompoundConstant.values()` replaces `literals()`: a collection field of a constant
+    holding `[]` is the empty storage. `CollectionLowering.handlesCollections` and `anyCollection` look at every
+    expression's type, so that a body or a call whose values only hold collections in compound values counts and
+    frames them. A list literal moves the owned collections of a compound element into its columns.
+28. **Step 4: tests not written as the step lists them.** A snippet declares no struct and names no module's
+    (language 11.2), so E0279 for a value holding a collection is shown on `Some([1])`
+    (`snippets/optionOfListSnippetValue`). Design 2.6's row for interpolation and `==` has no compound case: both
+    stay rejected on values holding collections until step 9.

@@ -38,7 +38,6 @@ final class Purity {
                 || kind == LocalKind.PARAMETER
                 || kind == LocalKind.HIDDEN
                 || kind == LocalKind.OWNED
-                || kind == LocalKind.PIN_DEPTH
-                || kind == LocalKind.BINDING;
+                || kind == LocalKind.PIN_DEPTH;
     }
 }

@@ -10,3 +10,6 @@ fn describe(squad: Squad) -> string {
 }
 let squad = Squad.Empty;
 print(describe(squad)); // expect: empty
+print(describe(Squad.Members([1]))); // expect: members
+let ranks: Array<string> = ["a", "b"];
+print(describe(Squad.Ranks(ranks, ranks.length))); // expect: ranks: 2
