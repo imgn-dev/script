@@ -3768,3 +3768,46 @@ every value form.
       and language 8.2 give the message of a range whose bounds differ in type (amendment 11); E0105 and language
       6.1 count a struct construction as a level (amendment 3); E0214 covers engine struct names (amendment 26).
       Design 5.9 gives the signature texts of a rejected redefinition (amendments 29, 32).
+39. **Implementation review, round 1.** The fixes of the review's findings (`reviews.md`), where they go past what a
+    finding stated:
+    - **Size check (B-1).** The estimate moves from `ModuleSizeCheck` into `CodeSizeEstimate`, an upper bound of the
+      bytes a statement or function emits with short jumps and with long ones: the statements that store a value, and
+      the operands of the operations whose code is known exactly (arithmetic, unary operators, conversions, calls,
+      block values), are weighed by what they emit (a local 4 bytes, a constant 3 or 1, an operator 3, a cell read 9
+      and write 6, a register read 12 and write 9, a call 5); `match` trees by their tests, switches (a
+      `tableswitch` 20 + 4 per value of its range, a `lookupswitch` 20 + 8 per case, a string switch 24 + 28 per
+      case), range bounds (10), jumps (3), guards (16) and bindings (11); everything else keeps its generic weight
+      (16 per node and its allowances), whose slack covers its children. A function fits when its short-jump estimate
+      fits 32,767 bytes or its long-jump estimate (forward jumps widened: 8/3 of the bytes of jumps and the nodes
+      around them) fits 65,535; the parts of a module initialiser are split by the short-jump estimate. The
+      balanced-tree tests of `CompilerLimitsTest` grow from 14 to 15 levels to stay past the limits; their assertions
+      are unchanged. New tests: `ModuleSizeCheckTest` weighs each exactly weighed node against its real code, and a
+      large function's long-jump estimate against its real code; `CompilerLimitsTest` compiles and runs 500 `vec3`
+      updates in one function and matches of 450 integer literals and 400 disjoint ranges.
+    - **Record components (C-1).** `Lexer.isIdentifier` is shared with `StructRecordsBuilder`, which rejects a
+      component that is not an identifier or is a keyword. `GlobalStructVariableTest.Flags` renames its component `on`
+      (a keyword) to `enabled`. The `$` collision test generates its record with the Class-File API, since Checkstyle
+      forbids `$` in record component names. No path without records can collide: script identifiers are ASCII
+      letters, digits and `_`, and global paths are checked as identifiers.
+    - **A broken `return` (A-1).** The parser keeps a `return` whose value has a syntax error, with an erroneous
+      value, as it keeps a broken declaration.
+    - **Constructions in heads (A-2).** A new code, E0115: a `{` after a path in a head position, followed by
+      `name:` or `name,`, is reported once and parsed as a construction to its `}`, so the statement is kept and read
+      as meant. `Name { x }` and `Name { }` stay a name and a body, which they may be.
+    - **`never` operands (A-3).** `NeverOperands` binds an operator, conversion, member access, method call,
+      `print` or interpolation on a value of type `never` as the evaluation of its operands up to that value (a block
+      value discarding the operands before it), so no back-end stage sees an operation on `never`; `&&` and `||` take
+      a right operand of type `never` for a `bool`; an assignment to a variable of type `never` checks only its value;
+      `StatementRule` accepts a discarded `never`. A module variable could take the type `never` from an initialiser
+      that loops forever (`var g = { while true {} };`), and a function reading it crashed the emitter (no cell class
+      for `never`): it is now E0282, a new code.
+    - **Pattern budget (A-4).** A default matrix of the usefulness check charges its rows, not its rows times its
+      columns: it shares the tails of its rows and builds no cell. A dispatch on 55 `bool` fields spends 237,217
+      units (it spent 1,392,987); `match/matchTooComplex` still spends 1,859,958 and is rejected.
+    - **Wordings (A-5, A-6, C-3).** E0273's count takes a singular; a pattern of `Some`, `None`, `Ok` or `Err` on
+      another type names `Option<_>` or `Result<_, _>`; an exported function whose signature has a sum type, an
+      `Option` or a `Result` "cannot cross to the host", while a struct without a primary record still "has no
+      record".
+    - **Documents.** The compiler's stack requirement (512 KiB for the deepest accepted programs) is stated in the
+      `Engine` class documentation and `Vm.load`; `ModuleVariableBenchmark`'s threshold is again against `static
+      float` fields, missed and recorded as an exception.

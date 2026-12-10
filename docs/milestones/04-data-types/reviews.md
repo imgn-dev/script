@@ -159,3 +159,45 @@ concerned (3.5, 1.3, 2.3, 5, 6.1, 7.5 rule 7, 8.2, 8.3, 11); none is rejected. *
 | D-M7 | Step 26's size and the promised background-compilation test. | Steps 5 and 26 added to the step-size risk row; step 26 adds a `BackgroundCompilationTest` case. |
 | D-M8 | A duplicate `f` frame from the bridge. | Step 30: the `f$host` frame is dropped unless the trap is raised in the bridge itself. |
 | D-M9 | Marker names, a step list, `Pin` before step 26. | Step 34 lists the 22 marker names; step 5's `NoAllocationTest` list includes 24; step 14 declares `Pin` as a class in `DECLARED` until step 26 moves it to `STRUCTS`. |
+
+## Implementation review, round 1
+
+Three reviewers: A on the front end (parser, checker, pattern analysis), B on the back end (lowering, emitter,
+runtime), C on the Java boundary, the public API, the example and the benchmarks. Each finding was reproduced before
+it was fixed, with a failing test first for every bug. Verdict: **0 blockers**, 4 should fix (A: 1, B: 1, C: 2), 12
+minor (A: 5, B: 2, C: 5), plus three notes in passing. All are addressed; none is rejected. The details of the fixes
+are amendment 39 of `plan.md`.
+
+**Decision on `ModuleVariableBenchmark` (C-2).** The benchmark misses its threshold of 1.10 against Java on `static
+float` fields (1.37). It is a documented exception, not a fix: the cost comes from the cell storage of module
+variables introduced in milestone 2, where every scalar is a cell and C2 stores and reloads each component after each
+store, and a `vec3` module variable costs exactly three `f32` module variables. The threshold in design 15 stays as
+approved; the cell-object baseline (0.97) is kept as evidence of the cause, not as a threshold.
+
+| #   | Finding | Resolution |
+|-----|---------|------------|
+| A-1 | A syntax error in a `return` also gave E0222 (missing return). | The parser keeps the `return` with an erroneous value, so its path still ends there (`ParserTest`, `CheckerTest`, `syntax/brokenReturnValue`). |
+| A-2 | A construction in a head position gave several errors, some wrong. | New E0115, reported once when `{` after a path is followed by `name:` or `name,`; the construction is parsed to its `}` as if in parentheses (`ParserTest`, `syntax/constructionInHead`, DIAGNOSTICS.md, language 16). |
+| A-3 | A `never` operand gave errors in operators, conversions, member access, `print`, interpolation and assignments. | Silent like the error type; bound as the evaluation of the operands up to the `never` one, `&&`/`||` excepted (`never/neverOperandSilent`, `never/neverOperandEvaluated`). Found while fixing it: a module variable typed `never` by its initialiser crashed the emitter when a function read it; now E0282 (`never/neverModuleVariable`). Design 3.5, language 6.6. |
+| A-4 | The pattern budget rejected a 55-field flag dispatch. | A default matrix of the usefulness check charges its rows only, as it builds no cell: 237,217 units instead of 1,392,987; the budget tests reject as before (`UsefulnessTest`). Design 4.6, `docs/design` 3.7. |
+| A-5 | E0273 said "has 1 fields". | Singular for one field; `patterns/positionalFieldCount` and `PatternBinderTest` updated. |
+| A-6 | E0210 on a pattern named a bare `'Option'`. | Names `Option<_>` or `Result<_, _>`; five script files, `PatternBinderTest` and DIAGNOSTICS.md updated. |
+| B-1 | The size check rejected ordinary vector and struct code far below the JVM limit (80 `vec3` updates, about 4 KB of real code). | `CodeSizeEstimate` weighs stores, exact operands and match trees by what they emit, with a short-jump and a long-jump bound (amendment 39): 500 `vec3` updates (33,536 real bytes) and matches of 450 literals and 400 ranges compile and run; `ModuleSizeCheckTest` checks every exact weight against real code. Design 7.11, `docs/design` 3.5. |
+| B-2 | A stray line break in the `RegisterTransfers.registerIndices` comment. | Reflowed, with the same break in `VariableEmitter.loadCell`. |
+| B-3 | A broken reflow in the `SandboxAudit` class comment. | Reflowed. |
+| C-1 | A record component named with `$` could share another field's cell. | `build()` rejects a component that is not an identifier or is a keyword (`RecordMappingTest`, with the `$` collision). No other path can collide. Design 8.1, `docs/design` 5.16, language 10.9, `declareStruct` and `mapRecord` Javadoc. |
+| C-2 | `ModuleVariableBenchmark`'s threshold had been moved to cell objects. | Design 15's row restored; benchmarks.md records the miss (1.37) as a documented exception, the decision above. |
+| C-3 | Host calls said an `Option` "has no record". | A sum type, `Option` or `Result` "cannot cross to the host"; a struct still "has no record" (`HostCallsTest`, `RecordMappingTest`). |
+| C-4 | A throwing record accessor in `vm.call` traps at the function's line. | Documented in `vm.call` and `vm.function`; pinned by a `RecordMappingTest` case. |
+| C-5 | The `turrets` example hid rough edges. | A cast of `score.get()`, the nearest turret instead of float equality, the header corrected; the transcript is unchanged. |
+| C-6 | `build()`'s initialisation order; stray blank lines. | Javadoc states classes first, then records; blank lines removed. |
+| C-7 | No multi-thread test with records. | `ConcurrentVmsTest` crosses records on eight threads through a host function, `vm.function` and `vm.call`. |
+
+**In passing.**
+- The pattern analysis's code-size note (A) is B-1.
+- A `StackOverflowError` from `ExpressionBinder` on a 256 KiB stack (B): the documented guarantee is 512 KiB, which
+  `CompilerStackTest` holds, so no raw overflow leaves at a supported stack size. The requirement was only in the
+  design documents; it is now stated in the `Engine` class documentation and `Vm.load`.
+- `<module initialiser>` twice in a trace (C): two frames, the variable's initialiser method at the expression's line
+  and the module initialiser at the declaration's, pinned since milestone 2 (`VmTest`); they show the same line only
+  when the declaration fits on one. Left as is.

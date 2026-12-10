@@ -10,7 +10,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 1  | Core language                              | complete    |        |              |
 | 2  | The VM                                     | complete    |        |              |
 | 3  | Java integration                           | complete    |        |              |
-| 4  | Data types                                 | in progress | implementation |              |
+| 4  | Data types                                 | in progress | implementation review | 2            |
 | 5  | Collections and data layout                | not started |        |              |
 | 6  | Modules, functions as values, events       | not started |        |              |
 | 7  | Serialization and hot reload               | not started |        |              |
@@ -65,3 +65,5 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 4: design review round 2 done (0 blockers, 11 should fix, 16 minor; all addressed). Design approved; plan phase started.
 - Milestone 4: plan review round 1 done (2 blockers, 22 should fix, 17 minor; all addressed); round 2 next.
 - Milestone 4: plan review round 2 done (0 blockers, 13 should fix, 16 minor; all addressed). Plan approved (39 steps); implementation phase started.
+- Milestone 4: implementation complete (39 steps).
+- Milestone 4: implementation review round 1 done (0 blockers, 4 should fix, 12 minor; all addressed); round 2 next.
