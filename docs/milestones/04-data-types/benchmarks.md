@@ -37,7 +37,7 @@ intervals taken in the script's favour.
 | `VectorBenchmark` callLarge           | 0.96  | ≤ 1.10, 0 B/op   | none (0.29 B/op)    | met     |
 | `WideStructBenchmark`                 | 0.63  | ≤ 1.50, 0 B/op   | none                | met     |
 | `ReturnBenchmark` references          | 1.30  | ≤ 1.50, 0 B/op   | none                | met     |
-| `ModuleVariableBenchmark`             | 0.97  | ≤ 1.10 against cell objects, 0 B/op | none         | met; 1.37 against `static float` fields, documented exception |
+| `ModuleVariableBenchmark`             | 1.37  | ≤ 1.10, 0 B/op   | none                | missed (1.37); documented exception |
 | `MatchBenchmark` sum                  | 0.50  | ≤ 1.10, 0 B/op   | none                | met     |
 | `MatchBenchmark` strings              | 0.60  | ≤ 1.10, 0 B/op   | none                | met     |
 | `MatchBenchmark` types                | 0.59  | ≤ 1.10, 0 B/op   | none                | met     |
@@ -46,10 +46,9 @@ intervals taken in the script's favour.
 | `RecordBoundaryBenchmark`             | —     | 24 B per call; 0 B/op for `float`s | 24.0 B per call; none | met |
 | `BridgeBenchmark`                     | 0.90  | ≤ 1.50 × (floats + Java); one record per call | 24 B (one record) | met |
 
-Every threshold of design 15 as it now stands is met. `ModuleVariableBenchmark`'s is stated against Java on cell
-objects (0.97); against `static float` fields, the baseline it was first given, it is missed (1.37), which is recorded
-as a documented exception (see Exceptions): a `vec3` module variable costs what three `f32` module variables cost since
-M2, and the cost is the cells'. Several Java baselines allocate where design 15 expected the JIT to scalarise their
+Every threshold of design 15 is met but `ModuleVariableBenchmark`'s (1.37 against `static float` fields), which the
+implementation review made a documented exception (see Exceptions): a `vec3` module variable costs what three `f32`
+module variables cost since M2, and the cost is the cells'. Several Java baselines allocate where design 15 expected the JIT to scalarise their
 records: C2's escape analysis does not replace a record that reaches a merge point, a loop's back edge (`velocity =
 velocity.plus(...)`) or the join of a `switch`'s branches, so those baselines allocate a record per step; the script
 never allocates for its values, and is faster in all of them but `ReturnBenchmark`. The `float`-local references show
@@ -63,9 +62,10 @@ module-variable storage, one cell object per scalar, all cells of a type sharing
 reloads every component after each store; it is not the data types: a `vec3` module variable costs exactly three `f32`
 module variables (1248–1252 against 1256–1260 ns in the probe below), and Java on six one-`float` cell objects, measured
 by JMH in the same run, costs the same as the script: 1290.5 ± 26.8 ns, a ratio of 0.97. The script allocates nothing
-and is 3.0 times as fast as Java on `static Vec3` fields. The threshold for this benchmark is therefore stated against
-Java on cell objects (design 15), which it meets, and the measured gap to `static` fields is recorded as a known cost
-of module-variable storage ([design 5.2](../../design/05-02-generated-code-and-vm-state.md)).
+and is 3.0 times as fast as Java on `static Vec3` fields. The cell-object figure is evidence of the cause, not a
+threshold: the threshold stays against `static float` fields (design 15), and the implementation review (round 1)
+recorded the miss as a documented exception, a known cost of module-variable storage
+([design 5.2](../../design/05-02-generated-code-and-vm-state.md)).
 
 ## Vectors
 
@@ -151,9 +151,10 @@ together, with three forks, after the first run of all benchmarks (which measure
 | Java, `static float` fields   | 915.8 ± 12.8    | none             |
 | Java, six cell objects        | 1290.5 ± 26.8   | none             |
 
-Ratio against the cell objects 1271.7 / 1317.3 = 0.97 (≤ 1.10, met). Ratio against the `float` fields 1271.7 / 928.6 =
-1.37: a threshold of 1.10 against them would be missed, outside the noise (all four intervals are under 4% of their
-scores). The script allocates nothing and is 3.0 times as fast as the `Vec3` fields.
+Ratio against the `float` fields 1271.7 / 928.6 = 1.37: the threshold of 1.10 is missed, outside the noise (all four
+intervals are under 4% of their scores), a documented exception (see Exceptions). Ratio against the cell objects
+1271.7 / 1317.3 = 0.97, evidence of the cause below rather than a threshold. The script allocates nothing and is 3.0
+times as fast as the `Vec3` fields.
 
 **The cause** is the module variables' storage, not `vec3`. Each scalar of a module variable is a cell, an `F32Cell`
 holding a `float` field (M2's design), so the six scalars are six objects with the same field. C2 cannot prove that a

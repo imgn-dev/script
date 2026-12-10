@@ -71,5 +71,6 @@ variables, six `F32Cell`s, takes 1286.2 ± 14.4 ns against 915.8 ± 12.8 ns on s
 of 1.37 under the noise rule; the same loop on six `f32` module variables takes the same time, and so does Java on six
 objects of a one-`float` cell class held in `static final` fields, as the generated code holds its cells: 1290.5 ± 26.8
 ns in the same JMH run, a ratio of 0.97. It allocates nothing, and runs 3.0 times as fast as Java on two `static Vec3`
-fields, which allocate a record per step. This is a known cost of module-variable storage, not of structs, recorded as
-a documented exception: that benchmark's threshold of 1.10 is stated against Java on cell objects, which it meets.
+fields, which allocate a record per step. This is a known cost of module-variable storage, not of structs: the
+benchmark misses its threshold of 1.10 against the `static float` fields, which milestone 4's implementation review
+recorded as a documented exception.
