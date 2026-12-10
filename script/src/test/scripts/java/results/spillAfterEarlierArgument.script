@@ -1,0 +1,25 @@
+// An argument evaluated before an 'if let' over a mapped call runs before it, as written: its value is held in a
+// hidden local while the call runs on an empty stack, and the method receives both in order.
+// setup: class Quests map find: NotFoundException
+let quests = new Quests(1);
+let probe = new Probe();
+fn first() -> string {
+    print("first");
+    return "a";
+}
+fn send(name: string) {
+    probe.receiveBoth(first(), if let Ok(q) = quests.find(name) {
+        print("found");
+        q
+    } else {
+        print("missing");
+        "none"
+    });
+}
+send("dragon");
+// expect: first
+// expect: found
+send("goblin");
+// expect: first
+// expect: missing
+print(probe.received()); // expect: a+the dragon's lair, a+none

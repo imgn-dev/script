@@ -887,9 +887,9 @@ Statements:
 - **Simple statements** (expression statement, `let`, `return`, assignment, `print`): `(P, r) = spill(e, top)` for
   each expression in emission order (`spillOperands`, below), giving `P + [S(r)]`.
 - **`if` chain** `if c₁ { B₁ } else if c₂ { B₂ } … else { E }`: `(P₁, r₁) = spill(c₁, true)` goes before the `if`;
-  each branch block is `lower`ed in place. If a later condition `cₖ` contains a needy node, the chain is split before
-  it: arms `k…` become the `else` block `{ Pₖ; if rₖ { Bₖ } else if … else { E } }` of arm `k − 1`, with
-  `(Pₖ, rₖ) = spill(cₖ, true)`, and the rest of the chain is lowered the same way inside it.
+  each branch block is `lower`ed in place. If spilling a later condition `cₖ` gives statements (`Pₖ` not empty), the
+  chain is split before it: arms `k…` become the `else` block `{ Pₖ; if rₖ { Bₖ } else if … else { E } }` of arm
+  `k − 1`, with `(Pₖ, rₖ) = spill(cₖ, true)`, and the rest of the chain is lowered the same way inside it.
 - **Loop** (`while`, and the lowered `Loop`): a condition without a needy node stays. Otherwise the loop becomes
   `Loop(no condition, { P_c; if !r_c { break; } body }, step)` with `(P_c, r_c) = spill(c, true)`: the spilled
   statements run before every test, and `continue`, which runs the step and goes back to the top, runs them again.
@@ -928,8 +928,11 @@ use `rₘ` as is, and `aₘ₊₁…aₙ` unchanged.
 interpolation of `ExpressionEmitter.emitStringArray` (`anewarray`, then `dup` and the index before each element),
 `PrintEmitter` (the services object), random functions in `ExpressionEmitter` (the generator), `VariableEmitter`'s
 module and global stores (the cell), and `JavaEmitter.emitFieldStore` (the receiver). The pushed constants are pure and
-are pushed after the spilled statements; a receiver that is not pure is spilled like any operand. Register writes and
-record constructions of M4 take only immutable locals (rules 1 and 6), so they have no needy operand.
+are pushed after the spilled statements; a receiver that is not pure is spilled like any operand. The cell is pushed
+before the value of an assignment to a module or global variable only: a module variable's declaration evaluates its
+initialiser in a method of its own (`$init$name`), on an empty stack, so its initialiser is `top`, and what it
+spills stays in that method, as a value block `{ P; r }` (plan amendment 19). Register writes and record
+constructions of M4 take only immutable locals (rules 1 and 6), so they have no needy operand.
 
 **Why it is correct** (sketch, by induction on the tree).
 

@@ -85,9 +85,6 @@ public enum DiagnosticCode {
     PATTERN_NOT_SUPPORTED("E0246", "this pattern is not supported until milestone 4"),
     IF_LET_ALWAYS_MATCHES("E0247", "'if let' needs a pattern that can fail; this one matches every value of type '%s'"),
     RESULT_NOT_MATCHED("E0248", "the result of '%s' must be matched with 'if let'; it can fail with %s"),
-    RESULT_IF_LET_NESTED(
-            "E0249",
-            "'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first"),
     ARGUMENT_FORM_MISPLACED(
             "E0250",
             "'%s' can only be used directly as an argument of a Java call or the value of a Java field assignment"),

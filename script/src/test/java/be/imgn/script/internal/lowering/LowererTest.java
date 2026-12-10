@@ -147,8 +147,21 @@ class LowererTest {
 
     @Test
     void anAndWhoseRightOperandCannotCompleteBecomesTheIfItStandsFor() {
-        var ifValue = (BoundExpression.IfValue) printedValue("{ let c = 1 > 2; print(c && { while true { } true }); }");
+        var statements = ((BoundStatement.BlockStatement)
+                        lower("{ let c = 1 > 2; print(c && { while true { } true }); }")
+                                .statements()
+                                .getFirst())
+                .block()
+                .statements();
 
+        // The 'if' holds a loop, which the spilling keeps off the operand stack of 'print': a hidden local holds it.
+        var spilled = (BoundStatement.VariableDeclaration) statements.get(statements.size() - 2);
+        var print = (BoundStatement.ExpressionStatement) statements.getLast();
+        assertThat(((BoundExpression.Print) print.expression()).argument())
+                .isInstanceOfSatisfying(
+                        BoundExpression.LocalRead.class,
+                        read -> assertThat(read.variable()).isSameAs(spilled.variable()));
+        var ifValue = (BoundExpression.IfValue) spilled.initializer();
         assertThat(ifValue.arms().getFirst().block().completesNormally()).isFalse();
         assertThat(ifValue.elseBlock().value()).isEqualTo(new BoundExpression.BooleanLiteral(false, ifValue.span()));
     }

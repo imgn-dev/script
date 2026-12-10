@@ -9,12 +9,15 @@ import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.SandboxAudit;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
+import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.CodeModel;
 import java.lang.classfile.Instruction;
 import java.lang.classfile.Label;
+import java.lang.classfile.Opcode;
 import java.lang.classfile.constantpool.ConstantDynamicEntry;
+import java.lang.classfile.instruction.BranchInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.ExceptionCatch;
 import java.lang.classfile.instruction.InvokeInstruction;
@@ -90,6 +93,44 @@ class ResultBytecodeTest {
                 .containsExactly(
                         "INVOKESTATIC " + SUPPORT + "JavaBoundary.trap(Ljava/lang/Exception;)Ljava/lang/Exception;",
                         "ATHROW");
+    }
+
+    /// An `if let` nested in an operand runs once the operand before it is spilled (milestone 4 design 7.5): where
+    /// its handler resumes, at the arm or after it, the normal path joins it with an empty operand stack, so
+    /// nothing was pending under the call.
+    @Test
+    void theHandlerOfANestedIfLetResumesOnAnEmptyStack() {
+        var code = codeOf(
+                "fn f(lookup: Lookup) -> i32 { return 1 + if let Ok(n) = lookup.parse(\"2\") { n } else { 0 }; }");
+
+        var elements = code.elementList();
+        var mappingTest = elements.stream()
+                .filter(element -> element instanceof InvokeInstruction invoke
+                        && invoke.name().equalsString("matches"))
+                .findFirst()
+                .orElseThrow();
+        var handler = code.exceptionHandlers().stream()
+                .filter(entry ->
+                        elements.indexOf(labelTarget(elements, entry.handler())) < elements.indexOf(mappingTest))
+                .reduce((first, second) -> second)
+                .orElseThrow();
+        var handlerStart = elements.indexOf(labelTarget(elements, handler.handler()));
+        var resumeTargets = elements.subList(handlerStart, elements.size()).stream()
+                .takeWhile(element ->
+                        !(element instanceof Instruction instruction && instruction.opcode() == Opcode.ATHROW))
+                .filter(element -> element instanceof BranchInstruction branch && branch.opcode() == Opcode.GOTO)
+                .map(element -> ((BranchInstruction) element).target())
+                .toList();
+        var frames =
+                code.findAttribute(Attributes.stackMapTable()).orElseThrow().entries();
+        assertThat(resumeTargets)
+                .isNotEmpty()
+                .allSatisfy(target -> assertThat(frames.stream()
+                                .filter(frame -> frame.target().equals(target))
+                                .findFirst()
+                                .orElseThrow()
+                                .stack())
+                        .isEmpty());
     }
 
     @Test

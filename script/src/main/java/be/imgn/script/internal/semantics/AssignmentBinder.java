@@ -35,12 +35,11 @@ final class AssignmentBinder {
     BoundStatement bind(Statement.Assignment assignment) {
         // The place is resolved first, so that the value of a plain assignment is expected to be of its type
         // (milestone 4 design 3.4).
-        var stackEmpty = context.stackEmpty() && keepsStackEmpty(assignment);
         var target = resolveTarget(assignment.target());
         var binaryOperator = assignment.operator().binaryOperator();
         var expected = target == null || binaryOperator != null ? null : target.type();
         // A Java field's value need not be a script value: it is checked once the place is known.
-        var value = context.withStackEmpty(stackEmpty, () -> expressions.bind(assignment.value(), expected));
+        var value = expressions.bind(assignment.value(), expected);
         if (target == null) {
             context.requireValue(value);
             return new BoundStatement.ExpressionStatement(
@@ -50,15 +49,6 @@ final class AssignmentBinder {
             return target.store(checkStoredValue(target, value), assignment.span());
         }
         return bindCompound(assignment, binaryOperator, target, context.requireValue(value));
-    }
-
-    /// Returns whether the value of `assignment` is evaluated with nothing of the assignment on the operand stack
-    /// (milestone 3 design 6.3): only a plain assignment to a local is. A compound one reads the place first, and a
-    /// store in a module or global variable or a Java field loads its cell or receiver first.
-    private boolean keepsStackEmpty(Statement.Assignment assignment) {
-        return assignment.operator().binaryOperator() == null
-                && assignment.target() instanceof Expression.NameExpression name
-                && context.scope().lookup(name.name()) instanceof LocalVariable;
     }
 
     /// Returns the value of a plain assignment to `target` as the place accepts it, or an erroneous expression after

@@ -12,9 +12,6 @@ import org.jspecify.annotations.Nullable;
 /// the arm's guard, which must be a `bool`, and in its body. As a value, the arms' values have one type under the
 /// rules of an `if` (E0211), and take their expected type as an `if`'s branches do; as a statement, an arm body
 /// written as a block is a statement block, and one written as an expression may have any value.
-///
-/// The arms and guards of a `match` run where the `match` stands, so where the operand stack is not empty they are
-/// such places too (milestone 3 design 6.3).
 final class MatchBinder {
 
     /// How the type mismatch of the arms of a `match` (E0211) names the construct and its parts.

@@ -120,14 +120,12 @@ final class ExpressionBinder {
         return bindAnywhere(expression, null);
     }
 
-    /// Binds `expression`, a mapped call included. A block or `if` used as a value runs where it stands, so it
-    /// keeps the stack-empty flag of its position (milestone 3 design 6.3), as parentheses do; any other
-    /// expression clears it while its operands are bound.
+    /// Binds `expression`, a mapped call included.
     private BoundExpression bindAnywhere(Expression expression, @Nullable Type expected) {
         return switch (expression) {
             case ControlExpression control -> bindControlValue(control, expected);
             case Expression.ParenthesizedExpression parenthesized -> bindAnywhere(parenthesized.inner(), expected);
-            default -> context.withStackEmpty(false, () -> bindWithOperands(expression, expected));
+            default -> bindWithOperands(expression, expected);
         };
     }
 

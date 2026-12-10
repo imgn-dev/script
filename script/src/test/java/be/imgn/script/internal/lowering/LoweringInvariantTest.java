@@ -26,7 +26,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 /// complete normally; and an expression that cannot complete normally is a block or an `if` at the top of an
 /// expression tree (a statement's expression, a stored or returned value, a block's value), never an operand, an
 /// argument or a condition. Completion is judged by the checker's full analysis ([ExpressionCompletion]), not by the
-/// shallow [Completion#completes] that relies on the invariant.
+/// shallow [Completion#completes] that relies on the invariant. A [StackDepthWalker] checks that no needy node runs
+/// on a stack that may not be empty (milestone 4 design 7.5, rule 8).
 class LoweringInvariantTest {
 
     @ParameterizedTest
@@ -104,6 +105,7 @@ class LoweringInvariantTest {
 
         assertThat(walker.violations).isEmpty();
         assertThat(walker.statementsThatCannotComplete).isPositive();
+        assertThat(stackViolations(module)).isEmpty();
     }
 
     /// Stores in Java fields (milestone 3 design 4.1) whose value cannot complete normally, plain and compound, of
@@ -126,6 +128,7 @@ class LoweringInvariantTest {
 
         assertThat(walker.violations).isEmpty();
         assertThat(walker.statementsThatCannotComplete).isPositive();
+        assertThat(stackViolations(module)).isEmpty();
     }
 
     /// Struct values (milestone 4 design 7.5) whose parts cannot complete normally: in constructions in and out of
@@ -157,6 +160,50 @@ class LoweringInvariantTest {
 
         assertThat(walker.violations).isEmpty();
         assertThat(walker.statementsThatCannotComplete).isPositive();
+        assertThat(stackViolations(module)).isEmpty();
+    }
+
+    /// `if let` over calls that map exceptions to results (milestone 3 design 6.3) and loops, nested where something
+    /// would be pending on the operand stack: once lowered, none of them runs on a stack that may not be empty
+    /// (milestone 4 design 7.5, rule 8), and nothing follows what cannot complete normally.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "fn f(l: Lookup) -> i32 { return 1 + if let Ok(n) = l.parse(\"1\") { n } else { 0 }; }",
+                "fn f(l: Lookup) { print(if let Err(e) = l.parse(\"x\") { e } else { \"\" }); }",
+                "fn f(l: Lookup) -> bool { return 1 > 0 && if let Ok(_) = l.find(1) { true } else { false }; }",
+                "fn f(l: Lookup, box: Box) { box.size = if let Ok(n) = l.parse(\"2\") { n } else { 0 }; }",
+                "fn f(l: Lookup) -> i32 { var n = 0; while n < (if let Ok(v) = l.parse(\"3\") { v } else { 0 }) {"
+                        + " n += 1; if n == 1 { continue; } } return n; }",
+                "fn f(l: Lookup) -> i32 { return 1 + { var i = 0; while i < 2 { i += 1; } i }; }",
+                "fn f(l: Lookup, x: i32) -> i32 { if x > 0 { return 1; } else if 2 > (if let Ok(n) = l.parse(\"1\")"
+                        + " { n } else { 0 }) { return 2; } return 3; }",
+                "fn f(l: Lookup, x: i32) -> i32 { return match x { n if n > (if let Ok(m) = l.parse(\"1\") { m }"
+                        + " else { 0 }) => 1, _ => 2 }; }",
+                "fn f(l: Lookup) -> i32 { return 1 + if let Ok(n) = l.parse(\"1\") { return n; } else { 2 }; }",
+                "var total = 0; fn add(l: Lookup) { total = total + if let Ok(n) = l.parse(\"1\") { n } else { 0 }; }"
+            })
+    void noMappedCallNorLoopRunsOnAPendingOperand(String text) {
+        var module = lower(text, MemberFixtures.mappingScope());
+        var stack = new StackDepthWalker();
+        var walker = new InvariantWalker();
+
+        stack.module(module);
+        for (var function : module.functions()) {
+            walker.block(function.body());
+        }
+        walker.statements(module.statements());
+
+        assertThat(stack.violations()).isEmpty();
+        assertThat(stack.needyNodes()).isPositive();
+        assertThat(walker.violations).isEmpty();
+    }
+
+    /// Returns where a needy node of the lowered `module` may run on a stack that is not empty.
+    private static List<String> stackViolations(BoundModule module) {
+        var walker = new StackDepthWalker();
+        walker.module(module);
+        return walker.violations();
     }
 
     private static BoundModule lower(String text) {

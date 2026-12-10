@@ -107,10 +107,9 @@ final class IfConditionBinder {
     /// other patterns are not bound until such calls are lowered as values (E0246). Whether the pattern can fail
     /// (E0247) is checked by the pattern analysis, after binding.
     private BoundCondition bindLet(IfCondition.LetCondition letCondition) {
-        var stackEmpty = context.stackEmpty();
         var scrutinee = expressions.bindScrutinee(letCondition.head());
         if (MappedCalls.isMappedCall(scrutinee)) {
-            return bindOnMappedCall(letCondition, scrutinee, stackEmpty);
+            return bindOnMappedCall(letCondition, scrutinee);
         }
         var head = context.requireValue(scrutinee);
         var pattern = letCondition.pattern();
@@ -131,18 +130,13 @@ final class IfConditionBinder {
         }
     }
 
-    /// Binds `let pattern = call`, `call` a mapped Java call bound where the operand stack is empty if
-    /// `stackEmpty`: `Ok` or `Err` around a name or `_` tests its outcome (E0249 where the stack may not be empty);
-    /// a name or `_` is a pattern that cannot fail, which the pattern analysis reports (E0247); any other
-    /// pattern is not supported yet (E0246). After an error, the names the pattern would bind get the error type.
-    private BoundCondition bindOnMappedCall(
-            IfCondition.LetCondition letCondition, BoundExpression call, boolean stackEmpty) {
+    /// Binds `let pattern = call`, `call` a mapped Java call, wherever it stands (lowering spills what is pending on
+    /// the operand stack before the call): `Ok` or `Err` around a name or `_` tests its outcome; a name or `_` is a
+    /// pattern that cannot fail, which the pattern analysis reports (E0247); any other pattern is not supported yet
+    /// (E0246). After an error, the names the pattern would bind get the error type.
+    private BoundCondition bindOnMappedCall(IfCondition.LetCondition letCondition, BoundExpression call) {
         var pattern = letCondition.pattern();
         if (isOutcomeTest(pattern)) {
-            if (!stackEmpty) {
-                context.report(DiagnosticCode.RESULT_IF_LET_NESTED, letCondition.span());
-                return invalidPatternMatch(letCondition, call);
-            }
             return bindResultMatch(call, (ResultType) call.type(), (Pattern.VariantPattern) pattern);
         }
         if (isNameOrWildcard(pattern)) {

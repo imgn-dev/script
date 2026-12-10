@@ -63,13 +63,6 @@ final class BindingContext {
     /// one (design 5.4).
     private int valueDepth;
 
-    /// Whether the operand stack is empty where the code being bound runs (milestone 3 design 6.3): only there can
-    /// an `if let` over a `Result` be, since the handler of a mapped exception resumes with an empty stack. It is
-    /// set at the start of the top-level statements and of a snippet, as the context starts, and of every function
-    /// body; binding an expression's operands, the value of an assignment to anything but a local, or of a compound
-    /// assignment, and a module variable's initialiser clear it while they are bound.
-    private boolean stackEmpty = true;
-
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
         this.diagnostics = diagnostics;
         this.globals = globals;
@@ -300,22 +293,6 @@ final class BindingContext {
 
     void enterValue() {
         valueDepth++;
-    }
-
-    /// Returns whether the operand stack is empty where the code being bound runs (milestone 3 design 6.3).
-    boolean stackEmpty() {
-        return stackEmpty;
-    }
-
-    /// Returns what `binder` binds with the stack-empty flag set to `empty`, then restores the flag.
-    <T> T withStackEmpty(boolean empty, Supplier<T> binder) {
-        var enclosing = stackEmpty;
-        stackEmpty = empty;
-        try {
-            return binder.get();
-        } finally {
-            stackEmpty = enclosing;
-        }
     }
 
     void exitValue() {

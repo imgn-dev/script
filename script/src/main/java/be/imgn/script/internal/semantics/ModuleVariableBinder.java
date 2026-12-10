@@ -42,9 +42,7 @@ final class ModuleVariableBinder {
         if (symbol == null) {
             throw new IllegalStateException("module variable '" + declaration.name() + "' was not declared");
         }
-        // Milestone 3 design 6.3 counts a module variable's initialiser among the positions that clear the flag.
-        var initializer = context.withStackEmpty(
-                false, () -> expressions.bindInitializer(declaration.initializer(), declaration.type()));
+        var initializer = expressions.bindInitializer(declaration.initializer(), declaration.type());
         symbol.resolve(initializer.type());
         return new BoundStatement.ModuleVariableDeclaration(symbol, initializer.value(), declaration.span());
     }

@@ -1,0 +1,19 @@
+// An interpolation of five or more texts fills an array, which would be pending under an 'if let' over a mapped call
+// among its parts: the parts before it run first, in order, into hidden locals, and the array is filled after it.
+// setup: class Quests map parse: BadInputException
+fn part(text: string) -> string {
+    print("part ${text}");
+    return text;
+}
+fn describe(text: string) -> string {
+    return "${part("a")}, ${if let Ok(n) = Quests.parse(text) { print("parsed"); n } else { -1 }}, ${part("c")}";
+}
+print(describe("4"));
+// expect: part a
+// expect: parsed
+// expect: part c
+// expect: a, 4, c
+print(describe("four"));
+// expect: part a
+// expect: part c
+// expect: a, -1, c

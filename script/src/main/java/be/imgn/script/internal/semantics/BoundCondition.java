@@ -55,8 +55,9 @@ public sealed interface BoundCondition {
 
     /// `if let Ok(p) = head` or `if let Err(p) = head` over a call that maps exceptions to results (milestone 3
     /// design 6.3): the arm is taken when the call returns (`Ok`) or when it throws a mapped exception (`Err`). The
-    /// head is a [BoundExpression.JavaCall] or [BoundExpression.JavaNew] of type [ResultType], evaluated where the
-    /// operand stack is empty, since the handler of a mapped exception resumes with an empty stack.
+    /// head is a [BoundExpression.JavaCall] or [BoundExpression.JavaNew] of type [ResultType], which the spilling
+    /// places on an empty operand stack, since the handler of a mapped exception resumes with an empty stack
+    /// (milestone 4 design 7.5).
     ///
     /// @param head the mapped call
     /// @param variant which outcome takes the arm

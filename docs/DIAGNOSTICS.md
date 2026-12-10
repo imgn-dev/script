@@ -607,23 +607,6 @@ let number = Quests.parse(text);
 
 Match it instead: `if let Ok(number) = Quests.parse(text) { ... }`.
 
-### E0249
-
-`'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first`: when a
-mapped exception is caught, the JVM discards what the operand stack held, so an `if let` over a `Result` can only be
-where nothing is pending on the stack: a statement, a condition or branch of an `if` or `while`, the body or a bound
-of a `for`, the whole initialiser of a local, the whole value of a `return` or of a plain assignment to a local, and a
-statement of a block or `if` used in one of those places. Anywhere else (an operand, an argument, a receiver, an
-interpolation, a compound assignment, the value of an assignment to a module or global variable or a Java field, a
-module variable's initialiser, `print`, a conversion, or a statement of a block or `if` used there) it is this error.
-An `if let` over a nullable value is allowed everywhere.
-
-```
-let total = 1 + if let Ok(n) = Quests.parse(text) { n } else { 0 };
-```
-
-Store it in a local first: `let n = if let Ok(n) = Quests.parse(text) { n } else { 0 }; let total = 1 + n;`.
-
 ### E0250
 
 `'i32.toShort' can only be used directly as an argument of a Java call or the value of a Java field assignment`: an
@@ -983,3 +966,11 @@ interpolation.
 
 `module variables are not supported yet; use 'const' for a constant, or declare 'x' inside a block or function`:
 reported for a top-level `let` or `var` until milestone 2 brought module variables.
+
+### E0249
+
+`'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first`: reported
+for an `if let` over a mapped Java call where the operand stack might not be empty (an operand, an argument, a
+receiver, the value of a store in a module or global variable or a Java field, and the statements of a block or `if`
+used there) until milestone 4. It is retired in milestone 4: lowering spills what is pending on the operand stack
+into hidden locals, so the call runs on an empty stack wherever it stands.

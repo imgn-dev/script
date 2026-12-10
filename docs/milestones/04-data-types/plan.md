@@ -1496,9 +1496,11 @@ retire E0249 and the binder's empty-stack rule. M3's `if let` forms over mapped 
   statements, BoundExpression residual)` as 7.5 specifies, with `spillOperands` over the operands **in emission
   order**, including what the emitter pushes first at its six sites (`JavaEmitter.emitNew`, five-or-more-part
   interpolation in `ExpressionEmitter.emitStringArray`, `PrintEmitter`, random functions, `VariableEmitter`'s module and
-  global stores, `JavaEmitter.emitFieldStore`). A receiver that is not pure is spilled like an operand. Needy nodes: a
-  `JavaCall` or `JavaNew` with mapped exceptions, the `ResultMatch` condition holding one, and every loop.
-  Evaluation points: later `if` conditions (the chain split of 7.5), the right operand of `&&`/`||` (rewritten as an
+  global stores, `JavaEmitter.emitFieldStore`). A receiver that is not pure is spilled like an operand. A module
+  variable's *declaration* is not one of them: its initialiser runs in its own method, on an empty stack, and what it
+  spills stays in it as a value block (amendment 19). Needy nodes: a `JavaCall` or `JavaNew` with mapped exceptions,
+  the `ResultMatch` condition holding one, and every loop. Evaluation points: later `if` conditions (the chain split
+  of 7.5, made only when the later condition spills statements), the right operand of `&&`/`||` (rewritten as an
   `if` when it holds a needy node), branch and arm bodies, guards (the guard block `{ P_g; r_g }` stays at its leaf:
   it replaces the guard in `LoweredMatch.guards`), and loop conditions (a loop whose condition holds a needy node
   becomes `Loop` with `{ P_c; if !r_c { break; } body }`).
@@ -3060,3 +3062,37 @@ every value form.
     - **Tests beyond the step's list.** `ModuleSizeCheckTest` covers the code and the constant pool of `f32` and
       `string` tests; `SandboxAuditTest` rejects `Float.floatToIntBits` and accepts the new members;
       `MatchBytecodeTest` also checks `compareTo` at range bounds and that other `f32` literals call nothing.
+19. **Spilling (step 19).**
+    - **Classes.** `internal.lowering`: `Spiller` (static, no state: `lowerBlock`, `lowerStatements` and `spill`),
+      which `Lowerer` runs last over each function body (the synthetic `$init$` functions of compound module
+      variables included), each top-level statement (whose statements are kept together in a block, as in
+      amendment 5) and a snippet's body; `NeedyNodes` (a mapped Java call or construction, the head of a
+      `ResultMatch` included, and every loop; `contains` walks a tree with `BoundTreeWalker`); `EmissionOperands`
+      (the operands of a lowered operation in emission order, and the operation rebuilt around new ones; a switch
+      lists only its selector, its cases having no effect). Nodes without a needy node are returned unchanged.
+    - **A module variable's initialiser is `top`.** `ModuleClassEmitter` evaluates the initialiser of a
+      `ModuleVariableDeclaration` in its own method `$init$name`, on an empty stack, which the module initialiser
+      calls after loading the cell; so what the initialiser spills stays in it, as a value block `{ P; r }` (like a
+      guard block), and the declaration stays one statement, which `ModuleClassEmitter` finds at the top level. Only
+      an *assignment* to a module or global variable has the cell under its value. A store in a static Java field is
+      `top` too; one in an instance field has its receiver under its value.
+    - **Chain split only when needed.** A later condition of an `if` chain is split off only when spilling it
+      gives statements: an `else if let Ok(x) = call(...)` whose call holds no needy operand stays in the chain,
+      its call already running on an empty stack (the earlier conditions were consumed by their jumps).
+    - **Hidden locals of two slots.** An operand held in a hidden local may be a Java `long` or `double` (a Java
+      call's result passed directly to a Java parameter); `LocalSlots` now gives such a local two slots, as
+      `ModuleSizeCheck` already counted them. A residual of type `()` pushes nothing: it becomes a statement, and its
+      place an empty value block.
+    - **Names.** Every hidden local of the spilling is named `spilled` (`Spiller.SPILLED`) and carries the span of
+      the expression it holds; the loop test `if !r { break; }` has the span of the condition.
+    - **Tests beyond the step's list.** `StackDepthWalker` (test helper of `internal.lowering`) walks a lowered
+      module as the emitter evaluates it and reports every needy node where something may be pending; `SpillingTest`
+      and `LoweringInvariantTest` use it (the latter on all its cases, and on new cases of mapped calls and loops in
+      operands). `SpillingTest`'s fixture `SpillProbe` (script name `Spy`) lives in the test's own package: the
+      suite's fixtures package is not exported to script class loaders outside the suite. `CompilerStackTest` gains
+      value blocks holding loops nested as operands, which the spilling flattens. `LowererTest`'s
+      `anAndWhoseRightOperandCannotCompleteBecomesTheIfItStandsFor` now finds the `if` in the hidden local that holds
+      it, since it holds a loop and is an argument of `print`. `java/results/spillInFieldStore` assigns through a
+      `var` receiver that the value reassigns (a call cannot be assigned through, E0107), showing that the receiver
+      is read first; `java/construction/newArgumentWithControlFlow`'s header no longer says an `if let` over a
+      mapped call cannot be an argument.

@@ -52,8 +52,8 @@ class CompilerStackTest {
         }
     }
 
-    /// Programs nesting each kind of construct `depth` times, and one that mixes them all, at the top level and in a
-    /// function.
+    /// Programs nesting each kind of construct `depth` times (value blocks holding loops, which the spilling moves
+    /// out of the operand, included), and one that mixes them all, at the top level and in a function.
     private static List<IntFunction<String>> programs() {
         return List.of(
                 depth -> "print(" + "(".repeat(depth) + "1" + ")".repeat(depth) + ");",
@@ -64,6 +64,7 @@ class CompilerStackTest {
                 depth -> "while false { ".repeat(depth) + "print(1);" + " }".repeat(depth),
                 depth -> "for i in 0..1 { ".repeat(depth) + "print(1);" + " }".repeat(depth),
                 depth -> "print(" + "{ ".repeat(depth) + "1" + " }".repeat(depth) + ");",
+                depth -> "print(1 + " + "{ while false { } ".repeat(depth) + "1" + " }".repeat(depth) + ");",
                 depth -> "print(" + "if true { ".repeat(depth) + "1" + " } else { 0 }".repeat(depth) + ");",
                 CompilerStackTest::mixed,
                 depth -> "const c = " + "(".repeat(depth) + "1" + " + 1)".repeat(depth) + ";",

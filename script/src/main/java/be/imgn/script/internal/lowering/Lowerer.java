@@ -46,7 +46,9 @@ import org.jspecify.annotations.Nullable;
 ///   that no code follows what cannot complete: the emitter never emits dead code, which the Class-File API
 ///   rejects;
 /// - values of compound types are taken apart into their scalars by [ScalarExpansion] (milestone 4 design 7.5);
-/// - a `match`, and an `if let` that a decision tree tests, become lowered matches ([MatchLowering], design 7.7).
+/// - a `match`, and an `if let` that a decision tree tests, become lowered matches ([MatchLowering], design 7.7);
+/// - last, over each function body, the module initialiser and a snippet, [Spiller] places every Java call that maps
+///   exceptions to results and every loop on an empty operand stack (design 7.5, rule 8).
 ///
 /// The lowered tree uses the bound tree's types; the code generator rejects the nodes lowering removes.
 ///
@@ -68,10 +70,14 @@ public final class Lowerer {
         var functions = new ArrayList<BoundFunction>();
         for (var function : module.functions()) {
             var parameters = lowerer.expansion.parameters(function.parameters());
-            functions.add(new BoundFunction(function.symbol(), parameters, lowerer.lowerBlock(function.body())));
+            functions.add(new BoundFunction(
+                    function.symbol(), parameters, Spiller.lowerBlock(lowerer.lowerBlock(function.body()))));
         }
         var statements = lowerer.lowerTopLevelStatements(module.statements());
-        functions.addAll(lowerer.expansion.initializers());
+        for (var initializer : lowerer.expansion.initializers()) {
+            functions.add(new BoundFunction(
+                    initializer.symbol(), initializer.parameters(), Spiller.lowerBlock(initializer.body())));
+        }
         return new BoundModule(
                 module.moduleName(),
                 module.source(),
@@ -87,7 +93,7 @@ public final class Lowerer {
         var lowerer = new Lowerer(snippet.patterns());
         return new BoundSnippet(
                 snippet.source(),
-                lowerer.lowerBlock(snippet.body()),
+                Spiller.lowerBlock(lowerer.lowerBlock(snippet.body())),
                 snippet.resultType(),
                 snippet.dependencies(),
                 snippet.patterns());
@@ -117,14 +123,14 @@ public final class Lowerer {
         return List.of(lowerStatement(statement));
     }
 
-    /// Lowers the top-level statements of a module, as [#lowerStatements(List)] does, except that the statements a
-    /// statement of a compound value becomes are kept together in a block: the module initialiser may be split into
-    /// several methods between two top-level statements (`ModuleSizeCheck`), never between a call and the reads of
-    /// its return registers, nor between a hidden local and its use.
+    /// Lowers and spills the top-level statements of a module, as [#lowerStatements(List)] does, except that the
+    /// statements a statement of a compound value, or one that spills, becomes are kept together in a block: the
+    /// module initialiser may be split into several methods between two top-level statements (`ModuleSizeCheck`),
+    /// never between a call and the reads of its return registers, nor between a hidden local and its use.
     private List<BoundStatement> lowerTopLevelStatements(List<BoundStatement> statements) {
         var lowered = new ArrayList<BoundStatement>();
         for (var statement : statements) {
-            var part = lowerStatements(List.of(statement));
+            var part = Spiller.lowerStatements(lowerStatements(List.of(statement)));
             addTogether(lowered, part, statement.span());
             if (!statement.completesNormally() || !Completion.endsNormally(part)) {
                 break;

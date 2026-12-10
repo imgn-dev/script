@@ -1,36 +1,86 @@
-// The handler of a mapped exception resumes with an empty operand stack, so until milestone 4 an 'if let' over a
-// result is only allowed where nothing is pending on the stack: not inside an operand, an argument, a receiver, an
-// interpolation, a compound assignment, the value of an assignment to anything but a local, a module variable's
-// initialiser, 'print', a conversion, nor in a statement of a block or 'if' used as one of those.
+// An 'if let' over a result may be nested anywhere in an expression: lowering spills what is pending on the operand
+// stack into hidden locals first, so that the handler of a mapped exception resumes with an empty stack. Each
+// position here runs both outcomes and prints its value: an operand, an argument, a receiver, an interpolation, a
+// compound assignment, the value of an assignment to a module or global variable or a Java field, a module
+// variable's initialiser, 'print', a conversion, a construction, and a statement of a block or 'if' used there.
 // setup: class Quests map parse: BadInputException
 // setup: variable gold: i32 = 0
-var count = if let Ok(n) = Quests.parse("1") { n } else { 0 }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
+var count = if let Ok(n) = Quests.parse("1") { n } else { 0 };
+print(count); // expect: 1
 fn identity(n: i32) -> i32 {
     return n;
 }
-fn positions(counter: Counter) {
-    let operand = 1 + if let Ok(n) = Quests.parse("1") { n } else { 0 }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    let argument = identity(if let Ok(n) = Quests.parse("1") { n } else { 0 }); // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    let receiver = (if let Err(e) = Quests.parse("x") { e } else { "" }).length; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    let text = "${if let Ok(n) = Quests.parse("1") { n } else { 0 }}"; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    var total = 0;
-    total += if let Ok(n) = Quests.parse("1") { n } else { 0 }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    count = if let Ok(n) = Quests.parse("1") { n } else { 0 }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    gold = if let Ok(n) = Quests.parse("1") { n } else { 0 }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    counter.value = if let Ok(n) = Quests.parse("1") { n } else { 0 }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    print(if let Ok(n) = Quests.parse("1") { n } else { 0 }); // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    let converted = f32(if let Ok(n) = Quests.parse("1") { n } else { 0 }); // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    let made = new Counter(if let Ok(n) = Quests.parse("1") { n } else { 0 }); // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
-    counter.add(if let Ok(n) = Quests.parse("1") { n } else { 0 }); // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
+fn positions(text: string, counter: Counter) {
+    let operand = 1 + if let Ok(n) = Quests.parse(text) { n } else { 0 };
+    print(operand);
+    let argument = identity(if let Ok(n) = Quests.parse(text) { n } else { 0 });
+    print(argument);
+    let receiver = (if let Err(e) = Quests.parse(text) { e } else { "" }).length;
+    print(receiver);
+    let interpolated = "<${if let Ok(n) = Quests.parse(text) { n } else { 0 }}>";
+    print(interpolated);
+    var total = 10;
+    total += if let Ok(n) = Quests.parse(text) { n } else { 0 };
+    print(total);
+    count = if let Ok(n) = Quests.parse(text) { n } else { 0 };
+    print(count);
+    gold = if let Ok(n) = Quests.parse(text) { n * 3 } else { -1 };
+    print(gold);
+    counter.value = if let Ok(n) = Quests.parse(text) { n * 4 } else { -2 };
+    print(counter.value);
+    print(if let Ok(n) = Quests.parse(text) { n * 5 } else { -3 });
+    let converted = f32(if let Ok(n) = Quests.parse(text) { n } else { 0 });
+    print(converted);
+    let made = new Counter(if let Ok(n) = Quests.parse(text) { n * 6 } else { -4 });
+    print(made.value);
+    counter.add(if let Ok(n) = Quests.parse(text) { n } else { 100 });
+    print(counter.value);
     let inBlock = 1 + {
-        if let Ok(n) = Quests.parse("1") { print(n); } // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
+        if let Ok(n) = Quests.parse(text) { print("block ${n}"); }
         2
     };
+    print(inBlock);
     let inBranch = 1 + if total > 0 {
-        if let Err(e) = Quests.parse("x") { print(e); } // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
+        if let Err(e) = Quests.parse(text) { print(e); }
         2
     } else {
         3
     };
-    let inCondition = 1 + if (if let Ok(n) = Quests.parse("1") { n > 0 } else { false }) { 1 } else { 2 }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
+    print(inBranch);
+    let inCondition = 1 + if (if let Ok(n) = Quests.parse(text) { n > 0 } else { false }) { 10 } else { 20 };
+    print(inCondition);
 }
+positions("2", new Counter(0));
+// expect: 3
+// expect: 2
+// expect: 0
+// expect: <2>
+// expect: 12
+// expect: 2
+// expect: 6
+// expect: 8
+// expect: 10
+// expect: 2.0
+// expect: 12
+// expect: 10
+// expect: block 2
+// expect: 3
+// expect: 3
+// expect: 11
+positions("x", new Counter(0));
+// expect: 1
+// expect: 0
+// expect: 15
+// expect: <0>
+// expect: 10
+// expect: 0
+// expect: -1
+// expect: -2
+// expect: -3
+// expect: 0.0
+// expect: -4
+// expect: 98
+// expect: 3
+// expect: not a number: x
+// expect: 3
+// expect: 21
