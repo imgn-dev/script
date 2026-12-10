@@ -140,7 +140,8 @@ final class VariableEmitter {
         return new LinkageRequest.ModuleVariable(variable.name(), variable.type());
     }
 
-    private static CellClass cellClassOf(Type type) {
+    /// Returns the class of the cells of variables of `type`, and its accessors.
+    static CellClass cellClassOf(Type type) {
         if (isReference(type)) {
             return REFERENCE_CELL_CLASS;
         }
@@ -171,5 +172,5 @@ final class VariableEmitter {
     }
 
     /// The class of the cells of one variable type, and its accessors.
-    private record CellClass(ClassDesc type, RuntimeMember get, RuntimeMember set) {}
+    record CellClass(ClassDesc type, RuntimeMember get, RuntimeMember set) {}
 }

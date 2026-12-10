@@ -27,12 +27,13 @@ import org.jspecify.annotations.Nullable;
 /// gold.getInt(); // 90
 /// ```
 ///
-/// A path can be defined again. With the same kind and signature (the same type and read-only flag for a variable,
-/// the same type and value for a constant, the same parameter and return types for a function), the definition is
-/// kept: a variable gets the new initial value and its handles stay valid, and a function's calls go to the new
-/// implementation. Otherwise the old definition is **retired** and the new one replaces it, unless a module
+/// A path can be defined again. With the same kind and signature (the same type, record class and read-only flag for
+/// a variable, the same type and value for a constant, the same parameter and return types for a function), the
+/// definition is kept: a variable gets the new initial value and its handles stay valid, and a function's calls go to
+/// the new implementation. Otherwise the old definition is **retired** and the new one replaces it, unless a module
 /// that is installed or being installed uses the path, in which case the redefinition is rejected, so that
-/// installed code never sees a definition change type.
+/// installed code never sees a definition change type. A redefinition that fails, such as one whose record's
+/// accessor throws, leaves the old definition as it was.
 ///
 /// @since 0.1.0
 public final class Vm {
@@ -108,17 +109,21 @@ public final class Vm {
     ///
     /// @param name the variable's path, such as `gold` or `character.current.level`
     /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
-    ///     engine declares the class
+    ///     engine declares the class; the non-null type of a record the engine declares or maps as a struct, for a
+    ///     variable of that struct (see [GlobalVariable])
     /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class; `null` only
-    ///     for a nullable type, such as `string?`
+    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class, an instance
+    ///     of exactly the record class for a record's type; `null` only for a nullable type, such as `string?`
     /// @return the handle of the variable
     /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
     ///     nullable
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID] or the type of a
-    ///     class the engine does not declare, or `initialValue` is not of `type`
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
+    ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
     /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
     ///     changes the definition while an installed module uses it
+    /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
+    ///     declares non-null is `null`; no definition changes
+    /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineVariable(String name, ScriptType type, @Nullable Object initialValue) {
         return define(name, type, initialValue, false);
@@ -129,17 +134,21 @@ public final class Vm {
     ///
     /// @param name the variable's path, such as `character.current.level`
     /// @param type the variable's type; not [ScriptType#VOID]; the type of a Java class, nullable or not, if the
-    ///     engine declares the class
+    ///     engine declares the class; the non-null type of a record the engine declares or maps as a struct, for a
+    ///     variable of that struct (see [GlobalVariable])
     /// @param initialValue the variable's value, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean`
-    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class; `null` only
-    ///     for a nullable type, such as `string?`
+    ///     for `bool`, a `String` for `string`, an instance of the class for the type of a Java class, an instance
+    ///     of exactly the record class for a record's type; `null` only for a nullable type, such as `string?`
     /// @return the handle of the variable
     /// @throws NullPointerException if `name` or `type` is `null`, or `initialValue` is `null` and `type` is not
     ///     nullable
-    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID] or the type of a
-    ///     class the engine does not declare, or `initialValue` is not of `type`
+    /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
+    ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
     /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
     ///     changes the definition while an installed module uses it
+    /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
+    ///     declares non-null is `null`; no definition changes
+    /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, @Nullable Object initialValue) {
         return define(name, type, initialValue, true);
@@ -486,8 +495,8 @@ public final class Vm {
     }
 
     private GlobalVariable define(String name, ScriptType type, @Nullable Object initialValue, boolean readOnly) {
-        var variableType = DefinitionChecks.checkVariable(
-                name, type, initialValue, engine.state().javaClasses());
-        return new GlobalVariable(runtime.globals().defineVariable(name, variableType, readOnly, initialValue));
+        var signature = DefinitionChecks.checkVariable(
+                name, type, readOnly, initialValue, engine.state().javaClasses());
+        return new GlobalVariable(runtime.defineVariable(name, signature, initialValue));
     }
 }

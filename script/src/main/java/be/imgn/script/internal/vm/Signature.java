@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.Type;
 import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.StringJoiner;
+import org.jspecify.annotations.Nullable;
 
 /// What a compiled unit relies on when it uses a global definition (design 4.1): its kind and its types, and a
 /// constant's value. Two definitions with equal signatures are interchangeable for compiled code, so a redefinition
@@ -21,15 +22,35 @@ public sealed interface Signature {
     /// `class com.example.Monster`, `struct Stats`.
     String describe();
 
-    /// The signature of a global variable.
+    /// The signature of a global variable. A variable of a struct type also has the record class through which
+    /// the host reads and writes it (milestone 4 design 8.3): two variables of one struct seen through two record
+    /// classes have two signatures.
     ///
     /// @param type the variable's type; never the unit or error type
     /// @param readOnly whether scripts may only read it
-    record VariableSignature(Type type, boolean readOnly) implements Signature {
+    /// @param record the record class of a variable of a struct type; `null` for any other type
+    record VariableSignature(
+            Type type, boolean readOnly, @Nullable Class<? extends Record> record) implements Signature {
 
+        public VariableSignature {
+            if ((type instanceof StructType) != (record != null)) {
+                throw new IllegalArgumentException(
+                        "a variable has a record class exactly when its type is a struct: " + type.displayName());
+            }
+        }
+
+        /// Creates the signature of a variable whose type is not a struct.
+        public VariableSignature(Type type, boolean readOnly) {
+            this(type, readOnly, null);
+        }
+
+        /// Returns how messages show the signature: `i32`, `read-only i32`, and for a struct with its record class,
+        /// `vec3 (record com.example.Position)`.
         @Override
         public String describe() {
-            return readOnly ? "read-only " + type.displayName() : type.displayName();
+            var typeText =
+                    record == null ? type.displayName() : type.displayName() + " (record " + record.getName() + ")";
+            return readOnly ? "read-only " + typeText : typeText;
         }
     }
 

@@ -80,6 +80,18 @@ final class DefinitionTable implements GlobalScope {
     /// @throws IllegalStateException if the path is a namespace, or one of its prefixes is defined (design 3.1)
     void add(DefinitionRecord record) {
         var path = record.path();
+        requireDefinable(path);
+        prepareChange();
+        definitions.put(path, record);
+        for (var prefix : GlobalPaths.namespacesOf(path)) {
+            namespaceSizes.merge(prefix, 1, Integer::sum);
+        }
+    }
+
+    /// Checks that `path` can be defined: it is not defined, not a namespace, and none of its prefixes is defined.
+    ///
+    /// @throws IllegalStateException if it cannot (design 3.1)
+    void requireDefinable(String path) {
         if (definitions.containsKey(path)) {
             throw new IllegalStateException("'" + path + "' is already defined");
         }
@@ -91,11 +103,6 @@ final class DefinitionTable implements GlobalScope {
                 throw new IllegalStateException("cannot define '" + path + "': '" + prefix + "' is a definition, "
                         + "so it cannot be a namespace");
             }
-        }
-        prepareChange();
-        definitions.put(path, record);
-        for (var prefix : GlobalPaths.namespacesOf(path)) {
-            namespaceSizes.merge(prefix, 1, Integer::sum);
         }
     }
 

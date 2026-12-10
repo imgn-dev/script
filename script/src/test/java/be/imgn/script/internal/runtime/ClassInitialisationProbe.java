@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 
 import be.imgn.script.Engine;
+import be.imgn.script.GlobalVariable;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
@@ -448,6 +449,7 @@ public final class ClassInitialisationProbe {
         vm.defineFunction("host.echo", Echo.class, ClassInitialisationProbe::echo);
         vm.defineFunction("host.same", Same.class, ClassInitialisationProbe::same);
         vm.defineReadOnlyVariable("host.token", ScriptType.of(Token.class), new Token());
+        callbacks.spotGlobal = vm.defineVariable("probe.spot", ScriptType.of(ProbeSpot.class), new ProbeSpot(1, 2));
     }
 
     /// Runs the path `path` of `deep` at the bottom of the recursion; adds its result or its trap's kind to
@@ -752,6 +754,7 @@ public final class ClassInitialisationProbe {
         private final List<Object> snippetResults = new ArrayList<>();
         private @Nullable IntUnaryOperator identity;
         private @Nullable SpotFlip flipped;
+        private @Nullable GlobalVariable spotGlobal;
         private @Nullable SnippetHandles handles;
 
         Callbacks(Vm vm) {
@@ -766,9 +769,11 @@ public final class ClassInitialisationProbe {
 
         /// The host function `host.reenter`: calls the module's exported functions `identity` and `flipped`, the
         /// second through its host bridge, each through a typed entry point, then through a boxed call, each a
-        /// nested host entry.
+        /// nested host entry. Then reads and writes the struct global `probe.spot` through its handle, whose
+        /// bridge swaps its coordinates (milestone 4 design 8.3).
         ///
-        /// @throws IllegalStateException if `flipped` does not swap the coordinates of a spot
+        /// @throws IllegalStateException if `flipped` does not swap the coordinates of a spot, or the struct
+        ///     global does not keep what was written
         int reenter(int value) {
             var boxed = (Integer) requireNonNull(vm.call("probe", "identity", value));
             var spot = new ProbeSpot(value, -value);
@@ -777,6 +782,13 @@ public final class ClassInitialisationProbe {
             var expected = new ProbeSpot(-value, value);
             if (!flippedSpot.equals(expected) || !expected.equals(boxedSpot)) {
                 throw new IllegalStateException("flipped " + spot + " into " + flippedSpot + " and " + boxedSpot);
+            }
+            var global = requireNonNull(spotGlobal);
+            var stored = (ProbeSpot) requireNonNull(global.get());
+            var swapped = new ProbeSpot(stored.y(), stored.x());
+            global.set(swapped);
+            if (!swapped.equals(global.get())) {
+                throw new IllegalStateException("probe.spot holds " + global.get() + ", not " + swapped);
             }
             return requireNonNull(identity).applyAsInt(value) + boxed;
         }

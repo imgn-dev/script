@@ -1,5 +1,7 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
@@ -23,11 +25,17 @@ import org.jspecify.annotations.Nullable;
 /// The host can set a variable that is read-only to scripts. Like its VM, a handle is confined to one thread at a
 /// time.
 ///
-/// A handle stays valid while its definition does: redefining the variable with the same type and read-only flag keeps
-/// it, but a redefinition that changes either, or makes the path a constant or a function, retires the definition.
-/// Every read or write through a handle of a retired definition throws [IllegalStateException], so that the host
-/// never writes to a variable no code reads any more; [#name()], [#type()] and [#isReadOnly()] still describe the
-/// retired definition.
+/// A variable of a struct type, defined with the token of a record declared or mapped as a struct
+/// (`ScriptType.of(Position.class)`), is read and written as instances of that record: [#get()] builds a new record
+/// from the variable's fields each time, [#set(Object)] reads every component of the record before it changes any
+/// field, and the typed accessors throw [IllegalStateException]. The variable stores the fields, not the record, so
+/// changing what a record's accessors return after [#set(Object)] does not change the variable.
+///
+/// A handle stays valid while its definition does: redefining the variable with the same type (for a struct, the
+/// same record class) and read-only flag keeps it, but a redefinition that changes either, or makes the path a
+/// constant or a function, retires the definition. Every read or write through a handle of a retired definition
+/// throws [IllegalStateException], so that the host never writes to a variable no code reads any more; [#name()],
+/// [#type()] and [#isReadOnly()] still describe the retired definition.
 ///
 /// @since 0.1.0
 public final class GlobalVariable {
@@ -39,7 +47,8 @@ public final class GlobalVariable {
     GlobalVariable(GlobalEntry entry) {
         this.entry = entry;
         this.signature = (VariableSignature) entry.record().signature();
-        this.type = HostTypes.toScriptType(signature.type());
+        var record = signature.record();
+        this.type = record == null ? HostTypes.toScriptType(signature.type()) : ScriptType.of(record);
     }
 
     /// Returns the variable's path, such as `gold` or `character.current.level`.
@@ -121,28 +130,42 @@ public final class GlobalVariable {
     }
 
     /// Returns the value of the variable, boxed: an `Integer`, `Float`, `Boolean` or `String`, or for the type of a
-    /// Java class the object itself; `null` only for a nullable type, such as `string?`.
+    /// Java class the object itself; `null` only for a nullable type, such as `string?`. For a struct type, a new
+    /// instance of the variable's record, built from its fields, nested records included.
     ///
     /// @return the current value
     /// @throws IllegalStateException if the variable's definition was retired
+    /// @throws RuntimeException any exception the record's constructor throws, unchanged
     /// @since 0.1.0
     public @Nullable Object get() {
-        return Cells.get(liveCell());
+        requireLive();
+        var bridge = entry.structBridge();
+        return bridge == null ? Cells.get(entry.cell()) : bridge.getter().get();
     }
 
     /// Sets the value of the variable from a boxed value of its type's exact class: an `Integer` for `i32`, a `Float`
     /// for `f32`, a `Boolean` for `bool`, a `String` for `string`; for the type of a Java class, an instance of the
-    /// class. Only a nullable type, such as `string?`, admits `null`.
+    /// class. Only a nullable type, such as `string?`, admits `null`. For a struct type, an instance of exactly the
+    /// variable's record class (not another record mapped to the same struct), whose components are all read before
+    /// any field of the variable changes: if an accessor throws, the variable keeps its value.
     ///
     /// @param value the new value
     /// @throws NullPointerException if `value` is `null` and the variable's type is not nullable
     /// @throws IllegalArgumentException if `value` is not of the variable's type
     /// @throws IllegalStateException if the variable's definition was retired
+    /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
+    ///     declares non-null is `null`; the variable keeps its value
+    /// @throws RuntimeException any exception an accessor of the record throws, unchanged
     /// @since 0.1.0
     public void set(@Nullable Object value) {
-        var cell = liveCell();
-        HostTypes.requireValue(signature.type(), value, "value", "the value of '" + name() + "'");
-        Cells.set(cell, value);
+        requireLive();
+        HostTypes.requireValue(signature.type(), signature.record(), value, "value", "the value of '" + name() + "'");
+        var bridge = entry.structBridge();
+        if (bridge == null) {
+            Cells.set(entry.cell(), value);
+        } else {
+            bridge.setter().set(requireNonNull(value));
+        }
     }
 
     /// Returns a description of the variable, for debugging.
@@ -155,19 +178,18 @@ public final class GlobalVariable {
     }
 
     private Object cellOfType(ScriptType expected) {
-        var cell = liveCell();
+        requireLive();
         if (!type.equals(expected)) {
             throw new IllegalStateException(
                     "'" + name() + "' is of type '" + type.name() + "', not '" + expected.name() + "'");
         }
-        return cell;
+        return entry.cell();
     }
 
-    private Object liveCell() {
+    private void requireLive() {
         if (entry.retired()) {
             throw new IllegalStateException(
                     "the definition of global variable '" + name() + "' was retired by an incompatible redefinition");
         }
-        return entry.cell();
     }
 }

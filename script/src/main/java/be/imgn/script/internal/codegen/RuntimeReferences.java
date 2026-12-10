@@ -79,8 +79,14 @@ final class RuntimeReferences {
     /// the first execution the JIT treats it as a constant.
     private static void loadLinkageEntry(
             EmissionContext context, LinkageRequest request, String constantName, ClassDesc type) {
-        var index = context.linkage().indexOf(request);
-        context.code().ldc(DynamicConstantDesc.ofNamed(LINKAGE_ENTRY_BOOTSTRAP, constantName, type, index));
+        loadLinkageEntry(context.code(), context.linkage().indexOf(request), constantName, type);
+    }
+
+    /// Pushes entry `index` of the unit's linkage list, an object of class `type`, through a linkage constant
+    /// named `constantName`, which must be a valid name in a class file: for a unit whose linkage list is known
+    /// before its code is generated, such as the bridge unit of a struct global ([GlobalBridgeEmitter]).
+    static void loadLinkageEntry(CodeBuilder code, int index, String constantName, ClassDesc type) {
+        code.ldc(DynamicConstantDesc.ofNamed(LINKAGE_ENTRY_BOOTSTRAP, constantName, type, index));
     }
 
     /// Calls the host function `request` with the arguments on the stack, through an `invokedynamic` named

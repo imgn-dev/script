@@ -12,6 +12,7 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -23,20 +24,30 @@ final class DefinitionChecks {
     private DefinitionChecks() {}
 
     /// Checks the arguments of a variable, on an engine whose classes and records are `classes`: a valid path, a
-    /// type that holds values and whose class, if any, is declared, and a value of that type (milestone 3 design
-    /// 1.3). Returns the compiler's type of the variable.
-    static Type checkVariable(String name, ScriptType type, @Nullable Object initialValue, JavaClasses classes) {
+    /// type that holds values and whose class, if any, is declared, or a record declared or mapped as a struct, and
+    /// a value of that type: for a struct, an instance of exactly the token's record (milestone 3 design 1.3,
+    /// milestone 4 design 8.3). Returns the signature of the variable.
+    static VariableSignature checkVariable(
+            String name, ScriptType type, boolean readOnly, @Nullable Object initialValue, JavaClasses classes) {
         requireNonNull(name, "name");
         requireNonNull(type, "type");
         GlobalPaths.validate(name);
         requireNotVoid(name, type);
         var variableType = HostTypes.toType(type, classes);
-        if (variableType instanceof StructType) {
-            throw new IllegalArgumentException("variable '" + name + "' cannot be of type '" + type.name()
-                    + "': global variables of struct types are not supported yet");
+        var signature = new VariableSignature(variableType, readOnly, recordOf(type, variableType));
+        HostTypes.requireValue(
+                variableType, signature.record(), initialValue, "initialValue", "the initial value of '" + name + "'");
+        return signature;
+    }
+
+    /// Returns the record class of the token `type`, of the compiler's type `variableType`, if that is a struct:
+    /// the token's own class, which need not be its struct's primary record.
+    private static @Nullable Class<? extends Record> recordOf(ScriptType type, Type variableType) {
+        if (!(variableType instanceof StructType)) {
+            return null;
         }
-        HostTypes.requireValue(variableType, initialValue, "initialValue", "the initial value of '" + name + "'");
-        return variableType;
+        var javaClass = requireNonNull(type.javaClass(), "the class of a struct token");
+        return javaClass.asSubclass(Record.class);
     }
 
     /// Checks the arguments of a constant: a valid path, a built-in type that holds values (a constant is folded

@@ -29,6 +29,7 @@ import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.runtime.support.WarmUpTarget;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -328,7 +329,7 @@ final class RuntimeWarmUp {
     /// Defines the globals the warm-up modules use in a runtime of its own, of an engine that declares
     /// [WarmUpTarget], then compiles and installs each module; returns the innermost frame of each module's trap
     /// and of the traps of the Java module's functions. Then runs the host's calls into script code: the exported
-    /// function of a module, and snippets.
+    /// function of a module, snippets, and the bridge of a struct global variable.
     private static List<ScriptStackFrame> runGeneratedCode(List<Object> results) {
         var runtime = newRuntime();
         runtime.globals().defineVariable("game.level", BuiltinType.I32, false, 1);
@@ -354,6 +355,7 @@ final class RuntimeWarmUp {
         frames.addAll(runJavaModule(runtime));
         warmUpHostCalls(runtime, results);
         warmUpSnippets(runtime, results);
+        warmUpStructGlobal(runtime, results);
         return frames;
     }
 
@@ -455,6 +457,23 @@ final class RuntimeWarmUp {
         runtime.globals().defineConstant("warm.bonus", BuiltinType.I32, 2);
         handles.callEach(results);
         evaluateEach(snippets, results);
+    }
+
+    /// Defines a global variable of the struct of [WarmUpTarget.Spot], which compiles its bridge unit and writes
+    /// its initial value through it, then reads and writes it through the proxies of its bridge, as a host's handle
+    /// does (milestone 4 design 8.3, 10.4): the proxies' classes and adaptations are the same for every record.
+    private static void warmUpStructGlobal(VmRuntime runtime, List<Object> results) {
+        var token = ScriptType.of(WarmUpTarget.Spot.class);
+        var type = HostTypes.toType(token, runtime.engineState().javaClasses());
+        var signature = new VariableSignature(type, false, WarmUpTarget.Spot.class);
+        var entry = runtime.defineVariable("warm.place", signature, new WarmUpTarget.Spot(1, 2));
+        var bridge = entry.structBridge();
+        if (bridge == null) {
+            throw new IllegalStateException("the warm-up's struct global has no bridge");
+        }
+        results.add(bridge.getter().get());
+        bridge.setter().set(new WarmUpTarget.Spot(2, 1));
+        results.add(bridge.getter().get());
     }
 
     /// Evaluates the snippet of each result shape twice: the second evaluation finds it in the VM's cache.

@@ -1,6 +1,7 @@
 package be.imgn.script.internal.vm;
 
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
@@ -63,6 +64,44 @@ public final class GlobalState {
     public GlobalEntry defineVariable(String path, Type type, boolean readOnly, @Nullable Object initialValue) {
         var entry = define(path, new VariableSignature(type, readOnly));
         Cells.set(entry.cell(), initialValue);
+        return entry;
+    }
+
+    /// Defines a global variable of a struct type, or redefines one, and sets its value to `initialValue`, an
+    /// instance of the record of `signature` checked by the caller (milestone 4 design 8.3).
+    ///
+    /// A redefinition with the same signature keeps the definition, its cells and its bridge, and sets the value
+    /// through the bridge. Any other definition runs in three phases, so that a failure leaves the old definition,
+    /// if any, as it was (plan refinement 14): the checks (the engine's definitions, the dependants of the old
+    /// definition, the path); then the new cells, the bridge `bridges` compiles for them and the value written
+    /// through it, where an exception of the record's code propagates unchanged; last, the new entry is
+    /// installed and the old one retired.
+    ///
+    /// @return the entry of the variable
+    /// @throws IllegalStateException if the definition or the redefinition is not allowed (design 4.1)
+    public GlobalEntry defineStructVariable(
+            String path, VariableSignature signature, Object initialValue, StructBridgeCompiler bridges) {
+        var current = checkDefinition(path, signature);
+        if (current != null && current.record().signature().equals(signature)) {
+            requireBridge(current).setter().set(initialValue);
+            return current;
+        }
+        if (current == null) {
+            table.requireDefinable(path);
+        }
+        var cells = new ArrayList<Object>();
+        for (var scalar : new Layouts().layoutOf(signature.type()).scalars()) {
+            cells.add(Cells.newCell(scalar.type()));
+        }
+        var bridge = bridges.compile(path, signature, cells);
+        bridge.setter().set(initialValue);
+        if (current != null) {
+            retire(current);
+        }
+        var record = DefinitionRecord.newDefinition(path, signature);
+        table.add(record);
+        var entry = new GlobalEntry(record, cells, bridge);
+        entries.put(path, entry);
         return entry;
     }
 
@@ -201,17 +240,11 @@ public final class GlobalState {
     }
 
     private GlobalEntry define(String path, Signature signature) {
-        var existing = table.lookup(path);
-        if (existing != null && existing.engineLevel()) {
-            throw new IllegalStateException("cannot define '" + path + "': the engine defines it, and a VM cannot "
-                    + "redefine the engine's definitions");
-        }
-        var current = entries.get(path);
+        var current = checkDefinition(path, signature);
         if (current != null) {
             if (current.record().signature().equals(signature)) {
                 return current;
             }
-            requireNoDependants(current, signature);
             retire(current);
         }
         var record = DefinitionRecord.newDefinition(path, signature);
@@ -222,6 +255,29 @@ public final class GlobalState {
         var entry = new GlobalEntry(record, cell, callSite);
         entries.put(path, entry);
         return entry;
+    }
+
+    /// Checks that the VM may define `path` with `signature`: the engine does not define it, and a definition of
+    /// the VM with another signature has no dependants. Returns the VM's current entry of the path, if any.
+    private @Nullable GlobalEntry checkDefinition(String path, Signature signature) {
+        var existing = table.lookup(path);
+        if (existing != null && existing.engineLevel()) {
+            throw new IllegalStateException("cannot define '" + path + "': the engine defines it, and a VM cannot "
+                    + "redefine the engine's definitions");
+        }
+        var current = entries.get(path);
+        if (current != null && !current.record().signature().equals(signature)) {
+            requireNoDependants(current, signature);
+        }
+        return current;
+    }
+
+    private static StructBridge requireBridge(GlobalEntry entry) {
+        var bridge = entry.structBridge();
+        if (bridge == null) {
+            throw new IllegalStateException("global variable '" + entry.record().path() + "' has no struct bridge");
+        }
+        return bridge;
     }
 
     private static void requireNoDependants(GlobalEntry current, Signature signature) {

@@ -265,7 +265,7 @@ public class RecordMappingTest {
 
     /// The nullable type of a struct record would be an `Option`, which the host cannot receive: the engine rejects
     /// it where it resolves the token. A record the engine does not know is rejected as an undeclared class is.
-    /// Constants cannot hold a struct, nor global variables yet.
+    /// Constants cannot hold a struct.
     @Test
     void theNullableTypeOfARecordIsRejectedByTheEngine() {
         var engine = bridgeEngine();
@@ -287,10 +287,6 @@ public class RecordMappingTest {
                         + "this engine");
         assertThatThrownBy(() -> vm.defineConstant("origin", ScriptType.of(Position.class), new Position(0, 0, 0)))
                 .isExactlyInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> vm.defineVariable("spawn", ScriptType.of(Position.class), new Position(0, 0, 0)))
-                .isExactlyInstanceOf(IllegalArgumentException.class)
-                .hasMessage("variable 'spawn' cannot be of type '" + Position.class.getName()
-                        + "': global variables of struct types are not supported yet");
     }
 
     @Test

@@ -1257,7 +1257,8 @@ scripts read and write like a module variable's (a field is a place unless the v
   so the proxy classes and the `asType` adaptation to `()Object` and `(Object)V` are the same for every record.
   `RuntimeWarmUp` defines a struct global of `WarmUpTarget`'s record and calls `get` and `set` once, so no
   `LambdaForm` is spun when a host first uses a struct global, at any depth. The bridges run no script code, so they
-  need no host entry and cannot trap.
+  need no host entry; their only trap is `java returned null`, when `set` meets a `null` component the struct
+  declares non-null (plan amendment 32).
 
 `ScriptType.of(R)` with a declared or mapped record names that struct type, seen through `R` (resolved at the engine,
 like a class token). It is accepted by typed snippets, `defineVariable` and `defineReadOnlyVariable`, and rejected by
@@ -1319,7 +1320,8 @@ that a record's non-accessor method and a `ReturnRegisters` member outside the l
 **No new trap kind.** A `match` cannot fail (exhaustive, no default path, 7.7); `normalized` of a zero vector, parsing
 and searching return values; a record constructor's exception is `java exception` and a `null` record in a non-null
 position `java returned null`. Division in an operator traps as division does. The bridges of global variables
-(8.3) never trap: an exception of a record's code propagates to the host unchanged.
+(8.3) cover no call with a handler: an exception of a record's code propagates to the host unchanged, and only a
+`null` non-null component traps, with `java returned null`.
 
 ### 10.4 Warm-up
 

@@ -10,14 +10,17 @@ import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.vm.Cells;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.EngineState;
+import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// The internal state of one VM: its engine's shared state, its services, its random generator, its return
@@ -42,6 +45,7 @@ public final class VmRuntime {
     private final Map<String, InstalledModule> modulesByName = new LinkedHashMap<>();
     private final GlobalState globals;
     private final VmSnippets snippets;
+    private final GlobalBridgeCompiler globalBridges;
 
     public VmRuntime(EngineState engineState, PrintSink printSink) {
         this(
@@ -68,6 +72,7 @@ public final class VmRuntime {
         this.dependantRegistrar = dependantRegistrar;
         this.globals = new GlobalState(engineState.definitions());
         this.snippets = new VmSnippets(engineState, globals, registers, this::defineUnit);
+        this.globalBridges = new GlobalBridgeCompiler(engineState.javaClasses());
     }
 
     /// Returns the state this VM shares with the other VMs of its engine.
@@ -95,6 +100,21 @@ public final class VmRuntime {
     /// design 7.4).
     public ReturnRegisters registers() {
         return registers;
+    }
+
+    /// Defines a global variable of signature `signature`, or redefines one, and sets its value to `initialValue`,
+    /// a value of its type checked by the caller (design 4.1). A variable of a struct type gets the bridge unit
+    /// through which the host reads and writes it (milestone 4 design 8.3), and its initial value is written
+    /// through it, so an exception of the record's code leaves the old definition, if any, in place.
+    ///
+    /// @return the entry of the variable
+    /// @throws IllegalStateException if the redefinition is not allowed
+    public GlobalEntry defineVariable(String path, VariableSignature signature, @Nullable Object initialValue) {
+        if (signature.record() == null) {
+            return globals.defineVariable(path, signature.type(), signature.readOnly(), initialValue);
+        }
+        return globals.defineStructVariable(
+                path, signature, Objects.requireNonNull(initialValue, "initialValue"), globalBridges);
     }
 
     /// Defines a host function of signature `signature`, which the caller computed from `implementation`'s type with
