@@ -70,6 +70,24 @@ class StandardTestHostTest {
                         + "be.imgn.script.testsuite.fixtures.Hero");
     }
 
+    /// A record prints as its simple name and its components (plan refinement 10), but not one with a component of
+    /// a class type, which `print` rejects.
+    @Test
+    void aSnippetSectionPrintsARecordWithoutAClassComponent() {
+        var stats = parse("""
+                // snippet: Stats
+                Stats { hp: 10, mana: 5 } // expect: Stats(10, 5)""");
+        var placement = parse("""
+                // snippet: Placement
+                Placement { label: "gate", at: vec3(1.0, 2.0, 3.0), owner: null, target: None } // expect: gate""");
+
+        assertThat(StandardTestHost.run(stats).output()).containsExactly("Stats(10, 5)");
+        assertThatThrownBy(() -> StandardTestHost.run(placement))
+                .isInstanceOf(TestScriptException.class)
+                .hasMessage("a snippet section cannot print the record Placement: its component 'owner' is of the "
+                        + "class be.imgn.script.testsuite.fixtures.Hero");
+    }
+
     @Test
     void aSnippetSectionPrintsAString() {
         var script = parse("""

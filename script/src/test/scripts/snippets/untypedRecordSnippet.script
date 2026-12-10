@@ -1,0 +1,3 @@
+// A snippet without a stated type returns a struct with a primary record as that record: 'Position' for 'vec3'.
+// snippet: any
+vec3(1.0, 2.0, 3.0) // expect: Position(1.0, 2.0, 3.0)

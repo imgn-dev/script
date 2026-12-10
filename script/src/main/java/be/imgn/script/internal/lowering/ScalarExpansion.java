@@ -106,6 +106,12 @@ final class ScalarExpansion {
         return matches;
     }
 
+    /// Returns the lowering of the records that cross to and from Java (milestone 4 design 8.2), which a snippet
+    /// returning a struct to the host also uses (design 8.3).
+    RecordLowering records() {
+        return records;
+    }
+
     /// Returns the builder of the host bridges of exported functions (milestone 4 design 8.3), which reads and
     /// builds records as this expansion does.
     BridgeLowering bridges() {

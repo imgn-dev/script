@@ -109,8 +109,10 @@ public final class Engine {
     /// A snippet is the contents of a block: statements, each ending with `;` (the last one too), then an optional
     /// trailing expression, which gives its result. For `resultType` [ScriptType#VOID], the snippet is a statement
     /// block and produces no value; for any other type, it must end with a trailing expression of that type, or one
-    /// assignable to it, such as a `Hero` for `Hero?`. It sees the global definitions of `definitions` and the
-    /// predeclared names, such as `print` and `random`.
+    /// assignable to it, such as a `Hero` for `Hero?`. For the type of a record the engine declares or maps as a
+    /// struct, it must end with a value of that struct, which the snippet returns as a new instance of that record
+    /// (another record of the same struct is another result type). It sees the global definitions of
+    /// `definitions` and the predeclared names, such as `print` and `random`.
     ///
     /// The compiled snippet is also kept in the engine's snippet cache, so that a VM of this engine evaluating the
     /// same text for the same type finds it there instead of compiling it again: a host that changed definitions
@@ -119,12 +121,14 @@ public final class Engine {
     ///
     /// @param text the snippet's text, such as `roll("1d20") + character.current.MOD >= 12`
     /// @param resultType the type of the snippet's result, or [ScriptType#VOID] for a snippet without a value; the
-    ///     type of a Java class, nullable or not, if the engine declares the class, or [ScriptType#STRING] nullable
+    ///     type of a Java class, nullable or not, if the engine declares the class, the type of a record the engine
+    ///     declares or maps as a struct, not nullable, or [ScriptType#STRING] nullable
     /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
     /// @return the compiled snippet, with its warnings
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, or `resultType` is
-    ///     the type of a class the engine does not declare
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, `resultType` is
+    ///     the type of a class the engine neither declares nor declares or maps as a struct, or the nullable
+    ///     type of a record the engine declares or maps as a struct
     /// @throws CompilationException if the snippet has compile errors, among them a result that is not of type
     ///     `resultType`; it carries every diagnostic
     /// @since 0.1.0
@@ -132,7 +136,7 @@ public final class Engine {
         requireNonNull(text, "text");
         requireNonNull(resultType, "resultType");
         requireNonNull(definitions, "definitions");
-        var expected = ExpectedResult.of(HostTypes.toType(resultType, state.javaClasses()));
+        var expected = HostTypes.expectedResultOf(resultType, state.javaClasses());
         return compileSnippet(new SnippetKey(text, expected), definitions);
     }
 

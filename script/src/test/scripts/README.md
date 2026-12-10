@@ -36,7 +36,7 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// expect warning W0001: message`         | the same for a warning, optionally with `at line:column`                   |
 | `// expect trap: integer division by zero` | the program traps with this description, and the innermost script frame is on the comment's line |
 | `// module: name`                          | starts a new module section (see below)                                    |
-| `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `f32`, `bool`, `string`, `void` and `any` (see below) |
+| `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `f32`, `bool`, `string`, `void` and `any`, or a fixture record (see below) |
 | `// setup: variable PATH: TYPE = VALUE`   | the host defines a global variable (`vm.defineVariable`) (see below)       |
 | `// setup: readonly PATH: TYPE = VALUE`   | the host defines a read-only global variable (`vm.defineReadOnlyVariable`) |
 | `// setup: object PATH = CLASS(ARGS)`     | the host defines a global variable holding a new object of a fixture class (see below); `// setup: readonly object ...` a read-only one |
@@ -63,13 +63,17 @@ diagnostics and traps are those of the file, and the source name is the file's p
 **Snippet sections.** A `// snippet: TYPE` line (alone on its line) starts a snippet section instead: its text,
 up to the next section line, is evaluated as a snippet in the VM, after the sections before it, as `vm.snippet` or
 `vm.evaluate` would. `TYPE` is the result it must produce: `i32`, `f32`, `bool` or `string`, `void` for a statement
-block, or `any` for no stated type (`vm.evaluate`). The runner prints the text form of the result as one output line,
-as `print` would, and nothing for a snippet without a value, so `// expect:` lines check results; an `any` snippet
-whose result is a Java object, which `print` rejects, fails the test. Diagnostics and traps are compared like a
-module's, at file lines; a trap's frame names the module `<snippet>`, and only its line is checked. Each section is
-compiled afresh, bypassing the snippet caches (their keys hold the text only), so caching is tested from Java
-(`SnippetsTest`, `SnippetCacheTest`), not here. A setup directive between two sections runs between them, so a later
-snippet shows what its text means after a redefinition.
+block, `any` for no stated type (`vm.evaluate`), or the simple name of a fixture record (see "Fixture records") for a
+value of its struct, returned as that record (`ScriptType.of(Position.class)`). The runner prints the text form of the
+result as one output line, as `print` would, and nothing for a snippet without a value, so `// expect:` lines check
+results. A record, which a typed snippet of a record or an `any` snippet whose value is a struct with a primary record
+returns, prints as its simple name and its components in order, each as a script prints a value of its type, a
+nested record the same way: `Position(1.0, 2.0, 3.0)`. A snippet whose result is any other Java object, or a record
+with a component of a class type (`Placement.owner`), which `print` rejects, fails the test. Diagnostics and traps
+are compared like a module's, at file lines; a trap's frame names the module `<snippet>`, and only its line is
+checked. Each section is compiled afresh, bypassing the snippet caches (their keys hold the text only), so caching is
+tested from Java (`SnippetsTest`, `SnippetCacheTest`), not here. A setup directive between two sections runs between
+them, so a later snippet shows what its text means after a redefinition.
 
 **Setup directives.** A setup directive stands alone on its line and defines a global, or seeds the VM's random
 generator, for the sections run after it, through the VM's public API. `PATH` is a global name, dotted or not

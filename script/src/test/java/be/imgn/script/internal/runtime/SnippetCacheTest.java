@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.CompilationException;
 import be.imgn.script.Engine;
+import be.imgn.script.RecordMappingTest.OtherPosition;
+import be.imgn.script.RecordMappingTest.OtherPositionSnippet;
+import be.imgn.script.RecordMappingTest.Position;
+import be.imgn.script.RecordMappingTest.PositionSnippet;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.TrapKind;
@@ -175,6 +179,31 @@ class SnippetCacheTest {
                             trap -> assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO));
             assertThat(vm.evaluate("zero += 0;")).isNull();
         }
+    }
+
+    /// The record a typed snippet returns is part of its key (milestone 4 design 8.3): one text requested as two
+    /// records of one struct is two entries, each installed in a class whose method returns its record.
+    @Test
+    void twoRecordsOfOneStructAreTwoEntriesOfOneText() {
+        var vm = Engine.builder()
+                .mapRecord(Position.class, "vec3")
+                .mapRecord(OtherPosition.class, "vec3")
+                .build()
+                .newVm(_ -> {});
+        var snippets = runtimeOf(vm).snippets();
+        var text = "vec3(1.0, 2.0, 3.0)";
+
+        assertThat(vm.snippet(text, PositionSnippet.class).get()).isEqualTo(new Position(1, 2, 3));
+        assertThat(vm.snippet(text, OtherPositionSnippet.class).get()).isEqualTo(new OtherPosition(1, 2, 3));
+
+        assertThat(snippets.cachedKeys())
+                .extracting(SnippetKey::expected)
+                .extracting(expected -> (Object) ((ExpectedResult.AsRecord) expected).record())
+                .containsExactly(Position.class, OtherPosition.class);
+        assertThat(snippets.cachedKeys())
+                .extracting(
+                        key -> (Object) snippets.installed(key).method().type().returnType())
+                .containsExactly(Position.class, OtherPosition.class);
     }
 
     private static VmRuntime runtimeOf(Vm vm) {

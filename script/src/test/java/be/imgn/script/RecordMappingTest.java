@@ -213,6 +213,86 @@ public class RecordMappingTest {
         }
     }
 
+    /// A typed snippet returns a new instance of the record it states (milestone 4 design 8.3): two records mapped
+    /// to one struct are two results of the same text, each of its own class, from a handle or from a snippet the
+    /// engine compiled; nested and nullable records are built as for a bridge.
+    @Test
+    void typedSnippetsReturnTheRecordTheyState() {
+        var engine = bridgeEngine();
+        var vm = engine.newVm(printed::add);
+        var text = "vec3(1.0, 2.0, 3.0) + vec3(1.0, 2.0, 3.0)";
+
+        var position = vm.snippet(text, PositionSnippet.class).get();
+        var other = vm.snippet(text, OtherPositionSnippet.class).get();
+        var compiled = engine.compileSnippet(text, ScriptType.of(Position.class), vm.definitions());
+        var otherCompiled = engine.compileSnippet(text, ScriptType.of(OtherPosition.class), vm.definitions());
+        var placement = vm.snippet(
+                        "Placement { label: \"gate\", at: vec3(1.0, 2.0, 3.0), owner: null, target: Some(vec3(0.0, 1.0,"
+                                + " 0.0)) }",
+                        PlacementSnippet.class)
+                .get();
+
+        assertThat(position).isEqualTo(new Position(2, 4, 6));
+        assertThat(other).isEqualTo(new OtherPosition(2, 4, 6));
+        assertThat(compiled.resultType()).contains(ScriptType.of(Position.class));
+        assertThat(otherCompiled.resultType()).contains(ScriptType.of(OtherPosition.class));
+        assertThat(vm.snippet(compiled, PositionSnippet.class).get()).isEqualTo(new Position(2, 4, 6));
+        assertThat(vm.snippet(otherCompiled, OtherPositionSnippet.class).get()).isEqualTo(new OtherPosition(2, 4, 6));
+        assertThatThrownBy(() -> vm.snippet(compiled, OtherPositionSnippet.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the snippet was compiled for the result type '" + Position.class.getName()
+                        + "', but the method of " + OtherPositionSnippet.class.getName() + " returns '"
+                        + OtherPosition.class.getName() + "'");
+        assertThat(placement).isEqualTo(new Placement("gate", new Position(1, 2, 3), null, new Position(0, 1, 0)));
+    }
+
+    /// An untyped snippet returns a struct with a primary record as that record (milestone 4 design 8.3); any
+    /// other compound value is a compile error.
+    @Test
+    void evaluateReturnsThePrimaryRecordOfAStruct() {
+        var vm = bridgeEngine().newVm(printed::add);
+
+        assertThat(vm.evaluate("vec3(1.0, 2.0, 3.0)")).isEqualTo(new Position(1, 2, 3));
+        assertThat(vm.evaluate("Placement { label: \"gate\", at: vec3(1.0, 2.0, 3.0), owner: null, target: None }"))
+                .isEqualTo(new Placement("gate", new Position(1, 2, 3), null, null));
+        assertThatThrownBy(() -> vm.evaluate("vec2(1.0, 2.0)"))
+                .isInstanceOfSatisfying(
+                        CompilationException.class,
+                        exception -> assertThat(exception.diagnostics())
+                                .extracting(Diagnostic::message)
+                                .containsExactly("a value of type 'vec2' cannot be returned to the host"));
+    }
+
+    /// The nullable type of a struct record would be an `Option`, which the host cannot receive: the engine rejects
+    /// it where it resolves the token. A record the engine does not know is rejected as an undeclared class is.
+    /// Constants cannot hold a struct, nor global variables yet.
+    @Test
+    void theNullableTypeOfARecordIsRejectedByTheEngine() {
+        var engine = bridgeEngine();
+        var vm = engine.newVm(printed::add);
+        var nullable = ScriptType.of(Position.class).nullable();
+        var message = "the type '" + nullable.name() + "' cannot be used: the record " + Position.class.getName()
+                + " stands for the struct 'vec3', and its nullable form would be an Option, which the host cannot "
+                + "receive";
+
+        assertThatThrownBy(() -> engine.compileSnippet("vec3(1.0, 2.0, 3.0)", nullable, vm.definitions()))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.defineVariable("spawn", nullable, null))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> engine.compileSnippet("1", ScriptType.of(Stats.class), vm.definitions()))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the type '" + Stats.class.getName() + "' cannot be used: its class is not declared on "
+                        + "this engine");
+        assertThatThrownBy(() -> vm.defineConstant("origin", ScriptType.of(Position.class), new Position(0, 0, 0)))
+                .isExactlyInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> vm.defineVariable("spawn", ScriptType.of(Position.class), new Position(0, 0, 0)))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("variable 'spawn' cannot be of type '" + Position.class.getName()
+                        + "': global variables of struct types are not supported yet");
+    }
+
     @Test
     void theRecordMustPassTheChecksOfADeclaredClass() {
         assertRejected(
@@ -470,6 +550,21 @@ public class RecordMappingTest {
     /// A host interface returning another record of `vec3` than its primary record.
     public interface OtherOrigin {
         OtherPosition origin();
+    }
+
+    /// A snippet handle's interface returning the primary record of `vec3`.
+    public interface PositionSnippet {
+        Position get();
+    }
+
+    /// A snippet handle's interface returning another record of `vec3`.
+    public interface OtherPositionSnippet {
+        OtherPosition get();
+    }
+
+    /// A snippet handle's interface returning the record of `Placement`.
+    public interface PlacementSnippet {
+        Placement get();
     }
 
     /// A declared class that a struct's component may name.

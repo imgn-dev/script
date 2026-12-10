@@ -489,10 +489,28 @@ class TestScriptParserTest {
         assertThat(script.sections().get(1).text().split("\n", -1)[0]).isEmpty();
     }
 
+    /// `// snippet: RECORD` names a fixture record, whose struct the snippet must produce (milestone 4 design 8.3).
+    @Test
+    void aSnippetSectionMayExpectARecord() {
+        var script = parse("""
+                // snippet: Position
+                vec3(1.0, 2.0, 3.0) // expect: Position(1.0, 2.0, 3.0)
+                // snippet: Stats
+                Stats { hp: 1, mana: 2 } // expect: Stats(1, 2)""");
+
+        assertThat(script.sections())
+                .extracting(section -> (Object) ((TestScript.SnippetSection) section).record())
+                .containsExactly(Position.class, Stats.class);
+        assertThat(script.sections())
+                .extracting(section -> ((TestScript.SnippetSection) section).expected())
+                .containsOnlyNulls();
+    }
+
     @Test
     void snippetDirectivesMustNameAResultType() {
         assertFails("// snippet: i64\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");
         assertFails("// snippet:\n1 // expect: 1", "a snippet directive is '// snippet: TYPE'");
+        assertFails("// snippet: Hero\nhero // expect: Hero", "or the simple name of a fixture record");
         assertFails("1 // snippet: i32\n// expect: 1", "alone on its line");
     }
 

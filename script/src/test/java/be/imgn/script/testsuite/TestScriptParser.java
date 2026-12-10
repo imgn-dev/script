@@ -1,7 +1,5 @@
 package be.imgn.script.testsuite;
 
-import static java.util.Objects.requireNonNull;
-
 import be.imgn.script.Diagnostic;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -36,7 +34,7 @@ final class TestScriptParser {
             Pattern.compile("^expect (error|warning) ([EW]\\d{4})(?: at (\\d+):(\\d+))?: (.+)$");
     private static final Pattern TRAP = Pattern.compile("^expect trap: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
-    private static final Pattern SNIPPET = Pattern.compile("^snippet: (i32|f32|bool|string|void|any)$");
+    private static final Pattern SNIPPET = Pattern.compile("^snippet: (\\w+)$");
     private static final String SCRIPT_EXTENSION = ".script";
 
     private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
@@ -115,11 +113,15 @@ final class TestScriptParser {
 
     private void parseSnippetDirective(String line, String comment, int lineNumber) {
         var snippet = SNIPPET.matcher(comment);
-        if (!snippet.matches() || !line.strip().startsWith("//")) {
+        var name = snippet.matches() ? snippet.group(1) : "";
+        var expected = SNIPPET_RESULTS.get(name);
+        var record = FixtureClasses.structRecord(name);
+        if ((expected == null && record == null) || !line.strip().startsWith("//")) {
             throw new TestScriptException("line " + lineNumber + ": a snippet directive is '// snippet: TYPE', TYPE "
-                    + "one of i32, f32, bool, string, void and any, alone on its line: // " + comment);
+                    + "one of i32, f32, bool, string, void and any, or the simple name of a fixture record, alone on "
+                    + "its line: // " + comment);
         }
-        sectionStarts.add(new SnippetStart(lineNumber, requireNonNull(SNIPPET_RESULTS.get(snippet.group(1)))));
+        sectionStarts.add(new SnippetStart(lineNumber, expected, record));
     }
 
     private static Expectation parseExpectation(String comment, int lineNumber) {
@@ -244,7 +246,8 @@ final class TestScriptParser {
                     }
                     sections.add(new ModuleSection(module.moduleName(), text, setup));
                 }
-                case SnippetStart snippet -> sections.add(new SnippetSection(snippet.expected(), text, setup));
+                case SnippetStart snippet ->
+                    sections.add(new SnippetSection(snippet.expected(), snippet.record(), text, setup));
             }
         }
         return sections;
@@ -351,7 +354,10 @@ final class TestScriptParser {
 
     private record ModuleStart(int line, String moduleName) implements SectionStart {}
 
-    private record SnippetStart(int line, ExpectedResult expected) implements SectionStart {}
+    private record SnippetStart(
+            int line,
+            @Nullable ExpectedResult expected,
+            @Nullable Class<? extends Record> record) implements SectionStart {}
 
     /// A part of the file: a section, or the lines before the first section line.
     ///

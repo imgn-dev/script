@@ -256,11 +256,19 @@ public final class ClassInitialisationProbe {
     private static final String BOOL_SNIPPET = "host.bonus > 0";
     private static final String STRING_SNIPPET = "\"${host.bonus}\"";
     private static final String VOID_SNIPPET = "game.level += host.bonus;";
+
+    /// A snippet of a struct, which a handle returns as the record [ProbeSpot], and an evaluation too, as its
+    /// primary record (milestone 4 design 8.3).
+    private static final String SPOT_SNIPPET = "ProbeSpot { x: f32(host.bonus), y: 0.5 }";
+
     private static final List<String> SNIPPETS =
-            List.of(I32_SNIPPET, F32_SNIPPET, BOOL_SNIPPET, STRING_SNIPPET, VOID_SNIPPET);
+            List.of(I32_SNIPPET, F32_SNIPPET, BOOL_SNIPPET, STRING_SNIPPET, VOID_SNIPPET, SPOT_SNIPPET);
+
+    /// What the handles return at each round of calls: one result per handle, but none from the `void` one.
+    private static final int HANDLE_RESULTS = 5;
 
     /// What the snippets return, from the handles and from the evaluations, before and after the invalidation.
-    private static final int SNIPPET_RESULTS = 4 + 4 + SNIPPETS.size();
+    private static final int SNIPPET_RESULTS = HANDLE_RESULTS + HANDLE_RESULTS + SNIPPETS.size();
 
     /// What path 1 prints, in order, before the snippets run: the global variable (defined as 1, which the first
     /// evaluation of the `void` snippet and path 1 each increment), `host.twice` before and after its redefinition,
@@ -378,7 +386,8 @@ public final class ClassInitialisationProbe {
                 vm.snippet(F32_SNIPPET, FloatSnippet.class),
                 vm.snippet(BOOL_SNIPPET, BooleanSupplier.class),
                 vm.snippet(STRING_SNIPPET, StringSnippet.class),
-                vm.snippet(VOID_SNIPPET, Runnable.class));
+                vm.snippet(VOID_SNIPPET, Runnable.class),
+                vm.snippet(SPOT_SNIPPET, SpotSnippet.class));
         // Evaluating a text for the first time compiles it; the evaluations deep in the recursion find it cached.
         for (var text : SNIPPETS) {
             var _ = vm.evaluate(text);
@@ -709,9 +718,19 @@ public final class ClassInitialisationProbe {
         String get();
     }
 
+    /// A snippet handle's interface with a result of the record [ProbeSpot], declared as a struct.
+    public interface SpotSnippet {
+        ProbeSpot get();
+    }
+
     /// A handle of each result shape.
     private record SnippetHandles(
-            IntSupplier i32, FloatSnippet f32, BooleanSupplier bool, StringSnippet string, Runnable none) {
+            IntSupplier i32,
+            FloatSnippet f32,
+            BooleanSupplier bool,
+            StringSnippet string,
+            Runnable none,
+            SpotSnippet spot) {
 
         void callEach(List<Object> results) {
             results.add(i32.getAsInt());
@@ -719,6 +738,7 @@ public final class ClassInitialisationProbe {
             results.add(bool.getAsBoolean());
             results.add(string.get());
             none.run();
+            results.add(spot.get());
         }
     }
 

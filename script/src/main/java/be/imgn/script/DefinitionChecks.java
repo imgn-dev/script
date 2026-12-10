@@ -7,6 +7,7 @@ import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostInterfaces;
 import be.imgn.script.internal.runtime.HostTypes;
+import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.vm.GlobalPaths;
@@ -21,15 +22,19 @@ final class DefinitionChecks {
 
     private DefinitionChecks() {}
 
-    /// Checks the arguments of a variable, on an engine whose classes `classes` finds: a valid path, a type that
-    /// holds values and whose class, if any, is declared, and a value of that type (milestone 3 design 1.3).
-    /// Returns the compiler's type of the variable.
-    static Type checkVariable(String name, ScriptType type, @Nullable Object initialValue, ClassLookup classes) {
+    /// Checks the arguments of a variable, on an engine whose classes and records are `classes`: a valid path, a
+    /// type that holds values and whose class, if any, is declared, and a value of that type (milestone 3 design
+    /// 1.3). Returns the compiler's type of the variable.
+    static Type checkVariable(String name, ScriptType type, @Nullable Object initialValue, JavaClasses classes) {
         requireNonNull(name, "name");
         requireNonNull(type, "type");
         GlobalPaths.validate(name);
         requireNotVoid(name, type);
         var variableType = HostTypes.toType(type, classes);
+        if (variableType instanceof StructType) {
+            throw new IllegalArgumentException("variable '" + name + "' cannot be of type '" + type.name()
+                    + "': global variables of struct types are not supported yet");
+        }
         HostTypes.requireValue(variableType, initialValue, "initialValue", "the initial value of '" + name + "'");
         return variableType;
     }

@@ -1218,7 +1218,7 @@ say so, and that a host whose interfaces use another mapped record must map that
 
 **Snippets.** A typed snippet whose expected type is `ScriptType.of(R)`, for a record `R` declared or mapped as a
 struct, returns an `R`: `$snippet` reads its value's registers, then constructs `R`. The record class is part of the
-expected result: `ExpectedResult` gains the case `Record(Type struct, Class<? extends Record> record)`, so it is part
+expected result: `ExpectedResult` gains the case `AsRecord(Type struct, Class<? extends Record> record)`, so it is part
 of the `SnippetKey` and of the snippet slot's method type, and `vm.snippet("spawn()", ScriptType.of(Position))` and
 `vm.snippet("spawn()", ScriptType.of(OtherVec))` are two cache entries returning two classes. An untyped snippet
 (`vm.evaluate`) whose value is a struct with a primary record returns that record. A snippet whose value is any other

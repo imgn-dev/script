@@ -1,0 +1,5 @@
+// A struct a host function returns is read from its record, then returned to the host as a new record.
+// setup: function spawnPoint
+// snippet: Position
+let spawn = spawnPoint();
+spawn + spawn // expect: Position(2.0, 4.0, 6.0)

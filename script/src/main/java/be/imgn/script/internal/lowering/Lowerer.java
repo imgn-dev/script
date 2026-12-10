@@ -24,6 +24,7 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinTable;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
+import be.imgn.script.internal.semantics.JavaTypes;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.LoopJumps;
@@ -99,15 +100,43 @@ public final class Lowerer {
                 module.patterns());
     }
 
-    /// Lowers a checked snippet: its body like a block's.
+    /// Lowers a checked snippet: its body like a block's, except that a struct result becomes the record object the
+    /// host receives it as (milestone 4 design 8.3), which the lowered snippet returns.
     public static BoundSnippet lower(BoundSnippet snippet) {
         var lowerer = new Lowerer(snippet.patterns());
+        var record = snippet.resultRecord();
+        var body =
+                record == null ? lowerer.lowerBlock(snippet.body()) : lowerer.lowerRecordResult(snippet.body(), record);
+        var resultType = record == null ? snippet.resultType() : JavaTypes.recordObjectType(record, false);
         return new BoundSnippet(
                 snippet.source(),
-                Spiller.lowerBlock(lowerer.lowerBlock(snippet.body())),
-                snippet.resultType(),
+                Spiller.lowerBlock(body),
+                resultType,
+                record,
                 snippet.dependencies(),
                 snippet.patterns());
+    }
+
+    /// Lowers `body`, the body of a snippet whose struct value the host receives as an instance of `recordClass`:
+    /// its statements, then the value's scalars, stored in hidden locals unless all are literals or reads of
+    /// locals, then the record built from them, the block's value. So every register is read before the record's
+    /// constructor runs (design 8.3), and a constructor's trap reports the value's line.
+    private BoundBlock lowerRecordResult(BoundBlock body, Class<?> recordClass) {
+        var value = body.value();
+        if (value == null || !Layouts.isCompound(value.type())) {
+            // A value that never completes, which the checker accepts for any type, has no record to build.
+            return lowerBlock(body);
+        }
+        var statements = new ArrayList<>(lowerStatements(body.statements()));
+        if (!Completion.endsNormally(statements)) {
+            return new BoundBlock(statements, null, false, body.span());
+        }
+        var record = expansion.records().toRecord(value, recordClass, value.span());
+        statements.addAll(record.prelude());
+        if (!record.completes()) {
+            return new BoundBlock(statements, null, false, body.span());
+        }
+        return new BoundBlock(statements, record.scalars().getFirst(), true, body.span());
     }
 
     /// Lowers the statements of a block; a statement of a compound value becomes several, whose hidden locals are

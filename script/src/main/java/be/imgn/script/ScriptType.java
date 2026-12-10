@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
 /// Where Java types meet script types, the mapping is exact: `int` is [#I32], `float` [#F32], `boolean` [#BOOL],
 /// [String] [#STRING], and `void` [#VOID]. Boxed classes and every other Java type have no script type, except
 /// the Java classes a host declares on an engine ([Engine.Builder#declareClass(Class)]), whose types [#of(Class)]
-/// names.
+/// names, and the records it declares or maps as structs ([Engine.Builder#declareStruct(Class)],
+/// [Engine.Builder#mapRecord(Class, String)]), whose [#of(Class)] names the struct, seen through that record.
 ///
 /// Two tokens are equal when they name the same type: the constants of this class are the only tokens of their
 /// types, and [#of(Class)] and [#nullable()] return equal tokens for equal types.
@@ -59,11 +60,16 @@ public final class ScriptType {
     /// Returns the type of the Java class `declaredClass`, whose values are its instances, never `null`; its
     /// [#nullable()] form also admits `null`.
     ///
-    /// The token belongs to no engine: an engine accepts it where it has declared the class, under whatever
-    /// script name it gave it, and rejects it elsewhere with an [IllegalArgumentException]. This method rejects
-    /// only the classes that no engine can declare.
+    /// For a record that an engine declares or maps as a struct, the type is that struct, seen through the record:
+    /// a typed snippet of this type returns an instance of the record. Its nullable form would be an `Option` of
+    /// the struct, which the host cannot receive: an engine rejects it with an [IllegalArgumentException].
     ///
-    /// @param declaredClass a class declared, or to be declared, on an engine
+    /// The token belongs to no engine: an engine accepts it where it has declared the class, or declared or mapped
+    /// the record, under whatever script name it gave it, and rejects it elsewhere with an
+    /// [IllegalArgumentException]. This method rejects only the classes that no engine can declare.
+    ///
+    /// @param declaredClass a class declared, or to be declared, on an engine, or a record declared or mapped as a
+    ///     struct
     /// @return the class's type
     /// @throws NullPointerException if `declaredClass` is `null`
     /// @throws IllegalArgumentException if no engine can declare `declaredClass`: it is a primitive type, `void`,

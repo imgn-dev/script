@@ -1,0 +1,3 @@
+// A struct without a primary record cannot be returned to the host: no record is mapped to 'vec2'.
+// snippet: any
+vec2(1.0, 2.0) // expect error E0279: a value of type 'vec2' cannot be returned to the host

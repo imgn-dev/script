@@ -958,7 +958,9 @@ let o = Outcome.Hit(12);
 ### E0279
 
 `a value of type 'Option<i32>' cannot be returned to the host`: a snippet gives its value to the host as one Java
-value, so its value cannot be of a struct, a sum type, an `Option` or a `Result`, which are made of several values.
+value. A struct with a primary record (the record the engine declares as that struct, or for a built-in vector type
+or `quat` the first record mapped to it) is returned as a new instance of that record; a sum type, an `Option`, a
+`Result`, or a struct without a primary record (such as `vec2` when no record is mapped to it) cannot be returned.
 
 ```
 Some(1)

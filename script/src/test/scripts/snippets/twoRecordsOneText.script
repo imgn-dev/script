@@ -1,0 +1,5 @@
+// Two records mapped to one struct are two results of the same text: each snippet returns the record it states.
+// snippet: Position
+vec3(1.0, 2.0, 3.0) // expect: Position(1.0, 2.0, 3.0)
+// snippet: AltPosition
+vec3(1.0, 2.0, 3.0) // expect: AltPosition(1.0, 2.0, 3.0)

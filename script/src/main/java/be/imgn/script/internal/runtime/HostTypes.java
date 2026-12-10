@@ -5,7 +5,10 @@ import static java.util.Objects.requireNonNull;
 import be.imgn.script.ScriptType;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.java.ClassLookup;
+import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.java.StructRecord;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.StructType;
@@ -16,15 +19,17 @@ import org.jspecify.annotations.Nullable;
 
 /// The exact mapping between the host API's [ScriptType] tokens, the compiler's [Type]s and JVM classes (design 1.2,
 /// milestone 3 design 1.3): `int` is `i32`, `float` `f32`, `boolean` `bool`, [String] `string`, `void` no value, and
-/// a class declared on the engine its class type. Boxed classes and every other class have no script type.
+/// a class declared on the engine its class type, a record declared or mapped as a struct its struct (milestone 4
+/// design 8.3). Boxed classes and every other class have no script type.
 ///
 /// The built-in types map the same way on every engine. A class token maps only against an engine, or an engine
-/// builder, that declares its class, under the script name the engine gave it.
+/// builder, that declares its class, under the script name the engine gave it; a record token only against an
+/// engine that declares or maps it.
 public final class HostTypes {
 
     /// The rule of the mapping, for messages.
-    static final String MAPPED_TYPES = "only int, float, boolean, String, the classes declared on the engine and, as a "
-            + "return type, void map to script types";
+    static final String MAPPED_TYPES = "only int, float, boolean, String, the classes declared on the engine, the "
+            + "records declared or mapped as structs and, as a return type, void map to script types";
 
     /// The rule of the mapping of the built-in types, for messages.
     private static final String BUILT_IN_TYPES = "only int, float, boolean, String and void map to script types";
@@ -72,20 +77,53 @@ public final class HostTypes {
         return lookUp(TYPES, scriptType);
     }
 
-    /// Returns the compiler's type for `scriptType` on an engine whose classes `classes` finds: a built-in type, the
-    /// nullable `string?`, or the type of a declared class, nullable or not.
+    /// Returns the compiler's type for `scriptType` on an engine whose classes and records are `classes`: a
+    /// built-in type, the nullable `string?`, the type of a declared class, nullable or not, or the struct of a
+    /// record declared or mapped as a struct (milestone 4 design 8.3).
     ///
-    /// @throws IllegalArgumentException if `scriptType` is the type of a class that `classes` does not declare
-    public static Type toType(ScriptType scriptType, ClassLookup classes) {
+    /// @throws IllegalArgumentException if `scriptType` is the type of a class that `classes` neither declares nor
+    ///     declares or maps as a struct, or the nullable type of a struct record, which would mean an `Option` of
+    ///     its struct, a value the host cannot receive
+    public static Type toType(ScriptType scriptType, JavaClasses classes) {
         var javaClass = ApiAccess.factory().javaClassOf(scriptType);
         if (javaClass == null) {
             return scriptType.isNullable() ? new NullableType(BuiltinType.STRING) : toType(scriptType);
+        }
+        var structRecord = classes.structRecords().of(javaClass);
+        if (structRecord.isPresent()) {
+            return structTypeOf(scriptType, structRecord.get());
         }
         var declaredClass = classes.declaredClassOf(javaClass)
                 .orElseThrow(() -> new IllegalArgumentException("the type '" + scriptType.name()
                         + "' cannot be used: its class is not declared on this engine"));
         var classType = new JavaClassType(declaredClass);
         return scriptType.isNullable() ? new NullableType(classType) : classType;
+    }
+
+    /// Returns what the host expects of a snippet whose result type is `scriptType`, on an engine whose classes and
+    /// records are `classes`: for a record declared or mapped as a struct, a value of its struct received as that
+    /// record (milestone 4 design 8.3); else a value of the type [#toType(ScriptType, JavaClasses)] gives.
+    ///
+    /// @throws IllegalArgumentException if [#toType(ScriptType, JavaClasses)] rejects `scriptType`
+    public static ExpectedResult expectedResultOf(ScriptType scriptType, JavaClasses classes) {
+        var type = toType(scriptType, classes);
+        var javaClass = ApiAccess.factory().javaClassOf(scriptType);
+        if (javaClass != null && type instanceof StructType) {
+            var record = classes.structRecords().of(javaClass).orElseThrow().record();
+            return new ExpectedResult.AsRecord(type, record);
+        }
+        return ExpectedResult.of(type);
+    }
+
+    /// Returns the struct of `structRecord`, the record of the token `scriptType`, which must not be nullable.
+    private static Type structTypeOf(ScriptType scriptType, StructRecord structRecord) {
+        if (scriptType.isNullable()) {
+            throw new IllegalArgumentException("the type '" + scriptType.name() + "' cannot be used: the record "
+                    + structRecord.record().getName() + " stands for the struct '"
+                    + structRecord.struct().name() + "', and its nullable form would be an Option, which the host "
+                    + "cannot receive");
+        }
+        return structRecord.struct().type();
     }
 
     /// Returns the token of `type`; the unit type is [ScriptType#VOID].
@@ -136,7 +174,7 @@ public final class HostTypes {
 
     /// Returns the compiler's type of the JVM class `type` in a host function's signature, on an engine whose
     /// classes `classes` finds, as [#fromClass(Class, ClassLookup)] maps it; nothing if it has none.
-    static Optional<Type> typeOfClass(Class<?> type, ClassLookup classes) {
+    static Optional<Type> typeOfClass(Class<?> type, JavaClasses classes) {
         return fromClass(type, classes).map(scriptType -> toType(scriptType, classes));
     }
 

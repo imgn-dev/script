@@ -1,11 +1,17 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.script.ScriptType;
+import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /// A parsed test file: the class directives of its engine, its module and snippet sections, each with the setup
 /// steps performed before it, and its expectations.
@@ -77,13 +83,33 @@ record TestScript(
 
     /// One snippet of a test file (milestone 2 design 12.2), evaluated in the VM after the sections before it.
     ///
-    /// @param expected the result the snippet must produce, from its `// snippet: TYPE` line
+    /// @param expected the result the snippet must produce, from its `// snippet: TYPE` line; `null` when it names
+    ///     a record
+    /// @param record the fixture record whose struct the snippet must produce, returned as that record, when its
+    ///     `// snippet: RECORD` line names one (milestone 4 design 8.3); `null` otherwise
     /// @param text the file's text with every line outside the section blanked
     /// @param setup the setup steps the host performs before evaluating the snippet, in file order
-    record SnippetSection(ExpectedResult expected, String text, List<SetupStep> setup) implements Section {
+    record SnippetSection(
+            @Nullable ExpectedResult expected,
+            @Nullable Class<? extends Record> record,
+            String text,
+            List<SetupStep> setup)
+            implements Section {
 
         SnippetSection {
+            if ((expected == null) == (record == null)) {
+                throw new IllegalArgumentException("a snippet section expects either a result or a record");
+            }
             setup = List.copyOf(setup);
+        }
+
+        /// Returns the result the snippet must produce on an engine whose classes and records are `classes`: a
+        /// record's struct is the engine's.
+        ExpectedResult expectedOn(JavaClasses classes) {
+            if (record != null) {
+                return HostTypes.expectedResultOf(ScriptType.of(record), classes);
+            }
+            return requireNonNull(expected);
         }
     }
 }

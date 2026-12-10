@@ -6,7 +6,6 @@ import be.imgn.script.internal.runtime.HostCalls;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetInterfaces;
 import be.imgn.script.internal.runtime.VmRuntime;
-import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.vm.GlobalPaths;
 import java.lang.invoke.MethodHandle;
 import org.jspecify.annotations.Nullable;
@@ -356,7 +355,8 @@ public final class Vm {
     /// [#defineFunction(String, Class, Object)]; its method takes no parameters, and its return type states the
     /// snippet's result: `int` (`i32`), `float` (`f32`), `boolean` (`bool`), `String` (`string`) or a class the
     /// engine declares (its type) for a snippet that must end with a trailing expression of that type, or one
-    /// assignable to it, or `void` for a statement block (`Runnable`).
+    /// assignable to it; a record the engine declares or maps as a struct, for a snippet that must end with a value
+    /// of that struct, returned as a new instance of that record; or `void` for a statement block (`Runnable`).
     /// The snippet is compiled now, unless this VM or its engine has it in its snippet cache already.
     ///
     /// The handle stays valid for the life of the VM, whatever happens to the definitions it uses. After a
@@ -382,7 +382,7 @@ public final class Vm {
         requireNonNull(functionalInterface, "functionalInterface");
         var javaClasses = engine.state().javaClasses();
         var resultType = SnippetInterfaces.resultTypeOf(functionalInterface, javaClasses);
-        var expected = ExpectedResult.of(HostTypes.toType(resultType, javaClasses));
+        var expected = HostTypes.expectedResultOf(resultType, javaClasses);
         return runtime.snippets().handle(text, expected, functionalInterface);
     }
 
@@ -436,19 +436,21 @@ public final class Vm {
     /// vm.evaluate("gold += 100; gold"); // 200, an Integer
     /// ```
     ///
-    /// The snippet's trailing expression, if it has a value, gives the result, whatever its type; otherwise the
-    /// snippet has no value. A statement ends with `;`, the last one too: `gold += 100` is a compile error, and
-    /// `gold += 100;` a snippet without a value. It is compiled, unless this VM or its engine has it in its snippet
-    /// cache already (see [#snippet(String, Class)] for what a snippet sees); a host fills the engine's cache ahead
-    /// of time with [Engine#compileSnippet(String, VmDefinitions)]. A stack overflow becomes a
+    /// The snippet's trailing expression, if it has a value, gives the result, of any type the host can receive;
+    /// otherwise the snippet has no value. A statement ends with `;`, the last one too: `gold += 100` is a compile
+    /// error, and `gold += 100;` a snippet without a value. It is compiled, unless this VM or its engine has it in
+    /// its snippet cache already (see [#snippet(String, Class)] for what a snippet sees); a host fills the engine's
+    /// cache ahead of time with [Engine#compileSnippet(String, VmDefinitions)]. A stack overflow becomes a
     /// [TrapKind#CALL_DEPTH_EXCEEDED] trap.
     ///
     /// @param text the snippet's text
     /// @return the result, boxed: an `Integer` for `i32`, a `Float` for `f32`, a `Boolean` for `bool`, a `String`
-    ///     for `string`, the object itself for the type of a Java class; `null` without a value, or for a `null`
-    ///     result
+    ///     for `string`, the object itself for the type of a Java class, a new instance of its primary record for a
+    ///     struct; `null` without a value, or for a `null` result
     /// @throws NullPointerException if `text` is `null`
-    /// @throws CompilationException if the snippet has compile errors; it carries every diagnostic
+    /// @throws CompilationException if the snippet has compile errors, among them a value the host cannot
+    ///     receive: a sum type, an `Option`, a `Result`, or a struct without a primary record; it carries every
+    ///     diagnostic
     /// @throws ScriptTrap if the snippet traps
     /// @since 0.1.0
     public @Nullable Object evaluate(String text) {

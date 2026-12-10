@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
@@ -318,6 +319,10 @@ final class RuntimeWarmUp {
     private static final String STRING_SNIPPET = "\"${warm.bonus}\"";
     private static final String VOID_SNIPPET = "game.level += warm.bonus;";
 
+    /// A snippet whose value is a struct, which the host receives as the record [WarmUpTarget.Spot]: through a typed
+    /// handle, and as its primary record when evaluated (milestone 4 design 8.3, 10.4).
+    private static final String SPOT_SNIPPET = "Spot { x: f32(warm.bonus), y: 0.5 }";
+
     private RuntimeWarmUp() {}
 
     /// Defines the globals the warm-up modules use in a runtime of its own, of an engine that declares
@@ -440,7 +445,8 @@ final class RuntimeWarmUp {
                 snippets.handle(F32_SNIPPET, ExpectedResult.of(BuiltinType.F32), FloatSnippet.class),
                 snippets.handle(BOOL_SNIPPET, ExpectedResult.of(BuiltinType.BOOL), BooleanSupplier.class),
                 snippets.handle(STRING_SNIPPET, ExpectedResult.of(BuiltinType.STRING), StringSnippet.class),
-                snippets.handle(VOID_SNIPPET, ExpectedResult.of(BuiltinType.UNIT), Runnable.class));
+                snippets.handle(VOID_SNIPPET, ExpectedResult.of(BuiltinType.UNIT), Runnable.class),
+                snippets.handle(SPOT_SNIPPET, spotResult(runtime), SpotSnippet.class));
         handles.callEach(results);
         evaluateEach(snippets, results);
         runtime.globals().defineConstant("warm.unused", BuiltinType.I32, 2);
@@ -453,12 +459,18 @@ final class RuntimeWarmUp {
 
     /// Evaluates the snippet of each result shape twice: the second evaluation finds it in the VM's cache.
     private static void evaluateEach(VmSnippets snippets, List<Object> results) {
-        for (var text : List.of(I32_SNIPPET, F32_SNIPPET, BOOL_SNIPPET, STRING_SNIPPET, VOID_SNIPPET)) {
+        for (var text : List.of(I32_SNIPPET, F32_SNIPPET, BOOL_SNIPPET, STRING_SNIPPET, VOID_SNIPPET, SPOT_SNIPPET)) {
             for (var evaluation = 0; evaluation < 2; evaluation++) {
                 // A snippet without a value evaluates to null, which the results must not contain.
                 results.add(String.valueOf(snippets.evaluate(text)));
             }
         }
+    }
+
+    /// Returns the result a typed handle of [#SPOT_SNIPPET] expects: the struct `Spot`, as [WarmUpTarget.Spot].
+    private static ExpectedResult spotResult(VmRuntime runtime) {
+        return HostTypes.expectedResultOf(
+                ScriptType.of(WarmUpTarget.Spot.class), runtime.engineState().javaClasses());
     }
 
     private static void defineHostFunction(VmRuntime runtime, String path, MethodHandle implementation) {
@@ -791,9 +803,20 @@ final class RuntimeWarmUp {
         String get();
     }
 
+    /// A snippet handle's interface returning the record of the struct `Spot`. Public, as every interface of a handle
+    /// must be.
+    public interface SpotSnippet {
+        WarmUpTarget.Spot get();
+    }
+
     /// A handle of each result shape.
     private record SnippetHandles(
-            IntSupplier i32, FloatSnippet f32, BooleanSupplier bool, StringSnippet string, Runnable none) {
+            IntSupplier i32,
+            FloatSnippet f32,
+            BooleanSupplier bool,
+            StringSnippet string,
+            Runnable none,
+            SpotSnippet spot) {
 
         void callEach(List<Object> results) {
             results.add(i32.getAsInt());
@@ -801,6 +824,7 @@ final class RuntimeWarmUp {
             results.add(bool.getAsBoolean());
             results.add(string.get());
             none.run();
+            results.add(spot.get());
         }
     }
 }

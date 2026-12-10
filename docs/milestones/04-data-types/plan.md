@@ -2169,18 +2169,19 @@ compound values without a primary record.
 
 - Public API `ScriptType.of(Class)`: accepts a record declared or mapped as a struct (resolved at the engine, like a
   class token); `ScriptType.of` itself is unchanged. A token belongs to no engine, so its nullable form is rejected
-  where the engine resolves it: `HostTypes.toType(ScriptType, ClassLookup)` throws `IllegalArgumentException` naming
+  where the engine resolves it: `HostTypes.toType(ScriptType, JavaClasses)` throws `IllegalArgumentException` naming
   the record for a nullable token whose class is a struct record (it would mean `Option<S>`, which the host cannot
   receive), which covers `vm.snippet`, `Engine.compileSnippet` and `defineVariable`. `defineConstant` rejects a
   record type (`IllegalArgumentException`).
   `Engine.compileSnippet(text, ScriptType.of(R), definitions)` and `Vm.snippet(text, F)` with a functional interface
   returning `R` are accepted.
-- `internal.semantics.ExpectedResult` gains `Record(Type struct, Class<? extends Record> record)`, which
+- `internal.semantics.ExpectedResult` gains `AsRecord(Type struct, Class<? extends Record> record)`, which
   `Vm.snippet` derives from an interface method returning a record; it is part of `SnippetKey` and of the snippet
   slot's method type. `SnippetBinder`: a typed snippet of a record type checks the value against the struct type
   (E0241); an untyped snippet whose value is a struct with a primary record returns that record; any other compound
   value is E0279 (now only `Option`, `Result`, sum types and structs without a primary record).
-- `SnippetClassEmitter`: `$snippet` of a record result reads the value's registers, then constructs the record.
+- Lowering (`Lowerer.lower` of a snippet, `BoundSnippet.resultRecord`): `$snippet` of a record result reads the
+  value's registers, then constructs the record (amendment 31).
 - Test host: `// snippet: RECORD` (a record fixture's simple name) runs a typed snippet and prints the result as
   `Position(1.0, 2.0, 3.0)`: the simple name, then the components in order, each printed as the script prints a value
   of its type, nested records the same way (refinement 10). Only records whose components are scalars, strings or
@@ -3520,3 +3521,34 @@ every value form.
     - **Tests beyond the step's list.** `RecordMappingTest` also calls a function without a value through its bridge
       and checks the arity message's signature; `CompilerLimitsTest` compiles, verifies and runs the bridge of a
       function of 255 parameter slots (15 records of 16 values and 15 `i32`s).
+31. **Snippets returning records (step 31).**
+    - **`ExpectedResult.AsRecord`, not `Record`.** Error Prone's `AvoidCommonTypeNames` rejects a nested type named
+      `Record` (it clashes with `java.lang.Record`); the case is `AsRecord(Type struct, Class<? extends Record>
+      record)`. `HostTypes.expectedResultOf(ScriptType, JavaClasses)` makes it for a struct record's token, and
+      `ExpectedResult.of` for every other type; `Vm.snippet` and `Engine.compileSnippet` call it.
+    - **Lowered, not emitted by hand.** As for bridges (amendment 30), `SnippetClassEmitter` is unchanged: the
+      bound snippet carries `resultRecord` (the requested record, or the primary record of an untyped struct
+      value, set by `SnippetBinder`), and `Lowerer.lower` builds the record with `RecordLowering.toRecord` (through
+      `ScalarExpansion.records()`): the value's scalars, impure ones stored in hidden locals first, then the
+      construction, the block's value; the lowered snippet's result type is `OpaqueType(record)`, which gives
+      `$snippet` its JVM type. A constructor's trap reports the line of the snippet's value.
+    - **Token resolution.** `HostTypes.toType(ScriptType, JavaClasses)` (no longer `ClassLookup`: every caller has
+      the engine's table) maps a struct record's token to its struct and rejects its nullable form: `the type
+      'com.example.Position?' cannot be used: the record com.example.Position stands for the struct 'vec3', and its
+      nullable form would be an Option, which the host cannot receive`. `SnippetInterfaces.resultTypeOf` takes
+      `JavaClasses` and accepts struct records; `HostTypes.MAPPED_TYPES` names the records.
+    - **Struct globals until step 32.** Since the token now resolves to a struct type, `DefinitionChecks
+      .checkVariable` rejects a non-null struct record type with `variable 'spawn' cannot be of type
+      'com.example.Position': global variables of struct types are not supported yet` (step 32 replaces this).
+      `defineConstant` already rejected every class token.
+    - **Test host.** `TestScript.SnippetSection` holds either a built-in `expected` or a fixture `record`, and
+      `expectedOn(JavaClasses)` resolves the record on the file's engine; a `// snippet:` name that is neither a
+      result type nor `FixtureClasses.structRecord` fails the parse.
+    - **Warm-up.** `RuntimeWarmUp` adds `SPOT_SNIPPET` (`Spot { x: f32(warm.bonus), y: 0.5 }`) as a typed handle
+      (`SpotSnippet`, through `VmSnippets.handle`, which needs no exported package) and to the evaluated texts;
+      `ClassInitialisationProbe` does the same with `ProbeSpot` (`SpotSnippet`), deep in path 1.
+    - **Tests beyond the step's list.** Scripts `snippets/engineStructSnippet`, `recordFromHostFunctionSnippet`,
+      `recordSnippetTypeMismatch` (E0241), `recordConstructorTrapSnippet`; `SnippetCacheTest` (the two records'
+      keys and installed method types), `StandardTestHostTest` (a record printed, `Placement` rejected),
+      `RecordMappingTest` (nested and nullable records from a typed snippet, `vm.evaluate` of a `Placement` and
+      E0279 for `vec2`, a record the engine does not know, `defineConstant` and `defineVariable` of a record type).
