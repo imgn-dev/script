@@ -1,0 +1,13 @@
+// An 'f32' range compares with IEEE comparisons, which NaN fails: no range matches NaN, even an unbounded one.
+fn describe(x: f32) -> string {
+    return match x {
+        0.0..=1.0 => "unit",
+        -f32.infinity..=f32.infinity => "any number",
+        _ => "not a number",
+    };
+}
+print(describe(0.5)); // expect: unit
+print(describe(1.0)); // expect: unit
+print(describe(2.0)); // expect: any number
+print(describe(-f32.infinity)); // expect: any number
+print(describe(f32.nan)); // expect: not a number

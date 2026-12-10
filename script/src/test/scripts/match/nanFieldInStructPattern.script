@@ -1,0 +1,18 @@
+// A struct pattern compares its 'f32' fields by identity, so 'f32.nan' matches a NaN field, while struct '=='
+// compares them with IEEE equality, so a struct with a NaN field is not equal to itself.
+struct Vector {
+    x: f32,
+    y: f32,
+}
+fn describe(v: Vector) -> string {
+    return match v {
+        Vector { x: f32.nan, .. } => "x is not a number",
+        Vector { y: 0.0, .. } => "on the x axis",
+        _ => "elsewhere",
+    };
+}
+let p = Vector { x: f32.nan, y: 1.0 };
+print(describe(p)); // expect: x is not a number
+print(p == p); // expect: false
+print(describe(Vector { x: 2.0, y: 0.0 })); // expect: on the x axis
+print(describe(Vector { x: 2.0, y: -0.0 })); // expect: elsewhere

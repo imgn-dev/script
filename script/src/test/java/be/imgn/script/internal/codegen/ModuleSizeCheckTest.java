@@ -598,6 +598,60 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
+    /// Matches on `f32` and `string` values (milestone 4 design 7.7): comparisons, calls of `Floats.identical`,
+    /// chains of `equals` tests, switches on hash codes and `compareTo` at range bounds. The estimate must still
+    /// cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ let x = 1.5; print(match x { 0.0 => 1, -0.0 => 2, f32.nan => 3, 2.0..3.0 => 4, _ => 0 }); }",
+                "{ let x = 1.5; print(match x { 1.5 => 1, 2.5 => 2, 3.0..=4.0 => 3, _ => 0 }); }",
+                "{ let s = \"a\"; print(match s { \"a\" => 1, \"b\" => 2, _ => 0 }); }",
+                "{ let s = \"a\"; print(match s { \"Aa\" => 1, \"BB\" => 2, \"c\" => 3, \"d\" => 4, _ => 0 }); }",
+                "{ let s = \"a\"; print(match s { \"a\"..\"n\" => 1, \"n\"..=\"z\" => 2, _ => 0 }); }",
+                "{ let s: string? = \"a\"; print(match s { null => 0, \"a\" => 1, \"b\" => 2, \"c\" => 3, _ => 4 }); }"
+            })
+    void theEstimateCoversTheRealCodeOfFloatAndStringTests(String text) {
+        var statement = lower(text).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement)).isGreaterThanOrEqualTo(initializerCodeLength(text));
+    }
+
+    /// The literals and bounds of `f32` and `string` patterns are constants of the pool, which no other code of
+    /// the module loads.
+    @Test
+    void theEstimateCoversTheConstantPoolOfFloatAndStringPatterns() {
+        var text = new StringBuilder("fn word(s: string) -> i32 {\n    return match s {\n");
+        for (var index = 0; index < 50; index++) {
+            text.append("        \"w")
+                    .append(index)
+                    .append("\" => ")
+                    .append(index)
+                    .append(",\n");
+            text.append("        \"r")
+                    .append(index)
+                    .append("a\"..\"r")
+                    .append(index)
+                    .append("b\" => 0,\n");
+        }
+        text.append("        _ => -1,\n    };\n}\nfn ratio(x: f32) -> i32 {\n    return match x {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("        ")
+                    .append(index)
+                    .append(".25 => ")
+                    .append(index)
+                    .append(",\n");
+        }
+        text.append("        _ => -1,\n    };\n}\nprint(word(\"w1\") + ratio(1.25));\n");
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(estimate(text.toString(), GlobalScope.EMPTY))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
     @Test
     void tooManyModuleVariablesForOneClassGetADiagnostic() {
         var text = new StringBuilder();

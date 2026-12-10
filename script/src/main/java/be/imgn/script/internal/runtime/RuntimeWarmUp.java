@@ -12,6 +12,7 @@ import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
+import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
@@ -63,6 +64,8 @@ final class RuntimeWarmUp {
     /// (`FdLibm.RemPio2` and `FdLibm.KernelRemPio2`), whose classes a small angle leaves uninitialised.
     private static final float LARGE_ANGLE = 0x1p30f;
 
+    private static final float NEGATIVE_ZERO = -0f;
+
     /// A module that prints, calls a function, reads and writes a module variable of each cell class (a `string?`
     /// one compared with `null` and with a `string`) and a global variable, calls host functions, draws from the
     /// random generator, and traps, for the paths only generated code reaches: the first execution of each `ldc` of
@@ -75,8 +78,10 @@ final class RuntimeWarmUp {
     /// through the return registers and updated field by field, and a function and a method return a struct of
     /// every register kind, whose result is read (milestone 4 design 10.4). A `match` on a sum type's tags (a
     /// `tableswitch`), one on sparse `i32` literals and ranges (a `lookupswitch` and comparisons) with a guard
-    /// two paths share, a `match` whose value is a struct, and an `if let` with a struct pattern run the code of
-    /// decision trees (milestone 4 design 7.7).
+    /// two paths share, a `match` whose value is a struct, an `if let` with a struct pattern, a `match` on `f32`
+    /// (zeros by `Floats.identical`, NaN, other literals and ranges) and one on `string` literals (a switch on
+    /// their hash codes, with two literals of one hash code) and a range run the code of decision trees (milestone
+    /// 4 design 7.7).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
@@ -140,6 +145,14 @@ final class RuntimeWarmUp {
             if let Sample { count: 2, name, .. } = picked {
                 print(name);
             }
+            fn sign(x: f32) -> i32 {
+                return match x { 0.0 => 0, -0.0 => 1, f32.nan => 2, 0.5..=1.0 => 3, 2.5 => 4, 3.0..4.0 => 5, _ => 6 };
+            }
+            fn word(s: string) -> i32 {
+                return match s { "north" => 0, "south" => 1, "Aa" | "BB" => 2, "a".."n" => 3, _ => 4 };
+            }
+            print("${sign(0.0)} ${sign(-0.0)} ${sign(f32.nan)} ${sign(0.75)} ${sign(2.5)} ${sign(3.5)} ${sign(9.0)}");
+            print(word("south") + word("BB") * 10 + word("cat") * 100 + word("zebra") * 1000 + word("Ab") * 10000);
             print(inverse(0));
             """;
 
@@ -517,6 +530,15 @@ final class RuntimeWarmUp {
         }
     }
 
+    /// Calls the `f32` tests: whether a value is finite, and the identity rule on equal values, on `0.0` and `-0.0`,
+    /// which it tells apart, and on two NaNs, which it does not.
+    private static void warmUpFloats(List<Object> results) {
+        results.add(DeterministicMath.isFinite(1f / 2));
+        results.add(Floats.identical(0f, 0f));
+        results.add(Floats.identical(0f, NEGATIVE_ZERO));
+        results.add(Floats.identical(Float.NaN, Float.NaN));
+    }
+
     private static void warmUpMath(List<Object> results, int i, float x) {
         results.add(DeterministicMath.abs(i));
         results.add(DeterministicMath.abs(x));
@@ -564,9 +586,12 @@ final class RuntimeWarmUp {
         results.add(Strings.equalsNullable("a", "a"));
         results.add("a".equals(results.getLast()));
         results.add("a".compareTo("b"));
+        // The empty string's hash code is zero, which `String.hashCode` records apart from the others.
+        results.add("".hashCode());
         // Latin-1 and UTF-16 strings take different paths through the `String` methods.
         for (var receiver : List.of(" ab ", " \u00e9\u0101 ")) {
             results.add(receiver.length());
+            results.add(receiver.hashCode());
             results.add(receiver.startsWith(receiver));
             results.add(receiver.endsWith(receiver));
             results.add(receiver.compareTo("a\u0101"));
@@ -582,7 +607,7 @@ final class RuntimeWarmUp {
         }
         results.add(IntegerArithmetic.divide(2, 1));
         results.add(IntegerArithmetic.remainder(2, 1));
-        results.add(DeterministicMath.isFinite(1f / 2));
+        warmUpFloats(results);
         warmUpMath(results, results.size(), 1f / results.size());
         new VmServices(_ -> {}).print("");
         warmUpCells(results);

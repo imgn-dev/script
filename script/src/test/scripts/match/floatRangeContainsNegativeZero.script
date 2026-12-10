@@ -1,0 +1,14 @@
+// A range compares with IEEE comparisons: '0.0..1.0' contains '-0.0', and an exclusive range leaves out its end.
+fn describe(x: f32) -> string {
+    return match x {
+        0.0..1.0 => "low",
+        1.0..=2.0 => "high",
+        _ => "other",
+    };
+}
+print(describe(-0.0)); // expect: low
+print(describe(0.0)); // expect: low
+print(describe(0.999)); // expect: low
+print(describe(1.0)); // expect: high
+print(describe(2.0)); // expect: high
+print(describe(-0.5)); // expect: other

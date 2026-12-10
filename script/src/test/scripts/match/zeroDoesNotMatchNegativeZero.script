@@ -1,0 +1,12 @@
+// The literal pattern '0.0' follows the identity rule: it does not match '-0.0', though '0.0 == -0.0'.
+fn describe(x: f32) -> string {
+    return match x {
+        0.0 => "zero",
+        _ => "other",
+    };
+}
+let negativeZero = -0.0;
+print(describe(0.0)); // expect: zero
+print(describe(negativeZero)); // expect: other
+print(describe(1.0)); // expect: other
+print(negativeZero == 0.0); // expect: true

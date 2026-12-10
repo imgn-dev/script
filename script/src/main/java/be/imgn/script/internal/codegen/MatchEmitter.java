@@ -30,9 +30,9 @@ import org.jspecify.annotations.Nullable;
 /// when they are every tag (the last case is the default); a switch on `i32` literals a `tableswitch` or a
 /// `lookupswitch`, chosen by javac's cost rule; a range test compares at the bounds the binary search left open; a
 /// `bool` test is an `ifeq`, a `null` test an `ifnonnull`, a type test an `instanceof` and a Java enum test an
-/// `if_acmpne` against the constant's static field. Each leaf stores its arm's bindings (the same locals on
-/// every path to the arm, so the stack map frames agree at its label) and jumps to the arm. So no path of the code
-/// is dead and none can fail: there is no default that traps.
+/// `if_acmpne` against the constant's static field; [ValueTestEmitter] emits the `f32` and `string` tests. Each
+/// leaf stores its arm's bindings (the same locals on every path to the arm, so the stack map frames agree at its
+/// label) and jumps to the arm. So no path of the code is dead and none can fail: there is no default that traps.
 ///
 /// A guard is emitted once per arm. When a single leaf reaches it, it is emitted at that leaf, going on with the
 /// leaf's `otherwise` when it is `false`. When several leaves reach it, each stores its index in a hidden local and
@@ -180,8 +180,53 @@ final class MatchEmitter {
                 case DecisionTree.NullTest nullTest -> emitNullTest(nullTest);
                 case DecisionTree.TypeTest typeTest -> emitTypeTest(typeTest);
                 case DecisionTree.EnumTest enumTest -> emitEnumTest(enumTest);
-                default -> throw new IllegalStateException("no code for this test yet: " + tree.getClass());
+                default -> emitFloatOrStringTest(tree);
             }
+        }
+
+        private void emitFloatOrStringTest(DecisionTree tree) {
+            switch (tree) {
+                case DecisionTree.FloatTest floatTest -> emitFloatTest(floatTest);
+                case DecisionTree.StringSwitch stringSwitch -> emitStringSwitch(stringSwitch);
+                case DecisionTree.StringRangeTest rangeTest -> emitStringRangeTest(rangeTest);
+                default -> throw new IllegalStateException("not a test: " + tree.getClass());
+            }
+        }
+
+        private void emitFloatTest(DecisionTree.FloatTest floatTest) {
+            var no = context.code().newLabel();
+            ValueTestEmitter.emitFloatCheck(context.code(), slotAt(floatTest.occurrence()), floatTest.check(), no);
+            branch(floatTest.yes(), no, floatTest.no());
+        }
+
+        /// A switch on the content of a string, whose `otherwise`, where the column's ranges are still to be
+        /// tested, follows its code.
+        private void emitStringSwitch(DecisionTree.StringSwitch stringSwitch) {
+            var code = context.code();
+            var otherwise = code.newLabel();
+            var trees = new ArrayList<PendingTree>();
+            trees.add(new PendingTree(otherwise, stringSwitch.otherwise()));
+            var caseLabels = new ArrayList<Label>();
+            for (var caseTree : stringSwitch.cases().values()) {
+                var label = code.newLabel();
+                caseLabels.add(label);
+                trees.add(new PendingTree(label, caseTree));
+            }
+            var literals = List.copyOf(stringSwitch.cases().keySet());
+            ValueTestEmitter.emitStringSwitch(code, slotAt(stringSwitch.occurrence()), literals, caseLabels, otherwise);
+            scheduleInOrder(trees);
+        }
+
+        private void emitStringRangeTest(DecisionTree.StringRangeTest rangeTest) {
+            var outside = context.code().newLabel();
+            ValueTestEmitter.emitStringRange(
+                    context.code(),
+                    slotAt(rangeTest.occurrence()),
+                    rangeTest.low(),
+                    rangeTest.high(),
+                    rangeTest.inclusive(),
+                    outside);
+            branch(rangeTest.inside(), outside, rangeTest.outside());
         }
 
         private void emitBoolTest(DecisionTree.BoolTest boolTest) {
@@ -481,6 +526,11 @@ final class MatchEmitter {
                 locals.add(scrutinee.get(index));
             }
             return locals;
+        }
+
+        /// Returns the local slot of the scalar value at `occurrence`.
+        private int slotAt(Occurrence occurrence) {
+            return context.slots().slotOf(valueAt(occurrence));
         }
 
         private void load(LocalVariable local) {

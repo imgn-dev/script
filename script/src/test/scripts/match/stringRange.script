@@ -1,0 +1,15 @@
+// A 'string' range follows the order of '<': an exclusive range leaves out its end, an inclusive one does not.
+fn shelf(title: string) -> string {
+    return match title {
+        "a".."n" => "first shelf",
+        "n"..="z" => "second shelf",
+        _ => "other",
+    };
+}
+print(shelf("a")); // expect: first shelf
+print(shelf("moby")); // expect: first shelf
+print(shelf("n")); // expect: second shelf
+print(shelf("z")); // expect: second shelf
+print(shelf("zebra")); // expect: other
+print(shelf("Alice")); // expect: other
+print(shelf("")); // expect: other

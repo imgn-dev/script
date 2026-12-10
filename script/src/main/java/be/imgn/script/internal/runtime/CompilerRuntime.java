@@ -20,6 +20,7 @@ import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
+import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
@@ -69,6 +70,7 @@ public final class CompilerRuntime {
     public static final ClassDesc EXCEPTION = describe(Exception.class);
     public static final ClassDesc EXCEPTION_MAPPING = describe(ExceptionMapping.class);
     public static final ClassDesc RETURN_REGISTERS = describe(ReturnRegisters.class);
+    public static final ClassDesc FLOATS = describe(Floats.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -112,6 +114,11 @@ public final class CompilerRuntime {
     public static final RuntimeMember STRING_COMPARE_TO =
             new RuntimeMember(CD_String, "compareTo", MethodTypeDesc.of(CD_int, CD_String), MemberKind.INSTANCE_METHOD);
 
+    /// The hash code of a string, which a `match` on more than two `string` literals switches on (milestone 4
+    /// design 7.7).
+    public static final RuntimeMember STRING_HASH_CODE =
+            new RuntimeMember(CD_String, "hashCode", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
     public static final RuntimeMember STRING_LENGTH =
             new RuntimeMember(CD_String, "length", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
 
@@ -154,6 +161,11 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember MATH_IS_FINITE = new RuntimeMember(
             DETERMINISTIC_MATH, "isFinite", MethodTypeDesc.of(CD_boolean, CD_float), MemberKind.STATIC_METHOD);
+
+    /// The identity rule on two `f32` values, which the literal patterns `0.0` and `-0.0` follow (milestone 4
+    /// design 4.7).
+    public static final RuntimeMember FLOATS_IDENTICAL = new RuntimeMember(
+            FLOATS, "identical", MethodTypeDesc.of(CD_boolean, CD_float, CD_float), MemberKind.STATIC_METHOD);
 
     /// The accessors of the cells of module variables (design 2.3), one pair per cell class.
     public static final RuntimeMember I32_CELL_GET = cellGet(I32_CELL, CD_int);
@@ -289,6 +301,7 @@ public final class CompilerRuntime {
                             STRINGS_CONCAT,
                             STRING_EQUALS,
                             STRING_COMPARE_TO,
+                            STRING_HASH_CODE,
                             STRING_LENGTH,
                             STRING_STARTS_WITH,
                             STRING_ENDS_WITH,
@@ -301,6 +314,7 @@ public final class CompilerRuntime {
                             STRINGS_INTERPOLATE_4,
                             STRINGS_INTERPOLATE_ARRAY,
                             MATH_IS_FINITE,
+                            FLOATS_IDENTICAL,
                             I32_CELL_GET,
                             I32_CELL_SET,
                             F32_CELL_GET,
@@ -344,6 +358,7 @@ public final class CompilerRuntime {
             Strings.class,
             DeterministicMath.class,
             DeterministicRandom.class,
+            Floats.class,
             I32Cell.class,
             F32Cell.class,
             BoolCell.class,

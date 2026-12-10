@@ -1,0 +1,14 @@
+// A 'match' on a 'string?' tests 'null' first, then the literals: a 'null' never reaches them.
+fn describe(name: string?) -> string {
+    return match name {
+        null => "nobody",
+        "Aria" => "the hero",
+        "Brom" => "the smith",
+        "Cora" => "the guard",
+        _ => "a stranger",
+    };
+}
+print(describe(null)); // expect: nobody
+print(describe("Aria")); // expect: the hero
+print(describe("Cora")); // expect: the guard
+print(describe("Dain")); // expect: a stranger

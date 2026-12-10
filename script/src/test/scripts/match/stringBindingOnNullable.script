@@ -1,0 +1,11 @@
+// A binding with a type on a 'string?' matches the strings, not 'null', and binds a 'string'.
+fn describe(name: string?) -> string {
+    return match name {
+        "Aria" => "the hero",
+        string s => "someone called ${s}, ${s.length} letters",
+        null => "nobody",
+    };
+}
+print(describe("Aria")); // expect: the hero
+print(describe("Brom")); // expect: someone called Brom, 4 letters
+print(describe(null)); // expect: nobody

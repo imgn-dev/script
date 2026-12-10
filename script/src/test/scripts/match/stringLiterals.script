@@ -1,0 +1,16 @@
+// A 'match' on three or more 'string' literals compares the contents, not the identities, of the strings.
+fn heading(direction: string) -> i32 {
+    return match direction {
+        "north" => 0,
+        "east" => 90,
+        "south" => 180,
+        "west" => 270,
+        _ => -1,
+    };
+}
+print(heading("north")); // expect: 0
+print(heading("ea" + "st")); // expect: 90
+print(heading("south")); // expect: 180
+print(heading("west")); // expect: 270
+print(heading("up")); // expect: -1
+print(heading("")); // expect: -1

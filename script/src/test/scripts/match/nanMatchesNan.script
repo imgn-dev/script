@@ -1,0 +1,13 @@
+// 'f32.nan' as a pattern matches every NaN, though NaN is not equal to itself.
+fn describe(x: f32) -> string {
+    return match x {
+        f32.nan => "nan",
+        _ => "number",
+    };
+}
+let zero = 0.0;
+print(describe(zero / zero)); // expect: nan
+print(describe(f32.nan)); // expect: nan
+print(describe(f32.infinity - f32.infinity)); // expect: nan
+print(describe(1.0)); // expect: number
+print(f32.nan == f32.nan); // expect: false

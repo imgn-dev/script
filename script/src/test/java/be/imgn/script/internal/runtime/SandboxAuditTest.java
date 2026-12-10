@@ -4,6 +4,8 @@ import static java.lang.constant.ConstantDescs.CD_Class;
 import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
+import static java.lang.constant.ConstantDescs.CD_boolean;
+import static java.lang.constant.ConstantDescs.CD_float;
 import static java.lang.constant.ConstantDescs.CD_int;
 import static java.lang.constant.ConstantDescs.CD_long;
 import static java.lang.constant.ConstantDescs.CD_void;
@@ -105,6 +107,22 @@ class SandboxAuditTest {
     void rejectsClearingTheReturnRegisters() {
         assertRejected(code -> code.aconst_null()
                 .invokevirtual(CompilerRuntime.RETURN_REGISTERS, "clearReferences", MethodTypeDesc.of(CD_void)));
+    }
+
+    /// The identity rule of `f32` patterns goes through `Floats.identical` (milestone 4 design 10.1): no member of
+    /// [Float] is listed, while `String.hashCode`, which a switch on `string` literals calls, is.
+    @Test
+    void rejectsFloatMembersButAcceptsTheMembersOfFloatAndStringPatterns() {
+        assertRejected(code -> code.fconst_0()
+                .invokestatic(ClassDesc.of("java.lang.Float"), "floatToIntBits", MethodTypeDesc.of(CD_int, CD_float))
+                .pop());
+        assertAccepted(code -> code.fconst_0()
+                .fconst_0()
+                .invokestatic(CompilerRuntime.FLOATS, "identical", MethodTypeDesc.of(CD_boolean, CD_float, CD_float))
+                .pop());
+        assertAccepted(code -> code.ldc("x")
+                .invokevirtual(CD_String, "hashCode", MethodTypeDesc.of(CD_int))
+                .pop());
     }
 
     @Test

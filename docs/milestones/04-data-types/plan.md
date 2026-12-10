@@ -1456,11 +1456,15 @@ and string ranges, adding the support member `Floats.identical` and the allowlis
 - `RuntimeWarmUp`: direct calls of `Floats.identical` on the equal, unequal and NaN paths and of `"".hashCode()`; the
   module text gains an `f32` match with `0.0`, `-0.0`, `f32.nan` and a range, and a `string` match with three
   literals (hash switch) and a range; `ClassInitialisationProbe` runs both deep.
-- `MatchEmitter`: `Equals` as `fcmpl` + `ifne`; `Identical` (`0.0`, `-0.0`) as a `Floats.identical` call; `IsNaN` as
-  `fload x; fload x; fcmpl; ifne` (true when NaN); `InRange` with `fcmpg` for lower bounds and `fcmpl` for upper
-  bounds so that NaN fails both; `StringSwitch` with up to two cases as a `String.equals` chain, more as `hashCode` +
-  `lookupswitch` then `String.equals` per bucket in case order; `StringRangeTest` with `compareTo` at each bound. A
-  `string?` scrutinee is null-tested first by the tree (the builder already places the `NullTest`).
+- `MatchEmitter`, through the new `ValueTestEmitter` (amendment 18): `Equals` as `fcmpl` + `ifne`; `Identical`
+  (`0.0`, `-0.0`) as a `Floats.identical` call; `IsNaN` as `fload x; fload x; fcmpl; ifeq no` (the value not equal
+  to itself); `InRange` comparing the value with each bound, `fcmpl` + `iflt` at the lower bound and `fcmpg` + `ifgt`
+  (`ifge` when exclusive) at the upper bound, so that NaN fails both; `StringSwitch` with up to two cases as a
+  `String.equals` chain, more as `hashCode` + `lookupswitch` then `String.equals` per bucket in case order;
+  `StringRangeTest` with `compareTo` at each bound. A `string?` scrutinee is null-tested first by the tree (the
+  builder already places the `NullTest`).
+- `ModuleSizeCheck`: the code of string switches and string range tests, and the pool entries and string bytes of
+  `f32` and `string` patterns (amendment 18).
 
 **Tests.**
 
@@ -3035,3 +3039,24 @@ every value form.
       permitted class and each constant, so that the warm-up's matches take every path.
     - **Tests beyond the step's list.** `ModuleSizeCheckTest` covers the code and the constant pool of type and
       enum tests; `match/nullOrTypeCovers` also runs a hero.
+18. **Match compilation: `f32` and `string` patterns (step 18).**
+    - **`ValueTestEmitter`** (new, `internal.codegen`) emits the `f32` and `string` tests for `MatchEmitter`, each on
+      the value's local slot, so that `MatchEmitter` keeps only the tree's structure. A range compares the value
+      with each bound, value first: `fcmpl` + `iflt` at the lower bound and `fcmpg` + `ifgt` (or `ifge` when the
+      range is exclusive) at the upper bound, which ranks NaN outside on both sides. A NaN test is `fcmpl` of the
+      value with itself, jumping to the *no* path on `ifeq`. An `equals` test loads the literal first, as the
+      receiver. A hash switch's `lookupswitch` keys are the distinct hash codes in ascending order; each bucket
+      tests its literals in case order, then jumps to the switch's `otherwise`, which the code falls through to.
+    - **Size check.** A string switch counts 24 bytes plus 28 per literal, a string range test 28 bytes; the other
+      `f32` tests count as any test (24 bytes). In the constant pool, the literals and bounds of `f32` and `string`
+      tests are constants, and `Floats.identical`, `String.equals`, `String.hashCode` and `String.compareTo` count 6
+      entries each when a test calls them. The literals and bounds of `string` patterns count toward the 8 MiB of
+      string constants (`CompilerLimitsTest`).
+    - **Auxiliary errors.** No file of steps 10–13 with an `f32` or `string` pattern still had one: they all report
+      errors of their own.
+    - **Language reference.** `docs/language/08-pattern-matching.md` 8.3 says infinities cannot be written as
+      patterns; they can, as the numeric constants `f32.infinity` and `-f32.infinity` (`match/infinityPattern`).
+      An `f32` `match` still needs a wildcard or a binding. Step 37 corrects the sentence.
+    - **Tests beyond the step's list.** `ModuleSizeCheckTest` covers the code and the constant pool of `f32` and
+      `string` tests; `SandboxAuditTest` rejects `Float.floatToIntBits` and accepts the new members;
+      `MatchBytecodeTest` also checks `compareTo` at range bounds and that other `f32` literals call nothing.

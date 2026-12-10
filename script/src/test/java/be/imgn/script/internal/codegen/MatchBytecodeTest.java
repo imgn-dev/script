@@ -15,13 +15,15 @@ import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LookupSwitchInstruction;
+import java.lang.classfile.instruction.SwitchCase;
 import java.lang.classfile.instruction.TableSwitchInstruction;
 import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /// The code of a `match` compiled from its decision tree (milestone 4 design 7.7): switches on tags and literals,
-/// no path for a value a complete match cannot see, each arm's body and guard once, and type and Java enum tests.
+/// no path for a value a complete match cannot see, each arm's body and guard once, type and Java enum tests, and
+/// `f32` and `string` tests.
 /// The classes are verified and audited; they are not loaded.
 class MatchBytecodeTest {
 
@@ -150,6 +152,60 @@ class MatchBytecodeTest {
         assertThat(reads.getFirst().name().stringValue()).isEqualTo("NORTH");
         assertThat(reads.getFirst().owner().asInternalName()).isEqualTo(className(TypeFixtures.Compass.class));
         assertThat(opcodesOf(code)).contains(Opcode.IF_ACMPNE).doesNotContain(Opcode.ATHROW);
+    }
+
+    /// More than two `string` literals are a `lookupswitch` on their hash codes, then an `equals` test per literal in
+    /// its bucket: `"Aa"` and `"BB"` share a bucket.
+    @Test
+    void threeStringLiteralsAreASwitchOnTheirHashCodes() {
+        var code = codeOf("""
+                fn f(s: string) -> i32 { return match s { "Aa" => 1, "BB" => 2, "north" => 3, _ => 0 }; }
+                """);
+
+        assertThat(callsOf(code, "hashCode")).isEqualTo(1);
+        var switches = instructionsOf(code, LookupSwitchInstruction.class);
+        assertThat(switches).hasSize(1);
+        assertThat(switches.getFirst().cases())
+                .extracting(SwitchCase::caseValue)
+                .containsExactly("Aa".hashCode(), "north".hashCode());
+        assertThat(callsOf(code, "equals")).isEqualTo(3);
+    }
+
+    @Test
+    void twoStringLiteralsAreAChainOfEqualsTests() {
+        var code = codeOf("fn f(s: string) -> i32 { return match s { \"north\" => 1, \"south\" => 2, _ => 0 }; }");
+
+        assertThat(callsOf(code, "equals")).isEqualTo(2);
+        assertThat(callsOf(code, "hashCode")).isZero();
+        assertThat(instructionsOf(code, LookupSwitchInstruction.class)).isEmpty();
+    }
+
+    @Test
+    void aStringRangeComparesAtEachBound() {
+        var code = codeOf("fn f(s: string) -> i32 { return match s { \"a\"..\"n\" => 1, _ => 0 }; }");
+
+        assertThat(callsOf(code, "compareTo")).isEqualTo(2);
+    }
+
+    /// Only the zeros, which IEEE equality does not tell apart, call `Floats.identical`; other literals compare
+    /// with `fcmpl`, and `f32.nan` compares the value with itself.
+    @Test
+    void onlyZeroLiteralsCallTheIdentityRule() {
+        var code = codeOf("""
+                fn f(x: f32) -> i32 {
+                    return match x { 0.0 => 1, -0.0 => 2, 1.5 => 3, f32.nan => 4, 2.0..3.0 => 5, _ => 0 };
+                }
+                """);
+
+        assertThat(callsOf(code, "identical")).isEqualTo(2);
+        assertThat(opcodesOf(code)).contains(Opcode.FCMPL, Opcode.FCMPG);
+    }
+
+    @Test
+    void floatLiteralsOtherThanZerosNeedNoCall() {
+        var code = codeOf("fn f(x: f32) -> i32 { return match x { 1.5 => 1, f32.nan => 2, _ => 0 }; }");
+
+        assertThat(instructionsOf(code, InvokeInstruction.class)).isEmpty();
     }
 
     private static CodeModel codeOf(String text) {

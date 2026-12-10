@@ -3,6 +3,7 @@ package be.imgn.script.internal.runtime;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -28,6 +29,15 @@ class CompilerRuntimeTest {
                     .as(member.toString())
                     .isEqualTo(member.kind() != CompilerRuntime.MemberKind.INSTANCE_METHOD);
         }
+    }
+
+    /// `f32` and `string` patterns (milestone 4 design 10.2) call `Floats.identical`, whose class is an operand
+    /// class, and `String.hashCode`.
+    @Test
+    void theMembersOfFloatAndStringPatternsAreListed() {
+        assertThat(CompilerRuntime.members())
+                .contains(CompilerRuntime.FLOATS_IDENTICAL, CompilerRuntime.STRING_HASH_CODE);
+        assertThat(CompilerRuntime.operandClasses()).contains(Floats.class);
     }
 
     private static String describe(Method method) {

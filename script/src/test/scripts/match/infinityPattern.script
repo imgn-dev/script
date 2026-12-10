@@ -1,0 +1,13 @@
+// The numeric constants 'f32.infinity' and '-f32.infinity' are literal patterns.
+fn describe(x: f32) -> string {
+    return match x {
+        f32.infinity => "positive infinity",
+        -f32.infinity => "negative infinity",
+        f32.max => "largest",
+        _ => "finite",
+    };
+}
+print(describe(f32.max * 2.0)); // expect: positive infinity
+print(describe(-f32.max * 2.0)); // expect: negative infinity
+print(describe(f32.max)); // expect: largest
+print(describe(1.0)); // expect: finite

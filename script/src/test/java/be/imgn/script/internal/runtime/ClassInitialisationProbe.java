@@ -11,6 +11,7 @@ import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -48,13 +49,13 @@ public final class ClassInitialisationProbe {
     /// they were defined), host functions that call back into the module and run snippets, and a function and a
     /// method returning a struct of every register kind and a struct module variable updated field by field
     /// (milestone 4 design 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and
-    /// ranges with a shared guard, with a struct value, and an `if let` with a struct pattern (design 7.7); paths 2
-    /// to 5 end with the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls
-    /// the declared class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell`
-    /// variable, the `Ok` and the `Err` of mapped calls with a `string` error and an error of a declared class,
-    /// and matches of its nested types by type and by enum constant, design 7.7); paths 7 to 10 end with its traps:
-    /// an exception no mapping covers, a `null` result, a conversion out of range, and an exception a mapped call
-    /// does not match.
+    /// ranges with a shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and
+    /// `string` values (design 7.7); paths 2 to 5 end with the traps of host functions, from the warm-up's shapes
+    /// and from the new ones. Path 6 calls the declared class [ProbeGadget] (construction, methods, fields,
+    /// conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of mapped calls with a `string` error
+    /// and an error of a declared class, and matches of its nested types by type and by enum constant, design 7.7);
+    /// paths 7 to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out of
+    /// range, and an exception a mapped call does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -85,6 +86,12 @@ public final class ClassInitialisationProbe {
                     i32.min..=-1 => 2,
                     _ => 3,
                 };
+            }
+            fn sign(x: f32) -> i32 {
+                return match x { 0.0 => 0, -0.0 => 1, f32.nan => 2, 0.5..=1.0 => 3, 2.5 => 4, 3.0..4.0 => 5, _ => 6 };
+            }
+            fn word(s: string) -> i32 {
+                return match s { "north" => 0, "south" => 1, "Aa" | "BB" => 2, "a".."n" => 3, _ => 4 };
             }
             export fn run(mode: i32) -> i32 {
                 if mode == 0 { return 0; }
@@ -134,6 +141,10 @@ public final class ClassInitialisationProbe {
                     if let Sample { count: 3, name, .. } = picked {
                         print(name);
                     }
+                    let zeros = "${sign(0.0)} ${sign(-0.0)} ${sign(f32.nan)}";
+                    print("${zeros} ${sign(0.75)} ${sign(2.5)} ${sign(3.5)} ${sign(9.0)}");
+                    let early = word("south") + word("BB") * 10 + word("cat") * 100;
+                    print(early + word("zebra") * 1000 + word("Ab") * 10000);
                 }
                 if path == 2 { host.fail(); }
                 if path == 3 { print(host.nothing()); }
@@ -205,9 +216,10 @@ public final class ClassInitialisationProbe {
     private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true");
 
     /// What path 1 prints last, in order: the struct a function returns, the struct module variable it updates,
-    /// the struct a method returns, then the results of the matches and the binding of the `if let`.
+    /// the struct a method returns, then the results of the matches and the binding of the `if let`, then those of
+    /// the `f32` and `string` matches.
     private static final List<String> PATH_1_STRUCT_OUTPUT =
-            List.of("3 0.25 n true", "3 n", "6 false", "3.0 4.0 0 2", "n");
+            List.of("3 0.25 n true", "3 n", "6 false", "3.0 4.0 0 2", "n", "0 1 2 3 4 5 6", "44321");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(
@@ -461,6 +473,7 @@ public final class ClassInitialisationProbe {
         results.add(DeterministicMath.hypot(x, y));
         results.add(DeterministicMath.lerp(x, y, x));
         results.add(DeterministicMath.lerp(x, y, 0.5f));
+        results.add(Floats.identical(x, y));
     }
 
     private static void randomFloats(List<Object> results, DeterministicRandom random, float x, float y) {
@@ -503,6 +516,7 @@ public final class ClassInitialisationProbe {
 
     private static void strings(List<Object> results, String s, String t) {
         results.add(s.length());
+        results.add(s.hashCode());
         results.add(s.equals(t));
         results.add(s.compareTo(t));
         results.add(s.startsWith(t));

@@ -35,6 +35,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -88,10 +89,15 @@ public final class ModuleSizeCheck {
     private static final int SWITCH_CASE_ALLOWANCE = 8;
 
     /// The bytes a lowered `match` (milestone 4 design 7.7) emits for a test of its decision tree: at most two
-    /// comparisons, each a load (four bytes with `wide`), a constant (three with `ldc_w`) and a jump (three); a
-    /// `null` or `bool` test; or a type or Java enum test, a load, an `instanceof` or a `getstatic` (three) and a
-    /// jump (three): at most 20 bytes.
+    /// comparisons, each a load (four bytes with `wide`), a constant (three with `ldc_w`), for `f32` an `fcmpl` or
+    /// an `fcmpg` (one), and a jump (three); an `f32` NaN test or a call of `Floats.identical` (three); a `null` or
+    /// `bool` test; or a type or Java enum test, a load, an `instanceof` or a `getstatic` (three) and a jump
+    /// (three): at most 22 bytes.
     private static final int TREE_TEST_BYTES = 24;
+
+    /// The bytes of a `string` range test: at each bound, a load (four bytes with `wide`), the bound (three with
+    /// `ldc_w`), the `compareTo` call (three) and a jump (three): 26 bytes.
+    private static final int STRING_RANGE_TEST_BYTES = 28;
 
     /// The bytes of a switch of a decision tree besides its entries: the load of its value, at most 3 bytes of
     /// padding, and the default, the bounds or the count, 4 bytes each: at most 19 bytes.
@@ -104,6 +110,11 @@ public final class ModuleSizeCheck {
     /// rule picks a `tableswitch` only when its range is at most about five times the case count, up to 20 for its
     /// share of the table's offsets.
     private static final int INT_CASE_BYTES = 24;
+
+    /// The bytes of each literal of a switch on `string` literals: its pair in the hash code's `lookupswitch`
+    /// (eight), its `equals` test, the literal (three with `ldc_w`), a load (four with `wide`), the call and a jump
+    /// (three each), and its bucket's `goto` (five as `goto_w`): 26 bytes.
+    private static final int STRING_CASE_BYTES = 28;
 
     /// The bytes of a leaf of a decision tree besides its bindings: its `goto` (five bytes as `goto_w`); and of a
     /// guarded leaf, the store of its index for a shared guard (five) and the guard's `ifne` (three).
@@ -168,6 +179,10 @@ public final class ModuleSizeCheck {
     /// Pool entries of a Java member referenced (milestone 3 design 7.7): the member reference, its name-and-type, its
     /// name and its descriptor, and one more. Its owner class is counted as a referenced class.
     private static final int ENTRIES_PER_JAVA_MEMBER = 5;
+
+    /// Pool entries of a member of the compiler runtime that a test of a decision tree calls: the method reference,
+    /// its name-and-type, its name, its descriptor, and its owner class and that class's name.
+    private static final int ENTRIES_PER_RUNTIME_MEMBER = 6;
 
     /// Pool entries of a string constant: the string and its UTF-8 text.
     private static final int ENTRIES_PER_STRING = 2;
@@ -404,6 +419,9 @@ public final class ModuleSizeCheck {
             case DecisionTree.TagSwitch tagSwitch -> TREE_SWITCH_BYTES + TAG_ENTRY_BYTES * tagRange(tagSwitch);
             case DecisionTree.IntSwitch intSwitch ->
                 TREE_SWITCH_BYTES + INT_CASE_BYTES * intSwitch.cases().size();
+            case DecisionTree.StringSwitch stringSwitch ->
+                TREE_SWITCH_BYTES + STRING_CASE_BYTES * stringSwitch.cases().size();
+            case DecisionTree.StringRangeTest _ -> STRING_RANGE_TEST_BYTES;
             case DecisionTree.Leaf leaf -> TREE_LEAF_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
             case DecisionTree.GuardLeaf leaf ->
                 TREE_LEAF_BYTES + TAG_ENTRY_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
@@ -493,11 +511,16 @@ public final class ModuleSizeCheck {
         return Math.toIntExact(FIXED_CONSTANT_ENTRIES + methodEntries + uses.entries());
     }
 
-    /// Returns the modified UTF-8 bytes of the distinct string constants of the code `roots`: its literals and the
-    /// values of the constants it uses.
+    /// Returns the modified UTF-8 bytes of the distinct string constants of the code `roots`: its literals, the
+    /// values of the constants it uses, and the literals and bounds of its `string` patterns.
     private static long stringBytes(List<BoundStatement> roots) {
         var strings = new HashSet<String>();
-        var collector = new BoundTreeWalker(_ -> {}, expression -> {
+        Consumer<BoundStatement> patternStrings = statement -> {
+            if (statement instanceof BoundStatement.LoweredMatch match) {
+                collectPatternStrings(match.tree(), strings);
+            }
+        };
+        var collector = new BoundTreeWalker(patternStrings, expression -> {
             if (expression instanceof BoundExpression.StringLiteral literal) {
                 strings.add(literal.value());
             }
@@ -508,6 +531,24 @@ public final class ModuleSizeCheck {
             bytes += ModifiedUtf8.length(string);
         }
         return bytes;
+    }
+
+    /// Adds the literals and the bounds of the `string` tests of `tree` to `strings`.
+    private static void collectPatternStrings(DecisionTree tree, Set<String> strings) {
+        Deque<DecisionTree> pending = new ArrayDeque<>();
+        pending.push(tree);
+        while (!pending.isEmpty()) {
+            var node = pending.pop();
+            if (node instanceof DecisionTree.StringSwitch stringSwitch) {
+                strings.addAll(stringSwitch.cases().keySet());
+            } else if (node instanceof DecisionTree.StringRangeTest rangeTest) {
+                strings.add(rangeTest.low());
+                strings.add(rangeTest.high());
+            }
+            for (var child : node.children()) {
+                pending.push(child);
+            }
+        }
     }
 
     /// Returns the code of `module`: its top-level statements, then its functions' bodies.
@@ -553,6 +594,9 @@ public final class ModuleSizeCheck {
         private final Set<String> linkedGlobals = new HashSet<>();
         private final Set<String> calledHostFunctions = new HashSet<>();
         private final Set<JavaMember> javaMembers = new HashSet<>();
+
+        /// The members of the compiler runtime that the tests of lowered matches call.
+        private final Set<CompilerRuntime.RuntimeMember> runtimeMembers = new HashSet<>();
 
         /// The exception mapping constants of the mapped calls `if let` matches (milestone 3 design 7.5).
         private final Set<MappingConstant> mappingConstants = new HashSet<>();
@@ -636,8 +680,9 @@ public final class ModuleSizeCheck {
             }
         }
 
-        /// Collects the variables the arms of a lowered `match` bind, the bounds its range tests load, which may be
-        /// constants of the pool, the classes its type tests name and the enum constants its enum tests read.
+        /// Collects the variables the arms of a lowered `match` bind, the bounds and literals its tests
+        /// load, which may be constants of the pool, the runtime methods its `f32` and `string` tests
+        /// call, the classes its type tests name and the enum constants its enum tests read.
         private void collectMatch(BoundStatement.LoweredMatch match) {
             for (var arm : match.arms()) {
                 for (var binding : arm.bindings()) {
@@ -669,8 +714,37 @@ public final class ModuleSizeCheck {
                             .model(enumTest.enumClass())
                             .field(enumTest.constant())
                             .orElseThrow());
+                case DecisionTree.FloatTest floatTest -> collectFloatCheck(floatTest.check());
+                case DecisionTree.StringSwitch stringSwitch -> {
+                    constants.addAll(stringSwitch.cases().keySet());
+                    runtimeMembers.add(CompilerRuntime.STRING_EQUALS);
+                    runtimeMembers.add(CompilerRuntime.STRING_HASH_CODE);
+                }
+                case DecisionTree.StringRangeTest rangeTest -> {
+                    constants.add(rangeTest.low());
+                    constants.add(rangeTest.high());
+                    runtimeMembers.add(CompilerRuntime.STRING_COMPARE_TO);
+                }
                 default -> {
                     // Other tests put nothing in the pool.
+                }
+            }
+        }
+
+        /// Collects the literals an `f32` test loads and the method an identity test calls.
+        private void collectFloatCheck(DecisionTree.FloatCheck check) {
+            switch (check) {
+                case DecisionTree.FloatCheck.Equals(var value) -> constants.add(value);
+                case DecisionTree.FloatCheck.Identical(var value) -> {
+                    constants.add(value);
+                    runtimeMembers.add(CompilerRuntime.FLOATS_IDENTICAL);
+                }
+                case DecisionTree.FloatCheck.InRange range -> {
+                    constants.add(range.low());
+                    constants.add(range.high());
+                }
+                case DecisionTree.FloatCheck.IsNaN _ -> {
+                    // A NaN test compares the value with itself.
                 }
             }
         }
@@ -738,6 +812,7 @@ public final class ModuleSizeCheck {
                             * (linkedVariables.size() + linkedGlobals.size() + mappingConstants.size())
                     + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
                     + (long) ENTRIES_PER_JAVA_MEMBER * javaMembers.size()
+                    + (long) ENTRIES_PER_RUNTIME_MEMBER * runtimeMembers.size()
                     + (long) ENTRIES_PER_CLASS * framedClasses().size()
                     + (long) ENTRIES_PER_LOCAL * localCount
                     + (usesRegisters ? REGISTER_ENTRIES : 0);

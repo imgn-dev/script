@@ -1,0 +1,14 @@
+// "Aa" and "BB" have the same hash code: a 'match' on literals still tells them apart by their contents.
+fn code(text: string) -> i32 {
+    return match text {
+        "Aa" => 1,
+        "BB" => 2,
+        "C" => 3,
+        _ => 0,
+    };
+}
+print(code("Aa")); // expect: 1
+print(code("BB")); // expect: 2
+print(code("C")); // expect: 3
+print(code("AaBB")); // expect: 0
+print(code("Ab")); // expect: 0

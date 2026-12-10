@@ -262,6 +262,22 @@ class CompilerLimitsTest {
                 .containsExactly("module is too large to compile: its string constants exceed 8388608 bytes");
     }
 
+    /// The literals of `string` patterns are string constants of the class too.
+    @Test
+    void moreThanEightMebibytesOfStringPatternsGetADiagnostic() {
+        var source = new StringBuilder("fn f(s: string) -> i32 {\n    return match s {\n");
+        for (var index = 0; index < 130; index++) {
+            source.append("        \"").append(index).append("x".repeat(65_000)).append("\" => 0,\n");
+        }
+        source.append("        _ => 1,\n    };\n}\nprint(f(\"\"));\n");
+
+        var result = Compiler.compile(Source.of("patterns.script", source.toString()), "patterns", GlobalScope.EMPTY);
+
+        assertThat(result.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: its string constants exceed 8388608 bytes");
+    }
+
     @Test
     void tooManyFunctionsForOneClassGetADiagnostic() {
         var source = new StringBuilder();
