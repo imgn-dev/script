@@ -17,6 +17,11 @@ import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import org.junit.jupiter.api.Test;
@@ -157,6 +162,56 @@ class ReturnRegistersTest {
         assertThat(printed).containsExactly("105 2.5 outer");
     }
 
+    /// A record crosses an engine's host function in generated code, not through registers (milestone 4 design 8.2):
+    /// two VMs on two threads call the function's one call site many times at once, and each reads the values of
+    /// its own calls.
+    @Test
+    void twoVmsOnTwoThreadsReadTheirOwnRecordsFromOneEnginesHostFunction()
+            throws ReflectiveOperationException, InterruptedException, ExecutionException {
+        var spot = MethodHandles.lookup()
+                .findStatic(ReturnRegistersTest.class, "spot", MethodType.methodType(ProbeSpot.class, int.class));
+        var engine = Engine.builder()
+                .declareStruct(ProbeSpot.class)
+                .defineFunction("host.spot", spot)
+                .build();
+        var source = Source.of("game.script", """
+                export fn mismatches(first: i32) -> i32 {
+                    var mismatches = 0;
+                    var n = first;
+                    while n < first + 2000 {
+                        let found = host.spot(n);
+                        if found.x != f32(n) || found.y != f32(-n) { mismatches += 1; }
+                        n += 1;
+                    }
+                    return mismatches;
+                }
+                """);
+        var vms = List.of(engine.newVm(_ -> {}), engine.newVm(_ -> {}));
+        for (var vm : vms) {
+            vm.load(source);
+        }
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(vms.size())) {
+            var results = new ArrayList<Future<Integer>>();
+            for (var index = 0; index < vms.size(); index++) {
+                var mismatches = vms.get(index).function("game", "mismatches", IntUnaryOperator.class);
+                var first = index * 1_000_000;
+                results.add(executor.submit(() -> {
+                    start.await();
+                    var total = 0;
+                    for (var round = 0; round < 50; round++) {
+                        total += mismatches.applyAsInt(first + round);
+                    }
+                    return total;
+                }));
+            }
+            start.countDown();
+            for (var result : results) {
+                assertThat(result.get()).isZero();
+            }
+        }
+    }
+
     /// Every caller reads every register of a result, whether it uses it or not, and reading a reference register
     /// clears it: no host object stays reachable through the registers.
     @Test
@@ -209,6 +264,11 @@ class ReturnRegistersTest {
                     .as("register %d", register)
                     .isNull();
         }
+    }
+
+    /// The host function `host.spot`: the record `(n, -n)`.
+    static ProbeSpot spot(int n) {
+        return new ProbeSpot(n, -n);
     }
 
     /// The host function `host.back`: calls the exported function `callback` of the module `game` of `vm`.

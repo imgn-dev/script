@@ -2,6 +2,7 @@ package be.imgn.script.internal.vm;
 
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
@@ -11,8 +12,10 @@ import java.lang.invoke.ConstantCallSite;
 import java.lang.invoke.MethodHandle;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /// The global definitions of an engine (design 1.3): constants, host functions, declared Java classes (milestone 3
 /// design 1.4) and engine struct types (milestone 4 design 8.1) that every VM of the engine starts with and cannot
@@ -57,7 +60,17 @@ public final class EngineDefinitions {
     /// arguments.
     public static final class Builder {
 
+        /// What this builder's table holds for a host function, whose signature [#build(JavaClasses)] computes:
+        /// it reserves the path, so that the function conflicts with other definitions as any definition does,
+        /// and no engine sees it.
+        private static final FunctionSignature PENDING_SIGNATURE = new FunctionSignature(List.of(), BuiltinType.UNIT);
+
         private final DefinitionTable table = new DefinitionTable();
+
+        /// How [#build(JavaClasses)] computes the signature of each host function, by path. Only looked up, never
+        /// iterated.
+        private final Map<String, Function<JavaClasses, FunctionSignature>> pendingSignatures = new HashMap<>();
+
         private final Map<String, ConstantCallSite> callSites = new HashMap<>();
 
         /// The script names of the engine struct types declared so far, whose definitions are made when the engine
@@ -72,13 +85,17 @@ public final class EngineDefinitions {
             add(DefinitionRecord.newEngineDefinition(path, new ConstantSignature(type, value)));
         }
 
-        /// Defines a host function whose calls go to `target`, the implementation adapted to the
-        /// script semantics, whose type is the JVM type of `signature`.
+        /// Defines a host function whose calls go to `target`, the implementation adapted to the script semantics.
+        /// [#build(JavaClasses)] computes its signature with `signature` from the engine's Java classes: a
+        /// struct record in its Java type is a struct type, which each engine this builder builds makes anew
+        /// (milestone 4 design 8.2).
         ///
         /// @throws IllegalStateException if the path is defined already, is a namespace, or extends a
         ///     definition
-        public void defineFunction(String path, FunctionSignature signature, MethodHandle target) {
-            add(DefinitionRecord.newEngineDefinition(path, signature));
+        public void defineFunction(
+                String path, Function<JavaClasses, FunctionSignature> signature, MethodHandle target) {
+            add(DefinitionRecord.newEngineDefinition(path, PENDING_SIGNATURE));
+            pendingSignatures.put(path, signature);
             callSites.put(path, new ConstantCallSite(target));
         }
 
@@ -110,7 +127,9 @@ public final class EngineDefinitions {
         /// definitions and their snapshots carry (milestone 3 plan, amendment 23); later definitions do not
         /// change them.
         public EngineDefinitions build(JavaClasses javaClasses) {
-            var snapshot = table.snapshot().withJavaClasses(javaClasses);
+            var snapshot = pendingSignatures.isEmpty()
+                    ? table.snapshot().withJavaClasses(javaClasses)
+                    : withComputedSignatures(javaClasses);
             var structs = javaClasses.structRecords().engineStructs();
             if (!structs.isEmpty()) {
                 // A table of its own, so that this builder's table does not change.
@@ -121,6 +140,20 @@ public final class EngineDefinitions {
                 snapshot = withStructs.snapshot();
             }
             return new EngineDefinitions(snapshot, callSites);
+        }
+
+        /// Returns this builder's definitions, in definition order, with the signature of each host function
+        /// computed from `javaClasses`; in a table of its own, so that this builder's table does not change.
+        private DefinitionTable.Snapshot withComputedSignatures(JavaClasses javaClasses) {
+            var computed = new DefinitionTable(javaClasses);
+            for (var record : table.definitions()) {
+                var signature = pendingSignatures.get(record.path());
+                computed.add(
+                        signature == null
+                                ? record
+                                : DefinitionRecord.newEngineDefinition(record.path(), signature.apply(javaClasses)));
+            }
+            return computed.snapshot();
         }
 
         private void add(DefinitionRecord record) {

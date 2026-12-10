@@ -111,6 +111,10 @@ test. The fixtures are:
 | `probeReceive(Probe, string)` | gives the text to the probe                      |
 | `probeReceived(Probe) -> string` | what the probe received, in order, separated by `, ` |
 | `callingBack() -> Failing`  | a `Failing` whose `callBack(module, function)` calls that exported function of the VM, without arguments |
+| `spawnPoint() -> vec3`       | the record `Position(1, 2, 3)`                    |
+| `offset(vec3, f32) -> vec3`  | the record `Position` of each component of its first argument, received as a `Position`, plus the second |
+| `nullPosition() -> vec3`     | returns `null` for a `Position` (a `java returned null` trap) |
+| `statsOf(i32) -> Stats`      | the record `Stats(n, n * 2)`                      |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
 under their simple names, except those marked as declared only on request, which an engine declares only when a

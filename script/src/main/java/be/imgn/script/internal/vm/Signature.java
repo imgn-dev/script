@@ -5,6 +5,7 @@ import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.StructSymbol;
+import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.invoke.MethodType;
 import java.util.List;
@@ -57,28 +58,52 @@ public sealed interface Signature {
     }
 
     /// The signature of a host function (design 3.3): its parameter types and its return type, since code that calls
-    /// it passes and receives values of exactly those types.
+    /// it passes and receives values of exactly those types, and its JVM type, which names the record class through
+    /// which each struct crosses (milestone 4 design 8.2): two functions taking records of one struct through two
+    /// record classes have two signatures.
     ///
     /// @param parameterTypes the types of its parameters, each with a value
     /// @param returnType its return type; the unit type for a function without a value
-    record FunctionSignature(List<Type> parameterTypes, Type returnType) implements Signature {
+    /// @param methodType the JVM type of a function of this signature (design 1.2): the type of its call sites and
+    ///     of its adapted implementation. A declared class is its class (milestone 3 design 1.3), and a struct the
+    ///     record class of its implementation's type
+    record FunctionSignature(List<Type> parameterTypes, Type returnType, MethodType methodType) implements Signature {
 
         public FunctionSignature {
             parameterTypes = List.copyOf(parameterTypes);
+            if (methodType.parameterCount() != parameterTypes.size()) {
+                throw new IllegalArgumentException(
+                        "the JVM type " + methodType + " does not have " + parameterTypes.size() + " parameters");
+            }
+        }
+
+        /// Creates the signature of a function whose types are not structs, whose JVM type they give.
+        ///
+        /// @throws IllegalStateException if one of the types is a struct, which needs its record class
+        public FunctionSignature(List<Type> parameterTypes, Type returnType) {
+            this(parameterTypes, returnType, methodTypeOf(parameterTypes, returnType));
         }
 
         @Override
         public String describe() {
             var parameters = new StringJoiner(", ", "fn(", ")");
-            parameterTypes.forEach(type -> parameters.add(type.displayName()));
+            for (var index = 0; index < parameterTypes.size(); index++) {
+                parameters.add(describe(parameterTypes.get(index), methodType.parameterType(index)));
+            }
             return returnType == BuiltinType.UNIT
                     ? parameters.toString()
-                    : parameters + " -> " + returnType.displayName();
+                    : parameters + " -> " + describe(returnType, methodType.returnType());
         }
 
-        /// Returns the JVM type of a function of this signature (design 1.2): the type of its call sites and of its
-        /// adapted implementation. A declared class is its class (milestone 3 design 1.3).
-        public MethodType methodType() {
+        /// Returns how [#describe()] shows `type`, of the JVM class `jvmClass`: a struct with its record class,
+        /// `vec3 (com.example.Position)`, since the record class is part of the signature.
+        private static String describe(Type type, Class<?> jvmClass) {
+            return type instanceof StructType
+                    ? type.displayName() + " (" + jvmClass.getName() + ")"
+                    : type.displayName();
+        }
+
+        private static MethodType methodTypeOf(List<Type> parameterTypes, Type returnType) {
             var parameterClasses =
                     parameterTypes.stream().map(FunctionSignature::jvmClassOf).toList();
             return MethodType.methodType(jvmClassOf(returnType), parameterClasses);

@@ -227,8 +227,8 @@ final class RuntimeWarmUp {
     /// a sealed interface by type (an `instanceof`, a `checkcast` into the binding, and the last cell taken
     /// without a test) and a Java enum by constant (a `getstatic` and an `if_acmpne`), each on both paths
     /// (milestone 4 design 7.7, 10.4). It reads a record that a method returns, and a nullable one as an `Option`
-    /// on both paths, and passes records to methods, a non-null one and nullable ones as `None` and `Some`
-    /// (design 8.2). Its exported functions trap: through an exception no mapping covers,
+    /// on both paths, and passes records to methods, a non-null one and nullable ones as `None` and `Some`, and to
+    /// and from host functions (design 8.2). Its exported functions trap: through an exception no mapping covers,
     /// through one a mapped call does not match, and on a `null` result under a non-null type.
     private static final String JAVA_MODULE = """
             let target = new WarmUpTarget(1);
@@ -276,6 +276,7 @@ final class RuntimeWarmUp {
             target.aim(Some(spot));
             target.aim(target.maybeSpot(true));
             print(spotX(target.kept()));
+            print(warm.spotSum(warm.spot()));
             export fn fail() {
                 target.fail();
             }
@@ -331,6 +332,11 @@ final class RuntimeWarmUp {
                         .bindTo(runtime));
         defineHostFunction(runtime, "warm.fail", lookUp("fail", MethodType.methodType(void.class)));
         defineHostFunction(runtime, "warm.nothing", lookUp("nothing", MethodType.methodType(String.class)));
+        defineHostFunction(runtime, "warm.spot", lookUp("spot", MethodType.methodType(WarmUpTarget.Spot.class)));
+        defineHostFunction(
+                runtime,
+                "warm.spotSum",
+                lookUp("spotSum", MethodType.methodType(float.class, WarmUpTarget.Spot.class)));
         var frames = new ArrayList<ScriptStackFrame>();
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
@@ -480,6 +486,16 @@ final class RuntimeWarmUp {
     /// The host function `warm.fail`.
     static void fail() {
         throw new IllegalStateException("the warm-up's failing host function");
+    }
+
+    /// The host function `warm.spot`, which returns a record the warm-up's engine declares as a struct.
+    static WarmUpTarget.Spot spot() {
+        return new WarmUpTarget.Spot(1, 2);
+    }
+
+    /// The host function `warm.spotSum`, which takes a record the warm-up's engine declares as a struct.
+    static float spotSum(WarmUpTarget.Spot spot) {
+        return spot.x() + spot.y();
     }
 
     /// The host function `warm.nothing`.

@@ -26,6 +26,7 @@ import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -58,8 +59,9 @@ import org.jspecify.annotations.Nullable;
 ///   ([MatchLowering], design 7.7), whose value, compound or not, is in result locals.
 /// - A Java call that maps exceptions to results is materialised into the scalars of its `Result`
 ///   ([ResultMaterialisation], design 7.8).
-/// - A record that a Java call or field read gives is read component by component, and a struct that goes to a Java
-///   parameter or field of a record type is built into a record ([RecordLowering], design 8.2).
+/// - A record that a Java call, a Java field read or a host function call gives is read component by component, and
+///   a struct that goes to a Java or host function parameter or a Java field of a record type is built into a
+///   record ([RecordLowering], design 8.2).
 /// - An operation of the built-in structs (`v + w`, `-v`, `v.dot(w)`, their text form) is expanded inline into `f32`
 ///   operations, and `v.normalized()` calls a support method that returns the value through the return registers
 ///   ([VectorLowering], design 7.9).
@@ -258,7 +260,8 @@ final class ScalarExpansion {
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
             case BoundExpression.IfValue ifValue -> expandIf(ifValue);
             case BoundExpression.MatchValue match -> matches.expandValue(match);
-            case BoundExpression.JavaCall _, BoundExpression.JavaNew _ -> expandJavaCall(compound);
+            case BoundExpression.JavaCall _, BoundExpression.JavaNew _, BoundExpression.HostFunctionCall _ ->
+                expandJavaCall(compound);
             default -> expandOperation(compound);
         };
     }
@@ -278,15 +281,16 @@ final class ScalarExpansion {
         };
     }
 
-    /// Returns `call`, a Java call or construction of a compound type, taken apart: a mapped call as its `Result`
-    /// (design 7.8), else a call whose value is a record (design 8.2).
+    /// Returns `call`, a Java call, a construction or a host function call of a compound type, taken apart: a mapped
+    /// call as its `Result` (design 7.8), else a call whose value is a record (design 8.2).
     private Expansion expandJavaCall(BoundExpression call) {
         return call.type() instanceof ResultType ? materialisation.expand(call, true) : records.expand(call);
     }
 
-    /// Returns `call`, a Java call or construction that takes a record declared or mapped as a struct (design 8.2),
-    /// lowered: its receiver, if any, and its arguments gathered left to right (rule 1), each going to a record
-    /// built into its record object, then the call itself, the one scalar of the expansion.
+    /// Returns `call`, a Java call, a construction or a host function call that takes a record declared or
+    /// mapped as a struct (design 8.2), lowered: its receiver, if any, and its arguments gathered left to right
+    /// (rule 1), each going to a record built into its record object, then the call itself, the one scalar of the
+    /// expansion.
     Expansion expandRecordArguments(BoundExpression call) {
         var span = call.span();
         return switch (call) {
@@ -314,8 +318,35 @@ final class ScalarExpansion {
                         new BoundExpression.JavaNew(constructor, operands.scalars(), construction.mapping(), span);
                 yield new Expansion(operands.prelude(), List.of(lowered), true);
             }
+            case BoundExpression.HostFunctionCall hostCall -> expandHostRecordArguments(hostCall);
             default -> throw new IllegalArgumentException("not a Java call nor a construction: " + call);
         };
+    }
+
+    /// Returns `call`, a host function call that takes a struct, lowered: its arguments gathered left to right, each
+    /// struct going to the record of the class the function's JVM type names, a new one for each call, then the
+    /// call itself, the one scalar of the expansion (design 8.2).
+    private Expansion expandHostRecordArguments(BoundExpression.HostFunctionCall call) {
+        var signature = call.signature();
+        var span = call.span();
+        var operands = new ScalarOperands();
+        for (var index = 0; index < call.arguments().size(); index++) {
+            var argument = call.arguments().get(index);
+            if (Layouts.isCompound(signature.parameterTypes().get(index))) {
+                var recordClass = signature.methodType().parameterType(index);
+                operands.add(
+                        records.toRecord(argument, recordClass, span),
+                        List.of(JavaTypes.recordObjectType(recordClass, false)));
+            } else {
+                operands.addScalar(lowerer.lowerExpression(argument), argument.type());
+            }
+        }
+        if (!operands.completes()) {
+            return operands.toExpansion();
+        }
+        var expansion = operands.toExpansion();
+        var lowered = new BoundExpression.HostFunctionCall(call.path(), signature, expansion.scalars(), span);
+        return new Expansion(expansion.prelude(), List.of(lowered), true);
     }
 
     /// Lowers `store`, the store of a struct in a Java field of a record type (design 8.2): its receiver, if any,
@@ -348,7 +379,9 @@ final class ScalarExpansion {
         for (var index = 0; index < values.size(); index++) {
             var value = values.get(index);
             if (types.get(index) instanceof JavaValueType.StructRecord recordType) {
-                operands.add(records.toRecord(value, recordType, lineSpan), List.of(JavaTypes.heldType(recordType)));
+                operands.add(
+                        records.toRecord(value, recordType.javaClass(), lineSpan),
+                        List.of(JavaTypes.heldType(recordType)));
             } else {
                 operands.addScalar(lowerer.lowerExpression(value), value.type());
             }
@@ -361,6 +394,17 @@ final class ScalarExpansion {
     static boolean takesRecord(JavaMethod member) {
         for (var parameter : member.parameters()) {
             if (parameter instanceof JavaValueType.StructRecord) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Returns whether one of the parameters of a host function of `signature` is a struct, which crosses as a
+    /// record (design 8.2).
+    static boolean takesRecord(FunctionSignature signature) {
+        for (var type : signature.parameterTypes()) {
+            if (Layouts.isCompound(type)) {
                 return true;
             }
         }

@@ -24,14 +24,16 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// Takes apart the records that Java gives scripts, and builds those that scripts give Java (milestone 4 design 8.2):
-/// the result of a Java call, or the value of a Java field, whose type is a record declared or mapped as a struct;
-/// and an argument of a Java call, or the value stored in a Java field, of such a type.
+/// the result of a Java call or of a host function, or the value of a Java field, whose type is a record declared or
+/// mapped as a struct; and an argument of a Java call or of a host function, or the value stored in a Java field, of
+/// such a type.
 ///
 /// The call or read stores the record object in a hidden local; code generation checks it for `null` first when
-/// its position is non-null, so a `null` record traps with `java returned null`. Then one
-/// [BoundExpression.RecordAccessor] per component reads the struct's scalars, in component order, which is the
-/// fields' order: a nested record is stored in a hidden local of its own and read the same way, and code
-/// generation checks each non-null `String`, declared-class and record component. Nothing is allocated.
+/// its position is non-null, and a host function's adapter checks its result, so a `null` record traps with
+/// `java returned null`. Then one [BoundExpression.RecordAccessor] per component reads the struct's scalars, in
+/// component order, which is the fields' order: a nested record is stored in a hidden local of its own and read
+/// the same way, and code generation checks each non-null `String`, declared-class and record component. Nothing
+/// is allocated.
 ///
 /// A record that may be `null` is an `Option` of its struct: result locals are declared with neutral values, then
 /// an `if` on the record object writes the tag of `None` for `null`, else the tag of `Some` and the struct's
@@ -65,27 +67,26 @@ final class RecordLowering {
         this.layouts = layouts;
     }
 
-    /// Returns `javaValue`, a Java call that maps no exception or a Java field read whose value is a record, taken
-    /// apart: its operands lowered, the record object stored, then its components read.
+    /// Returns `javaValue`, a Java call that maps no exception, a Java field read or a host function call whose
+    /// value is a record, taken apart: its operands lowered, the record object stored, then its components read.
     Expansion expand(BoundExpression javaValue) {
         var invocation = lowerer.lowerJavaValue(javaValue);
         if (!invocation.completes()) {
             return invocation;
         }
         var span = javaValue.span();
-        var valueType = javaValueTypeOf(javaValue);
-        var record = new LocalVariable(RECORD_NAME, JavaTypes.heldType(valueType), LocalKind.HIDDEN, span);
-        var value = fromRecord(record, valueType.javaClass(), javaValue.type(), lineSpanOf(javaValue));
+        var record = new LocalVariable(RECORD_NAME, heldTypeOf(javaValue), LocalKind.HIDDEN, span);
+        var value = fromRecord(record, recordClassOfValue(javaValue), javaValue.type(), lineSpanOf(javaValue));
         var declaration = new BoundStatement.VariableDeclaration(
                 record, invocation.scalars().getFirst(), span);
         return after(declaration, value).after(invocation.prelude());
     }
 
-    /// Returns `value`, a struct or an `Option` of one, as the record object of `recordType` that it gives Java: a
+    /// Returns `value`, a struct or an `Option` of one, as the record object of `recordClass` that it gives Java: a
     /// struct's record, built after the scalars of `value`, which are first stored in hidden locals unless they
     /// are literals or reads of locals; or for an `Option`, `null` or the record of its struct. A constructor's
     /// trap reports the line of `span`.
-    Expansion toRecord(BoundExpression value, JavaValueType.StructRecord recordType, SourceSpan span) {
+    Expansion toRecord(BoundExpression value, Class<?> recordClass, SourceSpan span) {
         var operands = new ScalarOperands();
         operands.add(expansion.expand(value), scalarTypesOf(value.type()));
         if (!operands.completes()) {
@@ -95,8 +96,7 @@ final class RecordLowering {
             operands.storeImpureScalars();
         }
         var scalars = operands.toExpansion();
-        return recordOf(scalars.scalars(), value.type(), recordType.javaClass(), span)
-                .after(scalars.prelude());
+        return recordOf(scalars.scalars(), value.type(), recordClass, span).after(scalars.prelude());
     }
 
     /// Returns the record object of `recordClass` that the value of `type` made of `scalars`, literals and reads of
@@ -315,13 +315,33 @@ final class RecordLowering {
         return javaValue instanceof BoundExpression.JavaCall call ? call.nameSpan() : javaValue.span();
     }
 
-    /// Returns the type of the value of `javaValue`, a Java call or field read, as its member declares it.
-    private static JavaValueType javaValueTypeOf(BoundExpression javaValue) {
+    /// Returns the type of the record object that `javaValue`, a Java call, a Java field read or a host function
+    /// call, gives: nullable when its member declares it so; never for a host function, whose adapter traps on a
+    /// `null` result.
+    private static Type heldTypeOf(BoundExpression javaValue) {
         return switch (javaValue) {
-            case BoundExpression.JavaCall call -> call.method().result();
-            case BoundExpression.JavaFieldRead read -> read.field().type();
-            default -> throw new IllegalArgumentException("not a Java call nor a Java field read: " + javaValue);
+            case BoundExpression.JavaCall call -> call.heldValueType();
+            case BoundExpression.JavaFieldRead read -> read.heldType();
+            case BoundExpression.HostFunctionCall call ->
+                JavaTypes.recordObjectType(call.signature().methodType().returnType(), false);
+            default -> throw notJavaValue(javaValue);
         };
+    }
+
+    /// Returns the record class of the value of `javaValue`, a Java call, a Java field read or a host function call.
+    private static Class<?> recordClassOfValue(BoundExpression javaValue) {
+        return switch (javaValue) {
+            case BoundExpression.JavaCall call -> call.method().result().javaClass();
+            case BoundExpression.JavaFieldRead read -> read.field().type().javaClass();
+            case BoundExpression.HostFunctionCall call ->
+                call.signature().methodType().returnType();
+            default -> throw notJavaValue(javaValue);
+        };
+    }
+
+    private static IllegalArgumentException notJavaValue(BoundExpression javaValue) {
+        return new IllegalArgumentException(
+                "not a Java call, a Java field read nor a host function call: " + javaValue);
     }
 
     /// Returns the record class of the value of `call`, a Java call that maps exceptions to results, or `null` when

@@ -54,6 +54,20 @@ class HostCallShapesTest {
         }
     }
 
+    /// A host function's records are erased to `Object` in its pre-linked shape, as declared classes are, so the
+    /// linker names no record and one link serves every record (milestone 4 design 8.2).
+    @Test
+    void aRecordIsErasedToObjectInThePreLinkedShape() {
+        var type = MethodType.methodType(ProbeSpot.class, ProbeSpot.class, float.class, ProbeSpot.class);
+
+        HostCallShapes.ensureLinked(type);
+
+        assertThat(HostCallShapes.isLinked(
+                        MethodType.methodType(Object.class, Object.class, float.class, Object.class)))
+                .isTrue();
+        assertThat(HostCallShapes.isLinked(type)).isFalse();
+    }
+
     private static List<Integer> linkageIndices(ClassModel model, String methodName) {
         var method = model.methods().stream()
                 .filter(candidate -> candidate.methodName().equalsString(methodName))

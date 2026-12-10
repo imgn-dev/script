@@ -1182,7 +1182,9 @@ results (`java returned null`); the components are then checked by generated cod
 involved, so an engine-level host function's single `ConstantCallSite` serves every VM on every thread, and
 `HostCallShapes.ensureLinked` pre-links the shape erased as M3 erases declared classes (records to `Object`). A host
 function's signature records its record classes, so two host functions may use two `vec3` records; redefining one with
-another record class is another signature (`docs/design/05-09-redefinition.md` 5.9).
+another record class is another signature (`docs/design/05-09-redefinition.md` 5.9). On an engine builder, as for
+declared classes, a host function may use the records declared or mapped before it; its signature is mapped at
+`build()`, against the struct types of the engine built.
 
 ### 8.3 Crossing at the host entry
 

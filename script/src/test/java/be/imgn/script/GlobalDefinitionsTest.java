@@ -6,6 +6,10 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.vm.DefinitionRecord;
+import be.imgn.script.testsuite.fixtures.AltPosition;
+import be.imgn.script.testsuite.fixtures.Position;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -56,6 +60,36 @@ class GlobalDefinitionsTest {
         vm.defineConstant("maxLevel", ScriptType.I32, 20);
 
         assertThat(definitions()).containsExactly(before);
+    }
+
+    /// A host function's signature names the record class through which each struct crosses (milestone 4 design
+    /// 8.2): redefining it with another record mapped to the same struct is another signature.
+    @Test
+    void redefiningAHostFunctionWithAnotherRecordClassIsAnotherSignature() throws ReflectiveOperationException {
+        var vectorEngine = Engine.builder()
+                .mapRecord(Position.class, "vec3")
+                .mapRecord(AltPosition.class, "vec3")
+                .build();
+        var vectors = vectorEngine.newVm(printed::add);
+        var lookup = MethodHandles.lookup();
+        var position =
+                lookup.findStatic(GlobalDefinitionsTest.class, "spawnPosition", MethodType.methodType(Position.class));
+        var altPosition = lookup.findStatic(
+                GlobalDefinitionsTest.class, "spawnAltPosition", MethodType.methodType(AltPosition.class));
+        vectors.defineFunction("spawn", position);
+        vectors.defineFunction("spawn", position);
+        vectors.load(Source.of("game.script", "print(spawn());"));
+
+        assertThatThrownBy(() -> vectors.defineFunction("spawn", altPosition))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("cannot redefine 'spawn' from 'fn() -> vec3 (" + Position.class.getName() + ")' to "
+                        + "'fn() -> vec3 (" + AltPosition.class.getName() + ")': module 'game' depends on it");
+
+        var unused = vectorEngine.newVm(printed::add);
+        unused.defineFunction("spawn", position);
+        unused.defineFunction("spawn", altPosition);
+        unused.load(Source.of("game.script", "print(spawn());"));
+        assertThat(printed).containsExactly("vec3(1.0, 2.0, 3.0)", "vec3(4.0, 5.0, 6.0)");
     }
 
     @Test
@@ -398,6 +432,18 @@ class GlobalDefinitionsTest {
 
         vm.defineVariable("gold", ScriptType.F32, 1.0f);
         assertThat(vm.variable("gold").type()).isEqualTo(ScriptType.F32);
+    }
+
+    // The host functions below are package-private, not private, because only their method handles use them.
+
+    /// Returns the position `(1, 2, 3)`.
+    static Position spawnPosition() {
+        return new Position(1, 2, 3);
+    }
+
+    /// Returns the position `(4, 5, 6)`.
+    static AltPosition spawnAltPosition() {
+        return new AltPosition(4, 5, 6);
     }
 
     private List<DefinitionRecord> definitions() {

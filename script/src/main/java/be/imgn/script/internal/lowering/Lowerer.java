@@ -496,9 +496,9 @@ public final class Lowerer {
         };
     }
 
-    /// Lowers `javaValue`, a Java call, a construction or a field read, into the statements to run first, which
-    /// build the records it takes (milestone 4 design 8.2), and the lowered call or read, the one scalar of the
-    /// expansion; or into statements that cannot complete normally, when one of its operands cannot.
+    /// Lowers `javaValue`, a Java call, a construction, a field read or a host function call, into the statements to
+    /// run first, which build the records it takes (milestone 4 design 8.2), and the lowered call or read, the one
+    /// scalar of the expansion; or into statements that cannot complete normally, when one of its operands cannot.
     Expansion lowerJavaValue(BoundExpression javaValue) {
         if (takesRecord(javaValue)) {
             return expansion.expandRecordArguments(javaValue);
@@ -509,12 +509,13 @@ public final class Lowerer {
                 : Expansion.never(List.of(asStatement(lowered, javaValue.span())));
     }
 
-    /// Returns whether `javaValue` is a Java call or construction that takes a record declared or mapped as a
-    /// struct, which lowering builds before the call.
+    /// Returns whether `javaValue` is a Java call, a construction or a host function call that takes a record
+    /// declared or mapped as a struct, which lowering builds before the call.
     private static boolean takesRecord(BoundExpression javaValue) {
         return switch (javaValue) {
             case BoundExpression.JavaCall call -> ScalarExpansion.takesRecord(call.method());
             case BoundExpression.JavaNew construction -> ScalarExpansion.takesRecord(construction.constructor());
+            case BoundExpression.HostFunctionCall call -> ScalarExpansion.takesRecord(call.signature());
             default -> false;
         };
     }
@@ -601,17 +602,22 @@ public final class Lowerer {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.BuiltinCall(call.function(), arguments, call.span()), arguments);
             }
-            case BoundExpression.HostFunctionCall call -> {
-                var arguments = lowerAll(call.arguments());
-                yield orNever(
-                        new BoundExpression.HostFunctionCall(call.path(), call.signature(), arguments, call.span()),
-                        arguments);
-            }
+            case BoundExpression.HostFunctionCall call -> lowerHostFunctionCall(call);
             case BoundExpression.JavaNew construction -> lowerJavaNew(construction);
             case BoundExpression.JavaCall call -> lowerJavaCall(call);
             case BoundExpression.OperatorCall call -> expansion.lowerOperatorCall(call);
             case BoundExpression.UnaryOperatorCall call -> lowerInvocation(ScalarExpansion.callOf(call));
         };
+    }
+
+    /// Lowers a call of a host function: its arguments, the records it takes built first (milestone 4 design 8.2).
+    private BoundExpression lowerHostFunctionCall(BoundExpression.HostFunctionCall call) {
+        if (takesRecord(call)) {
+            return expansion.expandRecordArguments(call).scalarValue(call.type(), call.span());
+        }
+        var arguments = lowerAll(call.arguments());
+        return orNever(
+                new BoundExpression.HostFunctionCall(call.path(), call.signature(), arguments, call.span()), arguments);
     }
 
     /// A conversion of a value to its own type does nothing and disappears.

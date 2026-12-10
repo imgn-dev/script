@@ -59,9 +59,10 @@ public final class ClassInitialisationProbe {
     /// the new ones. Path 6 calls the declared class [ProbeGadget]
     /// (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of
     /// mapped calls with a `string` error and an error of a declared class, and matches of its nested types by type
-    /// and by enum constant, design 7.7, and records it returns, a nullable one as an `Option` on both
-    /// paths, design 8.2); paths 7 to 10 end with its traps: an exception no mapping covers, a `null` result, a
-    /// conversion out of range, and an exception a mapped call does not match.
+    /// and by enum constant, design 7.7, records it returns, a nullable one as an `Option` on both paths, and
+    /// records passed to it and to and from an engine's host functions, design 8.2); paths 7 to 10 end with its
+    /// traps: an exception no mapping covers, a `null` result, a conversion out of range, and an exception a mapped
+    /// call does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -94,6 +95,9 @@ public final class ClassInitialisationProbe {
                 let spot = gadget.spot();
                 let aimed = gadget.aim(None) + gadget.aim(Some(spot)) + gadget.aim(gadget.maybeSpot(true));
                 return gadget.move(spot) + aimed;
+            }
+            fn sharedSpots() -> f32 {
+                return shared.spotSum(shared.spot());
             }
             enum Shape { Circle(f32), Square(i32), Point }
             fn area(shape: Shape) -> f32 {
@@ -216,6 +220,7 @@ public final class ClassInitialisationProbe {
                     print("${figures} ${power(ProbeGadget.mode(0))} ${power(ProbeGadget.mode(1))}");
                     print(spots(gadget));
                     print(passedSpots(gadget));
+                    print(sharedSpots());
                 }
                 if path == 7 {
                     let gadget = new ProbeGadget(0);
@@ -287,7 +292,9 @@ public final class ClassInitialisationProbe {
 
     /// What path 6 prints, in order: the fields after their writes, the conversions, the `Ok` and the `Err` of
     /// the mapped calls, the `string` error first, the arms of a `match` over a mapped call, the results of the
-    /// type and enum matches, then the records read from Java: a result and both outcomes of a nullable one.
+    /// type and enum matches, then the records read from Java: a result and both outcomes of a nullable one; then
+    /// the sum of what the methods taking records return, and what the engine's host functions taking and
+    /// returning a record give.
     private static final List<String> PATH_6_OUTPUT = List.of(
             "6 12 gadget!",
             "-2147483642",
@@ -300,7 +307,9 @@ public final class ClassInitialisationProbe {
             "13",
             "For input string: \"thirteen\"",
             "12 1 0",
-            "1.0 2.0 4.0 -1.0");
+            "1.0 2.0 4.0 -1.0",
+            "6.0",
+            "7.0");
 
     /// The trap of each of the paths 7 to 10: an exception no mapping covers, a `null` result under a non-null
     /// type, a conversion out of range, and an exception that the call's mapping does not match.
@@ -346,6 +355,8 @@ public final class ClassInitialisationProbe {
                 .declareClass(ProbeGadget.Flat.class)
                 .declareClass(ProbeGadget.Mode.class)
                 .declareStruct(ProbeSpot.class)
+                .defineFunction("shared.spot", SpotSource.class, ClassInitialisationProbe::spot)
+                .defineFunction("shared.spotSum", SpotSum.class, ClassInitialisationProbe::spotSum)
                 .declareClass(
                         ProbeGadget.class,
                         gadget -> gadget.nullMarked()
@@ -489,6 +500,16 @@ public final class ClassInitialisationProbe {
         }
         var scaled = text.length() * factor + offset;
         return twice ? scaled * 2 : scaled;
+    }
+
+    /// The engine's host function `shared.spot`, which returns a record the engine declares as a struct.
+    static ProbeSpot spot() {
+        return new ProbeSpot(3, 4);
+    }
+
+    /// The engine's host function `shared.spotSum`, which takes a record the engine declares as a struct.
+    static float spotSum(ProbeSpot spot) {
+        return spot.x() + spot.y();
     }
 
     /// The host function `host.echo`, of the shape `(Object)Object` once erased, never called.
@@ -643,6 +664,16 @@ public final class ClassInitialisationProbe {
     /// A host interface with `string`, `f32`, `f32` and `bool` parameters, and an `f32` result.
     public interface Scale {
         float scale(String text, float factor, float offset, boolean twice);
+    }
+
+    /// A host interface with a result of the record [ProbeSpot], declared as a struct.
+    public interface SpotSource {
+        ProbeSpot spot();
+    }
+
+    /// A host interface with a parameter of the record [ProbeSpot], declared as a struct, and an `f32` result.
+    public interface SpotSum {
+        float spotSum(ProbeSpot spot);
     }
 
     /// A host interface with a `string` parameter and result.

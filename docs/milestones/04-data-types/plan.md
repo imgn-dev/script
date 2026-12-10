@@ -2069,10 +2069,11 @@ shared by every VM.
 - `internal.runtime.HostFunctions`/`HostTypes`: a parameter or result of a record declared or mapped as a struct is
   that struct type (non-null, M2's rule for host functions). The call-site type is the implementation's Java type with
   its records; generated code builds argument records before the `invokedynamic` and takes the result apart after it
-  (step 27's lowering, reused).
+  (step 27's lowering, reused). An engine builder checks the types when the function is defined (records declared or
+  mapped before it) and computes the signature at each `build()`, against that engine's struct types (amendment 29).
 - `HostCallAdapter`: its `null` check of results extends to records (`java returned null`).
-- `internal.vm.Signature.FunctionSignature` records the Java record classes of the parameters and result, so a
-  redefinition with another record class is another signature (5.9).
+- `internal.vm.Signature.FunctionSignature` records the implementation's JVM type, which names the record classes of
+  the parameters and result, so a redefinition with another record class is another signature (5.9).
 - Test host: `// setup: function` accepts the new fixtures: `spawnPoint() -> Position` (`Position(1, 2, 3)`),
   `offset(Position, f32) -> Position` (each component plus the `f32`), `nullPosition() -> Position` (returns `null`),
   `statsOf(i32) -> Stats` (`Stats(n, n * 2)`); README rows.
@@ -3439,3 +3440,36 @@ every value form.
       `WarmUpTarget.move(Spot)`, whose runtime-support record is declared through the internal entry that skips the
       export check, was invisible (E0230 in the warm-up module). A declared class or struct record now counts as
       reachable; the public `declareClass`, `declareStruct` and `mapRecord` already require their classes exported.
+29. **Records in host functions (step 29).**
+    - **`FunctionSignature(parameterTypes, returnType, methodType)`**: the signature keeps the implementation's JVM
+      type, which names the record classes; it is the call site's type and the `invokedynamic` descriptor
+      (`JvmTypes.methodTypeOf`). Two-argument constructor for types without structs (it derives the JVM type, as
+      before). `describe()` shows a struct with its record class, `fn() -> vec3 (com.example.Position)`, so that the
+      message of a rejected redefinition with another record class shows the difference.
+    - **Engine builder.** `declareStruct` makes new `StructSymbol`s at each `build()` (amendment 26), so an engine's
+      host function cannot have its signature when the builder defines it. `Engine.Builder.defineFunction` checks the
+      types at the call (`HostFunctions.requireScriptTypes`: built-in types, classes declared so far, records
+      declared or mapped so far, the same `IllegalArgumentException` as before), and
+      `EngineDefinitions.Builder.defineFunction(path, Function<JavaClasses, FunctionSignature>, target)` keeps a
+      placeholder signature in the builder's table (so that the path conflicts as any definition does); `build`
+      makes a new table in definition order with each function's signature computed from the engine's
+      `JavaClasses`. Every engine-level host function goes this way, with or without records; the old
+      `defineFunction(path, FunctionSignature, target)` of the engine builder is gone. VM-level functions are mapped
+      at once against the engine's `JavaClasses` (`HostFunctions.signatureOf(path, type, JavaClasses)`).
+    - **Message.** The type rule of host functions now names records: `only int, float, boolean, String, the
+      classes declared on the engine, the records declared or mapped as structs and, as a return type, void map to
+      script types` (`HostFunctions`); `HostTypes.MAPPED_TYPES`, used by snippet interfaces, is unchanged until
+      step 31.
+    - **Lowering.** `ScalarExpansion.expandHostRecordArguments` builds each struct argument into a record of the
+      class the JVM type names (`RecordLowering.toRecord` now takes the record class), the construction's trap on the
+      call's line; `RecordLowering.expand` takes a struct-returning `HostFunctionCall` apart as a Java call's result
+      (held type `OpaqueType(record)`, never nullable: the adapter traps on `null`). `Lowerer.lowerJavaValue` accepts
+      host function calls.
+    - **`HostCallShapes.isLinked(shape)`**, package-private, lets `HostCallShapesTest` assert the erased shape.
+    - **Fixtures and warm-up.** The README lists the four fixtures by script types (`spawnPoint() -> vec3`).
+      `RuntimeWarmUp` defines `warm.spot() -> Spot` and `warm.spotSum(Spot) -> f32` (VM-level, which pre-links the
+      same erased shapes for both call-site kinds); `ClassInitialisationProbe` defines the engine-level
+      `shared.spot` and `shared.spotSum` through host interfaces after `declareStruct(ProbeSpot)`, called by the
+      helper `sharedSpots` in path 6 (`PATH_6_OUTPUT` also checks `passedSpots`' value).
+    - **Tests beyond the step's list.** `HostFunctionsTest.aBuildersHostFunctionUsesOnlyTheRecordsDeclaredBeforeIt`
+      (also two engines from one builder).

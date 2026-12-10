@@ -1,0 +1,7 @@
+// setup: function statsOf
+// A host function returning a record declared as the struct 'Stats' gives a 'Stats', which a script reads, compares
+// and matches like any struct.
+let stats = statsOf(4);
+print("${stats.hp} ${stats.mana}"); // expect: 4 8
+print(stats == Stats { hp: 4, mana: 8 }); // expect: true
+print(match statsOf(5) { Stats { hp: 5, mana } => mana, _ => 0 }); // expect: 10

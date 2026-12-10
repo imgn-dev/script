@@ -65,11 +65,10 @@ final class JvmTypes {
         return type.describeConstable().orElseThrow();
     }
 
-    /// Returns the descriptor of a call of a host function of `signature`.
+    /// Returns the descriptor of a call of a host function of `signature`: its JVM type, which names the record
+    /// class through which each struct crosses (milestone 4 design 8.2).
     static MethodTypeDesc methodTypeOf(FunctionSignature signature) {
-        var parameters =
-                signature.parameterTypes().stream().map(JvmTypes::descriptorOf).toList();
-        return MethodTypeDesc.of(descriptorOf(signature.returnType()), parameters);
+        return signature.methodType().describeConstable().orElseThrow();
     }
 
     /// Returns how the JVM loads, stores and returns a value of `type`.

@@ -171,9 +171,12 @@ public final class Vm {
     /// Defines a host function that scripts call by its path, or redefines one (see the class description).
     ///
     /// The handle's type gives the function's signature: each parameter is an `int` (`i32`), `float` (`f32`),
-    /// `boolean` (`bool`), `String` (`string`) or a class the engine declares (its type, never `null`), and the
-    /// return type one of those, or `void` for a function without a value. Scripts call it with exactly those
-    /// types; the arguments and the result are never boxed.
+    /// `boolean` (`bool`), `String` (`string`), a class the engine declares (its type, never `null`) or a
+    /// record the engine declares or maps as a struct (that struct, never `null`), and the return type one of
+    /// those, or `void` for a function without a value. Scripts call it with exactly those types; the arguments
+    /// and the result are never boxed. A struct crosses as a new record of the class the handle's type names,
+    /// built from the struct's values for each call; a record the function returns is read component by
+    /// component.
     ///
     /// ```java
     /// var type = MethodType.methodType(int.class, int.class, int.class);
@@ -181,13 +184,15 @@ public final class Vm {
     /// ```
     ///
     /// An exception the function throws becomes a [TrapKind#JAVA_EXCEPTION] trap at the script call, and a `null`
-    /// it returns for a `String` or a class a [TrapKind#JAVA_RETURNED_NULL] trap; a [ScriptTrap] it throws
-    /// passes through. A host function may call back into this VM: call script code, use globals, even define
-    /// globals or load modules. Loading a module compiles it at the script's current stack depth, so a host
-    /// function should not do that deep in a script's recursion.
+    /// it returns for a `String`, a class or a record a [TrapKind#JAVA_RETURNED_NULL] trap, as does a `null` that
+    /// a record returned from it holds in a non-null component; a [ScriptTrap] it throws passes through. A host
+    /// function may call back into this VM: call script code, use globals, even define globals or load modules.
+    /// Loading a module compiles it at the script's current stack depth, so a host function should not do that deep
+    /// in a script's recursion.
     ///
     /// Redefining the function with the same signature makes every call, from code installed before or after, use
-    /// the new implementation from its next call.
+    /// the new implementation from its next call. The record classes of the handle's type are part of the
+    /// signature: a redefinition with another record of the same struct changes it.
     ///
     /// @param name the function's path, such as `roll` or `dice.roll`
     /// @param implementation the function's implementation

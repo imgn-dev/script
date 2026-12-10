@@ -3,6 +3,7 @@ package be.imgn.script;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.java.ClassLookup;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostInterfaces;
 import be.imgn.script.internal.runtime.HostTypes;
@@ -11,6 +12,7 @@ import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import java.lang.invoke.MethodHandle;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /// The argument checks of the global definitions a host makes, on a [Vm] or on an [Engine.Builder]: they follow the
@@ -52,13 +54,26 @@ final class DefinitionChecks {
         }
     }
 
-    /// Checks the arguments of a host function implemented by a method handle, on an engine whose classes `classes`
-    /// finds, and returns its script signature.
-    static FunctionSignature functionSignature(String name, MethodHandle implementation, ClassLookup classes) {
+    /// Checks the arguments of a host function implemented by a method handle, on an engine whose classes and
+    /// records are `classes`, and returns its script signature.
+    static FunctionSignature functionSignature(String name, MethodHandle implementation, JavaClasses classes) {
+        checkFunction(name, implementation);
+        return HostFunctions.signatureOf(name, implementation.type(), classes);
+    }
+
+    /// Checks the arguments of a host function implemented by a method handle, on an engine builder whose classes
+    /// `classes` finds and that declares or maps the records `isStructRecord` accepts: each type of the handle must
+    /// have a script type.
+    static void checkFunction(
+            String name, MethodHandle implementation, ClassLookup classes, Predicate<Class<?>> isStructRecord) {
+        checkFunction(name, implementation);
+        HostFunctions.requireScriptTypes(name, implementation.type(), classes, isStructRecord);
+    }
+
+    private static void checkFunction(String name, MethodHandle implementation) {
         requireNonNull(name, "name");
         requireNonNull(implementation, "implementation");
         GlobalPaths.validate(name);
-        return HostFunctions.signatureOf(name, implementation.type(), classes);
     }
 
     /// Checks the arguments of a host function implemented by an instance of a host interface, and returns a handle

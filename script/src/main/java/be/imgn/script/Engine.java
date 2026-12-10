@@ -238,8 +238,9 @@ public final class Engine {
         /// at once when they run on different threads; a function that needs one VM's state is defined
         /// on that VM instead.
         ///
-        /// A parameter or the return type may be a class this builder declares already: one it declares
-        /// later has no script type yet.
+        /// A parameter or the return type may be a class this builder declares already, or a record it
+        /// declares or maps as a struct already: one it declares or maps later has no script type yet.
+        /// The function then takes or returns that struct, once [#build()] has checked the record.
         ///
         /// @param name the function's path, such as `roll` or `dice.roll`
         /// @param implementation the function's implementation
@@ -247,12 +248,17 @@ public final class Engine {
         /// @throws NullPointerException if an argument is `null`
         /// @throws IllegalArgumentException if `name` is not a valid path, or a parameter or the return
         ///     type of `implementation` has no script type, such as a class this builder does not declare yet
+        ///     or a record it does not declare or map yet
         /// @throws IllegalStateException if this builder defines the path already, or the path is a
         ///     namespace or extends a definition of this builder
         /// @since 0.1.0
         public Builder defineFunction(String name, MethodHandle implementation) {
-            var signature = DefinitionChecks.functionSignature(name, implementation, classes);
-            definitions.defineFunction(name, signature, HostFunctions.prepare(implementation));
+            DefinitionChecks.checkFunction(name, implementation, classes, this::declaresStructRecord);
+            var type = implementation.type();
+            definitions.defineFunction(
+                    name,
+                    javaClasses -> HostFunctions.signatureOf(name, type, javaClasses),
+                    HostFunctions.prepare(implementation));
             return this;
         }
 
@@ -454,6 +460,16 @@ public final class Engine {
             requireNonNull(structName, "structName");
             structs.add(new StructDeclaration(record, StructDeclaration.Kind.MAPPING, structName));
             return this;
+        }
+
+        /// Returns whether this builder declares `type` as a struct or maps it to one.
+        private boolean declaresStructRecord(Class<?> type) {
+            for (var struct : structs) {
+                if (struct.record() == type) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// Checks that no struct is declared under `scriptName`, the name `type` would have.

@@ -6,7 +6,9 @@ import be.imgn.script.testsuite.fixtures.Entity;
 import be.imgn.script.testsuite.fixtures.Failing;
 import be.imgn.script.testsuite.fixtures.Hero;
 import be.imgn.script.testsuite.fixtures.Named;
+import be.imgn.script.testsuite.fixtures.Position;
 import be.imgn.script.testsuite.fixtures.Probe;
+import be.imgn.script.testsuite.fixtures.Stats;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -35,7 +37,11 @@ final class TestFixtures {
             Map.entry("nameOf", MethodType.methodType(String.class, Named.class)),
             Map.entry("nullHero", MethodType.methodType(Hero.class)),
             Map.entry("probeReceive", MethodType.methodType(void.class, Probe.class, String.class)),
-            Map.entry("probeReceived", MethodType.methodType(String.class, Probe.class)));
+            Map.entry("probeReceived", MethodType.methodType(String.class, Probe.class)),
+            Map.entry("spawnPoint", MethodType.methodType(Position.class)),
+            Map.entry("offset", MethodType.methodType(Position.class, Position.class, float.class)),
+            Map.entry("nullPosition", MethodType.methodType(Position.class)),
+            Map.entry("statsOf", MethodType.methodType(Stats.class, int.class)));
 
     private TestFixtures() {}
 
@@ -141,6 +147,27 @@ final class TestFixtures {
     /// `probeReceived(Probe) -> string`: what the probe received.
     static String probeReceived(Probe probe) {
         return probe.received();
+    }
+
+    /// `spawnPoint() -> vec3`: the record `Position(1, 2, 3)`, which the script reads as a `vec3`.
+    static Position spawnPoint() {
+        return new Position(1, 2, 3);
+    }
+
+    /// `offset(vec3, f32) -> vec3`: the position with `delta` added to each coordinate, a record built from the
+    /// script's `vec3` and a new record returned.
+    static Position offset(Position position, float delta) {
+        return new Position(position.x() + delta, position.y() + delta, position.z() + delta);
+    }
+
+    /// `nullPosition() -> vec3`: returns `null`, which the VM turns into a trap.
+    static @Nullable Position nullPosition() {
+        return null;
+    }
+
+    /// `statsOf(i32) -> Stats`: the record `Stats(n, n * 2)`, which the script reads as the engine struct `Stats`.
+    static Stats statsOf(int n) {
+        return new Stats(n, n * 2);
     }
 
     /// `callingBack() -> Failing`: a [Failing] whose `callBack(module, function)` calls that function of `vm`.

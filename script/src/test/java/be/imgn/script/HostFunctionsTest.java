@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.vm.DefinitionRecord;
+import be.imgn.script.testsuite.fixtures.Position;
+import be.imgn.script.testsuite.fixtures.Stats;
 import java.io.Serial;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -70,8 +72,8 @@ class HostFunctionsTest {
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(long.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("host function 'f' cannot take a parameter of the Java type long (parameter 1): only int, "
-                        + "float, boolean, String, the classes declared on the engine and, as a return type, void "
-                        + "map to script types");
+                        + "float, boolean, String, the classes declared on the engine, the records declared or mapped "
+                        + "as structs and, as a return type, void map to script types");
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(Object.class)))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("java.lang.Object (parameter 1)");
@@ -101,7 +103,8 @@ class HostFunctionsTest {
         assertThatThrownBy(() -> vm.defineFunction("f", Supplier.class, () -> "erased"))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage("host function 'f' cannot return the Java type java.lang.Object: only int, float, boolean, "
-                        + "String, the classes declared on the engine and, as a return type, void map to script types");
+                        + "String, the classes declared on the engine, the records declared or mapped as structs and, "
+                        + "as a return type, void map to script types");
         assertThat(definitions()).isEmpty();
     }
 
@@ -310,6 +313,55 @@ class HostFunctionsTest {
                 .containsExactly(tuple("rules.maximum", true), tuple("dice.add", true));
     }
 
+    /// An engine's host function takes and returns records (milestone 4 design 8.2): its one call site serves every
+    /// VM, each call building its own argument record and reading the record it gets back.
+    @Test
+    void anEnginesHostFunctionTakesAndReturnsRecordsForEveryVm() {
+        var shared = Engine.builder()
+                .mapRecord(Position.class, "vec3")
+                .declareStruct(Stats.class)
+                .defineFunction(
+                        "shift", handle("shift", MethodType.methodType(Position.class, Position.class, Stats.class)))
+                .build();
+        var first = shared.newVm(printed::add);
+        var second = shared.newVm(printed::add);
+        var source = """
+                fn shifted(by: i32) -> vec3 {
+                    return shift(vec3(1.0, 2.0, 3.0), Stats { hp: by, mana: 2 * by });
+                }
+                """;
+        first.load(Source.of("game.script", source + "print(shifted(1));"));
+        second.load(Source.of(
+                "game.script", source + "print(shifted(10));\nprint(shift(shifted(1), Stats { hp: 0, mana: 0 }).z);"));
+
+        assertThat(printed).containsExactly("vec3(2.0, 4.0, 3.0)", "vec3(11.0, 22.0, 3.0)", "3.0");
+    }
+
+    /// A builder maps a host function's types when it is defined: a record declared or mapped only later has no
+    /// script type yet.
+    @Test
+    void aBuildersHostFunctionUsesOnlyTheRecordsDeclaredBeforeIt() {
+        var builder = Engine.builder();
+        var shift = handle("shift", MethodType.methodType(Position.class, Position.class, Stats.class));
+
+        assertThatThrownBy(() -> builder.defineFunction("shift", shift))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("host function 'shift' cannot take a parameter of the Java type "
+                        + Position.class.getName() + " (parameter 1): ");
+        builder.mapRecord(Position.class, "vec3");
+        assertThatThrownBy(() -> builder.defineFunction("shift", shift))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("host function 'shift' cannot take a parameter of the Java type "
+                        + Stats.class.getName() + " (parameter 2): ");
+        builder.declareStruct(Stats.class).defineFunction("shift", shift);
+        // Each engine the builder builds has struct types of its own, against which the function's signature is mapped.
+        for (var built : List.of(builder.build(), builder.build())) {
+            built.newVm(printed::add)
+                    .load(Source.of("game.script", "print(shift(vec3(0.0, 0.0, 0.0), Stats { hp: 1, mana: 1 }));"));
+        }
+        assertThat(printed).containsExactly("vec3(1.0, 1.0, 0.0)", "vec3(1.0, 1.0, 0.0)");
+    }
+
     @Test
     void aVmCannotRedefineTheEnginesDefinitions() {
         var configured = Engine.builder()
@@ -402,6 +454,11 @@ class HostFunctionsTest {
 
     static int multiply(int left, int right) {
         return left * right;
+    }
+
+    /// Returns `position` moved by `stats.hp` along x and `stats.mana` along y.
+    static Position shift(Position position, Stats stats) {
+        return new Position(position.x() + stats.hp(), position.y() + stats.mana(), position.z());
     }
 
     static String describe(int level, float ratio, boolean ready, String name) {

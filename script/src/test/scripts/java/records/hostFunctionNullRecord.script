@@ -1,0 +1,4 @@
+// setup: function nullPosition
+// A host function's types are non-null: one that returns null for a record traps at the call.
+print("before"); // expect: before
+let position = nullPosition(); // expect trap: java returned null
