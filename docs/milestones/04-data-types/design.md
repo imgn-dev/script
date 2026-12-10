@@ -315,13 +315,17 @@ let amount = match Numbers.parse(text) {
 Branches of type `never` are ignored when computing an `if` or `match` value's type. Existing scripts with a
 placeholder stay valid (the placeholder is still reported as unreachable code, W0002).
 
-A value of type `never` never exists, so an operator, a conversion, a member access, `print` or an interpolation
-applied to it is not checked, as one applied to an erroneous value is not, and assigning a variable of type `never`
-checks only the value: the checker binds the operation as the evaluation of its operands, in order, up to the first
-of type `never` (`NeverOperands`), so the emitter never sees an operation on it. `&&` and `||` take a right operand of
-type `never` for a `bool`, since they may not evaluate it. A local of type `never` is only used after its declaration,
-which never completes, so lowering drops every use. A module variable cannot take the type `never` from its
-initialiser (E0282): a function that uses it is compiled, and would need a cell of that type.
+A value of type `never` never exists, so an operator, a compound assignment, a conversion, a member access, `print`,
+an interpolation or a construction (of a struct, a variant, `Some`, `Ok` or `Err`) applied to it is not checked, as
+one applied to an erroneous value is not, and assigning a variable of type `never` checks only the value: the checker
+binds the operation as the evaluation of its operands, in order, up to the first of type `never` (`NeverOperands`),
+so the emitter never sees an operation on it, and no type holds `never` (`Some({ return 1; })` is not an
+`Option<never>`). `&&` and `||` take a right operand of type `never` for a `bool`, since they may not evaluate it. The
+patterns of a `match` or an `if let` whose scrutinee has the type `never` are never tested: they are not checked
+against it, the names they bind have the type `never`, the pattern analysis skips them, and lowering keeps the
+scrutinee alone. A local of type `never` is only used after its declaration, which never completes, so lowering drops
+every use. A module variable cannot take the type `never` from its initialiser (E0282): a function that uses it is
+compiled, and would need a cell of that type.
 
 ### 3.6 Searching and parsing
 
@@ -590,17 +594,21 @@ smallest uncovered `i32` value, a cell as `Villain _` (a non-abstract sealed cla
 `string`.
 
 **Budget.** Usefulness is exponential in the worst case, and each step's cost grows with the matrix. The unit is one
-pattern cell of a matrix built: every specialisation (by a constructor, a cell or an interval) and every lazy expansion
-of alternatives charges the number of rows it produces times the number of columns of the result. A default matrix of
-the usefulness check shares the tails of the rows it keeps and builds no cell, so it charges its rows alone; a dispatch
-on 55 `bool` fields, one arm per field, then spends about a quarter of a match's budget. The decision-tree builder of 7.7 charges the same way for each node's matrix, so tests it duplicates across
-paths are counted. One `match` or `if let` may spend 1,000,000 units and a module 10,000,000, as `FoldingBudget` bounds
-constant folding. A `match` or `if let` past its own budget is E0276 (`this pattern match is too complex to check;
-split it`) on its scrutinee; it is not compiled, and checking goes on with the next one, each such match charging what
-it spent to the module's budget. Past the module's budget, E0276 is reported once more (`the pattern matches of this
-module are too complex to check in total; split them`) at the match that exceeds it, and later matches of the module
-are neither checked nor compiled. So neither one hostile `match` nor thousands of them stall a compilation, and a
-compilation reports at most one E0276 per match plus one for the module.
+row scanned or one pattern cell built: every specialisation (by a constructor, a cell or an interval) charges the rows
+it scans plus the rows it produces times the number of columns of the result, so that specialising a long column by
+each of its many constructors counts even when no column is left (an `i32` column of literals, nested in `Some(...)`
+or a field, specialised by each of them); every lazy expansion of alternatives charges its rows times its columns. A
+default matrix of the usefulness check shares the tails of the rows it keeps and builds no cell, so it charges the
+rows it scans; a dispatch on 55 `bool` fields, one arm per field, then spends about a seventh of a match's budget. The
+decision-tree builder of 7.7 charges the same way for each node's matrix, so tests it duplicates across paths are
+counted. One `match` or `if let` may spend 1,600,000 units and a module 20,000,000, as `FoldingBudget` bounds constant
+folding; a match of about 850 `i32` literal arms is the largest that fits. A `match` or `if let` past its own budget
+is E0276 (`this pattern match is too complex to check; split it`) on its scrutinee; it is not compiled, and checking
+goes on with the next one, each such match charging what it spent to the module's budget. Past the module's budget,
+E0276 is reported once more (`the pattern matches of this module are too complex to check in total; split them`) at
+the match that exceeds it, and later matches of the module are neither checked nor compiled. So neither one hostile
+`match` nor thousands of them stall a compilation, and a compilation reports at most one E0276 per match plus one for
+the module.
 
 ### 4.7 NaN and zeros
 

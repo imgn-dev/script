@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundPattern;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -29,9 +30,9 @@ import java.util.List;
 /// `if let` pattern that can fail, within the same budget, and records it in the match's [PatternResult].
 ///
 /// The matches are analysed in source order. An arm whose pattern has an error is left out, and its `match` is
-/// not checked for exhaustiveness; a match whose scrutinee has the error type, or an `if let` whose pattern has an
-/// error, is not checked at all. A match's diagnostics are reported only once its analysis completes, so that a
-/// match past its budget reports E0276 alone.
+/// not checked for exhaustiveness; a match whose scrutinee has the error type or the type `never` (whose patterns
+/// are never tested), or an `if let` whose pattern has an error, is not checked at all. A match's diagnostics are
+/// reported only once its analysis completes, so that a match past its budget reports E0276 alone.
 public final class PatternAnalysis {
 
     private static final String MATCH_KEYWORD = "match";
@@ -125,7 +126,9 @@ public final class PatternAnalysis {
     }
 
     private void analyseSite(Site site) {
-        var analysable = !site.scrutinee().type().isError()
+        var scrutineeType = site.scrutinee().type();
+        var analysable = !scrutineeType.isError()
+                && scrutineeType != NeverType.NEVER
                 && !(site instanceof IfLetSite ifLet && ifLet.pattern() instanceof BoundPattern.Invalid);
         if (!analysable || !budget.startMatch()) {
             results.put(site.node(), NOT_CHECKED);

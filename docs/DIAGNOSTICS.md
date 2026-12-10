@@ -941,12 +941,14 @@ match entity { Villain villain => print("villain"), _ => {} }
 ### E0276
 
 `this pattern match is too complex to check; split it`: checking the patterns of a `match` or `if let` costs more
-than its budget, 1,000,000 units, one per pattern of each matrix the check builds. Alternatives multiply the cases to
-check (each field of `Some(true) | Some(false) | None` triples them), so a match with many fields of alternatives
-can pass it. The match is not checked, nor compiled; split it into several matches, or write a catch-all for fields
-whose alternatives cover everything (`_` rather than `true | false`). The matches of a module also share a budget of
-10,000,000 units: past it, `the pattern matches of this module are too complex to check in total; split them` is
-reported once, at the match that passes it, and later matches are not checked.
+than its budget, 1,600,000 units, one per pattern of each matrix the check builds and one per row it scans to build
+it. Alternatives multiply the cases to check (each field of `Some(true) | Some(false) | None` triples them), so a
+match with many fields of alternatives can pass it, and so can a pattern of thousands of alternatives
+(`Some(0 | 1 | ... | 1999)`) or a match of more than about 850 literal arms. The match is not checked, nor compiled;
+split it into several matches, or write a catch-all for fields whose alternatives cover everything (`_` rather than
+`true | false`). The matches of a module also share a budget of 20,000,000 units: past it, `the pattern matches of
+this module are too complex to check in total; split them` is reported once, at the match that passes it, and later
+matches are not checked.
 
 ```
 struct Flags { a: Option<bool>, b: Option<bool>, ... }

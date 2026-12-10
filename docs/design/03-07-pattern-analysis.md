@@ -80,18 +80,21 @@ to. Arms are numbered by their index in the `match`; an `if let`'s block is arm 
 builder too keeps an explicit stack of pending nodes rather than recursing, since a tree may be as deep as its
 scrutinee has positions; only the binary search over `i32` intervals recurses, once per halving.
 
-**Budget.** Matrices can grow exponentially, so the analysis has a budget of work (`PatternBudget`), counted in
-pattern cells of every matrix built (rows times columns): every specialisation and expansion of alternatives by the
-usefulness check, the one-column matrices it starts from, the rows specialised for the row under test, and every
-matrix the tree builder builds, so that tests a tree repeats on several paths count. A default matrix of the
-usefulness check shares the tails of its rows, so it charges its rows alone (M4). One match may
-spend 1,000,000 units and a module or snippet 10,000,000 in total, what a match past its own budget spent counting
-toward the module's. A match past its budget is E0276 on its scrutinee, alone: a match's diagnostics are held until its
-analysis completes. Past the module's budget, E0276 is reported once, at the match that exhausted it, and no later
-match is checked. Since the trees are built in the checker, under the same budget object, every E0276 comes from one
-phase. As measured: a struct of `n` fields of `Option<bool>`, each matched by `Some(true) | Some(false) | None`, costs
-619,936 units at `n = 10` (usefulness and tree) and passes the match budget at `n = 11`.
+**Budget.** Matrices can grow exponentially, so the analysis has a budget of work (`PatternBudget`), counted in rows
+scanned and pattern cells built: every matrix built from another charges the rows of the other it scans plus its own
+cells (rows times columns), so that specialising a long column by each of its constructors counts even when nothing
+is left to build, and tests a tree repeats on several paths count. That covers every specialisation, default matrix
+and expansion of alternatives of the usefulness check and of the tree builder; the usefulness check also charges the
+one-column matrices it starts from and the rows specialised for the row under test. A default matrix of the
+usefulness check shares the tails of its rows, so it charges the rows it scans alone. One match may spend 1,600,000
+units and a module or snippet 20,000,000 in total, what a match past its own budget spent counting toward the
+module's. A match past its budget is E0276 on its scrutinee, alone: a match's diagnostics are held until its analysis
+completes. Past the module's budget, E0276 is reported once, at the match that exhausted it, and no later match is
+checked. Since the trees are built in the checker, under the same budget object, every E0276 comes from one phase. As
+measured: a struct of `n` fields of `Option<bool>`, each matched by `Some(true) | Some(false) | None`, costs 1,239,942
+units at `n = 10` (usefulness and tree) and passes the match budget at `n = 11`; a match of 450 `i32` literal arms
+costs 407,704, and one of about 850 is the largest that fits; `Some(0 | 1 | ... | 1999)` is too complex.
 
 An arm whose pattern has an error is left out of the analysis and its `match` is not checked for exhaustiveness; a
 match whose scrutinee has the error type, or an `if let` whose pattern has an error, is not checked at all, so one
-mistake gives one diagnostic.
+mistake gives one diagnostic. Nor is a match whose scrutinee has the type `never`, whose patterns are never tested.

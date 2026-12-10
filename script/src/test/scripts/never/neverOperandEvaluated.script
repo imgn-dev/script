@@ -34,6 +34,10 @@ fn either(flag: bool) -> bool {
 fn compared(v: vec3) -> i32 {
     let same = v == { return 9; };
 }
+fn compound() -> i32 {
+    var total = noted("before");
+    total += { noted("value"); return 10; };
+}
 print(sum()); // expect: left
 // expect: 2
 print(negated()); // expect: 3
@@ -48,3 +52,6 @@ print(both(true)); // expect: true
 print(either(true)); // expect: true
 print(either(false)); // expect: false
 print(compared(vec3(1.0, 2.0, 3.0))); // expect: 9
+print(compound()); // expect: before
+// expect: value
+// expect: 10

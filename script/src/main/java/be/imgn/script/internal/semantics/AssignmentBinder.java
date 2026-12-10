@@ -54,6 +54,11 @@ final class AssignmentBinder {
         if (binaryOperator == null) {
             return target.store(checkStoredValue(target, value), assignment.span());
         }
+        if (NeverOperands.isNever(value)) {
+            // The operator never runs (milestone 4 design 3.5): the place is reached, then the value leaves, as in a
+            // plain assignment of that value.
+            return target.store(value, assignment.span());
+        }
         return bindCompound(assignment, binaryOperator, target, context.requireValue(value));
     }
 

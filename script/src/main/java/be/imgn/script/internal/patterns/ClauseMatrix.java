@@ -18,8 +18,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Unlike the [PatternMatrix] of the usefulness check, any column can be tested, not only the first: a column is
 /// replaced in place by its argument columns, so the columns stay in the order of the scrutinee's positions. Every
-/// matrix built charges its rows times its columns to the budget (milestone 4 design 4.6, "Budget"), so that tests
-/// the tree repeats on several paths count.
+/// matrix built charges the budget for the rows it scanned and the cells it built, its rows times its columns
+/// (milestone 4 design 4.6, "Budget"), so that tests the tree repeats on several paths count, and so does the
+/// specialisation of a long column by each of its many constructors.
 final class ClauseMatrix {
 
     private final List<Column> columns;
@@ -66,7 +67,7 @@ final class ClauseMatrix {
                 expanded.add(clause);
             }
         }
-        return charged(columns, expanded, budget);
+        return chargedFor(columns, expanded, budget);
     }
 
     /// Returns the distinct constructors at the head of column `column`, in the order of the rows. The column must
@@ -110,7 +111,7 @@ final class ClauseMatrix {
                 }
             }
         }
-        return charged(replacingColumn(column, arguments), specialised, budget);
+        return chargedFor(replacingColumn(column, arguments), specialised, budget);
     }
 
     /// Returns the rows for the values of column `column` that no constructor of the column builds: those whose
@@ -148,7 +149,7 @@ final class ClauseMatrix {
         }
         var newColumns = new ArrayList<>(columns);
         newColumns.set(column, columns.get(column).withCells(cells));
-        return charged(newColumns, kept, budget);
+        return chargedFor(newColumns, kept, budget);
     }
 
     /// Returns the rows after the first, but those of the first's arm: what a failed guard goes on with, since an
@@ -161,7 +162,7 @@ final class ClauseMatrix {
                 remaining.add(clause);
             }
         }
-        return charged(columns, remaining, budget);
+        return chargedFor(columns, remaining, budget);
     }
 
     /// Returns the bindings of the first row, whose patterns are all wildcards: those it made so far, then those of
@@ -200,9 +201,12 @@ final class ClauseMatrix {
         return replaced;
     }
 
-    private static ClauseMatrix charged(List<Column> columns, List<Clause> clauses, PatternBudget budget) {
-        budget.charge((long) clauses.size() * columns.size());
-        return new ClauseMatrix(List.copyOf(columns), List.copyOf(clauses));
+    /// Returns the matrix of `newColumns` and `newClauses`, built from this one, after charging the rows of this one
+    /// it scanned and the cells it built: a matrix of no column, such as the specialisation of the last column by a
+    /// literal, still scanned every row.
+    private ClauseMatrix chargedFor(List<Column> newColumns, List<Clause> newClauses, PatternBudget budget) {
+        budget.charge(clauses.size() + (long) newClauses.size() * newColumns.size());
+        return new ClauseMatrix(List.copyOf(newColumns), List.copyOf(newClauses));
     }
 
     private static List<BoundPattern> wildcards(int count) {

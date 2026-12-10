@@ -65,6 +65,9 @@ class DecisionTreeTest {
 
     private static final int SMALL_STACK_BYTES = 128 * 1024;
 
+    /// The alternatives of the pattern of a match whose tree is too complex to build.
+    private static final int NESTED_ALTERNATIVES = 32_000;
+
     private List<String> diagnostics = List.of();
 
     /// Each column type is tested as design 7.7 says: tags switch, with no default when every tag has a case;
@@ -197,6 +200,21 @@ class DecisionTreeTest {
         var fitting = reanalyse(module, new PatternBudget(spent, PatternBudget.PER_MODULE));
         assertThat(requireNonNull(fitting.get(fitting.nodes().getLast())).tree())
                 .isNotNull();
+    }
+
+    /// The rows a specialisation scans count even when it leaves no column: a switch over the literals of
+    /// alternatives nested in `Some`, each specialising the column it ends, is reported as too complex rather than
+    /// built in time quadratic in their number. The usefulness check alone fits the budget.
+    @Test
+    void aSwitchOverNestedAlternativesChargesTheRowsItScans() {
+        var alternatives = new StringJoiner(" | ");
+        for (var literal = 0; literal < NESTED_ALTERNATIVES; literal++) {
+            alternatives.add(Integer.toString(literal));
+        }
+
+        check(match("Option<i32>", "Some(" + alternatives + ") => 1, _ => 0"));
+
+        assertThat(diagnostics).containsExactly("E0276 this pattern match is too complex to check; split it @x");
     }
 
     /// A row as long as the thread's stack would not allow one recursion per column gets its tree with the

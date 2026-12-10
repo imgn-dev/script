@@ -122,7 +122,10 @@ deferred, and the function gets E0223 alone when its end can be reached. `let _ 
 
 **`never`.** An expression that cannot complete normally has the type `never`, assignable to every type, which
 `Assignability.widerOf` ignores among branches; `ExpressionCompletion` computes completion from the bound tree, a
-`match` completing when its scrutinee does and some arm (guard and body) does.
+`match` completing when its scrutinee does and some arm (guard and body) does. An operation or a construction with an
+operand of type `never` is bound as the evaluation of its operands up to that one (`NeverOperands`), so no type holds
+`never`; the patterns of a `match` or an `if let` on a `never` scrutinee are bound unchecked, their names of type
+`never` (`PatternBinder`), and `MatchLowering` keeps the scrutinee alone.
 
 **Records.** A Java signature type that is a record declared or mapped as a struct is that struct, or `Option` of it
 in a nullable position (`JavaTypes`, from `JavaValueType.StructRecord`, 5.16). At a Java argument or field write of an

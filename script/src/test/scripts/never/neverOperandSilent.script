@@ -1,6 +1,7 @@
 // A value of type 'never' never exists: code that uses it cannot run, which the warning on that code says. Using it
-// is not also an error, in an operator, a conversion, a member access, 'print', an interpolation or as the target of
-// an assignment.
+// is not also an error, in an operator, a conversion, a member access, 'print', an interpolation, as the target of
+// an assignment or as the value of a compound assignment.
+struct P { x: i32, y: i32 }
 fn uses() -> i32 {
     var x = { return 1; };
     print(x); // expect warning W0002: unreachable code
@@ -14,4 +15,22 @@ fn uses() -> i32 {
     x = 5;
     return 0;
 }
+fn compound() -> i32 {
+    var total = 1;
+    total += { return 2; };
+    return total; // expect warning W0002: unreachable code
+}
+fn fieldCompound() -> i32 {
+    var p = P { x: 1, y: 2 };
+    p.x *= { return 3; };
+    return p.x; // expect warning W0002: unreachable code
+}
+fn vectorCompound() -> i32 {
+    var v = vec3(1.0, 2.0, 3.0);
+    v *= { return 4; };
+    return 0; // expect warning W0002: unreachable code
+}
 print(uses()); // expect: 1
+print(compound()); // expect: 2
+print(fieldCompound()); // expect: 3
+print(vectorCompound()); // expect: 4

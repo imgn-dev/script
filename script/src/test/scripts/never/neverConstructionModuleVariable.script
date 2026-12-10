@@ -1,0 +1,9 @@
+// A module variable whose initialiser is a construction that never completes has no type to take, as with any
+// initialiser that never completes.
+let w = Some({ while true {} }); // expect error E0282: the type of 'w' cannot be inferred: its initialiser never completes; write the variable's type
+fn f() -> i32 {
+    if let Some(x) = w {
+        return x;
+    }
+    return match w { Some(x) => x, None => 0 };
+}

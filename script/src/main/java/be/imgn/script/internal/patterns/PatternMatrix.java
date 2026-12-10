@@ -11,9 +11,11 @@ import org.jspecify.annotations.Nullable;
 /// A matrix of patterns (Maranget, "Warnings for pattern matching", 2007): rows of pattern vectors over columns of
 /// known types, the first column being the head.
 ///
-/// Every matrix built from another, by specialisation or by expanding alternatives at the head, charges its rows
-/// times its columns to the budget (milestone 4 design 4.6, "Budget"); a default matrix, which builds no cell,
-/// charges its rows. Alternatives are expanded lazily: a row is split into one row per alternative only when the
+/// Every matrix built from another charges the budget for the rows of the other it scanned and the cells it built,
+/// its rows times its columns (milestone 4 design 4.6, "Budget"): a specialisation charges both, though it may have
+/// no column left; a default matrix, which shares the tails of the rows it keeps and builds no cell, charges the
+/// rows it scanned; an expansion of alternatives at the head builds at least a cell per row scanned, and charges
+/// its cells. Alternatives are expanded lazily: a row is split into one row per alternative only when the
 /// alternatives reach the head column.
 /// Rows are never changed once built, so a default matrix shares the tails of its rows.
 final class PatternMatrix {
@@ -99,7 +101,7 @@ final class PatternMatrix {
         }
         var specialisedColumns = new ArrayList<Type>(argumentTypes);
         specialisedColumns.addAll(columns.subList(1, columns.size()));
-        budget.charge((long) specialised.size() * specialisedColumns.size());
+        budget.charge(rows.size() + (long) specialised.size() * specialisedColumns.size());
         return new PatternMatrix(specialisedColumns, specialised);
     }
 
@@ -114,7 +116,7 @@ final class PatternMatrix {
             }
         }
         var remainingColumns = columns.subList(1, columns.size());
-        budget.charge(remaining.size());
+        budget.charge(rows.size());
         return new PatternMatrix(remainingColumns, remaining);
     }
 

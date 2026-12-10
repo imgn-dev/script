@@ -22,6 +22,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// It also binds the built-in variants `Some`, `None`, `Ok` and `Err`, written without a sum type (design 3.2), whose
 /// type comes from the type their position expects (design 3.4).
+///
+/// A construction one of whose values has the type `never` never completes: it is bound as the evaluation of its
+/// values up to that one ([NeverOperands]), so that no type such as `Option<never>` ever reaches a variable.
 final class VariantBinder {
 
     private final BindingContext context;
@@ -76,7 +79,7 @@ final class VariantBinder {
             }
             values.add(new BoundFieldValue(variant.fields().get(index), value));
         }
-        return new BoundExpression.VariantConstruction(sum.type(), variant.tag(), values, call.span());
+        return variantConstruction(sum.type(), variant.tag(), values, call.span());
     }
 
     /// Binds `Sum.Variant { field: value, ... }`, a variant with named fields, whose path is `access`.
@@ -93,7 +96,16 @@ final class VariantBinder {
                 .bindFieldValues(qualifiedName(sum, variant), variant.fields(), construction, values);
         return fieldValues == null
                 ? new BoundExpression.ErrorExpression(construction.span())
-                : new BoundExpression.VariantConstruction(sum.type(), variant.tag(), fieldValues, construction.span());
+                : variantConstruction(sum.type(), variant.tag(), fieldValues, construction.span());
+    }
+
+    /// Returns the construction of the variant of tag `tag` of `type` whose field values are `values`, or, if one of
+    /// them has the type `never`, the evaluation of the values up to it, of that type: the construction never
+    /// completes (design 3.5).
+    private static BoundExpression variantConstruction(
+            Type type, int tag, List<BoundFieldValue> values, SourceSpan span) {
+        var never = NeverOperands.firstNeverField(values, span);
+        return never == null ? new BoundExpression.VariantConstruction(type, tag, values, span) : never;
     }
 
     /// Returns whether `name` names a built-in variant: `Some`, `None`, `Ok` or `Err` (design 3.2).
@@ -274,7 +286,7 @@ final class VariantBinder {
         var value = expressions.bindAs(call.arguments().getFirst(), field.type());
         return value.type().isError()
                 ? new BoundExpression.ErrorExpression(span)
-                : new BoundExpression.VariantConstruction(type, tag, List.of(new BoundFieldValue(field, value)), span);
+                : variantConstruction(type, tag, List.of(new BoundFieldValue(field, value)), span);
     }
 
     /// Binds `Some()`, `Ok()` or `Err()` of `type`, which holds `()` in its field `field`, or reports that the field
@@ -288,7 +300,8 @@ final class VariantBinder {
         return new BoundExpression.VariantConstruction(type, tag, List.of(), span);
     }
 
-    /// Binds `Some(v)` or `Some()` where no `Option` is expected: of type `Option<type of v>` or `Option<()>`.
+    /// Binds `Some(v)` or `Some()` where no `Option` is expected: of type `Option<type of v>` or `Option<()>`;
+    /// `v` itself if it has the type `never`.
     private BoundExpression bindSome(Expression.CallExpression call) {
         var arguments = new ArrayList<BoundExpression>();
         for (var argument : call.arguments()) {
@@ -304,6 +317,9 @@ final class VariantBinder {
             return new BoundExpression.VariantConstruction(unitOption, BuiltinVariants.SOME_TAG, List.of(), span);
         }
         var value = arguments.getFirst();
+        if (NeverOperands.isNever(value)) {
+            return value;
+        }
         var type = optionTypeOf(value, span);
         if (type == null) {
             return new BoundExpression.ErrorExpression(span);

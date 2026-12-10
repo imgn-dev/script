@@ -45,7 +45,7 @@ final class StructBinder {
         var fieldValues = bindFieldValues(type.displayName(), type.symbol().fields(), construction, values);
         return fieldValues == null
                 ? new BoundExpression.ErrorExpression(construction.span())
-                : new BoundExpression.StructConstruction(type, fieldValues, construction.span());
+                : structConstruction(type, fieldValues, construction.span());
     }
 
     /// Binds `vec3(x, y, z)`, the call form that only the built-in structs have (design 6.1): the construction of
@@ -70,8 +70,15 @@ final class StructBinder {
             values.add(new BoundFieldValue(fields.get(index), value));
         }
         return valid
-                ? new BoundExpression.StructConstruction(new StructType(struct), values, call.span())
+                ? structConstruction(new StructType(struct), values, call.span())
                 : new BoundExpression.ErrorExpression(call.span());
+    }
+
+    /// Returns the construction of `type` whose field values are `values`, or, if one of them has the type `never`,
+    /// the evaluation of the values up to it, of that type: the construction never completes (design 3.5).
+    private static BoundExpression structConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) {
+        var never = NeverOperands.firstNeverField(values, span);
+        return never == null ? new BoundExpression.StructConstruction(type, values, span) : never;
     }
 
     /// Binds the initialisers of `construction`, in written order, each where a value of the type of its field among

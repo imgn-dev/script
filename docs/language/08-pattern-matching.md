@@ -245,11 +245,11 @@ never given wrongly; and a `match` accepted as exhaustive covers every value.
 **Budget.** Checking exhaustiveness can take time that grows exponentially with the patterns, and compilation runs
 inside the game, so it is bounded. Alternatives nested inside a pattern (`Flags { a: true | false, .. }`) are expanded
 only where the check needs them, so a struct of a hundred fields of `true | false` costs little. Each `match` and `if
-let` may spend 1,000,000 units, one per pattern of each table of patterns the check builds; past that it is a compile
-error (`this pattern match is too complex to check; split it`), reported on its scrutinee, and the match is not
-compiled. The matches of a module share 10,000,000 units: past them the error is reported once more (`the pattern
-matches of this module are too complex to check in total; split them`), and the module's later matches are not
-checked.
+let` may spend 1,600,000 units, one per pattern of each table of patterns the check builds and one per row it scans
+to build it, so a `match` of about 850 `i32` literal arms is the largest that fits; past that it is a compile error
+(`this pattern match is too complex to check; split it`), reported on its scrutinee, and the match is not compiled.
+The matches of a module share 20,000,000 units: past them the error is reported once more (`the pattern matches of
+this module are too complex to check in total; split them`), and the module's later matches are not checked.
 
 ### 8.4 `if let` *(M3 subset; M4)*
 

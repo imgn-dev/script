@@ -58,6 +58,9 @@ class UsefulnessTest {
 
     private static final int SMALL_STACK_BYTES = 128 * 1024;
 
+    /// The alternatives of the pattern of a match too complex to check.
+    private static final int NESTED_ALTERNATIVES = 30_000;
+
     /// The fields of the struct of a flag dispatch.
     private static final int FLAG_FIELDS = 55;
 
@@ -232,6 +235,24 @@ class UsefulnessTest {
                 + "_ => -1 }; }");
 
         assertThat(diagnostics).isEmpty();
+    }
+
+    /// The rows a specialisation scans count even when it leaves no column: alternatives nested in `Some`, of
+    /// literals each specialising the column it ends, are reported as too complex rather than checked in time
+    /// quadratic in their number. Only the usefulness check runs, since the `match` misses no value it could find
+    /// before its budget ends.
+    @Test
+    void nestedAlternativesOfLiteralsChargeTheRowsTheyScan() {
+        var alternatives = new StringJoiner(" | ");
+        for (var literal = 0; literal < NESTED_ALTERNATIVES; literal++) {
+            alternatives.add(Integer.toString(literal));
+        }
+        check(match(
+                "Option<i32>",
+                "Some(" + alternatives + ") => 1, Some(i32.min..=-1) => 2, Some(" + NESTED_ALTERNATIVES
+                        + "..=i32.max) => 3, Some(_) => 4"));
+
+        assertThat(diagnostics).containsExactly("E0276 this pattern match is too complex to check; split it @x");
     }
 
     /// A `match` past its budget is reported on its scrutinee, alone, and is not checked; checking goes on with

@@ -6,8 +6,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// Operations on a value of type `never` (milestone 4 design 3.5). Such a value never exists, so an operator, a
-/// conversion, a member access, `print` or an interpolation applied to it never runs: it is not checked, as an
-/// operand of the error type is not, and is bound as the evaluation of its operands up to that value.
+/// conversion, a member access, `print`, an interpolation or a construction applied to it never runs: it is not
+/// checked, as an operand of the error type is not, and is bound as the evaluation of its operands up to that
+/// value.
 final class NeverOperands {
 
     private NeverOperands() {}
@@ -37,6 +38,17 @@ final class NeverOperands {
             }
         }
         return null;
+    }
+
+    /// Returns what a construction whose field values are `values`, in evaluation order, binds to when one of them
+    /// has the type `never`, or `null` if none has: as [#firstNever], so that no construction of a type holding a
+    /// value that never exists, such as `Option<never>`, is ever bound.
+    static @Nullable BoundExpression firstNeverField(List<BoundFieldValue> values, SourceSpan span) {
+        var operands = new ArrayList<BoundExpression>();
+        for (var value : values) {
+            operands.add(value.value());
+        }
+        return firstNever(operands, span);
     }
 
     private static BoundExpression sequence(List<BoundExpression> before, BoundExpression never, SourceSpan span) {

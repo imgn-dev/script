@@ -62,6 +62,9 @@ final class PatternBinder {
     /// Binds `pattern`, the whole pattern of an arm or an `if let`, against a value of type `expected`. The bindings
     /// are checked to be declarable (E0214, E0215, W0001) but not declared.
     Result bind(Pattern pattern, Type expected) {
+        if (expected == NeverType.NEVER) {
+            return bindUnchecked(pattern);
+        }
         bound = new LinkedHashMap<>();
         boundByFirstAlternative = null;
         failed = false;
@@ -71,6 +74,19 @@ final class PatternBinder {
             return new Result(new BoundPattern.Invalid(pattern.span()), erroneousBindings(pattern));
         }
         return new Result(boundPattern, List.copyOf(bound.values()));
+    }
+
+    /// Binds `pattern` against a value of type `never`, which never exists, so that the pattern is never tested
+    /// (milestone 4 design 3.5): as against an erroneous value, its types are not checked, and the names it binds
+    /// are variables of type `never`, whose uses are not checked either. The pattern itself is a wildcard, which
+    /// nothing reads, since the `match` or `if let` lowers to its scrutinee alone.
+    private Result bindUnchecked(Pattern pattern) {
+        var unchecked = bind(pattern, BuiltinType.ERROR);
+        var bindings = new ArrayList<LocalVariable>();
+        for (var binding : unchecked.bindings()) {
+            bindings.add(new LocalVariable(binding.name(), NeverType.NEVER, binding.kind(), binding.declarationSpan()));
+        }
+        return new Result(new BoundPattern.Wildcard(false, pattern.span()), bindings);
     }
 
     /// Binds `pattern` against a value of type `expected`, at the top of the whole pattern if `top`.

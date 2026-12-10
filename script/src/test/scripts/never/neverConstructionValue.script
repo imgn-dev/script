@@ -1,0 +1,50 @@
+// A construction one of whose values never completes never completes either: it evaluates the values before that
+// one, then leaves as it does, so an 'if' takes its type from its other branches and no type ever holds 'never'.
+struct P { x: i32, y: i32 }
+enum E { A(i32, i32), B { x: i32, y: i32 }, C }
+fn noted(text: string) -> i32 {
+    print(text);
+    return 1;
+}
+fn some(flag: bool) -> i32 {
+    let w = if flag { Some({ return 1; }) } else { Some(2) };
+    if let Some(x) = w {
+        return x;
+    }
+    return 0;
+}
+fn typedSome(flag: bool) -> i32 {
+    let w: Option<i32> = if flag { Some({ return 3; }) } else { None };
+    return match w { Some(x) => x, None => 4 };
+}
+fn ok(flag: bool) -> i32 {
+    let r: Result<i32, string> = if flag { Ok({ return 5; }) } else { Err("no") };
+    return match r { Ok(v) => v, Err(_) => 6 };
+}
+fn positional(flag: bool) -> i32 {
+    let e = if flag { E.A(noted("a"), { return 7; }) } else { E.C };
+    return match e { E.A(v, _) => v, E.B { x, y: _ } => x, E.C => 8 };
+}
+fn named() -> i32 {
+    let e = E.B { y: noted("b"), x: { return 9; } };
+}
+fn constructed() -> i32 {
+    let p = P { y: noted("c"), x: { return 10; } };
+}
+fn vector() -> i32 {
+    let v = vec3(1.0, { return 11; }, f32(noted("never")));
+}
+print(some(true)); // expect: 1
+print(some(false)); // expect: 2
+print(typedSome(true)); // expect: 3
+print(typedSome(false)); // expect: 4
+print(ok(true)); // expect: 5
+print(ok(false)); // expect: 6
+print(positional(true)); // expect: a
+// expect: 7
+print(positional(false)); // expect: 8
+print(named()); // expect: b
+// expect: 9
+print(constructed()); // expect: c
+// expect: 10
+print(vector()); // expect: 11

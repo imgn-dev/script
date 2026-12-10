@@ -17,6 +17,7 @@ import be.imgn.script.internal.semantics.BoundStatement.LoweredMatch;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -81,6 +82,10 @@ final class MatchLowering {
     /// Lowers a `match` statement: a block that stores the scrutinee, then runs the lowered `match`.
     BoundStatement lowerStatement(BoundStatement.MatchStatement match) {
         var span = match.span();
+        var never = neverScrutinee(match.scrutinee());
+        if (never != null) {
+            return new BoundStatement.BlockStatement(blockOf(never, false, span));
+        }
         var tree = treeOf(match, span);
         var stored = storeScrutinee(match.scrutinee(), tree);
         if (!stored.completes()) {
@@ -95,6 +100,10 @@ final class MatchLowering {
     /// Returns a `match` used as a value taken apart: its result locals, assigned by its arms.
     Expansion expandValue(BoundExpression.MatchValue match) {
         var span = match.span();
+        var never = neverScrutinee(match.scrutinee());
+        if (never != null) {
+            return Expansion.never(never);
+        }
         var tree = treeOf(match, span);
         var stored = storeScrutinee(match.scrutinee(), tree);
         if (!stored.completes()) {
@@ -125,6 +134,16 @@ final class MatchLowering {
         var chain = lowerChain(
                 ifValue.arms(), ifValue.elseBlock(), block -> resultLocals.lowerBranch(block, results), ifValue.span());
         return ResultLocals.withResults(results, List.of(chain), chain.completesNormally());
+    }
+
+    /// Returns the statement form of `scrutinee` if it has the type `never`, else `null`: its patterns are never
+    /// tested, so the pattern analysis built no tree for them, and the scrutinee alone replaces the `match`, or the
+    /// rest of the `if let` chain, as any scrutinee that cannot complete normally does.
+    private @Nullable List<BoundStatement> neverScrutinee(BoundExpression scrutinee) {
+        if (scrutinee.type() != NeverType.NEVER) {
+            return null;
+        }
+        return List.of(asStatement(lowerer.lowerExpression(scrutinee), scrutinee.span()));
     }
 
     /// Returns the tree the pattern analysis built for `node`, a bound `match` or `if let` condition, looked up by
@@ -179,6 +198,10 @@ final class MatchLowering {
     /// lowered as for an `if`. A condition that cannot complete normally is a [Cut].
     private ChainHead lowerHead(BoundIfArm arm) {
         if (arm.condition() instanceof BoundCondition.PatternMatch match) {
+            var never = neverScrutinee(match.head());
+            if (never != null) {
+                return new Cut(never);
+            }
             var tree = treeOf(match, match.span());
             var stored = storeScrutinee(match.head(), tree);
             if (!stored.completes()) {
