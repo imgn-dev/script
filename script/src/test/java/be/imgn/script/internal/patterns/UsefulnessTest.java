@@ -58,6 +58,9 @@ class UsefulnessTest {
 
     private static final int SMALL_STACK_BYTES = 128 * 1024;
 
+    /// The fields of the struct of a flag dispatch.
+    private static final int FLAG_FIELDS = 55;
+
     private List<String> diagnostics = List.of();
 
     /// A `match` that covers every value reports nothing; one that misses a value names the first it finds.
@@ -208,6 +211,27 @@ class UsefulnessTest {
         var budget = new PatternBudget();
         reanalyse(module, budget);
         assertThat(budget.spentByModule()).isLessThan(PatternBudget.PER_MATCH / 10);
+    }
+
+    /// A dispatch on flags, one arm per field of a struct of 55 `bool`s, each testing its field and ignoring the
+    /// others, is checked within the budget: a default matrix shares the rows it keeps, so it is charged for them
+    /// alone, not for the wildcards they carry.
+    @Test
+    void aFlagDispatchOverManyFieldsStaysWithinTheBudget() {
+        var fields = new StringJoiner(", ");
+        var arms = new StringBuilder();
+        for (var index = 0; index < FLAG_FIELDS; index++) {
+            fields.add("f" + index + ": bool");
+            arms.append("Flags { f")
+                    .append(index)
+                    .append(": true, .. } => ")
+                    .append(index)
+                    .append(",\n");
+        }
+        check("struct Flags { " + fields + " }\nfn f(flags: Flags) -> i32 { return match flags {\n" + arms
+                + "_ => -1 }; }");
+
+        assertThat(diagnostics).isEmpty();
     }
 
     /// A `match` past its budget is reported on its scrutinee, alone, and is not checked; checking goes on with

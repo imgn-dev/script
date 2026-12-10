@@ -590,9 +590,10 @@ smallest uncovered `i32` value, a cell as `Villain _` (a non-abstract sealed cla
 `string`.
 
 **Budget.** Usefulness is exponential in the worst case, and each step's cost grows with the matrix. The unit is one
-pattern cell of a matrix built: every specialisation (by a constructor, a cell or an interval), every default matrix
-and every lazy expansion of alternatives charges the number of rows it produces times the number of columns of the
-result. The decision-tree builder of 7.7 charges the same way for each node's matrix, so tests it duplicates across
+pattern cell of a matrix built: every specialisation (by a constructor, a cell or an interval) and every lazy expansion
+of alternatives charges the number of rows it produces times the number of columns of the result. A default matrix of
+the usefulness check shares the tails of the rows it keeps and builds no cell, so it charges its rows alone; a dispatch
+on 55 `bool` fields, one arm per field, then spends about a quarter of a match's budget. The decision-tree builder of 7.7 charges the same way for each node's matrix, so tests it duplicates across
 paths are counted. One `match` or `if let` may spend 1,000,000 units and a module 10,000,000, as `FoldingBudget` bounds
 constant folding. A `match` or `if let` past its own budget is E0276 (`this pattern match is too complex to check;
 split it`) on its scrutinee; it is not compiled, and checking goes on with the next one, each such match charging what

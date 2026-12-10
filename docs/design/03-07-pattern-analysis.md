@@ -81,9 +81,10 @@ builder too keeps an explicit stack of pending nodes rather than recursing, sinc
 scrutinee has positions; only the binary search over `i32` intervals recurses, once per halving.
 
 **Budget.** Matrices can grow exponentially, so the analysis has a budget of work (`PatternBudget`), counted in
-pattern cells of every matrix built (rows times columns): every specialisation, default matrix and expansion of
-alternatives by the usefulness check, the one-column matrices it starts from, the rows specialised for the row under
-test, and every matrix the tree builder builds, so that tests a tree repeats on several paths count. One match may
+pattern cells of every matrix built (rows times columns): every specialisation and expansion of alternatives by the
+usefulness check, the one-column matrices it starts from, the rows specialised for the row under test, and every
+matrix the tree builder builds, so that tests a tree repeats on several paths count. A default matrix of the
+usefulness check shares the tails of its rows, so it charges its rows alone (M4). One match may
 spend 1,000,000 units and a module or snippet 10,000,000 in total, what a match past its own budget spent counting
 toward the module's. A match past its budget is E0276 on its scrutinee, alone: a match's diagnostics are held until its
 analysis completes. Past the module's budget, E0276 is reported once, at the match that exhausted it, and no later

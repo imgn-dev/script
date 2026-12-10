@@ -2,11 +2,11 @@ package be.imgn.script.internal.patterns;
 
 /// The budget of work of the pattern analysis of one module or snippet (milestone 4 design 4.6, "Budget").
 ///
-/// The unit is one pattern cell of a matrix built: every matrix charges its rows times its columns. One `match`
-/// or `if let` may spend [#PER_MATCH] units, opened by [#startMatch()], and the module [#PER_MODULE] in total,
-/// what each match spent counting toward it even when it exceeded its own budget. A charge past either budget
-/// throws [Exhausted], which the analysis catches; once the module's budget is exhausted, [#startMatch()] says so
-/// for every later match.
+/// The unit is one pattern cell of a matrix built: a matrix charges its rows times its columns, but for a default
+/// matrix of the usefulness check, which shares its rows and charges them alone. One `match` or `if let` may spend
+/// [#PER_MATCH] units, opened by [#startMatch()], and the module [#PER_MODULE] in total, what each match spent
+/// counting toward it even when it exceeded its own budget. A charge past either budget throws [Exhausted], which
+/// the analysis catches; once the module's budget is exhausted, [#startMatch()] says so for every later match.
 final class PatternBudget {
 
     /// The units one `match` or `if let` may spend.

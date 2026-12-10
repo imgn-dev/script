@@ -11,9 +11,10 @@ import org.jspecify.annotations.Nullable;
 /// A matrix of patterns (Maranget, "Warnings for pattern matching", 2007): rows of pattern vectors over columns of
 /// known types, the first column being the head.
 ///
-/// Every matrix built from another, by specialisation, as a default matrix, or by expanding alternatives at the
-/// head, charges its rows times its columns to the budget (milestone 4 design 4.6, "Budget"). Alternatives are
-/// expanded lazily: a row is split into one row per alternative only when the alternatives reach the head column.
+/// Every matrix built from another, by specialisation or by expanding alternatives at the head, charges its rows
+/// times its columns to the budget (milestone 4 design 4.6, "Budget"); a default matrix, which builds no cell,
+/// charges its rows. Alternatives are expanded lazily: a row is split into one row per alternative only when the
+/// alternatives reach the head column.
 /// Rows are never changed once built, so a default matrix shares the tails of its rows.
 final class PatternMatrix {
 
@@ -113,7 +114,7 @@ final class PatternMatrix {
             }
         }
         var remainingColumns = columns.subList(1, columns.size());
-        budget.charge((long) remaining.size() * remainingColumns.size());
+        budget.charge(remaining.size());
         return new PatternMatrix(remainingColumns, remaining);
     }
 
