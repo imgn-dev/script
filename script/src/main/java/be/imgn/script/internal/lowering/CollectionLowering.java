@@ -53,6 +53,7 @@ final class CollectionLowering {
     private final OwnershipFrames frames;
     private final Layouts layouts;
     private final ElementPlaces places;
+    private final CollectionLoops loops;
 
     /// Whether the body being lowered handles collections: its exits then release what they leave. A stack, since
     /// the initialiser of a compound module variable is lowered in the middle of the module's statements.
@@ -64,6 +65,7 @@ final class CollectionLowering {
         this.frames = frames;
         this.layouts = expansion.layouts();
         this.places = new ElementPlaces(lowerer, expansion, frames, this);
+        this.loops = new CollectionLoops(lowerer, expansion, frames, this);
     }
 
     OwnershipFrames frames() {
@@ -72,6 +74,11 @@ final class CollectionLowering {
 
     ElementPlaces places() {
         return places;
+    }
+
+    /// Returns the lowering of loops over collections.
+    CollectionLoops loops() {
+        return loops;
     }
 
     /// Starts lowering a body: a function's, the module's statements, a snippet's, or an initialiser's.

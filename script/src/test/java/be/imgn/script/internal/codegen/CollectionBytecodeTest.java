@@ -94,6 +94,57 @@ class CollectionBytecodeTest {
         assertThat(code).anyMatch(instruction -> instruction.contains(BORROW_CHECKS + ".changed"));
     }
 
+    /// A loop without `var` over an immutable local (milestone 5 design 5.2): the length and the columns the body
+    /// reads are read once, before the head; between the head's `if_icmpge` and the back edge, a call-free body
+    /// calls nothing; the index advances by `iinc`; nothing touches the pin stack.
+    @Test
+    void aLoopOverAnImmutableLocalIsAPlainCountedLoop() {
+        var code = instructions(codeOf("""
+                struct P { x: f32, y: f32, name: string }
+                fn f(ps: List<P>) -> f32 {
+                    var sum = 0.0;
+                    for p in ps { sum += p.x * p.y; }
+                    return sum;
+                }
+                """, false));
+
+        var head = code.indexOf("IF_ICMPGE");
+        var backEdge = code.lastIndexOf("GOTO");
+        assertThat(head).isPositive();
+        assertThat(backEdge).isGreaterThan(head);
+        var prologue = code.subList(0, head);
+        assertThat(prologue)
+                .filteredOn(instruction -> instruction.endsWith(".floatColumn"))
+                .hasSize(2);
+        assertThat(prologue)
+                .filteredOn(instruction -> instruction.endsWith(".length"))
+                .hasSize(1);
+        assertThat(code).noneMatch(instruction -> instruction.endsWith(".referenceColumn"));
+        var loop = code.subList(head, backEdge);
+        assertThat(loop).noneMatch(instruction -> instruction.startsWith("INVOKE"));
+        assertThat(loop).contains("FALOAD", "IINC");
+        assertThat(code).noneMatch(instruction -> instruction.contains("PinStack"));
+    }
+
+    /// A loop over a module variable whose body calls a function protects it, after recording the pin stack's
+    /// depth, and unwinds to that depth after the loop.
+    @Test
+    void aProtectedLoopRecordsTheDepthAndUnwindsAfterIt() {
+        var code = instructions(codeOf("""
+                var items = [1, 2];
+                fn grow(n: i32) { items.add(n); }
+                fn f() { for item in items { grow(item); } }
+                """, false));
+
+        var head = code.indexOf("IF_ICMPGE");
+        var depth = code.indexOf("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/PinStack.depth");
+        var protect = code.indexOf("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/PinStack.protect");
+        var unwind = code.indexOf("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/PinStack.unwindTo");
+        assertThat(depth).isNotNegative().isLessThan(protect);
+        assertThat(protect).isLessThan(head);
+        assertThat(unwind).isGreaterThan(head);
+    }
+
     private static CodeModel codeOf(String text, boolean borrowChecks) {
         var settings = borrowChecks ? CompilerSettings.PRODUCTION.withBorrowChecks() : CompilerSettings.PRODUCTION;
         var bytes = compile(text, settings).classes().getFirst().classBytes();

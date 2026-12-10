@@ -1,0 +1,37 @@
+// A 'return' from nested collection loops releases what the loops hold and undoes their protections: the counts
+// stay exact.
+// setup: function check as invariants.check
+var grid = [[1, 2], [3, 4], [5, 6]];
+
+fn find(target: i32) -> i32 {
+    for i, row in grid {
+        let held = row;
+        for value in held {
+            if value == target {
+                return i;
+            }
+            invariants.check();
+        }
+    }
+    return -1;
+}
+
+fn firstOfMade() -> i32 {
+    for row in make() {
+        for value in row {
+            return value;
+        }
+    }
+    return 0;
+}
+
+fn make() -> List<List<i32>> {
+    return [[7], [8]];
+}
+
+print(find(4)); // expect: 1
+print(find(9)); // expect: -1
+print(firstOfMade()); // expect: 7
+grid.add([0]);
+print(grid.length); // expect: 4
+invariants.check();

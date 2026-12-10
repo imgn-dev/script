@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ModuleSizeCheckTest {
@@ -55,6 +56,13 @@ class ModuleSizeCheckTest {
             struct Wide { a: i32, b: f32, c: string, d: bool }
             enum Event { Miss(i32), Hit { at: f32, by: string }, Idle }
             fn made(n: i32) -> Wide { return Wide { a: n, b: f32(n), c: "${n}", d: n > 0 }; }
+            """;
+
+    /// What the loop cases iterate besides parameters: a module variable a function changes, and fresh lists.
+    private static final String LOOP_DECLARATIONS = """
+            var cells = [1, 2];
+            fn grow() -> i32 { cells.add(3); return 0; }
+            fn grid() -> List<List<i32>> { return [[1, 2], [3]]; }
             """;
 
     /// The nodes with the largest code: the estimate must still cover the real code of each.
@@ -76,6 +84,47 @@ class ModuleSizeCheckTest {
         var statement = lower(text).statements().getFirst();
 
         assertThat(ModuleSizeCheck.estimateBytes(statement)).isGreaterThanOrEqualTo(initializerCodeLength(text));
+    }
+
+    /// Collection loops (milestone 5 design 5.2), over a struct list whose columns are hoisted, a protected module
+    /// variable, an owned temporary, and nested with exits: the estimate must still cover their real code, with and
+    /// without the borrow checker, whose version checks hold the loop's source.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for i, w in ws { if w.d { s += w.a + i32(w.b) + w.c.length + i; } }                | false",
+                "for i, w in ws { if w.d { s += w.a + i32(w.b) + w.c.length + i; } }                | true",
+                "for c in cells { s += c + grow(); }                                                  | false",
+                "for c in cells { s += c + grow(); }                                                  | true",
+                "for x in grid()[1] { for y in grid()[0] { if x > y { break; } s += y; } continue; } | false",
+                "for x in grid()[1] { for y in grid()[0] { if x > y { break; } s += y; } continue; } | true",
+                "for row in rows { for _, v in row { if v < 0 { return v; } s += v; } }              | false",
+                "for row in rows { for _, v in row { if v < 0 { return v; } s += v; } }              | true",
+            })
+    void theEstimateCoversTheRealCodeOfCollectionLoops(String loop, boolean borrowChecks) {
+        var settings = borrowChecks ? CompilerSettings.PRODUCTION.withBorrowChecks() : CompilerSettings.PRODUCTION;
+        var text = STRUCT_DECLARATIONS + LOOP_DECLARATIONS
+                + "fn f(ws: List<Wide>, rows: List<List<i32>>) -> i32 {\n    var s = 0;\n    " + loop
+                + "\n    return s;\n}\n";
+        var source = new SourceText("test.script", text);
+        var bag = new DiagnosticBag(source);
+        var module =
+                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        assertThat(bag.hasErrors()).as("%s", bag.diagnostics()).isFalse();
+        var lowered = Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), settings);
+        var function = lowered.functions().stream()
+                .filter(candidate -> candidate.symbol().name().equals("f"))
+                .findFirst()
+                .orElseThrow();
+        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY, settings);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(ModuleSizeCheck.estimateBytes(new BoundStatement.BlockStatement(function.body())))
+                .isGreaterThanOrEqualTo(codeLength(model, "f"));
+        assertThat(ModuleSizeCheck.estimateConstantPoolEntries(lowered, GlobalScope.EMPTY.javaClasses()))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
     /// Each module variable adds an initialiser method and a linkage constant to the class: the estimate must still

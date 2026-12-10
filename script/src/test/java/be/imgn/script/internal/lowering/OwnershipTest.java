@@ -342,6 +342,105 @@ class OwnershipTest {
         VmInvariants.check(vm);
     }
 
+    @Test
+    void aLoopOverAParameterTakesNothing() {
+        var calls = runtimeCallsOf("fn f(xs: List<i32>) -> i32 { var n = 0; for x in xs { n += x; } return n; }");
+
+        assertThat(calls).isEmpty();
+    }
+
+    @Test
+    void aLoopOverAModuleVariableIsProtectedWhenItsBodyHasAnEffect() {
+        var calls = runtimeCallsOf("""
+                var log = [1];
+                fn push() { log.add(2); }
+                fn f() { for x in log { push(); } }
+                """);
+
+        assertThat(calls).containsSubsequence("depth", "protect", "unwindTo");
+    }
+
+    @Test
+    void aLoopOverAModuleVariableWhoseBodyHasNoEffectTakesNothing() {
+        var calls = runtimeCallsOf("var log = [1];\nfn f() -> i32 { var n = 0; for x in log { n += x; } return n; }");
+
+        assertThat(calls).doesNotContain("protect", "retain", "release");
+    }
+
+    @Test
+    void aLoopOverAVarLocalIsProtectedOnlyWhenItsBodyChangesTheLocal() {
+        var changing = runtimeCallsOf("fn f() { var xs = [1]; for x in xs { xs.add(x); } }");
+        var reading = runtimeCallsOf("fn f() -> i32 { var xs = [1]; var n = 0; for x in xs { n += x; } return n; }");
+
+        assertThat(changing).containsSubsequence("depth", "protect", "unwindTo");
+        assertThat(reading).doesNotContain("protect");
+    }
+
+    @Test
+    void aLoopOverAnOwnedValueReleasesItAfterTheLoop() {
+        var calls = runtimeCallsOf(MAKE + "fn f() -> i32 { var n = 0; for x in make() { n += x; } return n; }");
+
+        assertThat(calls).doesNotContain("retain", "protect").containsExactly("release");
+    }
+
+    @Test
+    void loopVariablesOfAnUnprotectedLoopAreBorrowed() {
+        var calls = runtimeCallsOf("fn f(rows: List<List<i32>>) -> i32 { var n = 0; "
+                + "for row in rows { for x in row { n += x; } } return n; }");
+
+        assertThat(calls).doesNotContain("retain", "release", "protect");
+    }
+
+    @Test
+    void exitsFromNestedLoopsKeepTheCountsExact() {
+        var vm = vmWith("""
+                var grid = [[1, 2], [3, 4]];
+                fn grow() { grid.add([0]); }
+                export fn find(target: i32) -> i32 {
+                    var steps = 0;
+                    for i, row in grid {
+                        let held = [row];
+                        for value in held[0] {
+                            grow();
+                            steps += 1;
+                            if value == target { return i * 100 + steps; }
+                            if value > target { break; }
+                            if value % 2 == 0 { continue; }
+                        }
+                    }
+                    return -steps;
+                }
+                """);
+        var find = vm.function("ownership", "find", IntUnaryOperator.class);
+
+        assertThat(find.applyAsInt(3)).isEqualTo(103);
+        VmInvariants.check(vm);
+        assertThat(find.applyAsInt(9)).isEqualTo(-7);
+        VmInvariants.check(vm);
+        assertThat(find.applyAsInt(0)).isEqualTo(203);
+        VmInvariants.check(vm);
+    }
+
+    @Test
+    void aLoopOverATemporaryKeepsItsElementWhileItsSourceChanges() {
+        var vm = vmWith("""
+                var source = [[1, 2, 3]];
+                fn snapshot() -> List<List<i32>> { return source; }
+                export fn sum(n: i32) -> i32 {
+                    var total = 0;
+                    for value in snapshot()[0] {
+                        source[0].add(n);
+                        total += value;
+                    }
+                    return total + source[0].length;
+                }
+                """);
+        var sum = vm.function("ownership", "sum", IntUnaryOperator.class);
+
+        assertThat(sum.applyAsInt(5)).isEqualTo(12);
+        VmInvariants.check(vm);
+    }
+
     private static Vm vmWith(String text) {
         var vm = Engine.create().newVm(_ -> {});
         vm.load(Source.of("ownership.script", text));

@@ -272,6 +272,12 @@ public final class ClassInitialisationProbe {
                     // warm-up: collection-option
                     print(match grid.get(0) { Some(row) if row.length > 5 => 0, Some(row) => row.length, None => 0 });
                     print(if let Some(bag) = bags.removeLast() { bag.n } else { 0 });
+                    // warm-up: snapshot-loop
+                    var looped = 0;
+                    for i, row in copied { looped += row.length + i; }
+                    for cell in cells { looped += cell + grown(); }
+                    for value in nested()[1] { looped += value; }
+                    print(looped);
                 }
                 if path == 2 { print(holding(grid)); }
                 if path == 3 { print(host.nothing()); }

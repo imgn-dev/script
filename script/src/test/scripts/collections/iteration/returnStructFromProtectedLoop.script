@@ -1,0 +1,27 @@
+// A struct returned from inside a loop that protects its source: the exit unwinds the protection before the
+// return writes the registers (the runner checks their discipline and the pin stack).
+struct Hit { at: vec2, damage: f32, by: string }
+
+var hits = [Hit { at: vec2(1.0, 2.0), damage: 3.0, by: "a" }, Hit { at: vec2(4.0, 5.0), damage: 6.0, by: "b" }];
+
+fn record(hit: Hit) {
+    hits.add(hit);
+}
+
+fn strongest(minimum: f32) -> Hit {
+    for i, hit in hits {
+        record(Hit { at: hit.at, damage: 0.0, by: "copy" });
+        let held = [hit.by];
+        for by in held {
+            if hit.damage > minimum {
+                return Hit { at: hit.at * 2.0, damage: hit.damage + f32(i), by: by };
+            }
+        }
+    }
+    return Hit { at: vec2(0.0, 0.0), damage: -1.0, by: "none" };
+}
+
+let found = strongest(4.0);
+print("${found.at} ${found.damage} ${found.by}"); // expect: vec2(8.0, 10.0) 7.0 b
+let missing = strongest(10.0);
+print("${missing.damage} ${missing.by} ${hits.length}"); // expect: -1.0 none 8

@@ -67,6 +67,10 @@ final class StackDepthWalker {
             case BoundStatement.If ifStatement -> arms(ifStatement.arms(), ifStatement.elseBlock(), pending);
             case BoundStatement.BlockStatement block -> block(block.block(), pending);
             case BoundStatement.Loop loop -> loop(loop, pending);
+            case BoundStatement.CollectionLoop loop -> {
+                needy(pending, loop);
+                block(loop.body(), pending);
+            }
             case BoundStatement.Jump jump -> {
                 if (jump instanceof BoundStatement.Return returned) {
                     optional(returned.value(), pending);
@@ -77,7 +81,8 @@ final class StackDepthWalker {
                     BoundStatement.Discard _,
                     BoundStatement.MatchStatement _,
                     BoundStatement.While _,
-                    BoundStatement.For _ -> violations.add("not lowered: " + statement);
+                    BoundStatement.For _,
+                    BoundStatement.CollectionFor _ -> violations.add("not lowered: " + statement);
         }
     }
 

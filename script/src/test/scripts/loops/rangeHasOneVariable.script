@@ -1,0 +1,4 @@
+// A range has one loop variable: the index form 'for i, e in c' is for arrays and lists.
+for i, j in 0..3 { // expect error E0287: a range has one loop variable
+    print(j);
+}

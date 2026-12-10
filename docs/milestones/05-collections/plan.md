@@ -648,15 +648,16 @@ a loop without `var` outside any `for var`, hoisting, loop and index variables, 
 **Classes.**
 
 - `internal.syntax`: `Statement.ForStatement` carries the loop variables of 1.5 (an optional index name, the element
-  name, `_`); `Parser` parses them (`var` still E0102).
+  name, `_`, as `LoopName`s); `Parser` parses them (`var` still E0102).
 - `internal.semantics`: `StatementBinder` binds each form (E0228 for other values, E0287 `a range has one loop
   variable`), a bound `BoundStatement.CollectionFor`; a new `LoopConflicts` for W0007 (the path comparison of 3.1 rule
-  7, with `Protections`' change set).
-- `internal.lowering`: the lowered `CollectionLoop` (an immutable local or an owned value takes nothing, the owned one
-  released at the exits; otherwise `protect` when R3 protects it; hoisting the used columns and the length; loop
-  variables copied per iteration, borrowed); loop exits unwinding to the recorded depth (rule 4); `NeedyNodes` and
-  `Spiller` treat the loop as needy.
-- `internal.codegen`: a `CollectionLoopEmitter`; `LocalVariableTable` entries for the loop variables.
+  7, with `Protections`' change set; amendment 33).
+- `internal.lowering`: `CollectionLoops` lowers to `CollectionLoop` (amendments 29, 30): an immutable local or an
+  owned value takes nothing, the owned one released at the exits; otherwise `protect` when R3 protects it; hoisting
+  the used columns and the length; loop variables copied per iteration, borrowed; loop exits unwinding to the
+  recorded depth (rule 4); `NeedyNodes` and `Spiller` treat the loop as needy.
+- `internal.codegen`: a `CollectionLoopEmitter`, hoisting through `EmissionContext` (amendment 31);
+  `LocalVariableTable` entries for the loop variables.
 - Warm-up path: `snapshot-loop` (over a local, a protected module variable and an owned temporary).
 
 **Tests.**
@@ -671,9 +672,10 @@ a loop without `var` outside any `for var`, hoisting, loop and index variables, 
   - `collections/iteration/`: every form without `var` over empty and non-empty arrays and lists, `_`, index
     variables, `break`/`continue`/`return` out of nested collection loops, snapshot loops whose collection changes
     (rule 6), loop variables holding nested collections, loops over temporaries (`for e in make()[0]`, followed by a
-    change of the source), E0228, E0287 (range form), W0007 (`for e in list { list.add(e); }`); `notYetIterable`
-    deleted.
-  - `traps/`: a trap inside a protected loop over a module variable, followed by a section that changes its length.
+    change of the source), E0228, E0287 (range form, in `loops/`: amendment 32), W0007
+    (`for e in list { list.add(e); }`); `notYetIterable` deleted.
+  - `traps/`: a trap inside a protected loop over a module variable (the change of its length after it is a Java
+    test: amendment 34).
   - `loops/forOverNonRange`'s comment (12.3).
 
 **Diagnostics:** E0287 (range form), W0007; E0228's description. **Documents.** `docs/DIAGNOSTICS.md`; suite README.
@@ -1260,3 +1262,41 @@ index `docs/design/README.md` (titles and milestone tags).
     (language 11.2), so E0279 for a value holding a collection is shown on `Some([1])`
     (`snippets/optionOfListSnippetValue`). Design 2.6's row for interpolation and `==` has no compound case: both
     stay rejected on values holding collections until step 9.
+29. **Step 5: nodes and classes.** `Statement.ForStatement` carries an optional index `LoopName` and an element
+    `LoopName`, whose `null` name is `_`. A collection loop binds to `BoundStatement.CollectionFor` and lowers to
+    `BoundStatement.CollectionLoop` (the storage local, the counter, the body with the element copies first); both
+    are `Looping`, so labels, exits, `NeedyNodes`, `Spiller`'s rebuild and the walkers treat them as loops. The
+    lowering is a class of its own, `CollectionLoops`, owned by `CollectionLowering` beside the element reads it
+    reuses (`value`, `columnRead`).
+30. **Step 5: what a loop takes.** An owned value is iterated through its owner local, which the loop's frame
+    releases. A borrowed value read straight from a local that only its declaration assigns (`let`, parameter, loop
+    variable, hidden or owned local) is iterated through that local; any other borrowed value that R3 does not
+    protect is read into an uncounted hidden `storage` local. R3's tests are `Protections.bodyChanges` (any change
+    rooted at the `var` local, at any field) and `Protections.bodyHasEffect` (a store outside the function's locals,
+    a call, an interpolation, a compound `==`) for a module variable. With the borrow checker on, every borrowed
+    source goes through `OwnershipFrames.capture`, protected or not, so that its version is checked at the frame's
+    end.
+31. **Step 5: hoisting.** `CollectionLoopEmitter` finds the `ColumnRead`s of the loop's storage local at its counter
+    (`hoistedColumns`), reads each column accessor once into a slot it reserves (`LocalSlots.reserve`), before the
+    length, and registers them in `EmissionContext` (`hoistColumns`, `restoreColumns`), so that
+    `CollectionEmitter.emitColumnRead` loads the hoisted column in place of the accessor call. Only the element's
+    scalars the lowered body reads are copied, a lowered `match`'s scrutinee included. `CodeSizeEstimate` weighs a
+    loop as 40 bytes and each hoisted column as 16; `ModuleSizeCheck` counts two slots per loop and one per hoisted
+    column, and the counter's `LocalVariableTable` entry.
+32. **Step 5: ranges.** `for i, j in 0..3` is E0287 `a range has one loop variable`, reported by the binder, so
+    `syntax/forTwoVariables.script` (E0102) moves to `loops/rangeHasOneVariable.script`, which is where the step's
+    E0287 script lives, rather than in `collections/iteration/`. A range loop whose variable is `_` counts with a
+    hidden local named `index`.
+33. **Step 5: W0007.** The message's second argument is the changed place, written as its root, its fields and the
+    source text of its indices (`values[i]`, `bag.items`). Two indices are the same when they are the same integer
+    literal or the same local that only its declaration assigns; a `var` local index is never the same. The changes
+    compared are assignments (local and module variable), compound assignments, field and element stores, and
+    changing methods; a change through a called function is not seen. Nested loops over the same place find the
+    same change, so it is reported once per place and change (`DiagnosticBag.reportOnce`).
+34. **Step 5: tests not written as the step lists them.** The suite allows nothing after `expect trap`, so
+    `traps/trapInProtectedLoop` ends at its trap, whose exact counts and pin stack the runner checks; a later change
+    of the list's length is `CountErrorTest.anErrorInsideAProtectedLoopLeavesCountsNeverTooLow`, after an `Error`.
+    `RegisterDisciplineTest` gains no case: the suite checks the discipline on every class it compiles, and
+    `collections/iteration/returnStructFromProtectedLoop` returns a struct out of a protected loop and a nested
+    loop. Design 3.3's `removeAt(i)` case waits for `removeAt` (step 7); `CheckerTest` shows W0007 for
+    `removeLast`.

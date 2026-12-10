@@ -1,0 +1,12 @@
+// A loop over the empty literal, or over a field holding a default '[]', iterates the immortal empty storage.
+struct Bag { items: List<string> = [] }
+
+let bag = Bag {};
+for item in bag.items {
+    print(item);
+}
+var count = 0;
+for _ in bag.items {
+    count += 1;
+}
+print(count); // expect: 0

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.lowering;
 
+import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
@@ -100,6 +101,24 @@ final class Protections {
         return finder.found;
     }
 
+    /// Returns whether `body`, the body of a loop, changes the local `variable`: assigns it, or changes a place rooted
+    /// at it, at any depth.
+    static boolean bodyChanges(BoundBlock body, LocalVariable variable) {
+        var finder = new ChangeFinder(variable);
+        finder.walker.walk(new BoundStatement.BlockStatement(body));
+        return finder.found;
+    }
+
+    /// Returns whether `body`, the body of a loop, may have an effect on a place that is not one of its function's
+    /// locals (milestone 4 design 7.5 rule 1): a call of any kind, which may run script code, a changing method, an
+    /// interpolation or an equality that may call script code, or a store into a module, global or Java variable or
+    /// field, or into a field or an element of one.
+    static boolean bodyHasEffect(BoundBlock body) {
+        var finder = new EffectFinder();
+        finder.walker.walk(new BoundStatement.BlockStatement(body));
+        return finder.found;
+    }
+
     /// Returns the local at the root of `place`, if it is one.
     static @Nullable LocalVariable rootLocal(FieldPlace.PlaceRoot root) {
         return root instanceof FieldPlace.PlaceRoot.LocalRoot(var local) ? local : null;
@@ -138,6 +157,36 @@ final class Protections {
 
         private boolean changes(ElementPlace place) {
             return rootLocal(place.root()) == variable;
+        }
+    }
+
+    /// Walks a bound tree and records whether it may have an effect outside its function's locals.
+    private static final class EffectFinder {
+
+        private final BoundTreeWalker walker = new BoundTreeWalker(this::visit, this::visit);
+        private boolean found;
+
+        private void visit(BoundStatement statement) {
+            found |= switch (statement) {
+                case BoundStatement.ModuleVariableStore _,
+                        BoundStatement.GlobalVariableStore _,
+                        BoundStatement.JavaFieldStore _ -> true;
+                case BoundStatement.FieldStore store -> rootLocal(store.place().root()) == null;
+                case BoundStatement.ElementStore store ->
+                    rootLocal(store.place().root()) == null;
+                default -> false;
+            };
+        }
+
+        private void visit(BoundExpression expression) {
+            found |= switch (expression) {
+                case BoundExpression.Invocation _,
+                        BoundExpression.Interpolation _,
+                        BoundExpression.CompoundEquality _ -> true;
+                case BoundExpression.CollectionChange change ->
+                    rootLocal(change.place().root()) == null;
+                default -> false;
+            };
         }
     }
 }

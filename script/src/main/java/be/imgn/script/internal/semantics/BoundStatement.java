@@ -521,6 +521,47 @@ public sealed interface BoundStatement {
         }
     }
 
+    /// `for element in collection { body }` or `for index, element in collection { body }` over an array or a list
+    /// (milestone 5 design 1.5), which lowering turns into a [CollectionLoop]. The collection is evaluated
+    /// once; the loop iterates the value it has then (design 3.1 rule 6). It completes normally when its
+    /// collection does, since the collection may be empty.
+    ///
+    /// @param index the index variable, or `null` when the loop has none or names it `_`
+    /// @param element the element variable, or `null` when the loop names it `_`
+    record CollectionFor(
+            LoopTarget target,
+            @Nullable LocalVariable index,
+            @Nullable LocalVariable element,
+            BoundExpression collection,
+            BoundBlock body,
+            SourceSpan span)
+            implements Looping {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(collection);
+        }
+    }
+
+    /// The counted loop over the elements of a storage that a [CollectionFor] becomes (milestone 5 design 5.2), which
+    /// only lowering creates: `index` runs from 0 to the storage's length, read once, and the body reads the
+    /// element's scalars through the [BoundExpression.ColumnRead]s of `storage` at `index`, whose columns are
+    /// fetched once, before the first iteration. Nothing changes the storage while the loop runs: lowering holds it
+    /// in an immutable local, an owned value or a protection. `continue` goes to the increment of `index`.
+    ///
+    /// @param storage the local holding the storage, which the loop never assigns
+    /// @param index the index, the script's index variable or a hidden local, which only the loop assigns
+    record CollectionLoop(
+            LoopTarget target, LocalVariable storage, LocalVariable index, BoundBlock body, SourceSpan span)
+            implements Looping {
+
+        /// The loop ends when its index reaches the length, whatever its body does.
+        @Override
+        public boolean completesNormally() {
+            return true;
+        }
+    }
+
     /// `return;` or `return value;`.
     record Return(@Nullable BoundExpression value, SourceSpan span) implements Jump {}
 

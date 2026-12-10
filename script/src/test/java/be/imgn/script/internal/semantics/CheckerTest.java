@@ -1543,6 +1543,85 @@ class CheckerTest {
                         tuple("W0006", "'assigned' holds a Result that is never read; its error is ignored"));
     }
 
+    @Test
+    void aLoopOverACollectionBindsItsIndexAndElement() {
+        var module = check("fn f(xs: Array<f32>) { for i, x in xs { print(f32(i) + x); } for _, x in xs { } }");
+
+        assertThat(diagnostics).isEmpty();
+        var loop = (BoundStatement.CollectionFor)
+                module.functions().getFirst().body().statements().getFirst();
+        assertThat(requireNonNull(loop.index()).type()).isEqualTo(BuiltinType.I32);
+        assertThat(requireNonNull(loop.element()).type()).isEqualTo(BuiltinType.F32);
+        var second = (BoundStatement.CollectionFor)
+                module.functions().getFirst().body().statements().get(1);
+        assertThat(second.index()).isNull();
+    }
+
+    @Test
+    void aRangeHasOneLoopVariable() {
+        check("for i, j in 0..3 { print(j); }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple("E0287", "a range has one loop variable"));
+    }
+
+    /// W0007's path comparison (milestone 5 design 3.1 rule 7): a change of the loop's place, of a place on its path
+    /// or inside it is reported; another field, an index that may differ, or another variable is not.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for e in xs { xs.add(e); }                     | xs",
+                "for e in xs { xs = [e]; }                      | xs",
+                "for e in xs { xs[0] = e; }                     | xs[0]",
+                "for e in xs { xs[0] += e; }                    | xs[0]",
+                "for e in xs { ys.add(e); }                     | ''",
+                "for e in grid[0] { grid[0].add(e); }           | grid[0]",
+                "for e in grid[0] { grid[1].add(e); }           | ''",
+                "for e in grid[0] { grid = []; }                | grid",
+                "for e in grid[0] { grid[0][1] = e; }           | grid[0][1]",
+                "for e in grid[k] { grid[k].add(e); }           | grid[k]",
+                "for e in grid[j] { grid[j].add(e); }           | ''",
+                "for e in grid[j] { grid[0].add(e); }           | ''",
+                "for e in bag.items { bag.items.add(e); }       | bag.items",
+                "for e in bag.items { bag.n = e; }              | ''",
+                "for e in bag.items { bag = Bag { items: [], n: 0 }; } | bag",
+                "for e in bags[0].items { bags[0].n = e; }      | ''",
+                "for e in bags[0].items { bags.removeLast(); }  | bags",
+                "for e in shared { shared.add(e); }             | shared",
+                "for e in shared { if e > 0 { shared[0] = e; } } | shared[0]",
+                "for e in xs { for f in xs { xs.add(f); } }     | xs",
+            })
+    void aChangeOfTheIteratedPlaceIsW0007(String loop, String changed) {
+        check("""
+                struct Bag { items: List<i32>, n: i32 }
+                var shared = [1];
+                fn f(k: i32) {
+                    var xs = [1];
+                    var ys = [1];
+                    var grid = [[1], [2]];
+                    var bag = Bag { items: [1], n: 0 };
+                    var bags = [bag];
+                    var j = 0;
+                    %s
+                }
+                """.formatted(loop));
+
+        var warnings = diagnostics.stream()
+                .filter(diagnostic -> diagnostic.code().equals("W0007"))
+                .map(Diagnostic::message)
+                .toList();
+        if (changed.isEmpty()) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            var iterated = loop.substring("for e in ".length(), loop.indexOf(" {"));
+            assertThat(warnings)
+                    .containsExactly("the loop iterates the value '" + iterated + "' had when it began, and its body "
+                            + "changes '" + changed + "': write 'for var' to change elements in place");
+        }
+    }
+
     private BoundModule check(String text) {
         return check(text, GlobalScope.EMPTY);
     }

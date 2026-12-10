@@ -52,11 +52,18 @@ final class CollectionEmitter {
         RuntimeReferences.invokeStatic(context.code(), CompilerRuntime.COLUMN_STORAGE_CREATE);
     }
 
-    /// Emits the read of one scalar of an element: the column, then the index, checked if it comes from the script,
-    /// then the array load, a tag masked and a reference cast to its class.
+    /// Emits the read of one scalar of an element: the column, loaded from its local when a collection loop hoisted
+    /// it, then the index, checked if it comes from the script, then the array load, a tag masked and a reference
+    /// cast to its class.
     void emitColumnRead(BoundExpression.ColumnRead read) {
         var code = context.code();
-        emitColumnAndIndex(read.storage(), read.column(), read.index(), read.checksIndex());
+        var hoisted = context.hoistedColumn(read.storage(), read.column());
+        if (hoisted == EmissionContext.NOT_HOISTED) {
+            emitColumn(read.storage(), read.column());
+        } else {
+            code.aload(hoisted);
+        }
+        emitIndex(read.storage(), read.index(), read.checksIndex());
         // Stack: column, index.
         var kind = read.column().kind();
         code.arrayLoad(arrayKindOf(kind));
@@ -91,13 +98,24 @@ final class CollectionEmitter {
         code.arrayStore(arrayKindOf(write.column().kind()));
     }
 
-    /// Pushes the column `column` of `storage`, then `index`, checked by `checkIndex` when `checks`.
+    /// Pushes the column `column` of `storage`, then `index`.
     private void emitColumnAndIndex(
             BoundExpression storage, BoundExpression.ColumnAccess column, BoundExpression index, boolean checks) {
+        emitColumn(storage, column);
+        emitIndex(storage, index, checks);
+    }
+
+    /// Pushes the column `column` of `storage`, fetched by its accessor.
+    private void emitColumn(BoundExpression storage, BoundExpression.ColumnAccess column) {
         var code = context.code();
         expressions.emit(storage);
         code.loadConstant(column.number());
         RuntimeReferences.invokeVirtual(code, accessorOf(column.kind()));
+    }
+
+    /// Pushes `index`, checked against the length of `storage` by `checkIndex` when `checks`.
+    private void emitIndex(BoundExpression storage, BoundExpression index, boolean checks) {
+        var code = context.code();
         if (checks) {
             expressions.emit(storage);
             expressions.emit(index);
@@ -108,7 +126,8 @@ final class CollectionEmitter {
         }
     }
 
-    private static CompilerRuntime.RuntimeMember accessorOf(ColumnKind kind) {
+    /// Returns the accessor of the columns of `kind`.
+    static CompilerRuntime.RuntimeMember accessorOf(ColumnKind kind) {
         return switch (kind) {
             case TAG -> CompilerRuntime.COLUMN_STORAGE_TAG_COLUMN;
             case BOOL -> CompilerRuntime.COLUMN_STORAGE_BOOL_COLUMN;

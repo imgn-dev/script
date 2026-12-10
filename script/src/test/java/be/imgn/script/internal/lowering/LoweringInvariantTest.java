@@ -285,12 +285,13 @@ class LoweringInvariantTest {
                 case BoundStatement.Return returned -> optionalTop(returned.value());
                 case BoundStatement.BlockStatement block -> block(block.block());
                 case BoundStatement.If ifStatement -> arms(ifStatement.arms(), ifStatement.elseBlock());
-                case BoundStatement.Loop loop -> loop(loop);
+                case BoundStatement.Loop _, BoundStatement.CollectionLoop _ -> loop((BoundStatement.Looping) statement);
                 case BoundStatement.Break _, BoundStatement.Continue _ -> {
                     // No expression.
                 }
                 case BoundStatement.While _,
                         BoundStatement.For _,
+                        BoundStatement.CollectionFor _,
                         BoundStatement.FieldStore _,
                         BoundStatement.ElementStore _,
                         BoundStatement.Discard _,
@@ -311,7 +312,12 @@ class LoweringInvariantTest {
             }
         }
 
-        private void loop(BoundStatement.Loop loop) {
+        private void loop(BoundStatement.Looping looping) {
+            if (looping instanceof BoundStatement.CollectionLoop collectionLoop) {
+                block(collectionLoop.body());
+                return;
+            }
+            var loop = (BoundStatement.Loop) looping;
             var condition = loop.condition();
             if (condition != null) {
                 operand(condition);

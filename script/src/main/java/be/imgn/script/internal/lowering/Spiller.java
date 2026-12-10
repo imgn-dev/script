@@ -248,8 +248,13 @@ final class Spiller {
 
     /// A loop's body and step are statement lists of their own. A condition holding a needy node is evaluated
     /// before every iteration, so its spilled statements become the first statements of a loop without
-    /// condition, followed by `if !condition { break; }`: `continue` runs the step and comes back to them.
+    /// condition, followed by `if !condition { break; }`: `continue` runs the step and comes back to them. A
+    /// collection loop has no condition to spill.
     private static BoundStatement lowerLoop(BoundStatement.Looping looping) {
+        if (looping instanceof BoundStatement.CollectionLoop loop) {
+            var body = lowerBlock(loop.body());
+            return new BoundStatement.CollectionLoop(loop.target(), loop.storage(), loop.index(), body, loop.span());
+        }
         if (!(looping instanceof BoundStatement.Loop loop)) {
             throw notLowered(looping);
         }

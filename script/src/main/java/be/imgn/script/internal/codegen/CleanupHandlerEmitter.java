@@ -90,7 +90,7 @@ final class CleanupHandlerEmitter {
 
     /// Returns the pool slots that a `break` or `continue` of `loop` releases: those of the counted locals its
     /// condition, body or step declares, and of the owned values it assigns, which all live inside the loop.
-    static List<Integer> slotsLeftBy(LocalSlots slots, BoundStatement.Loop loop) {
+    static List<Integer> slotsLeftBy(LocalSlots slots, BoundStatement.Looping loop) {
         var walked = new LoopLocals();
         walked.walker.walk(loop);
         var released = new ArrayList<Integer>();

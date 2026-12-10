@@ -277,6 +277,19 @@ final class RuntimeWarmUp {
             // warm-up: collection-option
             print(match grid.get(0) { Some(row) if row.length > 5 => 0, Some(row) => row.length, None => 0 });
             print(if let Some(bag) = bags.removeLast() { bag.n } else { 0 });
+            // warm-up: snapshot-loop
+            fn summed(rows: List<List<i32>>) -> i32 {
+                var sum = 0;
+                for i, row in rows { sum += row.length + i; }
+                for value in nested()[1] { sum += value; }
+                return sum;
+            }
+            fn scanned() -> i32 {
+                var sum = 0;
+                for cell in cells { sum += cell + grown(); }
+                return sum;
+            }
+            print(summed(grid) + scanned());
             // warm-up: trap-with-counted-locals
             fn held(rows: List<List<i32>>, n: i32) -> i32 {
                 var local = rows;

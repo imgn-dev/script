@@ -124,13 +124,18 @@ public enum DiagnosticCode {
     NEVER_TYPE_NOT_INFERRED(
             "E0282", "the type of '%s' cannot be inferred: its initialiser never completes; write the variable's type"),
     CHANGE_NEEDS_PLACE("E0284", "%s, so it needs a variable or field that can be assigned"),
+    WRONG_LOOP_VARIABLES("E0287", "%s"),
     NOT_INDEXABLE("E0288", "cannot index a value of type '%s'"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),
     UNREACHABLE_PATTERN("W0004", "unreachable pattern"),
     BINDING_LOOKS_LIKE_CONSTANT("W0005", "'%s' binds a new name here; %s"),
-    UNREAD_RESULT("W0006", "'%s' holds a Result that is never read; its error is ignored");
+    UNREAD_RESULT("W0006", "'%s' holds a Result that is never read; its error is ignored"),
+    SNAPSHOT_LOOP_CHANGED(
+            "W0007",
+            "the loop iterates the value '%s' had when it began, and its body changes '%s': "
+                    + "write 'for var' to change elements in place");
 
     private final String code;
     private final String messageTemplate;

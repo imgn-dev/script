@@ -437,7 +437,8 @@ let r = 0..10;
 
 ### E0228
 
-`cannot iterate over a value of type 'string'`: in this milestone a `for` loop iterates an `i32` range only.
+`cannot iterate over a value of type 'string'`: a `for` loop iterates an `i32` range, an array or a list; a string,
+a struct or any other value has nothing to iterate.
 
 ### E0229
 
@@ -1063,6 +1064,15 @@ fn make() -> List<i32> { return [1]; }
 make().add(2);
 ```
 
+### E0287
+
+`a range has one loop variable`: a loop over a range has its counter as its one variable; only arrays and lists also
+have an index variable, as in `for i, e in list`.
+
+```
+for i, j in 0..3 { }
+```
+
 ### E0288
 
 `cannot index a value of type 'string'`: `[...]` after a value reads one of its elements, and only arrays and lists
@@ -1122,6 +1132,22 @@ ignore the error on purpose.
 
 ```
 let place = quests.find("dragon");
+```
+
+### W0007
+
+`the loop iterates the value 'items' had when it began, and its body changes 'items': write 'for var' to change
+elements in place`: a loop without `var` iterates a snapshot of its collection, the value it had when the loop began,
+so a change its body makes to the collection is not seen by the loop, and the change copies the collection once per
+loop. The warning is reported at each change, in the body, of the loop's place, of a place on its path or of a place
+inside it: the same variable and, where both name them, the same fields and the same indices (the same integer
+literal, or the same local that cannot be assigned). Changes through a called function are not seen. The second
+name is the changed place. An index variable that stands for the old value is a mistake too: removing an element by
+it removes the wrong one once an earlier element was removed.
+
+```
+var items = [1, 2];
+for item in items { items.add(item); }
 ```
 
 ## Retired codes

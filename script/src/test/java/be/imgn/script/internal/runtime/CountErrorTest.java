@@ -194,6 +194,54 @@ class CountErrorTest {
         assertThat(retains[0]).isGreaterThanOrEqualTo(3);
     }
 
+    /// An `Error` inside a loop that protects the module variable it iterates crosses the frames without unwinding
+    /// the protection's count: the host entry pops the pin stack and marks the counts dirty, the next call recounts
+    /// them, and its change of the list's length copies nothing.
+    @Test
+    void anErrorInsideAProtectedLoopLeavesCountsNeverTooLow() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.defineFunction("host.overflow", IntSupplier.class, CountErrorTest::overflow);
+        vm.load(Source.of("loops.script", """
+                var items = [1, 2, 3];
+                fn grow() { items.add(0); }
+                export fn overflowing() -> i32 {
+                    var sum = 0;
+                    for item in items {
+                        grow();
+                        sum += item + host.overflow();
+                    }
+                    return sum;
+                }
+                export fn change(n: i32) -> i32 {
+                    items.add(n);
+                    return items.length;
+                }
+                """));
+        var overflowing = vm.function("loops", "overflowing", IntSupplier.class);
+        var change = vm.function("loops", "change", IntUnaryOperator.class);
+
+        assertThatThrownBy(overflowing::getAsInt)
+                .isInstanceOfSatisfying(
+                        ScriptTrap.class, trap -> assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED));
+        assertThat(VmInvariants.countsDirty(vm)).isTrue();
+        VmInvariants.check(vm);
+
+        var copies = new int[1];
+        RuntimeHooks.install(point -> {
+            if (point.equals(RuntimeHooks.COPY)) {
+                copies[0]++;
+            }
+        });
+        try {
+            assertThat(change.applyAsInt(5)).isEqualTo(5);
+        } finally {
+            RuntimeHooks.remove();
+        }
+        assertThat(VmInvariants.countsDirty(vm)).isFalse();
+        assertThat(copies[0]).isZero();
+        VmInvariants.check(vm);
+    }
+
     /// The host function `host.overflow`, which throws the error of a too deep recursion.
     private static int overflow() {
         throw new StackOverflowError("injected");

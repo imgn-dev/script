@@ -198,8 +198,15 @@ public final class ModuleSizeCheck {
             case BoundStatement.VariableDeclaration declaration -> slotSize(declaration.variable());
             case BoundStatement.MaterialisedCall call -> targetSlots(call.targets());
             case BoundStatement.LoweredMatch match -> matchSlots(match);
+            case BoundStatement.CollectionLoop loop -> collectionLoopSlots(loop);
             default -> 0;
         };
+    }
+
+    /// Returns the slots of the locals a collection loop declares: its index, its length and the columns it hoists
+    /// (milestone 5 design 5.2).
+    private static long collectionLoopSlots(BoundStatement.CollectionLoop loop) {
+        return 2L + CollectionLoopEmitter.hoistedColumns(loop).size();
     }
 
     /// Returns the slots of `targets`, the locals of a materialised call.
@@ -430,6 +437,7 @@ public final class ModuleSizeCheck {
                 case BoundStatement.RegisterWrite _ -> usesRegisters = true;
                 case BoundStatement.MaterialisedCall call -> collectMaterialised(call);
                 case BoundStatement.LoweredMatch match -> collectMatch(match);
+                case BoundStatement.CollectionLoop loop -> addLocal(loop.index());
                 default -> {
                     // Other statements add no entries of their own.
                 }

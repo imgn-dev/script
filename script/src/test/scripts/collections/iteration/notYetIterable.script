@@ -1,9 +1,0 @@
-// Loops over collections come later in this milestone: a 'for' over a list is still an error. The function never
-// runs.
-fn total(values: List<i32>) -> i32 {
-    var sum = 0;
-    for value in values { // expect error E0228: cannot iterate over a value of type 'List<i32>'
-        sum += value;
-    }
-    return sum;
-}

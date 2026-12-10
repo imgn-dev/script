@@ -194,6 +194,11 @@ final class BindingContext {
         diagnostics.report(code, span, arguments);
     }
 
+    /// Reports a diagnostic unless the same one was reported at the same place already.
+    void reportOnce(DiagnosticCode code, SourceSpan span, Object... arguments) {
+        diagnostics.reportOnce(code, span, arguments);
+    }
+
     /// Returns the source text `span` covers, for a diagnostic that quotes it.
     String sourceText(SourceSpan span) {
         return diagnostics.textOf(span);

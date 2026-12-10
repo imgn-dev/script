@@ -41,7 +41,8 @@ import org.jspecify.annotations.Nullable;
 /// Rewrites a checked module into the constructs the code generator emits (design 9.3):
 ///
 /// - a `while` becomes a [BoundStatement.Loop], without a condition when the condition is a constant `true`;
-/// - a `for` becomes a block that declares its variables and runs a [BoundStatement.Loop];
+/// - a `for` over a range becomes a block that declares its variables and runs a [BoundStatement.Loop], and one
+///   over an array or a list a block that holds its collection and runs a [BoundStatement.CollectionLoop];
 /// - a compound assignment `x op= e`, of a local, a module or a global variable, becomes the assignment
 ///   `x = x op e`, and one of a Java field stores its receiver in a hidden variable first, so that it is evaluated
 ///   once;
@@ -518,7 +519,9 @@ public final class Lowerer {
                         whileLoop.target(), condition, body, List.of(), completesNormally, whileLoop.span());
             }
             case BoundStatement.For forLoop -> lowerFor(forLoop);
+            case BoundStatement.CollectionFor forLoop -> lowerCollectionFor(forLoop);
             case BoundStatement.Loop lowered -> lowered;
+            case BoundStatement.CollectionLoop lowered -> lowered;
         };
     }
 
@@ -566,6 +569,13 @@ public final class Lowerer {
             statements.add(new BoundStatement.Loop(target, condition, body, List.of(increment), true, span));
         }
         return new BoundStatement.BlockStatement(new BoundBlock(statements, null, true, span));
+    }
+
+    /// Lowers a loop over an array or a list ([CollectionLoops]) into a block.
+    private BoundStatement lowerCollectionFor(BoundStatement.CollectionFor forLoop) {
+        var statements = collections.loops().lower(forLoop);
+        var completes = Completion.endsNormally(statements);
+        return new BoundStatement.BlockStatement(new BoundBlock(statements, null, completes, forLoop.span()));
     }
 
     /// Lowers the condition of a `while` in an operation frame of its own, which ends at each test: what the

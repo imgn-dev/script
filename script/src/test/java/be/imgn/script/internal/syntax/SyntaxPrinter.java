@@ -82,7 +82,7 @@ final class SyntaxPrinter {
             case Statement.WhileStatement whileStatement ->
                 "while " + print(whileStatement.condition()) + " " + print(whileStatement.body());
             case Statement.ForStatement forStatement ->
-                "for " + forStatement.variableName() + " in " + print(forStatement.iterable()) + " "
+                "for " + printLoopNames(forStatement) + " in " + print(forStatement.iterable()) + " "
                         + print(forStatement.body());
             case Statement.BreakStatement _, Statement.ContinueStatement _, Statement.ReturnStatement _ ->
                 printJump(statement);
@@ -356,5 +356,16 @@ final class SyntaxPrinter {
             case ErrorExpression _ -> "<error>";
             default -> throw new IllegalArgumentException("printed by print: " + expression);
         };
+    }
+
+    private static String printLoopNames(Statement.ForStatement forStatement) {
+        var element = printLoopName(forStatement.element());
+        var index = forStatement.index();
+        return index == null ? element : printLoopName(index) + ", " + element;
+    }
+
+    private static String printLoopName(Statement.LoopName name) {
+        var text = name.name();
+        return text == null ? "_" : text;
     }
 }

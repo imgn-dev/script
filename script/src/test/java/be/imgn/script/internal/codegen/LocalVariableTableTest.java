@@ -81,6 +81,32 @@ class LocalVariableTableTest {
         assertThat(name.startPc() + name.length()).isEqualTo(codeLength);
     }
 
+    /// The variables of a loop over a list (milestone 5 design 5.2): the index variable is the loop's counter, and
+    /// the element's scalars that the body reads have entries named as M4 names them; the storage, the length and
+    /// the hoisted columns have none.
+    @Test
+    void theVariablesOfACollectionLoopHaveEntries() {
+        var result = Compiler.compile(Source.of("test.script", """
+                        struct Vec { x: f32, y: f32 }
+                        fn g(points: List<Vec>) -> f32 {
+                            var sum = 0.0;
+                            for i, point in points { sum += point.x * f32(i); }
+                            return sum;
+                        }
+                        """), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var method = ClassFile.of().parse(result.classes().getFirst().classBytes()).methods().stream()
+                .filter(candidate -> candidate.methodName().equalsString("g"))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(localVariables(method))
+                .extracting(
+                        entry -> entry.name().stringValue() + " " + entry.type().stringValue())
+                .containsExactlyInAnyOrder(
+                        "points Lbe/imgn/script/internal/runtime/support/ColumnStorage;", "sum F", "i I", "point$x F");
+    }
+
     private static LocalVariableInfo entry(List<LocalVariableInfo> entries, String name) {
         return entries.stream()
                 .filter(entry -> entry.name().stringValue().equals(name))

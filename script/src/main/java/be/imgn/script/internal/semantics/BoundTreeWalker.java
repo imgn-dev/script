@@ -156,6 +156,11 @@ public final class BoundTreeWalker {
                     walk(step);
                 }
             }
+            case BoundStatement.CollectionFor forLoop -> {
+                walk(forLoop.collection());
+                walk(forLoop.body());
+            }
+            case BoundStatement.CollectionLoop loop -> walk(loop.body());
         }
     }
 

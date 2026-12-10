@@ -4,6 +4,7 @@ import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -88,6 +89,14 @@ final class LocalSlots {
         if (variable.kind() == LocalKind.PIN_DEPTH) {
             blocks.element().pinDepths().add(slot);
         }
+        return slot;
+    }
+
+    /// Allocates a slot of `kind` in the innermost block for a value the emitter holds itself, which no variable
+    /// names and the `LocalVariableTable` leaves out: a collection loop's length or a column it hoists.
+    int reserve(TypeKind kind) {
+        var slot = nextSlot;
+        nextSlot += kind.slotSize();
         return slot;
     }
 

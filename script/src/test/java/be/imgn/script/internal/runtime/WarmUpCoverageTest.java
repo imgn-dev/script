@@ -61,7 +61,8 @@ class WarmUpCoverageTest {
             "collection-module-variable",
             "trap-with-counted-locals",
             "collection-in-compound",
-            "collection-option");
+            "collection-option",
+            "snapshot-loop");
 
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 

@@ -1,0 +1,20 @@
+// A loop iterates the value its collection had when it began: adding to the module variable it iterates, directly
+// or through a call, changes the variable, not what the loop sees. The first change copies the list once.
+// setup: function check as invariants.check
+var log = [1, 2];
+
+fn push(value: i32) {
+    log.add(value);
+}
+
+for entry in log {
+    push(entry * 10);
+    invariants.check();
+}
+print(log.length); // expect: 4
+for entry in log {
+    log.add(entry); // expect warning W0007: the loop iterates the value 'log' had when it began, and its body changes 'log': write 'for var' to change elements in place
+}
+print(log.length); // expect: 8
+print(log[7]); // expect: 20
+invariants.check();

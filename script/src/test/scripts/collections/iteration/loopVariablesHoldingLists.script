@@ -1,0 +1,23 @@
+// A loop variable holding a nested list is a copy of the element made at the start of its iteration: changing
+// the outer list during the loop leaves it as it was (design 3.3, the 'inner' case without 'for var').
+// setup: function check as invariants.check
+var lists = [[1], [2, 2]];
+for inner in lists {
+    lists[0].add(9); // expect warning W0007: the loop iterates the value 'lists' had when it began, and its body changes 'lists[0]': write 'for var' to change elements in place
+    print(inner.length);
+    invariants.check();
+}
+// expect: 1
+// expect: 2
+print(lists[0].length); // expect: 3
+for inner in lists {
+    for value in inner {
+        print(value);
+    }
+}
+// expect: 1
+// expect: 9
+// expect: 9
+// expect: 2
+// expect: 2
+invariants.check();

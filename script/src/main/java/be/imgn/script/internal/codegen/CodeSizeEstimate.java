@@ -212,6 +212,16 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// and its `tableswitch`, at most 20 bytes besides its entries (four bytes each, counted with the leaves).
     private static final int SHARED_GUARD_BYTES = 24;
 
+    /// The bytes a collection loop (milestone 5 design 5.2) emits besides its body and its hoisted columns: the
+    /// read of the length (a wide `aload`, `invokevirtual`, a wide `istore`: 11 bytes), the start of the index (a
+    /// one-byte constant and a wide `istore`: 5), the test at its head (two wide `iload`s and `if_icmpge`: 11) and
+    /// the increment and back edge (a wide `iinc` and `goto`: 9), 36 bytes in all. Its code holds jumps.
+    private static final int COLLECTION_LOOP_BYTES = 40;
+
+    /// The bytes of each column a collection loop hoists: a wide `aload` of the storage, the column's number (at most
+    /// three bytes), the accessor's `invokevirtual` and a wide `astore`, 14 bytes.
+    private static final int HOISTED_COLUMN_BYTES = 16;
+
     /// Returns the estimate of the code of `statement`.
     static CodeSizeEstimate of(BoundStatement statement) {
         var weigher = new Weigher();
@@ -280,6 +290,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
                 MAPPED_HANDLER_ALLOWANCE
                         + MATERIALISED_SCALAR_BYTES * call.targets().size();
             case BoundStatement.LoweredMatch match -> matchBytes(match);
+            case BoundStatement.CollectionLoop loop ->
+                COLLECTION_LOOP_BYTES
+                        + HOISTED_COLUMN_BYTES
+                                * CollectionLoopEmitter.hoistedColumns(loop).size();
             default -> BYTES_PER_NODE;
         };
     }

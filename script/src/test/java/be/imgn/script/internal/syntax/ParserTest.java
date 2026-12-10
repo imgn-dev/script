@@ -265,6 +265,11 @@ class ParserTest {
                 "for i in 0..10 { print(i); } ~ for i in (0 .. 10) {print(i);}",
                 "for i in a + 1..=b * 2 { } ~ for i in ((a + 1) ..= (b * 2)) {}",
                 "for i in (0..n) { } ~ for i in [(0 .. n)] {}",
+                "for e in items { print(e); } ~ for e in items {print(e);}",
+                "for i, e in items { } ~ for i, e in items {}",
+                "for _, e in a.b { } ~ for _, e in a.b {}",
+                "for i, _ in make() { } ~ for i, _ in make() {}",
+                "for _ in 0..3 { } ~ for _ in (0 .. 3) {}",
                 "while true { break; } ~ while true {break;}",
                 "while true { continue; } ~ while true {continue;}",
                 "let r = 0..1 < 2; ~ let r = ((0 .. 1) < 2);",
@@ -669,6 +674,20 @@ class ParserTest {
         parse("for var i in 0..2 { }");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an identifier, found 'var'");
+    }
+
+    @Test
+    void varBeforeTheElementOfAnIndexedLoopIsNotYetParsed() {
+        parse("for i, var e in items { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an identifier, found 'var'");
+    }
+
+    @Test
+    void aForLoopTakesAtMostTwoNames() {
+        parse("for i, j, e in items { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected 'in', found ','");
     }
 
     @Test
