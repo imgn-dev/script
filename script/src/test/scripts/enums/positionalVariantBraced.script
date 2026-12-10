@@ -1,0 +1,3 @@
+// A variant with positional fields is constructed like a call, not with braces.
+enum Outcome { Heal(i32), Miss }
+let o = Outcome.Heal { amount: 5 }; // expect error E0278: variant 'Heal' has positional fields; write 'Outcome.Heal(...)'

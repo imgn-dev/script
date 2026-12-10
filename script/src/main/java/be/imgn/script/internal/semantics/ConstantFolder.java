@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -17,9 +18,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and
 /// operators; from milestone 4 (design 1.8), also of constructions of structs whose values are constant expressions
-/// or `null` (for a nullable field), and of field reads of constant structs. A struct value folds into a
-/// [BoundExpression.CompoundConstant], one value per scalar. Operators, methods and `==` on structs are not
-/// constant.
+/// or `null` (for a nullable field), of variants of sum types whose values are constant expressions, and of field
+/// reads of constant structs. A struct or sum type value folds into a [BoundExpression.CompoundConstant], one value
+/// per scalar. Operators, methods and `==` on structs and sum types are not constant.
 ///
 /// All string work, and every scalar of a struct value it builds or copies, is charged to one [FoldingBudget] per
 /// compilation, shared by every fold.
@@ -135,6 +136,11 @@ final class ConstantFolder {
                     requireConstantFieldValue(value.value());
                 }
             }
+            case BoundExpression.VariantConstruction construction -> {
+                for (var value : construction.values()) {
+                    requireConstantFieldValue(value.value());
+                }
+            }
             case BoundExpression.FieldRead read -> {
                 requireConstant(read.target());
                 if (!Layouts.isCompound(read.type()) && !SCALAR_CONSTANT_TYPES.contains(read.type())) {
@@ -164,6 +170,7 @@ final class ConstantFolder {
         return switch (compound) {
             case BoundExpression.CompoundConstant constant -> constant;
             case BoundExpression.StructConstruction construction -> evaluateConstruction(construction);
+            case BoundExpression.VariantConstruction construction -> evaluateVariant(construction);
             case BoundExpression.FieldRead read -> evaluateFieldRead(read);
             case BoundExpression.CompoundEquality equality ->
                 throw new FoldingFailure(Reason.NOT_CONSTANT, equality.span(), 0);
@@ -193,6 +200,36 @@ final class ConstantFolder {
         }
         chargeScalars(scalars.size(), construction.span());
         return new BoundExpression.CompoundConstant(type, scalars, construction.span());
+    }
+
+    /// Folds a variant of a sum type (design 1.8): its tag, then the values in written order, each placed at its
+    /// field's slots, and the neutral value of their kind (`0`, `0.0f` or `null`) in the slots the variant does not
+    /// use (design 7.1), charged to the budget one unit per scalar of the sum type.
+    private BoundExpression.CompoundConstant evaluateVariant(BoundExpression.VariantConstruction construction) {
+        var type = construction.type();
+        var scalars = new ArrayList<@Nullable Object>();
+        for (var scalar : layouts.layoutOf(type).scalars()) {
+            scalars.add(neutralValueOf(scalar.kind()));
+        }
+        scalars.set(0, construction.tag());
+        for (var value : construction.values()) {
+            var slots = layouts.fieldSlots(type, construction.tag(), construction.fieldIndexOf(value.field()));
+            var fieldScalars = scalarsOf(value.value(), value.field().type());
+            for (var index = 0; index < fieldScalars.size(); index++) {
+                scalars.set(slots.get(index), fieldScalars.get(index));
+            }
+        }
+        chargeScalars(scalars.size(), construction.span());
+        return new BoundExpression.CompoundConstant(type, scalars, construction.span());
+    }
+
+    /// Returns the value a slot of kind `kind` holds when its variant does not use it (design 7.1).
+    private static @Nullable Object neutralValueOf(ScalarKind kind) {
+        return switch (kind) {
+            case INT -> 0;
+            case FLOAT -> 0.0f;
+            case REFERENCE -> null;
+        };
     }
 
     /// Returns the scalars of `value`, the value of a field of type `type` in a construction: `null` for the `null`

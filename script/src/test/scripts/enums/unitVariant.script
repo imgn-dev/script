@@ -1,0 +1,5 @@
+// A unit variant is a value of its sum type, written through the enum: equal to itself, not to another variant.
+enum Direction { North, South }
+let heading = Direction.North;
+print(heading == Direction.North); // expect: true
+print(heading == Direction.South); // expect: false

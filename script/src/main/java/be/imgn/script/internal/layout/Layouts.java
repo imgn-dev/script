@@ -68,15 +68,7 @@ public final class Layouts {
     private Layout computeLayout(Type type) {
         return switch (type) {
             case StructType struct -> structLayout(struct);
-            case SumType sum -> sumLayout(type, variantsOf(sum));
-            case OptionType(var valueType) ->
-                sumLayout(type, List.of(new VariantShape("Some", 0, List.of(valueType)), VariantShape.unit("None", 1)));
-            case ResultType(var valueType, var errorType) ->
-                sumLayout(
-                        type,
-                        List.of(
-                                new VariantShape("Ok", 0, List.of(valueType)),
-                                new VariantShape("Err", 1, List.of(errorType))));
+            case SumType _, OptionType _, ResultType _ -> sumLayout(type, variantsOf(type));
             case BuiltinType.UNIT -> new Layout(type, List.of(), List.of());
             default -> new Layout(type, List.of(scalarOf(type)), List.of());
         };
@@ -107,6 +99,31 @@ public final class Layouts {
             }
         }
         return new Layout(struct, scalars, List.of());
+    }
+
+    /// Returns the slots, in the layout of `type`, a sum type, an `Option` or a `Result`, that hold the scalars of
+    /// field `fieldIndex` of its variant of tag `tag`, in their order.
+    public List<Integer> fieldSlots(Type type, int tag, int fieldIndex) {
+        var fieldTypes = variantsOf(type).get(tag).fieldTypes();
+        var offset = 0;
+        for (var index = 0; index < fieldIndex; index++) {
+            offset += layoutOf(fieldTypes.get(index)).scalarCount();
+        }
+        var count = layoutOf(fieldTypes.get(fieldIndex)).scalarCount();
+        return layoutOf(type).variants().get(tag).slots().subList(offset, offset + count);
+    }
+
+    /// Returns the variants of `type`, a sum type, an `Option` (`Some(T) | None`) or a `Result` (`Ok(T) | Err(E)`), in
+    /// tag order.
+    private static List<VariantShape> variantsOf(Type type) {
+        return switch (type) {
+            case SumType sum -> variantsOf(sum);
+            case OptionType(var valueType) ->
+                List.of(new VariantShape("Some", 0, List.of(valueType)), VariantShape.unit("None", 1));
+            case ResultType(var valueType, var errorType) ->
+                List.of(new VariantShape("Ok", 0, List.of(valueType)), new VariantShape("Err", 1, List.of(errorType)));
+            default -> throw new IllegalArgumentException("not a sum type: " + type.displayName());
+        };
     }
 
     private static List<VariantShape> variantsOf(SumType sum) {

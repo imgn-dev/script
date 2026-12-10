@@ -18,8 +18,8 @@ public final class ExpressionCompletion {
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
-                    BoundExpression.Lowered _,
                     BoundExpression.ErrorExpression _ -> true;
+            case BoundExpression.Lowered lowered -> allCompleteNormally(Operands.of(lowered));
             case BoundExpression.Operation operation -> operationCompletesNormally(operation);
             case BoundExpression.Invocation invocation -> allCompleteNormally(Operands.of(invocation));
             case BoundExpression.JavaFieldRead read -> allCompleteNormally(Operands.of(read));

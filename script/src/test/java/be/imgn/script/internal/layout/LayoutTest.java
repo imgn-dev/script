@@ -27,9 +27,9 @@ import be.imgn.script.internal.semantics.SumTypeSymbol;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.semantics.TypeFixtures;
 import be.imgn.script.internal.semantics.TypeOrigin;
-import be.imgn.script.internal.semantics.VariantForm;
 import be.imgn.script.internal.semantics.VariantSymbol;
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.VariantForm;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
@@ -308,6 +308,56 @@ class LayoutTest {
                         new LinkageRequest.ModuleVariable("player$position$x", BuiltinType.F32),
                         new LinkageRequest.ModuleVariable("player$position$y", BuiltinType.F32),
                         new LinkageRequest.ModuleVariable("player$hp", BuiltinType.I32));
+    }
+
+    /// The example of design 7.1, parsed, with a `string` as the monster: the tag, then the `int` pool, then the
+    /// reference pool, each variant's fields at their pool slots.
+    @Test
+    void aCompilationRecordsTheLayoutsOfItsSumTypesAsDesign71Tabulates() {
+        var text = """
+                enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss, Taunt(string) }
+                struct Turn { outcome: Outcome, round: i32 }
+                """;
+
+        var result = Compiler.compile(Source.of("game.script", text), "game", GlobalScope.EMPTY);
+
+        assertThat(result.diagnostics()).isEmpty();
+        assertThat(result.layouts()).extracting(LayoutDescription::typeName).containsExactly("Outcome", "Turn");
+        assertThat(result.layouts().getFirst().variants())
+                .containsExactly(
+                        new VariantDescription(
+                                "Hit",
+                                0,
+                                List.of(
+                                        new FieldDescription("damage", List.of(1)),
+                                        new FieldDescription("critical", List.of(2)))),
+                        new VariantDescription("Heal", 1, List.of(new FieldDescription("0", List.of(1)))),
+                        new VariantDescription("Miss", 2, List.of()),
+                        new VariantDescription("Taunt", 3, List.of(new FieldDescription("0", List.of(3)))));
+        assertThat(result.layouts().getLast().fields())
+                .containsExactly(
+                        new FieldDescription("outcome", List.of(0, 1, 2, 3)),
+                        new FieldDescription("round", List.of(4)));
+    }
+
+    @Test
+    void theSlotsOfAVariantsFieldFollowItsEarlierFieldsScalars() {
+        var line = struct("Line", field("from", BuiltinType.F32), field("to", BuiltinType.F32));
+        var symbol = new SumTypeSymbol("Shape", ORIGIN, SPAN);
+        symbol.defineVariants(List.of(
+                new VariantSymbol("Dot", 0, VariantForm.POSITIONAL, List.of(field("0", BuiltinType.F32)), SPAN),
+                new VariantSymbol(
+                        "Segment",
+                        1,
+                        VariantForm.POSITIONAL,
+                        List.of(field("0", line), field("1", BuiltinType.STRING), field("2", BuiltinType.F32)),
+                        SPAN)));
+        var shape = new SumType(symbol);
+
+        assertThat(layouts.fieldSlots(shape, 1, 0)).containsExactly(1, 2);
+        assertThat(layouts.fieldSlots(shape, 1, 1)).containsExactly(4);
+        assertThat(layouts.fieldSlots(shape, 1, 2)).containsExactly(3);
+        assertThat(layouts.fieldSlots(shape, 0, 0)).containsExactly(1);
     }
 
     @Test

@@ -386,6 +386,91 @@ class ParserTest {
         assertThat(snippet.body().trailingExpression()).isNotNull();
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "enum Direction { North, South } ~ enum Direction {North, South}",
+                "enum Direction { North, South, } ~ enum Direction {North, South}",
+                "enum Outcome { Hit { damage: i32, critical: bool, }, Heal(i32), Miss } ~ "
+                        + "enum Outcome {Hit {damage: i32, critical: bool}, Heal(i32), Miss}",
+                "enum Shape { Rectangle(f32, f32,), Named(string?, Option<i32>) } ~ "
+                        + "enum Shape {Rectangle(f32, f32), Named(string?, Option<i32>)}",
+                "enum Outcome { Miss fn isMiss(self) -> bool { return true; } } ~ "
+                        + "enum Outcome {Miss fn isMiss(self) -> bool {return true;}}",
+                "enum Outcome { Miss, fn isMiss(self) -> bool { return true; } } ~ "
+                        + "enum Outcome {Miss fn isMiss(self) -> bool {return true;}}"
+            })
+    void enumsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void aPositionalFieldIsNamedByItsPositionAndSpansItsType() {
+        var module = parse("enum Shape { Rectangle(f32, string?) }");
+
+        var variant = ((EnumDeclaration) module.items().getFirst()).variants().getFirst();
+        assertThat(variant.form()).isEqualTo(VariantForm.POSITIONAL);
+        assertThat(variant.fields()).extracting(FieldDeclaration::name).containsExactly("0", "1");
+        assertThat(variant.fields().get(1).nameSpan())
+                .isEqualTo(variant.fields().get(1).type().span());
+    }
+
+    @Test
+    void anEnumWithoutVariantsIsReportedAndKept() {
+        var module = parse("enum Empty { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("'Empty' needs at least one variant");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("enum Empty {}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "enum E { A, B { } } print(1); ~ expected an identifier, found '}'",
+                "enum E { A, B() } print(1); ~ expected an identifier, found ')'",
+                "enum E { A, B { x: i32 = 1 } } print(1); ~ expected '}', found '='"
+            })
+    void aVariantWithASyntaxErrorKeepsTheEnumBrokenWithTheVariantsBeforeIt(String source, String message) {
+        var module = parse(source);
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly(message);
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("enum E {A} <broken>");
+    }
+
+    @Test
+    void anEnumMissingItsClosingBraceEndsBeforeTheNextDeclaration() {
+        var module = parse("enum E { A\nenum F { B }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '}', found 'enum'");
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void anExportedEnumIsReportedAndKept() {
+        var module = parse("export enum E { A }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("enum E {A}");
+    }
+
+    @Test
+    void anEnumInABlockIsReportedAndSkipped() {
+        var module = parse("{ enum E { A, B } print(1); }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("types can only be declared at the top level of a module");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("{print(1);}");
+    }
+
     @Test
     void aStructWithoutFieldsIsReportedAndKept() {
         var module = parse("struct Empty { }");

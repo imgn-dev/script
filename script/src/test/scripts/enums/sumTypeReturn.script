@@ -1,0 +1,23 @@
+// A sum type value crosses a return through the return registers, with every kind of slot: int, float and
+// reference, a null one included.
+enum Loot { Coins(i32), Gem { weight: f32, name: string }, Owner(Hero), Nothing }
+
+fn pick(index: i32, hero: Hero) -> Loot {
+    if index == 0 {
+        return Loot.Coins(25);
+    }
+    if index == 1 {
+        return Loot.Gem { weight: 0.5, name: "ruby" };
+    }
+    if index == 2 {
+        return Loot.Owner(hero);
+    }
+    return Loot.Nothing;
+}
+
+let hero = new Hero("Aria");
+print(pick(0, hero) == Loot.Coins(25)); // expect: true
+print(pick(1, hero) == Loot.Gem { weight: 0.5, name: "ruby" }); // expect: true
+print(pick(2, hero) == Loot.Owner(hero)); // expect: true
+print(pick(2, hero) == Loot.Owner(new Hero("Aria"))); // expect: false
+print(pick(3, hero) == Loot.Nothing); // expect: true

@@ -6,10 +6,12 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import java.lang.classfile.Label;
+import java.lang.classfile.instruction.SwitchCase;
+import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// Emits blocks, `if` and loops, as statements and as values.
+/// Emits blocks, `if` and loops, as statements and as values, and the switches of lowering (milestone 4 design 7.5).
 ///
 /// Emission follows the completion information of the bound tree (design 9.3): after a block that cannot complete
 /// normally no jump is emitted, and a loop's exit label is bound only when the loop can complete normally. So the
@@ -37,6 +39,36 @@ final class ControlFlowEmitter {
             expressions.emit(value);
         }
         context.slots().exitBlock();
+    }
+
+    /// Emits a switch value as a `tableswitch` on its selector: each case but the last has its label, and the last
+    /// is the default, so that no path of the switch is dead code. Each case leaves its value on the stack and
+    /// jumps to the end, but the last, which falls through to it.
+    void emitSwitch(BoundExpression.SwitchValue switchValue) {
+        var code = context.code();
+        var cases = switchValue.cases();
+        var lastIndex = cases.size() - 1;
+        var labels = new ArrayList<Label>();
+        var switchCases = new ArrayList<SwitchCase>();
+        for (var index = 0; index < lastIndex; index++) {
+            var label = code.newLabel();
+            labels.add(label);
+            switchCases.add(SwitchCase.of(index, label));
+        }
+        var lastCase = code.newLabel();
+        labels.add(lastCase);
+        var end = code.newLabel();
+        expressions.emit(switchValue.selector());
+        // Stack: selector, which the switch consumes; each case then pushes its value.
+        code.tableswitch(0, lastIndex - 1, lastCase, switchCases);
+        for (var index = 0; index <= lastIndex; index++) {
+            code.labelBinding(labels.get(index));
+            expressions.emit(cases.get(index));
+            if (index < lastIndex) {
+                code.goto_(end);
+            }
+        }
+        code.labelBinding(end);
     }
 
     /// Emits an `if` statement, or an `if` value when `elseBlock` is present and the blocks have values.

@@ -21,9 +21,6 @@ import org.jspecify.annotations.Nullable;
 /// reported about an expression of the error type (as an operand, a printed value, a callee or an initialiser).
 final class ExpressionBinder {
 
-    /// How diagnostics describe the name of a struct: `'Point' is a struct, not a value`.
-    static final String STRUCT_DESCRIPTION = "a struct";
-
     /// The name of the built-in `print` function.
     private static final String PRINT_FUNCTION_NAME = "print";
 
@@ -41,6 +38,7 @@ final class ExpressionBinder {
     private final JavaMemberBinder javaMembers;
     private final JavaValueChecks javaValues;
     private final StructBinder structs;
+    private final VariantBinder variants;
     private final ConstantResolution constantResolution;
 
     ExpressionBinder(BindingContext context) {
@@ -51,6 +49,7 @@ final class ExpressionBinder {
         this.javaMembers = new JavaMemberBinder(context, this);
         this.javaValues = new JavaValueChecks(context);
         this.structs = new StructBinder(context, this);
+        this.variants = new VariantBinder(context, this);
         this.constantResolution = new ConstantResolution(context, this);
     }
 
@@ -72,6 +71,10 @@ final class ExpressionBinder {
 
     StructBinder structs() {
         return structs;
+    }
+
+    VariantBinder variants() {
+        return variants;
     }
 
     /// Returns the resolution that folds the top-level constants and the fields' defaults on demand.
@@ -136,7 +139,7 @@ final class ExpressionBinder {
 
     /// Binds a string with interpolations. A part is converted with the rules of `string(...)` (design 6.5), so a
     /// part without a value, or of a type without a text form (a Java reference, `string?` included: milestone 3
-    /// design 3.3; a struct without `toString`: milestone 4 design 1.5), is reported.
+    /// design 3.3; a struct or sum type without `toString`: milestone 4 design 1.5), is reported.
     private BoundExpression bindInterpolation(Expression.InterpolatedString interpolated) {
         var parts = new ArrayList<BoundExpression>();
         var valid = true;
@@ -157,10 +160,11 @@ final class ExpressionBinder {
                 : new BoundExpression.ErrorExpression(interpolated.span());
     }
 
-    /// Returns `value`, or the call of its `toString` when it is a struct value that has one (milestone 4 design
-    /// 1.5), so that `print`, `string(...)` and interpolation give its text form.
+    /// Returns `value`, or the call of its `toString` when it is a value of a struct or a sum type that has one
+    /// (milestone 4 design 1.5), so that `print`, `string(...)` and interpolation give its text form.
     private BoundExpression withTextForm(BoundExpression value) {
-        if (value.type() instanceof StructType type) {
+        var type = TypeSymbol.of(value.type());
+        if (type != null) {
             var textForm = structs.textFormOf(value, type);
             if (textForm != null) {
                 return textForm;
@@ -308,8 +312,8 @@ final class ExpressionBinder {
                 context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
                 yield new BoundExpression.ErrorExpression(name.span());
             }
-            case StructSymbol _ -> {
-                context.report(DiagnosticCode.NOT_A_VALUE, name.span(), name.name(), STRUCT_DESCRIPTION);
+            case TypeSymbol type -> {
+                context.report(DiagnosticCode.NOT_A_VALUE, name.span(), name.name(), type.description());
                 yield new BoundExpression.ErrorExpression(name.span());
             }
         };
@@ -402,7 +406,7 @@ final class ExpressionBinder {
         if (left.type().isError() || right.type().isError()) {
             return new BoundExpression.ErrorExpression(binary.span());
         }
-        if (left.type() instanceof StructType || right.type() instanceof StructType) {
+        if (TypeSymbol.of(left.type()) != null || TypeSymbol.of(right.type()) != null) {
             return structs.bindOperation(binary, left, right);
         }
         var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), right.type());

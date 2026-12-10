@@ -1,0 +1,2 @@
+// The predeclared variants cannot name a variant.
+enum Maybe { Some(i32), Nothing } // expect error E0215: 'Some' is a built-in name and cannot be redefined

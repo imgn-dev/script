@@ -221,7 +221,7 @@ final class AssignmentBinder {
         return null;
     }
 
-    /// Reports why a name that is not a variable cannot be assigned: it is a constant, a function, a struct, a
+    /// Reports why a name that is not a variable cannot be assigned: it is a constant, a function, a type, a
     /// predeclared name, or unknown. An erroneous constant was reported already.
     private void reportNotAVariable(@Nullable Symbol symbol, Expression.NameExpression target) {
         var predeclared = PredeclaredNames.lookup(target.name());
@@ -231,8 +231,8 @@ final class AssignmentBinder {
             }
         } else if (symbol instanceof FunctionSymbol) {
             context.reportNotAssignable(target.span(), target.name(), NameKind.FUNCTION.description());
-        } else if (symbol instanceof StructSymbol) {
-            context.reportNotAssignable(target.span(), target.name(), ExpressionBinder.STRUCT_DESCRIPTION);
+        } else if (symbol instanceof TypeSymbol type) {
+            context.reportNotAssignable(target.span(), target.name(), type.description());
         } else if (predeclared == null) {
             context.report(DiagnosticCode.UNKNOWN_NAME, target.span(), target.name());
         } else if (!predeclared.available()) {

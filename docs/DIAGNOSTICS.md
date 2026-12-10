@@ -167,6 +167,12 @@ fn describe(self) -> string { return "nothing"; }
 struct Point { }
 ```
 
+The same holds for a sum type and its variants: `'Outcome' needs at least one variant`.
+
+```
+enum Outcome { }
+```
+
 ## Semantic errors
 
 ### E0201
@@ -190,7 +196,8 @@ a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opa
 
 `'add' expects 2 arguments but got 1`: a call passes one argument per parameter, for `print` (one argument) as
 for the module's functions, the host functions of the global scope, and the Java methods and constructors that have
-one form of that name (`'new Hero' expects 1 argument but got 0`).
+one form of that name (`'new Hero' expects 1 argument but got 0`), and the variants of sum types
+with positional fields (`'Shape.Rectangle' expects 2 arguments but got 1`).
 
 ### E0205
 
@@ -266,13 +273,15 @@ let x = print("hi");
 
 `'x' is already defined in this scope`: a name declared twice in the same block, or by two top-level declarations of a
 module (types, functions, constants and module variables share one namespace), or two members of a struct with the
-same name (its fields and methods share one namespace). An inner block may shadow a name, but not the name of a type
-of the module: no local or parameter may be named like one.
+same name (its fields and methods share one namespace). The same goes for two variants of a sum type, two fields of
+one variant, and a method named like a variant of its sum type. An inner block may shadow a name, but not the name of
+a type of the module: no local or parameter may be named like one.
 
 ### E0215
 
 `'math' is a built-in name and cannot be redefined`: the predeclared names (built-in types, functions, namespaces
-and variants, including those of later milestones) cannot be declared by a script.
+and variants, including those of later milestones) cannot be declared by a script. A variant of a sum type cannot be
+named `Some`, `None`, `Ok` or `Err` either.
 
 ### E0216
 
@@ -386,14 +395,16 @@ member of its subclasses: call it through the class that declares it. An opaque 
 too.
 
 Milestone 4 adds the fields of structs, read with `p.x` and named in constructions: `'Point' has no member 'z'`.
+The members of a sum type are its variants, named through it (`'Outcome' has no member 'Crit'`), and its methods; a
+value of a sum type has no fields to read: `outcome.damage` is `'Outcome' has no member 'damage'`.
 
 ### E0231
 
 `'i32' is a type, not a value`: a type or a namespace used where a value is expected, or assigned. A global namespace
 is named by its path: `'character.current' is a namespace, not a value`. A declared Java class is not a value either:
-`'Monster' is a class, not a value`. Nor is a struct of the module: `'Point' is a struct, not a value`, nor
-one of its methods named through it: `'Money.dollars' is a method, not a value` (a method is called on a value:
-`money.dollars()`).
+`'Monster' is a class, not a value`. Nor is a struct of the module: `'Point' is a struct, not a value`, a sum type:
+`'Outcome' is an enum, not a value`, nor one of their methods named through them: `'Money.dollars' is a method, not a
+value` (a method is called on a value: `money.dollars()`).
 
 ### E0232
 
@@ -670,6 +681,9 @@ fields by value, so a struct that contains itself, directly or through a chain o
 Each cycle is reported once, on the struct declared first among those of the cycle, with the path from it back to
 itself: `'Room' contains itself through 'exit' (Door), then 'room' (Room)`. A struct that contains such a struct is
 not reported again.
+A sum type holds the fields of its variants by value too, and its steps name the variant: `'Tree' contains itself
+through 'Node.1' (Tree)` for a positional field, `'Shape' contains itself through 'Group.inner' (Shape)` for a named
+one.
 
 ```
 struct Node { value: i32, next: Node }
@@ -678,7 +692,9 @@ struct Node { value: i32, next: Node }
 ### E0258
 
 `'Wide' has too many values: 128, the limit is 127`: a struct holds at most 127 values, counting the values of the
-structs it contains (a `Segment` of two `Point`s of two `f32` holds four).
+structs it contains (a `Segment` of two `Point`s of two `f32` holds four). A sum type holds its tag and the slots its
+variants share ([design 7.1 of milestone 4](milestones/04-data-types/design.md)), and has at most 256 variants:
+`'Big' has too many variants: 257, the limit is 256`.
 
 ### E0259
 
@@ -722,6 +738,17 @@ struct Point {
 
 ```
 fn f(p: Point<i32>) { }
+```
+
+### E0278
+
+`variant 'Hit' has named fields; write 'Outcome.Hit { ... }'`: a variant is constructed in the form it is declared
+with: braces for named fields, parentheses for positional fields (`variant 'Heal' has positional fields; write
+'Outcome.Heal(...)'`), and nothing for a unit variant (`variant 'Miss' has no fields; write 'Outcome.Miss'`).
+
+```
+enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+let o = Outcome.Hit(12);
 ```
 
 ### E0280

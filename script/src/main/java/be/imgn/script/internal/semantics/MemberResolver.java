@@ -45,8 +45,9 @@ final class MemberResolver {
             return global;
         }
         var receiver = expressions.bindValue(access.receiver());
-        if (receiver.type() instanceof StructType type) {
-            return expressions.structs().bindFieldRead(receiver, type, access);
+        var declaredType = TypeSymbol.of(receiver.type());
+        if (declaredType != null) {
+            return expressions.structs().bindMember(receiver, declaredType, access);
         }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
@@ -57,8 +58,8 @@ final class MemberResolver {
     /// value (E0231): a method is called on a value of its type (milestone 4 design 1.5).
     private boolean reportedMethodThroughType(Expression.MemberAccess access) {
         if (!(ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name)
-                || !(context.scope().lookup(name.name()) instanceof StructSymbol struct)
-                || struct.method(access.name()) == null) {
+                || !(context.scope().lookup(name.name()) instanceof TypeSymbol type)
+                || type.method(access.name()) == null) {
             return false;
         }
         context.report(
@@ -67,10 +68,15 @@ final class MemberResolver {
     }
 
     /// Binds `receiver.name` used as a value where `receiver` names a type of the module whose method it names
-    /// (E0231), a declared class or a global namespace, or returns `null` if it names none of them.
+    /// (E0231), a sum type whose unit variant it names (milestone 4 design 2.2), a declared class or a global
+    /// namespace, or returns `null` if it names none of them.
     private @Nullable BoundExpression bindGlobalMember(Expression.MemberAccess access) {
         if (reportedMethodThroughType(access)) {
             return new BoundExpression.ErrorExpression(access.span());
+        }
+        var sum = expressions.variants().sumTypeNamedBy(access.receiver());
+        if (sum != null) {
+            return expressions.variants().bindUnit(sum, access);
         }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
@@ -104,14 +110,19 @@ final class MemberResolver {
     }
 
     /// Binds `receiver.name(arguments)` where `receiver` names a type of the module whose method it names (E0231,
-    /// the arguments still bound for their own errors), a declared class or a global namespace, or returns
-    /// `null` if it names none of them.
+    /// the arguments still bound for their own errors), a sum type whose variant with positional fields it names
+    /// (milestone 4 design 2.2), a declared class or a global namespace, or returns `null` if it names none of
+    /// them.
     private @Nullable BoundExpression bindGlobalCall(Expression.MemberAccess access, Expression.CallExpression call) {
         if (reportedMethodThroughType(access)) {
             for (var argument : call.arguments()) {
                 expressions.bindValue(argument);
             }
             return new BoundExpression.ErrorExpression(call.span());
+        }
+        var sum = expressions.variants().sumTypeNamedBy(access.receiver());
+        if (sum != null) {
+            return expressions.variants().bindPositional(sum, access, call);
         }
         var declaredClass = expressions.globalPaths().declaredClass(access.receiver());
         if (declaredClass != null) {
@@ -150,8 +161,9 @@ final class MemberResolver {
         if (isJavaCall) {
             return expressions.javaMembers().bindInstanceCall(receiver, arguments, access, call);
         }
-        if (receiver.type() instanceof StructType type) {
-            return expressions.structs().bindMethodCall(receiver, type, arguments, access, call);
+        var declaredType = TypeSymbol.of(receiver.type());
+        if (declaredType != null) {
+            return expressions.structs().bindMethodCall(receiver, declaredType, arguments, access, call);
         }
         var member = resolveMethod(receiver, access);
         var checked = member == null

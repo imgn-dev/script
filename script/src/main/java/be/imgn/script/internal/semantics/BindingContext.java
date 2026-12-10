@@ -318,7 +318,7 @@ final class BindingContext {
             report(DiagnosticCode.BUILT_IN_NAME_REDEFINED, nameSpan, name);
             return false;
         }
-        if (scope.lookupHere(name) != null || scope.lookup(name) instanceof StructSymbol) {
+        if (scope.lookupHere(name) != null || scope.lookup(name) instanceof TypeSymbol) {
             report(DiagnosticCode.ALREADY_DEFINED, nameSpan, name);
             return false;
         }

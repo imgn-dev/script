@@ -13,7 +13,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// Binds what expressions do with struct values (milestone 4 design 1.2–1.5): constructions, field reads, method
-/// calls, text forms and equality. The places a field assignment stores into are resolved by [AssignmentBinder].
+/// calls, text forms and equality; and the method calls, text forms and equality of sum type values (design 2.3),
+/// whose constructions [VariantBinder] binds. The places a field assignment stores into are resolved by
+/// [AssignmentBinder].
 final class StructBinder {
 
     private final BindingContext context;
@@ -24,21 +26,34 @@ final class StructBinder {
         this.expressions = expressions;
     }
 
-    /// Binds `Path { field: value, ... }`. Every initialiser is bound, in written order, even when the path names
-    /// no struct, so that its own errors are reported.
+    /// Binds `Path { field: value, ... }`: the construction of a struct, or of a variant of a sum type with named
+    /// fields (`Outcome.Hit { ... }`, which [VariantBinder] binds). Every initialiser is bound, in written order,
+    /// even when the path names no struct, so that its own errors are reported.
     BoundExpression bindConstruction(Expression.ConstructionExpression construction) {
+        if (construction.path() instanceof Expression.MemberAccess access) {
+            var sum = expressions.variants().sumTypeNamedBy(access.receiver());
+            if (sum != null) {
+                return expressions.variants().bindConstruction(sum, access, construction);
+            }
+        }
         var type = resolveConstructedType(construction.path());
+        var values = bindInitializers(construction);
+        if (type == null) {
+            return new BoundExpression.ErrorExpression(construction.span());
+        }
+        var fieldValues = bindFieldValues(type.displayName(), type.symbol().fields(), construction, values);
+        return fieldValues == null
+                ? new BoundExpression.ErrorExpression(construction.span())
+                : new BoundExpression.StructConstruction(type, fieldValues, construction.span());
+    }
+
+    /// Binds the initialisers of `construction`, in written order.
+    List<BoundExpression> bindInitializers(Expression.ConstructionExpression construction) {
         var values = new ArrayList<BoundExpression>();
         for (var initializer : construction.initializers()) {
             values.add(expressions.bindValue(valueOf(initializer)));
         }
-        if (type == null) {
-            return new BoundExpression.ErrorExpression(construction.span());
-        }
-        var fieldValues = bindFieldValues(type, construction, values);
-        return fieldValues == null
-                ? new BoundExpression.ErrorExpression(construction.span())
-                : new BoundExpression.StructConstruction(type, fieldValues, construction.span());
+        return values;
     }
 
     /// Returns the expression an initialiser gives its field: its value, or the variable of the field's name for the
@@ -68,12 +83,17 @@ final class StructBinder {
         return null;
     }
 
-    /// Returns the values of the fields of a construction of `type`: the initialisers in written order, each checked
-    /// against its field's type, then the defaults of the omitted fields in declaration order. Returns `null` after
-    /// reporting an unknown field (E0230), a field given twice (E0261) or a missing one (E0260); a value or default
-    /// with an error gives `null` silently.
-    private @Nullable List<BoundFieldValue> bindFieldValues(
-            StructType type, Expression.ConstructionExpression construction, List<BoundExpression> values) {
+    /// Returns the values of the fields of a construction of `typeName`, a struct or a variant whose fields are
+    /// `fields`: the initialisers in written order, `values` once bound, each checked against its field's type,
+    /// then the defaults of the omitted fields in declaration order. Returns `null` after reporting an unknown
+    /// field (E0230), a field given twice (E0261) or a missing one (E0260); a value or default with an error gives
+    /// `null` silently.
+    @Nullable
+    List<BoundFieldValue> bindFieldValues(
+            String typeName,
+            List<FieldSymbol> fields,
+            Expression.ConstructionExpression construction,
+            List<BoundExpression> values) {
         var initializers = construction.initializers();
         var fieldValues = new ArrayList<BoundFieldValue>();
         var given = new HashSet<String>();
@@ -81,13 +101,9 @@ final class StructBinder {
         var allFieldsKnown = true;
         for (var index = 0; index < initializers.size(); index++) {
             var initializer = initializers.get(index);
-            var field = type.symbol().field(initializer.name());
+            var field = fieldNamed(fields, initializer.name());
             if (field == null) {
-                context.report(
-                        DiagnosticCode.MEMBER_NOT_FOUND,
-                        initializer.nameSpan(),
-                        type.displayName(),
-                        initializer.name());
+                context.report(DiagnosticCode.MEMBER_NOT_FOUND, initializer.nameSpan(), typeName, initializer.name());
                 allFieldsKnown = false;
             } else if (!given.add(field.name())) {
                 context.report(DiagnosticCode.FIELD_GIVEN_TWICE, initializer.nameSpan(), initializer.name());
@@ -99,27 +115,42 @@ final class StructBinder {
             }
         }
         // A misspelt field would also be reported as missing: one mistake, one diagnostic.
-        if (!allFieldsKnown || !appendDefaults(type, construction.path().span(), given, fieldValues)) {
+        if (!allFieldsKnown
+                || !appendDefaults(typeName, fields, construction.path().span(), given, fieldValues)) {
             return null;
         }
         return valid ? fieldValues : null;
     }
 
-    /// Appends the defaults of the fields of `type` not `given`, in declaration order, each folded first if it is
-    /// not yet ([ConstantResolution]); returns whether every such field has a default without an error, after
-    /// reporting the first that has none (E0260). A default with an error, or on a cycle of constants and defaults,
-    /// gives `false` silently.
+    /// Returns the field of `fields` named `name`, or `null` if there is none.
+    private static @Nullable FieldSymbol fieldNamed(List<FieldSymbol> fields, String name) {
+        for (var field : fields) {
+            if (field.name().equals(name)) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    /// Appends the defaults of `fields`, the fields of `typeName`, not `given`, in declaration order, each folded
+    /// first if it is not yet ([ConstantResolution]); returns whether every such field has a default without an
+    /// error, after reporting the first that has none (E0260): a variant's fields have none. A default with an
+    /// error, or on a cycle of constants and defaults, gives `false` silently.
     private boolean appendDefaults(
-            StructType type, SourceSpan pathSpan, Set<String> given, List<BoundFieldValue> fieldValues) {
+            String typeName,
+            List<FieldSymbol> fields,
+            SourceSpan pathSpan,
+            Set<String> given,
+            List<BoundFieldValue> fieldValues) {
         var complete = true;
         var missingReported = false;
-        for (var field : type.symbol().fields()) {
+        for (var field : fields) {
             if (given.contains(field.name())) {
                 continue;
             }
             if (!field.hasDefault()) {
                 if (!missingReported) {
-                    context.report(DiagnosticCode.MISSING_FIELD_VALUE, pathSpan, type.displayName(), field.name());
+                    context.report(DiagnosticCode.MISSING_FIELD_VALUE, pathSpan, typeName, field.name());
                     missingReported = true;
                 }
                 complete = false;
@@ -136,9 +167,24 @@ final class StructBinder {
         return complete;
     }
 
+    /// Binds `receiver.name` where `receiver` is a value of a struct or a sum type `type`: the read of a struct's
+    /// field. A method's name without a call is reported (E0207); a sum type has no field (design 2.3), so any
+    /// other name is not a member (E0230).
+    BoundExpression bindMember(BoundExpression receiver, TypeSymbol type, Expression.MemberAccess access) {
+        if (!(type instanceof StructSymbol struct)) {
+            if (type.method(access.name()) == null) {
+                reportNotAMember(type, access);
+            } else {
+                context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), access.name());
+            }
+            return new BoundExpression.ErrorExpression(access.span());
+        }
+        return bindFieldRead(receiver, new StructType(struct), access);
+    }
+
     /// Binds `receiver.name` where `receiver` is a struct value: the read of its field. A method's name without a
     /// call is reported (E0207).
-    BoundExpression bindFieldRead(BoundExpression receiver, StructType type, Expression.MemberAccess access) {
+    private BoundExpression bindFieldRead(BoundExpression receiver, StructType type, Expression.MemberAccess access) {
         if (type.symbol().field(access.name()) == null && type.symbol().method(access.name()) != null) {
             context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), access.name());
             return new BoundExpression.ErrorExpression(access.span());
@@ -154,27 +200,42 @@ final class StructBinder {
     FieldSymbol resolveField(StructType type, Expression.MemberAccess access) {
         var field = type.symbol().field(access.name());
         if (field == null) {
-            context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), type.displayName(), access.name());
+            reportNotAMember(type.symbol(), access);
         }
         return field;
     }
 
-    /// Binds `receiver.name(arguments)` where `receiver` is a struct value (design 1.5): the call of its method,
-    /// with the receiver as `self`, its first argument. A field's value cannot be called (E0208), and any other
-    /// name is not a member (E0230).
+    /// Reports that `access`, called, names no method of `type`: a struct's field, whose value cannot be called
+    /// (E0208), or nothing (E0230).
+    private void reportNotAMethod(TypeSymbol type, Expression.MemberAccess access) {
+        if (!(type instanceof StructSymbol struct)) {
+            reportNotAMember(type, access);
+            return;
+        }
+        var field = resolveField(new StructType(struct), access);
+        if (field != null) {
+            context.report(
+                    DiagnosticCode.NOT_CALLABLE, access.span(), field.type().displayName());
+        }
+    }
+
+    /// Reports that `access` names no member of `type` (E0230).
+    private void reportNotAMember(TypeSymbol type, Expression.MemberAccess access) {
+        context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), type.name(), access.name());
+    }
+
+    /// Binds `receiver.name(arguments)` where `receiver` is a value of a struct or a sum type `type` (design 1.5,
+    /// 2.3): the call of its method, with the receiver as `self`, its first argument. A struct field's value cannot
+    /// be called (E0208), and any other name is not a member (E0230).
     BoundExpression bindMethodCall(
             BoundExpression receiver,
-            StructType type,
+            TypeSymbol type,
             List<BoundExpression> arguments,
             Expression.MemberAccess access,
             Expression.CallExpression call) {
-        var method = type.symbol().method(access.name());
+        var method = type.method(access.name());
         if (method == null) {
-            var field = resolveField(type, access);
-            if (field != null) {
-                context.report(
-                        DiagnosticCode.NOT_CALLABLE, access.span(), field.type().displayName());
-            }
+            reportNotAMethod(type, access);
             return new BoundExpression.ErrorExpression(call.span());
         }
         if (!method.signatureKnown()) {
@@ -190,12 +251,12 @@ final class StructBinder {
         return new BoundExpression.Call(method, checked, call.span());
     }
 
-    /// Returns the text form of `value`, a struct value, as `print`, `string(...)` and interpolation need it
-    /// (design 1.5): the call of its `toString`, an erroneous expression silently when that method is invalid
-    /// (E0268 is reported), or `null` when the struct has none.
+    /// Returns the text form of `value`, a value of a struct or a sum type `type`, as `print`, `string(...)` and
+    /// interpolation need it (design 1.5): the call of its `toString`, an erroneous expression silently when that
+    /// method is invalid (E0268 is reported), or `null` when the type has none.
     @Nullable
-    BoundExpression textFormOf(BoundExpression value, StructType type) {
-        var method = type.symbol().method(TypeDeclarationBinder.TO_STRING);
+    BoundExpression textFormOf(BoundExpression value, TypeSymbol type) {
+        var method = type.method(TypeDeclarationBinder.TO_STRING);
         if (method == null) {
             return null;
         }
@@ -205,8 +266,9 @@ final class StructBinder {
         return new BoundExpression.Call(method, List.of(value), value.span());
     }
 
-    /// Binds `left op right` where an operand is a struct value: `==` and `!=` on two values of one struct type
-    /// compare them field by field (design 1.3); any other operator, or operand types, is reported (E0202).
+    /// Binds `left op right` where an operand is a value of a struct or a sum type: `==` and `!=` on two values of
+    /// one type compare them field by field (design 1.3, 2.3); any other operator, or operand types, is reported
+    /// (E0202).
     BoundExpression bindOperation(Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
         var operator = binary.operator();
         var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;

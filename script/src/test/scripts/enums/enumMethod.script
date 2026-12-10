@@ -1,0 +1,17 @@
+// A sum type has methods, which take 'self'.
+enum Outcome {
+    Hit { damage: i32 },
+    Miss,
+    fn isMiss(self) -> bool {
+        return self == Outcome.Miss;
+    }
+    fn orMiss(self, keep: bool) -> Outcome {
+        if keep {
+            return self;
+        }
+        return Outcome.Miss;
+    }
+}
+print(Outcome.Miss.isMiss()); // expect: true
+print(Outcome.Hit { damage: 2 }.isMiss()); // expect: false
+print(Outcome.Hit { damage: 2 }.orMiss(false).isMiss()); // expect: true

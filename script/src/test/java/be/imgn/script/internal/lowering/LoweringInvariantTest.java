@@ -280,13 +280,13 @@ class LoweringInvariantTest {
                 case BoundExpression.JavaFieldRead read -> Operands.of(read).forEach(this::operand);
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
+                case BoundExpression.Lowered lowered -> Operands.of(lowered).forEach(this::operand);
                 case BoundExpression.Interpolation _, BoundExpression.Compound _ ->
                     violations.add("not lowered: " + expression);
                 case BoundExpression.Literal _,
                         BoundExpression.LocalRead _,
                         BoundExpression.ModuleVariableRead _,
                         BoundExpression.GlobalVariableRead _,
-                        BoundExpression.Lowered _,
                         BoundExpression.ErrorExpression _ -> {
                     // A leaf.
                 }

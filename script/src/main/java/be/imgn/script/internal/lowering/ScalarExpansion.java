@@ -6,7 +6,6 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.ScriptStacks;
-import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
@@ -18,7 +17,6 @@ import be.imgn.script.internal.semantics.FieldPlace;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.LocalVariable;
-import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
@@ -36,11 +34,13 @@ import java.util.Map;
 ///   the local's kind and span, so a hidden local stays hidden; a compound parameter likewise.
 /// - A compound expression becomes an [Expansion]: a read of a local, the reads of its scalar locals; a construction,
 ///   its initialisers in layout order, those that are not pure first stored in hidden locals, in written order,
-///   when the written order differs from the layout order (rule 3); a field read, the slice of its target's scalars;
-///   a struct constant, a literal per scalar (design 1.8).
+///   when the written order differs from the layout order (rule 3), and for a variant, its tag and the neutral value
+///   of every slot it does not use (design 7.1); a field read, the slice of its target's scalars; a struct or sum type
+///   constant, a literal per scalar (design 1.8).
 /// - An operation on compound operands, a call or an equality, gathers their scalars with [ScalarOperands] (rule 1),
 ///   in a value block where the operation stood when operands need hidden locals.
-/// - Equality becomes the comparisons of the scalars, combined with an eager `&`, negated for `!=` (rule 5).
+/// - Equality becomes the comparisons of the scalars, combined with an eager `&`, negated for `!=` (rule 5): for a
+///   sum type, the tags', then those of the variant's slots, chosen by a [BoundExpression.SwitchValue] ([ScalarPairs]).
 /// - Storing a whole value becomes a [BoundStatement.ScalarAssignment] (rule 4), or declarations of the scalar
 ///   locals for a `let`, whose locals no initialiser can read.
 /// - A compound module variable becomes one scalar module variable per scalar, each in a cell of its own
@@ -167,6 +167,7 @@ final class ScalarExpansion {
             case BoundExpression.ModuleVariableRead read ->
                 Expansion.of(moduleVariables.readsOf(read.variable(), read.span()));
             case BoundExpression.StructConstruction construction -> expandConstruction(construction);
+            case BoundExpression.VariantConstruction construction -> expandVariantConstruction(construction);
             case BoundExpression.CompoundConstant constant ->
                 Expansion.of(List.<BoundExpression>copyOf(constant.literals()));
             case BoundExpression.FieldRead read -> expandFieldRead(read);
@@ -329,6 +330,40 @@ final class ScalarExpansion {
                 positions.add(offset + index);
             }
         }
+        return arranged(operands, positions, new BoundExpression[positions.size()]);
+    }
+
+    /// A variant of a sum type: its tag, then its values in written order arranged at their fields' slots, as a
+    /// struct construction arranges its initialisers (rule 3), and every slot the variant does not use written `0`,
+    /// `0.0f` or `null` (design 7.1).
+    private Expansion expandVariantConstruction(BoundExpression.VariantConstruction construction) {
+        var type = construction.type();
+        var span = construction.span();
+        var operands = new ScalarOperands();
+        var positions = new ArrayList<Integer>();
+        for (var value : construction.values()) {
+            var field = value.field();
+            addOperand(operands, value.value(), field.type());
+            positions.addAll(layouts.fieldSlots(type, construction.tag(), construction.fieldIndexOf(field)));
+        }
+        var scalars = layouts.layoutOf(type).scalars();
+        var layoutScalars = new BoundExpression[scalars.size()];
+        layoutScalars[0] = new BoundExpression.IntegerLiteral(construction.tag(), span);
+        for (var index = 1; index < scalars.size(); index++) {
+            layoutScalars[index] = switch (scalars.get(index).kind()) {
+                case INT -> new BoundExpression.IntegerLiteral(0, span);
+                case FLOAT -> new BoundExpression.FloatLiteral(0.0f, span);
+                case REFERENCE -> new BoundExpression.NullLiteral(span);
+            };
+        }
+        return arranged(operands, positions, layoutScalars);
+    }
+
+    /// Returns the expansion of a construction whose written scalars are `operands`, each taking the scalar of
+    /// `layoutScalars` at its position in `positions`; the other scalars of `layoutScalars` are kept. When a scalar
+    /// that is not pure would move ahead of another one, each that is not pure is first stored in a hidden local.
+    private static Expansion arranged(
+            ScalarOperands operands, List<Integer> positions, BoundExpression[] layoutScalars) {
         if (!operands.completes()) {
             return operands.toExpansion();
         }
@@ -336,11 +371,10 @@ final class ScalarExpansion {
             operands.storeImpureScalars();
         }
         var written = operands.toExpansion();
-        var arranged = new BoundExpression[positions.size()];
         for (var index = 0; index < positions.size(); index++) {
-            arranged[positions.get(index)] = written.scalars().get(index);
+            layoutScalars[positions.get(index)] = written.scalars().get(index);
         }
-        return new Expansion(written.prelude(), Arrays.asList(arranged), true);
+        return new Expansion(written.prelude(), Arrays.asList(layoutScalars), true);
     }
 
     /// Returns whether the scalars of `scalars` that are not pure, whose layout positions are `positions`, come in
@@ -377,12 +411,15 @@ final class ScalarExpansion {
         return operands.toExpansion().slice(from, to);
     }
 
-    /// `left == right` on compound values: the comparison of each pair of scalars, all evaluated, combined with an
-    /// eager `&`, and negated for `!=` (rule 5). The comparisons read the two sides' scalars in turn, so when a
-    /// scalar has an effect, every one that is not pure is first stored in a hidden local, in order (rule 1).
+    /// `left == right` on compound values (rule 5): for a struct, the comparison of each pair of scalars, all
+    /// evaluated, combined with an eager `&`; for a sum type, the comparison of the tags, then the comparisons of
+    /// the slots of the left value's variant, selected by a switch on its tag. Negated for `!=`. The comparisons
+    /// read the two sides' scalars in turn, and only some of a sum type's, so when a scalar has an effect, every
+    /// one that is not pure is first stored in a hidden local, in order (rule 1).
     private BoundExpression lowerEquality(BoundExpression.CompoundEquality equality) {
         var span = equality.span();
-        var scalarTypes = scalarTypesOf(equality.left().type());
+        var type = equality.left().type();
+        var scalarTypes = scalarTypesOf(type);
         var operands = new ScalarOperands();
         operands.add(expand(equality.left()), scalarTypes);
         operands.add(expand(equality.right()), scalarTypes);
@@ -393,50 +430,21 @@ final class ScalarExpansion {
             operands.storeImpureScalars();
         }
         var expansion = operands.toExpansion();
-        var scalars = expansion.scalars();
-        var count = scalarTypes.size();
-        BoundExpression result = new BoundExpression.BooleanLiteral(true, span);
-        for (var index = 0; index < count; index++) {
-            var comparison = new BoundExpression.Binary(
-                    equalityOf(scalarTypes.get(index)),
-                    scalars.get(index),
-                    scalars.get(count + index),
-                    BuiltinType.BOOL,
-                    span,
-                    span);
-            result = index == 0
-                    ? comparison
-                    : new BoundExpression.Binary(
-                            BoundBinaryOperator.BOOL_EAGER_AND, result, comparison, BuiltinType.BOOL, span, span);
-        }
+        var pairs = new ScalarPairs(scalarTypes, expansion.scalars(), span);
+        var variants = layouts.layoutOf(type).variants();
+        var result = variants.isEmpty() ? pairs.allEqual(allSlots(scalarTypes.size())) : pairs.sumEqual(variants);
         if (equality.negated()) {
             result = new BoundExpression.Unary(BoundUnaryOperator.BOOL_NOT, result, BuiltinType.BOOL, span, span);
         }
         return expansion.around(result, span);
     }
 
-    /// Returns the `==` of a scalar of type `type`, as `docs/language/06-expressions.md` 6.3 defines it: IEEE for
-    /// `f32`, content for `string`, identity for Java references.
-    private static BoundBinaryOperator equalityOf(Type type) {
-        if (type == BuiltinType.I32) {
-            return BoundBinaryOperator.I32_EQUAL;
+    private static List<Integer> allSlots(int count) {
+        var slots = new ArrayList<Integer>();
+        for (var slot = 0; slot < count; slot++) {
+            slots.add(slot);
         }
-        if (type == BuiltinType.BOOL) {
-            return BoundBinaryOperator.BOOL_EQUAL;
-        }
-        if (type == BuiltinType.F32) {
-            return BoundBinaryOperator.F32_EQUAL;
-        }
-        return stringOrReferenceEqualityOf(type);
-    }
-
-    private static BoundBinaryOperator stringOrReferenceEqualityOf(Type type) {
-        if (type == BuiltinType.STRING) {
-            return BoundBinaryOperator.STRING_EQUAL;
-        }
-        return type.equals(new NullableType(BuiltinType.STRING))
-                ? BoundBinaryOperator.NULLABLE_STRING_EQUAL
-                : BoundBinaryOperator.REFERENCE_EQUAL;
+        return slots;
     }
 
     /// Adds `operand`, the value of a parameter or field of type `type`, to `operands`: its scalars when the type is

@@ -8,7 +8,9 @@ import org.jspecify.annotations.Nullable;
 /// with the same name and variants (design 9).
 ///
 /// Its variants are defined once, after the symbol is created, so that every type of a module can exist before the
-/// types of fields that refer to one another are resolved.
+/// types of fields that refer to one another are resolved. Its name is a top-level name of its module (design 2.1); its
+/// variants are
+/// reached through it (`Outcome.Hit`).
 public final class SumTypeSymbol implements TypeSymbol {
 
     private final String name;
@@ -41,6 +43,16 @@ public final class SumTypeSymbol implements TypeSymbol {
     @Override
     public SourceSpan span() {
         return span;
+    }
+
+    @Override
+    public String description() {
+        return "an enum";
+    }
+
+    @Override
+    public Type type() {
+        return new SumType(this);
     }
 
     /// Returns the variants in declaration order, which is the order of their tags.
@@ -83,9 +95,7 @@ public final class SumTypeSymbol implements TypeSymbol {
         return defined;
     }
 
-    /// Defines the methods, in declaration order.
-    ///
-    /// @throws IllegalStateException if they are already defined
+    @Override
     public void defineMethods(List<FunctionSymbol> definedMethods) {
         if (methods != null) {
             throw new IllegalStateException("the methods of '" + name + "' are already defined");

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.VariantForm;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

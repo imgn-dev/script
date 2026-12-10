@@ -21,7 +21,7 @@ public record StructDeclaration(
         List<FunctionDeclaration> methods,
         boolean broken,
         SourceSpan span)
-        implements TopLevelItem {
+        implements TypeDeclaration {
 
     public StructDeclaration {
         fields = List.copyOf(fields);

@@ -96,6 +96,28 @@ class HostCallsTest {
                 .hasMessage(message);
     }
 
+    /// An exported function taking a sum type is rejected by the host the same way, by its layout.
+    @Test
+    void aFunctionTakingASumTypeCannotBeCalledFromTheHost() {
+        load("""
+                enum Outcome { Hit(i32), Miss }
+                export fn damage(scale: i32, outcome: Outcome) -> i32 {
+                    if outcome == Outcome.Miss { return 0; }
+                    return scale;
+                }
+                print(damage(2, Outcome.Hit(3)));
+                """);
+
+        assertThat(printed).containsExactly("2");
+        var message = "function 'damage' cannot be called from the host: its type 'Outcome' has no record";
+        assertThatThrownBy(() -> vm.function("game", "damage", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.call("game", "damage", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+    }
+
     /// The module class's generated methods (the initialiser, its parts and the variables' initialisers) have names
     /// that are not identifiers: they are rejected before any lookup, so even for a module that does not exist.
     @Test

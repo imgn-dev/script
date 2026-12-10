@@ -4,8 +4,7 @@ package be.imgn.script.internal.semantics;
 /// the module.
 ///
 /// Symbols are compared by identity: two locals with the same name and type are still different variables.
-public sealed interface Symbol
-        permits LocalVariable, FunctionSymbol, ConstantSymbol, ModuleVariableSymbol, StructSymbol {
+public sealed interface Symbol permits LocalVariable, FunctionSymbol, ConstantSymbol, ModuleVariableSymbol, TypeSymbol {
 
     String name();
 }

@@ -76,6 +76,14 @@ public final class ModuleSizeCheck {
     /// source's node (milestone 4 design 7.6): the cell's `ldc_w` and the `invokevirtual` of its setter, 6 bytes.
     private static final int CELL_STORE_ALLOWANCE = 8;
 
+    /// The bytes a switch value (milestone 4 design 7.5, rule 5) emits beyond [#BYTES_PER_NODE] and its cases' nodes:
+    /// its `tableswitch` without the jump offsets of its cases, at most 3 bytes of padding and 13 more.
+    private static final int SWITCH_ALLOWANCE = 16;
+
+    /// The bytes each case of a switch value emits beyond its node: its jump offset in the `tableswitch` and its
+    /// `goto` to the end, 7 bytes.
+    private static final int SWITCH_CASE_ALLOWANCE = 8;
+
     /// The most local slots a JVM method can use (JVMS 4.7.3, `max_locals`).
     private static final int MAXIMUM_LOCAL_SLOTS = 65_535;
 
@@ -301,6 +309,10 @@ public final class ModuleSizeCheck {
             case BoundExpression.JavaNew _, BoundExpression.JavaCall _ -> BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
             case BoundExpression.IfValue ifValue -> BYTES_PER_NODE + armBytes(ifValue.arms());
             case BoundExpression.RegisterRead _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
+            case BoundExpression.SwitchValue switchValue ->
+                BYTES_PER_NODE
+                        + SWITCH_ALLOWANCE
+                        + SWITCH_CASE_ALLOWANCE * switchValue.cases().size();
             default -> BYTES_PER_NODE;
         };
     }

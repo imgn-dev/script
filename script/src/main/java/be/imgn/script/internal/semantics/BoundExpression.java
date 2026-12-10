@@ -264,6 +264,30 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// `Outcome.Hit { damage: 12 }`, `Outcome.Heal(5)` or `Outcome.Miss` (milestone 4 design 2.2): the variant of tag
+    /// `tag` of the sum type `type`, with the values of its fields in written order, which is their evaluation
+    /// order.
+    record VariantConstruction(Type type, int tag, List<BoundFieldValue> values, SourceSpan span) implements Compound {
+
+        public VariantConstruction {
+            values = List.copyOf(values);
+        }
+
+        /// Returns the index of `field` among the fields of the variant, in declaration order.
+        ///
+        /// @throws IllegalArgumentException if `field` is not a field of the variant
+        public int fieldIndexOf(FieldSymbol field) {
+            if (!(type instanceof SumType(var symbol))) {
+                throw new IllegalStateException("not a sum type: " + type.displayName());
+            }
+            var index = symbol.variants().get(tag).fields().indexOf(field);
+            if (index < 0) {
+                throw new IllegalArgumentException("'" + field.name() + "' is not a field of the variant");
+            }
+            return index;
+        }
+    }
+
     /// `target.field` where `target` is a struct value (milestone 4 design 1.4).
     record FieldRead(BoundExpression target, FieldSymbol field, SourceSpan span) implements Compound {
 
@@ -286,7 +310,8 @@ public sealed interface BoundExpression {
 
     /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
     /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, or `null` for a nullable field
-    /// holding `null`. Each use of a struct constant is one, which lowering turns into a literal per scalar.
+    /// holding `null` and for a reference slot a variant does not use. Each use of a struct or sum type constant is
+    /// one, which lowering turns into a literal per scalar.
     ///
     /// @param scalars the values, unmodifiable
     record CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span) implements Compound {
@@ -316,6 +341,22 @@ public sealed interface BoundExpression {
     ///
     /// @param type the type of the scalar the register holds
     record RegisterRead(ScalarKind kind, int index, Type type, SourceSpan span) implements Lowered {}
+
+    /// The value of the case of `cases` whose index is the value of `selector`, an `i32`; the last case is taken for
+    /// any other value (milestone 4 design 7.5, rule 5). Only the case taken is evaluated, so lowering gives it
+    /// only cases without effects.
+    ///
+    /// @param cases at least two cases, each of type `type`
+    record SwitchValue(BoundExpression selector, List<BoundExpression> cases, Type type, SourceSpan span)
+            implements Lowered {
+
+        public SwitchValue {
+            cases = List.copyOf(cases);
+            if (cases.size() < 2) {
+                throw new IllegalArgumentException("a switch needs at least two cases");
+            }
+        }
+    }
 
     /// Reads a local variable.
     record LocalRead(LocalVariable variable, SourceSpan span) implements BoundExpression {

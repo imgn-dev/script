@@ -1,28 +1,33 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
+import be.imgn.script.internal.syntax.EnumDeclaration;
 import be.imgn.script.internal.syntax.Expression;
+import be.imgn.script.internal.syntax.FieldDeclaration;
 import be.imgn.script.internal.syntax.FunctionDeclaration;
 import be.imgn.script.internal.syntax.ModuleSyntax;
 import be.imgn.script.internal.syntax.StructDeclaration;
+import be.imgn.script.internal.syntax.TypeDeclaration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
-/// Declares the types of a module (milestone 4 design 1.1, 1.5, 1.7), before anything else of the module is bound,
-/// so that every function, constant and variable sees every type, wherever it is declared.
+/// Declares the types of a module (milestone 4 design 1.1, 1.5, 1.7, 2.1), before anything else of the module is
+/// bound, so that every function, constant and variable sees every type, wherever it is declared.
 ///
-/// It creates a [StructSymbol] per declaration and makes its name a top-level name of the module, then resolves the
-/// fields' types, which may name any type of the module, and finally checks that no type contains itself and that
-/// each fits the limits ([TypeContainment]). [#declareMethods(FunctionBinder, Map)] then declares the methods,
-/// whose signatures may name any type.
+/// It creates a [StructSymbol] or a [SumTypeSymbol] per declaration and makes its name a top-level name of the
+/// module, then resolves the types of the fields and variants, which may name any type of the module, and finally
+/// checks that no type contains itself and that each fits the limits ([TypeContainment]).
+/// [#declareMethods(FunctionBinder, Map)] then declares the methods, whose signatures may name any type.
 ///
-/// A type that cannot have a layout is **erroneous**: a broken declaration, one without fields, one with a field
-/// whose type has an error, one that contains itself or exceeds a limit, and one that contains an erroneous type.
-/// Its name then resolves to the error type, so that its uses report nothing more; it never gets a layout, and the
-/// `self` of its methods has the error type.
+/// A type that cannot have a layout is **erroneous**: a broken declaration, one without fields or variants, one with
+/// a field whose type has an error, one that contains itself or exceeds a limit, and one that contains an erroneous
+/// type. Its name then resolves to the error type, so that its uses report nothing more; it never gets a layout, and
+/// the `self` of its methods has the error type.
 ///
 /// The fields' defaults, which [#defaults()] lists, are folded on demand by [ConstantResolution] (design 1.8).
 final class TypeDeclarationBinder {
@@ -33,13 +38,13 @@ final class TypeDeclarationBinder {
     private final BindingContext context;
     private final String moduleName;
 
-    /// The struct declarations of the module and their symbols, in declaration order.
-    private final List<StructDeclaration> declarations = new ArrayList<>();
+    /// The type declarations of the module and their symbols, in declaration order.
+    private final List<TypeDeclaration> declarations = new ArrayList<>();
 
-    private final List<StructSymbol> symbols = new ArrayList<>();
+    private final List<TypeSymbol> symbols = new ArrayList<>();
 
-    /// The erroneous structs. Only looked up, never iterated.
-    private final Set<StructSymbol> erroneous = new HashSet<>();
+    /// The erroneous types. Only looked up, never iterated.
+    private final Set<TypeSymbol> erroneous = new HashSet<>();
 
     /// The fields declared with a default, in declaration order.
     private final List<DeclaredDefault> defaults = new ArrayList<>();
@@ -55,25 +60,25 @@ final class TypeDeclarationBinder {
     /// Declares every type of `module` in its scope and its type resolver.
     void declare(ModuleSyntax module) {
         for (var item : module.items()) {
-            if (item instanceof StructDeclaration declaration) {
+            if (item instanceof TypeDeclaration declaration) {
                 declarations.add(declaration);
             }
         }
-        var declared = new ArrayList<StructSymbol>();
+        var declared = new ArrayList<TypeSymbol>();
         for (var declaration : declarations) {
             var symbol = createSymbol(declaration);
             symbols.add(symbol);
             if (context.checkDeclarable(declaration.name(), declaration.nameSpan())) {
                 context.scope().declare(symbol);
-                context.types().declareModuleType(symbol.name(), new StructType(symbol));
+                context.types().declareModuleType(symbol.name(), symbol.type());
                 declared.add(symbol);
             }
         }
         for (var index = 0; index < declarations.size(); index++) {
             var declaration = declarations.get(index);
             var symbol = symbols.get(index);
-            var fieldsValid = defineFields(declaration, symbol);
-            if (!fieldsValid || declaration.broken() || symbol.fields().isEmpty()) {
+            var membersValid = defineMembers(declaration, symbol);
+            if (!membersValid || declaration.broken() || hasNoMembers(symbol)) {
                 erroneous.add(symbol);
             }
         }
@@ -82,23 +87,21 @@ final class TypeDeclarationBinder {
             if (erroneous.contains(symbol)) {
                 context.types().declareModuleType(symbol.name(), BuiltinType.ERROR);
             } else {
-                declaredTypes.add(new StructType(symbol));
+                declaredTypes.add(symbol.type());
             }
         }
     }
 
     /// Declares the methods of every type with `functions`, once [#declare(ModuleSyntax)] has run, and records the
     /// symbol of each method's declaration in `methodSymbols`, so that its body is bound with the functions'.
-    /// A method named like a field or an earlier method of its type is reported (E0214) and left out of the type,
-    /// its body still bound; a `toString` that does not give a text form is reported (E0268).
+    /// A method named like a field (of a struct), a variant (of a sum type) or an earlier method of its type is
+    /// reported (E0214) and left out of the type, its body still bound; a `toString` that does not give a text form
+    /// is reported (E0268).
     void declareMethods(FunctionBinder functions, Map<FunctionDeclaration, FunctionSymbol> methodSymbols) {
         for (var index = 0; index < declarations.size(); index++) {
             var symbol = symbols.get(index);
-            Type selfType = erroneous.contains(symbol) ? BuiltinType.ERROR : new StructType(symbol);
-            var names = new HashSet<String>();
-            for (var field : symbol.fields()) {
-                names.add(field.name());
-            }
+            var selfType = erroneous.contains(symbol) ? BuiltinType.ERROR : symbol.type();
+            var names = memberNamesOf(symbol);
             var methods = new ArrayList<FunctionSymbol>();
             for (var declaration : declarations.get(index).methods()) {
                 var method = functions.declareMethod(declaration, symbol, selfType);
@@ -114,6 +117,24 @@ final class TypeDeclarationBinder {
             }
             symbol.defineMethods(methods);
         }
+    }
+
+    /// Returns the names of the fields of a struct, or of the variants of a sum type, which no method may take.
+    private static Set<String> memberNamesOf(TypeSymbol symbol) {
+        var names = new HashSet<String>();
+        switch (symbol) {
+            case StructSymbol struct -> {
+                for (var field : struct.fields()) {
+                    names.add(field.name());
+                }
+            }
+            case SumTypeSymbol sum -> {
+                for (var variant : sum.variants()) {
+                    names.add(variant.name());
+                }
+            }
+        }
+        return names;
     }
 
     /// Returns whether `method`, a method named `toString`, gives its type a text form: it takes only `self` and
@@ -132,31 +153,84 @@ final class TypeDeclarationBinder {
         return List.copyOf(defaults);
     }
 
-    private StructSymbol createSymbol(StructDeclaration declaration) {
-        return new StructSymbol(declaration.name(), new TypeOrigin.ModuleOrigin(moduleName), declaration.nameSpan());
+    private TypeSymbol createSymbol(TypeDeclaration declaration) {
+        var origin = new TypeOrigin.ModuleOrigin(moduleName);
+        return switch (declaration) {
+            case StructDeclaration struct -> new StructSymbol(struct.name(), origin, struct.nameSpan());
+            case EnumDeclaration sum -> new SumTypeSymbol(sum.name(), origin, sum.nameSpan());
+        };
     }
 
-    /// Resolves the types of the fields of `declaration` and defines them in `symbol`; a field named like an earlier
-    /// one is reported and left out. Returns whether every field's type is valid.
+    /// Defines the fields of a struct, or the variants of a sum type, of `declaration` in `symbol`, its symbol.
+    /// Returns whether every field's type is valid.
+    private boolean defineMembers(TypeDeclaration declaration, TypeSymbol symbol) {
+        return switch (declaration) {
+            case StructDeclaration struct -> defineFields(struct, (StructSymbol) symbol);
+            case EnumDeclaration sum -> defineVariants(sum, (SumTypeSymbol) symbol);
+        };
+    }
+
+    private static boolean hasNoMembers(TypeSymbol symbol) {
+        return switch (symbol) {
+            case StructSymbol struct -> struct.fields().isEmpty();
+            case SumTypeSymbol sum -> sum.variants().isEmpty();
+        };
+    }
+
+    /// Resolves the types of the fields of `declaration` and defines them in `symbol`. Returns whether every field's
+    /// type is valid.
     private boolean defineFields(StructDeclaration declaration, StructSymbol symbol) {
         var fields = new ArrayList<FieldSymbol>();
+        var valid = resolveFields(declaration.fields(), symbol.name(), fields);
+        symbol.defineFields(List.copyOf(fields));
+        return valid;
+    }
+
+    /// Resolves the variants of `declaration` and defines them in `symbol`, each with its tag, its index among the
+    /// variants defined. A variant named like an earlier one (E0214), or like a predeclared variant (E0215), is
+    /// reported and left out, its fields still resolved. Returns whether every field's type is valid.
+    private boolean defineVariants(EnumDeclaration declaration, SumTypeSymbol symbol) {
+        var variants = new ArrayList<VariantSymbol>();
         var names = new HashSet<String>();
         var valid = true;
-        for (var field : declaration.fields()) {
-            var type = context.resolveType(field.type());
-            valid &= !type.isError();
-            if (names.add(field.name())) {
-                var defaultValue = field.defaultValue();
-                var symbolOfField = new FieldSymbol(field.name(), type, field.nameSpan(), defaultValue != null);
-                fields.add(symbolOfField);
-                if (defaultValue != null) {
-                    defaults.add(new DeclaredDefault(symbol.name() + "." + field.name(), symbolOfField, defaultValue));
-                }
+        for (var variant : declaration.variants()) {
+            var fields = new ArrayList<FieldSymbol>();
+            valid &= resolveFields(variant.fields(), null, fields);
+            var predeclared = PredeclaredNames.lookup(variant.name());
+            if (predeclared != null && predeclared.kind() == NameKind.VARIANT) {
+                context.report(DiagnosticCode.BUILT_IN_NAME_REDEFINED, variant.nameSpan(), variant.name());
+            } else if (!names.add(variant.name())) {
+                context.report(DiagnosticCode.ALREADY_DEFINED, variant.nameSpan(), variant.name());
             } else {
-                context.report(DiagnosticCode.ALREADY_DEFINED, field.nameSpan(), field.name());
+                variants.add(
+                        new VariantSymbol(variant.name(), variants.size(), variant.form(), fields, variant.nameSpan()));
             }
         }
-        symbol.defineFields(List.copyOf(fields));
+        symbol.defineVariants(variants);
+        return valid;
+    }
+
+    /// Resolves the types of `declarations` into `fields`; a field named like an earlier one is reported and left
+    /// out. Records the defaults of a struct's fields, `structName` being the struct's name; a variant's fields,
+    /// with `null`, have none. Returns whether every field's type is valid.
+    private boolean resolveFields(
+            List<FieldDeclaration> declarations, @Nullable String structName, List<FieldSymbol> fields) {
+        var names = new HashSet<String>();
+        var valid = true;
+        for (var field : declarations) {
+            var type = context.resolveType(field.type());
+            valid &= !type.isError();
+            if (!names.add(field.name())) {
+                context.report(DiagnosticCode.ALREADY_DEFINED, field.nameSpan(), field.name());
+                continue;
+            }
+            var defaultValue = structName == null ? null : field.defaultValue();
+            var symbolOfField = new FieldSymbol(field.name(), type, field.nameSpan(), defaultValue != null);
+            fields.add(symbolOfField);
+            if (defaultValue != null) {
+                defaults.add(new DeclaredDefault(structName + "." + field.name(), symbolOfField, defaultValue));
+            }
+        }
         return valid;
     }
 

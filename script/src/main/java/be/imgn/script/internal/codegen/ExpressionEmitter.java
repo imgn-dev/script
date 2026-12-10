@@ -72,6 +72,8 @@ final class ExpressionEmitter {
     private void emitLowered(BoundExpression.Lowered lowered) {
         switch (lowered) {
             case BoundExpression.RegisterRead read -> registerEmitter.emitRead(read);
+            case BoundExpression.SwitchValue switchValue ->
+                statements.controlFlow().emitSwitch(switchValue);
         }
     }
 

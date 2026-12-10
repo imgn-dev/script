@@ -53,6 +53,7 @@ final class SyntaxPrinter {
             case Statement statement -> print(statement);
             case FunctionDeclaration function -> printFunction(function);
             case StructDeclaration struct -> printStruct(struct);
+            case EnumDeclaration declaration -> printEnum(declaration);
         };
     }
 
@@ -195,6 +196,30 @@ final class SyntaxPrinter {
                 .map(method -> " " + printFunction(method))
                 .collect(Collectors.joining());
         return "struct " + struct.name() + " {" + fields + methods + "}" + (struct.broken() ? " <broken>" : "");
+    }
+
+    private static String printEnum(EnumDeclaration declaration) {
+        var variants =
+                declaration.variants().stream().map(SyntaxPrinter::printVariant).collect(Collectors.joining(", "));
+        var methods = declaration.methods().stream()
+                .map(method -> " " + printFunction(method))
+                .collect(Collectors.joining());
+        return "enum " + declaration.name() + " {" + variants + methods + "}"
+                + (declaration.broken() ? " <broken>" : "");
+    }
+
+    private static String printVariant(VariantDeclaration variant) {
+        return switch (variant.form()) {
+            case UNIT -> variant.name();
+            case NAMED ->
+                variant.fields().stream()
+                        .map(SyntaxPrinter::printField)
+                        .collect(Collectors.joining(", ", variant.name() + " {", "}"));
+            case POSITIONAL ->
+                variant.fields().stream()
+                        .map(field -> printType(field.type()))
+                        .collect(Collectors.joining(", ", variant.name() + "(", ")"));
+        };
     }
 
     private static String printField(FieldDeclaration field) {

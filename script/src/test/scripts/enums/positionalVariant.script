@@ -1,0 +1,6 @@
+// A variant with positional fields is constructed like a call, one argument per field.
+enum Shape { Circle(f32), Rectangle(f32, f32), Empty }
+let shape = Shape.Rectangle(2.0, 3.5);
+print(shape == Shape.Rectangle(2.0, 3.5)); // expect: true
+print(shape == Shape.Rectangle(3.5, 2.0)); // expect: false
+print(shape == Shape.Circle(2.0)); // expect: false

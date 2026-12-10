@@ -1,0 +1,3 @@
+// A variant with positional fields takes one argument per field.
+enum Shape { Rectangle(f32, f32), Empty }
+let s = Shape.Rectangle(1.0); // expect error E0204: 'Shape.Rectangle' expects 2 arguments but got 1

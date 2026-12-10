@@ -27,6 +27,7 @@ final class TokenStream {
     private static final Set<TokenKind> DECLARATION_KEYWORDS = EnumSet.of(
             TokenKind.FN_KEYWORD,
             TokenKind.STRUCT_KEYWORD,
+            TokenKind.ENUM_KEYWORD,
             TokenKind.EXPORT_KEYWORD,
             TokenKind.CONST_KEYWORD,
             TokenKind.LET_KEYWORD,
@@ -39,6 +40,7 @@ final class TokenStream {
             TokenKind.VAR_KEYWORD,
             TokenKind.FN_KEYWORD,
             TokenKind.STRUCT_KEYWORD,
+            TokenKind.ENUM_KEYWORD,
             TokenKind.EXPORT_KEYWORD,
             TokenKind.IF_KEYWORD,
             TokenKind.WHILE_KEYWORD,
@@ -308,13 +310,14 @@ final class TokenStream {
         return current();
     }
 
-    /// Returns whether the current token is `fn`, `struct` or `export` in the first column of a line. A block
+    /// Returns whether the current token is `fn`, `struct`, `enum` or `export` in the first column of a line. A block
     /// missing its `}` ends there, so that the declaration is parsed as the next top-level item (design 8.2); an
     /// indented `fn` is a function declared inside a block.
     boolean atDeclarationInFirstColumn() {
         var token = current();
         var startsDeclaration = token.kind() == TokenKind.FN_KEYWORD
                 || token.kind() == TokenKind.STRUCT_KEYWORD
+                || token.kind() == TokenKind.ENUM_KEYWORD
                 || token.kind() == TokenKind.EXPORT_KEYWORD;
         return startsDeclaration && source.columnOf(token.span().start()) == 1;
     }

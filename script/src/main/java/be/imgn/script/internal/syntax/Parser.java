@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -69,11 +70,13 @@ public final class Parser {
             var item = parseTopLevelItem();
             if (tokens.abandoned()) {
                 tokens.skipAbandonedItem(itemStart);
-                // A function or struct stays declared, so that its uses report nothing more.
+                // A function or type stays declared, so that its uses report nothing more.
                 if (item instanceof FunctionDeclaration function) {
                     items.add(function.abandoned());
                 } else if (item instanceof StructDeclaration struct) {
                     items.add(struct.abandoned());
+                } else if (item instanceof EnumDeclaration declaration) {
+                    items.add(declaration.abandoned());
                 }
             } else if (item != null) {
                 items.add(item);
@@ -113,22 +116,26 @@ public final class Parser {
         return new SnippetSyntax(source, new Block(statements, trailingExpression, span));
     }
 
-    /// Parses a function or struct declaration, or a statement; returns `null` for an item dropped because of a
+    /// Parses a function or type declaration, or a statement; returns `null` for an item dropped because of a
     /// syntax error.
     private @Nullable TopLevelItem parseTopLevelItem() {
         if (startsFunction()) {
             return parseFunction();
         }
-        if (startsStruct()) {
+        if (startsTypeDeclaration(TokenKind.STRUCT_KEYWORD)) {
             return parseStruct();
+        }
+        if (startsTypeDeclaration(TokenKind.ENUM_KEYWORD)) {
+            return parseEnum();
         }
         return parseStatementWithRecovery(null);
     }
 
-    /// Returns whether the current token starts a struct declaration: `struct`, or `export struct`.
-    private boolean startsStruct() {
-        return tokens.at(TokenKind.STRUCT_KEYWORD)
-                || (tokens.at(TokenKind.EXPORT_KEYWORD) && tokens.peek(1).kind() == TokenKind.STRUCT_KEYWORD);
+    /// Returns whether the current token starts a type declaration introduced by `keyword`: `keyword`, or `export`
+    /// then `keyword`.
+    private boolean startsTypeDeclaration(TokenKind keyword) {
+        return tokens.at(keyword)
+                || (tokens.at(TokenKind.EXPORT_KEYWORD) && tokens.peek(1).kind() == keyword);
     }
 
     /// Parses a struct declaration at the top level (milestone 4 design 1.1), with its own error state. `export`
@@ -137,13 +144,7 @@ public final class Parser {
     private @Nullable StructDeclaration parseStruct() {
         var enclosingState = tokens.beginStatement();
         try {
-            if (tokens.at(TokenKind.EXPORT_KEYWORD)) {
-                tokens.report(
-                        DiagnosticCode.ONLY_FUNCTIONS_EXPORTED, tokens.advance().span());
-                // Only the 'export' is wrong: the rest of the declaration reports its own errors.
-                tokens.clearStatementError();
-            }
-            var keyword = tokens.advance();
+            var keyword = parseTypeDeclarationStart();
             var name = tokens.expect(TokenKind.IDENTIFIER);
             if (name.kind() != TokenKind.IDENTIFIER) {
                 tokens.skipBracedDeclaration();
@@ -151,7 +152,7 @@ public final class Parser {
             }
             var fields = new ArrayList<FieldDeclaration>();
             var methods = new ArrayList<FunctionDeclaration>();
-            var end = parseStructBody(fields, methods);
+            var end = parseTypeBody(() -> parseFields(fields), methods);
             var broken = tokens.statementHasError();
             if (!broken && fields.isEmpty()) {
                 tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "field");
@@ -168,19 +169,61 @@ public final class Parser {
         }
     }
 
-    /// Parses `{ field: type = default, ... fn method(self) { ... } ... }`: fields separated by `,` with an
-    /// optional trailing comma, then methods (milestone 4 design 1.5), adding them to `fields` and `methods`;
-    /// returns the span of the body's last token. After a syntax error, which the caller sees in the statement
-    /// state, the rest of the body is skipped; a method reports its own errors and is kept as [#parseFunction()]
-    /// keeps a function.
-    private SourceSpan parseStructBody(List<FieldDeclaration> fields, List<FunctionDeclaration> methods) {
+    /// Parses a sum type declaration at the top level (milestone 4 design 2.1), as [#parseStruct()] parses a struct:
+    /// its variants, then its methods.
+    private @Nullable EnumDeclaration parseEnum() {
+        var enclosingState = tokens.beginStatement();
+        try {
+            var keyword = parseTypeDeclarationStart();
+            var name = tokens.expect(TokenKind.IDENTIFIER);
+            if (name.kind() != TokenKind.IDENTIFIER) {
+                tokens.skipBracedDeclaration();
+                return null;
+            }
+            var variants = new ArrayList<VariantDeclaration>();
+            var methods = new ArrayList<FunctionDeclaration>();
+            var end = parseTypeBody(() -> parseVariants(variants), methods);
+            var broken = tokens.statementHasError();
+            if (!broken && variants.isEmpty()) {
+                tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "variant");
+            }
+            return new EnumDeclaration(
+                    name.text(),
+                    name.span(),
+                    variants,
+                    methods,
+                    broken,
+                    keyword.span().to(end));
+        } finally {
+            tokens.endStatement(enclosingState);
+        }
+    }
+
+    /// Reports and skips an `export` before a type declaration, and returns the declaration's keyword, which it
+    /// skips too.
+    private Token parseTypeDeclarationStart() {
+        if (tokens.at(TokenKind.EXPORT_KEYWORD)) {
+            tokens.report(
+                    DiagnosticCode.ONLY_FUNCTIONS_EXPORTED, tokens.advance().span());
+            // Only the 'export' is wrong: the rest of the declaration reports its own errors.
+            tokens.clearStatementError();
+        }
+        return tokens.advance();
+    }
+
+    /// Parses the body of a type declaration, `{ members fn method(self) { ... } ... }`: its members with
+    /// `parseMembers` (a struct's fields or a sum type's variants), then its methods (milestone 4 design 1.5),
+    /// adding them to `methods`; returns the span of the body's last token. After a syntax error, which the caller
+    /// sees in the statement state, the rest of the body is skipped; a method reports its own errors and is kept as
+    /// [#parseFunction()] keeps a function.
+    private SourceSpan parseTypeBody(Runnable parseMembers, List<FunctionDeclaration> methods) {
         if (!tokens.at(TokenKind.LEFT_BRACE)) {
             tokens.reportExpected(TokenKind.LEFT_BRACE);
             tokens.skipBracedDeclaration();
             return tokens.previous().span();
         }
         tokens.advance();
-        parseFields(fields);
+        parseMembers.run();
         if (!tokens.statementHasError()) {
             parseMethods(methods);
         }
@@ -196,13 +239,19 @@ public final class Parser {
         return tokens.previous().span();
     }
 
+    /// Returns whether the parser stands at the end of the members of a type body: its `}`, its first method, or
+    /// the end of the text.
+    private boolean atEndOfMembers() {
+        return tokens.at(TokenKind.RIGHT_BRACE)
+                || tokens.at(TokenKind.FN_KEYWORD)
+                || tokens.at(TokenKind.END_OF_FILE)
+                || tokens.abandoned();
+    }
+
     /// Parses the fields of a struct body, separated by `,` with an optional trailing comma, up to its `}` or its
     /// first method; stops at the first syntax error.
     private void parseFields(List<FieldDeclaration> fields) {
-        while (!tokens.at(TokenKind.RIGHT_BRACE)
-                && !tokens.at(TokenKind.FN_KEYWORD)
-                && !tokens.at(TokenKind.END_OF_FILE)
-                && !tokens.abandoned()) {
+        while (!atEndOfMembers()) {
             var field = parseField();
             if (field == null) {
                 return;
@@ -213,6 +262,104 @@ public final class Parser {
             }
             tokens.advance();
         }
+    }
+
+    /// Parses the variants of a sum type body, separated by `,` with an optional trailing comma, up to its `}` or
+    /// its first method; stops at the first syntax error.
+    private void parseVariants(List<VariantDeclaration> variants) {
+        while (!atEndOfMembers()) {
+            var variant = parseVariant();
+            if (variant == null) {
+                return;
+            }
+            variants.add(variant);
+            if (!tokens.at(TokenKind.COMMA)) {
+                return;
+            }
+            tokens.advance();
+        }
+    }
+
+    /// Parses a variant: `Name`, `Name { field: type, ... }` or `Name(type, ...)`, each list with at least one
+    /// element and an optional trailing comma; returns `null` after a syntax error.
+    private @Nullable VariantDeclaration parseVariant() {
+        var name = tokens.expect(TokenKind.IDENTIFIER);
+        if (name.kind() != TokenKind.IDENTIFIER) {
+            return null;
+        }
+        var fields = new ArrayList<FieldDeclaration>();
+        var form = VariantForm.UNIT;
+        if (tokens.at(TokenKind.LEFT_BRACE)) {
+            form = VariantForm.NAMED;
+            parseVariantFields(TokenKind.RIGHT_BRACE, () -> parseNamedVariantField(fields));
+        } else if (tokens.at(TokenKind.LEFT_PARENTHESIS)) {
+            form = VariantForm.POSITIONAL;
+            parseVariantFields(TokenKind.RIGHT_PARENTHESIS, () -> parsePositionalVariantField(fields));
+        }
+        return tokens.statementHasError() ? null : new VariantDeclaration(name.text(), name.span(), form, fields);
+    }
+
+    /// Parses the fields of a variant from its opening bracket, where the parser stands, to `closing`: one or more
+    /// with `parseField`, which returns whether it parsed one, separated by `,` with an optional trailing comma;
+    /// after a syntax error, skips the rest of the fields.
+    private void parseVariantFields(TokenKind closing, BooleanSupplier parseField) {
+        var opening = tokens.advance().kind();
+        while (parseField.getAsBoolean() && tokens.at(TokenKind.COMMA)) {
+            tokens.advance();
+            if (tokens.at(closing)) {
+                break;
+            }
+        }
+        if (!tokens.statementHasError()) {
+            tokens.expect(closing);
+        }
+        if (tokens.statementHasError()) {
+            skipPastClosing(opening, closing);
+        }
+    }
+
+    /// After a syntax error inside a variant's fields: skips past the `closing` bracket that closes them, matching
+    /// the `opening` brackets met on the way, so that the rest of the body resumes at its own level; stops at a
+    /// declaration in the first column of a line.
+    private void skipPastClosing(TokenKind opening, TokenKind closing) {
+        var depth = 0;
+        while (!tokens.at(TokenKind.END_OF_FILE) && !tokens.atDeclarationInFirstColumn()) {
+            var kind = tokens.advance().kind();
+            if (kind == opening) {
+                depth++;
+            } else if (kind == closing) {
+                if (depth == 0) {
+                    return;
+                }
+                depth--;
+            }
+        }
+    }
+
+    /// Parses `name: type`, a field of a variant, which has no default, into `fields`; returns whether it parsed one.
+    private boolean parseNamedVariantField(List<FieldDeclaration> fields) {
+        var name = tokens.expect(TokenKind.IDENTIFIER);
+        if (name.kind() != TokenKind.IDENTIFIER) {
+            return false;
+        }
+        tokens.expect(TokenKind.COLON);
+        var type = tokens.statementHasError() ? null : parseType();
+        if (type == null) {
+            return false;
+        }
+        fields.add(new FieldDeclaration(name.text(), name.span(), type, null));
+        return true;
+    }
+
+    /// Parses the type of a positional field of a variant into `fields`, named by its position; returns whether it
+    /// parsed one.
+    private boolean parsePositionalVariantField(List<FieldDeclaration> fields) {
+        var type = parseType();
+        if (type == null) {
+            return false;
+        }
+        fields.add(new FieldDeclaration(Integer.toString(fields.size()), type.span(), type, null));
+        return true;
     }
 
     /// Parses the methods of a struct body: functions, each with its own error state, so that an error in one
@@ -384,7 +531,7 @@ public final class Parser {
             case CONTINUE_KEYWORD -> new ContinueStatement(parseJump());
             case RETURN_KEYWORD -> parseReturn();
             case FN_KEYWORD, EXPORT_KEYWORD -> parseMisplacedDeclaration();
-            case STRUCT_KEYWORD -> parseMisplacedType();
+            case STRUCT_KEYWORD, ENUM_KEYWORD -> parseMisplacedType();
             case LEFT_BRACE -> new BlockStatement(parseBlock());
             default -> parseExpressionOrAssignment(blockEnd);
         };
@@ -505,8 +652,8 @@ public final class Parser {
         return new ReturnStatement(value, keyword.span().to(expectStatementEnd()));
     }
 
-    /// Reports `fn` inside a block, or `export` before anything but a top-level `fn` or `struct`, and skips the
-    /// declaration: a function or struct by matching its braces, `let` or `var` as a declaration without the
+    /// Reports `fn` inside a block, or `export` before anything but a top-level `fn`, `struct` or `enum`, and skips
+    /// the declaration: a function or type by matching its braces, `let` or `var` as a declaration without the
     /// `export`, anything else as an erroneous statement.
     private Statement parseMisplacedDeclaration() {
         var first = tokens.current();
@@ -517,7 +664,7 @@ public final class Parser {
                 // The variable stays declared, so that its uses report nothing more.
                 return parseDeclaration();
             }
-            if (tokens.at(TokenKind.STRUCT_KEYWORD)) {
+            if (tokens.at(TokenKind.STRUCT_KEYWORD) || tokens.at(TokenKind.ENUM_KEYWORD)) {
                 tokens.skipBracedDeclaration();
             }
             return erroneousStatement(first.span());
@@ -527,8 +674,8 @@ public final class Parser {
         return erroneousStatement(first.span());
     }
 
-    /// Reports `struct` inside a block or a snippet (milestone 4 design 1.1) and skips the declaration by matching its
-    /// braces.
+    /// Reports `struct` or `enum` inside a block or a snippet (milestone 4 design 1.1) and skips the declaration by
+    /// matching its braces.
     private Statement parseMisplacedType() {
         var keyword = tokens.current();
         tokens.report(DiagnosticCode.TYPE_NOT_AT_TOP_LEVEL, keyword.span());

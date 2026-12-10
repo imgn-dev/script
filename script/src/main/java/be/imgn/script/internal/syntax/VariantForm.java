@@ -1,4 +1,4 @@
-package be.imgn.script.internal.semantics;
+package be.imgn.script.internal.syntax;
 
 /// How a variant of a sum type declares its fields (milestone 4 design 2.1): `Hit { damage: i32 }`, `Heal(i32)` or
 /// `Miss`.

@@ -60,12 +60,51 @@ class NoAllocationTest {
             print(step());
             """;
 
+    private static final String SUM_TYPE_MODULE = """
+            enum Weapon { Sword { reach: f32, name: string }, Bow(i32), Fists }
+            struct Fighter { weapon: Weapon, hp: i32 }
+            var current = Weapon.Bow(3);
+            const fists = Weapon.Fists;
+            fn upgraded(weapon: Weapon, by: f32) -> Weapon {
+                if weapon == fists { return Weapon.Sword { reach: by, name: "short" }; }
+                return weapon;
+            }
+            fn chosen(c: bool, a: Weapon) -> Weapon {
+                let weapon = if c { a } else { Weapon.Bow(1) };
+                return weapon;
+            }
+            fn step() -> i32 {
+                current = upgraded(current, 1.5);
+                var fighter = Fighter { weapon: chosen(true, current), hp: 3 };
+                fighter.weapon = Weapon.Fists;
+                if fighter.weapon != current { return 1; }
+                return fighter.hp;
+            }
+            print(step());
+            """;
+
     @Test
     void structCodeAllocatesNothing() {
-        var result = Compiler.compile(Source.of("game.script", MODULE), "game", GlobalScope.EMPTY);
-        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
-
         var methods = new ArrayList<String>();
+        var allocations = allocationsOf(MODULE, methods);
+
+        assertThat(methods).contains("moved", "origin", "pick", "same", "step", "$init$player");
+        assertThat(allocations).isEmpty();
+    }
+
+    @Test
+    void sumTypeCodeAllocatesNothing() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(SUM_TYPE_MODULE, methods);
+
+        assertThat(methods).contains("upgraded", "chosen", "step", "$init$current");
+        assertThat(allocations).isEmpty();
+    }
+
+    /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.
+    private static List<String> allocationsOf(String module, List<String> methods) {
+        var result = Compiler.compile(Source.of("game.script", module), "game", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         var allocations = new ArrayList<String>();
         for (var compiled : result.classes()) {
             for (var method : ClassFile.of().parse(compiled.classBytes()).methods()) {
@@ -73,9 +112,7 @@ class NoAllocationTest {
                 allocations.addAll(allocationsIn(method));
             }
         }
-
-        assertThat(methods).contains("moved", "origin", "pick", "same", "step", "$init$player");
-        assertThat(allocations).isEmpty();
+        return allocations;
     }
 
     private static List<String> allocationsIn(MethodModel method) {

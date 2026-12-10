@@ -8,7 +8,7 @@ import be.imgn.script.internal.syntax.ModuleSyntax;
 import be.imgn.script.internal.syntax.SnippetSyntax;
 import be.imgn.script.internal.syntax.Statement;
 import be.imgn.script.internal.syntax.Statement.ConstantDeclaration;
-import be.imgn.script.internal.syntax.StructDeclaration;
+import be.imgn.script.internal.syntax.TypeDeclaration;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -76,15 +76,15 @@ public final class Checker {
                 moduleName, module.source(), types.declaredTypes(), functions, boundStatements, context.dependencies());
     }
 
-    /// Returns the declarations of the functions and methods of `module`, in source order: a struct's methods where
-    /// the struct is declared.
+    /// Returns the declarations of the functions and methods of `module`, in source order: a type's methods where the
+    /// type is declared.
     private static List<FunctionDeclaration> functionDeclarations(ModuleSyntax module) {
         var declarations = new ArrayList<FunctionDeclaration>();
         for (var item : module.items()) {
             if (item instanceof FunctionDeclaration declaration) {
                 declarations.add(declaration);
-            } else if (item instanceof StructDeclaration struct) {
-                declarations.addAll(struct.methods());
+            } else if (item instanceof TypeDeclaration type) {
+                declarations.addAll(type.methods());
             }
         }
         return declarations;

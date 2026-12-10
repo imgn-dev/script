@@ -785,9 +785,9 @@ and cycle detection (1.8, E0281).
 **Classes.**
 
 - `internal.syntax`: `EnumDeclaration(String name, SourceSpan nameSpan, List<VariantDeclaration> variants,
-  List<FunctionDeclaration> methods, SourceSpan span)` and `VariantDeclaration(String name, SourceSpan nameSpan,
-  VariantForm form, List<FieldDeclaration> fields)` (positional fields carry only types). E0110 and E0114 (`variant`
-  form) as for structs.
+  List<FunctionDeclaration> methods, boolean broken, SourceSpan span)` (amendment 7) and `VariantDeclaration(String
+  name, SourceSpan nameSpan, VariantForm form, List<FieldDeclaration> fields)` (positional fields carry only types).
+  E0110 and E0114 (`variant` form) as for structs.
 - `internal.semantics`:
   - `TypeDeclarationBinder` creates `SumTypeSymbol`s: E0214 for a duplicate variant or field, E0215 for a variant
     named `Some`, `None`, `Ok` or `Err`, E0258 for more than 256 variants (`'Big' has too many variants: 257, the
@@ -804,9 +804,9 @@ and cycle detection (1.8, E0281).
   - Methods and `toString` as for structs (step 6).
 - `internal.lowering`: a variant construction writes every slot of the layout, the unused ones `0`, `0.0f` or `null`
   (7.1). Equality compares the tags, then a lowered-only `SwitchValue(BoundExpression selector, List<BoundExpression>
-  cases, Type type)` on the left tag selects the variant's field comparisons (`true` for a unit variant), combined
-  with `BOOL_EAGER_AND`. The emitter emits `SwitchValue` as a `tableswitch` whose last case is the default (no dead
-  path).
+  cases, Type type, SourceSpan span)` (amendment 7) on the left tag selects the variant's field comparisons (`true`
+  for a unit variant), combined with `BOOL_EAGER_AND`. The emitter emits `SwitchValue` as a `tableswitch` whose last
+  case is the default (no dead path).
 - `NoAllocationTest` adds sum type code. `HostCallsTest`: an exported function taking a sum type is rejected (step 4's
   check by layout). Sum type values of `if`, blocks and functions use step 5's result locals and registers.
 
@@ -2635,3 +2635,30 @@ every value form.
    - **Tests.** `CheckerTest`'s interim cases `aStructTypedDefaultIsNotConstant` and
      `aConstructionInAConstantIsNotConstant` assert the folding instead. `structs/defaultUsesLaterConstant` also uses
      a later struct constant. Field names avoid the keywords `from`, `start` and `end`.
+7. **Sum types (step 7).**
+   - **Syntax.** `StructDeclaration` and `EnumDeclaration` implement the sealed `TypeDeclaration` (`name`,
+     `nameSpan`, `methods`, `broken`), which `TopLevelItem` permits. `EnumDeclaration` has a `broken` flag like
+     structs: a sum type with a syntax error is kept with the variants before the error, the rest of its body
+     skipped (a syntax error inside a variant's brackets skips past their closing bracket first). `VariantForm`
+     lives in `internal.syntax`, which declares the forms. A variant's brackets hold at least one field, with an
+     optional trailing comma (`Hit { }` and `Heal()` are syntax errors); positional fields are named `0`, `1`... with
+     their type's span as name span. Methods follow the variants, with or without a comma after the last one.
+   - **Symbols.** `TypeSymbol` is a sealed `Symbol` (`StructSymbol`, `SumTypeSymbol`) with `description()` (`a
+     struct`, `an enum`, used by E0231 and E0216), `type()` and `TypeSymbol.of(Type)`; sum types are in the module's
+     scope like structs. A variant that is E0214 (duplicate) or E0215 (predeclared name) is left out of the type,
+     its tags numbering the variants kept; a sum type left without variants (E0114) is erroneous. A method named
+     like a variant is E0214, as one named like a field. `TypeContainment` labels its steps `Variant.field` and
+     `Variant.0`, and sizes a sum type by kind and by JVM class of its reference slots, as the layout does; the size
+     diagnostics are reported in the order depth (E0259), variants, then values (E0258).
+   - **Constructions.** `VariantBinder` binds the three forms (`Outcome.Hit { ... }` through `StructBinder`'s field
+     rules, `Outcome.Heal(...)`, `Outcome.Miss`). The construction's name in E0204, E0260 and E0230 for an unknown
+     field is `Outcome.Hit` (`'Shape.Rectangle' expects 2 arguments but got 1`); E0230 for an unknown variant names the
+     sum type (`'Outcome' has no member 'West'`). A variant of an erroneous sum type reports nothing. A method called
+     through the sum type is E0207, as for structs. `VariantConstruction.fieldIndexOf(FieldSymbol)` and
+     `Layouts.fieldSlots(Type, int tag, int fieldIndex)` place a field's scalars in the layout.
+   - **Equality.** `ScalarPairs` builds the comparisons for structs and sum types. A sum type none of whose variants
+     has fields compares only its tags; a sum type with one variant compares its tag and that variant's slots with
+     no switch. `SwitchValue` therefore needs at least two cases, and carries a span for diagnostics like every bound
+     node; `Operands.of(Lowered)` gives its operands to the walkers. `ModuleSizeCheck` estimates its `tableswitch`.
+   - **Parser recovery test** cases are in `ParserTest` (`enumsHaveTheExpectedShape`,
+     `aVariantWithASyntaxErrorKeepsTheEnumBrokenWithTheVariantsBeforeIt`).

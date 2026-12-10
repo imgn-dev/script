@@ -1,0 +1,2 @@
+// A sum type cannot contain itself, here through a positional field.
+enum Tree { Leaf, Node(i32, Tree) } // expect error E0257: 'Tree' contains itself through 'Node.1' (Tree); a struct or sum type cannot contain itself

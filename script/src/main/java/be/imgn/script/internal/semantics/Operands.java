@@ -26,7 +26,8 @@ public final class Operands {
     /// is read, or the two compared values; a constant has none.
     public static List<BoundExpression> of(BoundExpression.Compound compound) {
         return switch (compound) {
-            case BoundExpression.StructConstruction construction -> valuesOf(construction);
+            case BoundExpression.StructConstruction construction -> valuesOf(construction.values());
+            case BoundExpression.VariantConstruction construction -> valuesOf(construction.values());
             case BoundExpression.FieldRead read -> List.of(read.target());
             case BoundExpression.CompoundEquality equality -> List.of(equality.left(), equality.right());
             case BoundExpression.CompoundConstant _ -> List.of();
@@ -54,9 +55,25 @@ public final class Operands {
         };
     }
 
-    private static List<BoundExpression> valuesOf(BoundExpression.StructConstruction construction) {
+    /// Returns the operands of `lowered`, an expression only lowering creates: a switch's selector, then its cases;
+    /// a register read has none.
+    public static List<BoundExpression> of(BoundExpression.Lowered lowered) {
+        return switch (lowered) {
+            case BoundExpression.RegisterRead _ -> List.of();
+            case BoundExpression.SwitchValue switchValue -> switchOperands(switchValue);
+        };
+    }
+
+    private static List<BoundExpression> switchOperands(BoundExpression.SwitchValue switchValue) {
+        var operands = new ArrayList<BoundExpression>();
+        operands.add(switchValue.selector());
+        operands.addAll(switchValue.cases());
+        return operands;
+    }
+
+    private static List<BoundExpression> valuesOf(List<BoundFieldValue> fieldValues) {
         var values = new ArrayList<BoundExpression>();
-        for (var value : construction.values()) {
+        for (var value : fieldValues) {
             values.add(value.value());
         }
         return values;

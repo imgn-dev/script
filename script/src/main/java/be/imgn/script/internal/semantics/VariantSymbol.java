@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.VariantForm;
 import java.util.List;
 
 /// A variant of a sum type (milestone 4 design 2.1).

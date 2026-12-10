@@ -36,24 +36,17 @@ public final class BoundTreeWalker {
     public void walk(BoundExpression expression) {
         onExpression.accept(expression);
         switch (expression) {
-            case BoundExpression.Unary unary -> walk(unary.operand());
-            case BoundExpression.Conversion conversion -> walk(conversion.operand());
-            case BoundExpression.JavaWidening widening -> walk(widening.operand());
-            case BoundExpression.Interpolation interpolation -> walkAll(interpolation.parts());
-            case BoundExpression.Binary binary -> {
-                walk(binary.left());
-                walk(binary.right());
-            }
+            case BoundExpression.Operation operation -> walkOperation(operation);
             case BoundExpression.Invocation invocation -> walkAll(Operands.of(invocation));
             case BoundExpression.JavaFieldRead read -> walkAll(Operands.of(read));
             case BoundExpression.BlockValue block -> walk(block.block());
             case BoundExpression.IfValue ifValue -> walkIf(ifValue.arms(), ifValue.elseBlock());
             case BoundExpression.Compound compound -> walkAll(Operands.of(compound));
+            case BoundExpression.Lowered lowered -> walkAll(Operands.of(lowered));
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
-                    BoundExpression.Lowered _,
                     BoundExpression.ErrorExpression _ -> {
                 // A leaf.
             }
@@ -67,6 +60,19 @@ public final class BoundTreeWalker {
         var value = block.value();
         if (value != null) {
             walk(value);
+        }
+    }
+
+    private void walkOperation(BoundExpression.Operation operation) {
+        switch (operation) {
+            case BoundExpression.Unary unary -> walk(unary.operand());
+            case BoundExpression.Conversion conversion -> walk(conversion.operand());
+            case BoundExpression.JavaWidening widening -> walk(widening.operand());
+            case BoundExpression.Interpolation interpolation -> walkAll(interpolation.parts());
+            case BoundExpression.Binary binary -> {
+                walk(binary.left());
+                walk(binary.right());
+            }
         }
     }
 

@@ -105,6 +105,7 @@ public enum DiagnosticCode {
     FIELD_GIVEN_TWICE("E0261", "field '%s' is given twice"),
     INVALID_TO_STRING("E0268", "'toString' must take only 'self' and return 'string'"),
     TYPE_ARGUMENT_COUNT("E0277", "'%s' takes %s, found %d"),
+    WRONG_CONSTRUCTOR_FORM("E0278", "%s; write '%s'"),
     EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument"),
     CONSTANT_CYCLE("E0281", "'%s' depends on itself through %s"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),

@@ -30,6 +30,8 @@ class LowererTest {
 
     private static final String POINT = "struct Point { x: i32, y: i32 }\n";
     private static final String LINE = "struct Vec { x: i32, y: i32 }\nstruct Line { head: Vec, tail: Vec }\n";
+    private static final String OUTCOME =
+            "enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss, Taunt(string, f32) }\n";
 
     @Test
     void aWhileBecomesALoopWithItsCondition() {
@@ -441,6 +443,77 @@ class LowererTest {
     }
 
     /// A sequence is marked as never completing, so it must contain an operand that cannot complete.
+    @Test
+    void aVariantWritesItsTagItsFieldsAndTheNeutralValueOfEverySlotItDoesNotUse() {
+        var statements = functionBody(OUTCOME + "fn f(n: i32) { let o = Outcome.Heal(n); }");
+
+        assertThat(statements)
+                .extracting(statement -> ((BoundStatement.VariableDeclaration) statement)
+                        .variable()
+                        .name())
+                .containsExactly("o$tag", "o$int0", "o$int1", "o$float0", "o$ref0");
+        assertThat(statements)
+                .extracting(statement -> ((BoundStatement.VariableDeclaration) statement).initializer())
+                .satisfiesExactly(
+                        tag -> assertThat(((BoundExpression.IntegerLiteral) tag).value())
+                                .isEqualTo(1),
+                        amount -> assertThat(((BoundExpression.LocalRead) amount)
+                                        .variable()
+                                        .name())
+                                .isEqualTo("n"),
+                        int1 -> assertThat(((BoundExpression.IntegerLiteral) int1).value())
+                                .isZero(),
+                        float0 -> assertThat(((BoundExpression.FloatLiteral) float0).value())
+                                .isZero(),
+                        ref0 -> assertThat(ref0).isInstanceOf(BoundExpression.NullLiteral.class));
+    }
+
+    @Test
+    void sumTypeEqualityComparesTheTagsThenTheSlotsOfTheLeftVariantChosenByASwitch() {
+        var statements = functionBody(OUTCOME + "fn f(a: Outcome, b: Outcome) -> bool { return a == b; }");
+
+        var and = (BoundExpression.Binary) requireNonNull(((BoundStatement.Return) statements.getFirst()).value());
+        assertThat(and.operator()).isEqualTo(BoundBinaryOperator.BOOL_EAGER_AND);
+        var tags = (BoundExpression.Binary) and.left();
+        assertThat(((BoundExpression.LocalRead) tags.left()).variable().name()).isEqualTo("a$tag");
+        assertThat(((BoundExpression.LocalRead) tags.right()).variable().name()).isEqualTo("b$tag");
+        var switchValue = (BoundExpression.SwitchValue) and.right();
+        assertThat(((BoundExpression.LocalRead) switchValue.selector())
+                        .variable()
+                        .name())
+                .isEqualTo("a$tag");
+        assertThat(switchValue.cases()).hasSize(4);
+        var hit = (BoundExpression.Binary) switchValue.cases().get(0);
+        assertThat(hit.operator()).isEqualTo(BoundBinaryOperator.BOOL_EAGER_AND);
+        var heal = (BoundExpression.Binary) switchValue.cases().get(1);
+        assertThat(((BoundExpression.LocalRead) heal.left()).variable().name()).isEqualTo("a$int0");
+        assertThat(((BoundExpression.BooleanLiteral) switchValue.cases().get(2)).value())
+                .isTrue();
+        var taunt = (BoundExpression.Binary) switchValue.cases().get(3);
+        assertThat(((BoundExpression.Binary) taunt.left()).operator())
+                .isEqualTo(BoundBinaryOperator.NULLABLE_STRING_EQUAL);
+    }
+
+    @Test
+    void equalityOfASumTypeWithoutFieldsComparesOnlyTheTags() {
+        var statements = functionBody(
+                "enum Direction { North, South }\nfn f(a: Direction, b: Direction) -> bool { return a == b; }");
+
+        var tags = (BoundExpression.Binary) requireNonNull(((BoundStatement.Return) statements.getFirst()).value());
+        assertThat(tags.operator()).isEqualTo(BoundBinaryOperator.I32_EQUAL);
+        assertThat(((BoundExpression.LocalRead) tags.left()).variable().name()).isEqualTo("a$tag");
+    }
+
+    @Test
+    void aSwitchNeedsAtLeastTwoCases() {
+        var span = SourceSpan.emptyAt(0);
+        var selector = new BoundExpression.IntegerLiteral(0, span);
+        var cases = List.<BoundExpression>of(new BoundExpression.BooleanLiteral(true, span));
+
+        assertThatThrownBy(() -> new BoundExpression.SwitchValue(selector, cases, BuiltinType.BOOL, span))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void aSequenceOfOperandsThatAllCompleteIsRejected() {
         var span = SourceSpan.emptyAt(0);
