@@ -3,8 +3,8 @@
 // turret waits until it can fire again.
 //
 // The battlefield is the host's Java object, the read-only global 'world'. Drone positions arrive as the host's
-// records, which the host maps to 'vec3', and turrets report where they face as 'quat' values, which arrive as the
-// host's records. Everything else is the script's own: structs, a sum type and vectors, which are values and never
+// records, which the host maps to 'vec3', and turrets report where they face as 'quat' values, which reach the host
+// as its own records. Everything else is the script's own: structs, a sum type and vectors, which are values and never
 // allocate.
 
 // How far a turret turns toward its goal each tick, as a fraction of the remaining turn.
@@ -95,10 +95,10 @@ export fn tick(now: f32) {
     west = think(west, now);
 }
 
-// Where the turret on 'mount' aims: the point straight ahead of it at the end of its range. The host calls it with
-// its own records, which cross as 'vec3' values.
+// Where the turret nearest to 'mount' aims: the point straight ahead of it at the end of its range. The host calls
+// it with its own records, which cross as 'vec3' values.
 export fn aimPoint(mount: vec3) -> vec3 {
-    let turret = if mount == west.at { west } else { east };
+    let turret = if mount.distance(west.at) < mount.distance(east.at) { west } else { east };
     return turret.at + turret.forward() * range;
 }
 

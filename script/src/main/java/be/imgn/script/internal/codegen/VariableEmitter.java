@@ -127,8 +127,7 @@ final class VariableEmitter {
     }
 
     /// Pushes the cell of the module variable `variable`, which [#storeInLoadedCell(ModuleVariableSymbol)] then stores
-    /// a
-    /// value in.
+    /// a value in.
     void loadCell(ModuleVariableSymbol variable) {
         var cell = cellClassOf(variable.type());
         RuntimeReferences.loadCell(context, moduleVariableRequest(variable), variable.name(), cell.type());

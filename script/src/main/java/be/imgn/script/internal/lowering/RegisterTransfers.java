@@ -64,8 +64,7 @@ final class RegisterTransfers {
     }
 
     /// Returns, for each scalar of `layout`, the register that carries it: [#NO_REGISTER] for the first, which the JVM
-    /// returns,
-    /// and for each other, how many scalars of its kind come before it, after the first.
+    /// returns, and for each other, how many scalars of its kind come before it, after the first.
     private static List<Integer> registerIndices(Layout layout) {
         var indices = new ArrayList<Integer>();
         var nextRegisters = new EnumMap<ScalarKind, Integer>(ScalarKind.class);

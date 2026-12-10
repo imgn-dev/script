@@ -48,18 +48,16 @@ import org.jspecify.annotations.Nullable;
 /// 9.2).
 ///
 /// It walks the class's constant pool, its bootstrap methods, its own declarations and its code, and reports every
-/// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type
-/// that is neither listed, nor declared on the engine (as a class or a struct record), nor one of its boundary
-/// types; a member reference that is neither listed, nor a visible member of a declared class, nor the canonical
-/// constructor or an accessor of a struct record (milestone 4 design 8.4); a Java member used the wrong way, a `new` of
-/// a class
-/// scripts cannot construct, or an exception handler of another type than `Exception` ([JavaMemberAudit]); a
-/// reference to an own field, or to an own method the class does not declare (either would reach an inherited
-/// member); a bootstrap method that is not a listed bootstrap; a listed member invoked the wrong way; a method
-/// handle, method type or class loaded as a value; a superclass other than `Object` and any interface (a generated
-/// class inherits nothing); fields, static initialisers or native methods (generated classes hold no state); and
-/// the instructions the compiler never emits that lock objects or reach into arrays, and arrays of another type
-/// than `String`.
+/// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type that
+/// is neither listed, nor declared on the engine (as a class or a struct record), nor one of its boundary types; a
+/// member reference that is neither listed, nor a visible member of a declared class, nor the canonical constructor or
+/// an accessor of a struct record (milestone 4 design 8.4); a Java member used the wrong way, a `new` of a class
+/// scripts cannot construct, or an exception handler of another type than `Exception` ([JavaMemberAudit]); a reference
+/// to an own field, or to an own method the class does not declare (either would reach an inherited member); a
+/// bootstrap method that is not a listed bootstrap; a listed member invoked the wrong way; a method handle, method type
+/// or class loaded as a value; a superclass other than `Object` and any interface (a generated class inherits nothing);
+/// fields, static initialisers or native methods (generated classes hold no state); and the instructions the compiler
+/// never emits that lock objects or reach into arrays, and arrays of another type than `String`.
 ///
 /// The compiler only emits allowed references; this audit is the independent check the script test suite runs on every
 /// class it compiles.

@@ -280,7 +280,10 @@ public final class Vm {
     /// A struct crosses as a record: its **primary record**, the record of
     /// [Engine.Builder#declareStruct(Class)], or for a built-in vector type or `quat` the first record
     /// [Engine.Builder#mapRecord(Class, String)] maps to it. The call reads every component of each record
-    /// argument, then runs the function, then builds a new record of its result. A function whose signature has
+    /// argument, then runs the function, then builds a new record of its result. The components are read inside
+    /// the call: an accessor of a record argument that throws makes the call trap
+    /// ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared, before any of its statements runs.
+    /// A function whose signature has
     /// a sum type, an `Option`, a `Result`, a struct the module declares, or a struct without a record cannot be
     /// called from the host.
     ///
@@ -323,7 +326,9 @@ public final class Vm {
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
     /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for
-    /// [#function(String, String, Class)].
+    /// [#function(String, String, Class)]: the components of a record argument are read inside the call, so an
+    /// accessor that throws makes the call trap ([TrapKind#JAVA_EXCEPTION]) at the line where the function is
+    /// declared.
     ///
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function

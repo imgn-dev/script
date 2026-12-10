@@ -1,5 +1,7 @@
 package be.imgn.script.examples.turrets;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.Engine;
 import be.imgn.script.GlobalVariable;
 import be.imgn.script.ScriptType;
@@ -119,10 +121,10 @@ public final class TurretsExample {
             // The bridge of 'aimPoint' takes the record apart into the script's 'vec3' and builds the result's record.
             out.println("The " + turret + " turret aims at " + sight.aimPoint(world.mount(turret)) + ".");
         }
-        if (score.get() instanceof Tally tally) {
-            out.println("Score: " + tally.shots() + " shots, " + tally.damage() + " damage, " + tally.downed()
-                    + " drones down.");
-        }
+        // `get` returns an `Object`, `null` only for a nullable type: for a struct, a new instance of its record.
+        var tally = (Tally) requireNonNull(score.get());
+        out.println("Score: " + tally.shots() + " shots, " + tally.damage() + " damage, " + tally.downed()
+                + " drones down.");
     }
 
     private boolean dronesFlying() {

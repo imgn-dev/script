@@ -109,7 +109,7 @@ class HostCallsTest {
                 """);
 
         assertThat(printed).containsExactly("2");
-        var message = "function 'damage' cannot be called from the host: its type 'Outcome' has no record";
+        var message = "function 'damage' cannot be called from the host: its type 'Outcome' cannot cross to the host";
         assertThatThrownBy(() -> vm.function("game", "damage", IntBinaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);
@@ -130,7 +130,8 @@ class HostCallsTest {
                 """);
 
         assertThat(printed).containsExactly("3");
-        var message = "function 'bonus' cannot be called from the host: its type 'Option<i32>' has no record";
+        var message =
+                "function 'bonus' cannot be called from the host: its type 'Option<i32>' cannot cross to the host";
         assertThatThrownBy(() -> vm.function("game", "bonus", IntBinaryOperator.class))
                 .isExactlyInstanceOf(IllegalArgumentException.class)
                 .hasMessage(message);

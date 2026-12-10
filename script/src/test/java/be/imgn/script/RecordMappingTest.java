@@ -201,16 +201,16 @@ public class RecordMappingTest {
                 export fn plane(at: vec2) -> f32 { return at.x; }
                 """));
         var types = List.of(
-                List.of("outcome", "Outcome"),
-                List.of("option", "Option<vec3>"),
-                List.of("result", "Result<i32, string>"),
-                List.of("local", "Local"),
-                List.of("plane", "vec2"));
+                List.of("outcome", "Outcome", "cannot cross to the host"),
+                List.of("option", "Option<vec3>", "cannot cross to the host"),
+                List.of("result", "Result<i32, string>", "cannot cross to the host"),
+                List.of("local", "Local", "has no record"),
+                List.of("plane", "vec2", "has no record"));
 
-        for (var functionAndType : types) {
-            var function = functionAndType.getFirst();
+        for (var functionTypeAndReason : types) {
+            var function = functionTypeAndReason.getFirst();
             var message = "function '" + function + "' cannot be called from the host: its type '"
-                    + functionAndType.getLast() + "' has no record";
+                    + functionTypeAndReason.get(1) + "' " + functionTypeAndReason.getLast();
             assertThatThrownBy(() -> vm.function("game", function, Runnable.class))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);
@@ -218,6 +218,33 @@ public class RecordMappingTest {
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);
         }
+    }
+
+    /// The components of a record argument are read inside the call: an accessor that throws makes `vm.call` and
+    /// `vm.function` trap at the line where the function is declared, before any of its statements runs.
+    @Test
+    void aRecordArgumentWhoseAccessorThrowsTrapsAtTheFunctionsDeclaration() {
+        var vm = Engine.builder().mapRecord(Brittle.class, "vec3").build().newVm(printed::add);
+        vm.load(Source.of("game.script", """
+                let unused = 0;
+                export fn sum(v: vec3) -> f32 {
+                    print("ran");
+                    return v.x + v.y + v.z;
+                }
+                """));
+        var brittle = new Brittle(1.0f, 2.0f, Brittle.BREAKING_Z);
+        var sum = vm.function("game", "sum", BrittleSum.class);
+
+        for (var call : List.<Runnable>of(() -> vm.call("game", "sum", brittle), () -> sum.sum(brittle))) {
+            assertThatThrownBy(call::run)
+                    .isInstanceOfSatisfying(ScriptTrap.class, trap -> {
+                        assertThat(trap.kind()).isEqualTo(TrapKind.JAVA_EXCEPTION);
+                        assertThat(trap.scriptStackTrace().getFirst())
+                                .isEqualTo(new ScriptStackFrame("game", "game.script", "sum", 2));
+                    })
+                    .hasCauseExactlyInstanceOf(UnsupportedOperationException.class);
+        }
+        assertThat(printed).isEmpty();
     }
 
     /// A typed snippet returns a new instance of the record it states (milestone 4 design 8.3): two records mapped
@@ -645,6 +672,11 @@ public class RecordMappingTest {
         OtherPosition origin();
     }
 
+    /// A host interface taking [Brittle], the primary record of `vec3` in the engine that maps it.
+    public interface BrittleSum {
+        float sum(Brittle v);
+    }
+
     /// A snippet handle's interface returning the primary record of `vec3`.
     public interface PositionSnippet {
         Position get();
@@ -792,6 +824,23 @@ public class RecordMappingTest {
     /// A record whose field `c` a component `b$c` beside it would collide with.
     @NullMarked
     public record Inner(int c) {}
+
+    /// A record of `vec3` whose accessor `y` throws when `z` is [#BREAKING_Z].
+    @NullMarked
+    public record Brittle(float x, float y, float z) {
+
+        /// The value of `z` that breaks the accessor `y`.
+        public static final float BREAKING_Z = 500.0f;
+
+        /// Returns `y`, or throws when `z` is [#BREAKING_Z].
+        @Override
+        public float y() {
+            if (z == BREAKING_Z) {
+                throw new UnsupportedOperationException("y of a brittle record");
+            }
+            return y;
+        }
+    }
 
     /// A record of 16 values.
     @NullMarked

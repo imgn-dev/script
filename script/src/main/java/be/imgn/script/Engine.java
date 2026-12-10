@@ -479,7 +479,6 @@ public final class Engine {
 
         /// Checks that no struct is declared under `scriptName`, the name `type` would have.
         private void requireNoStructNamed(String scriptName, Class<?> type) {
-
             for (var struct : structs) {
                 if (struct.kind() == StructDeclaration.Kind.STRUCT
                         && struct.name().equals(scriptName)) {
@@ -507,10 +506,10 @@ public final class Engine {
         /// Creates an engine with this builder's configuration.
         ///
         /// This checks the records declared and mapped as structs, computes which members of the declared
-        /// classes scripts can use, from reflection, and initialises the declared classes and the records, in
-        /// declaration order: their static initialisers run here, on the
-        /// calling thread (see [#declareClass(Class, Consumer)]). A static initialiser that fails makes this
-        /// method throw the JVM's error, such as an [ExceptionInInitializerError].
+        /// classes scripts can use, from reflection, and initialises the declared classes in declaration order,
+        /// then the records declared or mapped as structs in declaration order: their static initialisers run
+        /// here, on the calling thread (see [#declareClass(Class, Consumer)]). A static initialiser that fails
+        /// makes this method throw the JVM's error, such as an [ExceptionInInitializerError].
         ///
         /// @return a new engine
         /// @throws IllegalArgumentException if a record declared or mapped as a struct fails a check of
