@@ -181,10 +181,11 @@ final class StackDepthWalker {
         }
     }
 
-    /// Returns whether the emitter pushes something before the arguments of `call`: the random generator, or the
-    /// array of a long interpolation.
+    /// Returns whether the emitter pushes something before the arguments of `call`: the random generator, the
+    /// array of a long interpolation, or the return registers of a helper that returns a compound value.
     private static boolean pushesFirst(BoundExpression.BuiltinCall call) {
         return call.function().compilation() instanceof BuiltinFunction.GeneratorMethod
-                || call.function().compilation() instanceof BuiltinFunction.ArrayHelper;
+                || call.function().compilation() instanceof BuiltinFunction.ArrayHelper
+                || call.function().compilation() instanceof BuiltinFunction.CompoundHelper;
     }
 }

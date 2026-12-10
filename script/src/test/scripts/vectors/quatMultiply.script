@@ -1,0 +1,8 @@
+// 'q * r' on two 'quat' is the Hamilton product, also in a compound assignment.
+let i = quat(1.0, 0.0, 0.0, 0.0);
+let j = quat(0.0, 1.0, 0.0, 0.0);
+print(i * j); // expect: quat(0.0, 0.0, 1.0, 0.0)
+print(j * i); // expect: quat(0.0, 0.0, -1.0, 0.0)
+var q = quat(0.0, 0.0, 0.0, 1.0);
+q *= quat(1.0, 2.0, 3.0, 4.0);
+print(q); // expect: quat(1.0, 2.0, 3.0, 4.0)

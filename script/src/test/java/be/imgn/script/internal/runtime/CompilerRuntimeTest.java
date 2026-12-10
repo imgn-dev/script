@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
+import be.imgn.script.internal.runtime.support.VectorMath;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
@@ -38,6 +39,17 @@ class CompilerRuntimeTest {
         assertThat(CompilerRuntime.members())
                 .contains(CompilerRuntime.FLOATS_IDENTICAL, CompilerRuntime.STRING_HASH_CODE);
         assertThat(CompilerRuntime.operandClasses()).contains(Floats.class);
+    }
+
+    /// `normalized()` of the built-in structs calls `VectorMath` (milestone 4 design 7.9, 10.2), an operand class.
+    @Test
+    void theMethodsOfVectorMathAreListed() {
+        assertThat(CompilerRuntime.members())
+                .contains(
+                        CompilerRuntime.VECTOR_MATH_NORMALIZED_2,
+                        CompilerRuntime.VECTOR_MATH_NORMALIZED_3,
+                        CompilerRuntime.VECTOR_MATH_NORMALIZED_4);
+        assertThat(CompilerRuntime.operandClasses()).contains(VectorMath.class);
     }
 
     private static String describe(Method method) {

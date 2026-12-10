@@ -162,7 +162,12 @@ class LoweringInvariantTest {
                 "fn f(v: vec2) -> i32 { let w = { return 1; 2.0 } * v; return 0; }",
                 "fn f() -> i32 { let w = -vec4(1.0, { return 1; 2.0 }, 3.0, 4.0); return 0; }",
                 "fn f() -> i32 { print(vec2(1.0, { return 1; 2.0 })); return 0; }",
-                "fn f(v: vec3) -> i32 { var w = v; w += vec3({ return 1; 2.0 }, 0.0, 0.0); return 0; }"
+                "fn f(v: vec3) -> i32 { var w = v; w += vec3({ return 1; 2.0 }, 0.0, 0.0); return 0; }",
+                "fn f(v: vec3) -> i32 { let d = v.dot(vec3({ return 1; 2.0 }, 0.0, 0.0)); return 0; }",
+                "fn f(v: vec2) -> i32 { let n = vec2({ return 1; 2.0 }, 0.0).normalized(); return 0; }",
+                "fn f(q: quat) -> i32 { let s = q.slerp(q, { return 1; 2.0 }); return 0; }",
+                "fn f(q: quat) -> i32 { let r = q.rotate(vec3(0.0, { return 1; 2.0 }, 0.0)); return 0; }",
+                "fn f() -> i32 { let q = quat.fromAxisAngle(vec3(0.0, 0.0, 1.0), { return 1; 2.0 }); return 0; }"
             })
     void nothingFollowsAStructValueThatCannotCompleteNormally(String text) {
         var walker = new InvariantWalker();

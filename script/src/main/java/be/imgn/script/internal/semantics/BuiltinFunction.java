@@ -26,7 +26,7 @@ public record BuiltinFunction(
     }
 
     /// How a call of a built-in compiles: the receiver, if any, and the arguments are on the stack first.
-    public sealed interface Compilation permits Helper, ArrayHelper, GeneratorMethod, Inline {}
+    public sealed interface Compilation permits Helper, ArrayHelper, GeneratorMethod, CompoundHelper, Inline {}
 
     /// A call of an allowlisted method: a static helper, or an instance method of the receiver.
     public record Helper(RuntimeMember member) implements Compilation {}
@@ -34,6 +34,12 @@ public record BuiltinFunction(
     /// A call of an allowlisted instance method of the VM's random generator (`random.nextI32(bound)`): the
     /// generator, a linkage entry of the unit, is pushed before the arguments, as the method's receiver.
     public record GeneratorMethod(RuntimeMember member) implements Compilation {}
+
+    /// A call of a static helper that returns a compound value as a script function does (milestone 4 design 7.4,
+    /// 7.9): the VM's return registers, a linkage entry of the unit, are pushed before the arguments, as its first
+    /// argument; it returns the first scalar and writes the others in the registers, which the caller reads right
+    /// after the call.
+    public record CompoundHelper(RuntimeMember member) implements Compilation {}
 
     /// A call of a static helper that takes the arguments, all strings, as one `String[]`.
     public record ArrayHelper(RuntimeMember member) implements Compilation {}

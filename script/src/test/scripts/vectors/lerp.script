@@ -1,0 +1,4 @@
+// 'lerp' is 'a + (b - a) * t' per component, as 'math.lerp'.
+print(vec2(0.0, 10.0).lerp(vec2(10.0, 20.0), 0.25)); // expect: vec2(2.5, 12.5)
+print(vec3(1.0, 2.0, 3.0).lerp(vec3(3.0, 2.0, 1.0), 1.0)); // expect: vec3(3.0, 2.0, 1.0)
+print(vec4(0.1, 0.1, 0.1, 0.1).lerp(vec4(0.3, 0.3, 0.3, 0.3), 1.0).x == math.lerp(0.1, 0.3, 1.0)); // expect: true

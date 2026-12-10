@@ -1,0 +1,3 @@
+// 'quat.fromAxisAngle' takes a unit axis and an angle in radians.
+print(quat.fromAxisAngle(vec3(0.0, 0.0, 1.0), 0.0)); // expect: quat(0.0, 0.0, 0.0, 1.0)
+print(quat.fromAxisAngle(vec3(0.0, 0.6, 0.8), 1.0)); // expect: quat(0.0, 0.28765535, 0.38354045, 0.87758255)

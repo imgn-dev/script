@@ -1,0 +1,5 @@
+// The methods of the vectors check their arguments as functions do.
+let v = vec3(1.0, 2.0, 3.0);
+print(v.dot(vec2(1.0, 2.0))); // expect error E0210: expected a value of type 'vec3', found 'vec2'
+print(v.lerp(v)); // expect error E0204: 'vec3.lerp' expects 2 arguments but got 1
+print(quat(0.0, 0.0, 0.0, 1.0).dot(quat(0.0, 0.0, 0.0, 1.0))); // expect error E0230: 'quat' has no member 'dot'

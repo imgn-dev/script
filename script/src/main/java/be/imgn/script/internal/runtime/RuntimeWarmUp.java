@@ -22,6 +22,7 @@ import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.runtime.support.VectorMath;
 import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.runtime.support.WarmUpTarget;
 import be.imgn.script.internal.semantics.BuiltinType;
@@ -82,7 +83,8 @@ final class RuntimeWarmUp {
     /// pattern, a `match` on `f32` (zeros by `Floats.identical`, NaN, other literals and ranges) and one on
     /// `string` literals (a switch on their hash codes, with two literals of one hash code) and a range run the
     /// code of decision trees (milestone 4 design 7.7). The operations of the built-in structs, compound
-    /// assignment included, run inline, and their text form is printed (design 7.9).
+    /// assignment included, run inline, and their text form is printed; `normalized` calls `VectorMath`, and
+    /// `slerp` takes each of its four paths (design 7.9).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
@@ -161,6 +163,13 @@ final class RuntimeWarmUp {
             var drift = vec3(1.0, 2.0, 3.0);
             drift += 0.5 * (drift * vec3(2.0, 2.0, 2.0) / vec3(1.0, 1.0, 4.0) - drift) / 0.5;
             print("${-drift} ${-quat(0.0, 0.0, 0.0, 1.0)}");
+            let turn = quat.fromAxisAngle(vec3(0.0, 0.0, 1.0), 1.0);
+            let near = quat(0.0, 0.0, 0.01, 0.99995).normalized();
+            let still = quat(0.0, 0.0, 0.0, 1.0);
+            print("${still.slerp(turn, 0.5)} ${still.slerp(-turn, 0.5)}");
+            print("${still.slerp(near, 0.5)} ${still.slerp(-near, 0.5)}");
+            print("${drift.normalized()} ${vec2(0.0, 0.0).normalized()} ${vec4(1.0, 2.0, 2.0, 4.0).normalized()}");
+            print("${drift.dot(drift)} ${drift.cross(vec3(0.0, 0.0, 1.0))} ${(turn * near).conjugate().rotate(drift)}");
             print(inverse(0));
             """;
 
@@ -446,9 +455,11 @@ final class RuntimeWarmUp {
         results.add(referenceCell.get() == null);
     }
 
-    /// Calls each accessor of the return registers, and clears their references as a host entry does on a trap.
+    /// Calls each accessor of the return registers, and clears their references as a host entry does on a trap; then
+    /// the support methods that return through them.
     private static void warmUpRegisters(List<Object> results) {
         var registers = new ReturnRegisters();
+        warmUpVectorMath(results, registers);
         registers.setInt(0, 1);
         results.add(registers.getInt(0));
         registers.setFloat(0, 1f / 2);
@@ -458,6 +469,16 @@ final class RuntimeWarmUp {
         registers.setReference(0, "a");
         registers.clearReferences();
         results.add(registers.takeReference(0) == null);
+    }
+
+    /// Calls each method of `VectorMath` on both of its paths: a vector of length zero, and any other.
+    private static void warmUpVectorMath(List<Object> results, ReturnRegisters registers) {
+        results.add(VectorMath.normalized2(registers, 0, 0));
+        results.add(VectorMath.normalized2(registers, 1, 1));
+        results.add(VectorMath.normalized3(registers, 0, 0, 0));
+        results.add(VectorMath.normalized3(registers, 1, 1, 1));
+        results.add(VectorMath.normalized4(registers, 0, 0, 0, 0));
+        results.add(VectorMath.normalized4(registers, 1, 1, 1, 1));
     }
 
     /// Calls the methods of the boundary with Java classes on every path: a value checked, a `null` trapping, an

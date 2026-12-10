@@ -13,8 +13,10 @@ import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.runtime.support.VectorMath;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
@@ -153,6 +155,15 @@ public final class ClassInitialisationProbe {
                     let product = vec3(1.0, 2.0, 3.0) * vec3(2.0, 2.0, 2.0) / vec3(1.0, 1.0, 4.0);
                     let scaled = 0.5 * (product - vec3(1.0, 1.0, 1.0));
                     print("${scaled / 0.5} ${-quat(0.0, 0.0, 0.0, 1.0)}");
+                    let turn = quat.fromAxisAngle(vec3(0.0, 0.0, 1.0), 1.0);
+                    let near = quat(0.0, 0.0, 0.01, 0.99995);
+                    let still = quat(0.0, 0.0, 0.0, 1.0);
+                    print("${still.slerp(turn, 0.5)} ${still.slerp(-turn, 0.5)}");
+                    print("${still.slerp(near, 0.5)} ${still.slerp(-near, 0.5)}");
+                    let unit = vec4(1.0, 2.0, 2.0, 4.0).normalized();
+                    print("${product.normalized()} ${vec2(0.0, 0.0).normalized()} ${unit}");
+                    let turned = (turn * near).conjugate().rotate(product);
+                    print("${product.dot(product)} ${product.cross(vec3(0.0, 0.0, 1.0))} ${turned}");
                 }
                 if path == 2 { host.fail(); }
                 if path == 3 { print(host.nothing()); }
@@ -228,7 +239,8 @@ public final class ClassInitialisationProbe {
     /// What path 1 prints last, in order: the struct a function returns, the struct module variable it updates,
     /// the struct a method returns, the count of the struct an operator definition returns, then the results of the
     /// matches and the binding of the `if let`, then those of the `f32` and `string` matches, then the text
-    /// forms of the results of vector operations.
+    /// forms of the results of vector operations: component-wise ones, `slerp` on its four paths, `normalized` of
+    /// each size, a zero vector's included, and the other methods.
     private static final List<String> PATH_1_STRUCT_OUTPUT = List.of(
             "3 0.25 n true",
             "3 n",
@@ -238,7 +250,11 @@ public final class ClassInitialisationProbe {
             "n",
             "0 1 2 3 4 5 6",
             "44321",
-            "vec3(1.0, 3.0, 0.5) quat(-0.0, -0.0, -0.0, -1.0)");
+            "vec3(1.0, 3.0, 0.5) quat(-0.0, -0.0, -0.0, -1.0)",
+            "quat(0.0, 0.0, 0.24740398, 0.9689125) quat(0.0, 0.0, 0.24740398, 0.9689125)",
+            "quat(0.0, 0.0, 0.0050000628, 0.99998754) quat(0.0, 0.0, 0.0050000628, 0.99998754)",
+            "vec3(0.42399916, 0.8479983, 0.31799936) vec2(0.0, 0.0) vec4(0.2, 0.4, 0.4, 0.8)",
+            "22.25 vec3(4.0, -2.0, 0.0) vec3(4.455164, 0.389246, 1.5)");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(
@@ -332,6 +348,7 @@ public final class ClassInitialisationProbe {
         results.add(deep.applyAsInt(0, 0));
         // Scripts cannot create a generator; they use the VM's, created with the VM.
         var random = new DeterministicRandom(0);
+        var registers = new ReturnRegisters();
         var _ = Start.mark();
         for (var mode = 1; mode <= LAST_MODE; mode++) {
             generatedCode(results, module, mode);
@@ -343,7 +360,7 @@ public final class ClassInitialisationProbe {
         for (var x : FLOATS) {
             unaryFloats(results, x);
             for (var y : FLOATS) {
-                binaryFloats(results, x, y);
+                binaryFloats(results, registers, x, y);
                 randomFloats(results, random, x, y);
             }
         }
@@ -493,7 +510,10 @@ public final class ClassInitialisationProbe {
         results.add((float) (int) x);
     }
 
-    private static void binaryFloats(List<Object> results, float x, float y) {
+    private static void binaryFloats(List<Object> results, ReturnRegisters registers, float x, float y) {
+        results.add(VectorMath.normalized2(registers, x, y));
+        results.add(VectorMath.normalized3(registers, x, y, x));
+        results.add(VectorMath.normalized4(registers, x, y, x, y));
         results.add(DeterministicMath.min(x, y));
         results.add(DeterministicMath.max(x, y));
         results.add(DeterministicMath.clamp(x, y, y));

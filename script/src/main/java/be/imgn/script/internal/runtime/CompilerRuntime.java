@@ -31,6 +31,7 @@ import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.runtime.support.VectorMath;
 import be.imgn.script.internal.runtime.support.VmServices;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
@@ -71,6 +72,7 @@ public final class CompilerRuntime {
     public static final ClassDesc EXCEPTION_MAPPING = describe(ExceptionMapping.class);
     public static final ClassDesc RETURN_REGISTERS = describe(ReturnRegisters.class);
     public static final ClassDesc FLOATS = describe(Floats.class);
+    public static final ClassDesc VECTOR_MATH = describe(VectorMath.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -257,6 +259,28 @@ public final class CompilerRuntime {
     public static final RuntimeMember RETURN_REGISTERS_TAKE_REFERENCE = new RuntimeMember(
             RETURN_REGISTERS, "takeReference", MethodTypeDesc.of(CD_Object, CD_int), MemberKind.INSTANCE_METHOD);
 
+    /// `math.sqrt`, which `length()` and `distance()` of the built-in structs also call (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_SQRT = math("sqrt", CD_float, CD_float);
+
+    /// `math.sin`, which `quat.fromAxisAngle` and `slerp()` also call (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_SIN = math("sin", CD_float, CD_float);
+
+    /// `math.cos`, which `quat.fromAxisAngle` also calls (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_COS = math("cos", CD_float, CD_float);
+
+    /// `math.acos`, which `slerp()` also calls (milestone 4 design 7.9).
+    public static final RuntimeMember MATH_ACOS = math("acos", CD_float, CD_float);
+
+    /// `normalized()` of a `vec2`, of a `vec3`, and of a `vec4` or a `quat` (milestone 4 design 7.9): the registers
+    /// first, then the components, returning the first.
+    public static final RuntimeMember VECTOR_MATH_NORMALIZED_2 =
+            vectorMath("normalized2", RETURN_REGISTERS, CD_float, CD_float);
+
+    public static final RuntimeMember VECTOR_MATH_NORMALIZED_3 =
+            vectorMath("normalized3", RETURN_REGISTERS, CD_float, CD_float, CD_float);
+    public static final RuntimeMember VECTOR_MATH_NORMALIZED_4 =
+            vectorMath("normalized4", RETURN_REGISTERS, CD_float, CD_float, CD_float, CD_float);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -274,15 +298,15 @@ public final class CompilerRuntime {
             math("ceil", CD_float, CD_float),
             math("trunc", CD_float, CD_float),
             math("round", CD_float, CD_float),
-            math("sqrt", CD_float, CD_float),
+            MATH_SQRT,
             math("pow", CD_float, CD_float, CD_float),
             math("exp", CD_float, CD_float),
             math("log", CD_float, CD_float),
-            math("sin", CD_float, CD_float),
-            math("cos", CD_float, CD_float),
+            MATH_SIN,
+            MATH_COS,
             math("tan", CD_float, CD_float),
             math("asin", CD_float, CD_float),
-            math("acos", CD_float, CD_float),
+            MATH_ACOS,
             math("atan", CD_float, CD_float),
             math("atan2", CD_float, CD_float, CD_float),
             math("hypot", CD_float, CD_float, CD_float),
@@ -342,7 +366,10 @@ public final class CompilerRuntime {
                             RETURN_REGISTERS_SET_FLOAT,
                             RETURN_REGISTERS_GET_FLOAT,
                             RETURN_REGISTERS_SET_REFERENCE,
-                            RETURN_REGISTERS_TAKE_REFERENCE),
+                            RETURN_REGISTERS_TAKE_REFERENCE,
+                            VECTOR_MATH_NORMALIZED_2,
+                            VECTOR_MATH_NORMALIZED_3,
+                            VECTOR_MATH_NORMALIZED_4),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -367,7 +394,8 @@ public final class CompilerRuntime {
             JavaBoundary.class,
             JavaConversions.class,
             ExceptionMapping.class,
-            ReturnRegisters.class);
+            ReturnRegisters.class,
+            VectorMath.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
@@ -391,6 +419,11 @@ public final class CompilerRuntime {
     private static RuntimeMember math(String name, ClassDesc result, ClassDesc... parameters) {
         return new RuntimeMember(
                 DETERMINISTIC_MATH, name, MethodTypeDesc.of(result, parameters), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the `VectorMath` method `name`, of these parameter types, which returns a `float`.
+    private static RuntimeMember vectorMath(String name, ClassDesc... parameters) {
+        return new RuntimeMember(VECTOR_MATH, name, MethodTypeDesc.of(CD_float, parameters), MemberKind.STATIC_METHOD);
     }
 
     /// Returns the `JavaConversions` method `name`, of this result and parameter type.

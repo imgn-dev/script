@@ -67,11 +67,30 @@ final class MemberResolver {
         return true;
     }
 
-    /// Binds `receiver.name` used as a value where `receiver` names a type of the module whose method it names
-    /// (E0231), a sum type whose unit variant it names (milestone 4 design 2.2), a declared class or a global
-    /// namespace, or returns `null` if it names none of them.
+    /// Returns whether `access`, used as a value, names a function through a type, after reporting it:
+    /// `quat.fromAxisAngle`, which must be called (E0207), or a method, which is not a value (E0231).
+    private boolean reportedFunctionThroughType(Expression.MemberAccess access) {
+        if (namesFromAxisAngle(access)) {
+            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), qualifiedName(access));
+            return true;
+        }
+        return reportedMethodThroughType(access);
+    }
+
+    /// Returns whether `access` is `quat.fromAxisAngle`, the one member of a built-in struct named through its type
+    /// (milestone 4 design 6.1); any other member named through a type is not a value (E0231).
+    private boolean namesFromAxisAngle(Expression.MemberAccess access) {
+        return ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name
+                && context.scope().lookup(name.name()) == BuiltinStructs.QUAT
+                && access.name().equals(VectorOperators.FROM_AXIS_ANGLE);
+    }
+
+    /// Binds `receiver.name` used as a value where it is `quat.fromAxisAngle`, a function that must be called
+    /// (E0207), or where `receiver` names a type of the module whose method it names (E0231), a sum type whose
+    /// unit variant it names (milestone 4 design 2.2), a declared class or a global namespace, or returns `null` if
+    /// it names none of them.
     private @Nullable BoundExpression bindGlobalMember(Expression.MemberAccess access) {
-        if (reportedMethodThroughType(access)) {
+        if (reportedFunctionThroughType(access)) {
             return new BoundExpression.ErrorExpression(access.span());
         }
         var sum = expressions.variants().sumTypeNamedBy(access.receiver());
@@ -98,12 +117,18 @@ final class MemberResolver {
                 : new BoundExpression.BuiltinCall(member, List.of(receiver), access.span());
     }
 
-    /// Binds `receiver.name(arguments)`: a call of a function of a namespace, built-in or global, or of a method of a
-    /// value. Calling anything else is reported as the call of a value that cannot be called.
+    /// Binds `receiver.name(arguments)`: a call of a function of a namespace, built-in or global, of
+    /// `quat.fromAxisAngle` (milestone 4 design 6.1), or of a method of a value. Calling anything else is
+    /// reported as the call of a value that cannot be called.
     BoundExpression bindCall(Expression.MemberAccess access, Expression.CallExpression call) {
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
             return bindPredeclaredCall(predeclared, access, call);
+        }
+        if (namesFromAxisAngle(access)) {
+            var arguments = expressions.bindArgumentValues(
+                    call.arguments(), VectorOperators.fromAxisAngle().parameterTypes());
+            return expressions.structs().bindFromAxisAngle(arguments, call);
         }
         var global = bindGlobalCall(access, call);
         return global == null ? bindMethodCall(access, call) : global;
@@ -162,7 +187,8 @@ final class MemberResolver {
                 arguments.add(expressions.bindJavaValue(argument));
             }
         } else {
-            var parameterTypes = declaredType == null ? List.<Type>of() : parameterTypesOf(declaredType, access);
+            var parameterTypes =
+                    declaredType == null ? List.<Type>of() : parameterTypesOf(receiver.type(), declaredType, access);
             arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
         }
         if (isJavaCall) {
@@ -182,9 +208,14 @@ final class MemberResolver {
         return new BoundExpression.BuiltinCall(requireNonNull(member), checked, call.span());
     }
 
-    /// Returns the types of the parameters after `self` of the method of `type` that `access` names, which give its
-    /// arguments their expected types (milestone 4 design 3.4), or none if it names no method of known signature.
-    private static List<Type> parameterTypesOf(TypeSymbol type, Expression.MemberAccess access) {
+    /// Returns the types of the parameters after `self` of the method of `type`, the type of `receiverType`, that
+    /// `access` names, which give its arguments their expected types (milestone 4 design 3.4), or none if it names
+    /// no method of known signature. A built-in struct's methods are those of design 6.1.
+    private static List<Type> parameterTypesOf(Type receiverType, TypeSymbol type, Expression.MemberAccess access) {
+        var vectorMethod = VectorOperators.method(receiverType, access.name());
+        if (vectorMethod != null) {
+            return vectorMethod.parameterTypes();
+        }
         var method = type.method(access.name());
         if (method == null || !method.signatureKnown()) {
             return List.of();

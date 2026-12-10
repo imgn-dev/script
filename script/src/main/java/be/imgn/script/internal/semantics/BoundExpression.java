@@ -352,10 +352,12 @@ public sealed interface BoundExpression {
 
     /// An operation of the built-in structs `vec2`, `vec3`, `vec4` and `quat` (milestone 4 design 6.1), `operator`
     /// applied to `operands` in source order, which is their evaluation order: `a + b` has the operands `a` and
-    /// `b`, `s * a` (`SCALE_LEFT`) `s` and `a`. Lowering expands it inline into `f32` operations
-    /// ([VectorOperator]).
+    /// `b`, `s * a` (`SCALE_LEFT`) `s` and `a`, a method its receiver first (`a.lerp(b, t)`: `a`, `b`, `t`), and
+    /// `quat.fromAxisAngle(axis, angle)` its two arguments. Lowering expands it into `f32` operations, or calls
+    /// `VectorMath` for `normalized` (design 7.9).
     ///
-    /// @param type the result's type: a built-in struct, or `string` for the text form
+    /// @param type the result's type: a built-in struct, `f32` for `dot`, `length`, `lengthSquared` and
+    ///     `distance`, or `string` for the text form
     record VectorOperation(VectorOperator operator, List<BoundExpression> operands, Type type, SourceSpan span)
             implements Compound {
 

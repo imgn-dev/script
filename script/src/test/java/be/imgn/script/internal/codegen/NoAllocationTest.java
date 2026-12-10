@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.runtime.support.VectorMath;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
+import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
@@ -14,6 +16,7 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -145,10 +148,17 @@ class NoAllocationTest {
                 let w = -(v * v - v / 2.0) / v;
                 return if w == vec2(0.0, 0.0) { -q } else { q };
             }
+            fn measured(a: vec3, b: vec3, q: quat, t: f32) -> quat {
+                let n = a.normalized() + a.cross(b).lerp(b, t) * a.dot(b) * a.distance(b) * a.length();
+                let r = quat.fromAxisAngle(q.rotate(n), a.lengthSquared()) * q.conjugate();
+                let flat = vec2(t, t).normalized().x + vec4(t, t, t, t).normalized().w;
+                return r.slerp(q, flat).normalized();
+            }
             fn step() -> f32 {
                 let body = moved(Body { position: vec3(0.0, 0.0, 0.0), velocity: vec3(1.0, 0.0, 0.0) }, 0.5);
                 gravity /= 2.0;
-                return body.position.x + turned(quat(0.0, 0.0, 0.0, 1.0), vec2(1.0, 2.0)).w;
+                let q = measured(body.position, body.velocity, quat(0.0, 0.0, 0.0, 1.0), 0.5);
+                return body.position.x + turned(q, vec2(1.0, 2.0)).w;
             }
             """;
 
@@ -175,7 +185,20 @@ class NoAllocationTest {
         var methods = new ArrayList<String>();
         var allocations = allocationsOf(VECTOR_MODULE, methods);
 
-        assertThat(methods).contains("moved", "turned", "step", "$init$gravity");
+        assertThat(methods).contains("moved", "turned", "measured", "step", "$init$gravity");
+        assertThat(allocations).isEmpty();
+    }
+
+    /// `normalized()` calls `VectorMath`, whose methods return through the registers without allocating either.
+    @Test
+    void vectorMathAllocatesNothing() throws IOException {
+        var allocations = new ArrayList<String>();
+        try (var input = Objects.requireNonNull(VectorMath.class.getResourceAsStream("VectorMath.class"))) {
+            for (var method : ClassFile.of().parse(input.readAllBytes()).methods()) {
+                allocations.addAll(allocationsIn(method));
+            }
+        }
+
         assertThat(allocations).isEmpty();
     }
 

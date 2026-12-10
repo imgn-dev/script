@@ -1079,9 +1079,12 @@ pattern tests or binds the error, the handler stores `null` in its slot instead 
 
 Component-wise operations, `dot`, `cross`, `lengthSquared`, `length` (with `DeterministicMath.sqrt`), `distance`,
 `lerp`, `conjugate`, `q * r`, `rotate` and `fromAxisAngle` (with `DeterministicMath.sin` and `cos`) are expanded
-inline by the lowering, following 6.2. `normalized` (a branch) and `slerp` (a branch and four math calls) call
-support methods, `VectorMath.normalized2`, `normalized3`, `normalized4` and `slerp`, which take the registers first
-and return the first component, like a script function. The text form lowers to an interpolation.
+inline by the lowering, following 6.2. `normalized` (a branch) calls the support methods `VectorMath.normalized2`,
+`normalized3` and `normalized4`, which take the registers first and return the first component, like a script
+function. `slerp` (branches and four math calls) is lowered from its definition in 6.2: the dot product, the sign
+flip and the choice of path become `if` values, the linear path calls `normalized4`, and the other calls
+`DeterministicMath.acos` and `sin` inline; a support method would take the registers and nine `float`s, more than
+the seven parameters the build allows a method (plan amendment 24). The text form lowers to an interpolation.
 
 ### 7.10 Method names and stack traces
 
@@ -1300,7 +1303,7 @@ their own linkage entry, so a unit that prints does not need registers and the r
 | Member                                                    | Why                                         | Milestone |
 |-----------------------------------------------------------|---------------------------------------------|-----------|
 | `ReturnRegisters` accessors (7.4)                         | struct and sum type returns                 | M4        |
-| `VectorMath.normalized2/3/4`, `slerp`                     | vector operations with branches             | M4        |
+| `VectorMath.normalized2/3/4`                              | `normalized()`, which branches              | M4        |
 | `Floats.identical(FF)Z`                                   | `f32` literal patterns `0.0`, `-0.0`        | M4        |
 | `Numbers.parseI32`, `parseF32`                            | `i32.parse`, `f32.parse`                    | M4        |
 | `String.indexOf(Ljava/lang/String;)I`                     | `s.indexOf(t)`; allocates nothing           | M4        |
@@ -1321,13 +1324,13 @@ position `java returned null`. Division in an operator traps as division does. T
 `RuntimeWarmUp`'s module adds: a struct-returning function and method (every register kind), an operator, a sum type
 `match` (`tableswitch`), `i32` (`lookupswitch` and ranges), `string` (hash switch), `f32` (identity rule and NaN), Java
 type and enum patterns, a mapped call materialised as a `Result` on both paths, each `VectorMath` method on both
-branches, `i32.parse`/`f32.parse` success and failure, `indexOf`, a struct module variable, record crossings in both
-directions (a Java method, a nullable result as `Option`, a host function) through a small record nested in
-`WarmUpTarget` (declared through the internal engine as in M3), and a bridge called through `vm.function` and `vm.call`,
-a struct-typed snippet, and `get` and `set` of a struct global variable (8.3). `WarmUpCoverageTest` extends to these
-paths, each first called deep in a recursion: no class is initialised and no `LambdaForm` is spun afterwards. Since
-every crossing is generated code, an M2/M3 entry over an erased shape, or one of the two fixed-shape proxies of struct
-globals warmed up here, no other method-handle combinator needs pre-linking.
+branches, `slerp` on its four paths, `i32.parse`/`f32.parse` success and failure, `indexOf`, a struct module
+variable, record crossings in both directions (a Java method, a nullable result as `Option`, a host function) through
+a small record nested in `WarmUpTarget` (declared through the internal engine as in M3), and a bridge called through
+`vm.function` and `vm.call`, a struct-typed snippet, and `get` and `set` of a struct global variable (8.3).
+`WarmUpCoverageTest` extends to these paths, each first called deep in a recursion: no class is initialised and no
+`LambdaForm` is spun afterwards. Since every crossing is generated code, an M2/M3 entry over an erased shape, or one of
+the two fixed-shape proxies of struct globals warmed up here, no other method-handle combinator needs pre-linking.
 
 ## 11. Diagnostics
 

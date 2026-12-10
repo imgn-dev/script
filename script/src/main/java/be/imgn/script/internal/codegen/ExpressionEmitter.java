@@ -131,18 +131,10 @@ final class ExpressionEmitter {
 
     /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,
     /// attributed to the line of the call so that a trap in a helper reports it. A function of `random` has the
-    /// VM's generator as its receiver, pushed first.
+    /// VM's generator as its receiver, pushed first; a helper returning a compound value takes the VM's return
+    /// registers first.
     private void emitBuiltinCall(BoundExpression.BuiltinCall call) {
-        if (call.function().compilation() instanceof BuiltinFunction.ArrayHelper(var member)) {
-            emitStringArray(call.arguments());
-        } else {
-            if (call.function().compilation() instanceof BuiltinFunction.GeneratorMethod) {
-                RuntimeReferences.loadRandomGenerator(context);
-            }
-            for (var argument : call.arguments()) {
-                emit(argument);
-            }
-        }
+        emitOperandsOf(call);
         context.markLine(call.span());
         switch (call.function().compilation()) {
             case BuiltinFunction.Helper(var member) -> {
@@ -155,16 +147,45 @@ final class ExpressionEmitter {
             case BuiltinFunction.ArrayHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
             // Stack: the generator, then the arguments.
             case BuiltinFunction.GeneratorMethod(var member) -> RuntimeReferences.invokeVirtual(context.code(), member);
-            // `x != x` for NaN: `fcmpl` of x with itself gives -1 for NaN and 0 otherwise, which `ineg` makes 1 or 0.
-            case BuiltinFunction.Inline.IS_NAN -> context.code().dup().fcmpl().ineg();
-            // Stack: long -> int, its low 32 bits.
-            case BuiltinFunction.Inline.LONG_LOW_BITS -> context.code().l2i();
-            // Stack: double -> float, rounded to nearest.
-            case BuiltinFunction.Inline.DOUBLE_TO_NEAREST_F32 -> context.code().d2f();
-            case BuiltinFunction.Inline.INT_UNCHANGED -> {
-                // A short, byte or char is already an int on the stack.
+            // Stack: the registers, then the arguments.
+            case BuiltinFunction.CompoundHelper(var member) -> RuntimeReferences.invokeStatic(context.code(), member);
+            case BuiltinFunction.Inline inline -> emitInline(inline);
+        }
+    }
+
+    /// Emits what a call of a built-in takes on the stack: a long interpolation's array; or what the helper takes
+    /// first, if anything, then the receiver, if any, and the arguments.
+    private void emitOperandsOf(BoundExpression.BuiltinCall call) {
+        switch (call.function().compilation()) {
+            case BuiltinFunction.ArrayHelper _ -> {
+                emitStringArray(call.arguments());
+                return;
+            }
+            case BuiltinFunction.GeneratorMethod _ -> RuntimeReferences.loadRandomGenerator(context);
+            case BuiltinFunction.CompoundHelper _ -> RuntimeReferences.loadReturnRegisters(context);
+            case BuiltinFunction.Helper _, BuiltinFunction.Inline _ -> {
+                // Nothing comes before the receiver and the arguments.
             }
         }
+        for (var argument : call.arguments()) {
+            emit(argument);
+        }
+    }
+
+    /// Emits the instructions of a built-in compiled inline, its operand on the stack. A switch expression, which
+    /// the compiler checks covers every constant, gives the code builder back.
+    private void emitInline(BuiltinFunction.Inline inline) {
+        var code = context.code();
+        var _ = switch (inline) {
+            // `x != x` for NaN: `fcmpl` of x with itself gives -1 for NaN and 0 otherwise, which `ineg` makes 1 or 0.
+            case IS_NAN -> code.dup().fcmpl().ineg();
+            // Stack: long -> int, its low 32 bits.
+            case LONG_LOW_BITS -> code.l2i();
+            // Stack: double -> float, rounded to nearest.
+            case DOUBLE_TO_NEAREST_F32 -> code.d2f();
+            // A short, byte or char is already an int on the stack.
+            case INT_UNCHANGED -> code;
+        };
     }
 
     /// Emits a new `String[]` holding the values of `elements`, evaluated left to right.

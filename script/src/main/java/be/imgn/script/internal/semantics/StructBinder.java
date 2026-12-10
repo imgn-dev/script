@@ -215,7 +215,9 @@ final class StructBinder {
     /// Binds `receiver.name` where `receiver` is a struct value: the read of its field. A method's name without a
     /// call is reported (E0207).
     private BoundExpression bindFieldRead(BoundExpression receiver, StructType type, Expression.MemberAccess access) {
-        if (type.symbol().field(access.name()) == null && type.symbol().method(access.name()) != null) {
+        var isMethod =
+                type.symbol().method(access.name()) != null || VectorOperators.method(type, access.name()) != null;
+        if (type.symbol().field(access.name()) == null && isMethod) {
             context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), access.name());
             return new BoundExpression.ErrorExpression(access.span());
         }
@@ -255,9 +257,23 @@ final class StructBinder {
     }
 
     /// Binds `receiver.name(arguments)` where `receiver` is a value of a struct or a sum type `type` (design 1.5,
-    /// 2.3): the call of its method, with the receiver as `self`, its first argument. A struct field's value cannot
-    /// be called (E0208), and any other name is not a member (E0230).
+    /// 2.3): the call of its method, with the receiver as `self`, its first argument; on a built-in struct, the
+    /// operation its method binds to (design 6.1). A struct field's value cannot be called (E0208), and any other
+    /// name is not a member (E0230).
     BoundExpression bindMethodCall(
+            BoundExpression receiver,
+            TypeSymbol type,
+            List<BoundExpression> arguments,
+            Expression.MemberAccess access,
+            Expression.CallExpression call) {
+        return BuiltinStructs.isBuiltin(receiver.type())
+                ? bindVectorMethodCall(receiver, type, arguments, access, call)
+                : bindDeclaredMethodCall(receiver, type, arguments, access, call);
+    }
+
+    /// Binds `receiver.name(arguments)` where `receiver` is a value of the struct or sum type `type`, which a script
+    /// declares: the call of its method.
+    private BoundExpression bindDeclaredMethodCall(
             BoundExpression receiver,
             TypeSymbol type,
             List<BoundExpression> arguments,
@@ -279,6 +295,38 @@ final class StructBinder {
         }
         checked.addFirst(receiver);
         return new BoundExpression.Call(method, checked, call.span());
+    }
+
+    /// Binds `receiver.name(arguments)` where `receiver` is a value of the built-in struct `type`: the operation its
+    /// method binds to, with the receiver as its first operand (design 6.1).
+    private BoundExpression bindVectorMethodCall(
+            BoundExpression receiver,
+            TypeSymbol type,
+            List<BoundExpression> arguments,
+            Expression.MemberAccess access,
+            Expression.CallExpression call) {
+        var method = VectorOperators.method(receiver.type(), access.name());
+        if (method == null) {
+            reportNotAMethod(type, access);
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        var qualifiedName = type.name() + "." + access.name();
+        var checked = expressions.checkArguments(qualifiedName, method.parameterTypes(), arguments, call.span());
+        if (checked == null) {
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        checked.addFirst(receiver);
+        return method.operationOf(checked, call.span());
+    }
+
+    /// Binds `quat.fromAxisAngle(axis, angle)`, whose arguments are `arguments` (design 6.1).
+    BoundExpression bindFromAxisAngle(List<BoundExpression> arguments, Expression.CallExpression call) {
+        var method = VectorOperators.fromAxisAngle();
+        var qualifiedName = BuiltinStructs.QUAT.name() + "." + VectorOperators.FROM_AXIS_ANGLE;
+        var checked = expressions.checkArguments(qualifiedName, method.parameterTypes(), arguments, call.span());
+        return checked == null
+                ? new BoundExpression.ErrorExpression(call.span())
+                : method.operationOf(checked, call.span());
     }
 
     /// Returns the text form of `value`, a value of a struct or a sum type `type`, as `print`, `string(...)` and

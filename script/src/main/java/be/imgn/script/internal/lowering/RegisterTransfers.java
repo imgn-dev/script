@@ -42,11 +42,11 @@ final class RegisterTransfers {
         return statements;
     }
 
-    /// Returns the value of `call`, a lowered call of a function whose result has the layout `layout`, after
-    /// `prelude`, which evaluates its arguments: the call's result and every register of the value are stored in
-    /// hidden locals, whose reads are the value's scalars. Every register is read, used or not, so that a reference
-    /// register never keeps an object alive.
-    static Expansion callResult(List<BoundStatement> prelude, BoundExpression.Call call, Layout layout) {
+    /// Returns the value of `call`, a lowered call of a function, or of a support method that returns a compound
+    /// value as one does, whose result has the layout `layout`, after `prelude`, which evaluates its arguments: the
+    /// call's result and every register of the value are stored in hidden locals, whose reads are the value's
+    /// scalars. Every register is read, used or not, so that a reference register never keeps an object alive.
+    static Expansion callResult(List<BoundStatement> prelude, BoundExpression.Invocation call, Layout layout) {
         var span = call.span();
         var statements = new ArrayList<>(prelude);
         var scalars = new ArrayList<BoundExpression>();

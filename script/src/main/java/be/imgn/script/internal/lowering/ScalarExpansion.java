@@ -54,7 +54,8 @@ import java.util.Map;
 ///   ([MatchLowering], design 7.7), whose value, compound or not, is in result locals.
 /// - A Java call that maps exceptions to results is materialised into the scalars of its `Result`
 ///   ([ResultMaterialisation], design 7.8).
-/// - An operation of the built-in structs (`v + w`, `-v`, their text form) is expanded inline into `f32` operations
+/// - An operation of the built-in structs (`v + w`, `-v`, `v.dot(w)`, their text form) is expanded inline into `f32`
+///   operations, and `v.normalized()` calls a support method that returns the value through the return registers
 ///   ([VectorLowering], design 7.9).
 final class ScalarExpansion {
 
@@ -82,7 +83,7 @@ final class ScalarExpansion {
         this.resultLocals = new ResultLocals(this, lowerer, layouts);
         this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
         this.materialisation = new ResultMaterialisation(lowerer, this);
-        this.vectors = new VectorLowering(this);
+        this.vectors = new VectorLowering(this, layouts);
     }
 
     /// Returns the lowering of `match` and `if let` (milestone 4 design 7.7), which takes their compound values

@@ -14,7 +14,8 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
 /// [RegisterDiscipline] on hand-made classes: a callee `make()I` that writes the `float` register 0 and returns, and a
-/// caller written for each case. The registers object is pushed as `null`: the classes are only checked, never run.
+/// caller written for each case, which may also call `VectorMath`. The registers object is pushed as `null`: the
+/// classes are only checked, never run.
 class RegisterDisciplineTest {
 
     private static final ClassDesc CLASS = ClassDesc.of("script.registers");
@@ -33,6 +34,39 @@ class RegisterDisciplineTest {
         }));
 
         assertThat(violations).isEmpty();
+    }
+
+    /// `VectorMath`'s methods write registers as a script function does (milestone 4 design 7.9).
+    @Test
+    void aVectorMathCallFollowedByTheReadOfItsRegisterKeepsTheDiscipline() {
+        var violations = RegisterDiscipline.violations(classWithCaller(code -> {
+            callNormalized2(code);
+            code.fstore(0);
+            readFloatRegister(code);
+            code.fstore(1);
+            code.fload(1);
+            code.freturn();
+        }));
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void anInstructionBetweenAVectorMathCallAndItsReadsBreaksTheDiscipline() {
+        var violations = RegisterDiscipline.violations(classWithCaller(code -> {
+            callNormalized2(code);
+            code.fstore(0);
+            code.fload(0);
+            code.fload(0);
+            code.fadd();
+            code.fstore(1);
+            readFloatRegister(code);
+            code.freturn();
+        }));
+
+        assertThat(violations)
+                .contains("method caller: the call of normalized2 is followed by FADD before the reads of all its"
+                        + " registers");
     }
 
     @Test
@@ -102,6 +136,15 @@ class RegisterDisciplineTest {
             });
             classBuilder.withMethodBody("caller", CALLER_TYPE, ClassFile.ACC_STATIC, callerCode);
         });
+    }
+
+    /// Calls `VectorMath.normalized2` on `(1.0, 1.0)`, with the registers pushed as `null`.
+    private static void callNormalized2(CodeBuilder code) {
+        var member = CompilerRuntime.VECTOR_MATH_NORMALIZED_2;
+        code.aconst_null();
+        code.fconst_1();
+        code.fconst_1();
+        code.invokestatic(member.owner(), member.name(), member.type());
     }
 
     private static void callMake(CodeBuilder code) {

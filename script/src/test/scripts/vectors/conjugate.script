@@ -1,0 +1,2 @@
+// 'conjugate' negates the vector part of a 'quat'.
+print(quat(1.0, -0.0, 3.0, 2.0).conjugate()); // expect: quat(-1.0, 0.0, -3.0, 2.0)

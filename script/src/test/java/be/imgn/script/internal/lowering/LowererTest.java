@@ -750,6 +750,42 @@ class LowererTest {
     }
 
     @Test
+    void aDotProductSumsTheProductsFromTheLeft() {
+        var statements = functionBody("fn f(a: vec3, b: vec3) -> f32 { return a.dot(b); }");
+
+        var sum = (BoundExpression.Binary) requireNonNull(((BoundStatement.Return) statements.getFirst()).value());
+        assertThat(sum.operator()).isEqualTo(BoundBinaryOperator.F32_ADD);
+        assertThat(productNames(sum.right())).isEqualTo("a$z * b$z");
+        var firstSum = (BoundExpression.Binary) sum.left();
+        assertThat(firstSum.operator()).isEqualTo(BoundBinaryOperator.F32_ADD);
+        assertThat(productNames(firstSum.left())).isEqualTo("a$x * b$x");
+        assertThat(productNames(firstSum.right())).isEqualTo("a$y * b$y");
+    }
+
+    @Test
+    void normalizedCallsVectorMathAndReadsTheRegistersRightAfter() {
+        var statements = functionBody("fn f(a: vec2) { let n = a.normalized(); }");
+
+        var call = (BoundStatement.VariableDeclaration) statements.get(0);
+        var helper = (BoundExpression.BuiltinCall) call.initializer();
+        assertThat(helper.function().compilation())
+                .isEqualTo(new BuiltinFunction.CompoundHelper(CompilerRuntime.VECTOR_MATH_NORMALIZED_2));
+        assertThat(helper.arguments())
+                .extracting(argument ->
+                        ((BoundExpression.LocalRead) argument).variable().name())
+                .containsExactly("a$x", "a$y");
+        var read = (BoundStatement.VariableDeclaration) statements.get(1);
+        assertThat(read.initializer())
+                .isEqualTo(new BoundExpression.RegisterRead(
+                        ScalarKind.FLOAT, 0, BuiltinType.F32, read.initializer().span()));
+        assertThat(statements.subList(2, 4))
+                .extracting(statement -> ((BoundStatement.VariableDeclaration) statement)
+                        .variable()
+                        .name())
+                .containsExactly("n$x", "n$y");
+    }
+
+    @Test
     void theTextFormOfAVectorJoinsTheTextOfItsComponents() {
         var printed = printedValue("{ let v = vec2(1.0, 2.0); print(v); }");
 
@@ -783,6 +819,14 @@ class LowererTest {
     /// Returns the lowered statements of the body of the last function of `text`.
     private static List<BoundStatement> functionBody(String text) {
         return lower(text).functions().getLast().body().statements();
+    }
+
+    /// Returns `product`, an `f32` product of two locals, as `left * right` with the locals' names.
+    private static String productNames(BoundExpression product) {
+        var binary = (BoundExpression.Binary) product;
+        assertThat(binary.operator()).isEqualTo(BoundBinaryOperator.F32_MULTIPLY);
+        return ((BoundExpression.LocalRead) binary.left()).variable().name() + " * "
+                + ((BoundExpression.LocalRead) binary.right()).variable().name();
     }
 
     /// Returns the first lowered `match` in `statements`, looking into their blocks.

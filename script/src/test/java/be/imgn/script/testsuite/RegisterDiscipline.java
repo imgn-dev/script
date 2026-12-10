@@ -34,9 +34,12 @@ import org.jspecify.annotations.Nullable;
 /// 3. after a register write, only local loads, constants and write accessors come before the next return.
 final class RegisterDiscipline {
 
-    /// The support methods that write registers, by owner, name and descriptor, with the registers each writes; their
-    /// steps add them.
-    private static final Map<Callee, Set<Register>> SUPPORT_CALLEES = Map.of();
+    /// The support methods that write registers, by owner, name and descriptor, with the registers each writes:
+    /// `VectorMath`'s, which write a vector's components after the first in the `float` registers from 0.
+    private static final Map<Callee, Set<Register>> SUPPORT_CALLEES = Map.of(
+            Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_2), floatRegisters(1),
+            Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_3), floatRegisters(2),
+            Callee.of(CompilerRuntime.VECTOR_MATH_NORMALIZED_4), floatRegisters(3));
 
     private static final Map<String, Accessor> ACCESSORS = accessors();
 
@@ -64,6 +67,15 @@ final class RegisterDiscipline {
             }
         }
         return violations;
+    }
+
+    /// Returns the `float` registers from 0 to `count`, exclusive.
+    private static Set<Register> floatRegisters(int count) {
+        var registers = new HashSet<Register>();
+        for (var index = 0; index < count; index++) {
+            registers.add(new Register("float", index));
+        }
+        return Set.copyOf(registers);
     }
 
     private static List<Instruction> instructionsOf(MethodModel method) {
@@ -224,6 +236,10 @@ final class RegisterDiscipline {
 
     /// A method called with `invokestatic`, by owner, name and descriptor.
     private record Callee(ClassDesc owner, String name, String descriptor) {
+
+        static Callee of(RuntimeMember member) {
+            return new Callee(member.owner(), member.name(), member.type().descriptorString());
+        }
 
         static Callee of(InvokeInstruction invoke) {
             return new Callee(

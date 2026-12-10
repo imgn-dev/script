@@ -1768,7 +1768,7 @@ of design 6.1 expanded inline, their text form and patterns. The geometric opera
 ### Step 24 — Vector methods and `VectorMath` (about 1,100 lines)
 
 **Goal.** The geometric operations of design 6.1, `dot` to `slerp`, bit-exact: inline where 6.2 allows, through the
-support class `VectorMath` for `normalized` and `slerp`.
+support class `VectorMath` for `normalized`; `slerp` lowered from its definition (amendment 24).
 
 **Design:** 6.1, 6.2, 7.9, 10.1, 10.2, 10.4. **Read:** `docs/language/14-standard-library.md` (14.4),
 `docs/design/05-04-compiler-runtime-allowlist.md`, `05-14-determinism.md`.
@@ -1781,13 +1781,15 @@ support class `VectorMath` for `normalized` and `slerp`.
   member of a vector type, as `FROM_AXIS_ANGLE` (not E0231, which other members named through a type still give).
 - `VectorLowering`: every operation except `normalized` and `slerp` expands inline into `f32` scalar expressions
   following 6.2 literally, using `DeterministicMath.sqrt`, `sin`, `cos` and `acos` calls as `math.*` already do.
-  `normalized` and `slerp` call `VectorMath` with the registers first and read the registers after, like a script
-  function.
+  `normalized` calls `VectorMath` with the registers first and reads the registers after, like a script function
+  (a `BuiltinFunction.CompoundHelper`). `slerp` is lowered from 6.2's definition by `SlerpLowering`: `if` values
+  for the sign flip and the choice of path, `normalized` of the `lerp` on the linear path (amendment 24).
 - `internal.runtime.support.VectorMath` (new, public final): `normalized2(ReturnRegisters, float, float)`,
   `normalized3(ReturnRegisters, float, float, float)`, `normalized4(ReturnRegisters, float, float, float, float)` (also
-  used for `quat`), `slerp(ReturnRegisters, float qx, ..., float rw, float t)`, each returning the first component and
-  writing the others to float registers 0.. in order. Runtime members in `CompilerRuntime`; `RuntimeWarmUp` calls each
-  directly on both branches (zero and non-zero length; `d > 0.9995` and not, `d < 0.0` and not).
+  used for `quat`), each returning the first component and writing the others to float registers 0.. in order (no
+  `slerp`: amendment 24). Runtime members in `CompilerRuntime`; `RuntimeWarmUp` calls each directly on both branches
+  (zero and non-zero length), and its module text runs `slerp` on its four paths (`d > 0.9995` and not, `d < 0.0` and
+  not).
 - `testsuite.RegisterDiscipline`: `VectorMath`'s methods are listed as compound-returning support methods (step 5).
 - `RuntimeWarmUp` module text: `normalized`, `slerp`, `dot`, `cross`; probe deep paths.
 
@@ -1800,8 +1802,8 @@ support class `VectorMath` for `normalized` and `slerp`.
     `VectorMath`, on inputs chosen so that any other association and a fused
     multiply-add give different bits (for a three-term sum, components such as `1e8f`, `1.0f`, `-1e8f`, where `(p + q)
     + r` and `p + (q + r)` differ; for products, inputs where `Math.fma` differs from the rounded product and sum),
-    plus zero, infinite and NaN components and `slerp` on both branches. `VectorMath` and scripts through the public
-    API must give exactly those bits.
+    plus zero, infinite and NaN components and `slerp` on both branches. `VectorMath` (for `normalized`) and scripts
+    through the public API must give exactly those bits; a NaN only needs to be a NaN.
   - **Bytecode scan:** `VectorMath.class`, read with the Class-File API, calls only methods of `DeterministicMath` and
     `ReturnRegisters` (no `Math`, no `StrictMath`, no `fma`).
 - `NoAllocationTest`: the methods.
@@ -3266,3 +3268,27 @@ every value form.
       `vectorNestedTooDeeply`; `LowererTest` (an operand with an effect stored, the text form),
       `LoweringInvariantTest` (operands and text forms that cannot complete). `names/laterTypeName` keeps an E0237
       line with `List`.
+24. **Vector methods and `VectorMath` (step 24).**
+    - **`slerp` is lowered, not a support method.** The build allows a method at most seven parameters (Checkstyle
+      `ParameterNumber`), and `slerp(ReturnRegisters, qx, qy, qz, qw, rx, ry, rz, rw, t)` would take ten.
+      `SlerpLowering` lowers 6.2's definition instead, in its order: the dot product is stored, `if` values flip the
+      sign of `r` and `d`, and an `if` value chooses the linear path (`normalized()` of the `lerp`, which calls
+      `normalized4`) or the spherical one (a block of `let`s calling `DeterministicMath.acos` and `sin`). `VectorMath`
+      has only `normalized2`, `normalized3` and `normalized4`; design 7.9, 10.1, 10.2 and 10.4 say so.
+    - **Lowering classes.** `F32Operations` builds `f32` scalar expressions (one rounding each) and hidden `let`s;
+      `VectorFormulas` writes 6.2's formulas with it, each sum associated to the left; `VectorLowering` dispatches to
+      both, and to a `normalized` call. A support method that returns a compound value is a new
+      `BuiltinFunction.CompoundHelper`: the emitter pushes the registers before its arguments, and the lowering reads
+      the registers right after the call (`RegisterTransfers.callResult`), as for a script call.
+    - **Members and diagnostics.** `quat` has `normalized`, `conjugate`, `rotate(vec3)` and `slerp(quat, f32)`; the
+      vectors have `dot`, `lengthSquared`, `length`, `normalized`, `distance` and `lerp`, and `vec3` also `cross`. A
+      method named without a call (`v.length`, `quat.fromAxisAngle`) is E0207, as for a struct's own methods; any
+      other member named through a vector type stays E0231, and a method a type does not have (`vec2.cross`) is E0230.
+    - **Golden NaNs.** The bits of a NaN are not fixed by the Java specification, so `VectorMathTest` only requires a
+      NaN where one is expected, as `MathGoldenTest` does.
+    - **Emitter.** `ExpressionEmitter.emitBuiltinCall` is split (`emitOperandsOf`, `emitInline`) to stay within the
+      complexity limit; no behaviour changes.
+    - **Tests beyond the step's list.** Scripts `vectors/crossOnVec2`, `lengthWithoutCall`, `fromAxisAngleNotCalled`,
+      `quatScaleUndefined`, `methodArguments`, `methodOperandEffects`; `LowererTest` (the order of `dot`, the
+      `normalized` call and its register reads), `LoweringInvariantTest` (method operands that cannot complete),
+      `NoAllocationTest.vectorMathAllocatesNothing`.

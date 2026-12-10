@@ -125,6 +125,27 @@ class SandboxAuditTest {
                 .pop());
     }
 
+    /// `normalized()` calls `VectorMath` with the registers first (milestone 4 design 10.2), but no other member of
+    /// the class is listed.
+    @Test
+    void acceptsTheMethodsOfVectorMath() {
+        var normalized = CompilerRuntime.VECTOR_MATH_NORMALIZED_4;
+        assertAccepted(code -> code.aconst_null()
+                .fconst_0()
+                .fconst_0()
+                .fconst_0()
+                .fconst_0()
+                .invokestatic(normalized.owner(), normalized.name(), normalized.type())
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .fconst_0()
+                .invokestatic(
+                        CompilerRuntime.VECTOR_MATH,
+                        "normalized1",
+                        MethodTypeDesc.of(CD_float, CompilerRuntime.RETURN_REGISTERS, CD_float))
+                .pop());
+    }
+
     @Test
     void rejectsInterfaceMethodReferences() {
         assertRejected(code -> code.ldc("x")
