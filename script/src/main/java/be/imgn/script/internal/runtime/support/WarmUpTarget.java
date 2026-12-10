@@ -7,7 +7,8 @@ import org.jspecify.annotations.Nullable;
 /// Java primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or
 /// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal]. Its nested types [Shape],
 /// [Round], [Flat] and [Mode], which the engine declares too, are matched by type and by enum constant, and the
-/// record [Spot], which it declares as a struct, is read from Java (milestone 4 design 8.2, 10.4).
+/// record [Spot], which it declares as a struct, is read from Java and passed to it (milestone 4 design 8.2,
+/// 10.4).
 ///
 /// It is not part of the runtime library generated code calls, and no other engine can declare it: its package is not
 /// exported, which the public `declareClass` checks, and only the warm-up's engine skips that check.
@@ -20,6 +21,9 @@ public final class WarmUpTarget {
     public static final String NAME = "target";
 
     private int count;
+
+    /// The last spot a script gave, if any.
+    private @Nullable Spot kept;
 
     /// Creates a target whose counter starts at `count`.
     public WarmUpTarget(int count) {
@@ -100,6 +104,21 @@ public final class WarmUpTarget {
     /// Returns [#spot()] if `present`, else `null`, so that a script reads both outcomes of the `Option`.
     public @Nullable Spot maybeSpot(boolean present) {
         return present ? spot() : null;
+    }
+
+    /// Keeps `spot`, a record a script builds from a struct to pass it (milestone 4 design 8.2).
+    public void move(Spot spot) {
+        kept = spot;
+    }
+
+    /// Keeps `spot`, which is `null` for a script's `None`, so that a script passes both outcomes of an `Option`.
+    public void aim(@Nullable Spot spot) {
+        kept = spot;
+    }
+
+    /// Returns the last spot a script gave, or `null` if none or if it gave `None` last.
+    public @Nullable Spot kept() {
+        return kept;
     }
 
     /// Returns a [Round] for `kind` 0 and a [Flat] otherwise, so that a `match` on the [Shape] takes each path.

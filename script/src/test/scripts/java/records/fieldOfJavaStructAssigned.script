@@ -1,0 +1,4 @@
+// A field of a struct read from Java is not a place: the struct is a copy of the record.
+let settings = new Settings();
+settings.origin.x = 1.0; // expect error E0263: cannot assign to a field of 'vec3', a struct read from Java; assign the whole value
+settings.origin.y += 2.0; // expect error E0263: cannot assign to a field of 'vec3', a struct read from Java; assign the whole value

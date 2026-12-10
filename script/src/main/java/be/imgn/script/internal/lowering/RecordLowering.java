@@ -1,8 +1,5 @@
 package be.imgn.script.internal.lowering;
 
-import static be.imgn.script.internal.lowering.Completion.asStatement;
-import static be.imgn.script.internal.lowering.Completion.completes;
-
 import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
@@ -26,8 +23,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// Takes apart the records that Java gives scripts (milestone 4 design 8.2, Java to script): the result of a Java
-/// call, or the value of a Java field, whose type is a record declared or mapped as a struct.
+/// Takes apart the records that Java gives scripts, and builds those that scripts give Java (milestone 4 design 8.2):
+/// the result of a Java call, or the value of a Java field, whose type is a record declared or mapped as a struct;
+/// and an argument of a Java call, or the value stored in a Java field, of such a type.
 ///
 /// The call or read stores the record object in a hidden local; code generation checks it for `null` first when
 /// its position is non-null, so a `null` record traps with `java returned null`. Then one
@@ -42,6 +40,13 @@ import org.jspecify.annotations.Nullable;
 /// A call that maps exceptions to results materialises a `Result` that holds the record object
 /// ([ResultMaterialisation]); then the components of an `Ok` are read, so an exception of an accessor traps, it
 /// never becomes an `Err` (design 7.8).
+///
+/// To Java, the struct's scalars are first gathered as literals and reads of locals, those that are not stored in
+/// hidden locals, then one [BoundExpression.RecordConstruction] builds the record from them: a nested record is
+/// built first, into a hidden local of its own. An `Option` of a struct is `null` for `None`, else the record of
+/// `Some`'s struct: an `if` on its tag builds it into a hidden local, which holds `null` otherwise; a tag known
+/// from a literal decides without the `if`. A record is built for each crossing, and never cached: it is the
+/// one allocation a struct makes (design 8.2).
 final class RecordLowering {
 
     /// The name of the hidden locals that hold record objects; hidden variables are never shown, so it is only for
@@ -49,11 +54,13 @@ final class RecordLowering {
     private static final String RECORD_NAME = "record";
 
     private final Lowerer lowerer;
+    private final ScalarExpansion expansion;
     private final ResultLocals resultLocals;
     private final Layouts layouts;
 
-    RecordLowering(Lowerer lowerer, ResultLocals resultLocals, Layouts layouts) {
+    RecordLowering(Lowerer lowerer, ScalarExpansion expansion, ResultLocals resultLocals, Layouts layouts) {
         this.lowerer = lowerer;
+        this.expansion = expansion;
         this.resultLocals = resultLocals;
         this.layouts = layouts;
     }
@@ -61,15 +68,117 @@ final class RecordLowering {
     /// Returns `javaValue`, a Java call that maps no exception or a Java field read whose value is a record, taken
     /// apart: its operands lowered, the record object stored, then its components read.
     Expansion expand(BoundExpression javaValue) {
-        var lowered = lowerer.lowerExpression(javaValue);
-        var span = javaValue.span();
-        if (!completes(lowered)) {
-            return Expansion.never(List.of(asStatement(lowered, span)));
+        var invocation = lowerer.lowerJavaValue(javaValue);
+        if (!invocation.completes()) {
+            return invocation;
         }
+        var span = javaValue.span();
         var valueType = javaValueTypeOf(javaValue);
         var record = new LocalVariable(RECORD_NAME, JavaTypes.heldType(valueType), LocalKind.HIDDEN, span);
         var value = fromRecord(record, valueType.javaClass(), javaValue.type(), lineSpanOf(javaValue));
-        return after(new BoundStatement.VariableDeclaration(record, lowered, span), value);
+        var declaration = new BoundStatement.VariableDeclaration(
+                record, invocation.scalars().getFirst(), span);
+        return after(declaration, value).after(invocation.prelude());
+    }
+
+    /// Returns `value`, a struct or an `Option` of one, as the record object of `recordType` that it gives Java: a
+    /// struct's record, built after the scalars of `value`, which are first stored in hidden locals unless they
+    /// are literals or reads of locals; or for an `Option`, `null` or the record of its struct. A constructor's
+    /// trap reports the line of `span`.
+    Expansion toRecord(BoundExpression value, JavaValueType.StructRecord recordType, SourceSpan span) {
+        var operands = new ScalarOperands();
+        operands.add(expansion.expand(value), scalarTypesOf(value.type()));
+        if (!operands.completes()) {
+            return operands.toExpansion();
+        }
+        if (!operands.allLocalReadsOrLiterals()) {
+            operands.storeImpureScalars();
+        }
+        var scalars = operands.toExpansion();
+        return recordOf(scalars.scalars(), value.type(), recordType.javaClass(), span)
+                .after(scalars.prelude());
+    }
+
+    /// Returns the record object of `recordClass` that the value of `type` made of `scalars`, literals and reads of
+    /// locals, gives Java: the record of a struct, or `null` or the record of `Some`'s struct for an `Option`.
+    private Expansion recordOf(List<BoundExpression> scalars, Type type, Class<?> recordClass, SourceSpan span) {
+        if (type instanceof OptionType option) {
+            return nullableRecordOf(scalars, option, recordClass, span);
+        }
+        return nonNullRecordOf(scalars, (StructType) type, recordClass, span);
+    }
+
+    /// Returns the record of the struct `type` made of `scalars`: one construction from its components, in
+    /// order, after a hidden local for each nested record that is built first.
+    private Expansion nonNullRecordOf(
+            List<BoundExpression> scalars, StructType type, Class<?> recordClass, SourceSpan span) {
+        var fields = type.symbol().fields();
+        var recordComponents = recordClass.getRecordComponents();
+        var prelude = new ArrayList<BoundStatement>();
+        var components = new ArrayList<BoundExpression>();
+        var offset = 0;
+        for (var index = 0; index < fields.size(); index++) {
+            var fieldType = fields.get(index).type();
+            var count = layouts.layoutOf(fieldType).scalarCount();
+            var fieldScalars = scalars.subList(offset, offset + count);
+            offset += count;
+            if (Layouts.isCompound(fieldType)) {
+                var nested = recordOf(fieldScalars, fieldType, recordComponents[index].getType(), span);
+                prelude.addAll(nested.prelude());
+                components.add(heldInLocal(nested.scalars().getFirst(), prelude, span));
+            } else {
+                components.add(fieldScalars.getFirst());
+            }
+        }
+        var construction = new BoundExpression.RecordConstruction(recordClass, components, span);
+        return new Expansion(prelude, List.of(construction), true);
+    }
+
+    /// Returns the record object of the `Option` `type` made of `scalars`: `null` for `None`, else the record of
+    /// `Some`'s struct. A tag that is a literal decides at once; otherwise the record is built into a hidden local
+    /// under an `if` on the tag, the local holding `null` for `None`.
+    private Expansion nullableRecordOf(
+            List<BoundExpression> scalars, OptionType type, Class<?> recordClass, SourceSpan span) {
+        var tag = scalars.getFirst();
+        var someScalars = new ArrayList<BoundExpression>();
+        for (var slot : layouts.fieldSlots(type, BuiltinVariants.SOME_TAG, 0)) {
+            someScalars.add(scalars.get(slot));
+        }
+        var valueType = (StructType) type.valueType();
+        if (tag instanceof BoundExpression.IntegerLiteral(var tagValue, var _)) {
+            return tagValue == BuiltinVariants.SOME_TAG
+                    ? nonNullRecordOf(someScalars, valueType, recordClass, span)
+                    : Expansion.of(List.of(new BoundExpression.NullLiteral(span)));
+        }
+        var record =
+                new LocalVariable(RECORD_NAME, JavaTypes.recordObjectType(recordClass, true), LocalKind.HIDDEN, span);
+        var some = nonNullRecordOf(someScalars, valueType, recordClass, span);
+        var someStatements = new ArrayList<>(some.prelude());
+        someStatements.add(new BoundStatement.Assignment(record, some.scalars().getFirst(), span));
+        var isSome = new BoundExpression.Binary(
+                BoundBinaryOperator.I32_EQUAL,
+                tag,
+                new BoundExpression.IntegerLiteral(BuiltinVariants.SOME_TAG, span),
+                BuiltinType.BOOL,
+                span,
+                span);
+        var arm = new BoundIfArm(new BoundCondition.BooleanCondition(isSome), block(someStatements, span));
+        var statements = List.<BoundStatement>of(
+                new BoundStatement.VariableDeclaration(record, new BoundExpression.NullLiteral(span), span),
+                new BoundStatement.If(List.of(arm), null, true, span));
+        return new Expansion(statements, List.of(new BoundExpression.LocalRead(record, span)), true);
+    }
+
+    /// Returns `recordObject`, a record object for a component, as a literal or a read of a local: itself if it
+    /// is one, else a read of a hidden local whose declaration is added to `prelude`.
+    private static BoundExpression heldInLocal(
+            BoundExpression recordObject, List<BoundStatement> prelude, SourceSpan span) {
+        if (Purity.isLocalReadOrLiteral(recordObject)) {
+            return recordObject;
+        }
+        var record = new LocalVariable(RECORD_NAME, recordObject.type(), LocalKind.HIDDEN, span);
+        prelude.add(new BoundStatement.VariableDeclaration(record, recordObject, span));
+        return new BoundExpression.LocalRead(record, span);
     }
 
     /// Returns the `Result` of `materialised`, a mapped call whose value is a record of the class `recordClass`, of

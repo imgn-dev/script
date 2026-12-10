@@ -73,6 +73,7 @@ final class ExpressionEmitter {
         switch (lowered) {
             case BoundExpression.RegisterRead read -> registerEmitter.emitRead(read);
             case BoundExpression.RecordAccessor accessor -> javaEmitter.emitRecordAccessor(accessor);
+            case BoundExpression.RecordConstruction construction -> javaEmitter.emitRecordConstruction(construction);
             case BoundExpression.SwitchValue switchValue ->
                 statements.controlFlow().emitSwitch(switchValue);
         }

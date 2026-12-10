@@ -90,6 +90,11 @@ public final class ClassInitialisationProbe {
                 let none = match gadget.maybeSpot(false) { Some(s) => s.y, None => -1.0 };
                 return "${spot.x} ${spot.y} ${some} ${none}";
             }
+            fn passedSpots(gadget: ProbeGadget) -> f32 {
+                let spot = gadget.spot();
+                let aimed = gadget.aim(None) + gadget.aim(Some(spot)) + gadget.aim(gadget.maybeSpot(true));
+                return gadget.move(spot) + aimed;
+            }
             enum Shape { Circle(f32), Square(i32), Point }
             fn area(shape: Shape) -> f32 {
                 return match shape { Shape.Circle(r) => r * 2.0, Shape.Square(s) => f32(s * s), Shape.Point => 0.0 };
@@ -210,6 +215,7 @@ public final class ClassInitialisationProbe {
                     let figures = sides(ProbeGadget.figure(0)) * 10 + sides(ProbeGadget.figure(1));
                     print("${figures} ${power(ProbeGadget.mode(0))} ${power(ProbeGadget.mode(1))}");
                     print(spots(gadget));
+                    print(passedSpots(gadget));
                 }
                 if path == 7 {
                     let gadget = new ProbeGadget(0);

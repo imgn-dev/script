@@ -745,7 +745,8 @@ let p = Point { x: 0, y: 0, x: 1 };
 `the type of 'None' cannot be inferred here; store it in a typed variable first`: `None` says nothing of the type of
 the value it lacks, nor `Ok(...)` and `Err(...)` of the type of the other side of their `Result`, so they take their
 type from the position they stand in: the written type of a variable or constant, a parameter, a field, a function's
-return type, the place assigned, the other operand of `==` or `!=`, the other branches of an `if`, or the field of an
+return type, the parameter of a Java method or constructor when all its overloads with that many arguments agree on
+it, the place assigned, the other operand of `==` or `!=`, the other branches of an `if`, or the field of an
 enclosing `Some`, `Ok` or `Err`. Where no type is expected, or the type expected is not an `Option` (for `None`) or a
 `Result` (for `Ok` and `Err`), their type cannot be inferred; the operands of other operators, such as `+`, and the
 argument of `print` expect none. `Some(v)` takes its type from `v` when no `Option` is expected, except `Some(null)`,
@@ -754,6 +755,19 @@ since `null` says nothing of its type either.
 ```
 let nothing = None;
 let total = 1 + None;
+```
+
+### E0263
+
+`cannot assign to a field of 'vec3', a struct read from Java; assign the whole value`: a struct read from a Java
+field is a copy of the record the field holds, so assigning one of its fields would change only the copy, and the
+record in Java would stay as it is. Assign the whole value instead, which builds a new record:
+`settings.origin = vec3(1.0, settings.origin.y, settings.origin.z);`. A compound assignment of one of its fields
+(`settings.origin.x += 1.0;`) is reported too; one of the whole field (`settings.origin += v;`) is allowed.
+
+```
+let settings = new Settings();
+settings.origin.x = 1.0;
 ```
 
 ### E0264

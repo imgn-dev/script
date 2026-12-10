@@ -26,10 +26,12 @@ public enum TrapKind {
     CALL_DEPTH_EXCEEDED("call depth exceeded"),
 
     /// A host function, or a method or constructor of a Java class the engine declares, threw an [Exception]
-    /// that the host did not map to a result, or an accessor of a record that a Java method returned or a Java
-    /// field held threw one while the record was copied into a struct. The trap's cause is the exception; its
-    /// script stack trace is that of the script call or field read, whose line is the innermost frame, whatever
-    /// the exception's own stack trace (which can be empty).
+    /// that the host did not map to a result; or an accessor of a record that a Java method returned or a Java
+    /// field held threw one while the record was copied into a struct; or the canonical constructor of a record
+    /// threw one while a struct passed to a Java method or constructor, or stored in a Java field, was copied into
+    /// it. The trap's cause is the exception; its script stack trace is that of the script call, field read or
+    /// field write, whose line is the innermost frame, whatever the exception's own stack trace (which can be
+    /// empty).
     ///
     /// A [ScriptTrap] thrown by a host function or a Java method, such as one raised by script code it called, is
     /// not wrapped: it passes through unchanged. An [Error] is not caught: it reaches the host as it is, except a

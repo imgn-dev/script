@@ -8,6 +8,7 @@ import static be.imgn.script.internal.lowering.Completion.orNever;
 import static be.imgn.script.internal.lowering.Completion.sequence;
 
 import be.imgn.script.internal.java.JavaField;
+import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
@@ -270,10 +271,19 @@ public final class Lowerer {
                 : asStatement(value, store.span());
     }
 
-    /// A store in a Java field (milestone 3 design 4.1) lowers its receiver, if any, and its value. `Type.f op= e`
-    /// becomes `Type.f = Type.f op e`, and `r.f op= e` stores `r` in a hidden variable, so that the receiver is
-    /// evaluated once, before the field is read: `{ receiver = r; receiver.f = receiver.f op e; }`.
+    /// A store in a Java field (milestone 3 design 4.1) lowers its receiver, if any, and its value, which for a field
+    /// of a record type is the record built from the struct (milestone 4 design 8.2). `Type.f op= e` becomes
+    /// `Type.f = Type.f op e`, and `r.f op= e` stores `r` in a hidden variable, so that the receiver is evaluated
+    /// once, before the field is read: `{ receiver = r; receiver.f = receiver.f op e; }`.
     private BoundStatement lowerJavaFieldStore(BoundStatement.JavaFieldStore store) {
+        if (store.field().type() instanceof JavaValueType.StructRecord
+                && store instanceof BoundStatement.JavaFieldAssignment assignment) {
+            var statements = expansion.lowerRecordFieldStore(assignment);
+            return statements.size() == 1
+                    ? statements.getFirst()
+                    : new BoundStatement.BlockStatement(
+                            new BoundBlock(statements, null, Completion.endsNormally(statements), store.span()));
+        }
         var receiver = store.receiver();
         var loweredReceiver = receiver == null ? null : lowerExpression(receiver);
         var value = lowerExpression(store.value());
@@ -486,14 +496,52 @@ public final class Lowerer {
         };
     }
 
-    /// Lowers a Java call: its receiver, if any, then its arguments.
+    /// Lowers `javaValue`, a Java call, a construction or a field read, into the statements to run first, which
+    /// build the records it takes (milestone 4 design 8.2), and the lowered call or read, the one scalar of the
+    /// expansion; or into statements that cannot complete normally, when one of its operands cannot.
+    Expansion lowerJavaValue(BoundExpression javaValue) {
+        if (takesRecord(javaValue)) {
+            return expansion.expandRecordArguments(javaValue);
+        }
+        var lowered = lowerExpression(javaValue);
+        return completes(lowered)
+                ? Expansion.of(List.of(lowered))
+                : Expansion.never(List.of(asStatement(lowered, javaValue.span())));
+    }
+
+    /// Returns whether `javaValue` is a Java call or construction that takes a record declared or mapped as a
+    /// struct, which lowering builds before the call.
+    private static boolean takesRecord(BoundExpression javaValue) {
+        return switch (javaValue) {
+            case BoundExpression.JavaCall call -> ScalarExpansion.takesRecord(call.method());
+            case BoundExpression.JavaNew construction -> ScalarExpansion.takesRecord(construction.constructor());
+            default -> false;
+        };
+    }
+
+    /// Lowers a Java call: its receiver, if any, then its arguments, the records it takes built first.
     private BoundExpression lowerJavaCall(BoundExpression.JavaCall call) {
+        if (takesRecord(call)) {
+            return expansion.expandRecordArguments(call).scalarValue(call.type(), call.span());
+        }
         var receiver = call.receiver();
         var loweredReceiver = receiver == null ? null : lowerExpression(receiver);
         var arguments = lowerAll(call.arguments());
         var lowered = new BoundExpression.JavaCall(
                 call.method(), loweredReceiver, arguments, call.mapping(), call.nameSpan(), call.span());
         return orNever(lowered, Operands.of(lowered));
+    }
+
+    /// Lowers a Java construction: its arguments, the records it takes built first.
+    private BoundExpression lowerJavaNew(BoundExpression.JavaNew construction) {
+        if (takesRecord(construction)) {
+            return expansion.expandRecordArguments(construction).scalarValue(construction.type(), construction.span());
+        }
+        var arguments = lowerAll(construction.arguments());
+        return orNever(
+                new BoundExpression.JavaNew(
+                        construction.constructor(), arguments, construction.mapping(), construction.span()),
+                arguments);
     }
 
     /// Lowers a Java field read: its receiver, if any.
@@ -559,13 +607,7 @@ public final class Lowerer {
                         new BoundExpression.HostFunctionCall(call.path(), call.signature(), arguments, call.span()),
                         arguments);
             }
-            case BoundExpression.JavaNew construction -> {
-                var arguments = lowerAll(construction.arguments());
-                yield orNever(
-                        new BoundExpression.JavaNew(
-                                construction.constructor(), arguments, construction.mapping(), construction.span()),
-                        arguments);
-            }
+            case BoundExpression.JavaNew construction -> lowerJavaNew(construction);
             case BoundExpression.JavaCall call -> lowerJavaCall(call);
             case BoundExpression.OperatorCall call -> expansion.lowerOperatorCall(call);
             case BoundExpression.UnaryOperatorCall call -> lowerInvocation(ScalarExpansion.callOf(call));

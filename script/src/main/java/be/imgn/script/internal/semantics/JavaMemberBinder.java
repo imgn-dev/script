@@ -6,7 +6,6 @@ import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.java.JavaMethod;
-import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import java.lang.reflect.Modifier;
@@ -29,10 +28,6 @@ final class JavaMemberBinder {
     private static final String STATIC = "a static";
     private static final String INSTANCE = "an instance";
 
-    /// Why a Java field of a record type cannot be assigned (E0216): records do not cross from scripts to Java yet
-    /// (milestone 4 design 8.2).
-    private static final String RECORD_FIELD_REASON = "it holds a record, which scripts cannot write to Java yet";
-
     private final BindingContext context;
     private final ExpressionBinder expressions;
     private final JavaCallArguments callArguments;
@@ -51,8 +46,11 @@ final class JavaMemberBinder {
 
     /// Binds `new Type(arguments)`: a call of a visible constructor of the declared class `Type`.
     BoundExpression bindNew(Expression.NewExpression expression) {
-        var arguments = bindArguments(expression.arguments());
         var type = context.resolveType(TypeSyntax.Named.of(expression.typeName(), expression.typeSpan()));
+        var candidates = type instanceof JavaClassType(var newClass)
+                ? context.javaClasses().model(newClass).constructors()
+                : List.<JavaMethod>of();
+        var arguments = bindArguments(expression.arguments(), candidates);
         if (type.isError()) {
             return new BoundExpression.ErrorExpression(expression.span());
         }
@@ -101,17 +99,15 @@ final class JavaMemberBinder {
     }
 
     /// Binds `receiver.name(arguments)`, where the receiver is of a declared class or nullable type: the call of an
-    /// instance method. The receiver and the arguments are already bound, in that order.
+    /// instance method. The receiver is already bound; the arguments are bound here, after it.
     BoundExpression bindInstanceCall(
-            BoundExpression receiver,
-            List<BoundExpression> arguments,
-            Expression.MemberAccess access,
-            Expression.CallExpression call) {
+            BoundExpression receiver, Expression.MemberAccess access, Expression.CallExpression call) {
         var model = modelOf(receiver, access);
+        var candidates = model == null ? List.<JavaMethod>of() : model.instanceMethods(access.name());
+        var arguments = bindArguments(call.arguments(), candidates);
         if (model == null) {
             return new BoundExpression.ErrorExpression(call.span());
         }
-        var candidates = model.instanceMethods(access.name());
         if (candidates.isEmpty()) {
             var statics = model.staticMethods(access.name());
             if (!statics.isEmpty()) {
@@ -154,9 +150,9 @@ final class JavaMemberBinder {
     /// method.
     BoundExpression bindStaticCall(
             DeclaredClass declaredClass, Expression.MemberAccess access, Expression.CallExpression call) {
-        var arguments = bindArguments(call.arguments());
         var model = context.javaClasses().model(declaredClass);
         var candidates = model.staticMethods(access.name());
+        var arguments = bindArguments(call.arguments(), candidates);
         if (candidates.isEmpty()) {
             if (!model.instanceMethods(access.name()).isEmpty()) {
                 reportInstanceThroughClass(declaredClass, access);
@@ -210,17 +206,11 @@ final class JavaMemberBinder {
         return null;
     }
 
-    /// Returns `field` as a place, or `null` after reporting that it holds a record or is `final` (E0216), or
-    /// that it is read-only (E0240, plan amendment 13). The diagnostics name it `Type.field`, `Type` being the
-    /// receiver's type or class.
+    /// Returns `field` as a place, or `null` after reporting that it is `final` (E0216) or read-only (E0240, plan
+    /// amendment 13). The diagnostics name it `Type.field`, `Type` being the receiver's type or class.
     private @Nullable JavaFieldPlace placeOf(
             JavaField field, @Nullable BoundExpression receiver, String receiverName, Expression.MemberAccess access) {
         var name = receiverName + "." + field.name();
-        if (field.type() instanceof JavaValueType.StructRecord) {
-            // Records cross from Java to scripts only, so far: a write would have to build the record.
-            context.report(DiagnosticCode.NOT_ASSIGNABLE, access.span(), name, RECORD_FIELD_REASON);
-            return null;
-        }
         if (field.writable()) {
             return new JavaFieldPlace(field, receiver);
         }
@@ -322,11 +312,13 @@ final class JavaMemberBinder {
         return Modifier.isAbstract(javaClass.getModifiers()) ? "it is abstract" : "it has no visible constructor";
     }
 
-    /// Binds the arguments of a Java call, which need not be script values (design 4.5).
-    private List<BoundExpression> bindArguments(List<Expression> arguments) {
+    /// Binds the arguments of a call of one of `candidates`, which need not be script values (design 4.5), each
+    /// where the type [JavaCallArguments#expectedTypes] gives is expected (milestone 4 design 3.4).
+    private List<BoundExpression> bindArguments(List<Expression> arguments, List<JavaMethod> candidates) {
+        var expectedTypes = JavaCallArguments.expectedTypes(candidates, arguments.size());
         var bound = new ArrayList<BoundExpression>();
-        for (var argument : arguments) {
-            bound.add(expressions.bindJavaValue(argument));
+        for (var index = 0; index < arguments.size(); index++) {
+            bound.add(expressions.bindJavaValue(arguments.get(index), expectedTypes.get(index)));
         }
         return bound;
     }

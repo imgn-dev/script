@@ -1,7 +1,0 @@
-// Records cross from Java to scripts, not yet from scripts to Java: a method taking a record is not visible, and a
-// Java field of a record type cannot be assigned.
-let probe = new Probe();
-let settings = new Settings();
-let position = vec3(1.0, 2.0, 3.0);
-probe.moveTo(position); // expect error E0230: 'Probe' has no member 'moveTo'
-settings.origin = position; // expect error E0216: cannot assign to 'Settings.origin' because it holds a record, which scripts cannot write to Java yet

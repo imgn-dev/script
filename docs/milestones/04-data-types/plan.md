@@ -2021,19 +2021,19 @@ the constructor's trap.
   join their overload sets, and Java fields of record types are writable. `OverloadResolver` compares a record parameter
   as its struct type, so two overloads taking two `vec3` records are E0244. At a Java argument or field write of an
   `Option<S>` kind, a plain `S` is accepted (the boundary conversion `S` to `Some(S)`).
-- `AssignmentBinder`: a field place whose root is a Java call or Java field read of a struct type is E0263 (`cannot
-  assign to a field of 'vec3', a struct read from Java; assign the whole value`); `entity.position = v` stays a Java
-  field write.
-- `RecordLowering`, **to Java**: a lowered-only `RecordConstruction(StructRecord record, List<BoundExpression>
-  components)` over immutable locals, nested records first into hidden locals, `None` as `null` and `Some(s)` as a
+- `AssignmentBinder`: a field place whose root is a Java field read of a struct type is E0263 (`cannot assign to a
+  field of 'vec3', a struct read from Java; assign the whole value`); `entity.position = v` stays a Java field write.
+  An assignment's target is a path, so no Java call can be such a root (amendment 28).
+- `RecordLowering`, **to Java**: a lowered-only `RecordConstruction(Class<?> recordClass, List<BoundExpression>
+  components, SourceSpan span)` over literals and reads of locals (amendment 28), nested records first into hidden locals, `None` as `null` and `Some(s)` as a
   record. `JavaEmitter` emits it as a constructor call with M3's unmapped handler (`java exception` at the script
-  call's line). `ModuleSizeCheck`: 16 bytes per record component.
+  call's line). `ModuleSizeCheck`: a construction weighs as a Java call, and each component, a node of its own, 16
+  bytes.
 - Compound assignment on a Java field of a vector type (step 23's form): the receiver is stored in a hidden local
-  first, so it is evaluated once.
+  first, so it is evaluated once (already so since step 22, amendment 22).
 
 - Fixtures: `Probe` gains `moveTo(Position)` (records the text `moved to (x, y, z)` in `received()`),
-  `aim(@Nullable Position)`, `place(Placement)`, `counted() -> Settings` (returns its `Settings`, recording `counted` in
-  `received()` at each call), `keep(Strict)` (the script's `probe.keep(Strict { value: -1 })` runs
+  `aim(@Nullable Position)`, `place(Placement)`, `keep(Strict)` (the script's `probe.keep(Strict { value: -1 })` runs
   the throwing constructor), `locate(Position)` and `locate(AltPosition)` (ambiguous), `turn(Rotation) -> Rotation`.
   README rows updated.
 - `RuntimeWarmUp`: `WarmUpTarget` gains `move(Spot)` and `aim(@Nullable Spot)`; the module text passes a `Spot`, a
@@ -2049,8 +2049,9 @@ the constructor's trap.
   plain `v`), `noneExpectedForJavaArgument` (`probe.aim(None)`: the expected type from the only overload, 3.4),
   `recordFieldWrite` (`settings.origin = v`), `fieldOfJavaStructAssigned` (E0263), `constructorThrows` (`java
   exception` from `Strict`), `ambiguousRecordOverload` (E0244), `quatRecord` (`probe.turn(r)`).
-  `vectors/compoundAssignmentOnJavaField` (`settings.origin += v`, and `probe.counted().origin += v`, after which
-  `received()` holds `counted` once). `java/records/recordToJavaNotYet` (step 27) is deleted: `passRecord` and
+  `vectors/compoundAssignmentOnJavaField` (`current.origin += v`, and `current.origin += moveOn()`, where
+  `moveOn()` assigns another `Settings` to the module variable `current`: the first object's field is written,
+  amendment 28). `java/records/recordToJavaNotYet` (step 27) is deleted: `passRecord` and
   `recordFieldWrite` cover its two lines.
 
 **Documents.** `docs/DIAGNOSTICS.md`: E0263. `TrapKind` Javadoc of `JAVA_EXCEPTION` names record crossings.
@@ -3392,3 +3393,49 @@ every value form.
     - **Tests beyond the step's list.** `RecordMappingTest.recordsFromJavaAreStructValues` also reads a nullable
       static field; `JavaCallBytecodeTest` covers nested and nullable records, and checks code reading records in
       every position against the verifier and the audit.
+28. **Records to Java (step 28).**
+    - **`RecordConstruction`** is `(Class<?> recordClass, List<BoundExpression> components, SourceSpan span)`: the
+      record class is all the emitter needs (the canonical constructor's descriptor comes from its components), and
+      a nested record's class comes from its component, with no `StructRecord` at hand. `span` is the line a
+      constructor's trap reports: the called method's name, the `new` expression, or the field store.
+    - **Lowering.** `ScalarExpansion.expandRecordArguments` gathers a Java call's receiver and arguments with
+      `ScalarOperands`; each argument of a record type is `RecordLowering.toRecord`: the struct's scalars, stored in
+      hidden locals unless all are literals or reads of locals, then the nested records into hidden locals, then the
+      construction, which stands at the argument's place (8.2's listing: `aload hero; new Position; dup; fload ...`).
+      An `Option` is built into a hidden local, `null` unless an `if` on the tag builds `Some`'s record; a tag that is
+      a literal (`None`, `Some(v)`, the boundary conversion) decides without the `if`. `Lowerer.lowerJavaValue` gives
+      the statements to run first and the lowered call, so that `RecordLowering.expand` (a call returning a record)
+      and `ResultMaterialisation` (a mapped call taking a record) put them before the hidden local or the
+      `MaterialisedCall`. A store in a Java field of a record type is lowered the same way
+      (`ScalarExpansion.lowerRecordFieldStore`). Members without record parameters keep their M3 lowering.
+    - **Expected types of Java arguments.** `JavaMemberBinder` finds the candidates first (constructors of the
+      resolved type, static methods, or the instance methods of the receiver's model) and binds each argument with
+      `JavaCallArguments.expectedTypes`; `MemberResolver` lets `JavaMemberBinder.bindInstanceCall` bind the arguments
+      of an instance call, after the receiver. `ExpressionBinder.bindJavaValue` takes the expected type.
+    - **Boundary conversion and overloads.** `JavaValueChecks.requireAccepted` wraps a struct going to an `Option` of
+      it in a `Some` `VariantConstruction`; `OverloadResolver.isApplicable` accepts that conversion too, and
+      `isSubtype` compares two record parameters by their struct (records of one struct are subtypes of each other,
+      a record and any other type never), so overloads that differ only by records of one struct are E0244.
+    - **E0263 only through Java field reads.** An assignment's target is a path (`a.b.c`): `probe.counted().origin
+      += v` is a syntax error (E0107), so no Java call can be the root of a field place. `Probe.counted()` is not
+      added; `vectors/compoundAssignmentOnJavaField` shows the receiver evaluated once with a module variable that
+      the value's evaluation reassigns. `fieldOfJavaStructAssigned` covers `=` and `+=` on `settings.origin.x`.
+      `design.md` section 1.4 says so.
+    - **Compound assignment on a Java field** needed no change: since step 22 (amendment 22), `operationStore`
+      builds the block with the hidden receiver for an instance Java field.
+    - **Size check.** A `RecordConstruction` weighs as a Java call (`new`, `dup`, `invokespecial`, the jump over the
+      handler and the handler: 14 bytes); its components are nodes of their own, 16 bytes each. Each record whose
+      constructor is called is a member reference of the constant pool, and its class a class.
+    - **Fixtures.** `RecordFixtures.Survey` gains `Survey(Mark)`, `Survey.at(Mark)`, `moveTo(Mark)`,
+      `aim(@Nullable Mark)`, `survey(Plot)` and `settle(Mark)` (mapped); `WarmUpTarget` also gains `kept()`, which
+      the module reads, so that the field `move` and `aim` write is read; `ProbeGadget.move` and `aim` return a
+      component, which the probe's helper function `passedSpots` adds up.
+    - **Tests beyond the step's list.** `JavaCallBytecodeTest` (nested and nullable records built first, and code
+      building records in every position, constructors, static and mapped calls, field writes and a compound
+      assignment, verified and audited), `ModuleSizeCheckTest` (code and constant pool of records to Java),
+      `JavaClassModelTest` (members taking records are in the model).
+    - **Bug fixed.** `DeclarationRules.hasInaccessibleParameter` left out every member with a parameter of a type
+      the export probe cannot reach, declared or not, though its comment speaks of undeclared types; so
+      `WarmUpTarget.move(Spot)`, whose runtime-support record is declared through the internal entry that skips the
+      export check, was invisible (E0230 in the warm-up module). A declared class or struct record now counts as
+      reachable; the public `declareClass`, `declareStruct` and `mapRecord` already require their classes exported.

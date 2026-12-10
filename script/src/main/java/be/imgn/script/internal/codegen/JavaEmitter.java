@@ -19,7 +19,9 @@ import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -39,7 +41,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A value of a record declared or mapped as a struct stays the record object, checked for `null` in a non-null
 /// position, which lowering stores in a hidden local; the reads of its components are Java calls of their own, each
-/// with its handler (milestone 4 design 8.2).
+/// with its handler (milestone 4 design 8.2). A record that goes to Java is built by its canonical constructor, a
+/// Java call with its handler too.
 final class JavaEmitter {
 
     private final EmissionContext context;
@@ -267,6 +270,34 @@ final class JavaEmitter {
         // Stack: component, as the accessor's descriptor types it.
         adaptResult(componentType, accessor.type());
         emitHandler(handler);
+    }
+
+    /// Emits the construction of a record that scripts give Java (milestone 4 design 8.2): `new R; dup`, its
+    /// components, each a literal or a read of a local, then the `invokespecial` of its canonical constructor,
+    /// covered by a handler of its own, as any Java call, and under the line of the script's call or field write.
+    /// A constructor never returns `null`, so the record is not checked.
+    void emitRecordConstruction(BoundExpression.RecordConstruction construction) {
+        var recordClass = construction.recordClass();
+        var owner = recordClass.describeConstable().orElseThrow();
+        var code = context.code();
+        context.markLine(construction.span());
+        // Stack: record (uninitialised), record (uninitialised).
+        code.new_(owner).dup();
+        emitAll(construction.components());
+        // Stack: record (uninitialised), record (uninitialised), components.
+        var descriptor = canonicalConstructorDescriptor(recordClass);
+        var handler = invokeCovered(() -> code.invokespecial(owner, ConstantDescs.INIT_NAME, descriptor));
+        // Stack: record.
+        emitHandler(handler);
+    }
+
+    /// Returns the descriptor of the canonical constructor of `recordClass`: its component types, in order.
+    static MethodTypeDesc canonicalConstructorDescriptor(Class<?> recordClass) {
+        var parameters = new ArrayList<ClassDesc>();
+        for (var component : recordClass.getRecordComponents()) {
+            parameters.add(component.getType().describeConstable().orElseThrow());
+        }
+        return MethodTypeDesc.of(ConstantDescs.CD_void, parameters);
     }
 
     /// Emits the store of a value in a Java field (design 4.1): its receiver, if any, then the value, and the field

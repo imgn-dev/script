@@ -25,9 +25,7 @@ import java.util.TreeMap;
 /// generic type unless both its class's declaration and this one allow it (rule 5). The members of this class
 /// are the candidates of this class and of its declared supertypes (rule 2), except their static members and
 /// constructors, that this class's declaration selects too; the declarations of one method along the hierarchy
-/// (same name and erased parameter types) are one member. A method or constructor with a parameter of a record
-/// declared or mapped as a struct is left out: records cross from Java to scripts (results, field reads), but not
-/// yet from scripts to Java (milestone 4 design 8.2).
+/// (same name and erased parameter types) are one member.
 final class ClassModelBuilder {
 
     private final DeclarationOptions options;
@@ -76,7 +74,7 @@ final class ClassModelBuilder {
         var constructors = new ArrayList<JavaMethod>();
         for (var constructor : DeclarationRules.publicConstructors(javaClass)) {
             var parameters = parameters(constructor, options);
-            if (isCandidate(constructor, ClassMembers.CONSTRUCTORS, options) && !takesStructRecord(parameters)) {
+            if (isCandidate(constructor, ClassMembers.CONSTRUCTORS, options)) {
                 var declarations = List.<Member>of(constructor);
                 var result = new JavaValueType.Declared(options.declaredClass(), false);
                 var mapping = exceptionMappings.of(javaClass, ClassMembers.CONSTRUCTORS, declarations, Set.of(options));
@@ -103,10 +101,8 @@ final class ClassModelBuilder {
                 continue;
             }
             var method = javaMethod(overrides, declarations);
-            if (!takesStructRecord(method.parameters())) {
-                methodsByName.computeIfAbsent(name, _ -> new ArrayList<>()).add(method);
-                visibleExecutableDeclarations.add(declarations);
-            }
+            methodsByName.computeIfAbsent(name, _ -> new ArrayList<>()).add(method);
+            visibleExecutableDeclarations.add(declarations);
         }
         return methodsByName;
     }
@@ -206,7 +202,7 @@ final class ClassModelBuilder {
 
     private boolean isCandidate(Executable executable, String name, DeclarationOptions declaring) {
         return !DeclarationRules.mentionsForbiddenType(executable)
-                && !DeclarationRules.hasInaccessibleParameter(executable)
+                && !DeclarationRules.hasInaccessibleParameter(executable, valueTypes)
                 && (allowsErasedParameters(declaring) || !UnsafeGenerics.hasUnsafeParameter(executable))
                 && selects(declaring, name, List.of(executable));
     }
@@ -252,12 +248,6 @@ final class ClassModelBuilder {
             parameters.add(valueTypes.of(parameterTypes[index], nullable));
         }
         return parameters;
-    }
-
-    /// Returns whether a member with the parameters `types` takes a struct record: scripts see no such member until
-    /// records cross from scripts to Java (milestone 4 design 8.2).
-    private static boolean takesStructRecord(List<JavaValueType> types) {
-        return types.stream().anyMatch(JavaValueType.StructRecord.class::isInstance);
     }
 
     /// Returns this class's declaration, then those of its declared supertypes, nearest first.

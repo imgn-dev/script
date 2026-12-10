@@ -178,22 +178,13 @@ final class MemberResolver {
     private BoundExpression bindMethodCall(Expression.MemberAccess access, Expression.CallExpression call) {
         var receiver = expressions.bindValue(access.receiver());
         // The arguments of a Java method need not be script values (milestone 3 design 4.5).
-        var isJavaCall = JavaMemberBinder.handles(receiver.type());
+        if (JavaMemberBinder.handles(receiver.type())) {
+            return expressions.javaMembers().bindInstanceCall(receiver, access, call);
+        }
         var declaredType = TypeSymbol.of(receiver.type());
-        List<BoundExpression> arguments;
-        if (isJavaCall) {
-            arguments = new ArrayList<>();
-            for (var argument : call.arguments()) {
-                arguments.add(expressions.bindJavaValue(argument));
-            }
-        } else {
-            var parameterTypes =
-                    declaredType == null ? List.<Type>of() : parameterTypesOf(receiver.type(), declaredType, access);
-            arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
-        }
-        if (isJavaCall) {
-            return expressions.javaMembers().bindInstanceCall(receiver, arguments, access, call);
-        }
+        var parameterTypes =
+                declaredType == null ? List.<Type>of() : parameterTypesOf(receiver.type(), declaredType, access);
+        var arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
         if (declaredType != null) {
             return expressions.structs().bindMethodCall(receiver, declaredType, arguments, access, call);
         }

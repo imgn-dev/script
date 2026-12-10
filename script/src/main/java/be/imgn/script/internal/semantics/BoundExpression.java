@@ -436,6 +436,28 @@ public sealed interface BoundExpression {
     record RecordAccessor(LocalVariable record, RecordComponent component, Type type, SourceSpan span)
             implements Lowered {}
 
+    /// Builds a record object of `recordClass` through its canonical constructor (milestone 4 design 8.2): one
+    /// record for a struct that goes to Java, as an argument or a field's value. The constructor is Java code, so
+    /// the call has the handler of any Java call, and a trap reports the line of `span`, the script's call or field
+    /// write that passes the record.
+    ///
+    /// @param recordClass the record class, declared or mapped as a struct
+    /// @param components one value per component, in order, each a literal or a read of a local: the struct's
+    ///     scalar for a component of a scalar type, or the record object of a nested record, which may be `null`
+    ///     for a nullable one
+    record RecordConstruction(Class<?> recordClass, List<BoundExpression> components, SourceSpan span)
+            implements Lowered {
+
+        public RecordConstruction {
+            components = List.copyOf(components);
+        }
+
+        @Override
+        public Type type() {
+            return JavaTypes.recordObjectType(recordClass, false);
+        }
+    }
+
     /// Reads a local variable.
     record LocalRead(LocalVariable variable, SourceSpan span) implements BoundExpression {
 

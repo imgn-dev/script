@@ -6,8 +6,9 @@ import java.util.List;
 
 /// The operands of a lowered operation in the order the emitter evaluates them, and the operation rebuilt around other
 /// operands, for the spilling (milestone 4 design 7.5). What an emitter pushes before the operands (the services
-/// object of `print`, the random generator, `new C; dup`, the array of a long interpolation) is a constant, and so
-/// pure: it is not listed, and it is pushed after whatever the spilling places before the operation.
+/// object of `print`, the random generator, `new C; dup` of a Java or record construction, the array of a long
+/// interpolation) is a constant, and so pure: it is not listed, and it is pushed after whatever the spilling places
+/// before the operation.
 ///
 /// A lowered switch lists only its selector: its cases have no effect and are evaluated only after the switch has
 /// consumed the selector.
@@ -24,6 +25,7 @@ final class EmissionOperands {
             case BoundExpression.Invocation invocation -> Operands.of(invocation);
             case BoundExpression.JavaFieldRead read -> Operands.of(read);
             case BoundExpression.SwitchValue switchValue -> List.of(switchValue.selector());
+            case BoundExpression.RecordConstruction construction -> construction.components();
             case BoundExpression.RegisterRead _,
                     BoundExpression.RecordAccessor _,
                     BoundExpression.Literal _,
@@ -45,6 +47,8 @@ final class EmissionOperands {
             case BoundExpression.SwitchValue switchValue ->
                 new BoundExpression.SwitchValue(
                         operands.getFirst(), switchValue.cases(), switchValue.type(), switchValue.span());
+            case BoundExpression.RecordConstruction construction ->
+                new BoundExpression.RecordConstruction(construction.recordClass(), operands, construction.span());
             default -> expression;
         };
     }

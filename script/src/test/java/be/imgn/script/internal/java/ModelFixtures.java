@@ -546,7 +546,7 @@ public final class ModelFixtures {
     /// @param z a coordinate
     public record Spot(float x, float y, float z) {}
 
-    /// A declared class whose members take and return struct records, which scripts do not see yet.
+    /// A declared class whose members take and return struct records.
     public static final class Atlas {
 
         /// A field of a struct record.

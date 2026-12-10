@@ -208,11 +208,12 @@ final class ExpressionBinder {
         return bound;
     }
 
-    /// Binds an argument of a Java call (milestone 3 design 4.5): an expression without a value is reported and
-    /// becomes erroneous, but a Java primitive value directly from a Java call, field read or argument form is kept
+    /// Binds an argument of a Java call (milestone 3 design 4.5) where a value of type `expected` is expected, if
+    /// not `null` ([#bind(Expression, Type)]): an expression without a value is reported and becomes erroneous, but
+    /// a Java primitive value directly from a Java call, field read or argument form is kept
     /// ([JavaValueChecks#requireJavaValue(BoundExpression)]).
-    BoundExpression bindJavaValue(Expression expression) {
-        return javaValues.requireJavaValue(bind(expression));
+    BoundExpression bindJavaValue(Expression expression, @Nullable Type expected) {
+        return javaValues.requireJavaValue(bind(expression, expected));
     }
 
     private static BoundExpression bindLiteral(Literal literal) {

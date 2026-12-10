@@ -98,12 +98,12 @@ hero.hp -= 1;
 ```
 
 Assigning a field of a `let` local, a parameter or `self` is E0216 (`cannot assign to 'p.x' because 'p' is a 'let'
-variable`), and a field of a read-only global variable is E0240. A field of a struct read from a Java field or method
-(section 8) is not a place: `entity.position.x = 1.0` is E0263, since it would build a new record behind the script's
-back; `entity.position = v` (one construction) is allowed. Sum type fields are never places: a variant is changed by
-building a new value. A Java object held in a struct field is still a Java object: `spawn.target.hp = 1` writes the
-object's field, even when `spawn` is a `let`, since the struct itself does not change (as `let m = ...; m.hp = 1;` in
-M3).
+variable`), and a field of a read-only global variable is E0240. A field of a struct read from a Java field (section 8;
+a target is a path, so a method's result is never one) is not a place: `entity.position.x = 1.0` is E0263, since it
+would build a new record behind the script's back; `entity.position = v` (one construction) is allowed. Sum type
+fields are never places: a variant is changed by building a new value. A Java object held in a struct field is still a
+Java object: `spawn.target.hp = 1` writes the object's field, even when `spawn` is a `let`, since the struct itself
+does not change (as `let m = ...; m.hp = 1;` in M3).
 
 ### 1.5 Methods
 

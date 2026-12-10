@@ -100,6 +100,8 @@ public enum DiagnosticCode {
     MISSING_FIELD_VALUE("E0260", "'%s' needs a value for '%s'"),
     FIELD_GIVEN_TWICE("E0261", "field '%s' is given twice"),
     TYPE_NOT_INFERRED("E0262", "the type of '%s' cannot be inferred here; store it in a typed variable first"),
+    FIELD_OF_JAVA_STRUCT_ASSIGNED(
+            "E0263", "cannot assign to a field of '%s', a struct read from Java; assign the whole value"),
     OPERATOR_WITHOUT_OWN_TYPE("E0264", "operator '%s' of '%s' needs a parameter of type '%s'"),
     OPERATOR_PARAMETER_COUNT("E0265", "operator '%s' takes %s"),
     LESS_THAN_NOT_BOOL("E0266", "operator '<' must return 'bool'"),

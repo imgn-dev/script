@@ -78,6 +78,42 @@ public class RecordMappingTest {
                         "none");
     }
 
+    /// Struct values that scripts pass to Java methods and constructors arrive as records (milestone 4 design 8.2):
+    /// nested records, and for nullable records, `None` as `null` and `Some` or a plain struct as a record.
+    @Test
+    void structValuesGoToJavaAsRecords() {
+        var engine = Engine.builder()
+                .declareClass(Owner.class)
+                .declareClass(Surveyor.class)
+                .declareStruct(Placement.class)
+                .mapRecord(Position.class, "vec3")
+                .build();
+        var vm = engine.newVm(printed::add);
+
+        vm.load(Source.of("records.script", """
+                let surveyor = new Surveyor(vec3(1.0, 2.0, 3.0));
+                print(surveyor.describe());
+                let gate = vec3(4.0, 5.0, 6.0);
+                surveyor.place(Placement { label: "gate", at: gate, owner: new Owner(), target: None });
+                print(surveyor.describe());
+                let heading = Some(vec3(7.0, 8.0, 9.0));
+                surveyor.place(Placement { label: "tower", at: vec3(0.0, 0.0, 0.0), owner: null, target: heading });
+                print(surveyor.describe());
+                surveyor.aim(vec3(1.0, 1.0, 1.0));
+                print(surveyor.describe());
+                surveyor.aim(None);
+                print(surveyor.describe());
+                """));
+
+        assertThat(printed)
+                .containsExactly(
+                        "(1.0, 2.0, 3.0) -> null",
+                        "(4.0, 5.0, 6.0) -> null, owned",
+                        "(0.0, 0.0, 0.0) -> (7.0, 8.0, 9.0)",
+                        "(0.0, 0.0, 0.0) -> (1.0, 1.0, 1.0)",
+                        "(0.0, 0.0, 0.0) -> null");
+    }
+
     @Test
     void theRecordMustPassTheChecksOfADeclaredClass() {
         assertRejected(
@@ -313,15 +349,52 @@ public class RecordMappingTest {
         public Owner() {}
     }
 
-    /// A declared class whose members give records.
+    /// A declared class whose members give and take records.
     @NullMarked
     public static final class Surveyor {
 
         /// A nullable static field of a record type, `null`.
         public static final @Nullable Position NOWHERE = null;
 
+        /// Where the surveyor is.
+        private Position home = new Position(0, 0, 0);
+
+        /// Where the surveyor heads, if anywhere.
+        private @Nullable Position target;
+
+        /// Whether the last placement had an owner.
+        private boolean owned;
+
         /// Creates a surveyor.
         public Surveyor() {}
+
+        /// Creates a surveyor at `home`.
+        public Surveyor(Position home) {
+            this.home = home;
+        }
+
+        /// Moves to the placement's position and heads to its target; remembers whether it had an owner.
+        public void place(Placement placement) {
+            home = placement.at();
+            target = placement.target();
+            owned = placement.owner() != null;
+        }
+
+        /// Heads to `target`, or nowhere for `null`.
+        public void aim(@Nullable Position target) {
+            this.target = target;
+        }
+
+        /// Returns `(x, y, z) -> (x, y, z)`, home then target (`null` if none), then `, owned` if the last
+        /// placement had an owner.
+        public String describe() {
+            var shownTarget = target == null ? "null" : text(target);
+            return text(home) + " -> " + shownTarget + (owned ? ", owned" : "");
+        }
+
+        private static String text(Position position) {
+            return "(" + position.x() + ", " + position.y() + ", " + position.z() + ")";
+        }
 
         /// Returns the position `(1, 2, 3)`.
         public Position here() {

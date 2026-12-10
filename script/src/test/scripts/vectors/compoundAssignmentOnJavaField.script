@@ -1,0 +1,14 @@
+// A compound assignment of a Java field of a vector type reads the record and writes a new one. The object whose
+// field it is is evaluated once, before the value: the field written is that of the object read first.
+let first = new Settings();
+let second = new Settings();
+var current = first;
+fn moveOn() -> vec3 {
+    current = second;
+    return vec3(1.0, 1.0, 1.0);
+}
+current.origin += vec3(1.0, 2.0, 3.0);
+print(first.origin); // expect: vec3(1.0, 2.0, 3.0)
+current.origin += moveOn();
+print(first.origin); // expect: vec3(2.0, 3.0, 4.0)
+print(second.origin); // expect: vec3(0.0, 0.0, 0.0)

@@ -58,7 +58,9 @@ public final class JavaTypes {
     }
 
     /// Returns the type a value going to Java must be assignable to: an argument. An undeclared class accepts every
-    /// value whose Java class is assignable to it (design 2.4), as its opaque type does.
+    /// value whose Java class is assignable to it (design 2.4), as its opaque type does. A record declared or
+    /// mapped as a struct takes its struct, or an `Option` of it when nullable, which a plain struct also goes to
+    /// as `Some` ([JavaValueChecks], milestone 4 design 8.2).
     public static Type parameterType(JavaValueType valueType) {
         var type = switch (valueType) {
             case JavaValueType.Primitive(var javaClass) -> primitiveType(javaClass);

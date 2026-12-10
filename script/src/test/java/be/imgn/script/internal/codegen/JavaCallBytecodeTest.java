@@ -299,6 +299,86 @@ class JavaCallBytecodeTest {
         assertThat(SandboxAudit.violations(bytes, RECORDS.javaClasses())).isEmpty();
     }
 
+    /// A struct passed to a Java method taking a record (milestone 4 design 8.2): the receiver, then `new R; dup`,
+    /// the scalars, and the canonical constructor, covered by a handler of its own, then the call.
+    @Test
+    void aRecordArgumentIsConstructedUnderAHandlerBeforeTheCall() {
+        var code = codeOf("fn f(survey: Survey, target: vec3) { survey.moveTo(target); }", RECORDS);
+
+        assertThat(invocations(code))
+                .containsExactly(
+                        "INVOKESPECIAL " + MARK + ".<init>(FFF)V",
+                        "INVOKEVIRTUAL " + SURVEY + ".moveTo(L" + MARK + ";)V");
+        assertThat(opcodes(code))
+                .containsSubsequence(
+                        Opcode.ALOAD_0,
+                        Opcode.NEW,
+                        Opcode.DUP,
+                        Opcode.FLOAD_1,
+                        Opcode.FLOAD_2,
+                        Opcode.FLOAD_3,
+                        Opcode.INVOKESPECIAL,
+                        Opcode.GOTO,
+                        Opcode.INVOKESTATIC,
+                        Opcode.ATHROW,
+                        Opcode.INVOKEVIRTUAL);
+        var covered = new ArrayList<String>();
+        for (var handler : handlers(code)) {
+            var instructions = instructionsBetween(code, handler.tryStart(), handler.tryEnd());
+            assertThat(instructions).hasSize(1);
+            covered.add(((InvokeInstruction) instructions.getFirst()).name().stringValue());
+        }
+        assertThat(covered).containsExactly("<init>", "moveTo");
+    }
+
+    /// A nested record is built first, into a hidden local; a nullable one is `null` for `None` and built under a
+    /// test of the tag otherwise; a tag known from a literal needs no test.
+    @Test
+    void nestedAndNullableRecordsAreBuiltFirst() {
+        var plot = codeOf(
+                "fn f(survey: Survey, at: vec3) { survey.survey(Plot { label: \"p\", at: at, next: None }); }",
+                RECORDS);
+        var maybe = codeOf("fn f(survey: Survey, target: Option<vec3>) { survey.aim(target); }", RECORDS);
+        var plain = codeOf("fn f(survey: Survey, target: vec3) { survey.aim(target); survey.aim(None); }", RECORDS);
+
+        assertThat(invocations(plot))
+                .filteredOn(invocation -> !invocation.contains(BOUNDARY))
+                .containsExactly(
+                        "INVOKESPECIAL " + MARK + ".<init>(FFF)V",
+                        "INVOKESPECIAL " + PLOT + ".<init>(Ljava/lang/String;L" + MARK + ";L" + MARK + ";)V",
+                        "INVOKEVIRTUAL " + SURVEY + ".survey(L" + PLOT + ";)V");
+        assertThat(opcodes(plot)).containsSubsequence(Opcode.INVOKESPECIAL, Opcode.ASTORE, Opcode.ACONST_NULL);
+        assertThat(opcodes(maybe))
+                .containsSubsequence(
+                        Opcode.ACONST_NULL, Opcode.ASTORE, Opcode.ILOAD_1, Opcode.IF_ICMPEQ, Opcode.IFEQ, Opcode.NEW);
+        assertThat(opcodes(plain)).doesNotContain(Opcode.IF_ICMPNE, Opcode.IF_ICMPEQ, Opcode.IFNE, Opcode.IFEQ);
+    }
+
+    /// Records built for Java in every position (method, static method and constructor arguments, a mapped call's
+    /// argument, nested and nullable records, field writes, a compound assignment) give code that verifies and
+    /// passes the audit, which accepts the canonical constructor of a struct record.
+    @Test
+    void codeBuildingRecordsVerifiesAndPassesTheAudit() {
+        var bytes = compiledBytes("""
+                fn f(survey: Survey, at: vec3, maybe: Option<vec3>) -> f32 {
+                    survey.moveTo(at);
+                    survey.aim(maybe);
+                    survey.aim(at);
+                    survey.aim(Some(at + vec3(1.0, 1.0, 1.0)));
+                    survey.survey(Plot { label: "p", at: at, next: maybe });
+                    let other = new Survey(at);
+                    let third = Survey.at(vec3(1.0, 2.0, 3.0));
+                    survey.origin = at;
+                    survey.waypoint = maybe;
+                    other.origin += at;
+                    let settled = match third.settle(at) { Ok(x) => x, Err(_) => 0.0 };
+                    return settled;
+                }
+                """, RECORDS);
+
+        assertThat(SandboxAudit.violations(bytes, RECORDS.javaClasses())).isEmpty();
+    }
+
     private static CodeModel codeOf(String text) {
         return codeOf(text, GLOBALS);
     }

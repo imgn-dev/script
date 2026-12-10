@@ -1,8 +1,5 @@
 package be.imgn.script.internal.lowering;
 
-import static be.imgn.script.internal.lowering.Completion.asStatement;
-import static be.imgn.script.internal.lowering.Completion.completes;
-
 import be.imgn.script.internal.patterns.BindingSource;
 import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.patterns.Occurrence;
@@ -39,30 +36,32 @@ final class ResultMaterialisation {
         this.records = records;
     }
 
-    /// Returns `call`, a mapped Java call, taken apart: its operands lowered, then the materialised call into fresh
-    /// hidden locals, whose reads are its scalars; its error is stored only if `errorRead`. When an operand cannot
-    /// complete normally, the call is never made: only its operands up to that one remain. When the value is a
-    /// record, the materialised `Result` holds the record object, whose components are then read
-    /// ([RecordLowering]).
+    /// Returns `call`, a mapped Java call, taken apart: its operands lowered, the records it takes built first, then
+    /// the materialised call into fresh hidden locals, whose reads are its scalars; its error is stored only if
+    /// `errorRead`. When an operand cannot complete normally, the call is never made: only its operands up to that
+    /// one remain. When the value is a record, the materialised `Result` holds the record object, whose components
+    /// are then read ([RecordLowering]).
     Expansion expand(BoundExpression call, boolean errorRead) {
-        var lowered = lowerer.lowerExpression(call);
-        var span = call.span();
-        if (!completes(lowered)) {
-            return Expansion.never(List.of(asStatement(lowered, span)));
+        var invocation = lowerer.lowerJavaValue(call);
+        if (!invocation.completes()) {
+            return invocation;
         }
+        var lowered = invocation.scalars().getFirst();
+        var span = call.span();
         var heldType = BoundStatement.MaterialisedCall.heldTypeOf(call);
         var result = new LocalVariable(RESULT_NAME, heldType, LocalKind.HIDDEN, span);
         var targets = expansion.scalarsOf(result);
         var materialised = new BoundStatement.MaterialisedCall(lowered, targets, errorRead, span);
         var recordClass = RecordLowering.recordClassOf(call);
         if (recordClass != null) {
-            return records.expandMaterialised(materialised, recordClass, (ResultType) call.type());
+            return records.expandMaterialised(materialised, recordClass, (ResultType) call.type())
+                    .after(invocation.prelude());
         }
         var reads = new ArrayList<BoundExpression>();
         for (var target : targets) {
             reads.add(new BoundExpression.LocalRead(target, span));
         }
-        return new Expansion(List.of(materialised), reads, true);
+        return new Expansion(List.of(materialised), reads, true).after(invocation.prelude());
     }
 
     /// Returns whether `tree`, a decision tree over a `Result`, reads its error: a test of a value inside `Err`, or

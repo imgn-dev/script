@@ -4,6 +4,8 @@ import static be.imgn.script.internal.lowering.Completion.asStatement;
 import static be.imgn.script.internal.lowering.Completion.completes;
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.PatternResults;
 import be.imgn.script.internal.runtime.ScriptStacks;
@@ -17,6 +19,7 @@ import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.FieldPlace;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.FunctionSymbol;
+import be.imgn.script.internal.semantics.JavaTypes;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.ScalarPlace;
@@ -28,6 +31,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /// Takes the values of compound types apart into their scalars (milestone 4 design 7.5, rules 1 to 5), for the
 /// [Lowerer]: after it, the tree holds only scalar values.
@@ -54,7 +58,8 @@ import java.util.Map;
 ///   ([MatchLowering], design 7.7), whose value, compound or not, is in result locals.
 /// - A Java call that maps exceptions to results is materialised into the scalars of its `Result`
 ///   ([ResultMaterialisation], design 7.8).
-/// - A record that a Java call or field read gives is read component by component ([RecordLowering], design 8.2).
+/// - A record that a Java call or field read gives is read component by component, and a struct that goes to a Java
+///   parameter or field of a record type is built into a record ([RecordLowering], design 8.2).
 /// - An operation of the built-in structs (`v + w`, `-v`, `v.dot(w)`, their text form) is expanded inline into `f32`
 ///   operations, and `v.normalized()` calls a support method that returns the value through the return registers
 ///   ([VectorLowering], design 7.9).
@@ -87,7 +92,7 @@ final class ScalarExpansion {
         this.moduleVariables = new ModuleVariableScalars(layouts);
         this.resultLocals = new ResultLocals(this, lowerer, layouts);
         this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
-        this.records = new RecordLowering(lowerer, resultLocals, layouts);
+        this.records = new RecordLowering(lowerer, this, resultLocals, layouts);
         this.materialisation = new ResultMaterialisation(lowerer, this, records);
         this.vectors = new VectorLowering(this, layouts);
         this.optionCalls = new OptionCallLowering(this, layouts);
@@ -277,6 +282,89 @@ final class ScalarExpansion {
     /// (design 7.8), else a call whose value is a record (design 8.2).
     private Expansion expandJavaCall(BoundExpression call) {
         return call.type() instanceof ResultType ? materialisation.expand(call, true) : records.expand(call);
+    }
+
+    /// Returns `call`, a Java call or construction that takes a record declared or mapped as a struct (design 8.2),
+    /// lowered: its receiver, if any, and its arguments gathered left to right (rule 1), each going to a record
+    /// built into its record object, then the call itself, the one scalar of the expansion.
+    Expansion expandRecordArguments(BoundExpression call) {
+        var span = call.span();
+        return switch (call) {
+            case BoundExpression.JavaCall javaCall -> {
+                var method = javaCall.method();
+                var operands = javaOperands(
+                        javaCall.receiver(), javaCall.arguments(), method.parameters(), javaCall.nameSpan());
+                if (!operands.completes()) {
+                    yield operands;
+                }
+                var scalars = operands.scalars();
+                var receiver = javaCall.receiver() == null ? null : scalars.getFirst();
+                var arguments = receiver == null ? scalars : scalars.subList(1, scalars.size());
+                var lowered = new BoundExpression.JavaCall(
+                        method, receiver, arguments, javaCall.mapping(), javaCall.nameSpan(), span);
+                yield new Expansion(operands.prelude(), List.of(lowered), true);
+            }
+            case BoundExpression.JavaNew construction -> {
+                var constructor = construction.constructor();
+                var operands = javaOperands(null, construction.arguments(), constructor.parameters(), span);
+                if (!operands.completes()) {
+                    yield operands;
+                }
+                var lowered =
+                        new BoundExpression.JavaNew(constructor, operands.scalars(), construction.mapping(), span);
+                yield new Expansion(operands.prelude(), List.of(lowered), true);
+            }
+            default -> throw new IllegalArgumentException("not a Java call nor a construction: " + call);
+        };
+    }
+
+    /// Lowers `store`, the store of a struct in a Java field of a record type (design 8.2): its receiver, if any,
+    /// then the record built from the struct, then the store. When an operand cannot complete normally, the
+    /// store is never made.
+    List<BoundStatement> lowerRecordFieldStore(BoundStatement.JavaFieldAssignment store) {
+        var field = store.field();
+        var operands = javaOperands(store.receiver(), List.of(store.value()), List.of(field.type()), store.span());
+        var statements = new ArrayList<>(operands.prelude());
+        if (operands.completes()) {
+            var scalars = operands.scalars();
+            var receiver = store.receiver() == null ? null : scalars.getFirst();
+            statements.add(new BoundStatement.JavaFieldAssignment(field, receiver, scalars.getLast(), store.span()));
+        }
+        return statements;
+    }
+
+    /// Returns the operands of a Java member taken apart, in order: `receiver`, if not `null`, then each of
+    /// `values`, going to Java as the type of `types` at its index, which for a record declared or mapped as a
+    /// struct is the record object built from it, under the line of `lineSpan`.
+    private Expansion javaOperands(
+            @Nullable BoundExpression receiver,
+            List<BoundExpression> values,
+            List<JavaValueType> types,
+            SourceSpan lineSpan) {
+        var operands = new ScalarOperands();
+        if (receiver != null) {
+            operands.addScalar(lowerer.lowerExpression(receiver), receiver.type());
+        }
+        for (var index = 0; index < values.size(); index++) {
+            var value = values.get(index);
+            if (types.get(index) instanceof JavaValueType.StructRecord recordType) {
+                operands.add(records.toRecord(value, recordType, lineSpan), List.of(JavaTypes.heldType(recordType)));
+            } else {
+                operands.addScalar(lowerer.lowerExpression(value), value.type());
+            }
+        }
+        return operands.toExpansion();
+    }
+
+    /// Returns whether one of the parameters of `member`, a Java method or constructor, is a record declared or
+    /// mapped as a struct.
+    static boolean takesRecord(JavaMethod member) {
+        for (var parameter : member.parameters()) {
+            if (parameter instanceof JavaValueType.StructRecord) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Returns `call`, a mapped Java call, taken apart into the scalars of its `Result`, whose error is stored only

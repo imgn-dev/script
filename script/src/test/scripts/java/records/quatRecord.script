@@ -1,0 +1,4 @@
+// A 'quat' crosses to Java as the record mapped to it, and back.
+let probe = new Probe();
+let rotation = quat(0.0, 0.0, 0.6, 0.8);
+print(probe.turn(rotation)); // expect: quat(-0.0, -0.0, -0.6, 0.8)

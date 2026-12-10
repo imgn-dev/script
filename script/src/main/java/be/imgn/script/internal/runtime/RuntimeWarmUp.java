@@ -227,7 +227,8 @@ final class RuntimeWarmUp {
     /// a sealed interface by type (an `instanceof`, a `checkcast` into the binding, and the last cell taken
     /// without a test) and a Java enum by constant (a `getstatic` and an `if_acmpne`), each on both paths
     /// (milestone 4 design 7.7, 10.4). It reads a record that a method returns, and a nullable one as an `Option`
-    /// on both paths (design 8.2). Its exported functions trap: through an exception no mapping covers,
+    /// on both paths, and passes records to methods, a non-null one and nullable ones as `None` and `Some`
+    /// (design 8.2). Its exported functions trap: through an exception no mapping covers,
     /// through one a mapped call does not match, and on a `null` result under a non-null type.
     private static final String JAVA_MODULE = """
             let target = new WarmUpTarget(1);
@@ -270,6 +271,11 @@ final class RuntimeWarmUp {
                 return match found { Some(s) => s.x, None => 0.0 };
             }
             print(spotX(target.maybeSpot(true)) + spotX(target.maybeSpot(false)));
+            target.move(spot);
+            target.aim(None);
+            target.aim(Some(spot));
+            target.aim(target.maybeSpot(true));
+            print(spotX(target.kept()));
             export fn fail() {
                 target.fail();
             }

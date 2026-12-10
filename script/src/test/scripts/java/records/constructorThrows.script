@@ -1,0 +1,5 @@
+// A record's canonical constructor is Java code: its exception traps at the line of the call that passes it.
+let probe = new Probe();
+probe.keep(Strict { value: 1 });
+print(probe.received()); // expect: kept 1
+probe.keep(Strict { value: -1 }); // expect trap: java exception

@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 /// recursion: construction, instance and static methods, instance and static fields read and written, the Java
 /// primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or that a
 /// mapping turns into an `Err` of a `string` or of the declared class [Refusal]; records of [ProbeSpot], which the
-/// probe's engine declares as a struct, one of them nullable; and its nested types [Figure], [Round], [Flat] and
-/// [Mode], which the probe's engine declares too, for matches by type and by enum constant.
+/// probe's engine declares as a struct, read and passed, nullable ones too; and its nested types [Figure], [Round],
+/// [Flat] and [Mode], which the probe's engine declares too, for matches by type and by enum constant.
 /// Every exception it throws, and every object it returns, is of a class initialised before the probe's check
 /// starts: by the warm-up, or by the engine's `build()`, which initialises the declared classes.
 public final class ProbeGadget {
@@ -103,6 +103,16 @@ public final class ProbeGadget {
     /// Returns the spot `(3, 4)` if `present`, else `null`.
     public @Nullable ProbeSpot maybeSpot(boolean present) {
         return present ? new ProbeSpot(3, 4) : null;
+    }
+
+    /// Returns the `x` of `spot`, a record a script builds from a struct.
+    public float move(ProbeSpot spot) {
+        return spot.x();
+    }
+
+    /// Returns the `y` of `spot`, or `-1` for `null`, a script's `None`.
+    public float aim(@Nullable ProbeSpot spot) {
+        return spot == null ? -1 : spot.y();
     }
 
     /// Returns a [Round] for `kind` 0 and a [Flat] otherwise.

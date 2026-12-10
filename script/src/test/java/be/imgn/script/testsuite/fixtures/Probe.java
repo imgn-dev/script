@@ -33,9 +33,46 @@ public final class Probe {
         return String.join(", ", received);
     }
 
-    /// Records `moved to (x, y, z)`: a method that takes a record, which scripts cannot pass yet.
+    /// Records `moved to (x, y, z)`: a method that takes a record mapped to `vec3`.
     public void moveTo(Position position) {
-        received.add("moved to (" + position.x() + ", " + position.y() + ", " + position.z() + ")");
+        received.add("moved to " + text(position));
+    }
+
+    /// Records `aimed at (x, y, z)`, or `aimed at nothing` for `null`: a method that takes a nullable record, an
+    /// `Option<vec3>` to scripts.
+    public void aim(@Nullable Position position) {
+        received.add(position == null ? "aimed at nothing" : "aimed at " + text(position));
+    }
+
+    /// Records `placed label at (x, y, z), owned by name, heading to (x, y, z)`, with `nobody` and `nowhere` for
+    /// `null`: a method that takes a record nesting records.
+    public void place(Placement placement) {
+        var owner = placement.owner();
+        var target = placement.target();
+        received.add("placed " + placement.label() + " at " + text(placement.at())
+                + ", owned by " + (owner == null ? "nobody" : owner.name())
+                + ", heading to " + (target == null ? "nowhere" : text(target)));
+    }
+
+    /// Records `kept value`: a method that takes a record whose constructor checks its value.
+    public void keep(Strict strict) {
+        received.add("kept " + strict.value());
+    }
+
+    /// Records `located (x, y, z)`: one of two overloads that differ only by records mapped to `vec3`, which no
+    /// script call can choose between.
+    public void locate(Position position) {
+        received.add("located " + text(position));
+    }
+
+    /// Records `located (x, y, z)` of another library's position: the other overload of [#locate(Position)].
+    public void locate(AltPosition position) {
+        received.add("located (" + position.x() + ", " + position.y() + ", " + position.z() + ")");
+    }
+
+    /// Returns `rotation` conjugated, `(-x, -y, -z, w)`: a method that takes and returns a record mapped to `quat`.
+    public Rotation turn(Rotation rotation) {
+        return new Rotation(-rotation.x(), -rotation.y(), -rotation.z(), rotation.w());
     }
 
     /// Returns the position `(1, 2, 3)`.
@@ -89,5 +126,9 @@ public final class Probe {
     /// Returns a [Faulty] record, whose accessor throws.
     public Faulty faulty() {
         return new Faulty(1);
+    }
+
+    private static String text(Position position) {
+        return "(" + position.x() + ", " + position.y() + ", " + position.z() + ")";
     }
 }

@@ -61,6 +61,9 @@ public final class ModuleSizeCheck {
     /// object, at most four bytes, before it: at most 21 bytes, which its node and this allowance cover. Each such
     /// call has one exception-table entry, which needs no count of its own: a method's code budget lets it hold
     /// far fewer than the 65535 entries a table may have.
+    /// The construction of a record that goes to Java is such a call too (`new`, `dup`, `invokespecial`, the jump
+    /// over its handler and the handler: 14 bytes), its components nodes of their own, so that each component
+    /// weighs 16 bytes (milestone 4 design 7.11).
     private static final int JAVA_CALL_ALLOWANCE = 16;
 
     /// The bytes a materialised call (milestone 4 design 7.8) emits besides its call's, whose allowance covers the
@@ -369,8 +372,10 @@ public final class ModuleSizeCheck {
     /// Returns the estimated size of the code of `expression` itself, without its operands.
     private static int estimateBytes(BoundExpression expression) {
         return switch (expression) {
-            case BoundExpression.JavaNew _, BoundExpression.JavaCall _, BoundExpression.RecordAccessor _ ->
-                BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
+            case BoundExpression.JavaNew _,
+                    BoundExpression.JavaCall _,
+                    BoundExpression.RecordAccessor _,
+                    BoundExpression.RecordConstruction _ -> BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
             case BoundExpression.RegisterRead _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
             case BoundExpression.SwitchValue switchValue ->
                 BYTES_PER_NODE
@@ -574,6 +579,9 @@ public final class ModuleSizeCheck {
         /// The record components whose accessors the code calls (milestone 4 design 8.2), each a member reference.
         private final Set<RecordComponent> recordAccessors = new HashSet<>();
 
+        /// The records whose canonical constructors the code calls (milestone 4 design 8.2), each a member reference.
+        private final Set<Class<?>> recordConstructors = new HashSet<>();
+
         /// The members of the compiler runtime that the tests of lowered matches call.
         private final Set<CompilerRuntime.RuntimeMember> runtimeMembers = new HashSet<>();
 
@@ -641,6 +649,10 @@ public final class ModuleSizeCheck {
                             component.getDeclaringRecord().describeConstable().orElseThrow());
                     var componentType = component.getType().describeConstable().orElseThrow();
                     addClass(JavaEmitter.castClassOf(componentType, accessor.type()));
+                }
+                case BoundExpression.RecordConstruction construction -> {
+                    recordConstructors.add(construction.recordClass());
+                    classes.add(construction.recordClass().describeConstable().orElseThrow());
                 }
                 default -> collectConstant(expression, constants);
             }
@@ -788,7 +800,8 @@ public final class ModuleSizeCheck {
                     + (long) ENTRIES_PER_LINKAGE_CONSTANT
                             * (linkedVariables.size() + linkedGlobals.size() + mappingConstants.size())
                     + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
-                    + (long) ENTRIES_PER_JAVA_MEMBER * (javaMembers.size() + recordAccessors.size())
+                    + (long) ENTRIES_PER_JAVA_MEMBER
+                            * (javaMembers.size() + recordAccessors.size() + recordConstructors.size())
                     + (long) ENTRIES_PER_RUNTIME_MEMBER * runtimeMembers.size()
                     + (long) ENTRIES_PER_CLASS * framedClasses().size()
                     + (long) ENTRIES_PER_LOCAL * localCount

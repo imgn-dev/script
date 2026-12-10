@@ -32,6 +32,13 @@ record Expansion(List<BoundStatement> prelude, List<BoundExpression> scalars, bo
         return new Expansion(prelude, List.of(), false);
     }
 
+    /// Returns this value evaluated after `statements`, which complete normally.
+    Expansion after(List<BoundStatement> statements) {
+        var all = new ArrayList<>(statements);
+        all.addAll(prelude);
+        return new Expansion(all, scalars, completes);
+    }
+
     /// Returns the expansion of the scalars from `from`, inclusive, to `to`, exclusive: a part of this value, such as
     /// one of its fields. The scalars left out must have no effect.
     Expansion slice(int from, int to) {
