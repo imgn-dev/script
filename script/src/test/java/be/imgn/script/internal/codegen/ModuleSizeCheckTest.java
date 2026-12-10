@@ -3,10 +3,14 @@ package be.imgn.script.internal.codegen;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.java.DeclaredClass;
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.patterns.CellFixtures;
 import be.imgn.script.internal.runtime.ScriptStacks;
@@ -901,6 +905,94 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
+    /// The code that scalar expansion multiplies, which `CodeSizeEstimate` weighs exactly (milestone 4 design 7.11):
+    /// local declarations, assignments and whole-value assignments; literals, local, cell and register reads,
+    /// arithmetic, conversions, calls and block values as their operands; cell writes; and the switches, range
+    /// tests, leaves and trivial arms of decision trees. Each statement is repeated after 300 constants and 300
+    /// locals, so that its constants need an `ldc_w` and its local accesses a `wide`: the estimate of the
+    /// repetitions must cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "let r# = x;",
+                "x = x + 7#0007 * x - x / (x | 1) % 7#0001 ^ ~x << 2 >>> 1;",
+                "y = -y * f32(x) + #.25 / y;",
+                "flag = !flag;",
+                "t = t + \"#\" + string(x) + string(y) + string(flag);",
+                "x = i32(y) + cell + wcell.a + g.count + i32(g.pos.x);",
+                "w = made(x + #);",
+                "wcell = w;",
+                "q = q + q * y;",
+                "x = { let b# = x + 1; b# * 2 };",
+                "let r# = ncell;",
+                "x = host.twice(x);",
+                "x = twice(x);",
+                "x = match x { 0 => 1, 1 => 2, 2 => 3, 3 => 4, 4 => 5, 5 => 6, 6 => 7, 7 => 8, 8 => 9, _ => # };",
+                "x = match x { 1 => 1, 1000 => 2, 1000000 => 3, 2000000 => 4, 3000000 => 5, _ => # };",
+                "x = match x { 100000..=199999 => 1, 200000..=299999 => 2, 300000..=399999 => 3, _ => # };",
+                "x = match e { Event.Miss(m) if m > x => m, Event.Hit { at, by } => i32(at) + by.length, _ => # };"
+            })
+    void theEstimateCoversTheRealCodeOfExactlyWeighedNodes(String statement) {
+        var globals = exactlyWeighedScope();
+        var none = exactlyWeighedModule(statement, 0);
+        var many = exactlyWeighedModule(statement, 50);
+
+        var estimated = functionEstimate(many, globals, "many") - functionEstimate(none, globals, "many");
+        var real = methodCodeLength(many, globals, "many") - methodCodeLength(none, globals, "many");
+
+        assertThat(estimated).as("estimated %d, real %d", estimated, real).isGreaterThanOrEqualTo(real);
+    }
+
+    /// The register writes of a struct return, each of a local read with a `wide`, after 300 constants so that the
+    /// registers' constant needs an `ldc_w`, are weighed exactly: the estimate must still cover their real code.
+    @Test
+    void theEstimateCoversTheRealCodeOfRegisterWrites() {
+        var text = new StringBuilder("struct Big { f0: f32");
+        var fields = new StringBuilder("f0: v");
+        for (var field = 1; field < 100; field++) {
+            text.append(", f").append(field).append(": f32");
+            fields.append(", f").append(field).append(": v");
+        }
+        text.append(" }\nfn constants() {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    print(").append(index).append(".5);\n");
+        }
+        text.append("}\nfn big(f: f32) -> Big {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    let filler").append(index).append(" = f;\n");
+        }
+        text.append("    let v = f;\n    return Big { ").append(fields).append(" };\n}\n");
+
+        assertThat(functionEstimate(text.toString(), GlobalScope.EMPTY, "big"))
+                .isGreaterThanOrEqualTo(methodCodeLength(text.toString(), GlobalScope.EMPTY, "big"));
+    }
+
+    /// A function beyond 32767 bytes, which the Class-File API builds with long jumps (a `goto_w`, or an inverted
+    /// jump over one), passes the size check, verifies, and its estimate with long jumps covers its real code.
+    @Test
+    void theLongJumpEstimateCoversTheRealCodeOfALargeFunction() {
+        var text = new StringBuilder("fn large(dt: f32, n: i32) -> vec3 {\n");
+        text.append("    var p = vec3(0.0, 0.0, 0.0);\n    let vel = vec3(1.0, 2.0, 3.0);\n    var i = 0;\n");
+        text.append("    while i < n {\n        if dt > 0.0 {\n");
+        for (var index = 0; index < 500; index++) {
+            text.append("            p = p + vel * dt;\n");
+        }
+        text.append("        } else {\n            p = match n { 0 => p, _ => -p };\n        }\n");
+        text.append("        i += 1;\n    }\n    return p;\n}\n");
+
+        var result = Compiler.compile(Source.of("test.script", text.toString()), "test", GlobalScope.EMPTY);
+        assertThat(result.diagnostics()).isEmpty();
+        var bytes = result.classes().getFirst().classBytes();
+        var real = codeLength(ClassFile.of().parse(bytes), "large");
+        var function = lower(text.toString()).functions().getFirst();
+        var estimate = CodeSizeEstimate.of(new BoundStatement.BlockStatement(function.body()));
+
+        assertThat(real).isGreaterThan(CodeSizeEstimate.SHORT_JUMP_CODE_LIMIT);
+        assertThat(estimate.longJumpBytes()).isGreaterThanOrEqualTo(real);
+        assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                .isEmpty();
+    }
+
     @Test
     void tooManyModuleVariablesForOneClassGetADiagnostic() {
         var text = new StringBuilder();
@@ -923,6 +1015,53 @@ class ModuleSizeCheckTest {
                 CellFixtures.SQUARE,
                 CellFixtures.TRIANGLE,
                 TypeFixtures.COMPASS);
+    }
+
+    /// Returns a scope with a host function `host.twice`, an `i32` global `g.count` and a `vec3` global `g.pos`.
+    private static GlobalScope exactlyWeighedScope() {
+        var engine = Engine.builder()
+                .mapRecord(RecordFixtures.Mark.class, "vec3")
+                .defineFunction("host.twice", MethodHandles.identity(int.class))
+                .build();
+        var vm = engine.newVm(_ -> {});
+        vm.defineVariable("g.count", ScriptType.I32, 0);
+        vm.defineVariable("g.pos", ScriptType.of(RecordFixtures.Mark.class), new RecordFixtures.Mark(1, 2, 3));
+        return ApiAccess.factory().runtimeOf(vm).globals().scope();
+    }
+
+    /// Returns a module whose function `many` repeats `statement`, its `#` replaced by the index of the repetition,
+    /// `repetitions` times after 300 locals, and whose function `constants` first uses 300 constants.
+    private static String exactlyWeighedModule(String statement, int repetitions) {
+        var text = new StringBuilder(STRUCT_DECLARATIONS);
+        text.append("var cell = 0;\nvar ncell: string? = \"s\";\nvar wcell = made(0);\n");
+        text.append("fn twice(n: i32) -> i32 { return n * 2; }\n");
+        text.append("fn constants() {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    print(").append(index).append(".5);\n");
+        }
+        text.append("}\nfn many(n: i32, f: f32, s: string) -> i32 {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    let filler").append(index).append(" = n;\n");
+        }
+        text.append("    var x = n;\n    var y = f;\n    var flag = n > 0;\n    var t = s;\n    var w = made(n);\n");
+        text.append("    var e = Event.Miss(n);\n    var q = vec3(f, f, f);\n");
+        for (var index = 0; index < repetitions; index++) {
+            text.append("    ")
+                    .append(statement.replace("#", Integer.toString(index)))
+                    .append('\n');
+        }
+        return text.append("    return x + w.a + i32(q.x) + t.length + i32(y);\n}\n")
+                .toString();
+    }
+
+    /// Returns the estimate of the body of the function `name` of the module `text`.
+    private static int functionEstimate(String text, GlobalScope globals, String name) {
+        for (var function : lower(text, globals).functions()) {
+            if (function.symbol().name().equals(name)) {
+                return ModuleSizeCheck.estimateBytes(new BoundStatement.BlockStatement(function.body()));
+            }
+        }
+        throw new AssertionError("no function " + name);
     }
 
     private static int estimate(String text, GlobalScope globals) {

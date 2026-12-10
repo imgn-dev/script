@@ -119,7 +119,7 @@ final class MatchEmitter {
 
     /// Returns whether javac would compile a switch over `count` keys from `low` to `high` as a `tableswitch`
     /// rather than a `lookupswitch` (`Gen.visitSwitch`).
-    private static boolean prefersTableSwitch(int low, int high, int count) {
+    static boolean prefersTableSwitch(int low, int high, int count) {
         var tableCost = TABLE_SWITCH_SPACE + ((long) high - low + 1) + TIME_WEIGHT * TABLE_SWITCH_TIME;
         var lookupCost = LOOKUP_SWITCH_SPACE + LOOKUP_PAIR_SPACE * count + TIME_WEIGHT * count;
         return tableCost <= lookupCost;

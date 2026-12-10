@@ -147,10 +147,11 @@ resolver describes the runtime classes only.
 entries. The compiler reports a diagnostic, never a JVM error, when a script function's scalarised parameters exceed the
 slot limit; it splits large module initialisers into one method per statement group, so that ordinary scripts never
 reach the code-size limit. Milestones 0 to 2 implement the parts that apply to them in `ModuleSizeCheck`, which runs on
-the lowered tree. It estimates code generously, as 16 bytes per node (more than any node emits: the largest, a string
-ordering, emits eleven, which `ModuleSizeCheckTest` checks against real classes). Initialisers are split into methods of
-at most about 32,000 estimated bytes and 1,000 statements; each function is estimated separately, and a statement or
-function too large for one method is error `E0209`, naming the function. The constant-pool estimate (budget 60,000
+the lowered tree. It estimates an upper bound of the code: a node it does not weigh exactly counts 16 bytes (more than
+any node emits: the largest, a string ordering, emits eleven, which `ModuleSizeCheckTest` checks against real classes).
+Initialisers are split into methods of at most 32,767 estimated bytes, so that every jump in them is short, and 1,000
+statements; each function is estimated separately, and a statement or function too large for one method is error
+`E0209`, naming the function. The constant-pool estimate (budget 60,000
 entries) counts, besides a fixed allowance, each initialiser part, each function's name, descriptor and method
 reference, the name and descriptor of each `LocalVariableTable` entry (which `MethodParameters` shares) and each string
 constant; a module beyond it, which also covers a module with more functions than a class can hold, is `E0209`, as is a
@@ -164,26 +165,45 @@ referenced, two per distinct class cast to, owning a member or held by a value, 
 name it), and two per superclass of such a class in the restricted hierarchy of milestone 3 design 8.1 (a frame where
 two paths meet names their nearest common one), and each exception-mapping constant as a linkage constant.
 
-*(M4)* The lowered tree is scalar, so a struct copy of *n* scalars counts *n* nodes and the 16 bytes per node still
-bound most code; the nodes whose code depends on a layout or a tree are weighed by bounds of what they emit, each
-measured on real classes. A register transfer counts 16 bytes beyond its node (its `ldc`, index, accessor call, cast and
-local access emit at most 15). A record accessor or construction weighs as a Java call (an accessor with the load of its
-record emits at most 21, a construction 14 besides its components, which are nodes of their own). A store of a whole
-value into a module variable's cells counts 8 bytes per scalar beyond its source, and a `SwitchValue` 16 plus 8 per
-case. A `MaterialisedCall` is 24 bytes (its mapping test, the conversion or the `pop` and `aconst_null` of an unread
+*(M4)* The lowered tree is scalar, so a struct copy of *n* scalars counts *n* nodes. `CodeSizeEstimate` weighs the code
+that scalar expansion multiplies by what each node emits at most, measured on real classes with `wide` local accesses
+and `ldc_w` constants: a local load or store 4 bytes; a literal 1 (`iconst_<n>` from -1 to 5, `fconst_<n>`,
+`aconst_null`) or 3; an arithmetic or prefix operator or a conversion 3 (one or two instructions, or a runtime helper's
+call); a cell read 9 and the store of one scalar in a cell 6; a register read 12 and a register write 9 besides its
+value; a call of a script or host function 5 besides its arguments; a block value nothing besides its statements and
+value. These exact weights apply to local declarations, assignments, whole-value assignments and register writes, and
+to the operands of those and, in turn, of the arithmetic, conversions, calls and block values among them: those parents
+emit nothing per operand. Every other node, and those kinds under any other parent, keeps the generic weight, whose
+slack covers what parents such as an `if` arm or a long interpolation's array emit per operand. The nodes whose code
+depends on a layout or a tree are weighed by bounds of what they emit, each measured on real classes. A register
+transfer weighed generically counts 16 bytes beyond its node (its `ldc`, index, accessor call, cast and local access
+emit at most 15). A record accessor or construction weighs as a Java call (an accessor with the load of its
+record emits at most 21, a construction 14 besides its components, which are nodes of their own). A `SwitchValue` is 16
+plus 8 per case. A `MaterialisedCall` is 24 bytes (its mapping test, the conversion or the `pop` and `aconst_null` of an unread
 error, and the handler's jump: at most 17) plus 12 per target (a push and a store on each path), besides its call. A
-`LoweredMatch` is its tree and its jumps: 24 bytes per test (28 for a string range), 24 per switch plus 4 per tag of its
-range or 24 per `i32` case or 28 per `string` literal, 8 per leaf and failed path, 16 per guarded leaf, 12 per binding
-scalar, 8 per arm and for the failed path, and 24 for an arm whose guard several leaves share; its bindings and one
+`LoweredMatch` is its tree and its jumps: 24 bytes per `bool`, `null`, type, enum or `f32` test, 28 per `string` range
+test, 10 per bound an `i32` range test compares at; for a tag or `i32` switch, the instruction the emitter chooses, a
+`tableswitch` of 20 bytes plus 4 per value of its range or a `lookupswitch` of 20 plus 8 per case; 24 plus 28 per
+`string` literal; 3 per leaf and failed path, 16 per guarded leaf, 11 per binding scalar, 3 per arm and for the failed
+path, and 24 for an arm whose guard several leaves share; its bindings and one
 index per guarded arm count as locals, its range bounds and literals as constants, and each runtime member a test calls
 (`Floats.identical`, `String.equals`, `String.hashCode`, `String.compareTo`) as six constant-pool entries. The constant
 pool also counts the registers' linkage constant and accessors once per unit that transfers a scalar, one linkage
 constant per cell of a compound module variable and per struct-global cell a unit uses, each record class and accessor
 or constructor referenced, the class a type test names and the static field an enum test reads. A host bridge `f$host`
-is weighed as a function of the module. The estimate is deliberately generous: three to six times the real code of
-struct copies, compound-returning calls, record crossings and decision trees, so `CompilerLimitsTest` checks per kind
-that a function of nearly as many repetitions as the check allows verifies and fills more than a sixteenth of the code
-limit, and that one whose real code would be twice the limit gets `E0209` rather than a class-file failure. A function
+is weighed as a function of the module.
+
+*(M4)* The weights count every jump as its short, three-byte form, which bounds the code of a method of at most 32,767
+bytes, where no jump offset can overflow. Beyond that, the Class-File API rebuilds the method with every forward jump
+long: a `goto_w`, five bytes, or an inverted conditional jump over one, eight bytes. So the estimate keeps apart the
+bytes weighed exactly, which hold no jump, from the rest, which may grow by at most eight thirds. A function, a snippet
+or a single statement fits in one method if its estimate with short jumps is at most 32,767 bytes or its estimate with
+long jumps at most 65,535, with the `return` that ends it; initialiser parts keep to the first bound. A function of 500
+`vec3` updates (`p = p + vel * dt;`, about 33 KiB of real code) and matches of 450 literal or 400 range arms compile,
+verify and run. `ModuleSizeCheckTest` checks each exactly weighed kind against real classes after 300 locals and 300
+constants, and the long-jump estimate against a function beyond 32 KiB; `CompilerLimitsTest` checks per kind that a
+function of nearly as many repetitions as the check allows verifies and fills more than a sixteenth of the code limit,
+and that one whose real code would be twice the limit gets `E0209` rather than a class-file failure. A function
 or snippet whose locals, counted as the sum over every local it declares (one slot per scalar, two for a Java `long` or
 `double`), would exceed 65,535 slots is `E0209`; a function whose parameters' scalars exceed 255 slots is `E0234`, which
 the checker reports (a parameter whose type has an error counts one). A struct global's bridge unit (5.16) is bounded by

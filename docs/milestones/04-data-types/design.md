@@ -1097,14 +1097,21 @@ operator definitions (two `*` definitions of `vec`-like types can have the same 
 
 ### 7.11 Size estimates
 
-`ModuleSizeCheck` weighs each lowered node by its scalars (a struct copy of *n* scalars counts *n* nodes), adds an
-allowance of 16 bytes per register transfer and per record component (8.2), counts decision-tree nodes from 7.7 and a
-materialised call's handler and stores (7.8), each by a bound of what it emits measured on real classes, and adds to
-the constant pool the registers entry (once), one cell entry per scalar of a module variable, and the members of
-record crossings. Bridge methods `f$host` (8.3) count as methods of the module class, weighed like functions: 16 bytes
-per accessor call, register read and record component, one exception-table entry per Java call, and their constant-pool
-members. A method whose locals would exceed 65,535 slots is E0209. A global variable's bridge unit (8.3) is bounded by
-the 127-scalar limit and needs no check. `CompilerLimitsTest` checks the allowances against real classes.
+`ModuleSizeCheck` weighs each lowered node by its scalars (a struct copy of *n* scalars counts *n* nodes), each by a
+bound of what it emits measured on real classes. The code that scalar expansion multiplies is weighed exactly: local
+loads and stores (4 bytes), literals (1 or 3), arithmetic, prefix operators and conversions (3), cell reads (9) and
+writes (6), register reads (12) and writes (9), calls (5) and block values (nothing besides their parts), as the
+stores and operands whose parents emit nothing per operand (`docs/design/03-05-emitter.md` 3.5). Every other node
+counts 16 bytes, with an allowance of 16 more per register transfer and per record component (8.2) weighed that way;
+decision trees (7.7) count their tests, switches (the emitter's own `tableswitch` or `lookupswitch`), range bounds,
+leaves, bindings and jumps, and a materialised call its handler and stores (7.8). Jumps count short; a method fits if
+its code does with short jumps within 32,767 bytes, or with every jump long (the rest of the code, which alone holds
+jumps, grown by eight thirds) within 65,535. The constant pool counts the registers entry (once), one cell entry per
+scalar of a module variable, and the members of record crossings. Bridge methods `f$host` (8.3) count as methods of
+the module class, weighed like functions: 16 bytes per accessor call, register read and record component beyond their
+nodes, one exception-table entry per Java call, and their constant-pool members. A method whose locals would exceed
+65,535 slots is E0209. A global variable's bridge unit (8.3) is bounded by the 127-scalar limit and needs no check.
+`ModuleSizeCheckTest` and `CompilerLimitsTest` check the weights against real classes.
 
 ## 8. Record mapping at the Java boundary
 

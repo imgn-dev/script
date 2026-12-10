@@ -6,6 +6,7 @@ import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.RecordMappingTest.Sixteen;
 import be.imgn.script.Source;
+import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.java.JavaClasses;
@@ -103,7 +104,7 @@ class CompilerLimitsTest {
     void aStatementTooLargeForOneMethodGetsADiagnostic() {
         // A balanced tree stays within the depth limit while generating far more than 64 KiB of code.
         var term = "1";
-        for (var level = 0; level < 14; level++) {
+        for (var level = 0; level < 15; level++) {
             term = "(" + term + " + " + term + ")";
         }
 
@@ -173,7 +174,7 @@ class CompilerLimitsTest {
     @Test
     void aFunctionTooLargeForOneMethodGetsADiagnostic() {
         var term = "1";
-        for (var level = 0; level < 14; level++) {
+        for (var level = 0; level < 15; level++) {
             term = "(" + term + " + " + term + ")";
         }
 
@@ -183,6 +184,52 @@ class CompilerLimitsTest {
         assertThat(result.diagnostics())
                 .extracting(Diagnostic::message)
                 .containsExactly("module is too large to compile: function 'huge' generates too much code");
+    }
+
+    /// Scalar expansion multiplies the nodes of vector code, which the size check weighs by what each emits
+    /// (milestone 4 design 7.11): a function of 500 `vec3` updates, more than 32 KiB of real code, so long jumps,
+    /// passes the check, verifies and runs.
+    @Test
+    void aFunctionOfFiveHundredVectorUpdatesCompilesAndRuns() {
+        var source = new StringBuilder("export fn moved(dt: f32) -> f32 {\n");
+        source.append("    var p = vec3(0.0, 0.0, 0.0);\n    let vel = vec3(1.0, 2.0, 3.0);\n");
+        source.append("    p = p + vel * dt;\n".repeat(500));
+        source.append("    return p.x + p.y + p.z;\n}\n");
+
+        var vm = Engine.create().newVm(_ -> {});
+
+        assertThat(compileAndInstall(vm, "vectors", source.toString())).isEmpty();
+        assertThat(vm.call("vectors", "moved", 1.0f)).isEqualTo(3000.0f);
+    }
+
+    /// The decision trees of large matches on `i32` (milestone 4 design 7.7, 7.11): 450 literal arms, one
+    /// `tableswitch`, and 400 disjoint ranges, a binary search of range tests, pass the size check, verify and run.
+    @Test
+    void largeMatchesOnIntegersCompileAndRun() {
+        var source = new StringBuilder("export fn literals(x: i32) -> i32 {\n    return match x {\n");
+        for (var arm = 0; arm < 450; arm++) {
+            source.append("        ").append(3 * arm).append(" => ").append(arm).append(",\n");
+        }
+        source.append("        _ => -1\n    };\n}\nexport fn ranges(x: i32) -> i32 {\n    return match x {\n");
+        for (var arm = 0; arm < 400; arm++) {
+            var low = 3 * arm;
+            source.append("        ")
+                    .append(low)
+                    .append("..=")
+                    .append(low + 1)
+                    .append(" => ")
+                    .append(arm)
+                    .append(",\n");
+        }
+        source.append("        _ => -1\n    };\n}\n");
+
+        var vm = Engine.create().newVm(_ -> {});
+
+        assertThat(compileAndInstall(vm, "matches", source.toString())).isEmpty();
+        assertThat(vm.call("matches", "literals", 3 * 449)).isEqualTo(449);
+        assertThat(vm.call("matches", "literals", 1)).isEqualTo(-1);
+        assertThat(vm.call("matches", "ranges", 3 * 399 + 1)).isEqualTo(399);
+        assertThat(vm.call("matches", "ranges", 2)).isEqualTo(-1);
     }
 
     /// Each scalar of a struct local takes a slot of its own (milestone 4 design 7.2): 520 copies of a struct of 127
@@ -209,7 +256,7 @@ class CompilerLimitsTest {
     @Test
     void aSnippetTooLargeForOneMethodGetsADiagnosticAtItsStart() {
         var term = "1";
-        for (var level = 0; level < 14; level++) {
+        for (var level = 0; level < 15; level++) {
             term = "(" + term + " + " + term + ")";
         }
 
@@ -435,6 +482,21 @@ class CompilerLimitsTest {
 
     private static String elseIfChain(int arms) {
         return "{ let n = 1; if n == 0 { print(0); }" + " else if n == 1 { print(1); }".repeat(arms) + " }";
+    }
+
+    /// Compiles `source` as the module `moduleName` for `vm` and, if it has no diagnostic, checks that its class
+    /// verifies and installs it; returns its diagnostics.
+    private static List<Diagnostic> compileAndInstall(Vm vm, String moduleName, String source) {
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        var globals = runtime.globals().scope();
+        var result = Compiler.compile(Source.of(moduleName + ".script", source), moduleName, globals);
+        if (result.diagnostics().isEmpty()) {
+            var bytes = result.classes().getFirst().classBytes();
+            assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
+                    .isEmpty();
+            runtime.install(result);
+        }
+        return result.diagnostics();
     }
 
     private static List<String> codesOf(String source) {

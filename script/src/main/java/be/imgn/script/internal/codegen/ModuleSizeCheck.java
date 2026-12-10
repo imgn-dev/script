@@ -41,12 +41,11 @@ import org.jspecify.annotations.Nullable;
 /// Keeps generated classes inside the JVM's limits (`docs/design/03-05-emitter.md` 3.5): a method has at most
 /// 64 KiB of code and 65535 local slots, and a class at most 65535 constant-pool entries.
 ///
-/// The module initialiser is split into several methods, each holding a group of statements whose code is
-/// estimated to stay well below the limit. The estimate is deliberately generous: every node of the bound tree is
-/// counted as [#BYTES_PER_NODE] bytes, more than any node emits; a scalar assignment counts as a node, and each
-/// of its sources as another. A materialised call and a lowered `match`, whose code depends on their layout and
-/// decision tree, are weighed instead by bounds of what they emit, measured on their parts. A single statement or
-/// function too large for one method, a function or snippet with too many local slots (its struct locals take one
+/// Code is weighed by [CodeSizeEstimate], an upper bound of its real size. The module initialiser is split into
+/// several methods, each holding a group of statements whose code, with short jumps, stays within 32767 bytes. A
+/// single statement, function or snippet fits in one method if its code does with short jumps, or with long ones
+/// within the 65535 bytes of a method. A single statement or function too large for one method, a function or snippet
+/// with too many local slots (its struct locals take one
 /// slot per scalar), or a module with too many constants or too much constant text, is reported as a diagnostic,
 /// never as a JVM error.
 ///
@@ -55,104 +54,8 @@ import org.jspecify.annotations.Nullable;
 /// construction as Java calls, its register reads as transfers, and its method and members in the constant pool.
 public final class ModuleSizeCheck {
 
-    /// More bytes than the code of any bound node: the largest, a string ordering, emits eleven (checked by
-    /// `ModuleSizeCheckTest`).
-    private static final int BYTES_PER_NODE = 16;
-
-    /// The bytes a Java method or constructor call may emit beyond [#BYTES_PER_NODE] (milestone 3 design 7.7): its
-    /// invoke instruction (five bytes for `invokeinterface`), the cast and the null check of its result, the jump
-    /// over its handler and the handler, at most 19 bytes in all (checked by `ModuleSizeCheckTest`). The read of a
-    /// record component (milestone 4 design 8.2) is such a call (`invokevirtual`) with the load of the record
-    /// object, at most four bytes, before it: at most 21 bytes, which its node and this allowance cover. Each such
-    /// call has one exception-table entry, which needs no count of its own: a method's code budget lets it hold
-    /// far fewer than the 65535 entries a table may have.
-    /// The construction of a record that goes to Java is such a call too (`new`, `dup`, `invokespecial`, the jump
-    /// over its handler and the handler: 14 bytes), its components nodes of their own, so that each component
-    /// weighs 16 bytes (milestone 4 design 7.11).
-    private static final int JAVA_CALL_ALLOWANCE = 16;
-
-    /// The bytes a materialised call (milestone 4 design 7.8) emits besides its call's, whose allowance covers the
-    /// normal path's jump to the join and the trap: the test of the mapping in its handler (`dup`, `ldc_w`, `swap`,
-    /// `invokevirtual`, `ifeq`: 11 bytes), the conversion of the error, or the `pop` and `aconst_null` of an unread
-    /// one (3), and the handler's jump to the join (3), at most 17 bytes in all (checked by `ModuleSizeCheckTest`).
-    /// With [#MATERIALISED_SCALAR_BYTES], it bounds the node's code, which is weighed by them alone.
-    private static final int MAPPED_HANDLER_ALLOWANCE = 24;
-
-    /// The bytes a materialised call emits for each scalar of its `Result`: on each of its two paths, the push of a
-    /// neutral value or of the tag (one byte) and the store (four bytes at most, with `wide`), 10 bytes in all.
-    private static final int MATERIALISED_SCALAR_BYTES = 12;
-
-    /// The bytes a transfer through a return register (milestone 4 design 7.4) emits beyond [#BYTES_PER_NODE]: the
-    /// registers' `ldc_w`, the index's `bipush`, the accessor's `invokevirtual`, a `checkcast` and the store
-    /// or load of its local, at most 15 bytes in all (milestone 4 design 7.11).
-    private static final int REGISTER_TRANSFER_ALLOWANCE = 16;
-
-    /// The bytes the store of one scalar of a whole-value assignment in a module variable's cell emits beyond its
-    /// source's node (milestone 4 design 7.6): the cell's `ldc_w` and the `invokevirtual` of its setter, 6 bytes.
-    private static final int CELL_STORE_ALLOWANCE = 8;
-
-    /// The bytes a switch value (milestone 4 design 7.5, rule 5) emits beyond [#BYTES_PER_NODE] and its cases' nodes:
-    /// its `tableswitch` without the jump offsets of its cases, at most 3 bytes of padding and 13 more.
-    private static final int SWITCH_ALLOWANCE = 16;
-
-    /// The bytes each case of a switch value emits beyond its node: its jump offset in the `tableswitch` and its
-    /// `goto` to the end, 7 bytes.
-    private static final int SWITCH_CASE_ALLOWANCE = 8;
-
-    /// The bytes a lowered `match` (milestone 4 design 7.7) emits for a test of its decision tree: at most two
-    /// comparisons, each a load (four bytes with `wide`), a constant (three with `ldc_w`), for `f32` an `fcmpl` or
-    /// an `fcmpg` (one), and a jump (three); an `f32` NaN test or a call of `Floats.identical` (three); a `null` or
-    /// `bool` test; or a type or Java enum test, a load, an `instanceof` or a `getstatic` (three) and a jump
-    /// (three): at most 22 bytes.
-    private static final int TREE_TEST_BYTES = 24;
-
-    /// The bytes of a `string` range test: at each bound, a load (four bytes with `wide`), the bound (three with
-    /// `ldc_w`), the `compareTo` call (three) and a jump (three): 26 bytes.
-    private static final int STRING_RANGE_TEST_BYTES = 28;
-
-    /// The bytes of a switch of a decision tree besides its entries: the load of its value, at most 3 bytes of
-    /// padding, and the default, the bounds or the count, 4 bytes each: at most 19 bytes.
-    private static final int TREE_SWITCH_BYTES = 24;
-
-    /// The bytes of each tag of a tag switch's range: its jump offset in the `tableswitch`.
-    private static final int TAG_ENTRY_BYTES = 4;
-
-    /// The bytes of each case of a switch on `i32` literals: 8 for its pair in a `lookupswitch`, or, since javac's
-    /// rule picks a `tableswitch` only when its range is at most about five times the case count, up to 20 for its
-    /// share of the table's offsets.
-    private static final int INT_CASE_BYTES = 24;
-
-    /// The bytes of each literal of a switch on `string` literals: its pair in the hash code's `lookupswitch`
-    /// (eight), its `equals` test, the literal (three with `ldc_w`), a load (four with `wide`), the call and a jump
-    /// (three each), and its bucket's `goto` (five as `goto_w`): 26 bytes.
-    private static final int STRING_CASE_BYTES = 28;
-
-    /// The bytes of a leaf of a decision tree besides its bindings, and of a failed match: its `goto` (five bytes
-    /// as `goto_w`).
-    private static final int TREE_LEAF_BYTES = 8;
-
-    /// The bytes of a guarded leaf besides its bindings: its `goto` (five bytes as `goto_w`), the store of its index
-    /// for a shared guard (five) and the guard's `ifne` (three), 13 bytes.
-    private static final int GUARD_LEAF_BYTES = 16;
-
-    /// The bytes of each scalar a leaf binds: its load and its store (four bytes each with `wide`) and a
-    /// `checkcast` (three).
-    private static final int BINDING_SCALAR_BYTES = 12;
-
-    /// The bytes of each arm of a lowered `match` and of its failed path: the `goto` to the end (five bytes as
-    /// `goto_w`). With [#TREE_SWITCH_BYTES] and the other weights of its tree, it bounds the code of a lowered
-    /// `match`, which is weighed by them alone.
-    private static final int TREE_ARM_BYTES = 8;
-
-    /// The bytes of an arm whose guard several leaves share besides its jumps: the load of the continuation index
-    /// and its `tableswitch`, at most 20 bytes besides its entries (four bytes each, counted with the leaves).
-    private static final int SHARED_GUARD_BYTES = 24;
-
     /// The most local slots a JVM method can use (JVMS 4.7.3, `max_locals`).
     private static final int MAXIMUM_LOCAL_SLOTS = 65_535;
-
-    /// The code budget of one initialiser method, a safe margin below the JVM's 65535 bytes.
-    private static final int METHOD_CODE_BUDGET = 32_000;
 
     /// At most this many statements per method, which also bounds its line-number table.
     private static final int MAXIMUM_STATEMENTS_PER_METHOD = 1_000;
@@ -217,7 +120,7 @@ public final class ModuleSizeCheck {
     public static boolean check(BoundModule module, JavaClasses javaClasses, DiagnosticBag diagnostics) {
         var fits = true;
         for (var statement : module.statements()) {
-            if (estimateBytes(statement) > METHOD_CODE_BUDGET) {
+            if (!CodeSizeEstimate.of(statement).fitsInOneMethod()) {
                 diagnostics.report(
                         DiagnosticCode.MODULE_TOO_LARGE, statement.span(), "this statement generates too much code");
                 fits = false;
@@ -249,7 +152,7 @@ public final class ModuleSizeCheck {
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, reason);
             return false;
         }
-        if (estimateBytes(body) > METHOD_CODE_BUDGET) {
+        if (!CodeSizeEstimate.of(body).fitsInOneMethod()) {
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, "the snippet generates too much code");
             return false;
         }
@@ -264,7 +167,7 @@ public final class ModuleSizeCheck {
         if (localSlots(function.parameters(), body) > MAXIMUM_LOCAL_SLOTS) {
             return method + " needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
         }
-        if (estimateBytes(body) > METHOD_CODE_BUDGET) {
+        if (!CodeSizeEstimate.of(body).fitsInOneMethod()) {
             return method + " generates too much code";
         }
         return null;
@@ -345,19 +248,20 @@ public final class ModuleSizeCheck {
         return true;
     }
 
-    /// Splits the statements into groups that each fit in one method.
+    /// Splits the statements into groups that each fit in one method with short jumps, but for a statement too large
+    /// for that, which gets a method of its own.
     static List<List<BoundStatement>> splitIntoMethods(List<BoundStatement> statements) {
         var groups = new ArrayList<List<BoundStatement>>();
         var currentGroup = new ArrayList<BoundStatement>();
-        var currentBytes = 0;
+        var currentBytes = CodeSizeEstimate.RETURN_BYTES;
         for (var statement : statements) {
             var statementBytes = estimateBytes(statement);
-            var groupIsFull = currentBytes + statementBytes > METHOD_CODE_BUDGET
+            var groupIsFull = currentBytes + statementBytes > CodeSizeEstimate.SHORT_JUMP_CODE_LIMIT
                     || currentGroup.size() == MAXIMUM_STATEMENTS_PER_METHOD;
             if (groupIsFull && !currentGroup.isEmpty()) {
                 groups.add(currentGroup);
                 currentGroup = new ArrayList<>();
-                currentBytes = 0;
+                currentBytes = CodeSizeEstimate.RETURN_BYTES;
             }
             currentGroup.add(statement);
             currentBytes += statementBytes;
@@ -366,106 +270,10 @@ public final class ModuleSizeCheck {
         return groups;
     }
 
-    /// Returns the estimated size of the code of `statement`, never less than its real size.
+    /// Returns the estimated size of the code of `statement` with short jumps, never less than its real size when
+    /// that is at most 32767 bytes.
     static int estimateBytes(BoundStatement statement) {
-        var bytes = new int[1];
-        new BoundTreeWalker(node -> bytes[0] += nodeBytes(node), expression -> bytes[0] += estimateBytes(expression))
-                .walk(statement);
-        return bytes[0];
-    }
-
-    /// Returns the estimated size of the code of `expression` itself, without its operands.
-    private static int estimateBytes(BoundExpression expression) {
-        return switch (expression) {
-            case BoundExpression.JavaNew _,
-                    BoundExpression.JavaCall _,
-                    BoundExpression.RecordAccessor _,
-                    BoundExpression.RecordConstruction _ -> BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
-            case BoundExpression.RegisterRead _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
-            case BoundExpression.SwitchValue switchValue ->
-                BYTES_PER_NODE
-                        + SWITCH_ALLOWANCE
-                        + SWITCH_CASE_ALLOWANCE * switchValue.cases().size();
-            default -> BYTES_PER_NODE;
-        };
-    }
-
-    /// Returns the estimated size of the code of `statement` itself, without its parts.
-    private static int nodeBytes(BoundStatement statement) {
-        return switch (statement) {
-            case BoundStatement.MaterialisedCall call ->
-                MAPPED_HANDLER_ALLOWANCE
-                        + MATERIALISED_SCALAR_BYTES * call.targets().size();
-            case BoundStatement.RegisterWrite _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
-            case BoundStatement.LoweredMatch match -> matchBytes(match);
-            case BoundStatement.ScalarAssignment assignment ->
-                BYTES_PER_NODE + CELL_STORE_ALLOWANCE * cellCount(assignment.targets());
-            default -> BYTES_PER_NODE;
-        };
-    }
-
-    /// Returns the bytes a lowered `match` emits beyond the nodes of its guards and blocks: the code of each node of
-    /// its decision tree, walked with a stack of its own since a tree may be thousands of nodes deep, the jumps of
-    /// its arms, and the dispatch of each guard that several leaves share.
-    private static int matchBytes(BoundStatement.LoweredMatch match) {
-        var bytes = TREE_ARM_BYTES * (match.arms().size() + 1);
-        var guardLeaves = new int[match.arms().size()];
-        Deque<DecisionTree> pending = new ArrayDeque<>();
-        pending.push(match.tree());
-        while (!pending.isEmpty()) {
-            var tree = pending.pop();
-            bytes += treeNodeBytes(tree, match);
-            if (tree instanceof DecisionTree.GuardLeaf leaf && ++guardLeaves[leaf.arm()] == 2) {
-                bytes += SHARED_GUARD_BYTES;
-            }
-            for (var child : tree.children()) {
-                pending.push(child);
-            }
-        }
-        return bytes;
-    }
-
-    /// Returns the bytes of the code of `tree`'s own node in `match`.
-    private static int treeNodeBytes(DecisionTree tree, BoundStatement.LoweredMatch match) {
-        return switch (tree) {
-            case DecisionTree.TagSwitch tagSwitch -> TREE_SWITCH_BYTES + TAG_ENTRY_BYTES * tagRange(tagSwitch);
-            case DecisionTree.IntSwitch intSwitch ->
-                TREE_SWITCH_BYTES + INT_CASE_BYTES * intSwitch.cases().size();
-            case DecisionTree.StringSwitch stringSwitch ->
-                TREE_SWITCH_BYTES + STRING_CASE_BYTES * stringSwitch.cases().size();
-            case DecisionTree.StringRangeTest _ -> STRING_RANGE_TEST_BYTES;
-            case DecisionTree.Leaf leaf -> TREE_LEAF_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
-            case DecisionTree.GuardLeaf leaf ->
-                GUARD_LEAF_BYTES + TAG_ENTRY_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
-            case DecisionTree.Fail _ -> TREE_LEAF_BYTES;
-            default -> TREE_TEST_BYTES;
-        };
-    }
-
-    /// Returns the number of tags from the lowest to the highest of `tagSwitch`'s cases.
-    private static int tagRange(DecisionTree.TagSwitch tagSwitch) {
-        var cases = tagSwitch.cases();
-        return cases.getLast().tag() - cases.getFirst().tag() + 1;
-    }
-
-    /// Returns the number of scalars the bindings of arm `arm` of `match` hold.
-    private static int bindingScalars(BoundStatement.LoweredMatch match, int arm) {
-        var count = 0;
-        for (var binding : match.arms().get(arm).bindings()) {
-            count += binding.scalars().size();
-        }
-        return count;
-    }
-
-    /// Returns how many of `targets` are cells of module or global variables.
-    private static int cellCount(List<ScalarPlace> targets) {
-        var count = 0;
-        for (var target : targets) {
-            if (!(target instanceof ScalarPlace.LocalPlace)) {
-                count++;
-            }
-        }
-        return count;
+        return CodeSizeEstimate.of(statement).shortJumpBytes();
     }
 
     /// Returns the estimated number of constant-pool entries of the class of `module`, compiled for an engine whose
