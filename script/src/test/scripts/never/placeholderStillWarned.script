@@ -1,0 +1,7 @@
+// A placeholder value after a 'return' is no longer needed, but it stays valid, and unreachable.
+fn bonus(enabled: bool) -> i32 {
+    let amount = if enabled { 10 } else { return 0; 0 }; // expect warning W0002: unreachable code
+    return amount;
+}
+print(bonus(true)); // expect: 10
+print(bonus(false)); // expect: 0

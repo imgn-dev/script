@@ -1,1 +1,1 @@
-print(1)(2); // expect error E0208: a value of type 'unit' cannot be called
+print(1)(2); // expect error E0208: a value of type '()' cannot be called

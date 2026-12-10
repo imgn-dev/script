@@ -3,6 +3,7 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
+import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.semantics.NullType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
@@ -21,6 +22,7 @@ import java.util.Map;
 /// The JVM types of script types: `i32` is `int`, `f32` is `float`, `bool` is `boolean`, `string` is `String`, and
 /// unit is `void` as a return type. A Java class type is its class, a nullable type its base's JVM type, an opaque
 /// type its class, a Java primitive type its primitive, and the type of `null` is `Object` (milestone 3 design 7.3).
+/// An expression of type `never` leaves nothing on the stack, as its end is never reached: its JVM type is `void`.
 final class JvmTypes {
 
     private static final Map<Type, ClassDesc> DESCRIPTORS = Map.of(
@@ -40,6 +42,7 @@ final class JvmTypes {
             case OpaqueType(var opaqueClass) -> describe(opaqueClass);
             case JavaPrimitiveType(var kind) -> describe(kind.javaClass());
             case NullType _ -> ConstantDescs.CD_Object;
+            case NeverType _ -> ConstantDescs.CD_void;
             case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };
     }
@@ -78,6 +81,7 @@ final class JvmTypes {
             case BuiltinType _ -> TypeKind.INT;
             case JavaPrimitiveType(var kind) -> TypeKind.from(describe(kind.javaClass()));
             case JavaClassType _, NullableType _, OpaqueType _, NullType _ -> TypeKind.REFERENCE;
+            case NeverType _ -> TypeKind.VOID;
             case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };
     }

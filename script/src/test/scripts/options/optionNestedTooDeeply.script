@@ -1,0 +1,2 @@
+// An 'Option' is one level of nesting: 32 of them inside a struct make it 33 levels deep.
+struct Deep { value: Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<i32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> } // expect error E0259: 'Deep' nests types too deeply: 33 levels, the limit is 32

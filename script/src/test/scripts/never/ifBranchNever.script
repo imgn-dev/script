@@ -1,0 +1,7 @@
+// A branch that returns has the type 'never', which the 'if' ignores: the 'if' takes the other branch's type.
+fn bonus(enabled: bool) -> i32 {
+    let amount = if enabled { 10 } else { return 0; };
+    return amount + 1;
+}
+print(bonus(true)); // expect: 11
+print(bonus(false)); // expect: 0

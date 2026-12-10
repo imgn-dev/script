@@ -2,6 +2,7 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.Expression;
+import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.syntax.VariantForm;
 import java.util.ArrayList;
@@ -15,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 /// A variant written in another form than its own is reported (E0278), as is a name that is no variant (E0230). A
 /// construction of a variant of an erroneous sum type is erroneous silently; its values are still bound, so that
 /// their own errors are reported.
+///
+/// It also binds the built-in variants `Some`, `None`, `Ok` and `Err`, written without a sum type (design 3.2).
 final class VariantBinder {
 
     private final BindingContext context;
@@ -87,6 +90,85 @@ final class VariantBinder {
         return fieldValues == null
                 ? new BoundExpression.ErrorExpression(construction.span())
                 : new BoundExpression.VariantConstruction(sum.type(), variant.tag(), fieldValues, construction.span());
+    }
+
+    /// Returns whether `name` names a built-in variant: `Some`, `None`, `Ok` or `Err` (design 3.2).
+    static boolean isBuiltinVariant(String name) {
+        return switch (name) {
+            case BuiltinVariants.SOME, BuiltinVariants.NONE, BuiltinVariants.OK, BuiltinVariants.ERR -> true;
+            default -> false;
+        };
+    }
+
+    /// Reports a built-in variant named without a call: `None`, whose type has no expected type to come from yet
+    /// (E0262, design 3.4); `Some`, `Ok` and `Err` have a positional field (E0278).
+    void reportBuiltinName(Expression.NameExpression name) {
+        if (name.name().equals(BuiltinVariants.NONE)) {
+            context.report(DiagnosticCode.TYPE_NOT_INFERRED, name.span(), name.name());
+        } else {
+            context.report(
+                    DiagnosticCode.WRONG_CONSTRUCTOR_FORM,
+                    name.span(),
+                    "variant '" + name.name() + "' has " + fieldsDescription(VariantForm.POSITIONAL),
+                    name.name() + writtenForm(VariantForm.POSITIONAL));
+        }
+    }
+
+    /// Binds a call of a built-in variant: `Some(v)`, of type `Option<type of v>`, or `Some()`, of type `Option<()>`
+    /// (design 3.4, 3.7). `Ok(...)` and `Err(...)` have no expected type to take their type from yet (E0262), and
+    /// `None` has no fields (E0278). The arguments are bound first, for their own errors.
+    BoundExpression bindBuiltinCall(Expression.NameExpression name, Expression.CallExpression call) {
+        var arguments = new ArrayList<BoundExpression>();
+        for (var argument : call.arguments()) {
+            arguments.add(expressions.bindValue(argument));
+        }
+        switch (name.name()) {
+            case BuiltinVariants.SOME -> {
+                return bindSome(arguments, call);
+            }
+            case BuiltinVariants.NONE ->
+                context.report(
+                        DiagnosticCode.WRONG_CONSTRUCTOR_FORM,
+                        call.span(),
+                        "variant 'None' has " + fieldsDescription(VariantForm.UNIT),
+                        BuiltinVariants.NONE + writtenForm(VariantForm.UNIT));
+            default -> context.report(DiagnosticCode.TYPE_NOT_INFERRED, call.span(), name.name());
+        }
+        return new BoundExpression.ErrorExpression(call.span());
+    }
+
+    /// Binds `Some(v)` or `Some()`, whose bound arguments are `arguments`.
+    private BoundExpression bindSome(List<BoundExpression> arguments, Expression.CallExpression call) {
+        var span = call.span();
+        if (arguments.size() > 1) {
+            expressions.reportArgumentCount(BuiltinVariants.SOME, 1, arguments.size(), span);
+            return new BoundExpression.ErrorExpression(span);
+        }
+        if (arguments.isEmpty()) {
+            var unitOption = new OptionType(BuiltinType.UNIT);
+            return new BoundExpression.VariantConstruction(unitOption, BuiltinVariants.SOME_TAG, List.of(), span);
+        }
+        var value = arguments.getFirst();
+        var type = optionTypeOf(value, span);
+        if (type == null) {
+            return new BoundExpression.ErrorExpression(span);
+        }
+        var field = BuiltinVariants.fieldsOf(type, BuiltinVariants.SOME_TAG).getFirst();
+        return new BoundExpression.VariantConstruction(
+                type, BuiltinVariants.SOME_TAG, List.of(new BoundFieldValue(field, value)), span);
+    }
+
+    /// Returns the type of `Some(value)`, or `null` when `value` is erroneous or `null`, whose type says nothing of
+    /// the `Option` meant (E0262).
+    private @Nullable OptionType optionTypeOf(BoundExpression value, SourceSpan span) {
+        if (value.type().isError()) {
+            return null;
+        }
+        if (value.type() == NullType.NULL) {
+            context.report(DiagnosticCode.TYPE_NOT_INFERRED, span, BuiltinVariants.SOME);
+            return null;
+        }
+        return new OptionType(value.type());
     }
 
     /// Returns the variant of `sum` that `access` names, written in the form `form`, or `null` after reporting that

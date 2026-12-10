@@ -6,6 +6,7 @@ import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -14,12 +15,19 @@ import java.util.Map;
 /// class the engine declares (milestone 3 design 1.4), so that a module's type hides an engine definition of the
 /// same name. Local names never hide a type.
 ///
-/// Type arguments are written only on `Option` and `Result`, which come later in this milestone: on any other type
-/// they are an error (E0277). `()` is written only as a type argument (E0280).
+/// Type arguments are written only on `Option` and `Result`, one for `Option<T>` and two for `Result<T, E>` (design
+/// 3.1, 3.2); any other count, and any type argument on another type, is an error (E0277). `()` is written only as a
+/// type argument (E0280), where it is the unit type (design 3.7).
 final class TypeResolver {
 
     private static final Map<String, BuiltinType> BUILTIN_TYPES_BY_NAME = Map.of(
             "i32", BuiltinType.I32, "f32", BuiltinType.F32, "bool", BuiltinType.BOOL, "string", BuiltinType.STRING);
+
+    /// The name of `Option<T>`.
+    private static final String OPTION = "Option";
+
+    /// The name of `Result<T, E>`.
+    private static final String RESULT = "Result";
 
     private final DiagnosticBag diagnostics;
     private final GlobalScope globals;
@@ -49,23 +57,61 @@ final class TypeResolver {
         };
     }
 
-    /// Resolves a named type: its name, without type arguments, then `?` after a type that can be nullable (milestone
-    /// 3 design 3.1).
+    /// Resolves a named type: `Option` or `Result` with their type arguments, or another name without any, then `?`
+    /// after a type that can be nullable (milestone 3 design 3.1).
     private Type resolveNamed(TypeSyntax.Named type) {
-        var named = resolveName(type);
+        var named = switch (type.name()) {
+            case OPTION, RESULT -> resolveGeneric(type);
+            default -> resolveWithoutArguments(type);
+        };
         if (named.isError()) {
             return named;
         }
-        if (!type.arguments().isEmpty()) {
+        return type.nullable() ? nullableFormOf(named, type) : named;
+    }
+
+    /// Resolves `Option<T>` or `Result<T, E>`. A wrong count of type arguments is reported without looking at them.
+    private Type resolveGeneric(TypeSyntax.Named type) {
+        var isOption = type.name().equals(OPTION);
+        var expectedCount = isOption ? 1 : 2;
+        var arguments = type.arguments();
+        if (arguments.size() != expectedCount) {
+            var expected = isOption ? "one type argument" : "two type arguments";
             diagnostics.report(
-                    DiagnosticCode.TYPE_ARGUMENT_COUNT,
-                    type.span(),
-                    type.name(),
-                    "no type arguments",
-                    type.arguments().size());
+                    DiagnosticCode.TYPE_ARGUMENT_COUNT, type.span(), type.name(), expected, arguments.size());
             return BuiltinType.ERROR;
         }
-        return type.nullable() ? nullableFormOf(named, type) : named;
+        var resolved = new ArrayList<Type>();
+        var valid = true;
+        for (var argument : arguments) {
+            var argumentType = resolveArgument(argument);
+            valid &= !argumentType.isError();
+            resolved.add(argumentType);
+        }
+        if (!valid) {
+            return BuiltinType.ERROR;
+        }
+        return isOption ? new OptionType(resolved.getFirst()) : new ResultType(resolved.getFirst(), resolved.get(1));
+    }
+
+    /// Resolves a type argument: `()` is the unit type there, and nowhere else.
+    private Type resolveArgument(TypeSyntax argument) {
+        return argument instanceof TypeSyntax.Empty ? BuiltinType.UNIT : resolve(argument);
+    }
+
+    /// Resolves a named type other than `Option` and `Result`: it takes no type arguments (E0277).
+    private Type resolveWithoutArguments(TypeSyntax.Named type) {
+        var named = resolveName(type);
+        if (named.isError() || type.arguments().isEmpty()) {
+            return named;
+        }
+        diagnostics.report(
+                DiagnosticCode.TYPE_ARGUMENT_COUNT,
+                type.span(),
+                type.name(),
+                "no type arguments",
+                type.arguments().size());
+        return BuiltinType.ERROR;
     }
 
     /// Returns the nullable form of `named`, written `type`, or reports and returns the error type for a type that

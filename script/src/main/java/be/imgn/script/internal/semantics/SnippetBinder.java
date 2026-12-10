@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.SnippetSyntax;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -51,8 +52,9 @@ final class SnippetBinder {
         return new Result(body, type);
     }
 
-    /// Binds a snippet with no stated type: a trailing expression with a value gives the result, whatever its type.
-    /// An `if` without `else` has no value, so it is bound as a statement, as in a block used as a statement.
+    /// Binds a snippet with no stated type: a trailing expression with a value gives the result, whatever its type,
+    /// except a compound value, which the host cannot receive (E0279, milestone 4 design 8.3). An `if` without
+    /// `else` has no value, so it is bound as a statement, as in a block used as a statement.
     private Result bindUntyped(SnippetSyntax snippet) {
         var trailing = snippet.body().trailingExpression();
         var hasNoValue = trailing == null
@@ -63,18 +65,32 @@ final class SnippetBinder {
         }
         var body = statements.bindValueBlock(snippet.body());
         var value = body.value();
-        if (value != null && value.type() == NullType.NULL) {
-            // As for a variable without a written type: no nullable type is meant more than another.
-            context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "state the snippet's result type");
+        if (value != null) {
+            checkReturnable(value);
         }
-        if (value == null || value.type() != BuiltinType.UNIT) {
+        if (value == null || (value.type() != BuiltinType.UNIT && value.type() != NeverType.NEVER)) {
             return new Result(body, ExpressionBinder.valueType(body));
         }
-        // A trailing call without a value, or a block or `if` without one, runs as the snippet's last statement.
+        // A trailing call without a value, or a block or `if` without one, runs as the snippet's last statement; so
+        // does a trailing value that never completes.
         var bodyStatements = new ArrayList<>(body.statements());
         bodyStatements.add(new BoundStatement.ExpressionStatement(value, value.span()));
         var statementBlock = new BoundBlock(bodyStatements, null, body.completesNormally(), body.span());
         return new Result(statementBlock, BuiltinType.UNIT);
+    }
+
+    /// Reports `value`, the snippet's value, when the host cannot receive it: `null`, whose type is no type of the
+    /// host (E0254), or a value of a compound type, which is several scalars (E0279).
+    private void checkReturnable(BoundExpression value) {
+        if (value.type() == NullType.NULL) {
+            // As for a variable without a written type: no nullable type is meant more than another.
+            context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "state the snippet's result type");
+        } else if (Layouts.isCompound(value.type())) {
+            context.report(
+                    DiagnosticCode.NOT_RETURNABLE_TO_HOST,
+                    value.span(),
+                    value.type().displayName());
+        }
     }
 
     private record Result(BoundBlock body, Type type) {}

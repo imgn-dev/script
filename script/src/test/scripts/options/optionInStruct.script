@@ -1,0 +1,10 @@
+// A struct can hold an 'Option', which it compares with its other fields.
+struct Slot {
+    item: Option<string>,
+    count: i32,
+}
+var slot = Slot { item: Some("sword"), count: 1 };
+print(slot.item == Some("sword")); // expect: true
+slot.item = Some("shield");
+print(slot == Slot { item: Some("shield"), count: 1 }); // expect: true
+print(slot.item == Some("sword")); // expect: false

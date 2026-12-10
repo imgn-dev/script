@@ -201,9 +201,14 @@ with positional fields (`'Shape.Rectangle' expects 2 arguments but got 1`).
 
 ### E0205
 
-`cannot print a value of type 'unit'`: `print` takes an `i32`, `f32`, `bool` or `string`. A Java object, a `string?`
-and `null` have no text form either (`cannot print a value of type 'Hero?'`). A struct has a text form only when it
-declares `fn toString(self) -> string`, which `print` calls.
+`cannot print a value of type '()'`: `print` takes an `i32`, `f32`, `bool` or `string`; `()` is the type of no value,
+such as the result of a call of `print` or of a function without a result. A Java object, a `string?` and `null` have
+no text form either (`cannot print a value of type 'Hero?'`), nor have `Option` and `Result` values. A struct or a sum
+type has a text form only when it declares `fn toString(self) -> string`, which `print` calls.
+
+```
+print(print(1));
+```
 
 ### E0206
 
@@ -220,7 +225,11 @@ later milestone.
 ### E0208
 
 `a value of type 'i32' cannot be called`: a call of something that is not a function, such as a field of a Java
-object (`counter.value()`).
+object (`counter.value()`), or the result of a call without a value (`a value of type '()' cannot be called`).
+
+```
+print(1)(2);
+```
 
 ### E0209
 
@@ -443,7 +452,7 @@ this error appears where its place sorts. Fix the errors shown and compile again
 ### E0237
 
 `'vec2' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
-(`vec2`, `Option`, `Some`, `None`, `events`...).
+(`vec2`, `vec3`, `vec4`, `quat`, `events`...).
 
 ### E0238
 
@@ -548,7 +557,9 @@ let n = counter.asLong();
 around a name or `_` (`if let Ok(amount) = ...`). Any other pattern of the full grammar (a literal, a range, `null`,
 a dotted path, a struct or variant with braces, alternatives, a Java type pattern, several positional sub-patterns,
 another name before parentheses, or another sub-pattern of `Ok` and `Err`) comes with `match` in milestone 4. The
-parser reports it, so the statement that holds it is dropped and nothing more is reported about it.
+parser reports it, so the statement that holds it is dropped and nothing more is reported about it. An `if let`
+over an `Option`, or over a `Result` that is not the value of a mapped Java call, is reported too, whatever its
+pattern: their patterns come later in milestone 4.
 
 ```
 if let 0 = count { print("none"); }
@@ -568,10 +579,11 @@ if let named = hero { print(named.name()); }
 ### E0248
 
 `the result of 'parse' must be matched with 'if let'; it can fail with BadInputException`: a call of a Java method
-or constructor that maps exceptions to results gives a `Result`, which until milestone 4 can only be the scrutinee of
-an `if let`, directly. It cannot be stored, passed, returned, used as an operand or a receiver, nor discarded as a
+or constructor that maps exceptions to results gives a `Result`, which for now can only be the scrutinee of an `if
+let`, directly. It cannot be stored, passed, returned, used as an operand or a receiver, nor discarded as a
 statement: a mapped exception is an expected failure, which the script must handle. The message names every
-exception type the member maps.
+exception type the member maps. Only such calls are reported: a `Result` the script holds, such as a parameter of a
+script function, is an ordinary value.
 
 ```
 let number = Quests.parse(text);
@@ -680,7 +692,8 @@ if let Ok(nothing) = quests.launch(1) { }
 fields by value, so a struct that contains itself, directly or through a chain of fields, would have infinite size.
 Each cycle is reported once, on the struct declared first among those of the cycle, with the path from it back to
 itself: `'Room' contains itself through 'exit' (Door), then 'room' (Room)`. A struct that contains such a struct is
-not reported again.
+not reported again. An `Option` or a `Result` holds its value by value too: `'Node' contains itself through 'next'
+(Option<Node>)`.
 A sum type holds the fields of its variants by value too, and its steps name the variant: `'Tree' contains itself
 through 'Node.1' (Tree)` for a positional field, `'Shape' contains itself through 'Group.inner' (Shape)` for a named
 one.
@@ -720,6 +733,17 @@ struct Point { x: i32, y: i32 }
 let p = Point { x: 0, y: 0, x: 1 };
 ```
 
+### E0262
+
+`the type of 'None' cannot be inferred here; store it in a typed variable first`: `None` says nothing of the type of
+the value it lacks, nor `Ok(...)` and `Err(...)` of the type of the other side of their `Result`, so they need a
+place whose type is written: a variable, a parameter, a field, a return. `Some(v)` takes its type from `v`, except
+`Some(null)`, since `null` says nothing of its type either.
+
+```
+let nothing = None;
+```
+
 ### E0268
 
 `'toString' must take only 'self' and return 'string'`: a method named `toString` gives its struct a text form, which
@@ -734,7 +758,9 @@ struct Point {
 
 ### E0277
 
-`'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`.
+`'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`:
+one for `Option<T>` (`'Option' takes one type argument, found 0` for a bare `Option`) and two for `Result<T, E>`
+(`'Result' takes two type arguments, found 1`).
 
 ```
 fn f(p: Point<i32>) { }
@@ -744,11 +770,22 @@ fn f(p: Point<i32>) { }
 
 `variant 'Hit' has named fields; write 'Outcome.Hit { ... }'`: a variant is constructed in the form it is declared
 with: braces for named fields, parentheses for positional fields (`variant 'Heal' has positional fields; write
-'Outcome.Heal(...)'`), and nothing for a unit variant (`variant 'Miss' has no fields; write 'Outcome.Miss'`).
+'Outcome.Heal(...)'`), and nothing for a unit variant (`variant 'Miss' has no fields; write
+'Outcome.Miss'`). The variants of `Option` and `Result` likewise: `Some`, `Ok` and `Err` with parentheses, `None`
+alone (`variant 'None' has no fields; write 'None'`).
 
 ```
 enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
 let o = Outcome.Hit(12);
+```
+
+### E0279
+
+`a value of type 'Option<i32>' cannot be returned to the host`: a snippet gives its value to the host as one Java
+value, so its value cannot be of a struct, a sum type, an `Option` or a `Result`, which are made of several values.
+
+```
+Some(1)
 ```
 
 ### E0280

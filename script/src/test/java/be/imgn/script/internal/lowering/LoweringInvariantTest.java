@@ -68,7 +68,15 @@ class LoweringInvariantTest {
                 "fn f(c: bool, s: string?) -> i32 { if c { return 0; } else if let _ = ({ return 1; s }) { } }",
                 "fn f(s: string?) -> i32 { let v = if let t = ({ return 1; s }) { 2 } else { 3 }; return v; }",
                 "fn f(s: string?) -> i32 { print(1 + if let t = s { return t.length; 0 } else { 2 }); return 3; }",
-                "fn f(s: string?) -> i32 { if let t = s { return 1; } else { return 2; } }"
+                "fn f(s: string?) -> i32 { if let t = s { return 1; } else { return 2; } }",
+                "fn f(c: bool) -> i32 { let v = if c { 1 } else { return 2; }; return v; }",
+                "fn f(c: bool) -> i32 { let v: i32 = { return 1; }; }",
+                "fn f(c: bool) -> i32 { print(1 + if c { return 1; } else { 2 }); return 3; }",
+                "struct P { x: i32, y: f32 } fn f(c: bool) -> P { let p = if c { P { x: 1, y: 2.0 } } else {"
+                        + " return P { x: 0, y: 0.0 }; }; return p; }",
+                "struct P { x: i32 } fn f(c: bool) -> P { let p: P = { return P { x: 1 }; }; }",
+                "fn f(c: bool) -> i32 { let o = if c { Some(1) } else { return 0; };"
+                        + " let w = Some({ return 2; }); return 3; }"
             })
     void nothingFollowsWhatCannotCompleteNormally(String text) {
         var walker = new InvariantWalker();

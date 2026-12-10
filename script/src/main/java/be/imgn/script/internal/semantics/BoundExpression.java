@@ -264,27 +264,29 @@ public sealed interface BoundExpression {
         }
     }
 
-    /// `Outcome.Hit { damage: 12 }`, `Outcome.Heal(5)` or `Outcome.Miss` (milestone 4 design 2.2): the variant of tag
-    /// `tag` of the sum type `type`, with the values of its fields in written order, which is their evaluation
-    /// order.
+    /// `Outcome.Hit { damage: 12 }`, `Outcome.Heal(5)` or `Outcome.Miss` (milestone 4 design 2.2), or `Some(v)`
+    /// (design 3.2): the variant of tag `tag` of `type`, a sum type, an `Option` or a `Result`, with the values of
+    /// its fields in written order, which is their evaluation order. `Some()` gives no value to its field of type
+    /// `()`, which has no scalars.
     record VariantConstruction(Type type, int tag, List<BoundFieldValue> values, SourceSpan span) implements Compound {
 
         public VariantConstruction {
             values = List.copyOf(values);
         }
 
-        /// Returns the index of `field` among the fields of the variant, in declaration order.
+        /// Returns the index of `field` among the fields of the variant, in declaration order. Fields are found by
+        /// name, unique in a variant, since the fields of the built-in variants are made anew on each request
+        /// ([BuiltinVariants]).
         ///
         /// @throws IllegalArgumentException if `field` is not a field of the variant
         public int fieldIndexOf(FieldSymbol field) {
-            if (!(type instanceof SumType(var symbol))) {
-                throw new IllegalStateException("not a sum type: " + type.displayName());
+            var fields = BuiltinVariants.fieldsOf(type, tag);
+            for (var index = 0; index < fields.size(); index++) {
+                if (fields.get(index).name().equals(field.name())) {
+                    return index;
+                }
             }
-            var index = symbol.variants().get(tag).fields().indexOf(field);
-            if (index < 0) {
-                throw new IllegalArgumentException("'" + field.name() + "' is not a field of the variant");
-            }
-            return index;
+            throw new IllegalArgumentException("'" + field.name() + "' is not a field of the variant");
         }
     }
 

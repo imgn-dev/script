@@ -3,7 +3,9 @@ package be.imgn.script.internal.layout;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
 import be.imgn.script.internal.semantics.OptionType;
@@ -21,12 +23,13 @@ import java.util.Map;
 
 /// Computes the layout of every type (milestone 4 design 7.1), once per type: one instance serves one compilation.
 ///
-/// A scalar type has one scalar, whose path is empty; the unit type has none. A struct concatenates its fields'
-/// layouts in declaration order, nested structs flattened, each scalar's path prefixed with its field's name. A sum
-/// type, an `Option` (`Some(T) | None`) and a `Result` (`Ok(T) | Err(E)`) have an `int` tag, then the union of their
-/// variants' layouts over per-kind pools: the `int` pool, the `float` pool, then one pool per reference class, in the
-/// order the classes first appear in the variants. The *n*-th scalar of a kind (or class) of a variant takes slot
-/// *n* of that pool, and a pool has as many slots as the variant that uses most.
+/// A scalar type has one scalar, whose path is empty; the unit type `()` has none, and so has `never`, whose values
+/// are never made. A struct concatenates its fields' layouts in declaration order, nested structs flattened, each
+/// scalar's path prefixed with its field's name. A sum type, an `Option` (`Some(T) | None`) and a `Result` (`Ok(T) |
+/// Err(E)`) have an `int` tag, then the union of their variants' layouts ([BuiltinVariants]) over per-kind pools: the
+/// `int` pool, the `float` pool, then one pool per reference class, in the order the classes first appear in the
+/// variants. The *n*-th scalar of a kind (or class) of a variant takes slot *n* of that pool, and a pool has as many
+/// slots as the variant that uses most.
 ///
 /// The types must be valid: a type that contains itself would recurse forever, which the checker rules out first.
 /// The recursion is as deep as types nest, which the checker bounds.
@@ -69,7 +72,7 @@ public final class Layouts {
         return switch (type) {
             case StructType struct -> structLayout(struct);
             case SumType _, OptionType _, ResultType _ -> sumLayout(type, variantsOf(type));
-            case BuiltinType.UNIT -> new Layout(type, List.of(), List.of());
+            case BuiltinType.UNIT, NeverType.NEVER -> new Layout(type, List.of(), List.of());
             default -> new Layout(type, List.of(scalarOf(type)), List.of());
         };
     }
@@ -116,24 +119,13 @@ public final class Layouts {
     /// Returns the variants of `type`, a sum type, an `Option` (`Some(T) | None`) or a `Result` (`Ok(T) | Err(E)`), in
     /// tag order.
     private static List<VariantShape> variantsOf(Type type) {
-        return switch (type) {
-            case SumType sum -> variantsOf(sum);
-            case OptionType(var valueType) ->
-                List.of(new VariantShape("Some", 0, List.of(valueType)), VariantShape.unit("None", 1));
-            case ResultType(var valueType, var errorType) ->
-                List.of(new VariantShape("Ok", 0, List.of(valueType)), new VariantShape("Err", 1, List.of(errorType)));
-            default -> throw new IllegalArgumentException("not a sum type: " + type.displayName());
-        };
-    }
-
-    private static List<VariantShape> variantsOf(SumType sum) {
         var shapes = new ArrayList<VariantShape>();
-        for (var variant : sum.symbol().variants()) {
+        for (var tag = 0; tag < BuiltinVariants.variantCount(type); tag++) {
             var fieldTypes = new ArrayList<Type>();
-            for (var field : variant.fields()) {
+            for (var field : BuiltinVariants.fieldsOf(type, tag)) {
                 fieldTypes.add(field.type());
             }
-            shapes.add(new VariantShape(variant.name(), variant.tag(), fieldTypes));
+            shapes.add(new VariantShape(BuiltinVariants.nameOf(type, tag), tag, fieldTypes));
         }
         return shapes;
     }
@@ -168,12 +160,7 @@ public final class Layouts {
     }
 
     /// A variant as the layout sees it: its name, its tag and the types of its fields.
-    private record VariantShape(String name, int tag, List<Type> fieldTypes) {
-
-        static VariantShape unit(String name, int tag) {
-            return new VariantShape(name, tag, List.of());
-        }
-    }
+    private record VariantShape(String name, int tag, List<Type> fieldTypes) {}
 
     /// The pools of a sum type's layout: how many slots each kind, and each reference class, needs.
     ///

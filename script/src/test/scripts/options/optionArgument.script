@@ -1,0 +1,6 @@
+// A 'Some' can be passed to a script function taking an 'Option'.
+fn isOne(value: Option<i32>) -> bool {
+    return value == Some(1);
+}
+print(isOne(Some(1))); // expect: true
+print(isOne(Some(2))); // expect: false

@@ -83,6 +83,31 @@ class NoAllocationTest {
             print(step());
             """;
 
+    /// `Ok` and `Err` need an expected type, which comes later: the `Result` values come from parameters.
+    private static final String OPTION_MODULE = """
+            struct Slot { item: Option<string>, count: i32 }
+            var held = Some(2);
+            fn wrapped(value: i32) -> Option<i32> {
+                return Some(value);
+            }
+            fn passed(result: Result<i32, string>, empty: Option<()>) -> Result<i32, string> {
+                if empty == Some() { return result; }
+                return result;
+            }
+            fn same(a: Result<i32, string>, b: Result<i32, string>) -> bool {
+                return passed(a, Some()) == b;
+            }
+            fn step() -> i32 {
+                held = wrapped(3);
+                var slot = Slot { item: Some("sword"), count: 1 };
+                slot.item = Some("shield");
+                let chosen = if slot.count > 0 { held } else { Some(0) };
+                if chosen != Some(3) { return 0; }
+                return slot.count;
+            }
+            print(step());
+            """;
+
     @Test
     void structCodeAllocatesNothing() {
         var methods = new ArrayList<String>();
@@ -98,6 +123,15 @@ class NoAllocationTest {
         var allocations = allocationsOf(SUM_TYPE_MODULE, methods);
 
         assertThat(methods).contains("upgraded", "chosen", "step", "$init$current");
+        assertThat(allocations).isEmpty();
+    }
+
+    @Test
+    void optionAndResultCodeAllocatesNothing() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(OPTION_MODULE, methods);
+
+        assertThat(methods).contains("wrapped", "passed", "same", "step", "$init$held");
         assertThat(allocations).isEmpty();
     }
 

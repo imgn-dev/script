@@ -1,3 +1,4 @@
-// 'Ok' and 'Err' are patterns of 'if let' over a mapped call, not values: they cannot build a result.
-let made = Ok(1); // expect error E0237: 'Ok' is a built-in name that is not supported yet
-let failed = Err("no"); // expect error E0237: 'Err' is a built-in name that is not supported yet
+// 'Ok' and 'Err' build a 'Result' only where the type of its other side is known: stored in an untyped variable, the
+// type of the 'Result' cannot be inferred.
+let made = Ok(1); // expect error E0262: the type of 'Ok' cannot be inferred here; store it in a typed variable first
+let failed = Err("no"); // expect error E0262: the type of 'Err' cannot be inferred here; store it in a typed variable first

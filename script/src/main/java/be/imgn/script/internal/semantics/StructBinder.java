@@ -266,9 +266,9 @@ final class StructBinder {
         return new BoundExpression.Call(method, List.of(value), value.span());
     }
 
-    /// Binds `left op right` where an operand is a value of a struct or a sum type: `==` and `!=` on two values of
-    /// one type compare them field by field (design 1.3, 2.3); any other operator, or operand types, is reported
-    /// (E0202).
+    /// Binds `left op right` where an operand is a value of a struct, a sum type, an `Option` or a `Result`: `==` and
+    /// `!=` on two values of one type compare them field by field (design 1.3, 2.3, 3.7: `()` is always equal to
+    /// itself); any other operator, or operand types, is reported (E0202).
     BoundExpression bindOperation(Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
         var operator = binary.operator();
         var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;

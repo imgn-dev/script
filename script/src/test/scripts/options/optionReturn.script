@@ -1,0 +1,7 @@
+// A script function can return an 'Option'.
+fn wrap(text: string) -> Option<string> {
+    return Some(text + "!");
+}
+let wrapped = wrap("hi");
+print(wrapped == Some("hi!")); // expect: true
+print(wrap("a") != Some("a")); // expect: true

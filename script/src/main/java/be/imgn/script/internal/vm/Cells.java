@@ -10,6 +10,7 @@ import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
+import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.semantics.NullType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
@@ -35,7 +36,7 @@ public final class Cells {
             case BuiltinType.BOOL -> new BoolCell();
             case BuiltinType.STRING -> new StringCell();
             case JavaClassType _, NullableType _, OpaqueType _ -> new ReferenceCell();
-            case BuiltinType.UNIT, BuiltinType.ERROR -> throw noCellFor(type);
+            case BuiltinType.UNIT, BuiltinType.ERROR, NeverType.NEVER -> throw noCellFor(type);
             case JavaPrimitiveType _, NullType _, ResultType _ -> throw noCellFor(type);
             // A variable of a compound type has one cell per scalar of its layout (milestone 4 design 7.6).
             case StructType _, SumType _, OptionType _ -> throw noCellFor(type);

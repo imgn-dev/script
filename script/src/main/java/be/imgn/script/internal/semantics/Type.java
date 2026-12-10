@@ -13,7 +13,8 @@ public sealed interface Type
                 ResultType,
                 StructType,
                 SumType,
-                OptionType {
+                OptionType,
+                NeverType {
 
     /// Returns the name diagnostics use for this type, as a script writes it (`i32`, `string`, `Monster?`), or as
     /// diagnostics describe a type scripts cannot write (`<opaque com.example.Handle>`, `long`, `null`).

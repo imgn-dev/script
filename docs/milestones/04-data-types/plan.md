@@ -849,19 +849,21 @@ spelling; E0237). **Read:** `docs/language/04-types.md`, `05-declarations.md` (5
   type of mapped calls, becomes the general `Result<T, E>`; a mapped call keeps its type `Result<T, E>` with `E` the
   mapped exception type.
 - `BuiltinType.UNIT.displayName()` becomes `()`: E0205, E0208 and every message naming it change (13.3).
-- `Type` gains `NeverType` (a singleton record, displayed `never`): `Assignability` makes it assignable to every type;
-  in `ExpressionBinder.valueType`, a block **without a trailing value** whose `completesNormally()` is false has the
-  type `never` (not `()`), and in `commonType` an `if` (from step 11 a `match`) whose branches are all `never` is
-  `never`; otherwise `never` branches are ignored when computing the common type (6.6's rules for the rest). A block
-  with a trailing value keeps that value's type even when its end is unreachable, so M1's placeholders (`{ return 1;
-  2 }`, still W0002) and every case of `LoweringInvariantTest` keep their types and their meaning (design 3.5). Rule 7
-  (step 5) already assigns nothing in a branch that does not complete; `LoweringInvariantTest` gains a case of a
-  compound `if` with a `never` branch.
+- `Type` gains `NeverType` (an enum with the one constant `NEVER`, like `NullType`, displayed `never`; amendment 8):
+  `Assignability` makes it assignable to every type; in `ExpressionBinder.valueType`, a block **without a trailing
+  value** whose `completesNormally()` is false has the type `never` (not `()`), and in `commonType` an `if` (from
+  step 11 a `match`) whose branches are all `never` is `never`; otherwise `never` branches are ignored when
+  computing the common type (6.6's rules for the rest). A block with a trailing value keeps that value's type even
+  when its end is unreachable, so M1's placeholders (`{ return 1; 2 }`, still W0002) and every case of
+  `LoweringInvariantTest` keep their types and their meaning (design 3.5). Rule 7 (step 5) already assigns nothing in
+  a branch that does not complete; `LoweringInvariantTest` gains a case of a compound `if` with a `never` branch.
 - Constructors: `Some(v)` is `Option<type of v>`; `None`, `Ok(...)` and `Err(...)` are E0262 in every position (`the
   type of 'None' cannot be inferred here; store it in a typed variable first`, with `Ok` and `Err` named likewise).
   `Some()` is `Option<()>`. `Some(log("x"))` stays E0213. `Some` binds as a `VariantConstruction` of `OptionType`
   (tags from 7.1: `Some` 0, `None` 1, `Ok` 0, `Err` 1); its one field is the synthetic positional `FieldSymbol("0",
   T)` given by a new helper `BuiltinVariants.fieldsOf(Type, int tag)`, which the layout and pattern code use too.
+  `Some(null)` is E0262, `Some(1, 2)` E0204, and a built-in variant in the wrong form E0278 (`Some`, `Ok` or `Err`
+  without parentheses, `None(...)`; amendment 8).
 - `==` on `()` is always `true`; `Option` and `Result` have `==` when their arguments do.
 - `ExpressionBinder.rejectUnmatchedResult` reports E0248 only for a mapped Java call, tested with a new
   `MappedCalls.isMappedCall(BoundExpression)` before `memberOf` (which would throw on any other expression of type
@@ -2662,3 +2664,35 @@ every value form.
      node; `Operands.of(Lowered)` gives its operands to the walkers. `ModuleSizeCheck` estimates its `tableswitch`.
    - **Parser recovery test** cases are in `ParserTest` (`enumsHaveTheExpectedShape`,
      `aVariantWithASyntaxErrorKeepsTheEnumBrokenWithTheVariantsBeforeIt`).
+8. **`Option` and `Result` types, `Some`, `()` and `never` (step 8).**
+   - **`never`.** `NeverType` is an enum with the one constant `NEVER`, as `NullType` is. A `let` without a written
+     type whose initialiser has type `never` gets that type; the lowering drops it, as it drops every statement after
+     one that cannot complete. `Layouts` gives `never` an empty layout, like `()`, so that a value that is never made
+     (`Some({ return 1; })`, the result locals of a block of type `never` assigned to a struct) needs no scalars;
+     `JvmTypes` maps it to `void`, since such a value leaves nothing on the stack; `Cells` has no cell for it. An
+     untyped snippet whose value has type `never` runs it as its last statement, as for a value of type `()`.
+     `commonType` needs no change: `widerOf` already ignores a `never` branch, since `never` is assignable to the
+     other branch's type.
+   - **Built-in variants.** `VariantBinder` binds them (`isBuiltinVariant`, `bindBuiltinCall`, `reportBuiltinName`),
+     reached from `ExpressionBinder` when no script or global declaration has the name. `Some(null)` is E0262 (`the
+     type of 'Some' cannot be inferred here; ...`): `null` gives no type. `Some(1, 2)` is E0204. A built-in variant in
+     the wrong form is E0278, as a declared one: `variant 'Some' has positional fields; write 'Some(...)'` (likewise
+     `Ok`, `Err`) and `variant 'None' has no fields; write 'None'`; the arguments of `None(...)`, `Ok(...)` and
+     `Err(...)` are still bound. `Some()` is a `VariantConstruction` without values, its field of type `()` having
+     no scalars. A call of a conversion (`f32(...)`) is bound without the extra frame of the other predeclared calls,
+     which `CompilerStackTest`'s deepest nesting of conversions cannot afford.
+   - **`BuiltinVariants`** serves every sum type, declared or built in: `variantCount`, `nameOf` and `fieldsOf`
+     (from which `Layouts.variantsOf` builds every sum layout). Its fields of `Some`, `Ok` and `Err` are made anew on
+     each call, so `VariantConstruction.fieldIndexOf` finds a field by name, unique in a variant.
+   - **E0246 on script values.** `if let` over an `Option`, or over a `Result` that is not a mapped call, is E0246 on
+     the pattern whatever the pattern (a name and `_` included), and its binding gets the error type.
+   - **E0279** is reported by `SnippetBinder` on the value of an untyped snippet (typed snippets cannot expect a
+     compound type yet), where E0254 for `null` is also checked.
+   - **Containment.** `TypeContainment` gives a member one edge per struct or sum type its type contains through
+     `Option` and `Result` arguments, left to right; it measures `Option` and `Result` as sum types of their variants
+     (`Some(T) | None`, `Ok(T) | Err(E)`), recursively over the type arguments of one member, which the parser's
+     nesting limit bounds; a scalar type has depth 0, so an `Option` is one level of nesting.
+   - **Tests beyond the step's list:** `options/optionConstant`, `optionModuleVariable`, `builtinVariantForms`,
+     `someOfNull`, `someArgumentCount`, `optionNestedTooDeeply` (E0259), `optionTooManyValues` (E0258),
+     `results/resultCycle`; `syntax/greaterSplitShift`, `greaterSplitGreaterEqual`, `greaterSplitTripleShift` and
+     `greaterSplitTripleShiftAssign` are the `>>`, `>=`, `>>>` and `>>>=` files (`greaterSplitInType` is `>>=`).

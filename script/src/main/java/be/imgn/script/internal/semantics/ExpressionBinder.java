@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.Expression.ControlExpression;
@@ -83,7 +84,8 @@ final class ExpressionBinder {
     }
 
     /// Binds `expression`. A call that maps exceptions to results is valid only as the scrutinee of an `if let`
-    /// (milestone 3 design 6.3), which [#bindScrutinee(Expression)] binds: here it is reported (E0248).
+    /// (milestone 3 design 6.3), which [#bindScrutinee(Expression)] binds: here it is reported (E0248). Any other
+    /// value of a `Result` type is an ordinary value (milestone 4 design 3.2).
     BoundExpression bind(Expression expression) {
         return rejectUnmatchedResult(bindAnywhere(expression));
     }
@@ -122,10 +124,10 @@ final class ExpressionBinder {
     }
 
     /// Returns `expression`, or an erroneous expression after reporting that it is a call that maps exceptions to
-    /// results, whose `Result` must be matched with `if let` until milestone 4 (E0248): it cannot be stored,
-    /// passed, returned, used as an operand or discarded.
+    /// results, whose `Result` must be matched with `if let` until the lowering materialises such calls (E0248): it
+    /// cannot be stored, passed, returned, used as an operand or discarded. A script `Result` value passes.
     private BoundExpression rejectUnmatchedResult(BoundExpression expression) {
-        if (!(expression.type() instanceof ResultType)) {
+        if (!MappedCalls.isMappedCall(expression)) {
             return expression;
         }
         var member = MappedCalls.memberOf(expression);
@@ -257,7 +259,8 @@ final class ExpressionBinder {
 
     /// Returns the type of the `if`: the type every branch's value is assignable to, which is one of theirs; the
     /// error type if a branch has an error; or `null` after reporting the first branch whose type is neither
-    /// assignable to nor from the type of the branches before it.
+    /// assignable to nor from the type of the branches before it. A branch of type `never` is assignable to every
+    /// type, so it is ignored, and the `if` has type `never` only when every branch has (milestone 4 design 3.5).
     private @Nullable Type commonType(List<BoundBlock> branches) {
         if (branches.stream().anyMatch(branch -> valueType(branch).isError())) {
             return BuiltinType.ERROR;
@@ -278,14 +281,20 @@ final class ExpressionBinder {
         return commonType;
     }
 
-    /// Returns the type of a value block: its value's type, or unit without one.
+    /// Returns the type of a value block: its value's type, even when its end cannot be reached (M1's placeholder
+    /// `{ return 1; 2 }` is an `i32`); without a value, `never` when its end cannot be reached, and unit otherwise
+    /// (milestone 4 design 3.5).
     static Type valueType(BoundBlock block) {
         var value = block.value();
-        return value == null ? BuiltinType.UNIT : value.type();
+        if (value != null) {
+            return value.type();
+        }
+        return block.completesNormally() ? BuiltinType.UNIT : NeverType.NEVER;
     }
 
     /// Binds a name used as a value (design 3.1): a local variable, a constant, a module variable, a global definition
-    /// or namespace, or a predeclared name, which is not a value in this milestone.
+    /// or namespace, a built-in variant (milestone 4 design 3.2), or another predeclared name, which is not a
+    /// value.
     private BoundExpression bindNameAsValue(Expression.NameExpression name) {
         var symbol = context.scope().lookup(name.name());
         if (symbol != null) {
@@ -319,8 +328,9 @@ final class ExpressionBinder {
         };
     }
 
-    /// Reports a name that is neither declared by the script nor global: a predeclared name, which is not a value in
-    /// this milestone, or an unknown one.
+    /// Reports a name that is neither declared by the script nor global: a predeclared name, which is not a value
+    /// alone (a built-in variant is reported by [VariantBinder#reportBuiltinName(Expression.NameExpression)]),
+    /// or an unknown one.
     private void reportPredeclaredOrUnknown(Expression.NameExpression name) {
         var predeclared = PredeclaredNames.lookup(name.name());
         if (predeclared == null) {
@@ -329,6 +339,8 @@ final class ExpressionBinder {
             context.report(DiagnosticCode.NOT_SUPPORTED_YET, name.span(), name.name());
         } else if (predeclared.kind() == NameKind.FUNCTION) {
             context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
+        } else if (VariantBinder.isBuiltinVariant(name.name())) {
+            variants.reportBuiltinName(name);
         } else {
             context.report(
                     DiagnosticCode.NOT_A_VALUE,
@@ -406,7 +418,7 @@ final class ExpressionBinder {
         if (left.type().isError() || right.type().isError()) {
             return new BoundExpression.ErrorExpression(binary.span());
         }
-        if (TypeSymbol.of(left.type()) != null || TypeSymbol.of(right.type()) != null) {
+        if (Layouts.isCompound(left.type()) || Layouts.isCompound(right.type())) {
             return structs.bindOperation(binary, left, right);
         }
         var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), right.type());
@@ -432,8 +444,9 @@ final class ExpressionBinder {
         };
     }
 
-    /// Binds a call of a name: a function of the module, a host function of the global scope, `print`, or a
-    /// conversion (design 6.2), unless a local or a constant shadows the name.
+    /// Binds a call of a name: a function of the module, a host function of the global scope, `print`, a built-in
+    /// variant (milestone 4 design 3.2) or a conversion (design 6.2), unless a local or a constant shadows the
+    /// name.
     private BoundExpression bindCallOfName(Expression.NameExpression name, Expression.CallExpression call) {
         var symbol = context.scope().lookup(name.name());
         if (symbol instanceof FunctionSymbol function) {
@@ -442,11 +455,23 @@ final class ExpressionBinder {
         if (context.reachesGlobalScope(name.name()) && globalPaths.names(name.name())) {
             return globalPaths.bindCall(name.name(), name, call);
         }
-        if (symbol == null && name.name().equals(PRINT_FUNCTION_NAME)) {
+        // Conversions nest deepest in practice (`f32(f32(...))`): they are bound without a further frame.
+        var target = symbol == null ? CONVERSION_TARGETS.get(name.name()) : null;
+        if (target != null) {
+            return bindConversion(target, call);
+        }
+        return symbol == null ? bindCallOfPredeclared(name, call) : bindCallOfValue(name, call);
+    }
+
+    /// Binds a call of a name that neither the script nor the global scope declares, other than a conversion:
+    /// `print`, a built-in variant, or a name that cannot be called.
+    private BoundExpression bindCallOfPredeclared(Expression.NameExpression name, Expression.CallExpression call) {
+        if (name.name().equals(PRINT_FUNCTION_NAME)) {
             return bindPrint(call);
         }
-        var target = symbol == null ? CONVERSION_TARGETS.get(name.name()) : null;
-        return target == null ? bindCallOfValue(name, call) : bindConversion(target, call);
+        return VariantBinder.isBuiltinVariant(name.name())
+                ? variants.bindBuiltinCall(name, call)
+                : bindCallOfValue(name, call);
     }
 
     /// Binds a call of something that is not callable: the callee and the arguments are bound for their own

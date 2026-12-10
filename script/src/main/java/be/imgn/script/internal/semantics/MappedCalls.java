@@ -15,7 +15,17 @@ final class MappedCalls {
 
     private MappedCalls() {}
 
-    /// Returns the member `expression`, an expression of a [ResultType], calls.
+    /// Returns whether `expression` is a call of a Java method or constructor that maps exceptions to results: a
+    /// [ResultType] value that comes from Java, not from the script (milestone 4 design 3.2).
+    static boolean isMappedCall(BoundExpression expression) {
+        return switch (expression) {
+            case BoundExpression.JavaCall call -> call.type() instanceof ResultType;
+            case BoundExpression.JavaNew construction -> construction.type() instanceof ResultType;
+            default -> false;
+        };
+    }
+
+    /// Returns the member `expression`, a mapped call ([#isMappedCall(BoundExpression)]), calls.
     ///
     /// @throws IllegalArgumentException if it is not a mapped call
     static JavaMethod memberOf(BoundExpression expression) {

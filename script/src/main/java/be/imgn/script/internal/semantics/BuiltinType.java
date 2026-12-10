@@ -7,8 +7,9 @@ public enum BuiltinType implements Type {
     F32("f32"),
     BOOL("bool"),
     STRING("string"),
-    /// The type of an expression that produces no value, such as a call of `print`. Scripts cannot write it.
-    UNIT("unit"),
+    /// The type of an expression that produces no value, such as a call of `print`, written `()` (milestone 4
+    /// design 3.7): scripts write it only as a type argument, and no expression has a value of it.
+    UNIT("()"),
     /// The type of an expression that already has an error; compatible with everything, never reported.
     ERROR("<error>");
 

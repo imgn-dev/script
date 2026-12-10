@@ -1,0 +1,5 @@
+// Without an expected type, 'Some(v)' is an 'Option' of the type of 'v'.
+let some = Some(1);
+let other: Option<i32> = some;
+print(other == Some(1)); // expect: true
+print(other == Some(2)); // expect: false

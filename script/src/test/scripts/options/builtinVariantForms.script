@@ -1,0 +1,5 @@
+// The variants of 'Option' and 'Result' are written in their own forms: 'Some', 'Ok' and 'Err' with parentheses,
+// 'None' alone.
+let some = Some; // expect error E0278: variant 'Some' has positional fields; write 'Some(...)'
+let err = Err; // expect error E0278: variant 'Err' has positional fields; write 'Err(...)'
+let none = None(1); // expect error E0278: variant 'None' has no fields; write 'None'

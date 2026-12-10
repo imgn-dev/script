@@ -118,7 +118,7 @@ class CheckerTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::code)
                 .containsExactly("E0204", "E0204", "E0205", "E0207", "E0207", "E0208", "E0208", "E0206");
-        assertThat(diagnostics.get(6).message()).isEqualTo("a value of type 'unit' cannot be called");
+        assertThat(diagnostics.get(6).message()).isEqualTo("a value of type '()' cannot be called");
     }
 
     @Test
@@ -187,8 +187,8 @@ class CheckerTest {
                 "{ 1 } ~ expression result is unused",
                 "let x = 1; x = 2; ~ cannot assign to 'x' because it is a 'let' variable",
                 "print(i32); ~ 'i32' is a type, not a value",
-                "print(None); ~ 'None' is a built-in name that is not supported yet",
-                "Some(1); ~ 'Some' is a built-in name that is not supported yet"
+                "print(None); ~ the type of 'None' cannot be inferred here; store it in a typed variable first",
+                "Ok(1); ~ the type of 'Ok' cannot be inferred here; store it in a typed variable first"
             })
     void misusesOfVariablesAndControlFlowHaveTheirOwnDiagnostic(String source, String message) {
         check(source);
@@ -737,6 +737,71 @@ class CheckerTest {
         assertThat(diagnostics)
                 .extracting(Diagnostic::message)
                 .containsExactly("'origin' is used before its initialiser runs (through the call of 'reset')");
+    }
+
+    /// A block without a trailing value whose end cannot be reached has the type `never`; a placeholder value keeps
+    /// its own type (milestone 4 design 3.5).
+    @Test
+    void aBlockThatCannotCompleteWithoutAValueHasTheTypeNever() {
+        var module = check("""
+                fn f(c: bool) -> i32 {
+                    let a = { return 1; };
+                    let b = { return 2; 3 };
+                }
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("W0002");
+        assertThat(module.functions().getFirst().body().statements())
+                .extracting(statement -> ((BoundStatement.VariableDeclaration) statement)
+                        .variable()
+                        .type())
+                .containsExactly(NeverType.NEVER, BuiltinType.I32);
+    }
+
+    /// An `if` ignores its branches of type `never`, and has that type only when all of them have it.
+    @Test
+    void anIfTakesTheTypeOfItsBranchesThatComplete() {
+        var module = check("""
+                fn f(c: bool) -> i32 {
+                    let a = if c { 1 } else { return 0; };
+                    let b = if c { return 1; } else { "b" };
+                    let d = if c { return 1; } else { return 2; };
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions().getFirst().body().statements())
+                .extracting(statement -> ((BoundStatement.VariableDeclaration) statement)
+                        .variable()
+                        .type())
+                .containsExactly(BuiltinType.I32, BuiltinType.STRING, NeverType.NEVER);
+    }
+
+    /// A script `Result` is an ordinary value: only a mapped Java call must be matched (E0248).
+    @Test
+    void aScriptResultCanBePassedOn() {
+        check("""
+                fn inner(r: Result<i32, string>) -> Result<i32, string> { return r; }
+                fn outer(r: Result<i32, string>) -> Result<i32, string> {
+                    let kept = inner(r);
+                    return inner(kept);
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void someTakesTheTypeOfItsValue() {
+        var module = check("let a = Some(1);\nlet b = Some();\nlet c = Some(Some(\"x\"));");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.statements())
+                .extracting(statement -> ((BoundStatement.ModuleVariableDeclaration) statement)
+                        .variable()
+                        .type()
+                        .displayName())
+                .containsExactly("Option<i32>", "Option<()>", "Option<Option<string>>");
     }
 
     /// Returns the value of a literal: `null` for the `null` literal.

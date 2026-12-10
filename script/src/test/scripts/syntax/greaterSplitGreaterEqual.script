@@ -1,0 +1,3 @@
+// '>=' after a type argument list closes the list and starts the initialiser.
+let x: Option<i32>= Some(3);
+print(x == Some(3)); // expect: true

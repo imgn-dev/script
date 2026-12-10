@@ -6,6 +6,7 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.layout.Limits;
 import be.imgn.script.internal.layout.ScalarKind;
 import java.lang.constant.ClassDesc;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,9 +22,11 @@ import org.jspecify.annotations.Nullable;
 /// (E0258). These checks come before any layout is computed, since a layout of such a type would recurse forever, or
 /// too deep, or grow huge.
 ///
-/// A type contains the types of its members: the fields of a struct, the fields of every variant of a sum type. A
-/// module may declare a long chain of types, so the walks over types use explicit stacks and work lists, never
-/// recursion. Every type it finds at fault, and every type that contains one, joins the erroneous types; a type that
+/// A type contains the types of its members: the fields of a struct, the fields of every variant of a sum type, and
+/// the type arguments of an `Option` or a `Result` among them (`next: Option<Node>` contains a `Node`). A module may
+/// declare a long chain of types, so the walks over declared types use explicit stacks and work lists, never
+/// recursion; only the type arguments of one member are measured recursively, as deep as the parser lets types nest.
+/// Every type it finds at fault, and every type that contains one, joins the erroneous types; a type that
 /// contains an erroneous type is not reported itself.
 final class TypeContainment {
 
@@ -95,10 +98,7 @@ final class TypeContainment {
                 path.removeLast();
                 continue;
             }
-            var target = containedType(step.nextMember().type());
-            if (target == null) {
-                continue;
-            }
+            var target = step.nextMember().target();
             var state = states.get(target);
             if (state == null) {
                 enter(target, path);
@@ -113,20 +113,21 @@ final class TypeContainment {
         path.add(new PathStep(type, membersOf(type)));
     }
 
-    /// Returns the members of `type`, in declaration order: a struct's fields, named as written, or the fields of
-    /// a sum type's variants, named after their variant: `Hit.target`, `Heal.0`.
+    /// Returns the members of `type` that contain a struct or a sum type, in declaration order, once per type they
+    /// contain: a struct's fields, named as written, or the fields of a sum type's variants, named after their
+    /// variant: `Hit.target`, `Heal.0`.
     private static List<Member> membersOf(TypeSymbol type) {
         var members = new ArrayList<Member>();
         switch (type) {
             case StructSymbol struct -> {
                 for (var field : struct.fields()) {
-                    members.add(new Member(field.name(), field.type()));
+                    addMembers(field.name(), field.type(), members);
                 }
             }
             case SumTypeSymbol sum -> {
                 for (var variant : sum.variants()) {
                     for (var field : variant.fields()) {
-                        members.add(new Member(variant.name() + "." + field.name(), field.type()));
+                        addMembers(variant.name() + "." + field.name(), field.type(), members);
                     }
                 }
             }
@@ -134,9 +135,26 @@ final class TypeContainment {
         return members;
     }
 
-    /// Returns the type a member of type `type` contains directly, or `null` if it contains none.
-    private static @Nullable TypeSymbol containedType(Type type) {
-        return TypeSymbol.of(type);
+    /// Adds to `members` one member labelled `label`, of type `type`, for each struct or sum type `type` contains:
+    /// itself, or the type arguments of an `Option` or a `Result`, left to right, at any depth.
+    private static void addMembers(String label, Type type, List<Member> members) {
+        var pending = new ArrayDeque<Type>();
+        pending.push(type);
+        while (!pending.isEmpty()) {
+            switch (pending.pop()) {
+                case OptionType(var valueType) -> pending.push(valueType);
+                case ResultType(var valueType, var errorType) -> {
+                    pending.push(errorType);
+                    pending.push(valueType);
+                }
+                case Type other -> {
+                    var contained = TypeSymbol.of(other);
+                    if (contained != null) {
+                        members.add(new Member(label, type, contained));
+                    }
+                }
+            }
+        }
     }
 
     /// Reports the cycle that the last member taken on `path` closes by reaching `target`, unless a cycle of the
@@ -182,7 +200,7 @@ final class TypeContainment {
             return;
         }
         var size = switch (type) {
-            case StructSymbol struct -> measureFields(struct.fields());
+            case StructSymbol struct -> measureTypes(fieldTypesOf(struct.fields()));
             case SumTypeSymbol sum -> measureSumType(sum);
         };
         if (size == null) {
@@ -195,34 +213,59 @@ final class TypeContainment {
         }
     }
 
-    /// Returns the size of the concatenation of `fields`, as a struct or a variant lays them out, or `null` if one
-    /// contains an erroneous type.
-    private @Nullable Size measureFields(List<FieldSymbol> fields) {
+    /// Returns the size of the concatenation of values of `types`, as a struct or a variant lays them out, or `null`
+    /// if one contains an erroneous type.
+    private @Nullable Size measureTypes(List<Type> types) {
         var depth = 1;
         var counts = new ScalarCounts();
-        for (var field : fields) {
-            var contained = containedType(field.type());
-            if (contained == null) {
-                counts.addScalarsOf(field.type(), context);
-                continue;
-            }
-            var containedSize = sizes.get(contained);
-            if (containedSize == null) {
+        for (var type : types) {
+            var size = measureType(type);
+            if (size == null) {
                 return null;
             }
-            depth = Math.max(depth, containedSize.depth() + 1);
-            counts.add(containedSize.counts());
+            depth = Math.max(depth, size.depth() + 1);
+            counts.add(size.counts());
         }
         return new Size(depth, counts, 0);
     }
 
-    /// Returns the size of a sum type, or `null` if a variant contains an erroneous type: a tag, then pools as large
-    /// as the variant that needs most of each kind and class (design 7.1).
+    /// Returns the size of a value of `type`, or `null` if it contains an erroneous type: a struct's or sum type's
+    /// size, measured before; an `Option` or a `Result` measured as a sum type of its variants, `Some(T) | None` or
+    /// `Ok(T) | Err(E)`; or the scalars of any other type, at depth 0, since it contains no type.
+    private @Nullable Size measureType(Type type) {
+        var declared = TypeSymbol.of(type);
+        if (declared != null) {
+            return sizes.get(declared);
+        }
+        return switch (type) {
+            case OptionType(var valueType) -> measureVariants(List.of(List.of(valueType), List.of()));
+            case ResultType(var valueType, var errorType) ->
+                measureVariants(List.of(List.of(valueType), List.of(errorType)));
+            default -> {
+                var counts = new ScalarCounts();
+                counts.addScalarsOf(type, context);
+                yield new Size(0, counts, 0);
+            }
+        };
+    }
+
+    /// Returns the size of a sum type, or `null` if a variant contains an erroneous type.
     private @Nullable Size measureSumType(SumTypeSymbol sum) {
+        var variants = new ArrayList<List<Type>>();
+        for (var variant : sum.variants()) {
+            variants.add(fieldTypesOf(variant.fields()));
+        }
+        return measureVariants(variants);
+    }
+
+    /// Returns the size of a sum type whose variants hold values of the types `variants` lists, or `null` if one
+    /// contains an erroneous type: a tag, then pools as large as the variant that needs most of each kind and class
+    /// (design 7.1).
+    private @Nullable Size measureVariants(List<List<Type>> variants) {
         var depth = 1;
         var counts = new ScalarCounts();
-        for (var variant : sum.variants()) {
-            var variantSize = measureFields(variant.fields());
+        for (var variant : variants) {
+            var variantSize = measureTypes(variant);
             if (variantSize == null) {
                 return null;
             }
@@ -230,7 +273,15 @@ final class TypeContainment {
             counts.widenTo(variantSize.counts());
         }
         counts.addTag();
-        return new Size(depth, counts, sum.variants().size());
+        return new Size(depth, counts, variants.size());
+    }
+
+    private static List<Type> fieldTypesOf(List<FieldSymbol> fields) {
+        var types = new ArrayList<Type>();
+        for (var field : fields) {
+            types.add(field.type());
+        }
+        return types;
     }
 
     /// Reports the limit that `type` exceeds: the nesting depth first, since its scalars are counted only to that
@@ -263,11 +314,12 @@ final class TypeContainment {
         FINISHED
     }
 
-    /// A member of a type: a field of a struct or of a variant.
+    /// A member of a type: a field of a struct or of a variant, as it leads to one struct or sum type it contains.
     ///
     /// @param label how a cycle's path names it: `next`, `Hit.target`, `Heal.0`
-    /// @param type its type
-    private record Member(String label, Type type) {}
+    /// @param type its type: `Node`, `Option<Node>`
+    /// @param target the struct or sum type it contains
+    private record Member(String label, Type type, TypeSymbol target) {}
 
     /// A type on the path of the depth-first walk, with the index of the next of its members to follow.
     private static final class PathStep {
@@ -302,8 +354,8 @@ final class TypeContainment {
         }
     }
 
-    /// The nesting depth of a type (1 for a type of scalars), its scalars by kind, and its number of variants (0 for
-    /// a struct).
+    /// The nesting depth of a type (1 for a type of scalars, 0 for a scalar type), its scalars by kind, and its
+    /// number of variants (0 for a struct).
     private record Size(int depth, ScalarCounts counts, int variants) {
 
         boolean exceedsLimits() {
@@ -321,7 +373,7 @@ final class TypeContainment {
         /// The reference scalars of each class, in the order the classes first appear.
         private final Map<ClassDesc, Long> references = new LinkedHashMap<>();
 
-        /// Adds the scalars of a value of `type`, a type that contains no struct or sum type.
+        /// Adds the scalars of a value of `type`, a type that contains no struct, sum type, `Option` or `Result`.
         void addScalarsOf(Type type, BindingContext context) {
             for (var scalar : context.layouts().layoutOf(type).scalars()) {
                 if (scalar.kind() == ScalarKind.INT) {

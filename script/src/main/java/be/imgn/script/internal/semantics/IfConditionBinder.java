@@ -68,12 +68,15 @@ final class IfConditionBinder {
 
     /// Binds `let pattern = scrutinee`. The scrutinee must have a value, or be a call that maps exceptions to
     /// results; a pattern that cannot match it is reported, and its binding, if any, gets the error type, so that
-    /// its uses report nothing more.
+    /// its uses report nothing more. A script `Option` or `Result` value cannot be matched yet: its patterns come
+    /// later in milestone 4 (E0246).
     private BoundCondition bindLet(IfCondition.LetCondition letCondition) {
         var stackEmpty = context.stackEmpty();
         var scrutinee = expressions.bindScrutinee(letCondition.head());
         var pattern = letCondition.pattern();
-        if (scrutinee.type() instanceof ResultType resultType && pattern instanceof Pattern.VariantPattern variant) {
+        if (MappedCalls.isMappedCall(scrutinee)
+                && scrutinee.type() instanceof ResultType resultType
+                && pattern instanceof Pattern.VariantPattern variant) {
             if (!stackEmpty) {
                 context.report(DiagnosticCode.RESULT_IF_LET_NESTED, letCondition.span());
                 return nonNullMatch(scrutinee, pattern, BuiltinType.ERROR);
@@ -81,6 +84,11 @@ final class IfConditionBinder {
             return bindResultMatch(scrutinee, resultType, variant);
         }
         var head = context.requireValue(scrutinee);
+        if (!MappedCalls.isMappedCall(head)
+                && (head.type() instanceof ResultType || head.type() instanceof OptionType)) {
+            context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, pattern.span());
+            return nonNullMatch(head, pattern, BuiltinType.ERROR);
+        }
         var matchedType = head.type().isError() ? BuiltinType.ERROR : matchedType(pattern, head);
         return nonNullMatch(head, pattern, matchedType);
     }

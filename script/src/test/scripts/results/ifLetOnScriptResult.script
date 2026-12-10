@@ -1,0 +1,8 @@
+// Matching a script 'Result' or 'Option' comes with the patterns of milestone 4: 'if let' over one is not supported
+// yet, whatever the pattern.
+fn check(result: Result<i32, string>, option: Option<i32>) {
+    if let Ok(value) = result { } // expect error E0246: this pattern is not supported until milestone 4
+    if let Err(_) = result { } // expect error E0246: this pattern is not supported until milestone 4
+    if let anything = result { } // expect error E0246: this pattern is not supported until milestone 4
+    if let Some(value) = option { } // expect error E0246: this pattern is not supported until milestone 4
+}

@@ -38,6 +38,46 @@ class AssignabilityTest {
     }
 
     @Test
+    void neverIsAssignableToEveryTypeAndNothingButNeverToIt() {
+        var types = List.of(
+                BuiltinType.I32,
+                BuiltinType.STRING,
+                BuiltinType.UNIT,
+                HERO_TYPE,
+                NULLABLE_STRING,
+                new OptionType(BuiltinType.I32),
+                new ResultType(BuiltinType.UNIT, BuiltinType.STRING));
+        for (var type : types) {
+            assertThat(Assignability.isAssignable(NeverType.NEVER, type))
+                    .as("never to %s", type)
+                    .isTrue();
+            assertThat(Assignability.isAssignable(type, NeverType.NEVER))
+                    .as("%s to never", type)
+                    .isFalse();
+            assertThat(Assignability.widerOf(NeverType.NEVER, type)).isEqualTo(type);
+            assertThat(Assignability.widerOf(type, NeverType.NEVER)).isEqualTo(type);
+        }
+    }
+
+    @Test
+    void theTypeArgumentsOfOptionAndResultAreInvariant() {
+        assertThat(Assignability.isAssignable(new OptionType(HERO_TYPE), new OptionType(HERO_TYPE)))
+                .isTrue();
+        assertThat(Assignability.isAssignable(new OptionType(HERO_TYPE), new OptionType(ENTITY_TYPE)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(new OptionType(BuiltinType.STRING), new OptionType(NULLABLE_STRING)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(
+                        new ResultType(HERO_TYPE, BuiltinType.STRING), new ResultType(ENTITY_TYPE, BuiltinType.STRING)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(
+                        new ResultType(BuiltinType.I32, HERO_TYPE), new ResultType(BuiltinType.I32, ENTITY_TYPE)))
+                .isFalse();
+        assertThat(Assignability.widerOf(new OptionType(HERO_TYPE), new OptionType(ENTITY_TYPE)))
+                .isNull();
+    }
+
+    @Test
     void aDeclaredClassIsAssignableToItsDeclaredSupertypes() {
         assertThat(Assignability.isAssignable(HERO_TYPE, ENTITY_TYPE)).isTrue();
         assertThat(Assignability.isAssignable(HERO_TYPE, NAMED_TYPE)).isTrue();

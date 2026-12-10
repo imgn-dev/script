@@ -118,6 +118,27 @@ class HostCallsTest {
                 .hasMessage(message);
     }
 
+    /// An exported function taking an `Option` is rejected by the host the same way, by its layout.
+    @Test
+    void aFunctionTakingAnOptionCannotBeCalledFromTheHost() {
+        load("""
+                export fn bonus(scale: i32, extra: Option<i32>) -> i32 {
+                    if extra == Some(1) { return scale + 1; }
+                    return scale;
+                }
+                print(bonus(2, Some(1)));
+                """);
+
+        assertThat(printed).containsExactly("3");
+        var message = "function 'bonus' cannot be called from the host: its type 'Option<i32>' has no record";
+        assertThatThrownBy(() -> vm.function("game", "bonus", IntBinaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+        assertThatThrownBy(() -> vm.call("game", "bonus", 1, 2))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage(message);
+    }
+
     /// The module class's generated methods (the initialiser, its parts and the variables' initialisers) have names
     /// that are not identifiers: they are rejected before any lookup, so even for a module that does not exist.
     @Test

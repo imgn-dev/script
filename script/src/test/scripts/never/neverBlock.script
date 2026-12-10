@@ -1,0 +1,11 @@
+// A block without a trailing value whose end cannot be reached has the type 'never', assignable to every type.
+fn early(value: i32) -> i32 {
+    let doubled: i32 = { return value; };
+}
+fn checked(value: i32) -> string {
+    let text: string = if value > 0 { "positive" } else { { return "not positive"; } };
+    return text;
+}
+print(early(3)); // expect: 3
+print(checked(1)); // expect: positive
+print(checked(0)); // expect: not positive
