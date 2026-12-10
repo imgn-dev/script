@@ -241,12 +241,14 @@ class ModuleSizeCheckTest {
     }
 
     /// Each mapped member an `if let` matches has a linkage constant, and each declared error a cast: the estimate
-    /// must still cover the real constant pool, with bindings of distinct names.
+    /// must still cover the real constant pool, with bindings of distinct names, in functions small enough for one
+    /// method each.
     @Test
     void theEstimateCoversTheConstantPoolOfIfLetOverResults() {
         var globals = MemberFixtures.mappingScope();
-        var text = new StringBuilder("fn f(lookup: Lookup) {\n");
+        var text = new StringBuilder();
         for (var index = 0; index < 20; index++) {
+            text.append("fn f").append(index).append("(lookup: Lookup) {\n");
             text.append("    if let Ok(box")
                     .append(index)
                     .append(") = lookup.find(")
@@ -262,8 +264,8 @@ class ModuleSizeCheckTest {
                     .append(") = new Lookup(")
                     .append(index);
             text.append(") { } else if let Ok(name").append(index).append(") = lookup.pick(\"a\") { }\n");
+            text.append("}\n");
         }
-        text.append("}\n");
 
         var result = Compiler.compile(Source.of("test.script", text.toString()), "test", globals);
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();

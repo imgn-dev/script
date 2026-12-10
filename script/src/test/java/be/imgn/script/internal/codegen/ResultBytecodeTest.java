@@ -27,15 +27,19 @@ import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/// The code of `if let` over calls that map exceptions to results (milestone 3 design 7.5): the test of the mapping
-/// in the handler, the conversion of the error, and the linkage constants of the mappings (plan amendment 10). The
-/// classes are compiled against [MemberFixtures#mappingScope()], verified and audited; they are not loaded.
+/// The code of `match` and `if let` over calls that map exceptions to results (milestone 3 design 7.5, milestone 4
+/// design 7.8): the materialisation of the `Result`, the test of the mapping in the handler, the conversion of the
+/// error, and the linkage constants of the mappings (plan amendment 10). The classes are compiled against
+/// [MemberFixtures#mappingScope()], verified and audited; they are not loaded.
 class ResultBytecodeTest {
 
     private static final String SUPPORT = "be/imgn/script/internal/runtime/support/";
+    private static final String FIXTURES = "be/imgn/script/internal/semantics/MemberFixtures$";
     private static final GlobalScope GLOBALS = MemberFixtures.mappingScope();
 
     @Test
@@ -133,6 +137,93 @@ class ResultBytecodeTest {
                         .isEmpty());
     }
 
+    /// A `match` over a mapped call materialises its `Result` (milestone 4 design 7.8): the normal path stores
+    /// the value, the neutral value of the error's slot and tag 0; the handler tests the mapping, stores the
+    /// error, the neutral value of the value's slot and tag 1; both jump to one join, and an unmapped exception
+    /// traps. Only the invoke instruction is covered, and no object is allocated.
+    @Test
+    void aMatchOverAMappedCallStoresEveryScalarOnBothPaths() {
+        var code = codeOf(
+                "fn f(lookup: Lookup) -> i32 { return match lookup.parse(\"2\") { Ok(n) => n, Err(m) => m.length };"
+                        + " }");
+
+        assertThat(materialisation(code, "parse"))
+                .containsExactly(
+                        "INVOKEVIRTUAL " + FIXTURES + "Lookup.parse(Ljava/lang/String;)I",
+                        "STORE INT",
+                        "ACONST_NULL",
+                        "STORE REFERENCE",
+                        "ICONST_0",
+                        "STORE INT",
+                        "GOTO",
+                        "DUP",
+                        "LDC Lookup$parse",
+                        "SWAP",
+                        "INVOKEVIRTUAL " + SUPPORT + "ExceptionMapping.matches(Ljava/lang/Exception;)Z",
+                        "IFEQ",
+                        "INVOKESTATIC " + SUPPORT + "JavaBoundary.messageOf(Ljava/lang/Exception;)Ljava/lang/String;",
+                        "STORE REFERENCE",
+                        "ICONST_0",
+                        "STORE INT",
+                        "ICONST_1",
+                        "STORE INT",
+                        "GOTO",
+                        "INVOKESTATIC " + SUPPORT + "JavaBoundary.trap(Ljava/lang/Exception;)Ljava/lang/Exception;",
+                        "ATHROW");
+        assertThat(joinsOf(code, "parse")).hasSize(1);
+        assertThat(mappedRange(code, "parse")).singleElement().matches(element -> isInvokeOf(element, "parse"));
+        assertThat(instructions(code)).doesNotContain("NEW");
+    }
+
+    /// An `if let` over a mapped call is the same materialisation, then a test of the tag: a non-null reference value
+    /// is checked on the normal path, before its store, outside the mapped range.
+    @Test
+    void anIfLetOverAMappedCallIsTheMaterialisationThenATagTest() {
+        var code =
+                codeOf("fn f(lookup: Lookup) -> i32 { if let Err(e) = lookup.find(1) { return e.code(); } return 0; }");
+
+        assertThat(materialisation(code, "find"))
+                .containsExactly(
+                        "INVOKEVIRTUAL " + FIXTURES + "Lookup.find(I)L" + FIXTURES + "Box;",
+                        "DUP",
+                        "INVOKESTATIC " + SUPPORT + "JavaBoundary.checkReturned(Ljava/lang/Object;)V",
+                        "STORE REFERENCE",
+                        "ACONST_NULL",
+                        "STORE REFERENCE",
+                        "ICONST_0",
+                        "STORE INT",
+                        "GOTO",
+                        "DUP",
+                        "LDC Lookup$find",
+                        "SWAP",
+                        "INVOKEVIRTUAL " + SUPPORT + "ExceptionMapping.matches(Ljava/lang/Exception;)Z",
+                        "IFEQ",
+                        "CHECKCAST " + FIXTURES + "BoxException",
+                        "STORE REFERENCE",
+                        "ACONST_NULL",
+                        "STORE REFERENCE",
+                        "ICONST_1",
+                        "STORE INT",
+                        "GOTO",
+                        "INVOKESTATIC " + SUPPORT + "JavaBoundary.trap(Ljava/lang/Exception;)Ljava/lang/Exception;",
+                        "ATHROW");
+        assertThat(joinsOf(code, "find")).hasSize(1);
+        assertThat(mappedRange(code, "find")).singleElement().matches(element -> isInvokeOf(element, "find"));
+        assertThat(instructions(code)).doesNotContain("NEW");
+    }
+
+    /// When no pattern reads the error, the handler stores `null` in its slot: a `string` error's message is not
+    /// read, so the host code of `getMessage` does not run, as in milestone 3.
+    @Test
+    void anUnreadStringErrorIsNotConverted() {
+        var code = codeOf("fn f(lookup: Lookup) -> i32 { if let Ok(n) = lookup.parse(\"2\") { return n; } return 0; }");
+
+        assertThat(materialisation(code, "parse"))
+                .containsSequence("IFEQ", "POP", "ACONST_NULL", "STORE REFERENCE", "ICONST_0", "STORE INT", "ICONST_1")
+                .doesNotContain(
+                        "INVOKESTATIC " + SUPPORT + "JavaBoundary.messageOf(Ljava/lang/Exception;)Ljava/lang/String;");
+    }
+
     @Test
     void eachMappedMemberHasOneLinkageEntryNamedAfterItsClassAndName() {
         var result = compile("""
@@ -204,6 +295,54 @@ class ResultBytecodeTest {
             case StoreInstruction store -> "STORE " + store.typeKind();
             default -> instruction.opcode().name();
         };
+    }
+
+    /// Returns the instructions of the materialisation of the call of the method `name` in `code`: from its invoke
+    /// instruction to the `athrow` of its trap.
+    private static List<String> materialisation(CodeModel code, String name) {
+        var described = new ArrayList<String>();
+        for (var instruction : materialisationInstructions(code, name)) {
+            described.add(describe(instruction));
+        }
+        return described;
+    }
+
+    /// Returns the targets of the jumps of the materialisation of the call of the method `name` in `code`.
+    private static Set<Label> joinsOf(CodeModel code, String name) {
+        var targets = new HashSet<Label>();
+        for (var instruction : materialisationInstructions(code, name)) {
+            if (instruction instanceof BranchInstruction branch && branch.opcode() == Opcode.GOTO) {
+                targets.add(branch.target());
+            }
+        }
+        return targets;
+    }
+
+    private static List<Instruction> materialisationInstructions(CodeModel code, String name) {
+        var instructions = code.elementStream()
+                .filter(Instruction.class::isInstance)
+                .map(Instruction.class::cast)
+                .dropWhile(instruction -> !isInvokeOf(instruction, name))
+                .toList();
+        var end = 0;
+        while (instructions.get(end).opcode() != Opcode.ATHROW) {
+            end++;
+        }
+        return instructions.subList(0, end + 1);
+    }
+
+    /// Returns the instructions the exception-table entry that covers the call of the method `name` covers.
+    private static List<CodeElement> mappedRange(CodeModel code, String name) {
+        var elements = code.elementList();
+        return code.exceptionHandlers().stream()
+                .map(handler -> covered(elements, handler))
+                .filter(range -> range.stream().anyMatch(element -> isInvokeOf(element, name)))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static boolean isInvokeOf(CodeElement element, String name) {
+        return element instanceof InvokeInstruction invoke && invoke.name().equalsString(name);
     }
 
     /// Returns the instructions `handler` covers.

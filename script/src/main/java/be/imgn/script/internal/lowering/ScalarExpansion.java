@@ -51,6 +51,8 @@ import java.util.Map;
 /// - A block or an `if` whose value is compound assigns it to result locals ([ResultLocals], rule 7).
 /// - A `match`, and an `if` with an `if let` condition that a decision tree tests, become a lowered match
 ///   ([MatchLowering], design 7.7), whose value, compound or not, is in result locals.
+/// - A Java call that maps exceptions to results is materialised into the scalars of its `Result`
+///   ([ResultMaterialisation], design 7.8).
 final class ScalarExpansion {
 
     /// Joins a local's name and a scalar's path in the name of a scalar local, as the JVM forbids `.` in local names.
@@ -61,6 +63,7 @@ final class ScalarExpansion {
     private final ModuleVariableScalars moduleVariables;
     private final ResultLocals resultLocals;
     private final MatchLowering matches;
+    private final ResultMaterialisation materialisation;
 
     /// The initialiser functions of the compound module variables lowered so far, in declaration order.
     private final List<BoundFunction> initializers = new ArrayList<>();
@@ -74,6 +77,7 @@ final class ScalarExpansion {
         this.moduleVariables = new ModuleVariableScalars(layouts);
         this.resultLocals = new ResultLocals(this, lowerer, layouts);
         this.matches = new MatchLowering(lowerer, this, resultLocals, layouts, patterns);
+        this.materialisation = new ResultMaterialisation(lowerer, this);
     }
 
     /// Returns the lowering of `match` and `if let` (milestone 4 design 7.7), which takes their compound values
@@ -184,13 +188,24 @@ final class ScalarExpansion {
             case BoundExpression.FieldRead read -> expandFieldRead(read);
             case BoundExpression.Call call -> expandCall(call);
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
-            case BoundExpression.IfValue ifValue ->
-                MatchLowering.hasPatternMatch(ifValue.arms())
-                        ? matches.expandIfValue(ifValue)
-                        : resultLocals.expandIf(ifValue);
+            case BoundExpression.IfValue ifValue -> expandIf(ifValue);
             case BoundExpression.MatchValue match -> matches.expandValue(match);
+            case BoundExpression.JavaCall _, BoundExpression.JavaNew _ -> materialisation.expand(compound, true);
             default -> throw new IllegalStateException("not lowered: " + compound);
         };
+    }
+
+    /// Returns `call`, a mapped Java call, taken apart into the scalars of its `Result`, whose error is stored only
+    /// if `errorRead`.
+    Expansion materialise(BoundExpression call, boolean errorRead) {
+        return materialisation.expand(call, errorRead);
+    }
+
+    /// Returns the compound `if` value `ifValue` taken apart: as a lowered match when an arm matches a pattern.
+    private Expansion expandIf(BoundExpression.IfValue ifValue) {
+        return MatchLowering.hasPatternMatch(ifValue.arms())
+                ? matches.expandIfValue(ifValue)
+                : resultLocals.expandIf(ifValue);
     }
 
     /// Stores the compound `value` in the scalar places `targets` (rule 4): its prelude, then one scalar

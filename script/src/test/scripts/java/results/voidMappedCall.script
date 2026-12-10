@@ -1,0 +1,13 @@
+// A mapped method without a result gives a 'Result<(), E>': 'Ok()' matches its return, 'Err(e)' a mapped exception.
+// setup: class Quests map launch: RuleException
+let quests = new Quests(1);
+fn begin(book: Quests, step: i32) {
+    match book.launch(step) {
+        Ok() => print("launched ${step}"),
+        Err(e) => print("refused ${step}: ${e.reason()}"),
+    }
+}
+begin(quests, 2); // expect: launched 2
+begin(quests, -1); // expect: refused -1: cannot launch at -1
+begin(quests, 5); // expect: launched 5
+print(quests.launched()); // expect: 2, 5

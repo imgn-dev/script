@@ -8,8 +8,8 @@ import org.jspecify.annotations.Nullable;
 /// The results of the pattern analysis of a module or snippet, by bound node: each
 /// [be.imgn.script.internal.semantics.BoundExpression.MatchValue],
 /// [be.imgn.script.internal.semantics.BoundStatement.MatchStatement], and condition of an `if let`
-/// ([be.imgn.script.internal.semantics.BoundCondition.PatternMatch], `NonNullMatch` or `ResultMatch`). Nodes are
-/// told apart by identity, not by `equals`: two equal records written at different places are different matches.
+/// ([be.imgn.script.internal.semantics.BoundCondition.PatternMatch]). Nodes are told apart by identity, not by
+/// `equals`: two equal records written at different places are different matches.
 public final class PatternResults {
 
     private final IdentityHashMap<Object, PatternResult> results = new IdentityHashMap<>();

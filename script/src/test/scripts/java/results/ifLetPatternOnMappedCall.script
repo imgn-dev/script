@@ -1,4 +1,13 @@
-// Over a mapped call, 'if let' binds only 'Ok' or 'Err' around a name or '_': any other pattern is not supported
-// until mapped calls can be used as values.
+// Over a mapped call, 'if let' takes any pattern of its 'Result', a literal inside 'Ok' included.
 // setup: class Quests map parse: BadInputException
-if let Ok(5) = Quests.parse("5") { } // expect error E0246: this pattern is not supported until milestone 4
+if let Ok(5) = Quests.parse("5") {
+    print("five"); // expect: five
+}
+if let Ok(5) = Quests.parse("6") {
+    print("five");
+} else {
+    print("not five"); // expect: not five
+}
+if let Ok(1..=9) | Err(_) = Quests.parse("x") {
+    print("a digit or no number"); // expect: a digit or no number
+}

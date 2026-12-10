@@ -1,6 +1,5 @@
 package be.imgn.script.internal.semantics;
 
-import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.syntax.Expression;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,9 +32,6 @@ final class MatchBinder {
     /// has type `never`.
     BoundExpression bindValue(Expression.MatchExpression match, @Nullable Type expected) {
         var scrutinee = bindScrutinee(match);
-        if (scrutinee == null) {
-            return new BoundExpression.ErrorExpression(match.span());
-        }
         var heads = bindHeads(match.arms(), scrutinee.type());
         var bodies = expressions.bindBranches(new ArmBodies(match.arms(), heads), expected);
         var type = bodies.isEmpty() ? NeverType.NEVER : expressions.commonType(bodies, MATCH_KEYWORD, MATCH_PARTS);
@@ -49,10 +45,6 @@ final class MatchBinder {
     /// unreachable, as the blocks of an `if` are after such a condition.
     BoundStatement bindStatement(Expression.MatchExpression match) {
         var scrutinee = bindScrutinee(match);
-        if (scrutinee == null) {
-            return new BoundStatement.ExpressionStatement(
-                    new BoundExpression.ErrorExpression(match.span()), match.span());
-        }
         var reachable = context.reachable();
         try {
             if (!ExpressionCompletion.completesNormally(scrutinee)) {
@@ -72,18 +64,10 @@ final class MatchBinder {
     }
 
     /// Binds the scrutinee of `match`, which must have a value. A call that maps exceptions to results is a valid
-    /// scrutinee (not E0248), but its patterns are not bound until such calls are lowered as values: each arm's
-    /// pattern is reported (E0246), and `null` returned.
-    private @Nullable BoundExpression bindScrutinee(Expression.MatchExpression match) {
+    /// scrutinee (not E0248), whose `Result` the arms match (milestone 4 design 3.3).
+    private BoundExpression bindScrutinee(Expression.MatchExpression match) {
         var scrutinee = expressions.bindScrutinee(match.scrutinee());
-        if (MappedCalls.isMappedCall(scrutinee)) {
-            for (var arm : match.arms()) {
-                context.report(
-                        DiagnosticCode.PATTERN_NOT_SUPPORTED, arm.pattern().span());
-            }
-            return null;
-        }
-        return context.requireValue(scrutinee);
+        return MappedCalls.isMappedCall(scrutinee) ? scrutinee : context.requireValue(scrutinee);
     }
 
     /// Binds the pattern and the guard of each arm, against a scrutinee of type `scrutineeType`.

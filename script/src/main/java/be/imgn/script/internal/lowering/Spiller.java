@@ -172,7 +172,20 @@ final class Spiller {
             }
             case BoundStatement.RegisterWrite write -> List.of(write);
             case BoundStatement.LoweredMatch match -> List.of(lowerMatch(match));
+            case BoundStatement.MaterialisedCall call -> lowerMaterialisedCall(call);
         };
+    }
+
+    /// A materialised call is a statement, so the call itself runs on an empty stack; what its operands spill comes
+    /// first.
+    private static List<BoundStatement> lowerMaterialisedCall(BoundStatement.MaterialisedCall call) {
+        var spilled = spill(call.call(), true);
+        var statements = new ArrayList<>(spilled.statements());
+        if (Completion.endsNormally(statements)) {
+            statements.add(new BoundStatement.MaterialisedCall(
+                    spilled.residual(), call.targets(), call.errorRead(), call.span()));
+        }
+        return statements;
     }
 
     /// A lowered `match` has its scrutinee in locals already: its guards and its blocks are evaluation points of

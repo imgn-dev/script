@@ -1,0 +1,18 @@
+// Inside 'Ok', a name matches every value of its position, 'null' included (milestone 4 design 4.3): over a nullable
+// result, 'if let Ok(x)' binds a 'string?', and a 'match' tells 'null' apart with 'Ok(null)'.
+// setup: class Quests map lookup: GameException
+let quests = new Quests(1);
+if let Ok(quest) = quests.lookup("nobody") {
+    print(quest == null); // expect: true
+}
+fn describe(book: Quests, name: string) -> string {
+    return match book.lookup(name) {
+        Ok(null) => "no quest",
+        Ok(string quest) => quest,
+        Err(error) => "error: ${error.reason()}",
+    };
+}
+print(describe(quests, "dragon")); // expect: quest dragon
+print(describe(quests, "nobody")); // expect: no quest
+print(describe(quests, "king")); // expect: error: the king is not a quest
+print(describe(quests, "")); // expect: error: a quest has a name

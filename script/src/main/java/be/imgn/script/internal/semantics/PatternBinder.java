@@ -549,7 +549,7 @@ final class PatternBinder {
     /// Returns a variable of the error type for each name that `pattern`, which has an error, would bind, once each,
     /// in written order: a name that may be declared, neither a predeclared name nor a type of the module, and
     /// not a built-in variant. It walks the syntax with an explicit stack rather than by recursion.
-    List<LocalVariable> erroneousBindings(Pattern pattern) {
+    private List<LocalVariable> erroneousBindings(Pattern pattern) {
         var variables = new LinkedHashMap<String, LocalVariable>();
         var pending = new ArrayDeque<Pattern>();
         pending.push(pattern);

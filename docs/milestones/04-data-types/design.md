@@ -1067,8 +1067,10 @@ Lj:
 The mapped range covers the invoke instruction only, as in M3. A non-null result is checked (`checkReturned`) on the
 normal path before its stores. When `T` is a record type (8.2), the accessor calls that take the result apart come
 after `Le`, each a Java call with its own unmapped handler: an exception from an accessor traps, it never becomes an
-`Err`. `if let Ok(x) = call` is this, then a tag test; the JIT removes the stores the test makes dead. M3's special
-emission of a `Result` arm (`ControlFlowEmitter.emitResultArm`) is replaced by this one path.
+`Err`. `if let Ok(x) = call` is this, then a tag test; the JIT removes the stores the test makes dead. When no
+pattern tests or binds the error, the handler stores `null` in its slot instead of converting the exception, so a
+`string` error's message is read only for a pattern that reads it, as in M3 (13.3). M3's special emission of a
+`Result` arm (`ControlFlowEmitter.emitResultArm`) is replaced by this one path.
 
 ### 7.9 Vectors
 

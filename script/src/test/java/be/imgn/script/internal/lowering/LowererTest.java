@@ -17,6 +17,7 @@ import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
@@ -25,6 +26,8 @@ import be.imgn.script.internal.syntax.SourceText;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class LowererTest {
 
@@ -611,6 +614,71 @@ class LowererTest {
         assertThat(match.completesNormally()).isFalse();
     }
 
+    /// A mapped call used as a scrutinee is materialised into hidden locals, one per scalar of its `Result`'s
+    /// layout (milestone 4 design 7.8), which the lowered match reads directly; the spilling leaves the
+    /// materialised call a statement of the function's body, where the stack is empty.
+    @Test
+    void aMatchOverAMappedCallMaterialisesItsResultIntoHiddenLocals() {
+        var statements = lower(
+                        "fn f(lookup: Lookup) -> i32 { return match lookup.parse(\"1\") { Ok(n) => n, Err(_) => 0 }; }",
+                        MemberFixtures.mappingScope())
+                .functions()
+                .getLast()
+                .body()
+                .statements();
+
+        var materialised = statements.stream()
+                .filter(BoundStatement.MaterialisedCall.class::isInstance)
+                .map(BoundStatement.MaterialisedCall.class::cast)
+                .findFirst()
+                .orElseThrow();
+        assertThat(materialised.targets())
+                .extracting(LocalVariable::name, LocalVariable::kind)
+                .containsExactly(
+                        tuple("result$tag", LocalVariable.LocalKind.HIDDEN),
+                        tuple("result$int0", LocalVariable.LocalKind.HIDDEN),
+                        tuple("result$ref0", LocalVariable.LocalKind.HIDDEN));
+        assertThat(materialised.mapping().name()).isEqualTo("Lookup$parse");
+        assertThat(loweredMatchIn(statements).scrutinee()).containsExactlyElementsOf(materialised.targets());
+    }
+
+    /// The error of a materialised call is stored only when a pattern tests or binds it.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Ok(n) => n, Err(_) => 0; false",
+                "Ok(n) => n, Err(message) => message.length; true",
+                "Ok(n) => n, Err(\"x\") => 1, Err(_) => 0; true",
+                "Ok(_) | Err(_) => 0; false"
+            })
+    void aMaterialisedCallStoresItsErrorOnlyWhenAPatternReadsIt(String arms, boolean errorRead) {
+        var statements = lower(
+                        "fn f(lookup: Lookup) -> i32 { return match lookup.parse(\"1\") { " + arms + " }; }",
+                        MemberFixtures.mappingScope())
+                .functions()
+                .getLast()
+                .body()
+                .statements();
+
+        assertThat(statements)
+                .filteredOn(BoundStatement.MaterialisedCall.class::isInstance)
+                .singleElement()
+                .extracting(statement -> ((BoundStatement.MaterialisedCall) statement).errorRead())
+                .isEqualTo(errorRead);
+    }
+
+    /// Only a Java call or construction with an exception mapping can be materialised.
+    @Test
+    void aMaterialisedCallIsAMappedJavaCall() {
+        var span = SourceSpan.emptyAt(0);
+        var literal = new BoundExpression.IntegerLiteral(1, span);
+
+        assertThatThrownBy(() -> new BoundStatement.MaterialisedCall(literal, List.of(), true, span))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("not a mapped Java call: ");
+    }
+
     @Test
     void aSwitchNeedsAtLeastTwoCases() {
         var span = SourceSpan.emptyAt(0);
@@ -656,10 +724,13 @@ class LowererTest {
     }
 
     private static BoundModule lower(String text) {
+        return lower(text, GlobalScope.EMPTY);
+    }
+
+    private static BoundModule lower(String text, GlobalScope globals) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
-        var module =
-                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         // Unreachable code is a warning, which some cases have on purpose.
         assertThat(bag.hasErrors()).isFalse();
         return Lowerer.lower(module);

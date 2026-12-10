@@ -88,7 +88,8 @@ final class EmissionOperands {
             case BoundExpression.HostFunctionCall call ->
                 new BoundExpression.HostFunctionCall(call.path(), call.signature(), operands, call.span());
             case BoundExpression.JavaNew construction ->
-                new BoundExpression.JavaNew(construction.constructor(), operands, construction.span());
+                new BoundExpression.JavaNew(
+                        construction.constructor(), operands, construction.mapping(), construction.span());
             case BoundExpression.JavaCall call -> withOperands(call, operands);
         };
     }
@@ -96,10 +97,16 @@ final class EmissionOperands {
     /// Returns `call` with `operands`: its receiver first, if it has one, then its arguments.
     private static BoundExpression withOperands(BoundExpression.JavaCall call, List<BoundExpression> operands) {
         if (call.receiver() == null) {
-            return new BoundExpression.JavaCall(call.method(), null, operands, call.nameSpan(), call.span());
+            return new BoundExpression.JavaCall(
+                    call.method(), null, operands, call.mapping(), call.nameSpan(), call.span());
         }
         return new BoundExpression.JavaCall(
-                call.method(), operands.getFirst(), operands.subList(1, operands.size()), call.nameSpan(), call.span());
+                call.method(),
+                operands.getFirst(),
+                operands.subList(1, operands.size()),
+                call.mapping(),
+                call.nameSpan(),
+                call.span());
     }
 
     private static IllegalStateException notAnOperation(BoundExpression expression) {

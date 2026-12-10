@@ -1014,8 +1014,9 @@ class CheckerTest {
                 .containsExactly(tuple("E0201", "unknown name 'missing'"));
     }
 
-    /// `if let Ok(x) = r` over a stored `Result` is a general pattern match; over a mapped call, it keeps milestone
-    /// 3's test of the call's outcome. A name over a nullable value keeps milestone 3's test for `null`.
+    /// `if let Ok(x) = r` is a pattern match, over a stored `Result` as over a mapped call, whose `Ok` matches the
+    /// call's outcome; a name over a nullable value matches only a non-null value, which it binds without `?`
+    /// (milestone 4 design 4.3).
     @Test
     void anIfLetKeepsMilestoneThreesFormsByMeaning() {
         var module = check("""
@@ -1028,19 +1029,27 @@ class CheckerTest {
 
         assertThat(diagnostics).isEmpty();
         var conditions = module.functions().getFirst().body().statements().stream()
-                .map(statement ->
+                .map(statement -> (BoundCondition.PatternMatch)
                         ((BoundStatement.If) statement).arms().getFirst().condition())
                 .toList();
-        var patternMatch = (BoundCondition.PatternMatch) conditions.getFirst();
-        var okPattern = (BoundPattern.Variant) patternMatch.pattern();
+        var okPattern = (BoundPattern.Variant) conditions.getFirst().pattern();
         assertThat(okPattern.type()).isEqualTo(new ResultType(BuiltinType.I32, BuiltinType.STRING));
         assertThat(okPattern.tag()).isEqualTo(BuiltinVariants.OK_TAG);
-        assertThat(patternMatch.bindings()).singleElement().satisfies(binding -> {
+        assertThat(conditions.getFirst().bindings()).singleElement().satisfies(binding -> {
             assertThat(binding.name()).isEqualTo("x");
             assertThat(binding.type()).isEqualTo(BuiltinType.I32);
         });
-        assertThat(conditions.get(1)).isInstanceOf(BoundCondition.ResultMatch.class);
-        assertThat(conditions.get(2)).isInstanceOf(BoundCondition.NonNullMatch.class);
+        var outcome = (BoundPattern.Variant) conditions.get(1).pattern();
+        assertThat(outcome.type()).isEqualTo(conditions.get(1).head().type());
+        assertThat(outcome.tag()).isEqualTo(BuiltinVariants.OK_TAG);
+        assertThat(conditions.get(1).bindings())
+                .singleElement()
+                .extracting(LocalVariable::name)
+                .isEqualTo("found");
+        var nonNull = (BoundPattern.Binding) conditions.get(2).pattern();
+        assertThat(nonNull.nonNull()).isTrue();
+        assertThat(nonNull.local().type())
+                .isEqualTo(NullableType.nonNullBase(conditions.get(2).head().type()));
     }
 
     /// The variables an `if let` pattern binds are in scope in its arm's block only.
@@ -1077,7 +1086,7 @@ class CheckerTest {
         var results = module.patterns();
         assertThat(results.nodes())
                 .extracting(node -> node.getClass().getSimpleName())
-                .containsExactly("MatchValue", "PatternMatch", "NonNullMatch", "MatchValue", "MatchValue");
+                .containsExactly("MatchValue", "PatternMatch", "PatternMatch", "MatchValue", "MatchValue");
         assertThat(results.nodes())
                 .allSatisfy(node ->
                         assertThat(requireNonNull(results.get(node)).checked()).isTrue());

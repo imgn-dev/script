@@ -1552,8 +1552,9 @@ every `if let` pattern over mapped calls with it (the E0246 files `java/results/
 
 - `internal.lowering.ResultMaterialisation` (new), part of the lowering walk (pipeline section): a mapped call whose
   value is used (a scrutinee, here) is lowered to the value block `{ MaterialisedCall(call, $r…); $r }`, where the
-  lowered-only statement `MaterialisedCall(BoundExpression call, List<LocalVariable> targets, SourceSpan span)` stores
-  the `Result`'s scalars into the hidden locals `$r…`. The Spiller (step 19) treats a `MaterialisedCall` as its needy
+  lowered-only statement `MaterialisedCall(BoundExpression call, List<LocalVariable> targets, boolean errorRead,
+  SourceSpan span)` stores the `Result`'s scalars into the hidden locals `$r…`; the error only when the decision tree
+  tests or binds it (amendment 20). The Spiller (step 19) treats a `MaterialisedCall` as its needy
   node and moves it out of value blocks to its evaluation point, so it always runs on an empty stack.
 - `internal.codegen.JavaEmitter.emitMaterialised` (new): 7.8's sequence. Normal path: `checkReturned` on a non-null
   reference result, then stores of the value's slots, `0`/`0.0f`/`null` into the error's slots, tag `0`; handler:
@@ -1575,7 +1576,8 @@ every `if let` pattern over mapped calls with it (the E0246 files `java/results/
 
 - `ResultBytecodeTest`: 7.8's listing for `if let` and `match` (stores on both paths, one join, the mapped range on the
   invoke only, no `new`).
-- `BoundConditionTest`: updated for the removed nodes (its `ResultMatch` constructor cases are deleted with the node).
+- `BoundConditionTest`: deleted with the removed nodes (it only tested `ResultMatch`'s constructor); `LowererTest` tests
+  the `MaterialisedCall` (amendment 20).
 - `EmitterTest` (the `if let` chains around line 164) and `ModuleSizeCheckTest`: M3's `if let` forms are now
   `PatternMatch`es lowered as in step 16 (an `if let` value with a result local), so the bytecode shapes and weights
   they assert may change; each changed expectation is checked against design 7.7 and 7.11, not copied from the new
@@ -3096,3 +3098,41 @@ every value form.
       `var` receiver that the value reassigns (a call cannot be assigned through, E0107), showing that the receiver
       is read first; `java/construction/newArgumentWithControlFlow`'s header no longer says an `if let` over a
       mapped call cannot be an argument.
+20. **Mapped calls as `Result` values (step 20).**
+    - **The mapping on the call.** `BoundExpression.JavaCall` and `JavaNew` carry the linkage constant of their
+      member's exception mapping (`MappingConstant`, `null` when it maps none), which `JavaMemberBinder` sets and the
+      lowering keeps, so that `MaterialisedCall.mapping()` and the emitter find it on the call itself.
+    - **The value block is an `Expansion`.** `ResultMaterialisation` returns the materialisation as the prelude of an
+      `Expansion` whose scalars are the reads of the hidden locals `result$…`, the form `ScalarExpansion` gives every
+      compound value; `MatchLowering` reads those locals directly as the scrutinee's. `MaterialisedCall` checks that
+      its call is a mapped Java call of a `Result` type; `Spiller` spills its call as `top`.
+    - **An unread error is not converted.** `MaterialisedCall` has a component `errorRead`: when the decision tree
+      neither tests nor binds anything inside `Err` (nor binds the whole `Result`), the handler pops the exception and
+      stores `null` in the error's slot. Design 7.8 converted the error on every failed call, which would read a
+      `string` error's message under `if let Ok(_)` and break `java/results/unreadableMessageTraps` (an M3 file that
+      13.3 keeps unchanged): its `Ok(_)` arm drops a message whose `getMessage` throws. Design 7.8 now says so;
+      `DecisionTree` gains the sealed sub-interface `Test` (every inner node, with its `occurrence()`), which
+      `ResultMaterialisation.readsError` walks. New tests: `ResultBytecodeTest.anUnreadStringErrorIsNotConverted`,
+      `LowererTest.aMaterialisedCallStoresItsErrorOnlyWhenAPatternReadsIt` and the script
+      `java/results/unreadErrorIsNotConverted`.
+    - **Size estimate.** `ModuleSizeCheck` drops M3's `if let` allowances (`IF_LET_ALLOWANCE` and the arm and binding
+      counts): an `if let` is now a lowered match with step 16's weights, plus `MAPPED_HANDLER_ALLOWANCE` and
+      `MATERIALISED_SCALAR_BYTES` (12, covering the 10 bytes of a scalar's neutral push or tag and store on both
+      paths) per target for a `MaterialisedCall`, whose targets it counts as declared slots and whose mapping
+      constant, `ExceptionMapping` class and error class it counts in the constant pool. The estimate of an `if let`
+      over a mapped call is now several hundred bytes, against about 70 emitted, so the functions of 100 and 120 such
+      `if let`s in `CompilerLimitsTest.mappedHandlersCountInTheSizeOfTheCode` and
+      `ModuleSizeCheckTest.theEstimateCoversTheConstantPoolOfIfLetOverResults` exceeded the method budget: the first
+      now has 60, the second 20 functions of 6, each keeping what it tests (a statement of thousands still gets
+      E0209; the estimate still covers the constant pool).
+    - **Changed expectations.** `EmitterTest.ifLetChainsVerifyAndFreeTheirSlotsAfterTheChain` (renamed): a lowered
+      match declares an arm's bindings for its whole tree, `otherwise` included, so an `else if let` arm's binding
+      takes the next slot and both are freed after the chain; a `let` scrutinee is read without a hidden local. Its
+      slots are now `0, 1, 2, 3, 2, 1`. `SpillingTest`: an `if let` value is the read of its result local once its
+      statements are spilled, so it needs no `spilled` local (0 instead of 3, and 2 instead of 4). `DecisionTreeTest`:
+      M3's `if let` forms get a tree. `CheckerTest`: M3's forms are `PatternMatch`es (a name on `T?` a non-null
+      `Binding`, `Ok(p)` a `Variant`), and the source-order test lists `PatternMatch` for them.
+    - **Removed.** `BoundCondition.binding()` with the two nodes; `PatternBinder.erroneousBindings` becomes private, its
+      only other caller gone with E0246. `BoundConditionTest` only tested `ResultMatch`'s constructor and is deleted.
+    - **Java `long` results.** A mapped member returning a Java primitive without a script type cannot occur: the
+      engine rejects its mapping when the class is declared, so a materialised `Result` always has a layout.

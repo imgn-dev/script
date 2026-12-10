@@ -1,0 +1,12 @@
+// A 'string' error is the exception's message, read only when a pattern tests or binds it: a 'match' whose 'Err' arm
+// ignores the error runs, even when the message cannot be read, and one that binds it traps at the call.
+// setup: class Quests map riddle: GarbledException
+let quests = new Quests(1);
+match quests.riddle("") {
+    Ok(riddle) => print(riddle),
+    Err(_) => print("no riddle"), // expect: no riddle
+}
+match quests.riddle("") { // expect trap: java exception
+    Ok(riddle) => print(riddle),
+    Err(message) => print(message),
+}

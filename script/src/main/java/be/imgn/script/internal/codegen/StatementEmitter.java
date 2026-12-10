@@ -85,6 +85,7 @@ final class StatementEmitter {
             case BoundStatement.ScalarAssignment assignment -> emitScalarAssignment(assignment);
             case BoundStatement.RegisterWrite write -> expressions.registers().emitWrite(write);
             case BoundStatement.LoweredMatch match -> matches.emit(match);
+            case BoundStatement.MaterialisedCall call -> expressions.java().emitMaterialised(call);
         }
     }
 

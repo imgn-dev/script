@@ -244,8 +244,8 @@ class SpillingTest {
         assertThat(printed).containsExactlyElementsOf(expected);
     }
 
-    /// Pure operands, a literal and reads of a `let` variable and of parameters, stay in place: only each `if let`
-    /// is held in a hidden local.
+    /// Pure operands, a literal and reads of a `let` variable and of parameters, stay in place, and so does each `if
+    /// let`, whose value is the read of its result local once its statements are spilled: nothing is held.
     @Test
     void pureOperandsAreNotHeldInHiddenLocals() {
         var module = lower("""
@@ -257,11 +257,11 @@ class SpillingTest {
                 }
                 """);
 
-        assertThat(spilledLocals(module)).isEqualTo(3);
+        assertThat(spilledLocals(module)).isZero();
     }
 
     /// An operand that is not pure, before the operand that spills, is held: a `var` that the spilled code may
-    /// assign, and a call.
+    /// assign, and a call. The `if let` after it is the read of its result local, which needs no holding.
     @Test
     void operandsThatAreNotPureAreHeldInHiddenLocals() {
         var module = lower("""
@@ -273,7 +273,7 @@ class SpillingTest {
                 }
                 """);
 
-        assertThat(spilledLocals(module)).isEqualTo(4);
+        assertThat(spilledLocals(module)).isEqualTo(2);
     }
 
     /// A loop whose condition spills becomes a loop without a condition, whose body starts with the spilled

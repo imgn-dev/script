@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Instruction;
@@ -130,6 +131,24 @@ class NoAllocationTest {
             print(step(Some(Vec { x: 1.0, y: 0.0 })));
             """;
 
+    /// Mapped Java calls matched as `Result` values (milestone 4 design 7.8): their scalars are written by the call's
+    /// normal path and handler, without a `Result` object.
+    private static final String MAPPED_CALL_MODULE = """
+            fn step(lookup: Lookup) -> i32 {
+                let parsed = match lookup.parse("1") { Ok(n) => n, Err(_) => 0 };
+                return parsed + if let Ok(box) = lookup.find(2) { box.size } else { 0 };
+            }
+            """;
+
+    @Test
+    void mappedCallCodeAllocatesNothing() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(MAPPED_CALL_MODULE, MemberFixtures.mappingScope(), methods);
+
+        assertThat(methods).contains("step");
+        assertThat(allocations).isEmpty();
+    }
+
     @Test
     void structCodeAllocatesNothing() {
         var methods = new ArrayList<String>();
@@ -168,7 +187,13 @@ class NoAllocationTest {
 
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.
     private static List<String> allocationsOf(String module, List<String> methods) {
-        var result = Compiler.compile(Source.of("game.script", module), "game", GlobalScope.EMPTY);
+        return allocationsOf(module, GlobalScope.EMPTY, methods);
+    }
+
+    /// Compiles `module` against `globals` and returns the allocations of its methods, whose names it adds to
+    /// `methods`.
+    private static List<String> allocationsOf(String module, GlobalScope globals, List<String> methods) {
+        var result = Compiler.compile(Source.of("game.script", module), "game", globals);
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         var allocations = new ArrayList<String>();
         for (var compiled : result.classes()) {

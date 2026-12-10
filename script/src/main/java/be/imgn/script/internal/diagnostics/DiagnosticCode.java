@@ -82,7 +82,6 @@ public enum DiagnosticCode {
     NULLABLE_RECEIVER("E0243", "'%s' may be null; check it with 'if let' before using its members"),
     AMBIGUOUS_CALL("E0244", "call of '%s' is ambiguous: both %s and %s apply"),
     JAVA_PRIMITIVE_VALUE("E0245", "a Java '%s' is not a script type; convert it with %s"),
-    PATTERN_NOT_SUPPORTED("E0246", "this pattern is not supported until milestone 4"),
     IF_LET_ALWAYS_MATCHES("E0247", "'if let' needs a pattern that can fail; this one matches every value of type '%s'"),
     RESULT_NOT_MATCHED("E0248", "the result of '%s' must be matched with 'if let'; it can fail with %s"),
     ARGUMENT_FORM_MISPLACED(

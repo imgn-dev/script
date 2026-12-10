@@ -25,6 +25,13 @@ public sealed interface DecisionTree {
     /// Returns the trees this node goes on with, in the order of its branches; none for a leaf.
     List<DecisionTree> children();
 
+    /// An inner node, which tests the value at an occurrence of the scrutinee.
+    sealed interface Test extends DecisionTree {
+
+        /// Returns the position in the scrutinee of the value this node tests.
+        Occurrence occurrence();
+    }
+
     /// Switches on the tag of the sum type, `Option` or `Result` at `occurrence`.
     ///
     /// @param cases a case per tag that some row matches, in ascending tag order
@@ -33,7 +40,7 @@ public sealed interface DecisionTree {
     record TagSwitch(
             Occurrence occurrence,
             List<Case> cases,
-            @Nullable DecisionTree otherwise) implements DecisionTree {
+            @Nullable DecisionTree otherwise) implements Test {
 
         public TagSwitch {
             cases = List.copyOf(cases);
@@ -63,7 +70,7 @@ public sealed interface DecisionTree {
     /// @param cases the tree for each literal
     /// @param otherwise the tree for every other value
     record IntSwitch(Occurrence occurrence, SortedMap<Integer, DecisionTree> cases, DecisionTree otherwise)
-            implements DecisionTree {
+            implements Test {
 
         public IntSwitch {
             cases = Collections.unmodifiableSortedMap(new TreeMap<>(cases));
@@ -81,7 +88,7 @@ public sealed interface DecisionTree {
     /// `i32.min` or `i32.max` needs no comparison: the builder orders the tests of a column of ranges as a binary
     /// search over its disjoint intervals, each test bounded on one side only.
     record IntRangeTest(Occurrence occurrence, int low, int high, DecisionTree inside, DecisionTree outside)
-            implements DecisionTree {
+            implements Test {
 
         @Override
         public List<DecisionTree> children() {
@@ -90,7 +97,7 @@ public sealed interface DecisionTree {
     }
 
     /// Tests the `bool` at `occurrence`.
-    record BoolTest(Occurrence occurrence, DecisionTree whenTrue, DecisionTree whenFalse) implements DecisionTree {
+    record BoolTest(Occurrence occurrence, DecisionTree whenTrue, DecisionTree whenFalse) implements Test {
 
         @Override
         public List<DecisionTree> children() {
@@ -99,8 +106,7 @@ public sealed interface DecisionTree {
     }
 
     /// Tests the `f32` at `occurrence` against a literal or a range.
-    record FloatTest(Occurrence occurrence, FloatCheck check, DecisionTree yes, DecisionTree no)
-            implements DecisionTree {
+    record FloatTest(Occurrence occurrence, FloatCheck check, DecisionTree yes, DecisionTree no) implements Test {
 
         @Override
         public List<DecisionTree> children() {
@@ -113,7 +119,7 @@ public sealed interface DecisionTree {
     /// @param cases the tree for each literal of the column, in the order of the rows
     /// @param otherwise the tree for every other string, in which the column's ranges are still to be tested
     record StringSwitch(Occurrence occurrence, SequencedMap<String, DecisionTree> cases, DecisionTree otherwise)
-            implements DecisionTree {
+            implements Test {
 
         public StringSwitch {
             cases = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(cases));
@@ -137,7 +143,7 @@ public sealed interface DecisionTree {
             boolean inclusive,
             DecisionTree inside,
             DecisionTree outside)
-            implements DecisionTree {
+            implements Test {
 
         @Override
         public List<DecisionTree> children() {
@@ -146,7 +152,7 @@ public sealed interface DecisionTree {
     }
 
     /// Tests whether the value at `occurrence`, of a nullable type, is `null`.
-    record NullTest(Occurrence occurrence, DecisionTree whenNull, DecisionTree otherwise) implements DecisionTree {
+    record NullTest(Occurrence occurrence, DecisionTree whenNull, DecisionTree otherwise) implements Test {
 
         @Override
         public List<DecisionTree> children() {
@@ -155,8 +161,7 @@ public sealed interface DecisionTree {
     }
 
     /// Tests whether the non-null value at `occurrence` is an instance of `type` (`instanceof`).
-    record TypeTest(Occurrence occurrence, DeclaredClass type, DecisionTree yes, DecisionTree no)
-            implements DecisionTree {
+    record TypeTest(Occurrence occurrence, DeclaredClass type, DecisionTree yes, DecisionTree no) implements Test {
 
         @Override
         public List<DecisionTree> children() {
@@ -166,7 +171,7 @@ public sealed interface DecisionTree {
 
     /// Tests whether the value at `occurrence` is the constant `constant` of the Java enum `enumClass`.
     record EnumTest(Occurrence occurrence, DeclaredClass enumClass, String constant, DecisionTree yes, DecisionTree no)
-            implements DecisionTree {
+            implements Test {
 
         @Override
         public List<DecisionTree> children() {

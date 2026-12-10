@@ -5,6 +5,7 @@ import be.imgn.script.internal.java.ClassModel;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMember;
+import be.imgn.script.internal.java.JavaMethod;
 import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import java.lang.reflect.Modifier;
@@ -57,7 +58,8 @@ final class JavaMemberBinder {
             context.report(DiagnosticCode.NOT_CONSTRUCTIBLE, expression.typeSpan(), type.displayName(), reason);
             return new BoundExpression.ErrorExpression(expression.span());
         }
-        var constructors = context.javaClasses().model(declaredClass).constructors();
+        var model = context.javaClasses().model(declaredClass);
+        var constructors = model.constructors();
         if (constructors.isEmpty()) {
             var reason = whyNotConstructible(declaredClass.javaClass());
             context.report(DiagnosticCode.NOT_CONSTRUCTIBLE, expression.typeSpan(), declaredClass.scriptName(), reason);
@@ -67,7 +69,11 @@ final class JavaMemberBinder {
         var selected = callArguments.select(name, constructors, arguments, expression.span());
         return selected == null
                 ? new BoundExpression.ErrorExpression(expression.span())
-                : new BoundExpression.JavaNew(selected.method(), selected.arguments(), expression.span());
+                : new BoundExpression.JavaNew(
+                        selected.method(),
+                        selected.arguments(),
+                        mappingOf(selected.method(), model),
+                        expression.span());
     }
 
     /// Binds `receiver.name` used as a value, where the receiver is of a declared class or nullable type: the read
@@ -114,7 +120,12 @@ final class JavaMemberBinder {
         return selected == null
                 ? new BoundExpression.ErrorExpression(call.span())
                 : new BoundExpression.JavaCall(
-                        selected.method(), receiver, selected.arguments(), access.nameSpan(), call.span());
+                        selected.method(),
+                        receiver,
+                        selected.arguments(),
+                        mappingOf(selected.method(), model),
+                        access.nameSpan(),
+                        call.span());
     }
 
     /// Binds `Type.name` used as a value, where `Type` names the declared class `declaredClass`: the read of a
@@ -153,7 +164,14 @@ final class JavaMemberBinder {
         return selected == null
                 ? new BoundExpression.ErrorExpression(call.span())
                 : new BoundExpression.JavaCall(
-                        selected.method(), null, selected.arguments(), access.nameSpan(), call.span());
+                        selected.method(),
+                        null,
+                        selected.arguments(),
+                        mappingOf(
+                                selected.method(),
+                                context.javaClasses().model(selected.method().declaringClass())),
+                        access.nameSpan(),
+                        call.span());
     }
 
     /// Returns the instance field `access` names on `receiver`, a value of a declared class or nullable type, as the
@@ -252,6 +270,12 @@ final class JavaMemberBinder {
             }
             default -> null;
         };
+    }
+
+    /// Returns the linkage constant of the exception mapping of `member`, seen through the class of `model` (the
+    /// receiver's class, or the class that declares a static method or a constructor), or `null` if it maps none.
+    private static @Nullable MappingConstant mappingOf(JavaMethod member, ClassModel model) {
+        return member.exceptionMapping() == null ? null : MappedCalls.constantOf(member, model);
     }
 
     /// Reports a member that cannot be called: a field, whose value cannot be called (E0208), or nothing (E0230).

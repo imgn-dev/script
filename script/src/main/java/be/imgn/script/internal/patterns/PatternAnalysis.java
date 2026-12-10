@@ -10,8 +10,6 @@ import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundPattern;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
-import be.imgn.script.internal.semantics.BuiltinVariants;
-import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,9 +21,7 @@ import java.util.List;
 /// - W0004 on each arm, or top-level alternative, that no value can reach: its pattern is not useful against the
 ///   unguarded arms before it and the alternatives before it in its arm;
 /// - E0269 on a `match` that misses a value, the witness of the true wildcard after its unguarded arms;
-/// - E0247 on an `if let` whose pattern cannot fail: the true wildcard is not useful after it. Milestone 3's
-///   conditions are read as their patterns: a name on the scrutinee (`NonNullMatch`), `Ok(_)` or `Err(_)`
-///   (`ResultMatch`);
+/// - E0247 on an `if let` whose pattern cannot fail: the true wildcard is not useful after it;
 /// - E0276 on the scrutinee of a match past its budget, and once at the match past the module's budget, after which
 ///   no match is checked ([PatternBudget]).
 ///
@@ -124,19 +120,6 @@ public final class PatternAnalysis {
                 case BoundCondition.PatternMatch match ->
                     sites.add(new IfLetSite(
                             match, head, match.pattern(), match.span().start()));
-                case BoundCondition.NonNullMatch _ -> {
-                    // `if let name = head`: a name, at the top of the pattern.
-                    var name = new BoundPattern.Wildcard(head.type() instanceof NullableType, head.span());
-                    sites.add(new IfLetSite(condition, head, name, head.span().start()));
-                }
-                case BoundCondition.ResultMatch match -> {
-                    var tag = match.variant() == BoundCondition.ResultVariant.OK
-                            ? BuiltinVariants.OK_TAG
-                            : BuiltinVariants.ERR_TAG;
-                    var outcome = new BoundPattern.Variant(head.type(), tag, List.of(PatternHeads.ANY), head.span());
-                    sites.add(
-                            new IfLetSite(condition, head, outcome, head.span().start()));
-                }
             }
         }
     }

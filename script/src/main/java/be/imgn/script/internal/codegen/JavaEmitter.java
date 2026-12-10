@@ -3,11 +3,13 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.java.JavaMember;
 import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.layout.Layout;
+import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.runtime.CompilerRuntime;
-import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.MappingConstant;
 import be.imgn.script.internal.semantics.NullableType;
@@ -16,6 +18,7 @@ import be.imgn.script.internal.semantics.Type;
 import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDesc;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -30,8 +33,8 @@ import org.jspecify.annotations.Nullable;
 /// null check of design 7.4. Each method and constructor call has its own exception-table entry, covering exactly
 /// its invoke instruction and catching `Exception`, whose handler, emitted after the normal path and jumped over,
 /// throws the trap `JavaBoundary.trap` returns (design 7.5); it is under the call's line, as is the call itself. The
-/// handler of a call that maps exceptions to results, the scrutinee of an `if let`, first tests the exception
-/// against the member's mapping, and resumes at the arm or after it when the exception is mapped.
+/// handler of a call that maps exceptions to results first tests the exception against the member's mapping, and
+/// when it is mapped, materialises the `Result` as the normal path does (milestone 4 design 7.8).
 final class JavaEmitter {
 
     private final EmissionContext context;
@@ -42,9 +45,11 @@ final class JavaEmitter {
         this.expressions = expressions;
     }
 
-    /// Emits `new Type(arguments)`: the object is created, then its constructor called with the arguments, left to
-    /// right. A constructor never returns `null`, so its result is not checked.
+    /// Emits `new Type(arguments)`: the object is created, then its constructor called with the arguments, left
+    /// to right. A constructor never returns `null`, so its result is not checked. A constructor that maps
+    /// exceptions to results is emitted by [#emitMaterialised(BoundStatement.MaterialisedCall)].
     void emitNew(BoundExpression.JavaNew construction) {
+        requireUnmapped(construction.mapping(), construction);
         emitHandler(invokeConstructor(construction));
     }
 
@@ -66,9 +71,17 @@ final class JavaEmitter {
     }
 
     /// Emits a call of a Java method: its receiver, if any, then its arguments, left to right, the invocation, and
-    /// the adaptation of its result.
+    /// the adaptation of its result. A method that maps exceptions to results is emitted by
+    /// [#emitMaterialised(BoundStatement.MaterialisedCall)].
     void emitCall(BoundExpression.JavaCall call) {
+        requireUnmapped(call.mapping(), call);
         emitHandler(invokeMethod(call));
+    }
+
+    private static void requireUnmapped(@Nullable MappingConstant mapping, BoundExpression call) {
+        if (mapping != null) {
+            throw new IllegalStateException("a mapped call that lowering did not materialise: " + call);
+        }
     }
 
     /// Emits the call of a Java method up to the adaptation of its result, and returns the label of its handler,
@@ -89,37 +102,92 @@ final class JavaEmitter {
         return handler;
     }
 
-    /// Emits the test of an `if let` over a call that maps exceptions to results (milestone 3 design 7.5), which
-    /// starts with an empty operand stack. The normal path stores the call's value in the `Ok` binding, or discards
-    /// it. The handler tests the exception against the member's mapping: a mapped one is converted to the error
-    /// (`E`: a cast to its declared class, or its message) and stored in the `Err` binding, or discarded; any other
-    /// one traps. Each path ends with a jump, to `matched` for the outcome the arm tests and to `unmatched` for the
-    /// other, with an empty operand stack and the variable the arm binds, whose slot the caller declared, stored.
-    void emitResultTest(BoundCondition.ResultMatch match, Label matched, Label unmatched) {
+    /// Emits a call that maps exceptions to results, its `Result` materialised into the hidden locals `targets`
+    /// of `materialised`, in the layout of the call's type (milestone 4 design 7.8), on an empty operand stack.
+    /// The normal path stores the call's value in the slot of `Ok`, if it has one; the handler tests the
+    /// exception against the member's mapping, converts a mapped one to the error (`E`: a cast to its declared
+    /// class, or its message; `null` when nothing reads it) and stores it in the slot of `Err`, and traps any
+    /// other one. Each path then stores the neutral value of every other slot and its tag, and both join after
+    /// the trap. Only the invoke instruction is covered: what checks the value is on the normal path, where an
+    /// exception traps.
+    void emitMaterialised(BoundStatement.MaterialisedCall materialised) {
         var code = context.code();
-        var isOk = match.variant() == BoundCondition.ResultVariant.OK;
-        var head = match.head();
-        var handler = switch (head) {
-            case BoundExpression.JavaCall call -> invokeMethod(call);
+        var targets = materialised.targets();
+        for (var target : targets) {
+            context.slots().declare(target);
+        }
+        var call = materialised.call();
+        var handler = switch (call) {
+            case BoundExpression.JavaCall javaCall -> invokeMethod(javaCall);
             case BoundExpression.JavaNew construction -> invokeConstructor(construction);
-            default -> throw new IllegalStateException("not a mapped call: " + head);
+            default -> throw new IllegalStateException("not a mapped call: " + call);
         };
+        var layout = context.descriptors().layouts().layoutOf(call.type());
+        var join = code.newLabel();
         // Stack: the call's value, as the script types it (nothing for a void method).
-        storeValue(((ResultType) head.type()).valueType(), isOk ? match.binding() : null);
+        storeOutcome(layout, BuiltinVariants.OK_TAG, targets);
         // Stack: empty.
-        code.goto_(isOk ? matched : unmatched);
+        code.goto_(join);
         code.labelBinding(handler);
         var trap = code.newLabel();
         // Stack: exception.
-        emitMappingTest(match.mapping(), trap);
+        emitMappingTest(materialised.mapping(), trap);
         // Stack: the mapped exception.
-        storeError(isOk ? null : match.binding(), trap);
+        if (materialised.errorRead()) {
+            convertError(((ResultType) call.type()).errorType(), trap);
+        } else {
+            // Stack: exception -> null, the neutral value of the unread error.
+            code.pop();
+            code.aconst_null();
+        }
+        // Stack: error.
+        storeOutcome(layout, BuiltinVariants.ERR_TAG, targets);
         // Stack: empty.
-        code.goto_(isOk ? unmatched : matched);
+        code.goto_(join);
         code.labelBinding(trap);
         // Stack: exception -> trap.
         RuntimeReferences.invokeStatic(code, CompilerRuntime.JAVA_BOUNDARY_TRAP);
         code.athrow();
+        code.labelBinding(join);
+    }
+
+    /// Stores the outcome of tag `tag` of a `Result` whose layout is `layout` into `targets`, its scalar locals:
+    /// the value on the stack, if the variant has one, into the variant's slot, then the neutral value (`0`,
+    /// `0.0f` or `null`) of every other slot but the tag, then the tag.
+    private void storeOutcome(Layout layout, int tag, List<LocalVariable> targets) {
+        var code = context.code();
+        var variantSlots = layout.variants().get(tag).slots();
+        if (variantSlots.size() > 1) {
+            throw new IllegalStateException("a mapped call's outcome has more than one scalar: " + layout.type());
+        }
+        if (!variantSlots.isEmpty()) {
+            // Stack: value -> empty.
+            storeLocal(targets.get(variantSlots.getFirst()));
+        }
+        for (var slot = 1; slot < targets.size(); slot++) {
+            if (!variantSlots.contains(slot)) {
+                pushNeutral(layout.scalars().get(slot).kind());
+                storeLocal(targets.get(slot));
+            }
+        }
+        code.loadConstant(tag);
+        storeLocal(targets.getFirst());
+    }
+
+    /// Pushes the neutral value of a scalar of kind `kind`, which a slot no variant uses holds (design 7.1).
+    private void pushNeutral(ScalarKind kind) {
+        // loadConstant emits iconst_0, fconst_0 and aconst_null for these.
+        ConstantDesc neutral = switch (kind) {
+            case INT -> 0;
+            case FLOAT -> 0.0f;
+            case REFERENCE -> null;
+        };
+        context.code().loadConstant(neutral);
+    }
+
+    private void storeLocal(LocalVariable local) {
+        context.code()
+                .storeLocal(JvmTypes.typeKindOf(local.type()), context.slots().slotOf(local));
     }
 
     /// Tests the exception on the stack against the exception mapping of the member `constant` names, and jumps to
@@ -140,31 +208,12 @@ final class JavaEmitter {
         code.ifeq(trap);
     }
 
-    /// Stores the value of type `type` on the stack in `binding`, or discards it if `binding` is `null`.
-    private void storeValue(Type type, @Nullable LocalVariable binding) {
+    /// Converts the mapped exception on the stack to the error of type `errorType`: a cast to the declared
+    /// exception class, or the exception's message (milestone 3 design 6.2). Reading the message runs the host's
+    /// `getMessage()`, so what it throws goes to `trap`, the call's trap sequence, like any other Java exception
+    /// reaching script code.
+    private void convertError(Type errorType, Label trap) {
         var code = context.code();
-        var typeKind = JvmTypes.typeKindOf(type);
-        if (binding != null) {
-            // Stack: value -> empty.
-            code.storeLocal(typeKind, context.slots().slotOf(binding));
-        } else if (typeKind != TypeKind.VOID) {
-            // Stack: value -> empty.
-            code.pop();
-        }
-    }
-
-    /// Converts the mapped exception on the stack to the error `binding` holds and stores it there: a cast to the
-    /// declared exception class, or the exception's message (design 6.2); discards it if `binding` is `null`.
-    /// Reading the message runs the host's `getMessage()`, so what it throws goes to `trap`, the call's trap
-    /// sequence, like any other Java exception reaching script code.
-    private void storeError(@Nullable LocalVariable binding, Label trap) {
-        var code = context.code();
-        if (binding == null) {
-            // Stack: exception -> empty.
-            code.pop();
-            return;
-        }
-        var errorType = binding.type();
         if (errorType == BuiltinType.STRING) {
             var start = code.newBoundLabel();
             // Stack: exception -> message.
@@ -174,8 +223,6 @@ final class JavaEmitter {
             // Stack: exception -> error, of the declared exception class.
             code.checkcast(JvmTypes.descriptorOf(errorType));
         }
-        // Stack: error -> empty.
-        code.astore(context.slots().slotOf(binding));
     }
 
     /// Emits the read of a Java field: its receiver, if any, the field instruction, and the adaptation of its value.

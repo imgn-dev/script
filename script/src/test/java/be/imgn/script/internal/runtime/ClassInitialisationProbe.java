@@ -170,6 +170,8 @@ public final class ClassInitialisationProbe {
                     if let Err(message) = gadget.parse("twelve") { print(message); }
                     if let Ok(code) = gadget.refuse(0) { print(code); }
                     if let Err(refusal) = gadget.refuse(7) { print(refusal.code()); }
+                    print(match gadget.parse("13") { Ok(n) => "${n}", Err(e) => e });
+                    print(match gadget.parse("thirteen") { Ok(n) => "${n}", Err(e) => e });
                     let figures = sides(ProbeGadget.figure(0)) * 10 + sides(ProbeGadget.figure(1));
                     print("${figures} ${power(ProbeGadget.mode(0))} ${power(ProbeGadget.mode(1))}");
                 }
@@ -225,10 +227,21 @@ public final class ClassInitialisationProbe {
     private static final List<TrapKind> PATH_TRAPS = List.of(
             TrapKind.JAVA_EXCEPTION, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_RETURNED_NULL, TrapKind.JAVA_EXCEPTION);
 
-    /// What path 6 prints, in order: the fields after their writes, the conversions, the `Ok` and the `Err` of the
-    /// mapped calls, the `string` error first, then the results of the type and enum matches.
+    /// What path 6 prints, in order: the fields after their writes, the conversions, the `Ok` and the `Err` of
+    /// the mapped calls, the `string` error first, the arms of a `match` over a mapped call, then the results of
+    /// the type and enum matches.
     private static final List<String> PATH_6_OUTPUT = List.of(
-            "6 12 gadget!", "-2147483642", "1.5", "6", "12", "For input string: \"twelve\"", "0", "7", "12 1 0");
+            "6 12 gadget!",
+            "-2147483642",
+            "1.5",
+            "6",
+            "12",
+            "For input string: \"twelve\"",
+            "0",
+            "7",
+            "13",
+            "For input string: \"thirteen\"",
+            "12 1 0");
 
     /// The trap of each of the paths 7 to 10: an exception no mapping covers, a `null` result under a non-null
     /// type, a conversion out of range, and an exception that the call's mapping does not match.

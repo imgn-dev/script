@@ -491,8 +491,8 @@ public final class Lowerer {
         var receiver = call.receiver();
         var loweredReceiver = receiver == null ? null : lowerExpression(receiver);
         var arguments = lowerAll(call.arguments());
-        var lowered =
-                new BoundExpression.JavaCall(call.method(), loweredReceiver, arguments, call.nameSpan(), call.span());
+        var lowered = new BoundExpression.JavaCall(
+                call.method(), loweredReceiver, arguments, call.mapping(), call.nameSpan(), call.span());
         return orNever(lowered, Operands.of(lowered));
     }
 
@@ -562,7 +562,8 @@ public final class Lowerer {
             case BoundExpression.JavaNew construction -> {
                 var arguments = lowerAll(construction.arguments());
                 yield orNever(
-                        new BoundExpression.JavaNew(construction.constructor(), arguments, construction.span()),
+                        new BoundExpression.JavaNew(
+                                construction.constructor(), arguments, construction.mapping(), construction.span()),
                         arguments);
             }
             case BoundExpression.JavaCall call -> lowerJavaCall(call);

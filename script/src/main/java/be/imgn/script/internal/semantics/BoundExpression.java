@@ -181,7 +181,13 @@ public sealed interface BoundExpression {
     /// Its type is `Result<Type, E>` when the constructor maps exceptions to results (design 6.2).
     ///
     /// @param constructor the constructor, which its class declares: the owner of the call (design 7.1)
-    record JavaNew(JavaMethod constructor, List<BoundExpression> arguments, SourceSpan span) implements Invocation {
+    /// @param mapping the linkage constant of the constructor's exception mapping, through which a handler tests
+    ///     the exceptions it throws; `null` when it maps none
+    record JavaNew(
+            JavaMethod constructor,
+            List<BoundExpression> arguments,
+            @Nullable MappingConstant mapping,
+            SourceSpan span) implements Invocation {
 
         public JavaNew {
             arguments = List.copyOf(arguments);
@@ -205,11 +211,14 @@ public sealed interface BoundExpression {
     /// @param method the method, listed by the model of the receiver's class or of the class named; its declaring
     ///     class is the owner of the call (design 7.1)
     /// @param receiver the object whose method is called, or `null` for a static method
+    /// @param mapping the linkage constant of the method's exception mapping, through which a handler tests the
+    ///     exceptions it throws; `null` when it maps none
     /// @param nameSpan the span of the method's name: a trap raised by the call reports its line
     record JavaCall(
             JavaMethod method,
             @Nullable BoundExpression receiver,
             List<BoundExpression> arguments,
+            @Nullable MappingConstant mapping,
             SourceSpan nameSpan,
             SourceSpan span)
             implements Invocation {

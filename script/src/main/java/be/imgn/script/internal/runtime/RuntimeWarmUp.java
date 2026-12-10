@@ -167,11 +167,11 @@ final class RuntimeWarmUp {
     /// keeps an object in a `ReferenceCell` variable and narrows it with `if let`, runs each conversion form, and
     /// takes the `Ok` and the `Err` of mapped calls, with a `string` error (the first load of an exception
     /// mapping's linkage constant, its handler, `messageOf`) and with an error of a declared class (the handler's
-    /// `checkcast`). It matches a sealed interface by type (an `instanceof`, a `checkcast` into the
-    /// binding, and the last cell taken without a test) and a Java enum by constant (a `getstatic` and an
-    /// `if_acmpne`), each on both paths (milestone 4 design 7.7, 10.4). Its exported functions trap: through an
-    /// exception no mapping covers, through one a mapped call does not match, and on a `null` result under a
-    /// non-null type.
+    /// `checkcast`), and matches both outcomes of a mapped call with `match` (milestone 4 design 7.8). It matches
+    /// a sealed interface by type (an `instanceof`, a `checkcast` into the binding, and the last cell taken
+    /// without a test) and a Java enum by constant (a `getstatic` and an `if_acmpne`), each on both paths
+    /// (milestone 4 design 7.7, 10.4). Its exported functions trap: through an exception no mapping covers,
+    /// through one a mapped call does not match, and on a `null` result under a non-null type.
     private static final String JAVA_MODULE = """
             let target = new WarmUpTarget(1);
             var kept: WarmUpTarget? = null;
@@ -197,6 +197,8 @@ final class RuntimeWarmUp {
             if let Err(refusal) = target.refuse(9) {
                 print(refusal.code());
             }
+            print(match target.parse("9") { Ok(n) => "${n}", Err(e) => e });
+            print(match target.parse("nine") { Ok(n) => "${n}", Err(e) => e });
             fn sides(shape: Shape) -> i32 {
                 return match shape { Round round => 1, Flat flat => 2 };
             }

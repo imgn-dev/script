@@ -8,10 +8,8 @@ import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.ScriptStacks;
-import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
-import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
@@ -36,7 +34,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /// Keeps generated classes inside the JVM's limits (`docs/design/03-05-emitter.md` 3.5): a method has at most
@@ -59,17 +56,15 @@ public final class ModuleSizeCheck {
     /// over its handler and the handler, at most 19 bytes in all (checked by `ModuleSizeCheckTest`).
     private static final int JAVA_CALL_ALLOWANCE = 16;
 
-    /// The bytes an arm of an `if let` (milestone 3 design 4.6) emits beyond [#BYTES_PER_NODE] for its `if`: the
-    /// store and load of its hidden variable, the load of the scrutinee and its store in the binding, four
-    /// bytes each at most (with `wide`), and its `ifnull`: at most 19 bytes in all (checked by
+    /// The bytes a materialised call (milestone 4 design 7.8) emits beyond [#BYTES_PER_NODE] and the call's own:
+    /// the test of the mapping in its handler (`dup`, `ldc_w`, `swap`, `invokevirtual`, `ifeq`: 11 bytes), the
+    /// conversion of the error (3) and the handler's jump to the join (3), at most 17 bytes in all (checked by
     /// `ModuleSizeCheckTest`).
-    private static final int IF_LET_ALLOWANCE = 20;
-
-    /// The bytes an arm of an `if let` over a call that maps exceptions to results (milestone 3 design 7.5) emits
-    /// beyond [#IF_LET_ALLOWANCE] and the call's own: the test of the mapping in its handler (`dup`, `ldc_w`,
-    /// `swap`, `invokevirtual`, `ifeq`: 11 bytes), the conversion of the error (3), its store (4 at most, with
-    /// `wide`) and the jump (3), at most 21 bytes in all (checked by `ModuleSizeCheckTest`).
     private static final int MAPPED_HANDLER_ALLOWANCE = 24;
+
+    /// The bytes a materialised call emits for each scalar of its `Result`: on each of its two paths, the push of a
+    /// neutral value or of the tag (one byte) and the store (four bytes at most, with `wide`), 10 bytes in all.
+    private static final int MATERIALISED_SCALAR_BYTES = 12;
 
     /// The bytes a transfer through a return register (milestone 4 design 7.4) emits beyond [#BYTES_PER_NODE]: the
     /// registers' `ldc_w`, the index's `bipush`, the accessor's `invokevirtual`, a `checkcast` and the store
@@ -267,10 +262,7 @@ public final class ModuleSizeCheck {
         for (var parameter : parameters) {
             slots[0] += slotSize(parameter);
         }
-        new BoundTreeWalker(
-                        statement -> slots[0] += declaredSlots(statement),
-                        expression -> slots[0] += declaredSlots(expression))
-                .walk(body);
+        new BoundTreeWalker(statement -> slots[0] += declaredSlots(statement), expression -> {}).walk(body);
         return slots[0];
     }
 
@@ -278,29 +270,17 @@ public final class ModuleSizeCheck {
     private static long declaredSlots(BoundStatement statement) {
         return switch (statement) {
             case BoundStatement.VariableDeclaration declaration -> slotSize(declaration.variable());
-            case BoundStatement.If ifStatement -> bindingSlots(ifStatement.arms());
+            case BoundStatement.MaterialisedCall call -> targetSlots(call.targets());
             case BoundStatement.LoweredMatch match -> matchSlots(match);
             default -> 0;
         };
     }
 
-    /// Returns the slots of the locals `expression` itself declares.
-    private static long declaredSlots(BoundExpression expression) {
-        return expression instanceof BoundExpression.IfValue ifValue ? bindingSlots(ifValue.arms()) : 0;
-    }
-
-    /// Returns the slots of the locals the `if let` arms among `arms` declare: the scrutinee's hidden local and the
-    /// binding.
-    private static long bindingSlots(List<BoundIfArm> arms) {
+    /// Returns the slots of `targets`, the locals of a materialised call.
+    private static long targetSlots(List<LocalVariable> targets) {
         var slots = 0L;
-        for (var arm : arms) {
-            if (arm.condition() instanceof BoundCondition.NonNullMatch match) {
-                slots += slotSize(match.scrutinee());
-            }
-            var binding = arm.condition().binding();
-            if (binding != null) {
-                slots += slotSize(binding);
-            }
+        for (var target : targets) {
+            slots += slotSize(target);
         }
         return slots;
     }
@@ -374,7 +354,6 @@ public final class ModuleSizeCheck {
     private static int estimateBytes(BoundExpression expression) {
         return switch (expression) {
             case BoundExpression.JavaNew _, BoundExpression.JavaCall _ -> BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
-            case BoundExpression.IfValue ifValue -> BYTES_PER_NODE + armBytes(ifValue.arms());
             case BoundExpression.RegisterRead _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
             case BoundExpression.SwitchValue switchValue ->
                 BYTES_PER_NODE
@@ -387,7 +366,10 @@ public final class ModuleSizeCheck {
     /// Returns the estimated size of the code of `statement` itself, without its parts.
     private static int nodeBytes(BoundStatement statement) {
         return switch (statement) {
-            case BoundStatement.If ifStatement -> BYTES_PER_NODE + armBytes(ifStatement.arms());
+            case BoundStatement.MaterialisedCall call ->
+                BYTES_PER_NODE
+                        + MAPPED_HANDLER_ALLOWANCE
+                        + MATERIALISED_SCALAR_BYTES * call.targets().size();
             case BoundStatement.RegisterWrite _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
             case BoundStatement.LoweredMatch match -> BYTES_PER_NODE + matchBytes(match);
             case BoundStatement.ScalarAssignment assignment ->
@@ -450,32 +432,6 @@ public final class ModuleSizeCheck {
         var count = 0;
         for (var target : targets) {
             if (target instanceof ScalarPlace.CellPlace) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    /// Returns the bytes the `if let` arms among `arms` emit beyond the nodes of their conditions and blocks.
-    private static int armBytes(List<BoundIfArm> arms) {
-        return IF_LET_ALLOWANCE * letArmCount(arms) + MAPPED_HANDLER_ALLOWANCE * resultArmCount(arms);
-    }
-
-    /// Returns how many of `arms` are arms of an `if let` over a call that maps exceptions to results.
-    private static int resultArmCount(List<BoundIfArm> arms) {
-        return count(arms, condition -> condition instanceof BoundCondition.ResultMatch);
-    }
-
-    /// Returns how many of `arms` are arms of an `if let`.
-    private static int letArmCount(List<BoundIfArm> arms) {
-        return count(arms, condition -> !(condition instanceof BoundCondition.BooleanCondition));
-    }
-
-    /// Returns how many of `arms` have a condition that `test` accepts.
-    private static int count(List<BoundIfArm> arms, Predicate<BoundCondition> test) {
-        var count = 0;
-        for (var arm : arms) {
-            if (test.test(arm.condition())) {
                 count++;
             }
         }
@@ -598,7 +554,7 @@ public final class ModuleSizeCheck {
         /// The members of the compiler runtime that the tests of lowered matches call.
         private final Set<CompilerRuntime.RuntimeMember> runtimeMembers = new HashSet<>();
 
-        /// The exception mapping constants of the mapped calls `if let` matches (milestone 3 design 7.5).
+        /// The exception mapping constants of the materialised calls (milestone 4 design 7.8).
         private final Set<MappingConstant> mappingConstants = new HashSet<>();
 
         /// The classes the code casts to, the owners of the Java members it references, and the classes of
@@ -625,7 +581,7 @@ public final class ModuleSizeCheck {
                 case BoundStatement.JavaFieldStore store -> addJavaMember(store.field());
                 case BoundStatement.ScalarAssignment assignment -> collectCells(assignment.targets());
                 case BoundStatement.RegisterWrite _ -> usesRegisters = true;
-                case BoundStatement.If ifStatement -> collectArms(ifStatement.arms());
+                case BoundStatement.MaterialisedCall call -> collectMaterialised(call);
                 case BoundStatement.LoweredMatch match -> collectMatch(match);
                 default -> {
                     // Other statements add no entries of their own.
@@ -645,7 +601,6 @@ public final class ModuleSizeCheck {
                     addClass(VariableEmitter.castClassOf(read.type()));
                 }
                 case BoundExpression.HostFunctionCall call -> calledHostFunctions.add(call.path());
-                case BoundExpression.IfValue ifValue -> collectArms(ifValue.arms());
                 case BoundExpression.RegisterRead _ -> usesRegisters = true;
                 case BoundExpression.JavaNew construction -> addJavaMember(construction.constructor());
                 case BoundExpression.JavaCall call -> {
@@ -660,23 +615,14 @@ public final class ModuleSizeCheck {
             }
         }
 
-        /// Collects the variables `if let` arms bind, and for those over calls that map exceptions to results, their
-        /// exception mapping constants and the classes their errors are cast to.
-        private void collectArms(List<BoundIfArm> arms) {
-            for (var arm : arms) {
-                var armBinding = arm.condition().binding();
-                if (armBinding != null) {
-                    addLocal(armBinding);
-                }
-                if (arm.condition() instanceof BoundCondition.ResultMatch match) {
-                    mappingConstants.add(match.mapping());
-                    classes.add(CompilerRuntime.EXCEPTION_MAPPING);
-                    var binding = match.binding();
-                    var isError = match.variant() == BoundCondition.ResultVariant.ERR;
-                    if (isError && binding != null && binding.type() instanceof JavaClassType errorType) {
-                        classes.add(JvmTypes.descriptorOf(errorType));
-                    }
-                }
+        /// Collects the hidden locals a materialised call stores, the linkage constant of its exception mapping,
+        /// and the class its error is cast to.
+        private void collectMaterialised(BoundStatement.MaterialisedCall call) {
+            call.targets().forEach(this::addLocal);
+            mappingConstants.add(call.mapping());
+            classes.add(CompilerRuntime.EXCEPTION_MAPPING);
+            if (call.call().type() instanceof ResultType(var _, JavaClassType errorType)) {
+                classes.add(JvmTypes.descriptorOf(errorType));
             }
         }
 

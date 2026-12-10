@@ -163,8 +163,8 @@ class DecisionTreeTest {
                 .isEqualTo("tag x {0: int x@0.0 {3: arm0(), 5: arm0(), else fail}, " + "else fail}");
     }
 
-    /// Milestone 3's `if let` conditions keep their own lowering and get no tree, nor does a `match` or an `if let`
-    /// with an error.
+    /// Milestone 3's `if let` forms are pattern matches and get a tree (milestone 4 design 7.8); a `match` or an `if
+    /// let` with an error does not.
     @Test
     void onlyAMatchCheckedWithoutErrorGetsATree() {
         var module = check(TYPES + """
@@ -178,7 +178,7 @@ class DecisionTreeTest {
         assertThat(module.patterns().nodes())
                 .extracting(node -> requireNonNull(module.patterns().get(node)))
                 .extracting(PatternResult::checked, result -> result.tree() == null)
-                .containsExactly(tuple(true, true), tuple(true, true), tuple(true, true));
+                .containsExactly(tuple(true, false), tuple(true, true), tuple(true, true));
     }
 
     /// Building the tree charges the match's budget: a match whose check fits but whose tree does not is

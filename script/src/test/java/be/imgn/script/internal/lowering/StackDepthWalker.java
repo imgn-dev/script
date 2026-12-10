@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 /// Walks a lowered tree as the emitter evaluates it, knowing at each node whether something may be pending on the
 /// operand stack under it, and records every needy node (milestone 4 design 7.5) found where something may be: a Java
-/// call or construction that maps exceptions to results, the head of an `if let` over one included, or a loop.
+/// call or construction that maps exceptions to results, the call of a materialised call included, or a loop.
 ///
 /// A node is *pending* when the emitter may have pushed a value it has not consumed yet before evaluating it: an
 /// operand after the first of an operation, any operand of an operation that pushes a constant first (`print`, `new`,
@@ -107,6 +107,7 @@ final class StackDepthWalker {
                 operands(assignment.sources(), pending, firstIsCell);
             }
             case BoundStatement.RegisterWrite write -> expression(write.value(), true);
+            case BoundStatement.MaterialisedCall call -> expression(call.call(), pending);
             case BoundStatement.LoweredMatch match -> {
                 for (var arm : match.arms()) {
                     optional(arm.guard(), pending);

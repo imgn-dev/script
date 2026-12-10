@@ -104,58 +104,9 @@ final class ControlFlowEmitter {
                 context.code().ifeq(next);
                 emitBlock(arm.block());
             }
-            case BoundCondition.NonNullMatch match -> emitNonNullArm(match, arm.block(), next);
-            case BoundCondition.ResultMatch match -> emitResultArm(match, arm.block(), next);
             case BoundCondition.PatternMatch _ ->
                 throw new IllegalStateException("an 'if let' tested by a decision tree is lowered to a lowered match");
         }
-    }
-
-    /// Emits an arm of an `if let` over a call that maps exceptions to results (milestone 3 design 6.3, 7.5): the
-    /// call, whose normal path and handler each store the binding, if the arm's outcome is theirs, and jump to the
-    /// arm or to `next`. The binding is declared in a block of its own, so that its slot is free again for the arms
-    /// after this one.
-    private void emitResultArm(BoundCondition.ResultMatch match, BoundBlock block, Label next) {
-        var code = context.code();
-        var slots = context.slots();
-        slots.enterBlock();
-        var binding = match.binding();
-        if (binding != null) {
-            slots.declare(binding);
-        }
-        var matched = code.newLabel();
-        context.markLine(match.head().span());
-        expressions.java().emitResultTest(match, matched, next);
-        code.labelBinding(matched);
-        if (binding != null) {
-            slots.startScope(binding);
-        }
-        emitBlock(block);
-        slots.exitBlock();
-    }
-
-    /// Emits an arm of an `if let` over a nullable value (milestone 3 design 4.6): the scrutinee is stored in its
-    /// hidden variable, tested, and stored in the binding, whose scope is the arm's block. The two variables are
-    /// declared in a block of their own, so that their slots are free again for the arms after this one.
-    private void emitNonNullArm(BoundCondition.NonNullMatch match, BoundBlock block, Label next) {
-        var code = context.code();
-        var slots = context.slots();
-        slots.enterBlock();
-        context.markLine(match.head().span());
-        expressions.emit(match.head());
-        // Stack: the scrutinee's value, maybe null.
-        var scrutineeSlot = slots.declare(match.scrutinee());
-        code.astore(scrutineeSlot);
-        code.aload(scrutineeSlot);
-        code.ifnull(next);
-        var binding = match.binding();
-        if (binding != null) {
-            code.aload(scrutineeSlot);
-            code.astore(slots.declare(binding));
-            slots.startScope(binding);
-        }
-        emitBlock(block);
-        slots.exitBlock();
     }
 
     /// Emits a loop: the condition before each iteration, the body, then the step, which `continue` jumps to.

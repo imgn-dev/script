@@ -17,6 +17,7 @@ import be.imgn.script.internal.semantics.BoundStatement.LoweredMatch;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayDeque;
@@ -26,8 +27,9 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
-/// Lowers each `match`, and each `if` with an `if let` condition other than milestone 3's, into a
-/// [LoweredMatch] over the decision tree the pattern analysis built for it (milestone 4 design 7.7).
+/// Lowers each `match`, and each `if` with an `if let` condition, into a [LoweredMatch] over the decision tree the
+/// pattern analysis built for it (milestone 4 design 7.7). A scrutinee that is a Java call mapping exceptions to
+/// results is materialised into its `Result`'s scalars first ([ResultMaterialisation]).
 ///
 /// - The scrutinee is evaluated once, before the tree, and its scalars are stored into hidden locals; a scalar that
 ///   is a read of a `let` variable, a parameter or a hidden local, which nothing can change while the tree runs, is
@@ -66,8 +68,7 @@ final class MatchLowering {
         this.patterns = patterns;
     }
 
-    /// Returns whether one of `arms` has a condition that a decision tree tests: an `if let` other than milestone 3's
-    /// forms over a nullable value or a mapped call.
+    /// Returns whether one of `arms` has a condition that a decision tree tests: an `if let`.
     static boolean hasPatternMatch(List<BoundIfArm> arms) {
         for (var arm : arms) {
             if (arm.condition() instanceof BoundCondition.PatternMatch) {
@@ -81,7 +82,7 @@ final class MatchLowering {
     BoundStatement lowerStatement(BoundStatement.MatchStatement match) {
         var span = match.span();
         var tree = treeOf(match, span);
-        var stored = storeScrutinee(match.scrutinee());
+        var stored = storeScrutinee(match.scrutinee(), tree);
         if (!stored.completes()) {
             return new BoundStatement.BlockStatement(blockOf(stored.statements(), false, span));
         }
@@ -95,7 +96,7 @@ final class MatchLowering {
     Expansion expandValue(BoundExpression.MatchValue match) {
         var span = match.span();
         var tree = treeOf(match, span);
-        var stored = storeScrutinee(match.scrutinee());
+        var stored = storeScrutinee(match.scrutinee(), tree);
         if (!stored.completes()) {
             return Expansion.never(stored.statements());
         }
@@ -179,7 +180,7 @@ final class MatchLowering {
     private ChainHead lowerHead(BoundIfArm arm) {
         if (arm.condition() instanceof BoundCondition.PatternMatch match) {
             var tree = treeOf(match, match.span());
-            var stored = storeScrutinee(match.head());
+            var stored = storeScrutinee(match.head(), tree);
             if (!stored.completes()) {
                 return new Cut(stored.statements());
             }
@@ -280,10 +281,11 @@ final class MatchLowering {
         return new BoundBlock(statements, null, completesNormally, body.span());
     }
 
-    /// Evaluates `scrutinee` once and returns the locals that hold its scalars, and the statements that store them.
-    private StoredScrutinee storeScrutinee(BoundExpression scrutinee) {
+    /// Evaluates `scrutinee` once and returns the locals that hold its scalars, and the statements that store them;
+    /// `tree` tests them.
+    private StoredScrutinee storeScrutinee(BoundExpression scrutinee, DecisionTree tree) {
         if (Layouts.isCompound(scrutinee.type())) {
-            return storeCompound(scrutinee);
+            return storeCompound(scrutinee, tree);
         }
         var lowered = lowerer.lowerExpression(scrutinee);
         var span = scrutinee.span();
@@ -299,8 +301,11 @@ final class MatchLowering {
         return new StoredScrutinee(List.of(declaration), List.of(hidden), true);
     }
 
-    private StoredScrutinee storeCompound(BoundExpression scrutinee) {
-        var value = expansion.expand(scrutinee);
+    /// Stores a compound scrutinee: a mapped call materialises its error only if `tree` reads it.
+    private StoredScrutinee storeCompound(BoundExpression scrutinee, DecisionTree tree) {
+        var value = isMappedCall(scrutinee)
+                ? expansion.materialise(scrutinee, ResultMaterialisation.readsError(tree))
+                : expansion.expand(scrutinee);
         if (!value.completes()) {
             return new StoredScrutinee(value.prelude(), List.of(), false);
         }
@@ -319,6 +324,12 @@ final class MatchLowering {
             locals.add(local);
         }
         return new StoredScrutinee(statements, locals, true);
+    }
+
+    /// Returns whether `scrutinee` is a call of a Java method or constructor that maps exceptions to results.
+    private static boolean isMappedCall(BoundExpression scrutinee) {
+        return (scrutinee instanceof BoundExpression.JavaCall || scrutinee instanceof BoundExpression.JavaNew)
+                && scrutinee.type() instanceof ResultType;
     }
 
     /// Returns the local `scalar` reads, if it is a read of a local that nothing can assign while the tree runs: a

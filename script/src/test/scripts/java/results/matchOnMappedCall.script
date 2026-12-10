@@ -1,8 +1,11 @@
-// A mapped call is a valid 'match' scrutinee, as for 'if let': it is not reported as an unmatched result, only the
-// arm patterns are, which are not bound until mapped calls can be used as values.
+// A mapped call is a 'match' scrutinee: its arms match the outcomes of one call, its value or its error.
 // setup: class Quests map find: NotFoundException
 let quests = new Quests(1);
-match quests.find("dragon") {
-    Ok(place) => print(place), // expect error E0246: this pattern is not supported until milestone 4
-    Err(_) => print("none"), // expect error E0246: this pattern is not supported until milestone 4
+fn locate(book: Quests, name: string) -> string {
+    return match book.find(name) {
+        Ok(place) => "found ${place}",
+        Err(error) => "lost: ${error.reason()}",
+    };
 }
+print(locate(quests, "dragon")); // expect: found the dragon's lair
+print(locate(quests, "goblin")); // expect: lost: no quest named goblin

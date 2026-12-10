@@ -6,9 +6,9 @@ import be.imgn.script.internal.semantics.BoundTreeWalker;
 import be.imgn.script.internal.semantics.ResultType;
 
 /// The nodes that need an empty operand stack (milestone 4 design 7.5): a Java call or construction that maps
-/// exceptions to results, since the handler of a mapped exception resumes with an empty stack (the head of an `if
-/// let` over such a call included), and every loop, since HotSpot compiles a loop on-stack only when nothing is
-/// pending under it.
+/// exceptions to results, since the handler of a mapped exception resumes with an empty stack (the call a
+/// [BoundStatement.MaterialisedCall] makes, which the spilling moves out of value blocks), and every loop, since
+/// HotSpot compiles a loop on-stack only when nothing is pending under it.
 final class NeedyNodes {
 
     private NeedyNodes() {}

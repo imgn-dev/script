@@ -566,18 +566,6 @@ too, since its operator applies to the field's value: assign the converted value
 let n = counter.asLong();
 ```
 
-### E0246
-
-`this pattern is not supported until milestone 4`: the patterns over the value of a mapped Java call are not bound
-until such calls can be used as values. Every arm of a `match` over a mapped call is reported (its scrutinee is still
-checked, and is not E0248). An `if let` over a mapped call binds `Ok` or `Err` around a name or `_` (`if let
-Ok(amount) = ...`); a name or `_` alone is E0210, and any other pattern is reported, the names it would bind having
-no type.
-
-```
-if let Ok(5) = Quests.parse("5") { }
-```
-
 ### E0247
 
 `'if let' needs a pattern that can fail; this one matches every value of type 'Hero'`: an `if let` whose pattern
@@ -596,10 +584,10 @@ if let named = hero { print(named.name()); }
 
 `the result of 'parse' must be matched with 'if let'; it can fail with BadInputException`: a call of a Java method
 or constructor that maps exceptions to results gives a `Result`, which for now can only be the scrutinee of an `if
-let` or of a `match` (whose patterns are E0246 for now), directly. It cannot be stored, passed, returned, used as
-an operand or a receiver, nor discarded as a statement: a mapped exception is an expected failure, which the
-script must handle. The message names every exception type the member maps. Only such calls are reported: a
-`Result` the script holds, such as a parameter of a script function, is an ordinary value.
+let` or of a `match`, directly. It cannot be stored, passed, returned, used as an operand or a receiver, nor
+discarded as a statement: a mapped exception is an expected failure, which the script must handle. The message names
+every exception type the member maps. Only such calls are reported: a `Result` the script holds, such as a parameter
+of a script function, is an ordinary value.
 
 ```
 let number = Quests.parse(text);
@@ -966,6 +954,13 @@ interpolation.
 
 `module variables are not supported yet; use 'const' for a constant, or declare 'x' inside a block or function`:
 reported for a top-level `let` or `var` until milestone 2 brought module variables.
+
+### E0246
+
+`this pattern is not supported until milestone 4`: reported for the patterns over the value of a mapped Java call
+(every arm of a `match` over one, and every `if let` pattern over one but `Ok` or `Err` around a name or `_`) until
+milestone 4 lowered such calls as values. It is retired in milestone 4: the call's `Result` is materialised into
+hidden locals, without allocation, and matched as any other `Result`.
 
 ### E0249
 

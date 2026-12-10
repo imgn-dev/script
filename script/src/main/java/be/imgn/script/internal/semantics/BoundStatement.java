@@ -1,5 +1,7 @@
 package be.imgn.script.internal.semantics;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.patterns.DecisionTree;
@@ -245,6 +247,51 @@ public sealed interface BoundStatement {
         @Override
         public boolean completesNormally() {
             return true;
+        }
+    }
+
+    /// A call of a Java method or constructor that maps exceptions to results, whose `Result` is materialised
+    /// into the scalars of its layout (milestone 4 design 7.8), which only lowering creates: the call's normal
+    /// path stores its value into the slots of `Ok`, and its handler a mapped exception, as the error, into those
+    /// of `Err`; each stores the neutral value of every other slot and its tag, then both join. An exception the
+    /// call does not map traps. The handler resumes with an empty operand stack, so the spilling places this
+    /// statement where nothing is pending.
+    ///
+    /// When nothing reads the error, the handler stores the neutral value in its slot instead: a `string` error
+    /// is the exception's message, whose reading runs host code that may throw, so it is read only for a pattern
+    /// that tests or binds it, as in milestone 3.
+    ///
+    /// @param call the mapped call, a [BoundExpression.JavaCall] or [BoundExpression.JavaNew] of a [ResultType]
+    ///     with its exception mapping, its operands lowered
+    /// @param targets the hidden locals that receive the scalars of the `Result`, in layout order, which this
+    ///     statement declares
+    /// @param errorRead whether something reads the error
+    record MaterialisedCall(BoundExpression call, List<LocalVariable> targets, boolean errorRead, SourceSpan span)
+            implements Lowered {
+
+        public MaterialisedCall {
+            targets = List.copyOf(targets);
+            var mapped = switch (call) {
+                case BoundExpression.JavaCall javaCall -> javaCall.mapping() != null;
+                case BoundExpression.JavaNew construction -> construction.mapping() != null;
+                default -> false;
+            };
+            if (!mapped || !(call.type() instanceof ResultType)) {
+                throw new IllegalArgumentException("not a mapped Java call: " + call);
+            }
+        }
+
+        /// Returns the linkage constant of the call's exception mapping.
+        public MappingConstant mapping() {
+            var mapping = call instanceof BoundExpression.JavaCall javaCall
+                    ? javaCall.mapping()
+                    : ((BoundExpression.JavaNew) call).mapping();
+            return requireNonNull(mapping);
+        }
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(call);
         }
     }
 
