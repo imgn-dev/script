@@ -272,6 +272,7 @@ class LoweringInvariantTest {
                 case BoundStatement.While _,
                         BoundStatement.For _,
                         BoundStatement.FieldStore _,
+                        BoundStatement.Discard _,
                         BoundStatement.MatchStatement _ -> violations.add("not lowered: " + statement);
             }
         }

@@ -9,8 +9,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Each arm's pattern is bound against the scrutinee's type; the variables it binds are immutable locals in scope in
 /// the arm's guard, which must be a `bool`, and in its body. As a value, the arms' values have one type under the
-/// rules of an `if` (E0211), and take their expected type as an `if`'s branches do; as a statement, an arm body
-/// written as a block is a statement block, and one written as an expression may have any value.
+/// rules of an `if` (E0211), and take their expected type as an `if`'s branches do; as a statement, each arm body is
+/// a statement block or an expression statement, under the statement rule ([StatementRule]).
 final class MatchBinder {
 
     /// How the type mismatch of the arms of a `match` (E0211) names the construct and its parts.
@@ -63,11 +63,10 @@ final class MatchBinder {
         }
     }
 
-    /// Binds the scrutinee of `match`, which must have a value. A call that maps exceptions to results is a valid
-    /// scrutinee (not E0248), whose `Result` the arms match (milestone 4 design 3.3).
+    /// Binds the scrutinee of `match`, which must have a value: a call that maps exceptions to results gives the
+    /// `Result` the arms match (milestone 4 design 3.3).
     private BoundExpression bindScrutinee(Expression.MatchExpression match) {
-        var scrutinee = expressions.bindScrutinee(match.scrutinee());
-        return MappedCalls.isMappedCall(scrutinee) ? scrutinee : context.requireValue(scrutinee);
+        return expressions.bindValue(match.scrutinee());
     }
 
     /// Binds the pattern and the guard of each arm, against a scrutinee of type `scrutineeType`.
@@ -108,14 +107,22 @@ final class MatchBinder {
     }
 
     /// Binds the body of `arm`, whose pattern and guard are `head`, in a `match` used as a statement: a block as a
-    /// statement block, any other expression as a value, which may have any type.
+    /// statement block, any other expression as an expression statement, which follows the statement rule
+    /// ([StatementRule]).
     private BoundBlock bindStatementBody(Expression.MatchArm arm, ArmHead head) {
         context.enterScope();
         try {
             declare(head.pattern().bindings());
-            return arm.body() instanceof Expression.BlockExpression block
-                    ? expressions.statements().bindStatementBlock(block.block())
-                    : bodyAsValue(arm.body(), null);
+            var statements = expressions.statements();
+            if (arm.body() instanceof Expression.BlockExpression block) {
+                return statements.bindStatementBlock(block.block());
+            }
+            var statement = statements.bindExpressionStatement(arm.body());
+            return new BoundBlock(
+                    List.of(statement),
+                    null,
+                    statement.completesNormally(),
+                    arm.body().span());
         } finally {
             context.exitScope();
         }

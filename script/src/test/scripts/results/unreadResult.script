@@ -1,0 +1,7 @@
+// A local holding a 'Result' that nothing reads drops its error: a warning, and the program runs.
+// setup: class Quests map find: NotFoundException
+fn run(quests: Quests) {
+    let place = quests.find("dragon"); // expect warning W0006: 'place' holds a Result that is never read; its error is ignored
+    print("searched");
+}
+run(new Quests(1)); // expect: searched

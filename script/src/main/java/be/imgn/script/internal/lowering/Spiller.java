@@ -87,7 +87,7 @@ final class Spiller {
                 List.of(new BoundStatement.BlockStatement(lowerBlock(block.block())));
             case BoundStatement.Looping looping -> List.of(lowerLoop(looping));
             case BoundStatement.Jump jump -> lowerJump(jump);
-            case BoundStatement.FieldStore _ -> throw notLowered(statement);
+            case BoundStatement.FieldStore _, BoundStatement.Discard _ -> throw notLowered(statement);
         };
     }
 

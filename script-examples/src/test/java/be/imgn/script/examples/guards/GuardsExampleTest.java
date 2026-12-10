@@ -56,10 +56,11 @@ class GuardsExampleTest {
         var script = """
                 export fn careless(guard: Guard) {
                     guard.follow(Route.parse("2-8"));
+                    Route.parse("2-8");
                 }
                 """;
 
-        assertThat(errorCodes(script)).containsExactly("E0248");
+        assertThat(errorCodes(script)).containsExactly("E0210", "E0248");
     }
 
     private static List<String> story() {

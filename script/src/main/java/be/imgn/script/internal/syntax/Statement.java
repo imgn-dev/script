@@ -22,6 +22,9 @@ public sealed interface Statement extends TopLevelItem {
             SourceSpan span)
             implements Statement {}
 
+    /// `let _ = value;` (milestone 4 design 3.3): evaluates the value and discards it, whatever it is.
+    record DiscardStatement(Expression value, SourceSpan span) implements Statement {}
+
     /// `const` with a name, an optional type and an initialiser, at the top level or in a block (design 3.2). As for
     /// a variable, a declaration whose initialiser could not be parsed keeps an [Expression.ErrorExpression].
     record ConstantDeclaration(

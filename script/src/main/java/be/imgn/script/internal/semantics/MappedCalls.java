@@ -1,10 +1,8 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.java.ClassModel;
-import be.imgn.script.internal.java.ExceptionMappingInfo;
 import be.imgn.script.internal.java.JavaMethod;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /// What the binders need to know of a call of a Java method or constructor that maps exceptions to results
 /// (milestone 3 design 6.2): its member, and how diagnostics name it and the exceptions it maps.
@@ -44,14 +42,16 @@ final class MappedCalls {
                 : member.name();
     }
 
-    /// Returns the simple names of the exception types `member` maps, separated by `or`.
+    /// Returns the simple names of the exception types `member` maps, in mapping order, separated by `, ` and by
+    /// ` or ` before the last: `A, B or C`.
     static String exceptionNames(JavaMethod member) {
         var mapping = Objects.requireNonNull(member.exceptionMapping(), "not mapped");
-        return exceptionNames(mapping);
-    }
-
-    private static String exceptionNames(ExceptionMappingInfo mapping) {
-        return mapping.exceptionTypes().stream().map(Class::getSimpleName).collect(Collectors.joining(" or "));
+        var names = mapping.exceptionTypes().stream().map(Class::getSimpleName).toList();
+        var last = names.getLast();
+        if (names.size() == 1) {
+            return last;
+        }
+        return String.join(", ", names.subList(0, names.size() - 1)) + " or " + last;
     }
 
     /// Returns the linkage constant of the exception mapping of `member`, a mapped call's member seen through

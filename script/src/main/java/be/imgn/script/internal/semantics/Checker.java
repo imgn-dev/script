@@ -27,8 +27,9 @@ import java.util.Set;
 /// declared, and the constants and the fields' defaults are folded on demand ([ConstantResolution], design 3.2,
 /// milestone 4 design 1.8); every module variable is declared; top-level statements and variable declarations are
 /// bound in source order, which fixes each variable's type; then the bodies of functions and methods are bound, so
-/// that they see every module variable with its type. Then the patterns of every `match` and `if let` are analysed
-/// (`PatternAnalysis`, milestone 4 design 4.6), whatever errors the module has.
+/// that they see every module variable with its type. Then the locals of a `Result` type that nothing reads are
+/// reported ([UnreadResultWarning]), and the patterns of every `match` and `if let` are analysed (`PatternAnalysis`,
+/// milestone 4 design 4.6), whatever errors the module has.
 /// Diagnostics are reported in that order; the API sorts them by position.
 ///
 /// One mistake gives one diagnostic: an expression with an error has the error type, and no diagnostic is ever
@@ -73,7 +74,9 @@ public final class Checker {
             functions.add(functionBinder.bind(declaration, requireNonNull(symbols.get(declaration))));
         }
         InitialisationOrder.check(functions, boundStatements, moduleVariables.variables(), context);
-        var patterns = context.analysePatterns(patternRoots(functions, boundStatements));
+        var roots = patternRoots(functions, boundStatements);
+        UnreadResultWarning.check(roots, context);
+        var patterns = context.analysePatterns(roots);
         return new BoundModule(
                 moduleName,
                 module.source(),

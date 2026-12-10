@@ -1,0 +1,5 @@
+// A struct construction is a value, not a call: as a statement, it is unused.
+struct Point { x: i32, y: i32 }
+fn run(x: i32, y: i32) {
+    Point { x, y }; // expect error E0206: expression result is unused
+}

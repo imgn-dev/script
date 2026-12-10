@@ -93,8 +93,8 @@ final class FunctionBinder {
     }
 
     /// Binds the body of a declared function. A function that returns a value must not reach the end of its body: if
-    /// it can, the error says to use `return` when the body ends with a value (directly, or in the blocks of a
-    /// final `if` or block), and that a value is missing otherwise.
+    /// it can, the error says to use `return` when the body ends with a value or a call of a `Result` (directly, or
+    /// in the blocks of a final `if`, `match` or block), and that a value is missing otherwise.
     BoundFunction bind(FunctionDeclaration declaration, FunctionSymbol symbol) {
         var topLevelReachable = context.enterFunction(symbol);
         context.enterScope();
@@ -112,11 +112,13 @@ final class FunctionBinder {
                             symbol.name(),
                             returnType.displayName());
                 } else {
-                    context.report(DiagnosticCode.TRAILING_EXPRESSION_INSTEAD_OF_RETURN, unusedAtEnd.getFirst());
+                    context.report(
+                            DiagnosticCode.TRAILING_EXPRESSION_INSTEAD_OF_RETURN,
+                            unusedAtEnd.getFirst().span());
                 }
             } else {
                 for (var unused : unusedAtEnd) {
-                    context.report(DiagnosticCode.UNUSED_EXPRESSION, unused);
+                    unused.report(context);
                 }
             }
             return new BoundFunction(symbol, parameters, body.block());

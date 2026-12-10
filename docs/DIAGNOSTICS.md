@@ -226,8 +226,16 @@ print(print(1));
 
 ### E0206
 
-`expression result is unused`: an expression statement that is not a call, a block or an `if`, such as `1 + 2;`, or
-such a trailing expression in a snippet that must produce no value.
+`expression result is unused`: a value that is thrown away is not a call (`new` included), a block, an `if` or a
+`match`. That holds for an expression statement, such as `1 + 2;`; the trailing expression of a block used as a
+statement, such as the body of a function without a result or of an `if` statement (`if ready { 1 }`); the body of an
+arm of a `match` or of a branch of an `if` used as a statement; and such a trailing expression in a snippet that must
+produce no value. A construction is a value, not a call: `Some(x);`, `Outcome.Heal(5);` and `Point { x, y };` are
+reported. To evaluate a value and discard it on purpose, write `let _ = value;`.
+
+```
+match ready { true => 1 + 2, false => 0 }
+```
 
 ### E0207
 
@@ -359,7 +367,7 @@ loop may run no iteration, and only a `while true` loop without a reachable `bre
 ### E0223
 
 `use 'return' to return a value from a function`: the body of a function with a return type ends with an expression
-without `;`, which does not return it. Write `return x * 2;`.
+without `;`, which does not return it, a call of a `Result` included. Write `return x * 2;`.
 
 ### E0225
 
@@ -582,18 +590,20 @@ if let named = hero { print(named.name()); }
 
 ### E0248
 
-`the result of 'parse' must be matched with 'if let'; it can fail with BadInputException`: a call of a Java method
-or constructor that maps exceptions to results gives a `Result`, which for now can only be the scrutinee of an `if
-let` or of a `match`, directly. It cannot be stored, passed, returned, used as an operand or a receiver, nor
-discarded as a statement: a mapped exception is an expected failure, which the script must handle. The message names
-every exception type the member maps. Only such calls are reported: a `Result` the script holds, such as a parameter
-of a script function, is an ordinary value.
+`the result of 'parse' is discarded; it can fail with BadInputException or QuietException`: the value of a call that is
+a `Result` is thrown away, where the statement rule applies (E0206): an expression statement, the trailing expression of
+a block used as a statement, or the body of an arm or branch of a `match` or `if` used as a statement. The call may be
+of a Java method or constructor that maps exceptions to results, whose mapped exception types the message names, or of
+a script function or method that returns a `Result`, whose error type it names in quotes (`the result of 'load' is
+discarded; it can fail with 'string'`). An error is an expected failure, which the script must handle. A call whose
+value only contains a `Result`, such as a struct with a `Result` field, is not reported.
 
 ```
-let number = Quests.parse(text);
+Quests.parse(text);
 ```
 
-Match it instead: `if let Ok(number) = Quests.parse(text) { ... }`.
+Match the result (`if let Ok(number) = Quests.parse(text) { ... }`), store it and read it later, or, to ignore the
+error on purpose, write `let _ = Quests.parse(text);`.
 
 ### E0250
 
@@ -940,6 +950,17 @@ constant of the matched Java enum (`'NORTH' binds a new name here; it does not c
 'Direction.NORTH'`), has that name. Write the enum's constant with its enum's name, `Direction.NORTH`, or compare
 with a guard: `n if n == limit`. A name that is a declared Java class is flagged too, since a type pattern names a
 variable or `_` after the type: `'Hero' binds a new name here; to test the type, write 'Hero _'`.
+
+### W0006
+
+`'place' holds a Result that is never read; its error is ignored`: a `let` or `var` local of a `Result` type that no
+expression reads, so its error is dropped as surely as a discarded call's (E0248). Assigning the local again is not
+reading it; a read in unreachable code is. Read it, for example with `match` or `if let`, or write `let _ = ...` to
+ignore the error on purpose.
+
+```
+let place = quests.find("dragon");
+```
 
 ## Retired codes
 

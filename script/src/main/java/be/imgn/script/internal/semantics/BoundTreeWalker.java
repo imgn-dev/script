@@ -19,7 +19,7 @@ public final class BoundTreeWalker {
     public void walk(BoundStatement statement) {
         onStatement.accept(statement);
         switch (statement) {
-            case BoundStatement.ExpressionStatement expressionStatement -> walk(expressionStatement.expression());
+            case BoundStatement.Discarding discarding -> walk(discarding.value());
             case BoundStatement.Store store -> walk(store.value());
             case BoundStatement.ModuleVariableStore store -> walk(store.value());
             case BoundStatement.GlobalVariableStore store -> walk(store.value());

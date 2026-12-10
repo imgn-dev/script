@@ -1,0 +1,3 @@
+// A variant of a sum type is a value, not a call: as a statement, it is unused.
+enum Outcome { Hit(i32), Heal(i32), Miss }
+Outcome.Heal(5); // expect error E0206: expression result is unused

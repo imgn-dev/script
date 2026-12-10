@@ -1,0 +1,6 @@
+// A mapped call's 'Result' compares with '==' like any 'Result' value.
+// setup: class Quests map find: NotFoundException, find: RuleException
+let quests = new Quests(1);
+print(quests.find("dragon") == Ok("the dragon's lair")); // expect: true
+print(quests.find("griffin") == Ok("the dragon's lair")); // expect: false
+print(quests.find("dragon") != Ok("a cave")); // expect: true

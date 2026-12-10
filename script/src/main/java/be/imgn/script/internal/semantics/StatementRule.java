@@ -1,0 +1,70 @@
+package be.imgn.script.internal.semantics;
+
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/// The rule for a value that is thrown away (milestone 4 design 3.3): an expression statement, the trailing
+/// expression of a block used as a statement, and the body of an arm of a `match` or a branch of an `if` used as a
+/// statement. Only a call (`new` included), a block, an `if` or a `match` may stand there; blocks, `if`s and
+/// `match`es are bound as statements, whose own parts follow the rule. Anything else is unused (E0206),
+/// constructions included. A call whose value is a `Result` must not be discarded (E0248): a mapped exception, or a
+/// script function's error, is an expected failure that the script must handle. A call whose value only contains a
+/// `Result`, such as a struct with a `Result` field, is not reported: what it holds is the callee's data.
+final class StatementRule {
+
+    private StatementRule() {}
+
+    /// Returns what discarding `value`, an expression bound in a discarded position, breaks: E0206 when it is not a
+    /// call, E0248 when it is a call of a `Result`, and nothing (`null`) otherwise or when it has an error.
+    static @Nullable Violation check(BoundExpression value) {
+        if (value.type().isError()) {
+            return null;
+        }
+        if (!(value instanceof BoundExpression.Invocation call)) {
+            return new Violation(DiagnosticCode.UNUSED_EXPRESSION, value.span(), List.of());
+        }
+        if (!(value.type() instanceof ResultType result)) {
+            return null;
+        }
+        return new Violation(DiagnosticCode.RESULT_DISCARDED, value.span(), discardedResultArguments(call, result));
+    }
+
+    /// Returns the arguments of E0248 for `call`, whose value is `result`: the callee's name, then the exception
+    /// types a Java member maps (`BadInputException or QuietException`), or the error type in quotes.
+    private static List<String> discardedResultArguments(BoundExpression.Invocation call, ResultType result) {
+        if (MappedCalls.isMappedCall(call)) {
+            var member = MappedCalls.memberOf(call);
+            return List.of(MappedCalls.displayName(member), MappedCalls.exceptionNames(member));
+        }
+        var errorType = "'" + result.errorType().displayName() + "'";
+        return List.of(calleeName(call), errorType);
+    }
+
+    private static String calleeName(BoundExpression.Invocation call) {
+        return switch (call) {
+            case BoundExpression.Call scriptCall -> scriptCall.function().name();
+            case BoundExpression.BuiltinCall builtinCall ->
+                builtinCall.function().name();
+            case BoundExpression.HostFunctionCall hostCall -> hostCall.path();
+            case BoundExpression.JavaCall javaCall -> javaCall.method().name();
+            case BoundExpression.JavaNew construction -> MappedCalls.displayName(construction.constructor());
+            case BoundExpression.Print _ -> "print";
+        };
+    }
+
+    /// A breach of the rule, to report as `code` at `span` with `arguments`, now or once the binder knows whether
+    /// the end of a function's body is reachable.
+    record Violation(DiagnosticCode code, SourceSpan span, List<String> arguments) {
+
+        Violation {
+            arguments = List.copyOf(arguments);
+        }
+
+        /// Reports this breach to `context`.
+        void report(BindingContext context) {
+            context.report(code, span, arguments.toArray());
+        }
+    }
+}

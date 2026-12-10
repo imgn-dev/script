@@ -1614,14 +1614,17 @@ extend the statement rule to every discarded value, add W0006 and `let _`.
     with %s`: for a Java call the mapped exception classes' simple names in mapping order joined by `, ` with ` or `
     before the last (M3's form); for a script function, method or operator the error type in quotes (`'string'`). A
     call whose type only contains a `Result` is not reported.
+    At the end of the body of a function that returns a value, a discarded `Result` is deferred like an unused value
+    (amendment 21). The constant of E0248 becomes `RESULT_DISCARDED`.
     Before changing the rule, the agent lists the suite files whose `if` or block statements end in a value that is
     not a call, a block or an `if` (M3 accepted those), and adapts each one as a 13.3 change in this commit, or
     records an amendment if the rule would reject a program the design means to accept.
-  - `let _ = expression;` (the parser accepts `_` as the name of a `let`, not of a `var`): binds the expression and
-    discards it, any value, no E0206 or E0248; bound as `BoundStatement.Discard(BoundExpression value, SourceSpan
-    span)`, lowered as an expression statement whose registers are all read; a mapped call there goes through
-    `ResultMaterialisation` (its `MaterialisedCall` with the scalars dropped), so a mapped exception is discarded with
-    the rest, never a trap.
+  - `let _ = expression;` (the parser accepts `_` as the name of a `let`, not of a `var`, without a type annotation,
+    as the syntax node `Statement.DiscardStatement`): binds the expression and discards it, any value, no E0206 or
+    E0248; bound as `BoundStatement.Discard(BoundExpression value, SourceSpan span)`, which shares the family
+    `BoundStatement.Discarding` with `ExpressionStatement` (amendment 21), lowered as an expression statement whose
+    registers are all read; a mapped call there goes through `ResultMaterialisation` (its `MaterialisedCall` with the
+    scalars dropped), so a mapped exception is discarded with the rest, never a trap.
   - `UnreadResultWarning` (new, a pass like `UnreachableWarning`): a `let` or `var` local of a `Result` type that no
     expression reads (assignments are not reads; a read in unreachable code is) is W0006 on its name.
 - `docs`-visible messages: E0248's new template.
@@ -1639,9 +1642,10 @@ extend the statement rule to every discarded value, add W0006 and `let _`.
   `assignedButUnread` (W0006), `readInUnreachableCode` (no W0006), `letUnderscore` (`let _ = quests.find("king");`
   runs), `storeAndMatchLater`, `passMappedResult` (to a script function taking a `Result`), `returnMappedResult`,
   `compareMappedResult` (`quests.find("dragon") == Ok("the dragon's lair")`).
-- Changed (13.3): `java/results/resultNotMatched` (as 13.3 states, with W0006, E0205, E0230, E0202, E0210 lines;
-  header comment), `java/results/constructorResultNotMatched` (W0006 and a new discard `new Quests(1);` E0248; header
-  comment), `java/results/resultNotMatchedNamesEveryException` (a discard statement with the new message).
+- Changed (13.3): `java/results/resultNotMatched` (as 13.3 states, with W0006 on a local moved into a function,
+  E0205, E0230, E0202, E0210 lines; header comment), `java/results/constructorResultNotMatched` (W0006 on a local moved
+  into a function and a new discard `new Quests(1);` E0248; header comment),
+  `java/results/resultNotMatchedNamesEveryException` (a discard statement with the new message).
 
 **Documents.** `docs/DIAGNOSTICS.md`: W0006; E0206's extended positions; E0248's new message and meaning.
 
@@ -3150,3 +3154,40 @@ every value form.
       only other caller gone with E0246. `BoundConditionTest` only tested `ResultMatch`'s constructor and is deleted.
     - **Java `long` results.** A mapped member returning a Java primitive without a script type cannot occur: the
       engine rejects its mapping when the class is declared, so a materialised `Result` always has a layout.
+21. **`Result` values, the statement rule, E0248 and W0006 (step 21).**
+    - **The statement rule.** `StatementRule.check` returns the breach of a discarded value (E0206 or E0248) as a
+      `StatementRule.Violation`, which `StatementBinder.bindExpressionStatement` reports, or defers at the end of the
+      body of a function that returns a value, as it deferred unused values: when the end can be reached, the
+      function gets the one error E0223 (`use 'return'`), so `fn f() -> Result<i32, string> { load() }` is E0223
+      alone, not E0248 and E0222; when it cannot, the deferred E0248 is reported. `FunctionBody.unusedAtEnd` holds
+      violations instead of spans. M3 already applied the rule to the trailing expressions of statement blocks
+      (the bodies of `if` statements included), so the only position it newly covers is a `match` statement's arm
+      body written without braces, now bound with `bindExpressionStatement`; a non-call arm at the end of a function
+      returning a value is therefore E0223, like an `if`'s branch. The suite files listed before the change: no `if`
+      or block statement ended in a non-call value (M3 rejected those), and the one file whose `match` statement arm
+      was a value, `match/matchStatementVariantArm` (step 16), now discards a call in that arm instead of
+      `Outcome.Miss`, which `results/variantAsStatement` reports.
+    - **E0248's constant** is `RESULT_DISCARDED`. `MappedCalls.exceptionNames` joins with `, ` and ` or ` before the
+      last. `ExpressionBinder.bindScrutinee` and the mapped-call exceptions of `MatchBinder` and `IfConditionBinder`
+      are gone: a scrutinee is bound with `bindValue`, which accepts a `Result`.
+    - **`let _`.** The syntax node is `Statement.DiscardStatement(Expression value, SourceSpan span)`; `let _: T = e`
+      and `var _` keep the parser's E0102, and an expression without a value (`let _ = print(1)`) is E0213 as for any
+      `let`. `BoundStatement.ExpressionStatement` and `Discard` form the family `BoundStatement.Discarding` (with
+      `value()` and its completion), which keeps the walkers' and the `Lowerer`'s switches within the complexity
+      limit; `StatementBinder` and `SyntaxPrinter` dispatch both syntax nodes to one helper for the same reason.
+      The emitter, the spiller and the test walkers reject `Discard` as not lowered. A compound `Discard` of a
+      mapped call is materialised with `errorRead` false; any other compound value is expanded and discarded.
+    - **W0006 on module variables.** W0006 covers locals only (design 3.3): a top-level `let` declares a module
+      variable. Design 13.3 placed the stores of `java/results/resultNotMatched` and `constructorResultNotMatched` at
+      the top level; each store now stands in a function, and design 13.3 says so. `UnreadResultWarning.check`
+      runs over the roots of the pattern analysis, of modules and snippets, before it.
+    - **Changed expectations.** `CheckerTest.builtInVariantsTakeTheirTypeFromEveryPositionThatExpectsOne` passes its
+      two `Result` locals to a function, so that they are read; `builtInVariantsWithoutAnExpectedTypeCannotBeInferred`
+      expects W0006 on its unread `let g: Result<i32, string> = Ok();`.
+      `GuardsExampleTest.aScriptMustHandleTheMappedException` (module `script-examples`): passing
+      `Route.parse(...)` to a Java method now reports E0210 (a `Result` is not a `Route`), and a new discard
+      statement `Route.parse("2-8");` reports E0248.
+    - **Tests beyond the step's list.** `ParserTest` (`let _`),
+      `LowererTest.aStoredResultKeepsItsErrorAndADiscardedOneDropsIt`,
+      `ModuleSizeCheckTest.theEstimateCoversTheRealCodeOfMappedCallsAsValues` (stored and compared, `let _`, passed,
+      an operand) and `theEstimateCoversTheRealCodeOfAReturnedMappedCall`.

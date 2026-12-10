@@ -15,8 +15,8 @@ import org.jspecify.annotations.Nullable;
 /// Each statement knows whether it completes normally (design 4): whether running it can reach the next statement.
 /// The code generator relies on it to emit no jump that could never run and no label that nothing reaches.
 ///
-/// The nodes are grouped in families ([Store], [ModuleVariableStore], [GlobalVariableStore], [JavaFieldStore],
-/// [Lowered], [Branching], [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
+/// The nodes are grouped in families ([Discarding], [Store], [ModuleVariableStore], [GlobalVariableStore],
+/// [JavaFieldStore], [Lowered], [Branching], [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
 public sealed interface BoundStatement {
 
     SourceSpan span();
@@ -111,14 +111,31 @@ public sealed interface BoundStatement {
         }
     }
 
-    /// An expression whose value, if any, is discarded.
-    record ExpressionStatement(BoundExpression expression, SourceSpan span) implements BoundStatement {
+    /// A statement that evaluates an expression and discards its value: an expression statement or `let _`.
+    sealed interface Discarding extends BoundStatement {
+
+        /// Returns the expression whose value is discarded.
+        BoundExpression value();
 
         @Override
-        public boolean completesNormally() {
-            return ExpressionCompletion.completesNormally(expression);
+        default boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value());
         }
     }
+
+    /// An expression whose value, if any, is discarded.
+    record ExpressionStatement(BoundExpression expression, SourceSpan span) implements Discarding {
+
+        @Override
+        public BoundExpression value() {
+            return expression;
+        }
+    }
+
+    /// `let _ = value;` (milestone 4 design 3.3): evaluates `value`, of any type, and discards it. Unlike an
+    /// [ExpressionStatement], it may be any value, a call of a `Result` included, whose error it ignores: a mapped
+    /// exception is discarded with the rest. Lowering turns it into the statements that evaluate the value.
+    record Discard(BoundExpression value, SourceSpan span) implements Discarding {}
 
     /// `let` or `var`: declares the variable and stores its initial value.
     record VariableDeclaration(LocalVariable variable, BoundExpression initializer, SourceSpan span) implements Store {

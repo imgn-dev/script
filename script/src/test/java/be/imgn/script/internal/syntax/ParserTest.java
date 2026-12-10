@@ -215,6 +215,8 @@ class ParserTest {
             delimiterString = " ~ ",
             value = {
                 "let x = 1; ~ let x = 1;",
+                "let _ = find(1 + 2); ~ let _ = find((1 + 2));",
+                "{ let _ = a; } ~ {let _ = a;}",
                 "var speed: f32 = 2.0; ~ var speed: f32 = 2.0;",
                 "const limit = 1 + 2; ~ const limit = (1 + 2);",
                 "const ratio: f32 = 0.5; ~ const ratio: f32 = 0.5;",

@@ -1,0 +1,16 @@
+// 'let _ = ...' evaluates a value and discards it, any value: a mapped call's exception is discarded with it,
+// never a trap.
+// setup: class Quests map find: NotFoundException, find: RuleException
+let quests = new Quests(1);
+let _ = quests.find("king");
+let _ = quests.find("dragon");
+let _ = 1 + 2;
+fn load() -> Result<i32, string> {
+    print("loading");
+    return Err("broken");
+}
+fn run() {
+    let _ = load();
+}
+run(); // expect: loading
+print("done"); // expect: done

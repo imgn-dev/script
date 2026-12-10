@@ -15,6 +15,7 @@ import be.imgn.script.internal.syntax.Statement.BlockStatement;
 import be.imgn.script.internal.syntax.Statement.BreakStatement;
 import be.imgn.script.internal.syntax.Statement.ConstantDeclaration;
 import be.imgn.script.internal.syntax.Statement.ContinueStatement;
+import be.imgn.script.internal.syntax.Statement.DiscardStatement;
 import be.imgn.script.internal.syntax.Statement.ExpressionStatement;
 import be.imgn.script.internal.syntax.Statement.ForStatement;
 import be.imgn.script.internal.syntax.Statement.IfStatement;
@@ -541,9 +542,12 @@ public final class Parser {
         };
     }
 
-    /// Parses a `const`, `let` or `var` declaration.
+    /// Parses a `const`, `let` or `var` declaration, or `let _ = value;`.
     private Statement parseDeclaration() {
         var keyword = tokens.advance();
+        if (keyword.kind() == TokenKind.LET_KEYWORD && tokens.at(TokenKind.UNDERSCORE)) {
+            return parseDiscard(keyword);
+        }
         var name = tokens.expect(TokenKind.IDENTIFIER);
         if (name.kind() != TokenKind.IDENTIFIER) {
             return erroneousStatement(keyword.span());
@@ -565,6 +569,18 @@ public final class Parser {
         }
         var mutable = keyword.kind() == TokenKind.VAR_KEYWORD;
         return new VariableDeclaration(mutable, name.text(), name.span(), type, initializer, span);
+    }
+
+    /// Parses `let _ = value;` after its `let` (milestone 4 design 3.3): `_` names no variable and takes no type.
+    private Statement parseDiscard(Token keyword) {
+        tokens.advance();
+        tokens.expect(TokenKind.EQUAL);
+        var value = expressions.parseExpression();
+        var end = expectStatementEnd();
+        if (tokens.statementHasError()) {
+            value = new ErrorExpression(value.span());
+        }
+        return new DiscardStatement(value, keyword.span().to(end));
     }
 
     /// Parses a type (milestone 4 design 1.1): `()`, or a name with optional type arguments between `<` and `>`,

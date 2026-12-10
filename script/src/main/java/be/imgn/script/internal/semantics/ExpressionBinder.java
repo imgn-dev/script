@@ -97,13 +97,11 @@ final class ExpressionBinder {
         return constantResolution;
     }
 
-    /// Binds `expression` where no type is expected. A call that maps exceptions to results is valid only as the
-    /// scrutinee of an `if let` or a `match` (milestone 3 design 6.3), which [#bindScrutinee(Expression)] binds:
-    /// here it is reported (E0248). Any other value of a `Result` type is an ordinary value (milestone 4 design
-    /// 3.2).
+    /// Binds `expression` where no type is expected. A call that maps exceptions to results is a value of type
+    /// `Result` like any other (milestone 4 design 3.3): only discarding one is reported, by [StatementBinder].
     BoundExpression bind(Expression expression) {
         // Not a call of the overload below, which would add a stack frame per level of nesting.
-        return rejectUnmatchedResult(bindAnywhere(expression, null));
+        return bindAnywhere(expression, null);
     }
 
     /// Binds `expression` where a value of type `expected` is expected, if not `null` (milestone 4 design 3.4). The
@@ -111,16 +109,9 @@ final class ExpressionBinder {
     /// values of blocks and the branches of `if`s; any other expression keeps its own type, which the caller
     /// checks.
     BoundExpression bind(Expression expression, @Nullable Type expected) {
-        return rejectUnmatchedResult(bindAnywhere(expression, expected));
+        return bindAnywhere(expression, expected);
     }
 
-    /// Binds the scrutinee of an `if let` or a `match`, the one place where a call that maps exceptions to results,
-    /// of a [ResultType], is valid (milestone 3 design 6.3).
-    BoundExpression bindScrutinee(Expression expression) {
-        return bindAnywhere(expression, null);
-    }
-
-    /// Binds `expression`, a mapped call included.
     private BoundExpression bindAnywhere(Expression expression, @Nullable Type expected) {
         return switch (expression) {
             case ControlExpression control -> bindControlValue(control, expected);
@@ -143,22 +134,6 @@ final class ExpressionBinder {
             case ControlExpression _, Expression.ParenthesizedExpression _ ->
                 throw new IllegalStateException("bound where it stands: " + expression);
         };
-    }
-
-    /// Returns `expression`, or an erroneous expression after reporting that it is a call that maps exceptions to
-    /// results, whose `Result` must be matched with `if let` until the lowering materialises such calls (E0248): it
-    /// cannot be stored, passed, returned, used as an operand or discarded. A script `Result` value passes.
-    private BoundExpression rejectUnmatchedResult(BoundExpression expression) {
-        if (!MappedCalls.isMappedCall(expression)) {
-            return expression;
-        }
-        var member = MappedCalls.memberOf(expression);
-        context.report(
-                DiagnosticCode.RESULT_NOT_MATCHED,
-                expression.span(),
-                MappedCalls.displayName(member),
-                MappedCalls.exceptionNames(member));
-        return new BoundExpression.ErrorExpression(expression.span());
     }
 
     /// Binds a string with interpolations. A part is converted with the rules of `string(...)` (design 6.5), so a

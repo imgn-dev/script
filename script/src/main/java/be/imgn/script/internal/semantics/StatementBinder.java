@@ -4,7 +4,6 @@ import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.syntax.Block;
 import be.imgn.script.internal.syntax.Expression;
-import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.Statement;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,13 +20,15 @@ final class StatementBinder {
     private final ModuleVariableBinder moduleVariables;
     private final IfConditionBinder conditions;
 
-    /// While the body of a function that returns a value is bound: the expressions at the end of the body that
-    /// would be reported as unused. They are reported only if the end of the body cannot be reached; otherwise
-    /// the function gets the one error that says to use `return` (design 4).
-    private @Nullable List<SourceSpan> deferredUnused;
+    /// While the body of a function that returns a value is bound: the breaches of the statement rule by the
+    /// expressions at the end of the body, unused values (E0206) and discarded results (E0248). They are reported
+    /// only if the end of the body cannot be reached; otherwise the function gets the one error that says to use
+    /// `return` (design 4).
+    private @Nullable List<StatementRule.Violation> deferredUnused;
 
     /// Whether the statement being bound ends the body of a function that returns a value: the body's trailing
-    /// expression, or, through blocks and `if`s used as statements, the trailing expression of one of their blocks.
+    /// expression, or, through blocks, `if`s and `match`es used as statements, the trailing expression of one of
+    /// their blocks or the body of one of their arms.
     private boolean inTrailingChain;
 
     StatementBinder(BindingContext context, ExpressionBinder expressions) {
@@ -53,8 +54,7 @@ final class StatementBinder {
 
     BoundStatement bind(Statement statement) {
         return switch (statement) {
-            case Statement.ExpressionStatement expressionStatement ->
-                bindExpressionStatement(expressionStatement.expression());
+            case Statement.ExpressionStatement _, Statement.DiscardStatement _ -> bindDiscarding(statement);
             case Statement.VariableDeclaration declaration -> bindVariableDeclaration(declaration);
             // A top-level constant was bound before any statement.
             case Statement.ConstantDeclaration declaration ->
@@ -71,8 +71,21 @@ final class StatementBinder {
         };
     }
 
+    /// Binds `statement`, which discards a value: an expression statement, under the statement rule, or `let _ =
+    /// value;` (milestone 4 design 3.3), which discards any value, so that neither E0206 nor E0248 applies to it.
+    private BoundStatement bindDiscarding(Statement statement) {
+        return switch (statement) {
+            case Statement.DiscardStatement discard ->
+                new BoundStatement.Discard(expressions.bindValue(discard.value()), discard.span());
+            case Statement.ExpressionStatement expressionStatement ->
+                bindExpressionStatement(expressionStatement.expression());
+            default -> throw new IllegalArgumentException("not a statement that discards a value: " + statement);
+        };
+    }
+
     /// Binds an expression whose value, if any, is discarded: a call, or a block, `if` or `match` bound as a
-    /// statement. Any other expression is reported as unused (design 5.5).
+    /// statement. Any other expression is reported as unused (design 5.5), and a call of a `Result` as discarding
+    /// it ([StatementRule]).
     BoundStatement bindExpressionStatement(Expression expression) {
         var inner = ExpressionBinder.withoutParentheses(expression);
         if (inner instanceof Expression.BlockExpression block) {
@@ -90,12 +103,11 @@ final class StatementBinder {
             bound = context.requireValue(bound);
         }
         var deferred = deferredUnused;
-        var unused =
-                !(bound instanceof BoundExpression.Invocation) && !bound.type().isError();
-        if (unused && inTrailingChain && deferred != null) {
-            deferred.add(bound.span());
-        } else if (unused) {
-            context.report(DiagnosticCode.UNUSED_EXPRESSION, bound.span());
+        var violation = StatementRule.check(bound);
+        if (violation != null && inTrailingChain && deferred != null) {
+            deferred.add(violation);
+        } else if (violation != null) {
+            violation.report(context);
         }
         return new BoundStatement.ExpressionStatement(bound, expression.span());
     }
@@ -119,7 +131,7 @@ final class StatementBinder {
     /// Binds the body of a function. For a function that returns a value, the expressions that end the body and would
     /// be unused are returned rather than reported, for [FunctionBinder] to decide.
     FunctionBody bindFunctionBody(Block body, boolean returnsValue) {
-        var deferred = new ArrayList<SourceSpan>();
+        var deferred = new ArrayList<StatementRule.Violation>();
         deferredUnused = returnsValue ? deferred : null;
         inTrailingChain = returnsValue;
         try {
@@ -334,9 +346,9 @@ final class StatementBinder {
         return context.requireType(value, returnType);
     }
 
-    /// The bound body of a function, and the expressions ending it that would be unused (see
+    /// The bound body of a function, and the breaches of the statement rule by the expressions ending it (see
     /// [#bindFunctionBody(Block, boolean)]).
-    record FunctionBody(BoundBlock block, List<SourceSpan> unusedAtEnd) {}
+    record FunctionBody(BoundBlock block, List<StatementRule.Violation> unusedAtEnd) {}
 
     private record RangeBounds(BoundExpression start, BoundExpression end, boolean inclusive) {}
 }

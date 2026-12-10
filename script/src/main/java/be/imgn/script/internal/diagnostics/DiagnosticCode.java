@@ -83,7 +83,7 @@ public enum DiagnosticCode {
     AMBIGUOUS_CALL("E0244", "call of '%s' is ambiguous: both %s and %s apply"),
     JAVA_PRIMITIVE_VALUE("E0245", "a Java '%s' is not a script type; convert it with %s"),
     IF_LET_ALWAYS_MATCHES("E0247", "'if let' needs a pattern that can fail; this one matches every value of type '%s'"),
-    RESULT_NOT_MATCHED("E0248", "the result of '%s' must be matched with 'if let'; it can fail with %s"),
+    RESULT_DISCARDED("E0248", "the result of '%s' is discarded; it can fail with %s"),
     ARGUMENT_FORM_MISPLACED(
             "E0250",
             "'%s' can only be used directly as an argument of a Java call or the value of a Java field assignment"),
@@ -118,7 +118,8 @@ public enum DiagnosticCode {
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),
     UNREACHABLE_PATTERN("W0004", "unreachable pattern"),
-    BINDING_LOOKS_LIKE_CONSTANT("W0005", "'%s' binds a new name here; %s");
+    BINDING_LOOKS_LIKE_CONSTANT("W0005", "'%s' binds a new name here; %s"),
+    UNREAD_RESULT("W0006", "'%s' holds a Result that is never read; its error is ignored");
 
     private final String code;
     private final String messageTemplate;

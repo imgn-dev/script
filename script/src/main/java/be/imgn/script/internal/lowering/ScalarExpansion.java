@@ -18,6 +18,7 @@ import be.imgn.script.internal.semantics.FieldPlace;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
@@ -109,6 +110,8 @@ final class ScalarExpansion {
             case BoundStatement.FieldStore _ -> true;
             case BoundStatement.ExpressionStatement discarded ->
                 Layouts.isCompound(discarded.expression().type());
+            case BoundStatement.Discard discard ->
+                Layouts.isCompound(discard.value().type());
             case BoundStatement.Return returnStatement -> returnsCompoundValue(returnStatement);
             default -> false;
         };
@@ -126,6 +129,7 @@ final class ScalarExpansion {
             case BoundStatement.FieldStore store -> lowerFieldStore(store);
             case BoundStatement.ExpressionStatement discarded ->
                 expand(discarded.expression()).discarded();
+            case BoundStatement.Discard discard -> discardWhole(discard.value());
             case BoundStatement.Return returnStatement -> lowerReturn(returnStatement);
             default -> throw new IllegalArgumentException("not a statement of a compound value: " + statement);
         };
@@ -217,6 +221,15 @@ final class ScalarExpansion {
             statements.add(new BoundStatement.ScalarAssignment(targets, expansion.scalars(), span));
         }
         return statements;
+    }
+
+    /// `let _ = value;` of a compound value: the statements that evaluate it. A mapped Java call is materialised
+    /// without its error, which nothing reads, so a mapped exception is dropped with the rest instead of trapping.
+    private List<BoundStatement> discardWhole(BoundExpression value) {
+        var isMappedCall = (value instanceof BoundExpression.JavaCall || value instanceof BoundExpression.JavaNew)
+                && value.type() instanceof ResultType;
+        var expansion = isMappedCall ? materialise(value, false) : expand(value);
+        return expansion.discarded();
     }
 
     /// `let p = value;`: the declarations of the scalar locals, each with its scalar. A local's own scalars cannot

@@ -778,7 +778,7 @@ class CheckerTest {
                 .containsExactly(BuiltinType.I32, BuiltinType.STRING, NeverType.NEVER);
     }
 
-    /// A script `Result` is an ordinary value: only a mapped Java call must be matched (E0248).
+    /// A script `Result` is an ordinary value, which can be stored, passed on and returned.
     @Test
     void aScriptResultCanBePassedOn() {
         check("""
@@ -830,7 +830,9 @@ class CheckerTest {
                     let h = a == None;
                     let i: Result<i32, string> = if c { Ok(1) } else { { Err("x") } };
                     let j: Result<Option<string>, ()> = Ok(None);
+                    keep(i, j);
                 }
+                fn keep(i: Result<i32, string>, j: Result<Option<string>, ()>) {}
                 """);
 
         assertThat(diagnostics).isEmpty();
@@ -898,7 +900,8 @@ class CheckerTest {
                                 "E0262",
                                 "the type of 'None' cannot be inferred here; store it in a typed variable first"),
                         tuple("E0210", "expected a value of type 'i32', found '()'"),
-                        tuple("E0229", "unknown type 'Unknown'"));
+                        tuple("E0229", "unknown type 'Unknown'"),
+                        tuple("W0006", "'g' holds a Result that is never read; its error is ignored"));
     }
 
     /// An `Option` written or inferred in code holds its payload's scalars and a tag, at most 127 in all (milestone 4
@@ -1105,6 +1108,145 @@ class CheckerTest {
                 .containsExactly(
                         tuple("E0210", "expected a value of type 'i32', found 'string'"),
                         tuple("E0269", "this 'match' does not cover every value: missing case 'false'"));
+    }
+
+    /// The statement rule (milestone 4 design 3.3) holds in every position whose value is discarded: only a call, a
+    /// block, an `if` or a `match` may stand there (E0206), and a call of a `Result` is not discarded (E0248).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "1 + 2; ~ E0206",
+                "{ 1 + 2 } ~ E0206",
+                "if true { 1 } ~ E0206",
+                "if true { print(1) } else { 2 } ~ E0206",
+                "match true { true => 1, false => print(2) } ~ E0206",
+                "match true { true => { 1 }, false => {} } ~ E0206",
+                "match 1 { 1 => match true { _ => 2 }, _ => {} } ~ E0206",
+                "Some(1); ~ E0206",
+                "load(); ~ E0248",
+                "(load()); ~ E0248",
+                "{ load() } ~ E0248",
+                "if true { load() } ~ E0248",
+                "if true { print(1) } else { load() } ~ E0248",
+                "match 1 { 1 => load(), _ => {} } ~ E0248",
+                "match 1 { 1 => { load() }, _ => {} } ~ E0248",
+                "match 1 { 1 => if true { load() }, _ => {} } ~ E0248"
+            })
+    void theStatementRuleHoldsInEveryDiscardedPosition(String statement, String code) {
+        check("fn load() -> Result<i32, string> { return Ok(1); }\n" + statement);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly(code);
+    }
+
+    @Test
+    void aDiscardedResultNamesTheCalleeAndWhatItCanFailWith() {
+        check("""
+                struct Save {
+                    slot: i32
+                    fn load(self) -> Result<i32, Option<string>> { return Ok(self.slot); }
+                }
+                fn store() -> Result<(), string> { return Ok(); }
+                store();
+                Save { slot: 1 }.load();
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "the result of 'store' is discarded; it can fail with 'string'",
+                        "the result of 'load' is discarded; it can fail with 'Option<string>'");
+    }
+
+    @Test
+    void aCallWhoseValueOnlyContainsAResultMayBeDiscarded() {
+        check("""
+                struct Attempt { outcome: Result<i32, string> }
+                fn attempt() -> Attempt { return Attempt { outcome: Ok(1) }; }
+                fn maybe() -> Option<Result<i32, string>> { return None; }
+                attempt();
+                maybe();
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    /// At the end of a function that returns a value, a discarded `Result` is one mistake: a missing `return`
+    /// (E0223) when the end can be reached, else the discarded result itself.
+    @Test
+    void aResultDiscardedAtTheEndOfAFunctionReturningAValueIsReportedOnce() {
+        check("""
+                fn load() -> Result<i32, string> { return Ok(1); }
+                fn reload() -> Result<i32, string> { load() }
+                fn never() -> Result<i32, string> {
+                    return load();
+                    load()
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0223", "use 'return' to return a value from a function"),
+                        tuple("W0002", "unreachable code"),
+                        tuple("E0248", "the result of 'load' is discarded; it can fail with 'string'"));
+    }
+
+    @Test
+    void letUnderscoreDiscardsAnyValue() {
+        var module = check("""
+                fn load() -> Result<i32, string> { return Ok(1); }
+                let _ = load();
+                let _ = 1 + 2;
+                let _ = Some(1);
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.statements())
+                .extracting(statement -> statement.getClass().getSimpleName())
+                .containsExactly("Discard", "Discard", "Discard");
+    }
+
+    @Test
+    void letUnderscoreNeedsAValueAndTakesNoType() {
+        check("""
+                let _ = print(1);
+                let _: i32 = 1;
+                var _ = 1;
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102", "E0102", "E0213");
+    }
+
+    /// A `let` or `var` local of a `Result` type that nothing reads is W0006; assigning it is not reading it, a read
+    /// in unreachable code is, and a module variable, a parameter or a pattern binding is not such a local.
+    @Test
+    void anUnreadResultLocalIsReportedOnItsName() {
+        check("""
+                fn load() -> Result<i32, string> { return Ok(1); }
+                let atTop = load();
+                fn f(parameter: Result<i32, string>, nested: Option<Result<i32, string>>) {
+                    let unread = load();
+                    var assigned = load();
+                    assigned = load();
+                    let read = load();
+                    print(read == Ok(1));
+                    if let Some(inner) = nested { }
+                    let notAResult = 1;
+                }
+                fn g() -> i32 {
+                    let readLate = load();
+                    return 1;
+                    print(readLate == Ok(1));
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("W0002", "unreachable code"),
+                        tuple("W0006", "'unread' holds a Result that is never read; its error is ignored"),
+                        tuple("W0006", "'assigned' holds a Result that is never read; its error is ignored"));
     }
 
     private BoundModule check(String text) {

@@ -1,0 +1,10 @@
+// A mapped call's 'Result' can be passed to a script function that takes a 'Result'.
+// setup: class Quests map parse: BadInputException, parse: QuietException
+fn orZero(parsed: Result<i32, string>) -> i32 {
+    return match parsed {
+        Ok(n) => n,
+        Err(_) => 0,
+    };
+}
+print(orZero(Quests.parse("41")) + 1); // expect: 42
+print(orZero(Quests.parse("x"))); // expect: 0

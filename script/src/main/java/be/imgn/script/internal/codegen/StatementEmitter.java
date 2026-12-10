@@ -43,7 +43,7 @@ final class StatementEmitter {
             case BoundStatement.GlobalVariableStore store ->
                 expressions.variables().emitStore(store);
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
-            case BoundStatement.FieldStore store -> throw notLowered(store);
+            case BoundStatement.FieldStore _, BoundStatement.Discard _ -> throw notLowered(statement);
             case BoundStatement.Lowered lowered -> emitLowered(lowered);
             case BoundStatement.Branching branching -> emitBranching(branching);
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());

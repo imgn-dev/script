@@ -62,13 +62,13 @@ final class SyntaxPrinter {
 
     static String print(Statement statement) {
         return switch (statement) {
-            case Statement.ExpressionStatement expressionStatement -> print(expressionStatement.expression()) + ";";
             case Statement.VariableDeclaration declaration ->
                 printDeclaration(
                         declaration.mutable() ? "var " : "let ",
                         declaration.name(),
                         declaration.type(),
                         declaration.initializer());
+            case Statement.ExpressionStatement _, Statement.DiscardStatement _ -> printDiscarding(statement);
             case Statement.ConstantDeclaration declaration ->
                 printDeclaration("const ", declaration.name(), declaration.type(), declaration.initializer());
             case Statement.Assignment assignment ->
@@ -93,6 +93,14 @@ final class SyntaxPrinter {
             parts.add(print(trailing));
         }
         return "{" + String.join(" ", parts) + "}";
+    }
+
+    private static String printDiscarding(Statement statement) {
+        return switch (statement) {
+            case Statement.ExpressionStatement expressionStatement -> print(expressionStatement.expression()) + ";";
+            case Statement.DiscardStatement discard -> "let _ = " + print(discard.value()) + ";";
+            default -> throw new IllegalArgumentException("not a statement that discards a value: " + statement);
+        };
     }
 
     private static String printJump(Statement jump) {

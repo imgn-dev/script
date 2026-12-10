@@ -668,6 +668,29 @@ class LowererTest {
                 .isEqualTo(errorRead);
     }
 
+    /// A mapped call's `Result` stored in a local is materialised with its error, which a later read may need; one
+    /// discarded with `let _` without it, leaving only the materialisation (milestone 4 design 3.3).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {"let r = lookup.parse(\"1\"); print(r == Ok(1)); ~ true", "let _ = lookup.parse(\"1\"); ~ false"})
+    void aStoredResultKeepsItsErrorAndADiscardedOneDropsIt(String statements, boolean errorRead) {
+        var lowered = lower("fn f(lookup: Lookup) { " + statements + " }", MemberFixtures.mappingScope())
+                .functions()
+                .getLast()
+                .body()
+                .statements();
+
+        assertThat(lowered)
+                .filteredOn(BoundStatement.MaterialisedCall.class::isInstance)
+                .singleElement()
+                .extracting(statement -> ((BoundStatement.MaterialisedCall) statement).errorRead())
+                .isEqualTo(errorRead);
+        if (!errorRead) {
+            assertThat(lowered).singleElement().isInstanceOf(BoundStatement.MaterialisedCall.class);
+        }
+    }
+
     /// Only a Java call or construction with an exception mapping can be materialised.
     @Test
     void aMaterialisedCallIsAMappedJavaCall() {

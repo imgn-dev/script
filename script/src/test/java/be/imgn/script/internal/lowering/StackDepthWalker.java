@@ -73,6 +73,7 @@ final class StackDepthWalker {
                 }
             }
             case BoundStatement.FieldStore _,
+                    BoundStatement.Discard _,
                     BoundStatement.MatchStatement _,
                     BoundStatement.While _,
                     BoundStatement.For _ -> violations.add("not lowered: " + statement);

@@ -151,8 +151,8 @@ public final class Lowerer {
 
     private BoundStatement lowerStatement(BoundStatement statement) {
         return switch (statement) {
-            case BoundStatement.ExpressionStatement expressionStatement ->
-                asStatement(lowerExpression(expressionStatement.expression()), expressionStatement.span());
+            case BoundStatement.Discarding discarding ->
+                asStatement(lowerExpression(discarding.value()), discarding.span());
             case BoundStatement.Store store -> lowerStore(store);
             case BoundStatement.ModuleVariableStore store -> lowerModuleVariableStore(store);
             case BoundStatement.GlobalVariableStore store -> lowerGlobalVariableStore(store);

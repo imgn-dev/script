@@ -34,7 +34,9 @@ final class SnippetBinder {
             case ExpectedResult.Exactly(var type) -> bindTyped(snippet, type);
             case ExpectedResult.Any _ -> bindUntyped(snippet);
         };
-        var patterns = context.analysePatterns(List.of(new BoundStatement.BlockStatement(result.body())));
+        var roots = List.<BoundStatement>of(new BoundStatement.BlockStatement(result.body()));
+        UnreadResultWarning.check(roots, context);
+        var patterns = context.analysePatterns(roots);
         return new BoundSnippet(snippet.source(), result.body(), result.type(), context.dependencies(), patterns);
     }
 

@@ -11,6 +11,7 @@ import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.patterns.CellFixtures;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
+import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Checker;
 import be.imgn.script.internal.semantics.MemberFixtures;
@@ -584,6 +585,42 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
     }
 
+    /// Mapped calls whose `Result` is an ordinary value (milestone 4 design 3.3): stored and compared, discarded with
+    /// `let _` (an unread error), passed to a script function, and the operand of an equality. The estimate must
+    /// still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ if let Ok(l) = new Lookup(1) { let r = l.parse(\"x\"); print(r == Ok(1)); } }",
+                "{ if let Ok(l) = new Lookup(1) { let _ = l.parse(\"x\"); let _ = l.check(1);"
+                        + " let _ = new Lookup(2); } }",
+                "fn orZero(r: Result<i32, string>) -> i32 { return 0; }\n"
+                        + "{ if let Ok(l) = new Lookup(1) {"
+                        + " print(orZero(l.parse(\"x\")) + orZero(l.parse(\"y\"))); } }",
+                "{ if let Ok(l) = new Lookup(1) { print(1 + l.pick(1).length + if l.parse(\"x\") != Ok(1) { 1 }"
+                        + " else { 2 }); } }"
+            })
+    void theEstimateCoversTheRealCodeOfMappedCallsAsValues(String text) {
+        var globals = MemberFixtures.mappingScope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// A function that returns a mapped call's `Result` writes its scalars to the return registers after the call's
+    /// materialisation (milestone 4 design 7.4, 7.8). The estimate of its body must still cover its real code.
+    @Test
+    void theEstimateCoversTheRealCodeOfAReturnedMappedCall() {
+        var globals = MemberFixtures.mappingScope();
+        var text = "fn parse(l: Lookup, s: string) -> Result<i32, string> { return l.parse(s); }";
+        var function = lower(text, globals).functions().getFirst();
+        var body = new BoundStatement.BlockStatement(function.body());
+
+        assertThat(ModuleSizeCheck.estimateBytes(body))
+                .isGreaterThanOrEqualTo(methodCodeLength(text, globals, "parse"));
+    }
+
     /// Matches by type and by Java enum constant (milestone 4 design 7.7): `instanceof` tests, bindings cast to
     /// their class, the constants' static fields. The estimate must still cover their real code.
     @ParameterizedTest
@@ -724,6 +761,17 @@ class ModuleSizeCheckTest {
             case BOOL -> "true";
             default -> "\"s\"";
         };
+    }
+
+    private static int methodCodeLength(String text, GlobalScope globals, String methodName) {
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+        var method = model.methods().stream()
+                .filter(candidate -> candidate.methodName().stringValue().equals(methodName))
+                .findFirst()
+                .orElseThrow();
+        return method.findAttribute(Attributes.code()).orElseThrow().codeLength();
     }
 
     private static int initializerCodeLength(String text) {

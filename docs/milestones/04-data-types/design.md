@@ -263,7 +263,10 @@ M3's restrictions go:
 - **E0246 is retired**: every pattern of 4.1 is supported.
 
 `let _ = expression;` evaluates an expression and discards its value, any value. It is the explicit way to ignore a
-`Result`, and the only `let` that takes `_`.
+`Result`, and the only `let` that takes `_`. It takes no type annotation, and its expression must have a value
+(E0213 for a call without one, as for any `let`). At the end of the body of a function that returns a value, a
+discarded `Result` is reported as an unused value is there: E0223 (`use 'return'`) when the end can be reached, the
+call's own E0248 otherwise, so one mistake gives one diagnostic.
 
 ### 3.4 Expected types
 
@@ -1450,8 +1453,8 @@ These files change (positions `at line:column` follow the parser's convention, j
 
 | File                                                   | Change                                                               |
 |--------------------------------------------------------|----------------------------------------------------------------------|
-| `java/results/resultNotMatched.script`                 | the three discards (two statements, one parenthesised) stay E0248 with the new message; `let place = ...` is valid with W0006; `print(...)` is E0205, `.length` E0230, `+ "!"` E0202; passing to `Quests.parse(String)` and returning from `-> string` are E0210; the header comment states the new rule |
-| `java/results/constructorResultNotMatched.script`      | `let quests = new Quests(1);` is valid with W0006; a new discard statement `new Quests(1);` is E0248; header comment |
+| `java/results/resultNotMatched.script`                 | the three discards (two statements, one parenthesised) stay E0248 with the new message; `let place = ...`, moved into a function (a top-level `let` declares a module variable, which W0006 does not cover), is valid with W0006; `print(...)` is E0205, `.length` E0230, `+ "!"` E0202; passing to `Quests.parse(String)` and returning from `-> string` are E0210; the header comment states the new rule |
+| `java/results/constructorResultNotMatched.script`      | `let quests = new Quests(1);`, moved into a function, is valid with W0006; a new discard statement `new Quests(1);` is E0248; header comment |
 | `java/results/resultNotMatchedNamesEveryException.script` | the store becomes a discard statement `Quests.parse("1");`, E0248's new message |
 | `java/results/nestedResultIfLet.script`                | every position becomes a valid run printing its value (E0249 retired); header comment |
 | `java/results/allowedPositions.script`, `allowedPositionsInLoops.script` | still valid; their header comments no longer speak of an empty stack |

@@ -80,14 +80,13 @@ final class IfConditionBinder {
     }
 
     /// Binds `let pattern = scrutinee` (milestone 4 design 4.5) with [PatternBinder], in a scope of its own. The
-    /// scrutinee must have a value, or be a call that maps exceptions to results, whose `Result` the pattern
-    /// matches wherever the call stands (lowering spills what is pending on the operand stack before the call).
+    /// scrutinee must have a value; a call that maps exceptions to results is matched wherever it stands (lowering
+    /// spills what is pending on the operand stack before the call).
     /// Milestone 3's forms keep their meaning (design 4.3): a name or `_` over a nullable value matches only a
     /// non-null value, and `Ok` or `Err` around a name or `_` over a mapped call tests its outcome. Whether the
     /// pattern can fail (E0247) is checked by the pattern analysis, after binding.
     private BoundCondition bindLet(IfCondition.LetCondition letCondition) {
-        var scrutinee = expressions.bindScrutinee(letCondition.head());
-        var head = MappedCalls.isMappedCall(scrutinee) ? scrutinee : context.requireValue(scrutinee);
+        var head = expressions.bindValue(letCondition.head());
         context.enterScope();
         try {
             var bound = patterns.bind(letCondition.pattern(), head.type());

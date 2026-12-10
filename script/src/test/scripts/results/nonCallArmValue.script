@@ -1,0 +1,8 @@
+// In a 'match' used as a statement, an arm's value is discarded, so it must be a call, a block, an 'if' or a
+// 'match', as an expression statement must.
+fn run(c: bool) {
+    match c {
+        true => 1 + 2, // expect error E0206: expression result is unused
+        false => 0, // expect error E0206: expression result is unused
+    }
+}
