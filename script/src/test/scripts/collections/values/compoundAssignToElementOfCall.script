@@ -1,0 +1,8 @@
+// A compound assignment needs a place too.
+fn make() -> List<i32> {
+    return [1];
+}
+
+fn change() {
+    make()[0] += 2; // expect error E0107: only a variable can be assigned
+}

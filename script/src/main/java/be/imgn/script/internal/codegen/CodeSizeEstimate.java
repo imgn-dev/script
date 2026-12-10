@@ -115,6 +115,18 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// components nodes of their own, so that each component weighs 16 bytes (milestone 4 design 7.11).
     private static final int JAVA_CALL_ALLOWANCE = 16;
 
+    /// The bytes that set a pool slot to `null` in the prologue: `aconst_null`, a wide `astore`.
+    private static final int POOL_PROLOGUE_SLOT_BYTES = 5;
+
+    /// The bytes that release a pool slot in the cleanup handler: a wide `aload`, `invokestatic`, `pop`.
+    private static final int POOL_HANDLER_SLOT_BYTES = 8;
+
+    /// The bytes that release a pool slot on an exit: a wide `aload`, `invokestatic`, a wide `astore`.
+    private static final int POOL_EXIT_SLOT_BYTES = 11;
+
+    /// The bytes that unwind the pin stack on an exit: its load, a wide `iload`, `invokevirtual`.
+    private static final int POOL_UNWIND_BYTES = 12;
+
     /// The bytes a materialised call (milestone 4 design 7.8) emits besides its call's, whose allowance covers the
     /// normal path's jump to the join and the trap: the test of the mapping in its handler (`dup`, `ldc_w`, `swap`,
     /// `invokevirtual`, `ifeq`: 11 bytes), the conversion of the error, or the `pop` and `aconst_null` of an unread
@@ -196,7 +208,21 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     static CodeSizeEstimate of(BoundStatement statement) {
         var weigher = new Weigher();
         new BoundTreeWalker(weigher::weighStatement, weigher::weighExpression).walk(statement);
-        return new CodeSizeEstimate(Math.toIntExact(weigher.jumpFreeBytes), Math.toIntExact(weigher.otherBytes));
+        var pool = CleanupHandlerEmitter.countedLocalsOf(statement).size();
+        var poolBytes = poolBytes(pool, weigher.exitCleanups);
+        return new CodeSizeEstimate(
+                Math.toIntExact(weigher.jumpFreeBytes + poolBytes), Math.toIntExact(weigher.otherBytes));
+    }
+
+    /// Returns the bytes of the pool of `slots` counted slots (milestone 5 design 5.4 rule 6): the prologue that
+    /// sets each to `null`, the cleanup handler that releases each and rethrows, and `exitCleanups` releases of the
+    /// whole pool followed by an unwinding of the pin stack, the most a `return`, `break` or `continue` emits.
+    private static long poolBytes(int slots, int exitCleanups) {
+        if (slots == 0) {
+            return 0;
+        }
+        var handler = (long) slots * (POOL_PROLOGUE_SLOT_BYTES + POOL_HANDLER_SLOT_BYTES) + RETURN_BYTES;
+        return handler + (long) exitCleanups * ((long) slots * POOL_EXIT_SLOT_BYTES + POOL_UNWIND_BYTES);
     }
 
     /// Returns the estimate of this code followed by `other`'s.
@@ -343,6 +369,9 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         private long jumpFreeBytes;
         private long otherBytes;
 
+        /// The `return`s, `break`s and `continue`s that release the pool, which [#poolBytes] weighs.
+        private int exitCleanups;
+
         /// The operands weighed exactly with their parent that the walker has yet to reach, each counted once per
         /// time it was weighed: lowering may use one node in several places, and the emitter emits each.
         private final IdentityHashMap<BoundExpression, Integer> weighed = new IdentityHashMap<>();
@@ -371,6 +400,7 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
                 case BoundStatement.BlockStatement _ -> {
                     // A block emits nothing itself: its slots and the scope of its locals are bookkeeping.
                 }
+                case BoundStatement.ExitCleanup _ -> exitCleanups++;
                 default -> otherBytes += genericBytes(statement);
             }
         }

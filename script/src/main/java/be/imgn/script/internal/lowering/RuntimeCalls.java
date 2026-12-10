@@ -1,0 +1,81 @@
+package be.imgn.script.internal.lowering;
+
+import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
+import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.syntax.SourceSpan;
+import java.util.List;
+
+/// The lowered nodes of the calls generated code makes into the runtime of collections (milestone 5 design 8.2): the
+/// counting operations of design 2.3, the pin stack's methods, and the storages' methods.
+final class RuntimeCalls {
+
+    private RuntimeCalls() {}
+
+    /// Returns a read of `variable` at `span`.
+    static BoundExpression read(LocalVariable variable, SourceSpan span) {
+        return new BoundExpression.LocalRead(variable, span);
+    }
+
+    /// Returns a call of the static or instance method `member` on `operands`, the receiver first for an instance
+    /// method, whose result has the type `type`.
+    static BoundExpression call(RuntimeMember member, Type type, SourceSpan span, BoundExpression... operands) {
+        return new BoundExpression.RuntimeCall(member, List.of(operands), false, type, span);
+    }
+
+    /// Returns a call of the method `member` of the VM's pin stack on `operands`.
+    static BoundExpression onPinStack(RuntimeMember member, Type type, SourceSpan span, BoundExpression... operands) {
+        return new BoundExpression.RuntimeCall(member, List.of(operands), true, type, span);
+    }
+
+    /// Returns the statement that evaluates `expression` for its effect.
+    static BoundStatement statement(BoundExpression expression) {
+        return new BoundStatement.ExpressionStatement(expression, expression.span());
+    }
+
+    /// Returns `ColumnStorage.retain(value)`: the value with one more holder (R1).
+    static BoundExpression retain(BoundExpression value) {
+        return call(CompilerRuntime.COLUMN_STORAGE_RETAIN, value.type(), value.span(), value);
+    }
+
+    /// Returns `owned = ColumnStorage.release(owned)`: the release of the counted reference `owned` holds, which sets
+    /// it to `null` (design 5.4 rule 6).
+    static BoundStatement release(LocalVariable owned, SourceSpan span) {
+        var released = call(CompilerRuntime.COLUMN_STORAGE_RELEASE, owned.type(), span, read(owned, span));
+        return new BoundStatement.Assignment(owned, released, span);
+    }
+
+    /// Returns the release of `value`, a storage held by no counted local: its result is discarded.
+    static BoundStatement releaseValue(BoundExpression value) {
+        return statement(call(CompilerRuntime.COLUMN_STORAGE_RELEASE, value.type(), value.span(), value));
+    }
+
+    /// Returns `source = null`: the end of a move out of `source`, which never releases what it held (R1).
+    static BoundStatement clear(LocalVariable source, SourceSpan span) {
+        return new BoundStatement.Assignment(source, new BoundExpression.NullLiteral(span), span);
+    }
+
+    /// Returns the pin stack's `depth()`, recorded before an operation's first protection.
+    static BoundExpression depth(SourceSpan span) {
+        return onPinStack(CompilerRuntime.PIN_STACK_DEPTH, BuiltinType.I32, span);
+    }
+
+    /// Returns the pin stack's `unwindTo(depth)`, which ends the protections an operation made.
+    static BoundStatement unwindTo(LocalVariable depth, SourceSpan span) {
+        return statement(onPinStack(CompilerRuntime.PIN_STACK_UNWIND_TO, BuiltinType.UNIT, span, read(depth, span)));
+    }
+
+    /// Returns the pin stack's `protect(storage)` (R3).
+    static BoundStatement protect(BoundExpression storage) {
+        return statement(onPinStack(CompilerRuntime.PIN_STACK_PROTECT, BuiltinType.UNIT, storage.span(), storage));
+    }
+
+    /// Returns an integer literal: a line, a column number or an index.
+    static BoundExpression integer(int value, SourceSpan span) {
+        return new BoundExpression.IntegerLiteral(value, span);
+    }
+}

@@ -34,6 +34,11 @@ final class Purity {
     }
 
     private static boolean isImmutable(LocalKind kind) {
-        return kind == LocalKind.LET || kind == LocalKind.PARAMETER || kind == LocalKind.HIDDEN;
+        return kind == LocalKind.LET
+                || kind == LocalKind.PARAMETER
+                || kind == LocalKind.HIDDEN
+                || kind == LocalKind.OWNED
+                || kind == LocalKind.PIN_DEPTH
+                || kind == LocalKind.BINDING;
     }
 }

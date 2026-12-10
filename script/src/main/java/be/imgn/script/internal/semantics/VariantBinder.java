@@ -102,8 +102,10 @@ final class VariantBinder {
     /// Returns the construction of the variant of tag `tag` of `type` whose field values are `values`, or, if one of
     /// them has the type `never`, the evaluation of the values up to it, of that type: the construction never
     /// completes (design 3.5).
-    private static BoundExpression variantConstruction(
-            Type type, int tag, List<BoundFieldValue> values, SourceSpan span) {
+    private BoundExpression variantConstruction(Type type, int tag, List<BoundFieldValue> values, SourceSpan span) {
+        if (context.reportedCollectionHolder(type, values, span)) {
+            return new BoundExpression.ErrorExpression(span);
+        }
         var never = NeverOperands.firstNeverField(values, span);
         return never == null ? new BoundExpression.VariantConstruction(type, tag, values, span) : never;
     }
@@ -149,8 +151,18 @@ final class VariantBinder {
             case Expression.BlockExpression block -> pushed(block.block().trailingExpression(), pending);
             case Expression.IfExpression ifExpression -> pushedBranchValues(ifExpression, pending);
             case Expression.MatchExpression match -> pushedArmValues(match, pending);
+            case Expression.ListLiteral literal -> pushedElements(literal, pending);
             default -> false;
         };
+    }
+
+    /// Returns `true` for a list literal, after pushing its elements onto `pending` (milestone 5 design 1.2): `[]`
+    /// needs an expected type, and so does a literal whose elements all do.
+    private static boolean pushedElements(Expression.ListLiteral literal, Deque<Expression> pending) {
+        for (var element : literal.elements()) {
+            pending.push(element);
+        }
+        return true;
     }
 
     /// Returns `true` for a call of `Ok` or `Err`, and for a call of `Some` with one argument after pushing it onto
@@ -329,8 +341,7 @@ final class VariantBinder {
             return new BoundExpression.ErrorExpression(span);
         }
         var field = BuiltinVariants.fieldsOf(type, BuiltinVariants.SOME_TAG).getFirst();
-        return new BoundExpression.VariantConstruction(
-                type, BuiltinVariants.SOME_TAG, List.of(new BoundFieldValue(field, value)), span);
+        return variantConstruction(type, BuiltinVariants.SOME_TAG, List.of(new BoundFieldValue(field, value)), span);
     }
 
     /// Returns the type of `Some(value)`, or `null` when `value` is erroneous or `null`, whose type says nothing of

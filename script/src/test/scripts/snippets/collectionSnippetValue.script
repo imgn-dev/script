@@ -1,0 +1,3 @@
+// A collection cannot be a snippet's value, nor a struct holding one.
+// snippet: any
+[1, 2] // expect error E0279: a value of type 'List<i32>' cannot be returned to the host

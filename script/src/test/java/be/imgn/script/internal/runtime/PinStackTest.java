@@ -110,17 +110,17 @@ class PinStackTest {
         assertThat(storage.holders()).isOne();
     }
 
-    /// The protections of a trapping call are undone by its host entry, which (until the cleanup handlers exist)
-    /// marks the counts dirty for every throwable (plan, "Interim rules").
+    /// The protections of a trapping call are undone by its host entry, which leaves the counts clean: the cleanup
+    /// handlers of the script frames an ordinary trap crosses release their counted references (design 8.6).
     @Test
-    void hostEntryUnwindsAndMarksDirtyOnTrap() throws ReflectiveOperationException {
+    void hostEntryUnwindsWithoutMarkingDirty() throws ReflectiveOperationException {
         var entry = runnableEntry("protectInnerAndTrap");
 
         assertThatThrownBy(entry::run).isInstanceOf(ScriptTrap.class);
 
         assertThat(pinStack.depth()).isZero();
         assertThat(innerStorage.holders()).isOne();
-        assertThat(entryState.countsDirty()).isTrue();
+        assertThat(entryState.countsDirty()).isFalse();
         assertThat(entryState.nesting()).isZero();
     }
 

@@ -1,0 +1,24 @@
+// The collection of 'ys[f()]' is read first and protected: 'f' replacing 'ys' leaves the read on the old value, and
+// 'stack[popIndex()]' reads the old top (design 3.3).
+// setup: function check as invariants.check
+var ys = [10, 20, 30];
+var stack = [1, 2, 3];
+
+fn f() -> i32 {
+    ys = [7];
+    return 2;
+}
+
+fn popIndex() -> i32 {
+    let last = stack.length - 1;
+    let _ = stack.removeLast();
+    return last;
+}
+
+let v = ys[f()];
+invariants.check();
+print(v); // expect: 30
+print(ys.length); // expect: 1
+let top = stack[popIndex()];
+print(top); // expect: 3
+print(stack.length); // expect: 2

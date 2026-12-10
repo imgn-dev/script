@@ -7,6 +7,7 @@ import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /// What every emitter of one method shares: the code builder, the local slots, the unit's linkage list, the labels of
@@ -86,9 +87,16 @@ final class EmissionContext {
         }
     }
 
-    /// The labels a `continue` and a `break` jump to.
+    /// The labels a `continue` and a `break` jump to, and what they leave behind (milestone 5 design 5.4 rule 4).
     ///
     /// @param continueLabel where the next iteration starts: before the loop's step
     /// @param exit the first instruction after the loop
-    record LoopLabels(Label continueLabel, Label exit) {}
+    /// @param counted the pool slots of the counted locals the loop declares or assigns, which a jump releases
+    /// @param blockDepth the number of blocks open at the loop, whose pin depths a jump leaves untouched
+    record LoopLabels(Label continueLabel, Label exit, List<Integer> counted, int blockDepth) {
+
+        LoopLabels {
+            counted = List.copyOf(counted);
+        }
+    }
 }

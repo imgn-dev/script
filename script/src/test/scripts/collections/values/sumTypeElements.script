@@ -1,0 +1,20 @@
+// A list of a sum type stores the tag and each variant's fields; elements are matched like any value.
+// setup: function check as invariants.check
+enum Shape { Circle(f32), Square(i32), Dot }
+
+fn area(shape: Shape) -> f32 {
+    return match shape { Shape.Circle(r) => r * r, Shape.Square(s) => f32(s * s), Shape.Dot => 0.0 };
+}
+
+var shapes = [Shape.Circle(2.0), Shape.Dot, Shape.Square(3)];
+shapes[1] = Shape.Square(1);
+shapes.add(Shape.Dot);
+invariants.check();
+var total = 0.0;
+var index = 0;
+while index < shapes.length {
+    total += area(shapes[index]);
+    index += 1;
+}
+print(total); // expect: 14.0
+print(area(shapes[0])); // expect: 4.0

@@ -35,6 +35,19 @@ public final class LocalVariable implements Symbol {
         return declarationSpan;
     }
 
+    /// Returns whether the variable is a counted reference to a collection (milestone 5 design 2.3, 5.4 rule 6): a
+    /// `let` or `var` local, or a hidden variable holding an owned value, of a collection type. Its JVM
+    /// local is a slot of the method's pool of counted references, which the cleanup handler releases.
+    public boolean isCounted() {
+        return type instanceof CollectionType
+                && (kind == LocalKind.LET || kind == LocalKind.VAR || kind == LocalKind.OWNED);
+    }
+
+    /// Returns whether the compiler introduced the variable, which has no name in the script.
+    public boolean isHidden() {
+        return kind == LocalKind.HIDDEN || kind == LocalKind.OWNED || kind == LocalKind.PIN_DEPTH;
+    }
+
     @Override
     public String toString() {
         return kind + " " + name + ": " + type.displayName();
@@ -48,7 +61,20 @@ public final class LocalVariable implements Symbol {
         LOOP_VARIABLE("a loop variable"),
 
         /// A variable that the compiler introduces, such as the end of a `for` range; it has no name in the script.
-        HIDDEN("a hidden variable");
+        HIDDEN("a hidden variable"),
+
+        /// A variable that the compiler introduces to hold an owned collection value, which counts as one of its
+        /// storage's holders (milestone 5 design 2.3, 5.4 rule 6); it has no name in the script.
+        OWNED("a hidden variable"),
+
+        /// A variable that the compiler introduces to hold the depth of the VM's pin stack before an operation's
+        /// first protection, which the operation and the jumps out of it unwind to (milestone 5 design 5.4
+        /// rule 1).
+        PIN_DEPTH("a hidden variable"),
+
+        /// A name that a pattern binds to a collection: a borrowed alias of the scrutinee's storage, which the
+        /// `match` owns or protects while its arms run, so it is never counted (milestone 5 design 1.7, 2.6).
+        BINDING("a 'let' variable");
 
         private final String description;
 

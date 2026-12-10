@@ -1,0 +1,18 @@
+// An argument read from a module variable is protected while the later arguments run: a call that changes the
+// variable copies it first, so the callee sees the old value (design 3.3).
+// setup: function check as invariants.check
+var log = [1];
+
+fn push() -> i32 {
+    log.add(2);
+    invariants.check();
+    return 0;
+}
+
+fn show(values: List<i32>, n: i32) -> i32 {
+    return values.length + n;
+}
+
+print(show(log, push())); // expect: 1
+print(log.length); // expect: 2
+invariants.check();

@@ -5,6 +5,7 @@ import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
@@ -106,7 +107,7 @@ final class StandardTestHost {
             runtime.install(compiled);
             return true;
         } catch (ScriptTrap raised) {
-            trap = raised;
+            trapped(raised);
             return false;
         } finally {
             VmInvariants.check(vm);
@@ -133,10 +134,20 @@ final class StandardTestHost {
             }
             return true;
         } catch (ScriptTrap raised) {
-            trap = raised;
+            trapped(raised);
             return false;
         } finally {
             VmInvariants.check(vm);
+        }
+    }
+
+    /// Records the trap that ended a section. An ordinary trap leaves the counts exact, since the cleanup handlers of
+    /// the script frames it crossed released their counted references (milestone 5 design 8.6): one that left them
+    /// dirty fails the file. Only `call depth exceeded`, from an error no handler catches, may leave them so.
+    private void trapped(ScriptTrap raised) {
+        trap = raised;
+        if (raised.kind() != TrapKind.CALL_DEPTH_EXCEEDED && VmInvariants.countsDirty(vm)) {
+            classProblems.add("the trap '" + raised.getMessage() + "' left the counts dirty");
         }
     }
 

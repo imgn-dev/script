@@ -1,0 +1,7 @@
+// 'get' gives 'Some' of an element when the index is in range, and 'None' otherwise, never a trap.
+let words = ["zero", "one", "two"];
+print(match words.get(1) { Some(w) => w, None => "none" }); // expect: one
+print(match words.get(3) { Some(w) => w, None => "none" }); // expect: none
+print(match words.get(-1) { Some(w) => w, None => "none" }); // expect: none
+let empty: Array<f32> = [];
+print(match empty.get(0) { Some(x) => x, None => 0.5 }); // expect: 0.5

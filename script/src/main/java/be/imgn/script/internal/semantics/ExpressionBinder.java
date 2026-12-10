@@ -52,12 +52,14 @@ final class ExpressionBinder {
     private final MatchBinder matches;
     private final ConstantResolution constantResolution;
     private final OperatorResolver operators;
+    private final CollectionBinder collections;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
         this.globalPaths = new GlobalPathResolver(context, this);
         this.statements = new StatementBinder(context, this);
         this.members = new MemberResolver(context, this);
+        this.collections = new CollectionBinder(context, this);
         this.javaMembers = new JavaMemberBinder(context, this);
         this.javaValues = new JavaValueChecks(context);
         this.structs = new StructBinder(context, this);
@@ -99,6 +101,10 @@ final class ExpressionBinder {
         return matches;
     }
 
+    CollectionBinder collections() {
+        return collections;
+    }
+
     /// Returns the resolution that folds the top-level constants and the fields' defaults on demand.
     ConstantResolution constantResolution() {
         return constantResolution;
@@ -137,9 +143,17 @@ final class ExpressionBinder {
             case Expression.NewExpression newExpression -> javaMembers.bindNew(newExpression);
             case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
             case Expression.ConstructionExpression construction -> structs.bindConstruction(construction);
+            default -> bindCollectionOrError(expression, expected);
+        };
+    }
+
+    /// Binds a list literal, an index, or an erroneous expression.
+    private BoundExpression bindCollectionOrError(Expression expression, @Nullable Type expected) {
+        return switch (expression) {
+            case Expression.ListLiteral literal -> collections.bindLiteral(literal, expected);
+            case Expression.IndexExpression index -> collections.bindIndex(index);
             case Expression.ErrorExpression error -> new BoundExpression.ErrorExpression(error.span());
-            case ControlExpression _, Expression.ParenthesizedExpression _ ->
-                throw new IllegalStateException("bound where it stands: " + expression);
+            default -> throw new IllegalStateException("bound where it stands: " + expression);
         };
     }
 

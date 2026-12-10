@@ -1,0 +1,6 @@
+// 'get' and 'removeLast' on a list whose elements hold collections come later in this milestone.
+fn change() {
+    var rows = [[1], [2]];
+    let first = rows.get(0); // expect error E0230: 'List<List<i32>>' has no member 'get'
+    let last = rows.removeLast(); // expect error E0230: 'List<List<i32>>' has no member 'removeLast'
+}

@@ -45,6 +45,11 @@ public final class VmInvariants {
         checkStateMidCall(stateOf(ApiAccess.factory().runtimeOf(vm)));
     }
 
+    /// Returns whether the counts of `vm` may be too high, until its next outermost host entry recounts them.
+    public static boolean countsDirty(Vm vm) {
+        return ApiAccess.factory().runtimeOf(vm).entryState().countsDirty();
+    }
+
     /// Checks `state` as [#check(Vm)] checks a VM's.
     static void checkState(State state) {
         var violations = new ArrayList<String>();

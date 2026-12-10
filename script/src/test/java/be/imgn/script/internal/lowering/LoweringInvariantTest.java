@@ -292,6 +292,7 @@ class LoweringInvariantTest {
                 case BoundStatement.While _,
                         BoundStatement.For _,
                         BoundStatement.FieldStore _,
+                        BoundStatement.ElementStore _,
                         BoundStatement.Discard _,
                         BoundStatement.MatchStatement _ -> violations.add("not lowered: " + statement);
             }
@@ -405,8 +406,10 @@ class LoweringInvariantTest {
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
                 case BoundExpression.Lowered lowered -> Operands.of(lowered).forEach(this::operand);
-                case BoundExpression.Interpolation _, BoundExpression.Compound _, BoundExpression.MatchValue _ ->
-                    violations.add("not lowered: " + expression);
+                case BoundExpression.Interpolation _,
+                        BoundExpression.Compound _,
+                        BoundExpression.MatchValue _,
+                        BoundExpression.CollectionExpression _ -> violations.add("not lowered: " + expression);
                 case BoundExpression.Literal _,
                         BoundExpression.LocalRead _,
                         BoundExpression.ModuleVariableRead _,

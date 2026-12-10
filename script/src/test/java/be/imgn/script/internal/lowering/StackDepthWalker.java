@@ -73,6 +73,7 @@ final class StackDepthWalker {
                 }
             }
             case BoundStatement.FieldStore _,
+                    BoundStatement.ElementStore _,
                     BoundStatement.Discard _,
                     BoundStatement.MatchStatement _,
                     BoundStatement.While _,
@@ -109,6 +110,11 @@ final class StackDepthWalker {
             }
             case BoundStatement.RegisterWrite write -> expression(write.value(), true);
             case BoundStatement.MaterialisedCall call -> expression(call.call(), pending);
+            case BoundStatement.ColumnWrite write ->
+                operands(List.of(write.storage(), write.index(), write.value()), pending, false);
+            case BoundStatement.ExitCleanup _ -> {
+                // No expression.
+            }
             case BoundStatement.LoweredMatch match -> {
                 for (var arm : match.arms()) {
                     optional(arm.guard(), pending);

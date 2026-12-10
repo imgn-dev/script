@@ -130,7 +130,11 @@ final class RuntimeWarmUp {
     /// code of decision trees (milestone 4 design 7.7). The operations of the built-in structs, compound
     /// assignment included, run inline, and their text form is printed; `normalized` calls `VectorMath`, and
     /// `slerp` takes each of its four paths (design 7.9). `indexOf`, `i32.parse` and `f32.parse` give an `Option`
-    /// read by a `match`, `Some` and `None` (design 3.6).
+    /// read by a `match`, `Some` and `None` (design 3.6). Collection module variables of `i32`, `string`, a struct
+    /// with a `bool`, a sum type and a nested list, and an `Array`, are made by literals (`[]` included), read and
+    /// written element by element, grown, shrunk, copied on write, passed as a protected argument and read from an
+    /// owned value; the trap comes from a function holding counted locals and a protection, which its cleanup
+    /// handler and the host entry release (milestone 5 design 8.7).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
@@ -231,8 +235,53 @@ final class RuntimeWarmUp {
             // warm-up: index-of
             print("${found("warm".indexOf("rm"))} ${found("warm".indexOf("x"))} ${found(i32.parse("-12"))}");
             print("${found(i32.parse("12x"))} ${parsed("2.5e1")} ${parsed("x")}");
-            print(inverse(0));
+            // warm-up: collection-literal
+            // warm-up: collection-module-variable
+            var cells = [1, 2, 3];
+            var words = ["warm", "up"];
+            var samples = [sample];
+            var shapes = [Shape.Point, Shape.Circle(1.0)];
+            var grid = [[1], [2, 3]];
+            var fixed: Array<i32> = [4, 5];
+            var none: List<i32> = [];
+            fn grown() -> i32 {
+                cells.add(4);
+                return 0;
+            }
+            fn total(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+            fn nested() -> List<List<i32>> { return [[1], [2]]; }
+            // warm-up: element-access
+            cells[0] += fixed[1];
+            words[1] = words[0];
+            samples[0].ready = !samples[0].ready;
+            shapes[0] = Shape.Square(2);
+            print("${cells[0]} ${words[1]} ${samples[0].ready} ${area(shapes[0])} ${grid[1][1]} ${none.length}");
+            // warm-up: collection-change
+            words.add("ed");
+            none.add(1);
+            let last = match cells.removeLast() { Some(n) => n, None => 0 };
+            let gotten = match cells.get(9) { Some(n) => n, None => -1 };
+            print(last + gotten + match none.get(0) { Some(n) => n, None => 0 });
+            // warm-up: copy-on-write
+            var copied = grid;
+            copied[0].add(4);
+            print(copied[0].length + grid[0].length);
+            // warm-up: protected-argument
+            print(total(cells, grown()));
+            // warm-up: nested-release
+            print(nested()[1][0] + { let t = nested(); t }[0].length);
+            // warm-up: trap-with-counted-locals
+            fn held(rows: List<List<i32>>, n: i32) -> i32 {
+                var local = rows;
+                local[0].add(n);
+                return total(cells, inverse(n));
+            }
+            print(held(grid, 0));
             """;
+
+    /// A module whose host function throws a [StackOverflowError], which no handler of the adapter or of the
+    /// module catches: the host entry turns it into a `call depth exceeded` trap and marks the counts dirty.
+    private static final String OVERFLOWING_HOST_FUNCTION_MODULE = "print(warm.overflow(0));";
 
     /// A module whose host function throws: the adapter's exception path creates a `java exception` trap.
     private static final String THROWING_HOST_FUNCTION_MODULE = "warm.fail();";
@@ -386,6 +435,7 @@ final class RuntimeWarmUp {
                 lookUp("retarget", MethodType.methodType(void.class, VmRuntime.class))
                         .bindTo(runtime));
         defineHostFunction(runtime, "warm.fail", lookUp("fail", MethodType.methodType(void.class)));
+        defineHostFunction(runtime, "warm.overflow", lookUp("overflow", MethodType.methodType(int.class, int.class)));
         defineHostFunction(runtime, "warm.nothing", lookUp("nothing", MethodType.methodType(String.class)));
         defineHostFunction(runtime, "warm.spot", lookUp("spot", MethodType.methodType(WarmUpTarget.Spot.class)));
         defineHostFunction(
@@ -395,7 +445,9 @@ final class RuntimeWarmUp {
         var structGlobal = defineStructGlobal(runtime);
         var frames = new ArrayList<ScriptStackFrame>();
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
-        // The module above trapped, which marked the counts dirty: installing the next one recounts them first.
+        frames.add(installToTrap(runtime, MODULE_NAME + "Overflowing", OVERFLOWING_HOST_FUNCTION_MODULE));
+        // The `call depth exceeded` trap above marked the counts dirty: installing the next module recounts them
+        // first.
         // warm-up: recount
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "NullResult", NULL_RESULT_MODULE));
@@ -595,6 +647,15 @@ final class RuntimeWarmUp {
     /// The host function `warm.fail`.
     static void fail() {
         throw new IllegalStateException("the warm-up's failing host function");
+    }
+
+    /// The host function `warm.overflow`, which throws the error a script's too deep recursion raises for a
+    /// natural `depth`, and returns a negative one.
+    static int overflow(int depth) {
+        if (depth >= 0) {
+            throw new StackOverflowError("the warm-up's overflowing host function");
+        }
+        return depth;
     }
 
     /// The host function `warm.spot`, which returns a record the warm-up's engine declares as a struct.

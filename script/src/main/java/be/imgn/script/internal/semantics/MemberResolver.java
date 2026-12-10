@@ -59,6 +59,9 @@ final class MemberResolver {
         if (NeverOperands.isNever(receiver)) {
             return receiver;
         }
+        if (receiver.type() instanceof CollectionType type) {
+            return expressions.collections().bindProperty(receiver, type, access);
+        }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
                 : bindProperty(receiver, access);
@@ -192,6 +195,14 @@ final class MemberResolver {
             expressions.bindArgumentValues(call.arguments(), List.of());
             return receiver;
         }
+        return receiver.type() instanceof CollectionType type
+                ? expressions.collections().bindMethodCall(receiver, type, access, call)
+                : bindValueMethodCall(receiver, access, call);
+    }
+
+    /// Binds `receiver.name(arguments)` where the receiver is a value of a Java, declared or built-in type.
+    private BoundExpression bindValueMethodCall(
+            BoundExpression receiver, Expression.MemberAccess access, Expression.CallExpression call) {
         // The arguments of a Java method need not be script values (milestone 3 design 4.5).
         if (JavaMemberBinder.handles(receiver.type())) {
             return expressions.javaMembers().bindInstanceCall(receiver, access, call);
@@ -283,7 +294,9 @@ final class MemberResolver {
         if (receiver.type().isError()) {
             return;
         }
-        if (BuiltinTable.member(receiver.type(), access.name()) == null) {
+        if (BuiltinTable.member(receiver.type(), access.name()) == null
+                && !(receiver.type() instanceof CollectionType type
+                        && CollectionMember.lookup(type, access.name()) != null)) {
             context.report(
                     DiagnosticCode.MEMBER_NOT_FOUND,
                     access.nameSpan(),

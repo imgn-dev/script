@@ -1,0 +1,16 @@
+// A trap in a function holding counted locals and a protection releases them: the counts are exact after it.
+// The runner checks them.
+// setup: function check as invariants.check
+var log = [1, 2];
+
+fn show(values: List<i32>, n: i32) -> i32 {
+    return values.length + n;
+}
+
+fn fail(rows: List<List<i32>>) -> i32 {
+    var local = rows;
+    local[0].add(3);
+    return show(log, local[1][0] / 0); // expect trap: integer division by zero
+}
+
+print(fail([[1], [0]]));

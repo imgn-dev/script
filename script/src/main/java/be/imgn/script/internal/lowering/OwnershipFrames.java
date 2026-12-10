@@ -1,0 +1,360 @@
+package be.imgn.script.internal.lowering;
+
+import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.semantics.BoundBlock;
+import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.SourceText;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/// The operation frames of the ownership pass (milestone 5 design 2.3, 5.4 rules 1, 2 and 4): each statement, each
+/// loop condition and each operation that holds collection operands opens one, and its end releases the owned values
+/// it produced (R4) and undoes the protections it made (R3).
+///
+/// An owned value lives in a counted hidden local (an `OWNED` local, a slot of the method's pool) from its production
+/// until a store moves it, setting the local to `null`, or its frame ends and releases it. A frame that protects an
+/// operand records the pin stack's depth when it starts, in a `PIN_DEPTH` local, and unwinds to it when it ends; a
+/// jump out of it unwinds to it too ([BoundStatement.ExitCleanup]).
+///
+/// The operation that lowers operands decides which ones to protect, before lowering them, from their bound form
+/// ([Protections]); the lowering of each collection operand then takes that decision ([#takeProtection]). With the
+/// borrow checker, a borrowed operand of a call records its storage's version at its read and checks it when the
+/// frame ends, once the callee returned (plan refinement 6).
+final class OwnershipFrames {
+
+    private static final String OWNED_NAME = "owned";
+
+    private static final String DEPTH_NAME = "depth";
+
+    private static final String HELD_NAME = "held";
+
+    private static final String VERSION_NAME = "version";
+
+    private static final String RESULT_NAME = "result";
+
+    private final Deque<Frame> frames = new ArrayDeque<>();
+
+    /// The operands to protect at their read, decided by the operation that holds them. Only looked up, never iterated.
+    private final Set<BoundExpression> protectedOperands = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /// The operands whose version the borrow checker checks when their frame ends. Only looked up, never iterated.
+    private final Set<BoundExpression> checkedOperands = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private final boolean borrowChecks;
+    private final SourceText source;
+
+    OwnershipFrames(boolean borrowChecks, SourceText source) {
+        this.borrowChecks = borrowChecks;
+        this.source = source;
+    }
+
+    /// Returns whether the code calls the borrow checker.
+    boolean borrowChecks() {
+        return borrowChecks;
+    }
+
+    /// Opens a frame for code written at `span`, with no operand to protect.
+    Frame open(SourceSpan span) {
+        var frame = new Frame(span);
+        frames.push(frame);
+        return frame;
+    }
+
+    /// Opens the frame of an operation on `operands`, bound, in evaluation order, and marks those to protect at their
+    /// read: an operation that `runsScriptCode` (a call) may change any place that is not a local.
+    Frame openOperation(List<BoundExpression> operands, boolean runsScriptCode, SourceSpan span) {
+        var frame = open(span);
+        for (var index = 0; index < operands.size(); index++) {
+            var operand = operands.get(index);
+            if (!(operand.type() instanceof CollectionType)) {
+                continue;
+            }
+            if (Protections.needsProtection(operands, index, runsScriptCode)) {
+                protectedOperands.add(operand);
+            }
+            if (borrowChecks && runsScriptCode && Protections.isBorrowed(operand)) {
+                checkedOperands.add(operand);
+            }
+        }
+        return frame;
+    }
+
+    /// Marks `operand` to be protected at its read, whatever follows it.
+    void markProtected(BoundExpression operand) {
+        protectedOperands.add(operand);
+    }
+
+    /// Returns and forgets whether `operand` is to be protected at its read.
+    boolean takeProtection(BoundExpression operand) {
+        return protectedOperands.remove(operand);
+    }
+
+    /// Returns and forgets whether `operand`'s version is to be checked when its frame ends.
+    boolean takeCheck(BoundExpression operand) {
+        return checkedOperands.remove(operand);
+    }
+
+    /// Returns a new counted hidden local of the collection type `type`, which the innermost frame releases when it
+    /// ends unless a store moved its value out.
+    LocalVariable ownedTemp(Type type, SourceSpan span) {
+        var owned = new LocalVariable(OWNED_NAME, type, LocalKind.OWNED, span);
+        adopt(owned);
+        return owned;
+    }
+
+    /// Makes the innermost frame release `owned`, an owned local made elsewhere, when it ends.
+    void adopt(LocalVariable owned) {
+        innermost().temps.add(owned);
+    }
+
+    /// Returns the statements that read `value`, a borrowed storage, into a hidden local and protect it, the
+    /// protection undone when the innermost frame ends; and the read of that local.
+    Captured protect(BoundExpression value, SourceSpan span) {
+        var frame = innermost();
+        if (frame.depth == null) {
+            frame.depth = new LocalVariable(DEPTH_NAME, BuiltinType.I32, LocalKind.PIN_DEPTH, frame.span);
+        }
+        var held = hoisted(frame, HELD_NAME, value.type(), span);
+        var statements = new ArrayList<BoundStatement>();
+        statements.add(new BoundStatement.Assignment(held, value, span));
+        statements.add(RuntimeCalls.protect(RuntimeCalls.read(held, span)));
+        return new Captured(statements, held);
+    }
+
+    /// Returns the statements that read `value`, a borrowed storage, into a hidden local, record its version, and
+    /// make the innermost frame check it when it ends; and the read of that local.
+    Captured check(BoundExpression value, SourceSpan span) {
+        var held = hoisted(innermost(), HELD_NAME, value.type(), span);
+        var statements = new ArrayList<BoundStatement>();
+        statements.add(new BoundStatement.Assignment(held, value, span));
+        addVersionCheck(statements, held, span);
+        return new Captured(statements, held);
+    }
+
+    /// Adds to `statements` the record of the version of the storage `held` holds, read at `span`, and makes the
+    /// innermost frame check it when it ends.
+    void addVersionCheck(List<BoundStatement> statements, LocalVariable held, SourceSpan span) {
+        var frame = innermost();
+        var version = hoisted(frame, VERSION_NAME, BuiltinType.I32, span);
+        var read = RuntimeCalls.read(held, span);
+        statements.add(new BoundStatement.Assignment(
+                version, RuntimeCalls.call(CompilerRuntime.BORROW_CHECKS_READ, BuiltinType.I32, span, read), span));
+        frame.checks.add(RuntimeCalls.statement(RuntimeCalls.call(
+                CompilerRuntime.BORROW_CHECKS_CHECK,
+                BuiltinType.UNIT,
+                frame.span,
+                read,
+                RuntimeCalls.read(version, span),
+                RuntimeCalls.integer(lineOf(span), span),
+                RuntimeCalls.integer(lineOf(frame.span), frame.span))));
+    }
+
+    /// Returns the borrow checker's check, at its last use on the line of `span`, that the storage `value` holds is
+    /// still held, or `null` without the borrow checker.
+    @Nullable
+    BoundStatement held(BoundExpression value, SourceSpan span) {
+        if (!borrowChecks) {
+            return null;
+        }
+        return RuntimeCalls.statement(RuntimeCalls.call(
+                CompilerRuntime.BORROW_CHECKS_HELD,
+                BuiltinType.UNIT,
+                span,
+                value,
+                RuntimeCalls.integer(lineOf(span), span)));
+    }
+
+    /// Returns the borrow checker's record that the storage `value` holds was changed in place, or `null` without
+    /// it.
+    @Nullable
+    BoundStatement changed(BoundExpression value) {
+        if (!borrowChecks) {
+            return null;
+        }
+        return RuntimeCalls.statement(
+                RuntimeCalls.call(CompilerRuntime.BORROW_CHECKS_CHANGED, BuiltinType.UNIT, value.span(), value));
+    }
+
+    /// Returns the release of `owned` at the end of its use on the line of `span`, after the borrow checker's check
+    /// that it is still held.
+    List<BoundStatement> releaseOf(LocalVariable owned, SourceSpan span) {
+        var statements = new ArrayList<BoundStatement>();
+        addIfPresent(statements, held(RuntimeCalls.read(owned, span), span));
+        statements.add(RuntimeCalls.release(owned, span));
+        return statements;
+    }
+
+    /// Ends `frame`, the innermost, around `value`, the operation it framed: the value is computed, then the frame's
+    /// checks, releases and unwinding run, then the value is read.
+    BoundExpression close(Frame frame, BoundExpression value) {
+        pop(frame);
+        if (frame.isEmpty()) {
+            return value;
+        }
+        var span = value.span();
+        var statements = new ArrayList<BoundStatement>();
+        addDepth(statements, frame);
+        if (!Completion.completes(value)) {
+            statements.add(Completion.asStatement(value, span));
+            return new BoundExpression.BlockValue(new BoundBlock(statements, null, false, span), value.type());
+        }
+        BoundExpression result = null;
+        if (value.type() == BuiltinType.UNIT) {
+            statements.add(RuntimeCalls.statement(value));
+        } else {
+            var local = new LocalVariable(RESULT_NAME, value.type(), LocalKind.HIDDEN, span);
+            statements.add(new BoundStatement.VariableDeclaration(local, value, span));
+            result = RuntimeCalls.read(local, span);
+        }
+        statements.addAll(end(frame));
+        return new BoundExpression.BlockValue(new BoundBlock(statements, result, true, span), value.type());
+    }
+
+    /// Ends `frame`, the innermost, around `body`, the statements it framed.
+    List<BoundStatement> closeStatements(Frame frame, List<BoundStatement> body) {
+        pop(frame);
+        if (frame.isEmpty()) {
+            return body;
+        }
+        var statements = new ArrayList<BoundStatement>();
+        addDepth(statements, frame);
+        statements.addAll(body);
+        if (Completion.endsNormally(body)) {
+            statements.addAll(end(frame));
+        }
+        return statements;
+    }
+
+    /// Ends `frame`, the innermost, around `value`, a value taken apart: its scalars are stored in hidden locals,
+    /// unless they are literals or reads of locals, before the frame's end runs.
+    Expansion closeExpansion(Frame frame, Expansion value) {
+        pop(frame);
+        if (frame.isEmpty()) {
+            return value;
+        }
+        var statements = new ArrayList<BoundStatement>();
+        addDepth(statements, frame);
+        statements.addAll(value.prelude());
+        if (!value.completes()) {
+            return Expansion.never(statements);
+        }
+        var scalars = new ArrayList<BoundExpression>();
+        for (var scalar : value.scalars()) {
+            if (Purity.isLocalReadOrLiteral(scalar)) {
+                scalars.add(scalar);
+            } else {
+                var local = new LocalVariable(RESULT_NAME, scalar.type(), LocalKind.HIDDEN, scalar.span());
+                statements.add(new BoundStatement.VariableDeclaration(local, scalar, scalar.span()));
+                scalars.add(RuntimeCalls.read(local, scalar.span()));
+            }
+        }
+        statements.addAll(end(frame));
+        return new Expansion(statements, scalars, true);
+    }
+
+    /// Returns the line of `span`, as the borrow checker reports it.
+    int lineOf(SourceSpan span) {
+        return source.lineOf(span.start());
+    }
+
+    private Frame innermost() {
+        var frame = frames.peek();
+        if (frame == null) {
+            throw new IllegalStateException("an owned value outside every frame");
+        }
+        return frame;
+    }
+
+    private void pop(Frame frame) {
+        if (frames.pop() != frame) {
+            throw new IllegalStateException("frames closed out of order");
+        }
+    }
+
+    /// Adds the declarations that start `frame`: its pin depth, and the locals its end reads, which the operands
+    /// it frames assign in blocks of their own.
+    private static void addDepth(List<BoundStatement> statements, Frame frame) {
+        var depth = frame.depth;
+        if (depth != null) {
+            statements.add(new BoundStatement.VariableDeclaration(depth, RuntimeCalls.depth(frame.span), frame.span));
+        }
+        for (var local : frame.hoisted) {
+            var initial = local.type() == BuiltinType.I32
+                    ? RuntimeCalls.integer(0, frame.span)
+                    : new BoundExpression.NullLiteral(frame.span);
+            statements.add(new BoundStatement.VariableDeclaration(local, initial, frame.span));
+        }
+    }
+
+    /// Returns a new hidden local of `frame`, declared when it starts, so that its end can read it.
+    private static LocalVariable hoisted(Frame frame, String name, Type type, SourceSpan span) {
+        var local = new LocalVariable(name, type, LocalKind.HIDDEN, span);
+        frame.hoisted.add(local);
+        return local;
+    }
+
+    /// Returns what ends `frame`: its borrow checks, the releases of its owned values, last made first, and the
+    /// unwinding of its protections.
+    private List<BoundStatement> end(Frame frame) {
+        var statements = new ArrayList<>(frame.checks);
+        for (var index = frame.temps.size() - 1; index >= 0; index--) {
+            statements.addAll(releaseOf(frame.temps.get(index), frame.span));
+        }
+        var depth = frame.depth;
+        if (depth != null) {
+            statements.add(RuntimeCalls.unwindTo(depth, frame.span));
+        }
+        return statements;
+    }
+
+    private static void addIfPresent(List<BoundStatement> statements, @Nullable BoundStatement statement) {
+        if (statement != null) {
+            statements.add(statement);
+        }
+    }
+
+    /// A value read into a hidden local by `statements`, and the read of that local.
+    record Captured(List<BoundStatement> statements, LocalVariable local) {
+
+        Captured {
+            statements = List.copyOf(statements);
+        }
+
+        /// Returns the value of the read, after the statements.
+        BoundExpression value(SourceSpan span) {
+            var read = RuntimeCalls.read(local, span);
+            return new BoundExpression.BlockValue(new BoundBlock(statements, read, true, span), local.type());
+        }
+    }
+
+    /// One frame: the owned values it releases, the depth it unwinds to, the borrow checks it makes.
+    static final class Frame {
+
+        private final SourceSpan span;
+        private final List<LocalVariable> temps = new ArrayList<>();
+        private final List<BoundStatement> checks = new ArrayList<>();
+        private final List<LocalVariable> hoisted = new ArrayList<>();
+        private @Nullable LocalVariable depth;
+
+        private Frame(SourceSpan span) {
+            this.span = span;
+        }
+
+        private boolean isEmpty() {
+            return temps.isEmpty() && checks.isEmpty() && hoisted.isEmpty() && depth == null;
+        }
+    }
+}

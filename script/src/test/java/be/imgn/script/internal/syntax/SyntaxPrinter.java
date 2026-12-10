@@ -9,8 +9,10 @@ import be.imgn.script.internal.syntax.Expression.ControlExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
 import be.imgn.script.internal.syntax.Expression.IfExpression;
+import be.imgn.script.internal.syntax.Expression.IndexExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
+import be.imgn.script.internal.syntax.Expression.ListLiteral;
 import be.imgn.script.internal.syntax.Expression.Literal;
 import be.imgn.script.internal.syntax.Expression.MatchArm;
 import be.imgn.script.internal.syntax.Expression.MatchExpression;
@@ -49,7 +51,7 @@ final class SyntaxPrinter {
             case ConstructionExpression construction -> printConstruction(construction);
             case MemberAccess access -> print(access.receiver()) + "." + access.name();
             case InterpolatedString interpolated -> printInterpolated(interpolated);
-            case ErrorExpression _ -> "<error>";
+            default -> printOther(expression);
         };
     }
 
@@ -342,5 +344,17 @@ final class SyntaxPrinter {
     private static String printCall(CallExpression call) {
         var arguments = call.arguments().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", "));
         return print(call.callee()) + "(" + arguments + ")";
+    }
+
+    /// Prints a list literal as `#[a, b]` and an index as `r#[i]`, apart from the brackets of parentheses, and an
+    /// erroneous expression.
+    private static String printOther(Expression expression) {
+        return switch (expression) {
+            case ListLiteral literal ->
+                "#[" + literal.elements().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", ")) + "]";
+            case IndexExpression index -> print(index.receiver()) + "#[" + print(index.index()) + "]";
+            case ErrorExpression _ -> "<error>";
+            default -> throw new IllegalArgumentException("printed by print: " + expression);
+        };
     }
 }

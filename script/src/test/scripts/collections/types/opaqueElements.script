@@ -1,0 +1,7 @@
+// Elements of an opaque Java type, inferred from the first element, are stored as references.
+// setup: function newCounter
+// setup: function counterValue
+var counters = [newCounter(1), newCounter(2)];
+counters.add(newCounter(3));
+counters[0] = counters[2];
+print(counterValue(counters[0]) + counters.length); // expect: 6

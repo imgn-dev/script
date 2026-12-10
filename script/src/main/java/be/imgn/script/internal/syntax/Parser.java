@@ -1023,10 +1023,11 @@ public final class Parser {
         return new ExpressionStatement(expression, expression.span().to(end));
     }
 
-    /// Parses the rest of an assignment to `target`, which must be a place: a name, or names separated by `.`
-    /// (design 3.2). Whether the place can be assigned is the checker's concern.
+    /// Parses the rest of an assignment to `target`, which must be a place: a name followed by any number of
+    /// `.name` and `[index]` (design 3.2, milestone 5 design 1.4). Whether the place can be
+    /// assigned is the checker's concern.
     private Statement parseAssignment(Expression target, AssignmentOperator operator) {
-        if (!isPath(target)) {
+        if (!isPlace(target)) {
             tokens.report(DiagnosticCode.ONLY_VARIABLE_ASSIGNABLE, target.span());
         }
         var operatorToken = tokens.advance();
@@ -1041,6 +1042,18 @@ public final class Parser {
         var current = expression;
         while (current instanceof Expression.MemberAccess access) {
             current = access.receiver();
+        }
+        return current instanceof NameExpression;
+    }
+
+    /// Returns whether `expression` is a place an assignment may target: a name followed by any number of `.name` and
+    /// `[index]`, without parentheses (milestone 5 design 1.4).
+    static boolean isPlace(Expression expression) {
+        var current = expression;
+        while (current instanceof Expression.MemberAccess || current instanceof Expression.IndexExpression) {
+            current = current instanceof Expression.MemberAccess access
+                    ? access.receiver()
+                    : ((Expression.IndexExpression) current).receiver();
         }
         return current instanceof NameExpression;
     }

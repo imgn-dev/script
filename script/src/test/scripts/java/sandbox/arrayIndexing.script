@@ -1,3 +1,3 @@
-// A Java array is opaque: it has no 'length', and scripts have no indexing to read its elements.
+// A Java array is opaque: it has no 'length', and scripts cannot index it to read its elements.
 let heroes = new Escapes().heroArray();
-let first = heroes[0]; // expect error E0102: expected ';', found '['
+let first = heroes[0]; // expect error E0288: cannot index a value of type '<opaque be.imgn.script.testsuite.fixtures.Hero[]>'

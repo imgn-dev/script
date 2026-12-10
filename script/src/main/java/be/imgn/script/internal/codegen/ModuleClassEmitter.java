@@ -137,20 +137,29 @@ public final class ModuleClassEmitter {
             var context = classContext.newMethodContext(code);
             var initializer = declaration.initializer();
             context.markLine(initializer.span());
-            new StatementEmitter(context).expressions().emit(initializer);
-            code.return_(JvmTypes.typeKindOf(variable.type()));
+            context.slots().enterBlock();
+            CleanupHandlerEmitter.emit(context, initializer, () -> {
+                new StatementEmitter(context).expressions().emit(initializer);
+                code.return_(JvmTypes.typeKindOf(variable.type()));
+            });
+            context.slots().exitBlock();
         });
     }
 
     private static void emitInitializerPart(
             ClassBuilder classBuilder, ClassContext classContext, String methodName, List<BoundStatement> statements) {
         classBuilder.withMethodBody(methodName, INITIALIZER_TYPE, PUBLIC_STATIC, code -> {
-            var statementEmitter = new StatementEmitter(classContext.newMethodContext(code));
-            statements.forEach(statementEmitter::emit);
-            // After a statement that cannot complete, such as `while true { }`, a return could never run.
-            if (statements.stream().allMatch(BoundStatement::completesNormally)) {
-                code.return_();
-            }
+            var context = classContext.newMethodContext(code);
+            var statementEmitter = new StatementEmitter(context);
+            context.slots().enterBlock();
+            CleanupHandlerEmitter.emit(context, statements, () -> {
+                statements.forEach(statementEmitter::emit);
+                // After a statement that cannot complete, such as `while true { }`, a return could never run.
+                if (statements.stream().allMatch(BoundStatement::completesNormally)) {
+                    code.return_();
+                }
+            });
+            context.slots().exitBlock();
         });
     }
 

@@ -17,7 +17,7 @@ import java.lang.invoke.MethodType;
 /// first clears the reference registers (milestone 4 design 7.4: a stack overflow can strike between a function's
 /// register writes and its caller's reads, and must not leave a host object reachable through them), unwinds the pin
 /// stack to the recorded depth, so that a trap in a nested entry undoes only that entry's protections, and marks the
-/// counts dirty.
+/// counts dirty unless it is an ordinary trap, whose script frames released their counted references (design 8.6).
 ///
 /// It is built from method handle combinators, so that no Java code catches the error: the handlers run once the
 /// stack has unwound to the entry.
@@ -38,7 +38,8 @@ final class HostEntry {
                     CallDepth.class, "trap", MethodType.methodType(ScriptTrap.class, StackOverflowError.class));
             ENTER = lookup.findVirtual(HostEntryState.class, "enter", MethodType.methodType(int.class));
             EXIT = lookup.findVirtual(HostEntryState.class, "exit", MethodType.methodType(void.class));
-            ABANDON = lookup.findVirtual(HostEntryState.class, "abandon", MethodType.methodType(void.class, int.class));
+            ABANDON = lookup.findVirtual(
+                    HostEntryState.class, "abandon", MethodType.methodType(void.class, Throwable.class, int.class));
         } catch (ReflectiveOperationException exception) {
             throw new ExceptionInInitializerError(exception);
         }
@@ -68,8 +69,8 @@ final class HostEntry {
     /// Returns the handler `(Throwable, int)R` that abandons the entry, the `int` being the pin stack's depth on entry,
     /// then rethrows the throwable.
     private static MethodHandle abandonThenRethrow(HostEntryState state, Class<?> returnType) {
-        // (Throwable, int)V: abandons, ignoring the throwable.
-        var abandoning = MethodHandles.dropArguments(ABANDON.bindTo(state), 0, Throwable.class);
+        // (Throwable, int)V: abandons, the throwable deciding whether the counts are dirty.
+        var abandoning = ABANDON.bindTo(state);
         // (Throwable, int)R: rethrows the throwable.
         var rethrow =
                 MethodHandles.dropArguments(MethodHandles.throwException(returnType, Throwable.class), 1, int.class);

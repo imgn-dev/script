@@ -1,0 +1,12 @@
+// Literals nest: a list of lists, each with its own elements, and an empty inner list typed by the outer one.
+// setup: function check as invariants.check
+let grid: List<List<i32>> = [[1, 2, 3], [], [4]];
+invariants.check();
+print(grid.length); // expect: 3
+print(grid[0].length + grid[1].length + grid[2].length); // expect: 4
+print(grid[2][0]); // expect: 4
+var deep = [[[1]], [[2, 3]]];
+deep[1][0].add(4);
+invariants.check();
+print(deep[1][0].length); // expect: 3
+print(deep[0][0][0]); // expect: 1

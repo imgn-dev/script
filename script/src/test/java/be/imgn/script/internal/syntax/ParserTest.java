@@ -92,6 +92,33 @@ class ParserTest {
     }
 
     @Test
+    void listLiteralsNestAndTakeATrailingComma() {
+        assertThat(SyntaxPrinter.print(parseExpression("[[1, 2], [], [3,],]"))).isEqualTo("#[#[1, 2], #[], #[3]]");
+    }
+
+    @Test
+    void indexingIsAPostfixOperatorThatChainsWithCallsAndMembers() {
+        assertThat(SyntaxPrinter.print(parseExpression("f(x)[i + 1].y[0]"))).isEqualTo("f(x)#[(i + 1)].y#[0]");
+    }
+
+    @Test
+    void indexingBindsTighterThanUnaryOperators() {
+        assertThat(SyntaxPrinter.print(parseExpression("-xs[0] * 2"))).isEqualTo("((-xs#[0]) * 2)");
+    }
+
+    @Test
+    void aListLiteralCanBeIndexed() {
+        assertThat(SyntaxPrinter.print(parseExpression("[1, 2][1]"))).isEqualTo("#[1, 2]#[1]");
+    }
+
+    @Test
+    void aMapLiteralIsNotYetAnExpression() {
+        parse("let m = [\"a\": 1];\nlet e = [:];");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102", "E0101");
+    }
+
+    @Test
     void aLiteralFollowedByACallIsNotFoldedIntoANegativeLiteral() {
         assertThat(SyntaxPrinter.print(parseExpression("-1(2)"))).isEqualTo("(-1(2))");
     }

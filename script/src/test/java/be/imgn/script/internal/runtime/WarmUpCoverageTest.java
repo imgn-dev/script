@@ -50,7 +50,16 @@ class WarmUpCoverageTest {
 
     /// The paths of milestone 5 design 8.7 built so far, marked as those of milestone 4 are: `recount`, the recount a
     /// host entry runs after a trap marked the counts dirty.
-    private static final List<String> MILESTONE_5_PATHS = List.of("recount");
+    private static final List<String> MILESTONE_5_PATHS = List.of(
+            "recount",
+            "collection-literal",
+            "element-access",
+            "collection-change",
+            "copy-on-write",
+            "protected-argument",
+            "nested-release",
+            "collection-module-variable",
+            "trap-with-counted-locals");
 
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 

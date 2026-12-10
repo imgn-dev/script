@@ -47,11 +47,15 @@ public final class SnippetClassEmitter {
                     var context = classContext.newMethodContext(code);
                     // The first instruction gets the snippet's first line, so that every frame of the method has one.
                     context.markLine(body.span());
-                    new StatementEmitter(context).controlFlow().emitBlock(body);
-                    // A body that cannot complete normally, such as `while true { }`, needs no return.
-                    if (body.completesNormally()) {
-                        code.return_(JvmTypes.typeKindOf(snippet.resultType()));
-                    }
+                    context.slots().enterBlock();
+                    CleanupHandlerEmitter.emit(context, body, () -> {
+                        new StatementEmitter(context).controlFlow().emitBlock(body);
+                        // A body that cannot complete normally, such as `while true { }`, needs no return.
+                        if (body.completesNormally()) {
+                            code.return_(JvmTypes.typeKindOf(snippet.resultType()));
+                        }
+                    });
+                    context.slots().exitBlock();
                 });
     }
 }

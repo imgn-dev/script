@@ -83,6 +83,69 @@ class CheckerTest {
     }
 
     @Test
+    void aListLiteralTakesItsTypeFromWhereItGoes() {
+        check("""
+                fn f(xs: List<f32>) -> List<List<f32>> { return [xs, []]; }
+                var a: Array<i32> = [];
+                var b: List<Option<i32>> = [None];
+                b.add(None);
+                b[0] = Some(1);
+                let c = [1, 2];
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void anEmptyLiteralWithoutAnExpectedTypeIsNotInferred() {
+        check("let a = [];\nlet b = [{ while true {} }];");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0262", "E0262");
+    }
+
+    @Test
+    void indexingNeedsACollectionAndAnI32() {
+        check("let s = \"abc\";\nprint(s[0]);\nlet xs = [1];\nprint(xs[1.0]);");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0288", "cannot index a value of type 'string'"),
+                        tuple("E0210", "expected a value of type 'i32', found 'f32'"));
+    }
+
+    @Test
+    void changingAnElementNeedsAPlace() {
+        check("""
+                fn make() -> List<i32> { return [1]; }
+                fn f(xs: List<i32>) {
+                    let ys = [1];
+                    ys[0] = 2;
+                    xs.add(1);
+                    make()[0] = 1;
+                    make().add(1);
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactlyInAnyOrder(
+                        tuple("E0216", "cannot change 'ys' because it is a 'let' variable"),
+                        tuple("E0216", "cannot change 'xs' because it is a parameter"),
+                        tuple("E0107", "only a variable can be assigned"),
+                        tuple(
+                                "E0284",
+                                "'add' changes its collection, so it needs a variable or field that can be assigned"));
+    }
+
+    @Test
+    void compoundValuesHoldingCollectionsCannotBeConstructedYet() {
+        check("struct Bag { items: List<i32> }\nlet b = Bag { items: [] };\nlet s = Some([1]);");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0251", "E0251");
+    }
+
+    @Test
     void unaryOperatorsResolveForTheirOperandTypes() {
         assertThat(((BoundExpression.Unary) printedExpression("-(1)")).operator())
                 .isEqualTo(BoundUnaryOperator.I32_NEGATE);

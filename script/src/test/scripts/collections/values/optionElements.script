@@ -1,0 +1,6 @@
+// Elements of an 'Option' type store the tag and the value of 'Some'.
+var maybes: List<Option<i32>> = [Some(1), None];
+maybes.add(Some(3));
+print(match maybes[1] { Some(n) => n, None => -1 }); // expect: -1
+print(match maybes[2] { Some(n) => n, None => -1 }); // expect: 3
+print(maybes.length); // expect: 3

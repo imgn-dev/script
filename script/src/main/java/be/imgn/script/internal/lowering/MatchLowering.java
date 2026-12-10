@@ -14,6 +14,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundStatement.LoweredMatch;
+import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
@@ -297,13 +298,18 @@ final class MatchLowering {
     /// Lowers the body of an arm of a `match` statement, or a block of an `if` statement: a body written as an
     /// expression is evaluated and its value discarded, a compound one scalar by scalar.
     private BoundBlock lowerStatementArm(BoundBlock body) {
-        var statements = new ArrayList<>(lowerer.lowerStatements(body.statements()));
         var value = body.value();
+        var lowered = lowerer.lowerBody(body.statements(), value);
+        var statements = new ArrayList<>(lowered.statements());
         if (value != null && Completion.endsNormally(statements)) {
-            if (Layouts.isCompound(value.type())) {
-                statements.addAll(expansion.expand(value).discarded());
-            } else {
-                statements.add(asStatement(lowerer.lowerExpression(value), value.span()));
+            var frames = lowerer.collections().frames();
+            var frame = frames.open(value.span());
+            var discarded = Layouts.isCompound(value.type())
+                    ? expansion.expand(value).discarded()
+                    : List.of(asStatement(lowerer.lowerExpression(value), value.span()));
+            statements.addAll(frames.closeStatements(frame, discarded));
+            if (Completion.endsNormally(statements)) {
+                statements.addAll(lowerer.releasesAfterValue(lowered, body.span()));
             }
         }
         var completesNormally = body.completesNormally() && Completion.endsNormally(statements);
@@ -316,7 +322,9 @@ final class MatchLowering {
         if (Layouts.isCompound(scrutinee.type())) {
             return storeCompound(scrutinee, tree);
         }
-        var lowered = lowerer.lowerExpression(scrutinee);
+        var lowered = scrutinee.type() instanceof CollectionType
+                ? lowerer.collections().scrutinee(scrutinee)
+                : lowerer.lowerExpression(scrutinee);
         var span = scrutinee.span();
         if (!completes(lowered)) {
             return new StoredScrutinee(List.of(asStatement(lowered, span)), List.of(), false);

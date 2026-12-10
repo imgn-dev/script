@@ -482,7 +482,7 @@ borrow-checker emission, `CollectionBytecodeTest` column reads). **Read:** `docs
 `03-03-binder-and-checker.md`, `03-04-lowering.md`, `03-05-emitter.md`, `04-data-layout.md`, `05-05-calls.md`,
 `05-06-traps.md`.
 
-**Classes.**
+**Classes.** Amendments 11 to 21 record where the code departs from this list and from the tests below.
 
 - `internal.syntax`: `Expression.ListLiteral` and `Expression.IndexExpression` (postfix `[` at precedence 13 in
   `ExpressionParser`; a literal is a primary expression, usable in a head without parentheses); `SyntaxPrinter`.
@@ -1173,3 +1173,47 @@ index `docs/design/README.md` (titles and milestone tags).
     heights differ at a join, a local outside the method's, a path off the end of the code, `jsr`, `ret`) or that no
     path reaches is a violation; code without array instructions is left to the verifier, so the audit's existing
     hand-built probes, which need not verify, keep their own violations only.
+11. **Step 3: the classes of the ownership pass.** The step text's `Ownership` classifier, `PlaceResolution` and
+    `Ownership` lowered nodes, and `OwnershipEmitter` are, in the code: `OwnershipFrames` (operation frames, R3's
+    protections, borrow-check reads and checks), `Protections` (each operand's source and R3's decisions),
+    `LastMentions` (R5), `CollectionLowering` (ownership of each value, declarations, assignments, discards, module
+    variables, exits) and `ElementPlaces` (1.4's order, 2.4's resolution, `add`, `removeLast`). Lowering expresses
+    every counting operation as a `RuntimeCall` of a support member (`retain`, `release`, `protect`, `depth`,
+    `unwindTo`, `detach`, `reserveSlot`, `appendSlot`, the borrow checks) beside `ColumnRead`, `ColumnWrite`,
+    `NewStorage` and `EmptyStorage`, so one `CollectionEmitter` emits them all; a tag read is part of its column
+    read.
+12. **Step 3: element places beside field places.** `ElementPlace` (a root and a path of `PlaceStep`s, fields and
+    elements) is a new place for every path through an element; `FieldPlace` keeps the paths of fields only, which
+    the scalar expansion already resolves, rather than being generalised. Members are a `CollectionMember` enum.
+13. **Step 3: the pool and exits.** Each counted local, and each hidden owned local, has a pool slot of its own,
+    never reused (`LocalSlots.reservePool`), so the cleanup handler and the exits need no liveness. `return`,
+    `break` and `continue` lower to an `ExitCleanup` statement before the jump; the emitter releases what it leaves
+    from the slots it knows: the whole pool for a `return`, the slots declared or owned-assigned inside the loop for
+    a loop jump, each slot set to `null` after its release; then it unwinds the pin stack to the outermost frame
+    depth the jump leaves.
+14. **Step 3: operation frames.** A frame opens per statement, per `while` condition, per call with collection
+    operands, per block value, per list-literal element and per module-variable initialiser; a protection lasts to
+    the end of its frame. The locals of borrow-check reads and `held` checks are declared at the frame's start, since
+    a check at the frame's end can run after the block that made the read is closed.
+15. **Step 3: bindings by name.** A collection scrutinee bound by name binds an uncounted alias (`LocalKind.BINDING`,
+    immutable for `Purity`), not a counted local: a scrutinee read from a `var` local or a module variable is
+    protected to the end of its frame, which covers the guards and the arm, and an owned scrutinee stays held in its
+    hidden local until the frame ends. Design 1.7's counted bindings come with compound scrutinees in step 4.
+16. **Step 3: conservative ownership.** Reads of nested elements used as whole values, and the values of `if`,
+    `match` and blocks, are retained into owned locals rather than borrowed; only reads of parameters, `let`s,
+    bindings and module variables, under 2.3's rules, stay borrowed.
+17. **Step 3: collection module variables.** A collection module variable's initialiser runs in its own `$init$`
+    method with its own pool and frame; the module initialiser's pool leaves those initialisers out.
+18. **Step 3: changing members as statements.** `list.add(x);` and the other method calls of collections are calls
+    for the rule of discarded values (`StatementRule`), as the design's examples write them; `c.length;` stays
+    E0206.
+19. **Step 3: the recount path of the warm-up.** The warm-up reaches the host entry's dirty branch through the host
+    function `warm.overflow`, which throws a `StackOverflowError` (`call depth exceeded`); `ClassInitialisationProbe`
+    reaches it through its stack overflow mode. The test-only `VmInvariants.countsDirty(Vm)` lets the suite's runner
+    fail a file whose ordinary trap left the counts dirty.
+20. **Step 3: the size of the pool.** `CodeSizeEstimate` adds the pool's prologue and cleanup handler, and weighs
+    every exit as releasing the whole pool and unwinding the pin stack, an overestimate for loop jumps. The local
+    slots need no change: `ModuleSizeCheck` already counts every declared local once, pool slots included.
+21. **Step 3: tests not written as the step lists them.** E0279 for a struct holding a list has no script, since no
+    such value can be built before step 4 (E0251); `CheckerTest` pins E0251 instead. `RegisterDisciplineTest` gains
+    no case: the suite checks the register discipline of every generated class, collection code included.

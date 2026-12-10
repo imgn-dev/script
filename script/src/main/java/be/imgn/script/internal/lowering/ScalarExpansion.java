@@ -102,6 +102,16 @@ final class ScalarExpansion {
         this.optionCalls = new OptionCallLowering(this, layouts);
     }
 
+    /// Returns the layouts of the compilation.
+    Layouts layouts() {
+        return layouts;
+    }
+
+    /// Returns the result locals of block, `if` and `match` values.
+    ResultLocals resultLocals() {
+        return resultLocals;
+    }
+
     /// Returns the lowering of `match` and `if let` (milestone 4 design 7.7), which takes their compound values
     /// apart through this expansion.
     MatchLowering matches() {
@@ -277,7 +287,9 @@ final class ScalarExpansion {
             case BoundExpression.CompoundConstant constant ->
                 Expansion.of(List.<BoundExpression>copyOf(constant.literals()));
             case BoundExpression.FieldRead read -> expandFieldRead(read);
-            case BoundExpression.Call call -> expandCall(call);
+            case BoundExpression.Call call -> expandFramedCall(call);
+            case BoundExpression.CollectionExpression collection ->
+                lowerer.collections().expand(collection);
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
             case BoundExpression.IfValue ifValue -> expandIf(ifValue);
             case BoundExpression.MatchValue match -> matches.expandValue(match);
@@ -529,11 +541,16 @@ final class ScalarExpansion {
         if (!operands.completes()) {
             return operands.toExpansion().prelude();
         }
-        if (layout.scalarCount() > 1 && !operands.allLocalReadsOrLiterals()) {
+        // In a body that handles collections, the value is computed before the return releases what it leaves.
+        var counting = lowerer.collections().counting();
+        if ((counting || layout.scalarCount() > 1) && !operands.allLocalReadsOrLiterals()) {
             operands.storeImpureScalars();
         }
         var expansion = operands.toExpansion();
         var statements = new ArrayList<>(expansion.prelude());
+        if (counting) {
+            statements.add(new BoundStatement.ExitCleanup(null, returnStatement.span()));
+        }
         statements.addAll(RegisterTransfers.returnOf(expansion.scalars(), layout, returnStatement.span()));
         return statements;
     }
@@ -571,7 +588,37 @@ final class ScalarExpansion {
                 });
     }
 
-    private static Type rootTypeOf(FieldPlace.PlaceRoot root) {
+    /// Returns the places of the scalars of `root`, the root of a place reached through elements, which may be a
+    /// local or a module variable of a collection type, held by itself or by its cell.
+    List<ScalarPlace> placesOfRoot(FieldPlace.PlaceRoot root) {
+        if (Layouts.isCompound(rootTypeOf(root))) {
+            return rootPlacesOf(root);
+        }
+        return switch (root) {
+            case FieldPlace.PlaceRoot.LocalRoot(var local) -> List.of(new ScalarPlace.LocalPlace(local));
+            case FieldPlace.PlaceRoot.ModuleVariableRoot(var variable) -> List.of(new ScalarPlace.CellPlace(variable));
+            case FieldPlace.PlaceRoot.GlobalVariableRoot(var path, var signature) ->
+                globalVariables.placesOf(path, signature);
+        };
+    }
+
+    /// Returns the reads of the scalars of `root`, in the order of [#placesOfRoot].
+    List<BoundExpression> readsOfRoot(FieldPlace.PlaceRoot root, SourceSpan span) {
+        return switch (root) {
+            case FieldPlace.PlaceRoot.LocalRoot(var local) ->
+                Layouts.isCompound(local.type())
+                        ? readsOf(scalarsOf(local), span)
+                        : List.of(new BoundExpression.LocalRead(local, span));
+            case FieldPlace.PlaceRoot.ModuleVariableRoot(var variable) ->
+                Layouts.isCompound(variable.type())
+                        ? moduleVariables.readsOf(variable, span)
+                        : List.of(new BoundExpression.ModuleVariableRead(variable, span));
+            case FieldPlace.PlaceRoot.GlobalVariableRoot(var path, var signature) ->
+                globalVariables.readsOf(path, signature, span);
+        };
+    }
+
+    static Type rootTypeOf(FieldPlace.PlaceRoot root) {
         return switch (root) {
             case FieldPlace.PlaceRoot.LocalRoot(var local) -> local.type();
             case FieldPlace.PlaceRoot.ModuleVariableRoot(var variable) -> variable.type();
@@ -586,6 +633,17 @@ final class ScalarExpansion {
             case FieldPlace.PlaceRoot.GlobalVariableRoot(var path, var signature) ->
                 globalVariables.placesOf(path, signature);
         };
+    }
+
+    /// A call of a function returning a compound value, in an operation frame of its own when it takes collections
+    /// (milestone 5 design 2.3).
+    private Expansion expandFramedCall(BoundExpression.Call call) {
+        if (!CollectionLowering.anyCollection(call.arguments())) {
+            return expandCall(call);
+        }
+        var frames = lowerer.collections().frames();
+        var frame = frames.openOperation(call.arguments(), true, call.span());
+        return frames.closeExpansion(frame, expandCall(call));
     }
 
     /// A call of a function returning a compound value: its arguments after rule 1, then the call, whose scalars come
@@ -776,7 +834,7 @@ final class ScalarExpansion {
     }
 
     /// Returns the index of the first scalar of `field` in the layout of `type`, the struct that declares it.
-    private int fieldOffset(Type type, FieldSymbol field) {
+    int fieldOffset(Type type, FieldSymbol field) {
         if (!(type instanceof StructType struct)) {
             throw new IllegalArgumentException("not a struct type: " + type.displayName());
         }

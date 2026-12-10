@@ -113,7 +113,11 @@ final class ControlFlowEmitter {
     void emitLoop(BoundStatement.Loop loop) {
         var code = context.code();
         var start = code.newLabel();
-        var labels = new EmissionContext.LoopLabels(code.newLabel(), code.newLabel());
+        var labels = new EmissionContext.LoopLabels(
+                code.newLabel(),
+                code.newLabel(),
+                CleanupHandlerEmitter.slotsLeftBy(context.slots(), loop),
+                context.slots().blockDepth());
         context.registerLoop(loop.target(), labels);
         code.labelBinding(start);
         var condition = loop.condition();

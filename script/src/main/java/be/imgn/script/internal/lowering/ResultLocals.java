@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.NeverType;
@@ -102,10 +103,16 @@ final class ResultLocals {
     /// Lowers `block`, a branch of a value, into a statement block that ends with the assignment of its value into
     /// `results`, when its value is reached.
     BoundBlock lowerBranch(BoundBlock block, List<LocalVariable> results) {
-        var statements = new ArrayList<>(lowerer.lowerStatements(block.statements()));
         var value = block.value();
+        var body = lowerer.lowerBody(block.statements(), value);
+        var statements = new ArrayList<>(body.statements());
         if (value != null && Completion.endsNormally(statements)) {
-            statements.addAll(assignValue(value, results));
+            var frames = lowerer.collections().frames();
+            var frame = frames.open(value.span());
+            statements.addAll(frames.closeStatements(frame, assignValue(value, results)));
+            if (Completion.endsNormally(statements)) {
+                statements.addAll(lowerer.releasesAfterValue(body, block.span()));
+            }
         }
         var completes = block.completesNormally() && Completion.endsNormally(statements);
         return new BoundBlock(statements, null, completes, block.span());
@@ -123,6 +130,9 @@ final class ResultLocals {
             }
             return expansion.assignWhole(places, value, span);
         }
+        if (value.type() instanceof CollectionType && !results.isEmpty()) {
+            return lowerer.collections().assignOwned(value, results.getFirst());
+        }
         var lowered = lowerer.lowerExpression(value);
         if (results.isEmpty() || !Completion.completes(lowered)) {
             return List.of(asStatement(lowered, span));
@@ -136,7 +146,9 @@ final class ResultLocals {
         var locals = new ArrayList<LocalVariable>();
         if (!Layouts.isCompound(type)) {
             if (type != BuiltinType.UNIT && type != NeverType.NEVER) {
-                locals.add(new LocalVariable(RESULT_NAME, type, LocalKind.HIDDEN, span));
+                // A collection result holds the owned value its branches move in (milestone 5 design 2.6).
+                var kind = type instanceof CollectionType ? LocalKind.OWNED : LocalKind.HIDDEN;
+                locals.add(new LocalVariable(RESULT_NAME, type, kind, span));
             }
             return locals;
         }
@@ -148,7 +160,7 @@ final class ResultLocals {
 
     /// Returns the value a result local of type `type` holds until a branch assigns it: `0`, `0.0`, `false` or
     /// `null`.
-    private static BoundExpression neutralValueOf(Type type, SourceSpan span) {
+    static BoundExpression neutralValueOf(Type type, SourceSpan span) {
         if (type == BuiltinType.I32) {
             return new BoundExpression.IntegerLiteral(0, span);
         }

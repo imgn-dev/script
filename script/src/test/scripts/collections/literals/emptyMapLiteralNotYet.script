@@ -1,0 +1,4 @@
+// The empty map literal comes later in this milestone.
+fn make() {
+    let m = [:]; // expect error E0101: expected an expression, found ':'
+}

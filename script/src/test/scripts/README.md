@@ -17,7 +17,8 @@ values, `results/` for script `Result` values (`java/results/` for mapped Java c
 (`java/patterns/` for type patterns and Java enum constants), `match/` for `match` itself, `iflet/` for `if let` on
 script values (`java/iflet/` for Java values), `vectors/` for `vec2`, `vec3`, `vec4` and `quat`, their operators and
 their methods from `dot` to `slerp`, `collections/` for arrays and lists, one directory per subject: `types/`,
-`iteration/`, `equality/`, `text/`, `lists/`...), one behaviour per file. A file is named for its behaviour in lower
+`literals/`, `arrays/`, `lists/`, `values/` for value semantics and holder counts, `iteration/`, `equality/`,
+`text/`...), one behaviour per file. A file is named for its behaviour in lower
 camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a
 keyword), because the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
@@ -128,6 +129,7 @@ test. The fixtures are:
 | `statsOf(i32) -> Stats`      | the record `Stats(n, n * 2)`                      |
 | `resetSpawn()`               | sets the global variable `world.spawn` to `Position(0, 0, 0)` through `vm.variable`'s handle, while the script runs |
 | `spawnText() -> string`      | the text form of the record the global variable `world.spawn` holds, read through `vm.variable`'s handle while the script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]` |
+| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each storage's holders at least what the VM's roots and the pin stack's protections hold, its pins and loans as the pin stack says, and no storage reaching itself; the `collections/values/` scripts define it as `invariants.check` and call it between statements |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
 under their simple names, except those marked as declared only on request, which an engine declares only when a
@@ -231,8 +233,9 @@ fails the test.
 
 Every file also runs with the borrow checker on, and after each module's installation and each snippet's run, traps
 included, `VmInvariants` recounts the VM's storages from its roots and checks their counters, the empty pin stack,
-the empty storages and that no storage reaches itself (milestone 5 design 13). A failure of either is a bug of the
-implementation, never of the file: fix the compiler or the runtime, not the expectations.
+the empty storages and that no storage reaches itself (milestone 5 design 13). An ordinary trap leaves the counts
+exact, so a file whose trap other than `call depth exceeded` left them dirty fails too. A failure of any of these is a
+bug of the implementation, never of the file: fix the compiler or the runtime, not the expectations.
 
 ## Java tests
 

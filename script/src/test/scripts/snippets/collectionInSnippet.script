@@ -1,0 +1,6 @@
+// A snippet can make and change collections; it cannot return one.
+// snippet: i32
+var local = [5, 6];
+local.add(7);
+local[0] + local.length
+// expect: 8

@@ -10,8 +10,10 @@ import be.imgn.script.internal.syntax.Expression.CallExpression;
 import be.imgn.script.internal.syntax.Expression.ConstructionExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
+import be.imgn.script.internal.syntax.Expression.IndexExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
+import be.imgn.script.internal.syntax.Expression.ListLiteral;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
 import be.imgn.script.internal.syntax.Expression.NewExpression;
@@ -180,10 +182,13 @@ final class ExpressionParser {
         return expression;
     }
 
-    /// Returns whether the current token continues `expression` with a postfix operator: a call, a member access, or
-    /// the `{` of a construction after a path.
+    /// Returns whether the current token continues `expression` with a postfix operator: a call, a member access, an
+    /// index (milestone 5 design 1.3), or the `{` of a construction after a path.
     private boolean atPostfixOperator(Expression expression) {
-        return tokens.at(TokenKind.LEFT_PARENTHESIS) || tokens.at(TokenKind.DOT) || startsConstruction(expression);
+        return tokens.at(TokenKind.LEFT_PARENTHESIS)
+                || tokens.at(TokenKind.DOT)
+                || tokens.at(TokenKind.LEFT_BRACKET)
+                || startsConstruction(expression);
     }
 
     /// Returns whether a `{` after `expression` starts a construction (milestone 4 design 1.2): it follows a path,
@@ -206,6 +211,9 @@ final class ExpressionParser {
     private Expression parsePostfix(Expression expression) {
         if (tokens.at(TokenKind.DOT)) {
             return parseMemberAccess(expression);
+        }
+        if (tokens.at(TokenKind.LEFT_BRACKET)) {
+            return parseIndex(expression);
         }
         if (tokens.at(TokenKind.LEFT_BRACE)) {
             return tokens.inCondition() ? parseConstructionInHead(expression) : parseConstruction(expression);
@@ -326,6 +334,42 @@ final class ExpressionParser {
                 receiver, name.text(), name.span(), receiver.span().to(name.span()));
     }
 
+    /// Parses `[index]` after `receiver`, from its `[`, where the parser stands. The index is a whole expression, so a
+    /// block or `if` inside it is not a condition's.
+    private Expression parseIndex(Expression receiver) {
+        tokens.advance();
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            var index = parseBinary(LOWEST_PRECEDENCE);
+            var closing = tokens.expect(TokenKind.RIGHT_BRACKET);
+            return new IndexExpression(receiver, index, receiver.span().to(closing.span()));
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
+    /// Parses a list literal (milestone 5 design 1.2), from its `[`, where the parser stands: elements separated by
+    /// `,`, with an optional trailing comma, then `]`. A literal is a primary expression: `[` cannot start a block,
+    /// so it needs no parentheses in a head.
+    private Expression parseListLiteral() {
+        var opening = tokens.advance();
+        var elements = new ArrayList<Expression>();
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            while (!tokens.at(TokenKind.RIGHT_BRACKET) && !tokens.statementHasError()) {
+                elements.add(parseBinary(LOWEST_PRECEDENCE));
+                if (!tokens.at(TokenKind.COMMA)) {
+                    break;
+                }
+                tokens.advance();
+            }
+            var closing = tokens.expect(TokenKind.RIGHT_BRACKET);
+            return new ListLiteral(elements, opening.span().to(closing.span()));
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
     private Expression parseCallArguments(Expression callee) {
         tokens.advance();
         var arguments = new ArrayList<Expression>();
@@ -379,6 +423,7 @@ final class ExpressionParser {
             case IF_KEYWORD -> statements.parseIf();
             case MATCH_KEYWORD -> statements.parseMatch();
             case NEW_KEYWORD -> parseNew();
+            case LEFT_BRACKET -> parseListLiteral();
             default -> parseLiteral();
         };
     }

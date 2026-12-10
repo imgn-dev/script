@@ -1,0 +1,7 @@
+// A parameter is not a place: its elements cannot be assigned, nor can it be changed in place.
+struct Point { x: i32 }
+
+fn change(values: List<i32>, points: List<Point>) {
+    values.add(1); // expect error E0216: cannot change 'values' because it is a parameter
+    points[0].x = 2; // expect error E0216: cannot change 'points' because it is a parameter
+}

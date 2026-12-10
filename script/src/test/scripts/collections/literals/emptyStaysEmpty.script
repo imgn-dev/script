@@ -1,0 +1,12 @@
+// '[]' stored and released ten million times stays the one empty storage; the next 'add' detaches it.
+// setup: function check as invariants.check
+var held: List<i32> = [];
+var count = 0;
+while count < 10000000 {
+    held = [];
+    count += 1;
+}
+invariants.check();
+held.add(1);
+let fresh: List<i32> = [];
+print(held.length + fresh.length); // expect: 1

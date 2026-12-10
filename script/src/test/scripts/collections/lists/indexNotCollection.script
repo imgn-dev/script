@@ -1,0 +1,5 @@
+// Only arrays and lists have elements to index.
+fn read() {
+    let s = "abc";
+    print(s[0]); // expect error E0288: cannot index a value of type 'string'
+}

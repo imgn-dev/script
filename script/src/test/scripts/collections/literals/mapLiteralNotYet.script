@@ -1,0 +1,4 @@
+// Map literals come later in this milestone.
+fn make() {
+    let m = ["a": 1]; // expect error E0102: expected ']', found ':'
+}

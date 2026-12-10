@@ -1,5 +1,7 @@
 package be.imgn.script.internal.runtime;
 
+import be.imgn.script.ScriptTrap;
+import be.imgn.script.TrapKind;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import java.util.List;
@@ -11,8 +13,8 @@ import java.util.function.Supplier;
 ///
 /// A throwable leaving a host entry may have crossed script frames without running their cleanup, leaving counts too
 /// high (design 2.3, R8): the entry marks the counts **dirty**, and the next outermost entry recounts them from the
-/// VM's roots before it runs anything. Until the cleanup handlers of generated code exist, every throwable marks them
-/// dirty, an ordinary trap included (milestone 5 plan, "Interim rules"). Used on the VM's thread only.
+/// VM's roots before it runs anything. An ordinary trap leaves them exact: the cleanup handler of every script frame
+/// it crossed released the frame's counted references. Used on the VM's thread only.
 final class HostEntryState {
 
     private final ReturnRegisters registers;
@@ -64,11 +66,21 @@ final class HostEntryState {
         nesting--;
     }
 
-    /// Handles a throwable leaving a host entry that found the pin stack at `depth`, whatever it is: marks the counts
-    /// dirty, clears the reference registers, and undoes the pin-stack entries of the calls it left.
-    void abandon(int depth) {
-        countsDirty = true;
+    /// Handles `throwable` leaving a host entry that found the pin stack at `depth`: clears the reference registers,
+    /// undoes the pin-stack entries of the calls it left, and marks the counts dirty unless it is an ordinary trap,
+    /// which every script frame it crossed released its counted references for.
+    void abandon(Throwable throwable, int depth) {
+        if (!isOrdinaryTrap(throwable)) {
+            countsDirty = true;
+        }
         registers.clearReferences();
         pinStack.unwindTo(depth);
+    }
+
+    /// Returns whether `throwable` is a trap that the cleanup handlers of the script frames it crossed caught
+    /// and rethrew: any trap but `call depth exceeded`, which comes from a [StackOverflowError] that no handler
+    /// catches.
+    private static boolean isOrdinaryTrap(Throwable throwable) {
+        return throwable instanceof ScriptTrap trap && trap.kind() != TrapKind.CALL_DEPTH_EXCEEDED;
     }
 }

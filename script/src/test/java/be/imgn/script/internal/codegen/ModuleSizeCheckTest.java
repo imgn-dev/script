@@ -985,6 +985,35 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(methodCodeLength(text.toString(), GlobalScope.EMPTY, "big"));
     }
 
+    /// The counted locals of a function, after 300 others so that each access is `wide`, take pool slots whose
+    /// prologue, cleanup handler and the releases of each `return` and `break` the estimate must still cover.
+    @Test
+    void theEstimateCoversTheRealCodeOfThePoolAndItsReleases() {
+        var text = new StringBuilder("fn pooled(n: i32) -> i32 {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    let filler").append(index).append(" = n;\n");
+        }
+        for (var index = 0; index < 10; index++) {
+            text.append("    var list").append(index).append(" = [n];\n");
+        }
+        text.append("    var i = 0;\n    while i < n {\n");
+        for (var index = 0; index < 5; index++) {
+            text.append("        if i == ").append(index).append(" { break; }\n");
+            text.append("        if n == ")
+                    .append(index)
+                    .append(" { return list")
+                    .append(index);
+            text.append(".length; }\n");
+        }
+        text.append("        i += 1;\n    }\n    return list9.length + list0.length;\n}\n");
+
+        var estimated = functionEstimate(text.toString(), GlobalScope.EMPTY, "pooled");
+        var real = methodCodeLength(text.toString(), GlobalScope.EMPTY, "pooled");
+
+        assertThat(estimated).as("estimated %d, real %d", estimated, real).isGreaterThanOrEqualTo(real);
+        assertThat(estimated).as("estimated %d, real %d", estimated, real).isLessThan(real * 4);
+    }
+
     /// A function beyond 32767 bytes, which the Class-File API builds with long jumps (a `goto_w`, or an inverted
     /// jump over one), passes the size check, verifies, and its estimate with long jumps covers its real code. Its
     /// 300 first locals make every later local access `wide`, as the estimate assumes.

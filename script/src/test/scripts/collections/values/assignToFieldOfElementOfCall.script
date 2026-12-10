@@ -1,0 +1,10 @@
+// A field of an element of a call's value is not a place either.
+struct Point { x: i32 }
+
+fn make() -> List<Point> {
+    return [Point { x: 1 }];
+}
+
+fn change() {
+    make()[0].x = 2; // expect error E0107: only a variable can be assigned
+}

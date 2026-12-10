@@ -76,7 +76,10 @@ final class StructBinder {
 
     /// Returns the construction of `type` whose field values are `values`, or, if one of them has the type `never`,
     /// the evaluation of the values up to it, of that type: the construction never completes (design 3.5).
-    private static BoundExpression structConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) {
+    private BoundExpression structConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) {
+        if (context.reportedCollectionHolder(type, values, span)) {
+            return new BoundExpression.ErrorExpression(span);
+        }
         var never = NeverOperands.firstNeverField(values, span);
         return never == null ? new BoundExpression.StructConstruction(type, values, span) : never;
     }
@@ -364,7 +367,7 @@ final class StructBinder {
     BoundExpression bindOperation(Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
         var operator = binary.operator();
         var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;
-        if (isEquality && left.type().equals(right.type()) && !holdsCollection(left.type())) {
+        if (isEquality && left.type().equals(right.type()) && !context.layouts().holdsCollection(left.type())) {
             var negated = operator == BinaryOperator.NOT_EQUAL;
             return new BoundExpression.CompoundEquality(left, right, negated, binary.span());
         }
@@ -385,16 +388,5 @@ final class StructBinder {
                 left.type().displayName(),
                 right.type().displayName());
         return new BoundExpression.ErrorExpression(binary.span());
-    }
-
-    /// Returns whether a value of the compound type `type` holds a collection among its scalars, in a field or a
-    /// variant's pool slot.
-    private boolean holdsCollection(Type type) {
-        for (var scalar : context.layouts().layoutOf(type).scalars()) {
-            if (scalar.type() instanceof CollectionType) {
-                return true;
-            }
-        }
-        return false;
     }
 }

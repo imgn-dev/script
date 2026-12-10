@@ -23,8 +23,8 @@ public final class BoundTreeWalker {
             case BoundStatement.Store store -> walk(store.value());
             case BoundStatement.ModuleVariableStore store -> walk(store.value());
             case BoundStatement.GlobalVariableStore store -> walk(store.value());
-            case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
-            case BoundStatement.FieldStore store -> walk(store.value());
+            case BoundStatement.JavaFieldStore _, BoundStatement.FieldStore _, BoundStatement.ElementStore _ ->
+                walkPlaceStore(statement);
             case BoundStatement.Lowered lowered -> walkLowered(lowered);
             case BoundStatement.Branching branching -> walkBranching(branching);
             case BoundStatement.BlockStatement block -> walk(block.block());
@@ -44,6 +44,7 @@ public final class BoundTreeWalker {
             case BoundExpression.MatchValue match -> walkMatch(match.scrutinee(), match.arms());
             case BoundExpression.Compound compound -> walkAll(Operands.of(compound));
             case BoundExpression.Lowered lowered -> walkAll(Operands.of(lowered));
+            case BoundExpression.CollectionExpression collection -> walkAll(Operands.of(collection));
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
@@ -161,6 +162,17 @@ public final class BoundTreeWalker {
     private void walkAll(List<BoundExpression> expressions) {
         for (var expression : expressions) {
             walk(expression);
+        }
+    }
+
+    /// Walks the operands of `store`, a store into a field or an element.
+    private void walkPlaceStore(BoundStatement store) {
+        switch (store) {
+            case BoundStatement.JavaFieldStore javaStore -> walkAll(Operands.of(javaStore));
+            case BoundStatement.FieldStore fieldStore -> walk(fieldStore.value());
+            case BoundStatement.ElementStore elementStore ->
+                walkAll(Operands.placeOperands(elementStore.place(), List.of(elementStore.value())));
+            default -> throw new IllegalArgumentException("not a store into a place: " + store);
         }
     }
 }

@@ -232,6 +232,38 @@ public sealed interface BoundStatement {
         }
     }
 
+    /// `place = value;` where the place is reached through an element of a collection (milestone 5 design 1.4):
+    /// `c[i] = v`, `c[i].f = v`. A compound assignment stores the operation on the place's current value, read by a
+    /// [BoundExpression.PlaceValue] in `value`. The indices of the path are evaluated first, in order, then the
+    /// value, then the place is resolved for the change.
+    record ElementStore(ElementPlace place, BoundExpression value, SourceSpan span) implements BoundStatement {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value);
+        }
+    }
+
+    /// Writes `value` into element `index` of the column `column` of the storage `storage` (milestone 5 design 5.1),
+    /// which only lowering creates: a plain store, with no count changed, at an index checked already; a tag is
+    /// stored as its low byte.
+    ///
+    /// @param storage a read of the local holding the storage
+    /// @param index a literal or a read of a local
+    record ColumnWrite(
+            BoundExpression storage,
+            BoundExpression.ColumnAccess column,
+            BoundExpression index,
+            BoundExpression value,
+            SourceSpan span)
+            implements Lowered {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value);
+        }
+    }
+
     /// The assignment of a whole compound value, scalar by scalar (milestone 4 design 7.5, rule 4), which only lowering
     /// creates: every source is evaluated, left to right, before any target is stored, so that `p = Point { x: p.y,
     /// y: p.x }` reads both fields before it writes either.
@@ -253,6 +285,18 @@ public sealed interface BoundStatement {
         @Override
         public boolean completesNormally() {
             return ExpressionCompletion.allCompleteNormally(sources);
+        }
+    }
+
+    /// Releases what a jump leaves (milestone 5 design 5.4 rule 4), which only lowering creates, right before the
+    /// jump, or before the register writes of a `return`: each counted local of the blocks left, innermost first,
+    /// then the pin stack unwound to the depth recorded by the outermost operation left. The code generator finds
+    /// them in its scopes: the blocks inside the loop `target`, or every block for a `return` (`target` `null`).
+    record ExitCleanup(@Nullable LoopTarget target, SourceSpan span) implements Lowered {
+
+        @Override
+        public boolean completesNormally() {
+            return true;
         }
     }
 

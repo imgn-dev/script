@@ -1,0 +1,32 @@
+// A collection returned from a function is the caller's; a parameter keeps its value when the callee changes the
+// variable it came from.
+// setup: function check as invariants.check
+var shared = [1, 2, 3];
+
+fn make(n: i32) -> List<i32> {
+    var made: List<i32> = [];
+    var index = 0;
+    while index < n {
+        made.add(index * index);
+        index += 1;
+    }
+    return made;
+}
+
+fn replaceShared() {
+    shared = [7];
+}
+
+fn firstAfterReplacing(values: List<i32>) -> i32 {
+    replaceShared();
+    invariants.check();
+    shared[0] = 100;
+    return values[0] + values.length;
+}
+
+print(make(4)[3]); // expect: 9
+print(firstAfterReplacing(shared)); // expect: 4
+print(shared[0]); // expect: 100
+let squares = make(3);
+invariants.check();
+print(squares.length); // expect: 3

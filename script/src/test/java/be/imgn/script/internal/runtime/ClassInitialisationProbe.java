@@ -53,23 +53,24 @@ public final class ClassInitialisationProbe {
     /// check. Other modes and paths run generated code.
     ///
     /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
-    /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
-    /// they were defined), host functions that call back into the module (through the typed entry points and boxed
-    /// calls of a function of scalars and of a function taking and returning a struct, called through its host
-    /// bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a field and the
-    /// whole value written, then read), and a function and a method returning a struct of every register kind,
-    /// an operator definition returning one, and a struct module variable updated field by field (milestone 4
-    /// design 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and ranges
-    /// with a shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string`
-    /// values (design 7.7), and runs the operations of the built-in structs and prints their text form (design
-    /// 7.9), and matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6); paths 2 to 5 end with
-    /// the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls the declared
-    /// class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok`
-    /// and the `Err` of mapped calls with a `string` error and an error of a declared class, and matches of its
-    /// nested types by type and by enum constant, design 7.7, records it returns, a nullable one as an `Option` on
-    /// both paths, and records passed to it and to and from an engine's host functions, design 8.2); paths 7 to 10
-    /// end with its traps: an exception no mapping covers, a `null` result, a conversion out of range, and an
-    /// exception a mapped call does not match.
+    /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked
+    /// when they were defined), host functions that call back into the module (through the typed entry points and
+    /// boxed calls of a function of scalars and of a function taking and returning a struct, called through its
+    /// host bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a field and the
+    /// whole value written, then read), and a function and a method returning a struct of every register kind, an
+    /// operator definition returning one, and a struct module variable updated field by field (milestone 4 design
+    /// 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and ranges with a
+    /// shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string` values
+    /// (design 7.7), and runs the operations of the built-in structs and prints their text form (design 7.9), and
+    /// matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6), then makes, reads, changes,
+    /// copies and passes collections of each kind (milestone 5 design 8.7); paths 2 to 5 end with the traps of
+    /// host functions (path 2 in a function holding counted locals and a protection), from the warm-up's shapes
+    /// and from the new ones. Path 6 calls the declared class [ProbeGadget] (construction, methods, fields,
+    /// conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of mapped calls with a `string` error
+    /// and an error of a declared class, and matches of its nested types by type and by enum constant, design
+    /// 7.7, records it returns, a nullable one as an `Option` on both paths, and records passed to it and to and
+    /// from an engine's host functions, design 8.2); paths 7 to 10 end with its traps: an exception no mapping
+    /// covers, a `null` result, a conversion out of range, and an exception a mapped call does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -89,6 +90,29 @@ public final class ClassInitialisationProbe {
             var label = "x";
             var maybe: string? = null;
             var held: ProbeGadget? = null;
+            // warm-up: collection-module-variable
+            var cells = [1, 2, 3];
+            var words = ["probe", "x"];
+            var samples = [sample];
+            var shapes = [Shape.Point, Shape.Circle(1.0)];
+            var grid = [[1], [2, 3]];
+            var fixed: Array<i32> = [4, 5];
+            fn grown() -> i32 {
+                cells.add(4);
+                return 0;
+            }
+            fn counted(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+            fn nested() -> List<List<i32>> { return [[1], [2]]; }
+            fn failed() -> i32 {
+                host.fail();
+                return 0;
+            }
+            // warm-up: trap-with-counted-locals
+            fn holding(rows: List<List<i32>>) -> i32 {
+                var local = rows;
+                local[0].add(1);
+                return counted(cells, failed());
+            }
             fn twice(n: i32) -> i32 { return n * 2; }
             // warm-up: struct-return
             fn sampled(n: i32) -> Sample { return Sample { count: n, ratio: 0.25, name: "n", ready: true }; }
@@ -218,8 +242,31 @@ public final class ClassInitialisationProbe {
                     let real = match f32.parse("1.5e1") { Some(x) => x, None => 0.0 };
                     let notReal = match f32.parse("1.") { Some(x) => x, None => -1.0 };
                     print("${at} ${missing} ${number} ${notNumber} ${real} ${notReal}");
+                    // warm-up: collection-literal
+                    var none: List<i32> = [];
+                    let listed = [made.count, 2];
+                    // warm-up: element-access
+                    cells[0] += fixed[1];
+                    words[1] = words[0];
+                    samples[0].ready = !samples[0].ready;
+                    shapes[0] = Shape.Square(2);
+                    print("${cells[0]} ${words[1]} ${samples[0].ready} ${area(shapes[0])} ${grid[1][1]} ${listed[0]}");
+                    // warm-up: collection-change
+                    words.add("ed");
+                    none.add(1);
+                    let last = match cells.removeLast() { Some(n) => n, None => 0 };
+                    let gotten = match cells.get(9) { Some(n) => n, None => -1 };
+                    print(last + gotten + match none.get(0) { Some(n) => n, None => 0 });
+                    // warm-up: copy-on-write
+                    var copied = grid;
+                    copied[0].add(4);
+                    print(copied[0].length + grid[0].length);
+                    // warm-up: protected-argument
+                    print(counted(cells, grown()));
+                    // warm-up: nested-release
+                    print(nested()[1][0] + { let t = nested(); t }[0].length);
                 }
-                if path == 2 { host.fail(); }
+                if path == 2 { print(holding(grid)); }
                 if path == 3 { print(host.nothing()); }
                 if path == 4 { print(host.describe(0.5, 2.0, "", false)); }
                 if path == 5 { print(shared.scale("", -1.0, 0.0, false)); }
@@ -431,12 +478,13 @@ public final class ClassInitialisationProbe {
         var random = new DeterministicRandom(0);
         var registers = new ReturnRegisters();
         var _ = Start.mark();
+        // Mode 4 overflows the stack, whose `call depth exceeded` trap marks the counts dirty: the next call
+        // recounts them first.
+        // warm-up: recount
         for (var mode = 1; mode <= LAST_MODE; mode++) {
             generatedCode(results, module, mode);
         }
         var outcomes = new ArrayList<Object>();
-        // Paths 2 to 5 trap, which marks the counts dirty: the call of the next path recounts them first.
-        // warm-up: recount
         for (var path = 1; path <= LAST_PATH; path++) {
             deepPath(results, outcomes, deep, path);
         }

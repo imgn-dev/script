@@ -114,8 +114,10 @@ is skipped.
 ### E0107
 
 `only a variable can be assigned`: the target of `=` or of a compound assignment is not a place: a name, or names
-separated by `.` (a global variable such as `character.current.gold`). The checker reports it too for a member of a
-value, such as a string's `length`.
+separated by `.` (a global variable such as `character.current.gold`), with elements of arrays and lists
+(`grid[y][x]`, `units[i].hp`) along the way. The checker reports it too for a member of a value, such as a string's
+or a list's `length`, and for an element or a field of a value that is not held in a variable, such as
+`make()[0] = 1` or `make()[0].x += 1`: a call's value is a temporary that nothing keeps.
 
 ```
 f() = 2;
@@ -353,6 +355,10 @@ message names the whole place and its variable: `cannot assign to 'p.x' because 
 because 'body' is a parameter`; `self`, in a method, is a parameter. A struct constant is a value, not a variable:
 `cannot assign to 'origin.x' because it is not a variable`.
 
+An element of an array or a list, at any depth, follows the same rule, and so does a method that changes its
+collection in place: both change the collection, and the message says so, naming the variable at the root of the
+place: `cannot change 'values' because it is a 'let' variable`, for `values[0] = 3` and for `values.add(3)`.
+
 ```
 struct Point { x: i32, y: i32 }
 let p = Point { x: 0, y: 0 };
@@ -410,6 +416,10 @@ field of a struct constant is a constant expression on its own when its type is 
 
 The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
 'Spawn.count' is not a constant expression`. It may use every constant of the module, wherever it is declared.
+
+The empty collection literal `[]` is a constant expression; a list literal with elements is not, and the message
+says so: `the initialiser of constant 'SOME' is not a constant expression: collection literals with elements are not
+constant`.
 
 ```
 fn initialCount() -> i32 { return 3; }
@@ -659,6 +669,9 @@ unknown name is E0229.
 ... }'`. A construction `Name { ... }` whose name is a type but not a struct is this error too: `it is not a struct`,
 or, for a declared Java class, `it is a Java class; write 'new Hero(...)'`.
 
+A struct construction, a variant, `Some`, `Ok` or `Err` whose value would hold an array or a list cannot be
+constructed yet: `'Bag' cannot be constructed: it holds a collection`.
+
 ```
 let named = new Named();
 ```
@@ -783,6 +796,11 @@ enclosing `Some`, `Ok` or `Err`. Where no type is expected, or the type expected
 `Result` (for `Ok` and `Err`), their type cannot be inferred; the operands of other operators, such as `+`, and the
 argument of `print` expect none. `Some(v)` takes its type from `v` when no `Option` is expected, except `Some(null)`,
 since `null` says nothing of its type either.
+
+A list literal takes its type from the same positions, and from `add`'s argument and the element assigned; where no
+array or list type is expected, it takes its element type from its first element whose type is not `never`. The empty
+literal `[]`, and a literal whose elements all have the type `never`, have no element type to take: `the type of
+'[]' cannot be inferred here`.
 
 ```
 let nothing = None;
@@ -995,7 +1013,8 @@ let o = Outcome.Hit(12);
 `a value of type 'Option<i32>' cannot be returned to the host`: a snippet gives its value to the host as one Java
 value. A struct with a primary record (the record the engine declares as that struct, or for a built-in vector type
 or `quat` the first record mapped to it) is returned as a new instance of that record; a sum type, an `Option`, a
-`Result`, or a struct without a primary record (such as `vec2` when no record is mapped to it) cannot be returned.
+`Result`, or a struct without a primary record (such as `vec2` when no record is mapped to it) cannot be returned,
+nor an array or a list, nor a value holding one.
 
 ```
 Some(1)
@@ -1034,6 +1053,27 @@ after its declaration are unreachable.
 
 ```
 var spin = { while true {} };
+```
+
+### E0284
+
+`'add' changes its collection, so it needs a variable or field that can be assigned`: a method that changes an array
+or a list in place changes the place that holds it, so its receiver is a variable, a field or an element, as for an
+assignment; a call's value, or any other temporary, is not one, and changing it would be lost at once.
+
+```
+fn make() -> List<i32> { return [1]; }
+make().add(2);
+```
+
+### E0288
+
+`cannot index a value of type 'string'`: `[...]` after a value reads one of its elements, and only arrays and lists
+have elements. An array a Java method returns is an opaque value in scripts.
+
+```
+let s = "abc";
+print(s[0]);
 ```
 
 ## Warnings

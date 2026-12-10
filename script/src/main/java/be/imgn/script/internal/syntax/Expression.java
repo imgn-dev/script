@@ -129,6 +129,18 @@ public sealed interface Expression {
         }
     }
 
+    /// `[a, b, c]`, or `[]` (milestone 5 design 1.2): a list literal, whose type comes from its first element or from
+    /// the type expected where it stands. The elements are in written order, which is their evaluation order.
+    record ListLiteral(List<Expression> elements, SourceSpan span) implements Expression {
+
+        public ListLiteral {
+            elements = List.copyOf(elements);
+        }
+    }
+
+    /// `receiver[index]` (milestone 5 design 1.3): an element of an array or a list.
+    record IndexExpression(Expression receiver, Expression index, SourceSpan span) implements Expression {}
+
     /// `receiver.name`: a property, a method when called, or a member of a type or namespace (`i32.max`, design 6.3).
     record MemberAccess(Expression receiver, String name, SourceSpan nameSpan, SourceSpan span) implements Expression {}
 

@@ -27,6 +27,7 @@ public final class ExpressionCompletion {
             case BoundExpression.IfValue ifValue -> ifCompletesNormally(ifValue.arms(), ifValue.elseBlock());
             case BoundExpression.MatchValue match -> matchCompletesNormally(match.scrutinee(), match.arms());
             case BoundExpression.Compound compound -> allCompleteNormally(Operands.of(compound));
+            case BoundExpression.CollectionExpression collection -> allCompleteNormally(Operands.of(collection));
         };
     }
 

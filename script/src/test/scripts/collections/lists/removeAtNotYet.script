@@ -1,0 +1,5 @@
+// 'removeAt' comes later in this milestone.
+fn change() {
+    var values = [1, 2];
+    values.removeAt(0); // expect error E0230: 'List<i32>' has no member 'removeAt'
+}

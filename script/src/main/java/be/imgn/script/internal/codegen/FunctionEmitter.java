@@ -51,11 +51,13 @@ final class FunctionEmitter {
             slots.declare(parameter);
             slots.startScope(parameter);
         }
-        new StatementEmitter(context).controlFlow().emitBlock(function.body());
-        // Only a function without a return type can reach the end of its body (design 4).
-        if (function.body().completesNormally()) {
-            code.return_();
-        }
+        CleanupHandlerEmitter.emit(context, function.body(), () -> {
+            new StatementEmitter(context).controlFlow().emitBlock(function.body());
+            // Only a function without a return type can reach the end of its body (design 4).
+            if (function.body().completesNormally()) {
+                code.return_();
+            }
+        });
         slots.exitBlock();
     }
 }

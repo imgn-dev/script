@@ -5,7 +5,9 @@ import static be.imgn.script.internal.runtime.ColumnStorageTest.LISTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
@@ -21,6 +23,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +65,89 @@ class CountErrorTest {
     }
 
     @Test
+    void anElementWrittenButNotPublishedIsNeutralisedByTheRecount() {
+        var fixture = Fixture.create();
+        var storage = fixture.ownList();
+        var length = storage.length();
+        storage.reserveSlot();
+        storage.referenceColumn(0)[length] = ColumnStorage.retain(fixture.element());
+        // An `Error` here, before `appendSlot`, leaves the element written but unseen.
+
+        VmInvariants.checkState(fixture.state(true));
+        VmCounts.recount(fixture.roots());
+
+        assertThat(storage.length()).isEqualTo(length);
+        assertThat(storage.referenceColumn(0)[length]).isNull();
+        fixture.checkExact();
+    }
+
+    @Test
+    void afterARecountAddDetachesTheEmptyStorageAndEmptyValuesStayEmpty() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.defineFunction("host.overflow", IntSupplier.class, CountErrorTest::overflow);
+        vm.load(Source.of("empties.script", """
+                var held: List<i32> = [];
+                const NONE: List<i32> = [];
+                export fn overflow() -> i32 { return host.overflow(); }
+                export fn grow(n: i32) -> i32 {
+                    held.add(n);
+                    let fresh: List<i32> = [];
+                    return held.length * 100 + fresh.length * 10 + NONE.length;
+                }
+                """));
+        var overflow = vm.function("empties", "overflow", IntSupplier.class);
+        var grow = vm.function("empties", "grow", IntUnaryOperator.class);
+
+        assertThatThrownBy(overflow::getAsInt)
+                .isInstanceOfSatisfying(
+                        ScriptTrap.class, trap -> assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED));
+        assertThat(VmInvariants.countsDirty(vm)).isTrue();
+        VmInvariants.check(vm);
+
+        assertThat(grow.applyAsInt(1)).isEqualTo(100);
+        assertThat(VmInvariants.countsDirty(vm)).isFalse();
+        VmInvariants.check(vm);
+        assertThat(grow.applyAsInt(2)).isEqualTo(200);
+        VmInvariants.check(vm);
+    }
+
+    @Test
+    void anErrorInACleanupHandlerLeavesCountsNeverTooLowUntilTheRecount() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.load(Source.of("cleanup.script", """
+                var log = [1, 2];
+                fn show(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+                export fn divide(n: i32) -> i32 {
+                    var local = [n];
+                    local.add(n);
+                    return show(log, 10 / n) + local.length;
+                }
+                """));
+        var divide = vm.function("cleanup", "divide", IntUnaryOperator.class);
+        // The division traps before any release in the body: the first release is the cleanup handler's.
+        RuntimeHooks.install(point -> {
+            if (point.equals(RuntimeHooks.RELEASE)) {
+                throw new InjectedError();
+            }
+        });
+        try {
+            assertThatThrownBy(() -> divide.applyAsInt(0)).isInstanceOf(InjectedError.class);
+        } finally {
+            RuntimeHooks.remove();
+        }
+        assertThat(VmInvariants.countsDirty(vm)).isTrue();
+        VmInvariants.check(vm);
+
+        assertThat(divide.applyAsInt(5)).isEqualTo(6);
+        VmInvariants.check(vm);
+    }
+
+    /// The host function `host.overflow`, which throws the error of a too deep recursion.
+    private static int overflow() {
+        throw new StackOverflowError("injected");
+    }
+
+    @Test
     void anErrorInAnOverwriteLeavesCountsNeverTooLow() {
         checkEveryInjection(fixture -> {
             var column = fixture.ownList().referenceColumn(0);
@@ -98,10 +185,12 @@ class CountErrorTest {
         });
     }
 
-    /// Until the cleanup handlers exist, a host entry marks the counts dirty for every throwable, an ordinary trap
-    /// included, and the next outermost entry recounts them (plan, "Interim rules").
+    /// An ordinary trap leaves the counts clean, since the cleanup handlers of the script frames it crossed released
+    /// their counted references; any other throwable, and the `call depth exceeded` trap made from a
+    /// [StackOverflowError], which no handler catches, marks them dirty, and the next outermost entry recounts them
+    /// (design 8.6).
     @Test
-    void everyThrowableMarksTheCountsDirty() throws ReflectiveOperationException {
+    void ordinaryTrapLeavesTheCountsClean() throws ReflectiveOperationException {
         var storage = ColumnStorage.create(INTEGERS, 0);
         var roots = List.of(new VmCounts.Root("game.list", storage));
         var entryState = new HostEntryState(new ReturnRegisters(), new PinStack(), () -> roots);
@@ -109,20 +198,21 @@ class CountErrorTest {
 
         for (var throwable = 0; throwable < THROWABLES; throwable++) {
             var kind = throwable;
+            var ordinaryTrap = kind == 0;
             storage.resetCounts(3);
             assertThatThrownBy(() -> entry.accept(kind)).isNotNull();
-            assertThat(entryState.countsDirty()).isTrue();
+            assertThat(entryState.countsDirty()).isEqualTo(!ordinaryTrap);
             assertThat(storage.holders()).isEqualTo(3);
 
             entry.accept(-1);
 
             assertThat(entryState.countsDirty()).isFalse();
-            assertThat(storage.holders()).isOne();
+            assertThat(storage.holders()).isEqualTo(ordinaryTrap ? 3 : 1);
         }
     }
 
-    /// A trap in a nested entry marks the counts dirty, but only the next outermost entry recounts them: a nested one
-    /// runs while the frames outside it still hold counts of their own.
+    /// A `call depth exceeded` trap in a nested entry marks the counts dirty, but only the next outermost entry
+    /// recounts them: a nested one runs while the frames outside it still hold counts of their own.
     @Test
     void onlyTheOutermostEntryRecounts() throws ReflectiveOperationException {
         var storage = ColumnStorage.create(INTEGERS, 0);
@@ -133,7 +223,7 @@ class CountErrorTest {
         var outer = entry(entryState, "callNested");
         nestedEntry = inner;
 
-        outer.accept(0);
+        outer.accept(3);
 
         assertThat(entriesRun).isEqualTo(2);
         assertThat(entryState.countsDirty()).isTrue();

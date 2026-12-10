@@ -1,6 +1,7 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Vm;
+import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Entity;
 import be.imgn.script.testsuite.fixtures.Failing;
@@ -48,14 +49,15 @@ final class TestFixtures {
     /// Returns whether `name` is the name of a fixture.
     static boolean exists(String name) {
         return switch (name) {
-            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn", "spawnText" -> true;
+            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn", "spawnText", "check" -> true;
             default -> STATIC_FIXTURES.containsKey(name);
         };
     }
 
     /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, `rollDie(sides)` draws from
     /// `vm`'s generator, as `random.range(1, sides)` does, `callingBack` calls back into `vm`, `resetSpawn`
-    /// sets one of `vm`'s global variables and `spawnText` reads one.
+    /// sets one of `vm`'s global variables, `spawnText` reads one, and `check` runs [VmInvariants#checkMidCall(Vm)]
+    /// on `vm` from inside the script calling it.
     ///
     /// @throws IllegalArgumentException if `name` is not a fixture
     static void define(Vm vm, String name, String path, Consumer<String> output) {
@@ -67,6 +69,7 @@ final class TestFixtures {
                         path, IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
             case "fail" -> vm.defineFunction(path, Runnable.class, TestFixtures::fail);
             case "resetSpawn" -> vm.defineFunction(path, Runnable.class, () -> resetSpawn(vm));
+            case "check" -> vm.defineFunction(path, Runnable.class, () -> VmInvariants.checkMidCall(vm));
             case "spawnText" ->
                 vm.defineFunction(
                         path,

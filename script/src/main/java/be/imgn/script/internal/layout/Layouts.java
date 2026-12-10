@@ -75,6 +75,23 @@ public final class Layouts {
         return layout;
     }
 
+    /// Returns whether a value of `type` holds a collection among its scalars (milestone 5 design 2.2): it is one, or
+    /// one of its fields or variants' pool slots is. A type without a layout holds none.
+    public boolean holdsCollection(Type type) {
+        if (type instanceof CollectionType) {
+            return true;
+        }
+        if (!isCompound(type)) {
+            return false;
+        }
+        for (var scalar : layoutOf(type).scalars()) {
+            if (scalar.type() instanceof CollectionType) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Layout computeLayout(Type type) {
         return switch (type) {
             case StructType struct -> structLayout(struct);

@@ -1,0 +1,18 @@
+// A scrutinee bound by name is a value of its own: guards that fall through leave it held until the arm is chosen,
+// and the bound value keeps its value when the variable changes in the arm.
+// setup: function check as invariants.check
+var lists = [1, 2];
+
+fn make() -> List<i32> {
+    return [4, 5, 6, 7, 8, 9];
+}
+
+fn shrink() -> bool {
+    lists = [];
+    return false;
+}
+
+print(match make() { l if l.length > 10 => 0, l if l.length > 5 => l[5], l => l.length }); // expect: 9
+print(match lists { l if shrink() => 0, l => l.length }); // expect: 2
+invariants.check();
+print(lists.length); // expect: 0

@@ -1,0 +1,27 @@
+// A list literal makes a list of its elements, in order; 'length' counts them, and indexing reads one.
+let xs = [1, 2, 3];
+print(xs.length); // expect: 3
+print(xs[0]); // expect: 1
+print(xs[2]); // expect: 3
+
+fn total(values: List<i32>) -> i32 {
+    var sum = 0;
+    var index = 0;
+    while index < values.length {
+        sum += values[index];
+        index += 1;
+    }
+    return sum;
+}
+
+print(total(xs)); // expect: 6
+print(total([10, 20])); // expect: 30
+
+fn local() {
+    let names = ["a", "b"];
+    var copy = names;
+    copy[0] = "z";
+    print(names[0] + copy[0]);
+}
+
+local(); // expect: az

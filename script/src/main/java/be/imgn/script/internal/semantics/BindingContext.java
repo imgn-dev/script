@@ -202,7 +202,21 @@ final class BindingContext {
     /// Reports that `place` cannot be assigned because it is what `description` says: `cannot assign to 'x' because
     /// it is a 'let' variable` (E0216).
     void reportNotAssignable(SourceSpan span, String place, String description) {
-        report(DiagnosticCode.NOT_ASSIGNABLE, span, place, "it is " + description);
+        report(DiagnosticCode.NOT_ASSIGNABLE, span, "assign to", place, "it is " + description);
+    }
+
+    /// Returns whether a construction of `type` from `values` would hold a collection, after reporting that it cannot
+    /// be constructed (E0251): until compound values can hold collections, none is ever made (plan, "Interim
+    /// rules").
+    boolean reportedCollectionHolder(Type type, List<BoundFieldValue> values, SourceSpan span) {
+        for (var value : values) {
+            var valueType = value.value().type();
+            if (layouts().holdsCollection(valueType)) {
+                report(DiagnosticCode.NOT_CONSTRUCTIBLE, span, type.displayName(), "it holds a collection");
+                return true;
+            }
+        }
+        return false;
     }
 
     ConstantFolder folder() {

@@ -1,0 +1,7 @@
+// A struct holding a collection cannot be made yet: constructions of compound values holding collections come later
+// in this milestone.
+struct Bag { items: List<i32>, n: i32 }
+
+fn make() {
+    let bag = Bag { items: [1], n: 1 }; // expect error E0251: 'Bag' cannot be constructed: it holds a collection
+}

@@ -1,0 +1,16 @@
+// A collection is a value: assigning it, or passing it, gives a copy that changes on its own.
+// setup: function check as invariants.check
+fn main() {
+    var a = [1, 2, 3];
+    invariants.check();
+    var b = a;
+    invariants.check();
+    b[0] = 10;
+    invariants.check();
+    a.add(4);
+    invariants.check();
+    print("${a[0]} ${a.length} ${b[0]} ${b.length}");
+    invariants.check();
+}
+
+main(); // expect: 1 4 10 3

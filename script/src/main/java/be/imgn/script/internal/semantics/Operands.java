@@ -60,6 +60,8 @@ public final class Operands {
             case BoundStatement.RegisterWrite write -> List.of(write.value());
             case BoundStatement.LoweredMatch _ -> List.of();
             case BoundStatement.MaterialisedCall call -> List.of(call.call());
+            case BoundStatement.ColumnWrite write -> List.of(write.storage(), write.index(), write.value());
+            case BoundStatement.ExitCleanup _ -> List.of();
         };
     }
 
@@ -72,7 +74,41 @@ public final class Operands {
                 List.of();
             case BoundExpression.SwitchValue switchValue -> switchOperands(switchValue);
             case BoundExpression.RecordConstruction construction -> construction.components();
+            case BoundExpression.RuntimeCall call -> call.operands();
+            case BoundExpression.EmptyStorage _ -> List.of();
+            case BoundExpression.NewStorage storage -> List.of(storage.length());
+            case BoundExpression.ColumnRead read -> List.of(read.storage(), read.index());
         };
+    }
+
+    /// Returns the operands of `collection`, an expression on arrays and lists, in evaluation order: a literal's
+    /// elements; the collection, then the index; the receiver, then the arguments; the indices of a changed place's
+    /// path, then the arguments. The current value of a place has none.
+    public static List<BoundExpression> of(BoundExpression.CollectionExpression collection) {
+        return switch (collection) {
+            case BoundExpression.ListLiteral literal -> literal.elements();
+            case BoundExpression.EmptyCollection _, BoundExpression.PlaceValue _ -> List.of();
+            case BoundExpression.ElementRead read -> List.of(read.collection(), read.index());
+            case BoundExpression.CollectionCall call -> {
+                var operands = new ArrayList<BoundExpression>();
+                operands.add(call.receiver());
+                operands.addAll(call.arguments());
+                yield operands;
+            }
+            case BoundExpression.CollectionChange change -> placeOperands(change.place(), change.arguments());
+        };
+    }
+
+    /// Returns the indices of the path of `place`, in order, then `values`.
+    public static List<BoundExpression> placeOperands(ElementPlace place, List<BoundExpression> values) {
+        var operands = new ArrayList<BoundExpression>();
+        for (var step : place.steps()) {
+            if (step instanceof ElementPlace.PlaceStep.ElementStep element) {
+                operands.add(element.index());
+            }
+        }
+        operands.addAll(values);
+        return operands;
     }
 
     private static List<BoundExpression> switchOperands(BoundExpression.SwitchValue switchValue) {
