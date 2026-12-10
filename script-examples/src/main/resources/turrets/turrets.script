@@ -1,0 +1,193 @@
+// Two turrets defend a base against a wave of drones. Each tick, every turret thinks: an idle turret picks the drone
+// that threatens the base most, a tracking turret turns toward its target and fires once it is aimed, and a cooling
+// turret waits until it can fire again.
+//
+// The battlefield is the host's Java object, the read-only global 'world'. Drone positions arrive as the host's
+// records, which the host maps to 'vec3', and turrets report where they face as 'quat' values, which arrive as the
+// host's records. Everything else is the script's own: structs, a sum type and vectors, which are values and never
+// allocate.
+
+// How far a turret turns toward its goal each tick, as a fraction of the remaining turn.
+const TURN_RATE = 0.5;
+
+// How closely a turret must face its target to fire: the cosine of the largest angle between them.
+const AIMED = 0.98;
+
+// How long a turret holds its aim on a tank before firing, in seconds: a shot must find a gap in the armour.
+const LOCK_TIME = 1.0;
+
+// The settings of the configuration, with their defaults.
+var damage = 1;
+var range = 10.0;
+var cooldown = 1.0;
+
+// What a turret is doing. A turret tracking a drone remembers since when, and a cooling one until when.
+enum Ai {
+    Idle,
+    Tracking { target: Drone, since: f32 },
+    Cooling(f32),
+}
+
+struct Turret {
+    name: string,
+    at: vec3,
+    facing: quat,
+    ai: Ai
+
+    // The turret's barrel points north, along z, when it has not turned.
+    fn forward(self) -> vec3 {
+        return self.facing.rotate(vec3(0.0, 0.0, 1.0));
+    }
+
+    fn doing(self, ai: Ai) -> Turret {
+        var changed = self;
+        changed.ai = ai;
+        return changed;
+    }
+}
+
+// How much a drone threatens the base. Defining '<' lets two threats be compared like numbers, with '>', '<=' and
+// '>=' too.
+struct Threat {
+    target: Drone,
+    level: f32
+
+    operator <(self, other: Threat) -> bool {
+        return self.level < other.level;
+    }
+}
+
+// Turrets are values: 'tick' computes each turret's next state and stores it back.
+var east = Turret { name: "east", at: world.mount("east"), facing: quat(0.0, 0.0, 0.0, 1.0), ai: Ai.Idle };
+var west = Turret { name: "west", at: world.mount("west"), facing: quat(0.0, 0.0, 0.0, 1.0), ai: Ai.Idle };
+
+// Reads one line of the configuration, such as "damage = 3". A value that is not a whole number leaves the setting
+// as it is.
+export fn configure(line: string) {
+    if let Some(equals) = line.indexOf("=") {
+        let key = line.substring(0, equals).trim();
+        let text = line.substring(equals + 1, line.length).trim();
+        match i32.parse(text) {
+            Some(value) => apply(key, value),
+            None => print("Configuration: '${text}' is not a whole number, so ${key} stays as it is."),
+        }
+    } else {
+        print("Configuration: '${line}' is not a setting.");
+    }
+}
+
+fn apply(key: string, value: i32) {
+    match key {
+        "damage" => { damage = value; }
+        "range" => { range = f32(value); }
+        "cooldown" => { cooldown = f32(value); }
+        _ => {
+            print("Configuration: there is no setting '${key}'.");
+            return;
+        }
+    }
+    print("Configuration: ${key} is ${value}.");
+}
+
+// One tick of the battle, at the game's time 'now', in seconds.
+export fn tick(now: f32) {
+    east = think(east, now);
+    west = think(west, now);
+}
+
+// Where the turret on 'mount' aims: the point straight ahead of it at the end of its range. The host calls it with
+// its own records, which cross as 'vec3' values.
+export fn aimPoint(mount: vec3) -> vec3 {
+    let turret = if mount == west.at { west } else { east };
+    return turret.at + turret.forward() * range;
+}
+
+fn think(turret: Turret, now: f32) -> Turret {
+    let next = match turret.ai {
+        Ai.Idle => acquire(turret, now),
+        Ai.Tracking { target, .. } if target.isDown() || !inRange(turret, target) => {
+            print("${turret.name} loses ${target.name()}.");
+            acquire(turret, now)
+        }
+        // A type pattern inside the variant: a tank needs a steady aim before the turret fires.
+        Ai.Tracking { target: Tank tank, since } if now - since < LOCK_TIME => turnToward(turret, tank),
+        Ai.Tracking { target, .. } => fireWhenAimed(turret, target, now),
+        Ai.Cooling(readyAt) if now >= readyAt => acquire(turret, now),
+        Ai.Cooling(_) => turret,
+    };
+    world.turn(next.name, next.facing);
+    return next;
+}
+
+// Starts tracking the drone that threatens the base most among those in range, if any.
+fn acquire(turret: Turret, now: f32) -> Turret {
+    var best: Option<Threat> = None;
+    for i in 0..world.droneCount() {
+        if let Some(threat) = threatOf(turret, world.drone(i)) {
+            best = match best {
+                Some(current) if current >= threat => best,
+                _ => Some(threat),
+            };
+        }
+    }
+    return match best {
+        Some(threat) => {
+            print("${turret.name} tracks ${threat.target.name()}.");
+            turret.doing(Ai.Tracking { target: threat.target, since: now })
+        }
+        None => turret.doing(Ai.Idle),
+    };
+}
+
+// A tank weighs more than a scout, and the nearer a drone is to the base, at the origin, the greater its threat.
+fn threatOf(turret: Turret, drone: Drone) -> Option<Threat> {
+    if drone.isDown() || !inRange(turret, drone) {
+        return None;
+    }
+    let weight = match drone {
+        Scout _ => 1.0,
+        Tank _ => 3.0,
+    };
+    return Some(Threat { target: drone, level: weight / drone.position().length() });
+}
+
+fn inRange(turret: Turret, drone: Drone) -> bool {
+    return turret.at.distance(drone.position()) <= range;
+}
+
+fn fireWhenAimed(turret: Turret, target: Drone, now: f32) -> Turret {
+    let turned = turnToward(turret, target);
+    if turned.forward().dot(directionTo(turned, target)) < AIMED {
+        return turned;
+    }
+    let dealt = match target {
+        Tank tank => math.max(damage - tank.armour(), 1),
+        Scout _ => damage,
+    };
+    target.hit(dealt);
+    score.shots += 1;
+    score.damage += dealt;
+    print("${turret.name} hits ${target.name()} for ${dealt}.");
+    if target.isDown() {
+        score.downed += 1;
+        print("${target.name()} is down.");
+    }
+    return turned.doing(Ai.Cooling(now + cooldown));
+}
+
+// The turrets turn about the vertical axis only: 'slerp' takes the turret part of the way to the heading of the
+// drone.
+fn turnToward(turret: Turret, drone: Drone) -> Turret {
+    let direction = directionTo(turret, drone);
+    let heading = math.atan2(direction.x, direction.z);
+    let goal = quat.fromAxisAngle(vec3(0.0, 1.0, 0.0), heading);
+    var turned = turret;
+    turned.facing = turret.facing.slerp(goal, TURN_RATE);
+    return turned;
+}
+
+// The direction from the turret to the drone, level with the ground.
+fn directionTo(turret: Turret, drone: Drone) -> vec3 {
+    let offset = drone.position() - turret.at;
+    return vec3(offset.x, 0.0, offset.z).normalized();
+}

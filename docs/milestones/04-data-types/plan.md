@@ -3695,3 +3695,12 @@ every value form.
       `description()`, declared by every engine (its README row added); `java/records/recordsToConstructor` passes a
       struct nesting a `vec3` and an `Option<vec3>` field, and `Some` and `None` for the nullable record parameter,
       to `new`. It worked without a change.
+35. **Example `turrets` (step 35).**
+    - **Beyond the step's list,** as suggested in review, so that the example shows every host-facing form of M4:
+      `Tally` is declared with `declareStruct`, the VM defines the struct global `score: Tally`, which the script
+      updates field by field (`score.shots += 1`) and the host reads as a record at the end; the script's `Threat`
+      struct defines `<` and compares with the derived `>=`. Drones fly toward the base and crash into it if not shot
+      down (`World.moveDrones`, host only); `World.mount(name)` gives each turret's mount as a `Vector3`, which the
+      host also passes to the bridged `aimPoint(vec3) -> vec3`. `World.turn(name, quat)` takes each turret's facing
+      as an `Orientation`, whose heading the host prints. `TurretsExampleTest` also checks that a `match` on a `Drone`
+      without the `Tank` arm is E0269 and that `new Vector3(...)` is E0229.

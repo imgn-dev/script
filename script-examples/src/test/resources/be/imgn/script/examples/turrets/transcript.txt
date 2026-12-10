@@ -1,0 +1,47 @@
+Configuration: damage is 3.
+Configuration: range is 14.
+Configuration: 'soon' is not a whole number, so cooldown stays as it is.
+[0.5 s] Wasp (6.0, 2.0, 18.0) 2 hp, Rhino (-2.0, 0.0, 17.0) 6 hp, Hornet (-9.5, 2.0, 24.0) 2 hp
+  east 0°, west 0°
+[1.0 s] Wasp (6.0, 2.0, 16.0) 2 hp, Rhino (-2.0, 0.0, 16.0) 6 hp, Hornet (-9.0, 2.0, 22.0) 2 hp
+  east 0°, west 0°
+[1.5 s] Wasp (6.0, 2.0, 14.0) 2 hp, Rhino (-2.0, 0.0, 15.0) 6 hp, Hornet (-8.5, 2.0, 20.0) 2 hp
+  east 0°, west 0°
+[2.0 s] Wasp (6.0, 2.0, 12.0) 2 hp, Rhino (-2.0, 0.0, 14.0) 6 hp, Hornet (-8.0, 2.0, 18.0) 2 hp
+east tracks Wasp.
+  east 0°, west 0°
+[2.5 s] Wasp (6.0, 2.0, 10.0) 2 hp, Rhino (-2.0, 0.0, 13.0) 6 hp, Hornet (-7.5, 2.0, 16.0) 2 hp
+east hits Wasp for 3.
+Wasp is down.
+west tracks Rhino.
+  east 6°, west 0°
+[3.0 s] Rhino (-2.0, 0.0, 12.0) 6 hp, Hornet (-7.0, 2.0, 14.0) 2 hp
+  east 6°, west 5°
+[3.5 s] Rhino (-2.0, 0.0, 11.0) 6 hp, Hornet (-6.5, 2.0, 12.0) 2 hp
+east tracks Rhino.
+west hits Rhino for 2.
+  east 6°, west 8°
+[4.0 s] Rhino (-2.0, 0.0, 10.0) 4 hp, Hornet (-6.0, 2.0, 10.0) 2 hp
+  east -13°, west 8°
+[4.5 s] Rhino (-2.0, 0.0, 9.0) 4 hp, Hornet (-5.5, 2.0, 8.0) 2 hp
+east hits Rhino for 2.
+west tracks Rhino.
+  east -23°, west 8°
+[5.0 s] Rhino (-2.0, 0.0, 8.0) 2 hp, Hornet (-5.0, 2.0, 6.0) 2 hp
+  east -23°, west 11°
+[5.5 s] Rhino (-2.0, 0.0, 7.0) 2 hp, Hornet (-4.5, 2.0, 4.0) 2 hp
+east tracks Rhino.
+west hits Rhino for 2.
+Rhino is down.
+  east -23°, west 13°
+[6.0 s] Hornet (-4.0, 2.0, 2.0) 2 hp
+east loses Rhino.
+east tracks Hornet.
+  east -23°, west 13°
+[6.5 s] No drone flies.
+Hornet crashes into the base!
+east loses Hornet.
+  east -23°, west 13°
+The east turret aims at (-1.5089507, 0.0, 12.870565).
+The west turret aims at (-0.7647388, 0.0, 13.621053).
+Score: 4 shots, 9 damage, 2 drones down.
