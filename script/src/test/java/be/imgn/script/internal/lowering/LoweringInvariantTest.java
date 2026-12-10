@@ -106,7 +106,8 @@ class LoweringInvariantTest {
     }
 
     /// Struct values (milestone 4 design 7.5) whose parts cannot complete normally: in constructions in and out of
-    /// layout order, field reads, equalities, arguments, whole-value assignments and field stores.
+    /// layout order, field reads, equalities, arguments, whole-value assignments and field stores, `if` and block
+    /// values none of whose branches completes, returns, and arguments of struct-returning calls.
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -116,7 +117,12 @@ class LoweringInvariantTest {
                 "fn f() -> i32 { print(Point { x: 1, y: { return 2; 3 } }.x); return 0; }",
                 "fn take(p: Point) { } fn f() -> i32 { take(Point { x: { return 1; 2 }, y: 3 }); return 0; }",
                 "fn f() -> i32 { var p = Point { x: 1, y: 2 }; p = Point { x: { return 1; 2 }, y: 3 }; return 0; }",
-                "fn f() -> i32 { var p = Point { x: 1, y: 2 }; p.x = { return 1; 2 }; return 0; }"
+                "fn f() -> i32 { var p = Point { x: 1, y: 2 }; p.x = { return 1; 2 }; return 0; }",
+                "fn f(c: bool, q: Point) -> i32 { let p = if c { return 1; q } else { return 2; q }; return p.x; }",
+                "fn f(c: bool) -> i32 { let p = { if c { return 1; } return 2; Point { x: 1, y: 2 } }; return p.x; }",
+                "fn f() -> Point { return Point { x: { return Point { x: 1, y: 2 }; 3 }, y: 4 }; }",
+                "fn make(n: i32) -> Point { return Point { x: n, y: n }; }\n"
+                        + "fn f() -> i32 { print(make({ return 1; 2 }).x); }"
             })
     void nothingFollowsAStructValueThatCannotCompleteNormally(String text) {
         var walker = new InvariantWalker();
@@ -182,8 +188,7 @@ class LoweringInvariantTest {
                         BoundStatement.GlobalVariableCompoundAssignment _,
                         BoundStatement.JavaFieldCompoundAssignment _ -> violations.add("not lowered: " + statement);
                 case BoundStatement.Store store -> top(store.value());
-                case BoundStatement.ScalarAssignment assignment ->
-                    assignment.sources().forEach(this::operand);
+                case BoundStatement.Lowered lowered -> Operands.of(lowered).forEach(this::operand);
                 case BoundStatement.ModuleVariableStore _,
                         BoundStatement.GlobalVariableStore _,
                         BoundStatement.JavaFieldAssignment _ -> storeOutsideLocals(statement);
@@ -281,6 +286,7 @@ class LoweringInvariantTest {
                         BoundExpression.LocalRead _,
                         BoundExpression.ModuleVariableRead _,
                         BoundExpression.GlobalVariableRead _,
+                        BoundExpression.Lowered _,
                         BoundExpression.ErrorExpression _ -> {
                     // A leaf.
                 }

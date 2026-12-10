@@ -2,6 +2,7 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
@@ -11,8 +12,8 @@ import org.jspecify.annotations.Nullable;
 /// An expression of the bound tree: names are resolved, operators are resolved for their operand types, and every
 /// expression has its type. Nodes keep the source spans the code generator needs for line numbers.
 ///
-/// The nodes are grouped in families ([Literal], [Operation], [Invocation], [ControlValue], [Compound]) so that a
-/// stage can dispatch on a handful of cases and leave each family to a method of its own.
+/// The nodes are grouped in families ([Literal], [Operation], [Invocation], [ControlValue], [Compound], [Lowered]) so
+/// that a stage can dispatch on a handful of cases and leave each family to a method of its own.
 public sealed interface BoundExpression {
 
     Type type();
@@ -34,6 +35,9 @@ public sealed interface BoundExpression {
     /// A compound value (milestone 4 design 1) built, taken apart or compared; lowering expands each into scalars
     /// (design 7.5).
     sealed interface Compound extends BoundExpression {}
+
+    /// A node that only lowering creates, for the code generator (milestone 4 design 7.4); the binder never does.
+    sealed interface Lowered extends BoundExpression {}
 
     record IntegerLiteral(int value, SourceSpan span) implements Literal {
 
@@ -277,6 +281,13 @@ public sealed interface BoundExpression {
             return BuiltinType.BOOL;
         }
     }
+
+    /// Reads return register `index` of kind `kind` (milestone 4 design 7.4), right after the call of a function whose
+    /// result has more than one scalar: a reference register is taken, which clears it, and its value cast to the
+    /// class of `type`.
+    ///
+    /// @param type the type of the scalar the register holds
+    record RegisterRead(ScalarKind kind, int index, Type type, SourceSpan span) implements Lowered {}
 
     /// Reads a local variable.
     record LocalRead(LocalVariable variable, SourceSpan span) implements BoundExpression {

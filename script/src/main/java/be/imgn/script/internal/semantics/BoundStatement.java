@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.java.JavaField;
+import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.List;
@@ -12,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 /// The code generator relies on it to emit no jump that could never run and no label that nothing reaches.
 ///
 /// The nodes are grouped in families ([Store], [ModuleVariableStore], [GlobalVariableStore], [JavaFieldStore],
-/// [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
+/// [Lowered], [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
 public sealed interface BoundStatement {
 
     SourceSpan span();
@@ -91,6 +92,9 @@ public sealed interface BoundStatement {
 
         LoopTarget target();
     }
+
+    /// A statement that only lowering creates, for the code generator (milestone 4 design 7.5); the binder never does.
+    sealed interface Lowered extends BoundStatement {}
 
     /// A statement that jumps: it never completes normally.
     sealed interface Jump extends BoundStatement {
@@ -212,7 +216,7 @@ public sealed interface BoundStatement {
     /// @param targets the places of the scalars, in layout order
     /// @param sources their values, one per target, in the same order
     record ScalarAssignment(List<ScalarPlace> targets, List<BoundExpression> sources, SourceSpan span)
-            implements BoundStatement {
+            implements Lowered {
 
         public ScalarAssignment {
             targets = List.copyOf(targets);
@@ -226,6 +230,17 @@ public sealed interface BoundStatement {
         @Override
         public boolean completesNormally() {
             return ExpressionCompletion.allCompleteNormally(sources);
+        }
+    }
+
+    /// Writes `value` into return register `index` of kind `kind` (milestone 4 design 7.4), just before a function
+    /// whose result has more than one scalar returns its first: `value` is a constant or a read of a local, so that
+    /// no code runs between the writes and the return.
+    record RegisterWrite(ScalarKind kind, int index, BoundExpression value, SourceSpan span) implements Lowered {
+
+        @Override
+        public boolean completesNormally() {
+            return true;
         }
     }
 

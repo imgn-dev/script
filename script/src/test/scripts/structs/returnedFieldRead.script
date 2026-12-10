@@ -1,0 +1,9 @@
+// A field of a returned struct is read without naming the struct.
+struct Point { x: i32, y: i32 }
+
+fn make() -> Point {
+    return Point { x: 5, y: 6 };
+}
+
+print(make().x); // expect: 5
+print(make().y); // expect: 6

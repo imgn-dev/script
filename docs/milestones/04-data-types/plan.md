@@ -623,13 +623,14 @@ bytecode part of `NoAllocationTest`.
 **Classes.**
 
 - `internal.lowering`:
-  - Lowered-only nodes: the expression `RegisterRead(ScalarKind kind, int index, Type type)` (a reference read is
-    emitted as `takeReference` and a `checkcast` to the type's class) and the statement `RegisterWrite(ScalarKind
-    kind, int index, BoundExpression value)`, in a new sealed group `BoundExpression.Lowered` /
-    `BoundStatement.Lowered` (with `ScalarAssignment`, which moves there).
-  - Rule 6: `return e` of a compound type becomes `let $0..$n-1` = the scalars of `e` (hidden locals), the register
-    writes of `$1..$n-1` (register `k` of a kind is the `k`-th scalar of that kind after the first scalar), then
-    `return $0`. Every path writes every register.
+  - Lowered-only nodes: the expression `RegisterRead(ScalarKind kind, int index, Type type, SourceSpan span)` (a
+    reference read is emitted as `takeReference` and a `checkcast` to the type's class) and the statement
+    `RegisterWrite(ScalarKind kind, int index, BoundExpression value, SourceSpan span)` (amendment 5), in a new
+    sealed group `BoundExpression.Lowered` / `BoundStatement.Lowered` (with `ScalarAssignment`, which moves there).
+  - Rule 6: `return e` of a compound type becomes `let $0..$n-1` = the scalars of `e` (hidden locals, only for the
+    scalars that are neither literals nor local reads, and only when `e` has more than one scalar: amendment 5), the
+    register writes of `$1..$n-1` (register `k` of a kind is the `k`-th scalar of that kind after the first
+    scalar), then `return $0`. Every path writes every register.
   - A call of a compound-returning function becomes a value block `{ let $0 = call(...); let $1 = RegisterRead(...);
     ... }` whose scalars are `$0..$n-1`: **every** register of the result is read, whether or not the value is used (a
     call as an expression statement reads them too, so reference entries are cleared).
@@ -637,7 +638,8 @@ bytecode part of `NoAllocationTest`.
     (`player$position$x`), mutable as the variable; `ScalarPlace` gains `CellPlace(ModuleVariableSymbol)`. Reads are
     cell reads, stores cell stores, whole-value assignments `ScalarAssignment`s (cell, value pairs pushed in order,
     then stored in reverse). The initialiser method `$init$name` of a compound variable returns its value like a
-    compound-returning function, and the module initialiser stores its scalars into the cells.
+    compound-returning function (a synthetic function the lowering appends to the module's functions), and the module
+    initialiser stores its scalars into the cells (amendment 5).
   - Compound values of `if` and blocks (design 7.5 rule 7, added by the plan review): a block or `if` used as a value of
     a compound type (struct, sum type, `Option`, `Result`) declares its **result locals** (hidden scalar locals, one per
     scalar, initialised to `0`, `0.0f` or `null`), ends each branch that completes normally with a `ScalarAssignment` of
@@ -662,9 +664,9 @@ bytecode part of `NoAllocationTest`.
   variants)`, `FieldDescription(String name, List<Integer> slots)`, `VariantDescription(String name, int tag,
   List<FieldDescription> fields)`; `CompilationResult.layouts()` lists one per struct and sum type of the module, in
   declaration order, and the module variables' recorded entries name each scalar cell.
-- `internal.runtime.RuntimeWarmUp`: the module text gains a function returning a struct of an `i32`, an `f32` and a
-  `string` field (all three register kinds), called and its result printed, and a struct module variable updated
-  field by field; `ClassInitialisationProbe` calls both deep in its recursion.
+- `internal.runtime.RuntimeWarmUp`: the module text gains a function returning a struct of an `i32`, an `f32`, a
+  `string` and a `bool` field (all three register kinds), called and its result printed, and a struct module
+  variable updated field by field; `ClassInitialisationProbe` calls both deep in its recursion.
 
 **Tests.**
 
@@ -684,15 +686,15 @@ bytecode part of `NoAllocationTest`.
   `newarray`, `anewarray`, `multianewarray` or a call of a `valueOf` method of a wrapper class.
 - `ReturnRegistersTest`: a struct-returning function whose return expression calls a host function that calls back
   into the VM (an exported `i32` function that itself calls a struct-returning function) returns the right value;
-  after a call of a function returning a struct with a `Hero` field, used and discarded, the reference registers are
-  `null`; after a `call depth exceeded` trap in a recursion of struct-returning functions with reference fields, the
-  reference registers are `null`.
+  after a call of a function returning a struct with a field of a declared class (`ProbeGadget`, amendment 5), used
+  and discarded, the reference registers are `null`; after a `call depth exceeded` trap in a recursion of
+  struct-returning functions with reference fields, the reference registers are `null`.
 - `LayoutTest`: the recorded `LayoutDescription`s.
 - `LowererTest`: the result locals of a compound `if` (one assignment per completing branch, none in a placeholder
   branch `{ return q; q }`); an `if` none of whose branches completes, lowered to its statement form; the register
   writes of rule 6.
 - `LoweringInvariantTest`: the second case above, as a new source of its parameter list.
-- `ScriptStacksTest`: frames of a trap inside a struct-returning function.
+- `ScriptStacksTest`: frames of a trap inside a struct-returning function, from a module a VM runs.
 - Scripts `structs/`: `returnStruct`, `returnStructAllKinds` (an `i32`, `f32`, `bool`, `string`, `string?` and `Hero`
   field), `returnDiscarded` (a call as a statement), `returnedFieldRead` (`make().x`), `nestedReturnCalls`
   (`combine(make(1), make(2))`, design 13.2), `recursiveReturn` (a recursive struct-returning function),
@@ -2566,3 +2568,35 @@ every value form.
    - **Not lowered yet** (`IllegalStateException`): besides a call of a function returning a compound value and
      `MethodDescriptors` for such a function, a compound `return`, a field store into a module variable, and a block
      or `if` whose value is compound (rule 7, step 5).
+5. **Struct returns and struct module variables (step 5).**
+   - **Lowered-only nodes** carry a `SourceSpan` like every bound node: `RegisterRead(kind, index, type, span)` and
+     `RegisterWrite(kind, index, value, span)`. Both sealed groups `Lowered` live in `BoundExpression` and
+     `BoundStatement`; `Operands.of(BoundStatement.Lowered)` lists their operands for the walkers.
+   - **Rule 6 without needless locals**, as amendment 4 does for the other rules: a compound `return` stores in
+     hidden locals only the scalars that are neither literals nor local reads (`Purity.isLocalReadOrLiteral`), and
+     only when the value has more than one scalar; the register writes then hold only local loads and constants, as
+     `RegisterDiscipline` rule (c) requires. A call of a compound-returning function stores its result and every
+     register in hidden locals named `returned`.
+   - **Compound module variables.** The cells are scalar `ModuleVariableSymbol`s (`ModuleVariableSymbol.scalar`),
+     linked by one `LinkageRequest.ModuleVariable` each. An initialiser that can complete normally becomes a
+     synthetic function `$init$name` (no parameters, the variable's type, body `{ return init; }`) that the lowering
+     appends to the module's functions; the module initialiser assigns the call's scalars to the cells with a
+     `ScalarAssignment` of `CellPlace`s. An initialiser that cannot complete normally is lowered as a discarded value.
+     `ModuleSizeCheck` names such a function "this statement" in its size diagnostics, as for the module initialiser.
+   - **Top-level statements stay whole.** The lowering of a top-level statement that expands into several
+     statements is wrapped in a `BlockStatement`, so that `ModuleSizeCheck.splitIntoMethods` never puts a call and
+     the reads of its registers in different methods.
+   - **Effects.** `Purity.hasNoEffect` also counts a module variable read (a cell load), so a field read of a module
+     variable reads only the field's cells.
+   - **Declared types.** `BoundModule` gains `types`, the valid structs in declaration order
+     (`TypeDeclarationBinder.declaredTypes()`), from which `Compiler` records `CompilationResult.layouts()` through
+     `LayoutDescription.of(Type, Layouts)` (sum types join in step 7). `Compiler.generate` takes the facts of a unit
+     as one record (`UnitFacts`), to stay within seven parameters.
+   - **Classes.** `internal.lowering`: `RegisterTransfers` (rule 6 and the reads after a call), `ResultLocals`
+     (rule 7), `ModuleVariableScalars` (the scalar cells of each compound module variable, their places and reads).
+     `internal.codegen`: `RegisterEmitter` (register reads and writes); `VariableEmitter.loadCell` and
+     `storeInLoadedCell` for the cells of a `ScalarAssignment`.
+   - **Tests.** `ReturnRegistersTest` uses the declared class `ProbeGadget` rather than `Hero`: the fixtures'
+     package is not exported to the script class loaders outside the suite. `ScriptStacksTest` runs a module in a
+     VM to get the frames of the trap; the initialiser of a struct module variable shows as the module initialiser.
+     `RegisterDiscipline` lists no support callee yet. `RuntimeWarmUp`'s struct also has a `bool` field.

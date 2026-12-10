@@ -26,9 +26,10 @@ import org.jspecify.annotations.Nullable;
 /// file's name and its line numbers, against the VM's live definitions, and installed into the VM's runtime (plan
 /// amendment 5); snippets bypass the snippet caches.
 ///
-/// Every generated class is verified with `ClassFile.verify` and audited against the sandbox allowlist and the engine's
-/// Java classes before it is installed. Host functions come from [TestFixtures] and declared classes from
-/// [FixtureClasses], selected by `// setup:` directives.
+/// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the engine's
+/// Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before it is
+/// installed. Host functions come from [TestFixtures] and declared classes from [FixtureClasses], selected by
+/// `// setup:` directives.
 final class StandardTestHost {
 
     private final List<String> output = new ArrayList<>();
@@ -175,6 +176,9 @@ final class StandardTestHost {
             SandboxAudit.violations(bytes, javaClasses)
                     .forEach(violation ->
                             classProblems.add(generatedClass.binaryName() + " leaves the sandbox: " + violation));
+            RegisterDiscipline.violations(bytes)
+                    .forEach(violation -> classProblems.add(
+                            generatedClass.binaryName() + " breaks the register discipline: " + violation));
         }
         return classProblems.isEmpty();
     }

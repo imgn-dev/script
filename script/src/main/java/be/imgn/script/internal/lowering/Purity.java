@@ -19,9 +19,15 @@ final class Purity {
         };
     }
 
-    /// Returns whether evaluating `expression` has no effect, so that leaving it out changes nothing: a literal or a
-    /// read of any local variable.
+    /// Returns whether evaluating `expression` has no effect, so that leaving it out changes nothing: a literal, or a
+    /// read of any local variable or of a module variable's cell.
     static boolean hasNoEffect(BoundExpression expression) {
+        return isLocalReadOrLiteral(expression) || expression instanceof BoundExpression.ModuleVariableRead;
+    }
+
+    /// Returns whether `expression` is a literal or a read of any local variable: its code is a constant or a local
+    /// load, all that may lie between a register write and the return that follows it (milestone 4 design 7.4).
+    static boolean isLocalReadOrLiteral(BoundExpression expression) {
         return expression instanceof BoundExpression.Literal || expression instanceof BoundExpression.LocalRead;
     }
 

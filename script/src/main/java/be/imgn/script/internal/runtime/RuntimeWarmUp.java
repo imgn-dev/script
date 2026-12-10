@@ -71,8 +71,12 @@ final class RuntimeWarmUp {
     /// of a host function links its `invokedynamic` through `Linkage.callSite`, and a call after the host function
     /// was redefined goes through its retargeted call site; installation creates the cells and the call site of the
     /// exported function; a variable's initialiser method runs; and a trap raised under script frames builds script
-    /// stack frames.
+    /// stack frames. A struct module variable, one cell per scalar, is initialised by a method that returns it
+    /// through the return registers and updated field by field, and a function returns a struct of every register
+    /// kind, whose result is read (milestone 4 design 10.4).
     private static final String MODULE = """
+            struct Sample { count: i32, ratio: f32, name: string, ready: bool }
+            var sample = Sample { count: 1, ratio: 0.5, name: "warm", ready: false };
             var calls = 0;
             var ratio = 0.5;
             var ready = false;
@@ -87,8 +91,16 @@ final class RuntimeWarmUp {
                 maybe = label;
                 return 1 / n;
             }
+            fn sampled(n: i32) -> Sample {
+                return Sample { count: n, ratio: 0.25, name: "sampled", ready: true };
+            }
             export fn identity(n: i32) -> i32 { return n; }
             print(inverse(1));
+            let made = sampled(2);
+            print("${made.count} ${made.ratio} ${made.name} ${made.ready}");
+            sample.count += made.count;
+            sample.name = made.name;
+            print("${sample.count} ${sample.name}");
             print("${calls} ${ratio} ${ready} ${label} ${game.level}");
             print(maybe == null || maybe != label);
             print(warm.twice(2));

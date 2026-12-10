@@ -5,7 +5,7 @@ import java.util.List;
 
 /// The operands of invocations, of Java field reads and of Java field stores, in evaluation order: the receiver of a
 /// Java member, if any, then the arguments or the value stored (milestone 3 design 4.1); and those of compound
-/// expressions (milestone 4 design 1).
+/// expressions (milestone 4 design 1) and of the statements lowering creates (milestone 4 design 7.4, 7.5).
 public final class Operands {
 
     private Operands() {}
@@ -42,6 +42,15 @@ public final class Operands {
     public static List<BoundExpression> of(BoundStatement.JavaFieldStore store) {
         var receiver = store.receiver();
         return receiver == null ? List.of(store.value()) : List.of(receiver, store.value());
+    }
+
+    /// Returns the operands of `lowered`, a statement only lowering creates: the sources of a scalar assignment, in
+    /// order, or the value written into a register.
+    public static List<BoundExpression> of(BoundStatement.Lowered lowered) {
+        return switch (lowered) {
+            case BoundStatement.ScalarAssignment assignment -> assignment.sources();
+            case BoundStatement.RegisterWrite write -> List.of(write.value());
+        };
     }
 
     private static List<BoundExpression> valuesOf(BoundExpression.StructConstruction construction) {

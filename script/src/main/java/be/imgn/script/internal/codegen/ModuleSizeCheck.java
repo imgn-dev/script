@@ -4,7 +4,9 @@ import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.JavaMember;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.CompilerRuntime;
+import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundFunction;
@@ -18,6 +20,7 @@ import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.MappingConstant;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.semantics.ResultType;
+import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
@@ -64,6 +67,15 @@ public final class ModuleSizeCheck {
     /// `wide`) and the jump (3), at most 21 bytes in all (checked by `ModuleSizeCheckTest`).
     private static final int MAPPED_HANDLER_ALLOWANCE = 24;
 
+    /// The bytes a transfer through a return register (milestone 4 design 7.4) emits beyond [#BYTES_PER_NODE]: the
+    /// registers' `ldc_w`, the index's `bipush`, the accessor's `invokevirtual`, a `checkcast` and the store
+    /// or load of its local, at most 15 bytes in all (milestone 4 design 7.11).
+    private static final int REGISTER_TRANSFER_ALLOWANCE = 16;
+
+    /// The bytes the store of one scalar of a whole-value assignment in a module variable's cell emits beyond its
+    /// source's node (milestone 4 design 7.6): the cell's `ldc_w` and the `invokevirtual` of its setter, 6 bytes.
+    private static final int CELL_STORE_ALLOWANCE = 8;
+
     /// The most local slots a JVM method can use (JVMS 4.7.3, `max_locals`).
     private static final int MAXIMUM_LOCAL_SLOTS = 65_535;
 
@@ -102,6 +114,14 @@ public final class ModuleSizeCheck {
     /// owns a Java member the code references, or of a reference value, parameter or local (stack map frames name
     /// it): the class and its name.
     private static final int ENTRIES_PER_CLASS = 2;
+
+    /// The accessors of the return registers: a get and a set for each of the three kinds of scalars.
+    private static final int REGISTER_ACCESSORS = 6;
+
+    /// Pool entries of the return registers, for a unit that transfers a scalar through them (milestone 4 design
+    /// 7.11): their linkage constant, their class, and each accessor, counted as a function's method.
+    private static final int REGISTER_ENTRIES =
+            ENTRIES_PER_LINKAGE_CONSTANT + ENTRIES_PER_CLASS + REGISTER_ACCESSORS * ENTRIES_PER_FUNCTION;
 
     /// Pool entries of a Java member referenced (milestone 3 design 7.7): the member reference, its name-and-type, its
     /// name and its descriptor, and one more. Its owner class is counted as a referenced class.
@@ -163,15 +183,23 @@ public final class ModuleSizeCheck {
     /// Returns why the method of `function` cannot fit in a class file, or `null` if it can: too many local slots
     /// (milestone 4 design 7.11), or too much code.
     private static @Nullable String whyTooLarge(BoundFunction function) {
-        var name = function.symbol().name();
+        var method = describe(function);
         var body = bodyOf(function);
         if (localSlots(function.parameters(), body) > MAXIMUM_LOCAL_SLOTS) {
-            return "function '" + name + "' needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
+            return method + " needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
         }
         if (estimateBytes(body) > METHOD_CODE_BUDGET) {
-            return "function '" + name + "' generates too much code";
+            return method + " generates too much code";
         }
         return null;
+    }
+
+    /// Returns how a diagnostic names the method of `function`: `function 'f'`, or `this statement` for the initialiser
+    /// of a compound module variable, which lowering made a function of its own (milestone 4 design 7.6) and whose
+    /// diagnostics are at its declaration, as for the initialiser of a scalar variable.
+    private static String describe(BoundFunction function) {
+        var name = function.symbol().name();
+        return name.startsWith(ScriptStacks.VARIABLE_INITIALIZER_PREFIX) ? "this statement" : "function '" + name + "'";
     }
 
     /// Returns the local slots a method with `parameters` and the code `body` uses at most: one per scalar local it
@@ -272,15 +300,31 @@ public final class ModuleSizeCheck {
         return switch (expression) {
             case BoundExpression.JavaNew _, BoundExpression.JavaCall _ -> BYTES_PER_NODE + JAVA_CALL_ALLOWANCE;
             case BoundExpression.IfValue ifValue -> BYTES_PER_NODE + armBytes(ifValue.arms());
+            case BoundExpression.RegisterRead _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
             default -> BYTES_PER_NODE;
         };
     }
 
     /// Returns the estimated size of the code of `statement` itself, without its parts.
     private static int nodeBytes(BoundStatement statement) {
-        return statement instanceof BoundStatement.If ifStatement
-                ? BYTES_PER_NODE + armBytes(ifStatement.arms())
-                : BYTES_PER_NODE;
+        return switch (statement) {
+            case BoundStatement.If ifStatement -> BYTES_PER_NODE + armBytes(ifStatement.arms());
+            case BoundStatement.RegisterWrite _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
+            case BoundStatement.ScalarAssignment assignment ->
+                BYTES_PER_NODE + CELL_STORE_ALLOWANCE * cellCount(assignment.targets());
+            default -> BYTES_PER_NODE;
+        };
+    }
+
+    /// Returns how many of `targets` are cells of module variables.
+    private static int cellCount(List<ScalarPlace> targets) {
+        var count = 0;
+        for (var target : targets) {
+            if (target instanceof ScalarPlace.CellPlace) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /// Returns the bytes the `if let` arms among `arms` emit beyond the nodes of their conditions and blocks.
@@ -389,6 +433,7 @@ public final class ModuleSizeCheck {
         private final Set<Object> constants = new HashSet<>();
         private int localCount;
         private int initializerMethodCount;
+        private boolean usesRegisters;
 
         /// Each module or global variable the code uses has one linkage constant, however often it is used.
         private final Set<ModuleVariableSymbol> linkedVariables =
@@ -423,6 +468,8 @@ public final class ModuleSizeCheck {
                 case BoundStatement.ModuleVariableStore store -> linkedVariables.add(store.variable());
                 case BoundStatement.GlobalVariableStore store -> linkedGlobals.add(store.path());
                 case BoundStatement.JavaFieldStore store -> addJavaMember(store.field());
+                case BoundStatement.ScalarAssignment assignment -> collectCells(assignment.targets());
+                case BoundStatement.RegisterWrite _ -> usesRegisters = true;
                 case BoundStatement.If ifStatement -> collectArms(ifStatement.arms());
                 default -> {
                     // Other statements add no entries of their own.
@@ -443,6 +490,7 @@ public final class ModuleSizeCheck {
                 }
                 case BoundExpression.HostFunctionCall call -> calledHostFunctions.add(call.path());
                 case BoundExpression.IfValue ifValue -> collectArms(ifValue.arms());
+                case BoundExpression.RegisterRead _ -> usesRegisters = true;
                 case BoundExpression.JavaNew construction -> addJavaMember(construction.constructor());
                 case BoundExpression.JavaCall call -> {
                     addJavaMember(call.method());
@@ -476,6 +524,15 @@ public final class ModuleSizeCheck {
             }
         }
 
+        /// Collects the module variables whose cells `targets` stores into.
+        private void collectCells(List<ScalarPlace> targets) {
+            for (var target : targets) {
+                if (target instanceof ScalarPlace.CellPlace(var variable)) {
+                    linkedVariables.add(variable);
+                }
+            }
+        }
+
         private void addJavaMember(JavaMember member) {
             javaMembers.add(member);
             classes.add(JavaEmitter.ownerOf(member));
@@ -491,6 +548,11 @@ public final class ModuleSizeCheck {
         /// class of its value.
         private void addValueClass(Type type) {
             var valueType = type instanceof ResultType result ? result.valueType() : type;
+            // A call of a function returning a compound value: its scalars' classes are those of the locals that
+            // hold them.
+            if (Layouts.isCompound(valueType)) {
+                return;
+            }
             if (JvmTypes.typeKindOf(valueType) == TypeKind.REFERENCE) {
                 classes.add(JvmTypes.descriptorOf(valueType));
             }
@@ -526,7 +588,8 @@ public final class ModuleSizeCheck {
                     + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
                     + (long) ENTRIES_PER_JAVA_MEMBER * javaMembers.size()
                     + (long) ENTRIES_PER_CLASS * framedClasses().size()
-                    + (long) ENTRIES_PER_LOCAL * localCount;
+                    + (long) ENTRIES_PER_LOCAL * localCount
+                    + (usesRegisters ? REGISTER_ENTRIES : 0);
         }
     }
 }

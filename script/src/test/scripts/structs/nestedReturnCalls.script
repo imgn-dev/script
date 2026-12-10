@@ -1,0 +1,13 @@
+// Struct-returning calls nest: each call's registers are read before the next call runs.
+struct Vec { x: f32, y: f32 }
+
+fn make(value: f32) -> Vec {
+    return Vec { x: value, y: value * 10.0 };
+}
+
+fn combine(a: Vec, b: Vec) -> Vec {
+    return Vec { x: a.x + b.x, y: a.y + b.y };
+}
+
+let sum = combine(make(1.0), make(2.0));
+print("${sum.x} ${sum.y}"); // expect: 3.0 30.0

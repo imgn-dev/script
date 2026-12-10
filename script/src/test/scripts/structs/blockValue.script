@@ -1,0 +1,12 @@
+// A block whose value is a struct.
+struct Point { x: i32, y: i32 }
+
+fn make() -> Point {
+    let p = {
+        let a = 1;
+        Point { x: a, y: a + 1 }
+    };
+    return p;
+}
+
+print("${make().x} ${make().y}"); // expect: 1 2

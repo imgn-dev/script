@@ -1,0 +1,18 @@
+// A struct module variable: read whole and by field, assigned by field, nested field and whole.
+struct Vec { x: f32, y: f32 }
+struct Player { position: Vec, hp: i32 }
+
+var player = Player { position: Vec { x: 1.0, y: 2.0 }, hp: 10 };
+
+fn hurt(amount: i32) {
+    player.hp -= amount;
+}
+
+hurt(3);
+player.position.x += 0.5;
+print("${player.hp} ${player.position.x} ${player.position.y}"); // expect: 7 1.5 2.0
+player.position = Vec { x: player.position.y, y: player.position.x };
+print("${player.position.x} ${player.position.y}"); // expect: 2.0 1.5
+let copy = player;
+player = Player { position: Vec { x: 0.0, y: 0.0 }, hp: 1 };
+print("${copy.hp} ${player.hp} ${player.position.x}"); // expect: 7 1 0.0

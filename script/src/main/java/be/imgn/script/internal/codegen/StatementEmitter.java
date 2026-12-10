@@ -42,7 +42,7 @@ final class StatementEmitter {
                 expressions.variables().emitStore(store);
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
             case BoundStatement.FieldStore store -> throw notLowered(store);
-            case BoundStatement.ScalarAssignment assignment -> emitScalarAssignment(assignment);
+            case BoundStatement.Lowered lowered -> emitLowered(lowered);
             case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
             case BoundStatement.Looping looping -> emitLooping(looping);
@@ -78,14 +78,26 @@ final class StatementEmitter {
         }
     }
 
-    /// Emits the assignment of a whole compound value (milestone 4 design 7.5, rule 4): every source is pushed, left
-    /// to right, then each is stored into its target, last first, so that no source reads a target already written.
-    private void emitScalarAssignment(BoundStatement.ScalarAssignment assignment) {
-        for (var source : assignment.sources()) {
-            expressions.emit(source);
+    private void emitLowered(BoundStatement.Lowered lowered) {
+        switch (lowered) {
+            case BoundStatement.ScalarAssignment assignment -> emitScalarAssignment(assignment);
+            case BoundStatement.RegisterWrite write -> expressions.registers().emitWrite(write);
         }
-        // Stack: the sources, the last on top.
+    }
+
+    /// Emits the assignment of a whole compound value (milestone 4 design 7.5, rule 4): every source is pushed, left
+    /// to right, each after the cell it goes to when its target is a module variable's, then each is stored into
+    /// its target, last first, so that no source reads a target already written.
+    private void emitScalarAssignment(BoundStatement.ScalarAssignment assignment) {
         var targets = assignment.targets();
+        var sources = assignment.sources();
+        for (var index = 0; index < targets.size(); index++) {
+            if (targets.get(index) instanceof ScalarPlace.CellPlace(var variable)) {
+                expressions.variables().loadCell(variable);
+            }
+            expressions.emit(sources.get(index));
+        }
+        // Stack: each source, after its cell if it has one, the last on top.
         for (var index = targets.size() - 1; index >= 0; index--) {
             switch (targets.get(index)) {
                 case ScalarPlace.LocalPlace(var variable) ->
@@ -93,6 +105,8 @@ final class StatementEmitter {
                             .storeLocal(
                                     JvmTypes.typeKindOf(variable.type()),
                                     context.slots().slotOf(variable));
+                case ScalarPlace.CellPlace(var variable) ->
+                    expressions.variables().storeInLoadedCell(variable);
             }
         }
     }

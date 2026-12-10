@@ -3,8 +3,10 @@ package be.imgn.script.internal.lowering;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundExpression;
@@ -337,9 +339,105 @@ class LowererTest {
     }
 
     @Test
-    void aFunctionReturningAStructIsNotLoweredYet() {
-        assertThatThrownBy(() -> lower(POINT + "fn f() -> Point { return Point { x: 1, y: 2 }; }"))
-                .isInstanceOf(IllegalStateException.class);
+    void aCompoundReturnWritesTheRegistersOfTheScalarsAfterTheFirstThenReturnsTheFirst() {
+        var statements = functionBody("struct Mixed { a: i32, b: f32, c: i32, d: string }\n"
+                + "fn f(x: f32) -> Mixed { return Mixed { a: 1, b: x, c: 2, d: \"s\" }; }");
+
+        assertThat(statements)
+                .extracting(statement -> statement.getClass().getSimpleName())
+                .containsExactly("RegisterWrite", "RegisterWrite", "RegisterWrite", "Return");
+        var writes = statements.subList(0, 3).stream()
+                .map(BoundStatement.RegisterWrite.class::cast)
+                .toList();
+        assertThat(writes)
+                .extracting(BoundStatement.RegisterWrite::kind, BoundStatement.RegisterWrite::index)
+                .containsExactly(tuple(ScalarKind.FLOAT, 0), tuple(ScalarKind.INT, 0), tuple(ScalarKind.REFERENCE, 0));
+        assertThat(((BoundStatement.Return) statements.getLast()).value())
+                .isInstanceOf(BoundExpression.IntegerLiteral.class);
+    }
+
+    @Test
+    void aCompoundReturnFirstStoresTheScalarsThatAreNeitherLiteralsNorLocalReads() {
+        var statements =
+                functionBody(POINT + "fn g() -> i32 { return 1; } fn f() -> Point { return Point { x: g(), y: 2 }; }");
+
+        var stored = (BoundStatement.VariableDeclaration) statements.getFirst();
+        assertThat(stored.variable().kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN);
+        assertThat(stored.initializer()).isInstanceOf(BoundExpression.Call.class);
+        assertThat(statements.get(1)).isInstanceOf(BoundStatement.RegisterWrite.class);
+        var returned =
+                (BoundExpression.LocalRead) requireNonNull(((BoundStatement.Return) statements.getLast()).value());
+        assertThat(returned.variable()).isSameAs(stored.variable());
+    }
+
+    @Test
+    void aCallOfAFunctionReturningAStructReadsEveryRegisterEvenWhenDiscarded() {
+        var statements = functionBody(POINT + "fn make() -> Point { return Point { x: 1, y: 2 }; } fn f() { make(); }");
+
+        assertThat(statements).hasSize(2);
+        var result = (BoundStatement.VariableDeclaration) statements.getFirst();
+        assertThat(result.initializer()).isInstanceOf(BoundExpression.Call.class);
+        var register = (BoundStatement.VariableDeclaration) statements.getLast();
+        assertThat(register.initializer())
+                .isEqualTo(new BoundExpression.RegisterRead(
+                        ScalarKind.INT,
+                        0,
+                        BuiltinType.I32,
+                        register.initializer().span()));
+    }
+
+    @Test
+    void aCompoundIfAssignsItsResultLocalsAtTheEndOfEachBranchThatCompletes() {
+        var statements = functionBody(POINT
+                + "fn f(c: bool, q: Point) -> Point { let p = if c { Point { x: 1, y: 2 } } else { return q; q };"
+                + " return p; }");
+
+        var results = statements.subList(0, 2).stream()
+                .map(BoundStatement.VariableDeclaration.class::cast)
+                .toList();
+        assertThat(results).allSatisfy(result -> {
+            assertThat(result.variable().kind()).isEqualTo(LocalVariable.LocalKind.HIDDEN);
+            assertThat(result.initializer()).isInstanceOf(BoundExpression.IntegerLiteral.class);
+        });
+        var ifStatement = (BoundStatement.If) statements.get(2);
+        var assignment = (BoundStatement.ScalarAssignment)
+                ifStatement.arms().getFirst().block().statements().getLast();
+        assertThat(assignment.targets())
+                .extracting(target -> ((ScalarPlace.LocalPlace) target).variable())
+                .containsExactly(results.get(0).variable(), results.get(1).variable());
+        var elseBlock = requireNonNull(ifStatement.elseBlock());
+        assertThat(elseBlock.completesNormally()).isFalse();
+        assertThat(elseBlock.statements()).noneMatch(BoundStatement.ScalarAssignment.class::isInstance);
+    }
+
+    @Test
+    void aCompoundIfNoBranchOfWhichCompletesBecomesItsStatementForm() {
+        var statements = functionBody(POINT
+                + "fn f(c: bool, q: Point) -> Point { let p = if c { return q; q } else { return q; q }; return p; }");
+
+        assertThat(statements).hasSize(1);
+        var ifStatement = (BoundStatement.If) statements.getFirst();
+        assertThat(ifStatement.completesNormally()).isFalse();
+    }
+
+    @Test
+    void aCompoundModuleVariableIsACellPerScalarInitialisedByAFunctionOfItsOwn() {
+        var module = lower(POINT + "var p = Point { x: 1, y: 2 };\nfn f() -> i32 { return p.y; }");
+
+        var initializer = module.functions().getLast();
+        assertThat(initializer.symbol().name()).isEqualTo("$init$p");
+        var declaration = ((BoundStatement.BlockStatement) module.statements().getFirst()).block();
+        var assignment =
+                (BoundStatement.ScalarAssignment) declaration.statements().getLast();
+        assertThat(assignment.targets())
+                .extracting(
+                        target -> ((ScalarPlace.CellPlace) target).variable().name())
+                .containsExactly("p$x", "p$y");
+        var read = requireNonNull(((BoundStatement.Return)
+                        module.functions().getFirst().body().statements().getFirst())
+                .value());
+        assertThat(((BoundExpression.ModuleVariableRead) read).variable().name())
+                .isEqualTo("p$y");
     }
 
     /// A sequence is marked as never completing, so it must contain an operand that cannot complete.

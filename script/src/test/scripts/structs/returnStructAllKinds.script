@@ -1,0 +1,15 @@
+// Every kind of scalar crosses a return: int, float and reference registers, a null one included.
+struct Record { count: i32, ratio: f32, ready: bool, name: string, nickname: string?, hero: Hero }
+
+fn make(hero: Hero) -> Record {
+    return Record { count: 7, ratio: 0.5, ready: true, name: "Aria", nickname: null, hero: hero };
+}
+
+fn show() {
+    let record = make(new Hero("Brom"));
+    print("${record.count} ${record.ratio} ${record.ready} ${record.name}"); // expect: 7 0.5 true Aria
+    print(record.nickname == null); // expect: true
+    print(record.hero.name()); // expect: Brom
+}
+
+show();

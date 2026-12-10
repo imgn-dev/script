@@ -1,0 +1,9 @@
+// A returned 'if' value: its result locals are written into the return registers.
+struct Pair { name: string, size: i32 }
+
+fn choose(small: bool, a: Pair, b: Pair) -> Pair {
+    return if small { a } else { b };
+}
+
+let chosen = choose(false, Pair { name: "a", size: 1 }, Pair { name: "b", size: 2 });
+print("${chosen.name} ${chosen.size}"); // expect: b 2

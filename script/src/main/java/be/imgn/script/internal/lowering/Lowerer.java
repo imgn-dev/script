@@ -56,7 +56,8 @@ public final class Lowerer {
         this.expansion = new ScalarExpansion(new Layouts(), this);
     }
 
-    /// Lowers a checked module: a function's compound parameters become their scalars (milestone 4 design 7.3).
+    /// Lowers a checked module: a function's compound parameters become their scalars (milestone 4 design 7.3), and the
+    /// initialiser of each compound module variable becomes a function of its own, after the module's functions.
     public static BoundModule lower(BoundModule module) {
         var lowerer = new Lowerer();
         var functions = new ArrayList<BoundFunction>();
@@ -64,12 +65,10 @@ public final class Lowerer {
             var parameters = lowerer.expansion.parameters(function.parameters());
             functions.add(new BoundFunction(function.symbol(), parameters, lowerer.lowerBlock(function.body())));
         }
+        var statements = lowerer.lowerTopLevelStatements(module.statements());
+        functions.addAll(lowerer.expansion.initializers());
         return new BoundModule(
-                module.moduleName(),
-                module.source(),
-                functions,
-                lowerer.lowerStatements(module.statements()),
-                module.dependencies());
+                module.moduleName(), module.source(), module.types(), functions, statements, module.dependencies());
     }
 
     /// Lowers a checked snippet: its body like a block's.
@@ -79,7 +78,9 @@ public final class Lowerer {
                 snippet.source(), lowerer.lowerBlock(snippet.body()), snippet.resultType(), snippet.dependencies());
     }
 
-    private List<BoundStatement> lowerStatements(List<BoundStatement> statements) {
+    /// Lowers the statements of a block; a statement of a compound value becomes several, whose hidden locals are
+    /// declared in the block.
+    List<BoundStatement> lowerStatements(List<BoundStatement> statements) {
         var lowered = new ArrayList<BoundStatement>();
         for (var statement : statements) {
             if (ScalarExpansion.handles(statement)) {
@@ -94,6 +95,31 @@ public final class Lowerer {
         return lowered;
     }
 
+    /// Lowers the top-level statements of a module, as [#lowerStatements(List)] does, except that the statements a
+    /// statement of a compound value becomes are kept together in a block: the module initialiser may be split into
+    /// several methods between two top-level statements (`ModuleSizeCheck`), never between a call and the reads of
+    /// its return registers, nor between a hidden local and its use.
+    private List<BoundStatement> lowerTopLevelStatements(List<BoundStatement> statements) {
+        var lowered = new ArrayList<BoundStatement>();
+        for (var statement : statements) {
+            addTogether(lowered, lowerStatements(List.of(statement)), statement.span());
+            if (!statement.completesNormally()) {
+                break;
+            }
+        }
+        return lowered;
+    }
+
+    /// Adds `statements` to `lowered` as one statement: itself when there is one, a block of them when there are more.
+    private static void addTogether(List<BoundStatement> lowered, List<BoundStatement> statements, SourceSpan span) {
+        if (statements.size() == 1) {
+            lowered.add(statements.getFirst());
+        } else if (!statements.isEmpty()) {
+            var completes = statements.getLast().completesNormally();
+            lowered.add(new BoundStatement.BlockStatement(new BoundBlock(statements, null, completes, span)));
+        }
+    }
+
     private BoundStatement lowerStatement(BoundStatement statement) {
         return switch (statement) {
             case BoundStatement.ExpressionStatement expressionStatement ->
@@ -103,7 +129,7 @@ public final class Lowerer {
             case BoundStatement.GlobalVariableStore store -> lowerGlobalVariableStore(store);
             case BoundStatement.JavaFieldStore store -> lowerJavaFieldStore(store);
             case BoundStatement.FieldStore store -> throw notLowered(store);
-            case BoundStatement.ScalarAssignment assignment -> throw notLowered(assignment);
+            case BoundStatement.Lowered lowered -> throw notLowered(lowered);
             case BoundStatement.If ifStatement -> lowerIf(ifStatement);
             case BoundStatement.BlockStatement block -> new BoundStatement.BlockStatement(lowerBlock(block.block()));
             case BoundStatement.Looping loop -> lowerLoop(loop);
@@ -116,9 +142,6 @@ public final class Lowerer {
             var value = returnStatement.value();
             if (value == null) {
                 return jump;
-            }
-            if (Layouts.isCompound(value.type())) {
-                throw notLowered(returnStatement);
             }
             var lowered = lowerExpression(value);
             return completes(lowered)
@@ -386,7 +409,7 @@ public final class Lowerer {
 
     /// Lowers a block; the value of a block whose statements cannot all complete is dropped, since it is never
     /// computed, and a value that cannot complete normally becomes the block's last statement.
-    private BoundBlock lowerBlock(BoundBlock block) {
+    BoundBlock lowerBlock(BoundBlock block) {
         var statements = new ArrayList<>(lowerStatements(block.statements()));
         var allComplete = true;
         for (var statement : block.statements()) {
@@ -417,6 +440,7 @@ public final class Lowerer {
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
                     BoundExpression.ErrorExpression _ -> expression;
+            case BoundExpression.Lowered lowered -> throw notLowered(lowered);
         };
     }
 
@@ -573,8 +597,7 @@ public final class Lowerer {
         return new BoundExpression.IfValue(arms, elseBlock, ifValue.type(), ifValue.span());
     }
 
-    /// Returns the error for a node that lowering does not handle: one that only lowering produces, or a compound
-    /// value that is not compiled yet, such as a function's result.
+    /// Returns the error for a node that lowering does not handle: one that only lowering produces.
     private static IllegalStateException notLowered(Object node) {
         return new IllegalStateException("not lowered: " + node);
     }

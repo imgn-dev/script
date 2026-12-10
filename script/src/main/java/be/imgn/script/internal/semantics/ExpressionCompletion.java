@@ -18,6 +18,7 @@ public final class ExpressionCompletion {
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
+                    BoundExpression.Lowered _,
                     BoundExpression.ErrorExpression _ -> true;
             case BoundExpression.Operation operation -> operationCompletesNormally(operation);
             case BoundExpression.Invocation invocation -> allCompleteNormally(Operands.of(invocation));

@@ -162,8 +162,13 @@ engine, built once per test run.
 One diagnostic is tested from Java instead of scripts, because its scripts would be megabytes: `E0209` (a module or
 snippet too large for a class file), in `CompilerLimitsTest`.
 
-Besides the expectations, every generated class is verified with `ClassFile.verify` and audited against the sandbox
-allowlist ([design 5.4](../../../../docs/design/05-04-compiler-runtime-allowlist.md)); a class that fails either fails the test.
+Besides the expectations, every generated class is verified with `ClassFile.verify`, audited against the sandbox
+allowlist ([design 5.4](../../../../docs/design/05-04-compiler-runtime-allowlist.md)), and checked by
+`RegisterDiscipline` for the discipline of the return registers (milestone 4 design 7.4): every call of a method that
+writes registers is followed by the store of its result and the reads of all its registers, with only local loads
+and stores, constants, `checkcast` and read accessors in between; no register is read anywhere else; and only local
+loads, constants and write accessors lie between a register write and the return. A class that fails any of these
+fails the test.
 
 ## Java tests
 

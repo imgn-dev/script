@@ -1,0 +1,8 @@
+// A struct of one scalar is returned as that scalar, with no register.
+struct Meters { value: f32 }
+
+fn double(distance: Meters) -> Meters {
+    return Meters { value: distance.value * 2.0 };
+}
+
+print(double(Meters { value: 1.5 }).value); // expect: 3.0

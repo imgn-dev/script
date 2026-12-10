@@ -84,6 +84,16 @@ final class ScalarOperands {
         return false;
     }
 
+    /// Returns whether every scalar is a literal or a read of a local ([Purity#isLocalReadOrLiteral]).
+    boolean allLocalReadsOrLiterals() {
+        for (var scalar : scalars) {
+            if (!Purity.isLocalReadOrLiteral(scalar)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// Stores each scalar that is not pure in a hidden variable, in order, and puts a read of that variable in its
     /// place: the scalars are then pure, and can be evaluated in any order, or left out.
     void storeImpureScalars() {

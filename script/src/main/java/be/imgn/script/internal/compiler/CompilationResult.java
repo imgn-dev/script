@@ -1,6 +1,7 @@
 package be.imgn.script.internal.compiler;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.internal.layout.LayoutDescription;
 import be.imgn.script.internal.vm.Dependency;
 import java.util.List;
 
@@ -17,6 +18,9 @@ import java.util.List;
 ///     order of their first use in the source (design 4.2); empty when there is an error
 /// @param exportedFunctions the exported functions of a module, in source order; empty for a snippet and when there
 ///     is an error
+/// @param layouts the layouts of the types a module declares, in declaration order (milestone 4 design 7.1), which
+///     with the module variables' cells in [#linkage()], one per scalar and named after its path
+///     (`player$position$x`), say how the module's values are stored; empty for a snippet and when there is an error
 public record CompilationResult(
         String moduleName,
         String sourceName,
@@ -24,7 +28,8 @@ public record CompilationResult(
         List<GeneratedClass> classes,
         List<LinkageRequest> linkage,
         List<Dependency> dependencies,
-        List<ExportedFunction> exportedFunctions) {
+        List<ExportedFunction> exportedFunctions,
+        List<LayoutDescription> layouts) {
 
     public CompilationResult {
         diagnostics = List.copyOf(diagnostics);
@@ -32,11 +37,13 @@ public record CompilationResult(
         linkage = List.copyOf(linkage);
         dependencies = List.copyOf(dependencies);
         exportedFunctions = List.copyOf(exportedFunctions);
+        layouts = List.copyOf(layouts);
     }
 
     /// Returns the result of a compilation that produced no class, because of its errors.
     static CompilationResult failed(String moduleName, String sourceName, List<Diagnostic> diagnostics) {
-        return new CompilationResult(moduleName, sourceName, diagnostics, List.of(), List.of(), List.of(), List.of());
+        return new CompilationResult(
+                moduleName, sourceName, diagnostics, List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     public boolean hasErrors() {

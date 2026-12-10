@@ -6,8 +6,10 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 
-/// The JVM method types of the functions of the unit being generated (milestone 4 design 7.3): each parameter is
-/// passed as its scalars, in layout order, so `fn move(p: vec2, speed: f32)` is `move(FFF)`.
+/// The JVM method types of the functions of the unit being generated (milestone 4 design 7.3, 7.4): each parameter is
+/// passed as its scalars, in layout order, so `fn move(p: vec2, speed: f32)` is `move(FFF)`; a compound result is
+/// returned as its first scalar, the others through the return registers, so `fn mid(a: vec2, b: vec2) -> vec2` is
+/// `mid(FFFF)F`.
 final class MethodDescriptors {
 
     private final Layouts layouts;
@@ -17,8 +19,6 @@ final class MethodDescriptors {
     }
 
     /// Returns the type of the static method `function` compiles to.
-    ///
-    /// @throws IllegalStateException if the function returns a compound value, which is not compiled yet
     MethodTypeDesc of(FunctionSymbol function) {
         var parameters = new ArrayList<ClassDesc>();
         for (var type : function.parameterTypes()) {
@@ -27,10 +27,9 @@ final class MethodDescriptors {
             }
         }
         var returnType = function.returnType();
-        if (Layouts.isCompound(returnType)) {
-            throw new IllegalStateException(
-                    "not lowered: function '" + function.name() + "' returns a '" + returnType.displayName() + "'");
-        }
-        return MethodTypeDesc.of(JvmTypes.descriptorOf(returnType), parameters);
+        var result = Layouts.isCompound(returnType)
+                ? layouts.layoutOf(returnType).scalars().getFirst().jvmClass()
+                : JvmTypes.descriptorOf(returnType);
+        return MethodTypeDesc.of(result, parameters);
     }
 }

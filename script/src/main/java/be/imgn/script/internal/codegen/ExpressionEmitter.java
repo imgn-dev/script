@@ -21,6 +21,7 @@ final class ExpressionEmitter {
     private final PrintEmitter printEmitter;
     private final VariableEmitter variableEmitter;
     private final JavaEmitter javaEmitter;
+    private final RegisterEmitter registerEmitter;
 
     ExpressionEmitter(EmissionContext context, StatementEmitter statements) {
         this.context = context;
@@ -31,6 +32,7 @@ final class ExpressionEmitter {
         this.printEmitter = new PrintEmitter(context, this);
         this.variableEmitter = new VariableEmitter(context, this);
         this.javaEmitter = new JavaEmitter(context, this);
+        this.registerEmitter = new RegisterEmitter(context, this);
     }
 
     VariableEmitter variables() {
@@ -39,6 +41,10 @@ final class ExpressionEmitter {
 
     JavaEmitter java() {
         return javaEmitter;
+    }
+
+    RegisterEmitter registers() {
+        return registerEmitter;
     }
 
     void emit(BoundExpression expression) {
@@ -55,10 +61,17 @@ final class ExpressionEmitter {
             case BoundExpression.ModuleVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.GlobalVariableRead read -> variableEmitter.emitRead(read);
             case BoundExpression.JavaFieldRead read -> javaEmitter.emitFieldRead(read);
+            case BoundExpression.Lowered lowered -> emitLowered(lowered);
             case BoundExpression.Compound compound ->
                 throw new IllegalStateException("code generation reached a compound expression: " + compound);
             case BoundExpression.ErrorExpression error ->
                 throw new IllegalStateException("code generation reached an erroneous expression at " + error.span());
+        }
+    }
+
+    private void emitLowered(BoundExpression.Lowered lowered) {
+        switch (lowered) {
+            case BoundExpression.RegisterRead read -> registerEmitter.emitRead(read);
         }
     }
 

@@ -6,4 +6,7 @@ public sealed interface ScalarPlace {
 
     /// A scalar local variable, one of those a compound local is taken apart into.
     record LocalPlace(LocalVariable variable) implements ScalarPlace {}
+
+    /// The cell of a scalar module variable, one of those a compound module variable is taken apart into (design 7.6).
+    record CellPlace(ModuleVariableSymbol variable) implements ScalarPlace {}
 }

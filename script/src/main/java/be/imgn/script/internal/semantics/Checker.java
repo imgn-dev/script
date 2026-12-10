@@ -72,7 +72,8 @@ public final class Checker {
             }
         }
         InitialisationOrder.check(functions, boundStatements, moduleVariables.variables(), context);
-        return new BoundModule(moduleName, module.source(), functions, boundStatements, context.dependencies());
+        return new BoundModule(
+                moduleName, module.source(), types.declaredTypes(), functions, boundStatements, context.dependencies());
     }
 
     /// Checks `snippet` against the global definitions of `globals` and the result the host expects (milestone 2

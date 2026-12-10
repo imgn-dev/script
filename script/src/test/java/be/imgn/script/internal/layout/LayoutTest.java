@@ -9,6 +9,9 @@ import static java.lang.constant.ConstantDescs.CD_int;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.script.Source;
+import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.JavaPrimitiveKind;
@@ -27,6 +30,7 @@ import be.imgn.script.internal.semantics.TypeOrigin;
 import be.imgn.script.internal.semantics.VariantForm;
 import be.imgn.script.internal.semantics.VariantSymbol;
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
 import java.util.List;
@@ -243,6 +247,73 @@ class LayoutTest {
 
         assertThat(first).isEqualTo(second);
         assertThat(first.scalarCount()).isEqualTo(7);
+    }
+
+    @Test
+    void aStructIsRecordedWithTheSlotsOfEachField() {
+        var vec2 = struct("vec2", field("x", BuiltinType.F32), field("y", BuiltinType.F32));
+        var body = struct(
+                "Body", field("name", BuiltinType.STRING), field("position", vec2), field("alive", BuiltinType.BOOL));
+
+        var description = LayoutDescription.of(body, layouts);
+
+        assertThat(description)
+                .isEqualTo(new LayoutDescription(
+                        "Body",
+                        List.of(
+                                new FieldDescription("name", List.of(0)),
+                                new FieldDescription("position", List.of(1, 2)),
+                                new FieldDescription("alive", List.of(3))),
+                        List.of()));
+    }
+
+    /// The example of design 7.1: each variant's fields take their pool slots.
+    @Test
+    void aSumTypeIsRecordedWithTheTagAndTheSlotsOfEachVariantsFields() {
+        var description = LayoutDescription.of(outcome(), layouts);
+
+        assertThat(description.typeName()).isEqualTo("Outcome");
+        assertThat(description.fields()).isEmpty();
+        assertThat(description.variants())
+                .containsExactly(
+                        new VariantDescription(
+                                "Hit",
+                                0,
+                                List.of(
+                                        new FieldDescription("damage", List.of(1)),
+                                        new FieldDescription("critical", List.of(2)))),
+                        new VariantDescription("Heal", 1, List.of(new FieldDescription("0", List.of(1)))),
+                        new VariantDescription("Miss", 2, List.of()),
+                        new VariantDescription("Taunt", 3, List.of(new FieldDescription("0", List.of(3)))));
+    }
+
+    /// The compilation result records the layout of each type the module declares, in declaration order, and names
+    /// the cell of each scalar of a module variable after its path (design 7.1, 7.6).
+    @Test
+    void aCompilationRecordsTheLayoutsOfItsTypesAndTheCellsOfItsVariables() {
+        var text = """
+                struct Vec { x: f32, y: f32 }
+                struct Player { position: Vec, hp: i32 }
+                var player = Player { position: Vec { x: 0.0, y: 0.0 }, hp: 1 };
+                """;
+
+        var result = Compiler.compile(Source.of("game.script", text), "game", GlobalScope.EMPTY);
+
+        assertThat(result.layouts()).extracting(LayoutDescription::typeName).containsExactly("Vec", "Player");
+        assertThat(result.layouts().getLast().fields())
+                .containsExactly(
+                        new FieldDescription("position", List.of(0, 1)), new FieldDescription("hp", List.of(2)));
+        assertThat(result.linkage())
+                .containsSubsequence(
+                        new LinkageRequest.ModuleVariable("player$position$x", BuiltinType.F32),
+                        new LinkageRequest.ModuleVariable("player$position$y", BuiltinType.F32),
+                        new LinkageRequest.ModuleVariable("player$hp", BuiltinType.I32));
+    }
+
+    @Test
+    void onlyDeclaredTypesAreRecorded() {
+        assertThatThrownBy(() -> LayoutDescription.of(BuiltinType.I32, layouts))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static SumType outcome() {

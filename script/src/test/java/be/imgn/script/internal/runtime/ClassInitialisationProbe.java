@@ -45,13 +45,16 @@ public final class ClassInitialisationProbe {
     ///
     /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
     /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
-    /// they were defined), and host functions that call back into the module and run snippets; paths 2 to 5 end
-    /// with the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls the
-    /// declared class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable,
-    /// and the `Ok` and the `Err` of mapped calls with a `string` error and an error of a declared class); paths 7
-    /// to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out of range, and an
-    /// exception a mapped call does not match.
+    /// they were defined), host functions that call back into the module and run snippets, and a function returning
+    /// a struct of every register kind and a struct module variable updated field by field (milestone 4 design
+    /// 10.4); paths 2 to 5 end with the traps of host functions, from the warm-up's shapes and from the new ones.
+    /// Path 6 calls the declared class [ProbeGadget] (construction, methods, fields, conversion forms, a
+    /// `ReferenceCell` variable, and the `Ok` and the `Err` of mapped calls with a `string` error and an error of a
+    /// declared class); paths 7 to 10 end with its traps: an exception no mapping covers, a `null` result, a
+    /// conversion out of range, and an exception a mapped call does not match.
     private static final String MODULE = """
+            struct Sample { count: i32, ratio: f32, name: string, ready: bool }
+            var sample = Sample { count: 0, ratio: 0.5, name: "s", ready: false };
             var total = 0;
             var ratio = 0.5;
             var ready = false;
@@ -59,6 +62,7 @@ public final class ClassInitialisationProbe {
             var maybe: string? = null;
             var held: ProbeGadget? = null;
             fn twice(n: i32) -> i32 { return n * 2; }
+            fn sampled(n: i32) -> Sample { return Sample { count: n, ratio: 0.25, name: "n", ready: true }; }
             fn forever(n: i32) -> i32 { return forever(n + 1) + 1; }
             export fn run(mode: i32) -> i32 {
                 if mode == 0 { return 0; }
@@ -96,6 +100,11 @@ public final class ClassInitialisationProbe {
                     print(host.reenter(5));
                     print(host.same(host.token) == host.token);
                     host.snippets();
+                    let made = sampled(3);
+                    print("${made.count} ${made.ratio} ${made.name} ${made.ready}");
+                    sample.count += made.count;
+                    sample.name = made.name;
+                    print("${sample.count} ${sample.name}");
                 }
                 if path == 2 { host.fail(); }
                 if path == 3 { print(host.nothing()); }
@@ -163,6 +172,9 @@ public final class ClassInitialisationProbe {
     /// evaluation of the `void` snippet and path 1 each increment), `host.twice` before and after its redefinition,
     /// the two new shapes, the calls back into the module, and the host function of a declared class.
     private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true");
+
+    /// What path 1 prints last, in order: the struct a function returns, then the struct module variable it updates.
+    private static final List<String> PATH_1_STRUCT_OUTPUT = List.of("3 0.25 n true", "3 n");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(
@@ -316,6 +328,9 @@ public final class ClassInitialisationProbe {
         }
         if (Collections.indexOfSubList(printed, PATH_1_OUTPUT) < 0) {
             throw new IllegalStateException("path 1 printed " + printed + ", without " + PATH_1_OUTPUT);
+        }
+        if (Collections.indexOfSubList(printed, PATH_1_STRUCT_OUTPUT) < 0) {
+            throw new IllegalStateException("path 1 printed " + printed + ", without " + PATH_1_STRUCT_OUTPUT);
         }
         if (Collections.indexOfSubList(printed, PATH_6_OUTPUT) < 0) {
             throw new IllegalStateException("path 6 printed " + printed + ", without " + PATH_6_OUTPUT);

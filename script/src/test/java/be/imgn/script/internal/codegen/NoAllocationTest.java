@@ -1,0 +1,100 @@
+package be.imgn.script.internal.codegen;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.imgn.script.Source;
+import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.vm.GlobalScope;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.constant.ClassDesc;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/// Struct values live in locals, parameters, return registers and cells, one per scalar: the code that builds,
+/// copies, passes, returns, stores and compares them allocates nothing, neither an object or an array nor a boxed
+/// scalar (milestone 4 design 7).
+class NoAllocationTest {
+
+    private static final Set<Opcode> ALLOCATIONS =
+            Set.of(Opcode.NEW, Opcode.NEWARRAY, Opcode.ANEWARRAY, Opcode.MULTIANEWARRAY);
+
+    private static final Set<ClassDesc> WRAPPERS = Set.of(
+            ClassDesc.of("java.lang.Integer"),
+            ClassDesc.of("java.lang.Float"),
+            ClassDesc.of("java.lang.Boolean"),
+            ClassDesc.of("java.lang.Long"),
+            ClassDesc.of("java.lang.Double"),
+            ClassDesc.of("java.lang.Short"),
+            ClassDesc.of("java.lang.Byte"),
+            ClassDesc.of("java.lang.Character"));
+
+    private static final String MODULE = """
+            struct Vec { x: f32, y: f32 }
+            struct Body { name: string, position: Vec, hp: i32, alive: bool }
+            var player = Body { name: "p", position: Vec { x: 0.0, y: 0.0 }, hp: 10, alive: true };
+            fn moved(body: Body, by: Vec) -> Body {
+                var next = body;
+                next.position = Vec { x: body.position.x + by.x, y: body.position.y + by.y };
+                return next;
+            }
+            fn origin() -> Vec { return Vec { x: 0.0, y: 0.0 }; }
+            fn pick(c: bool, a: Body, b: Body) -> Body {
+                let chosen = if c { a } else { { b } };
+                return chosen;
+            }
+            fn same(a: Body, b: Body) -> bool { return a == b && a.position != b.position; }
+            fn step() -> i32 {
+                player = moved(player, Vec { x: 1.0, y: 2.0 });
+                player.hp -= 1;
+                player.position.x = origin().x;
+                let other = pick(player.alive, player, moved(player, origin()));
+                if same(player, other) { return 1; }
+                return player.hp;
+            }
+            print(step());
+            """;
+
+    @Test
+    void structCodeAllocatesNothing() {
+        var result = Compiler.compile(Source.of("game.script", MODULE), "game", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+
+        var methods = new ArrayList<String>();
+        var allocations = new ArrayList<String>();
+        for (var compiled : result.classes()) {
+            for (var method : ClassFile.of().parse(compiled.classBytes()).methods()) {
+                methods.add(method.methodName().stringValue());
+                allocations.addAll(allocationsIn(method));
+            }
+        }
+
+        assertThat(methods).contains("moved", "origin", "pick", "same", "step", "$init$player");
+        assertThat(allocations).isEmpty();
+    }
+
+    private static List<String> allocationsIn(MethodModel method) {
+        var found = new ArrayList<String>();
+        method.code()
+                .ifPresent(code -> code.elementStream()
+                        .filter(Instruction.class::isInstance)
+                        .map(Instruction.class::cast)
+                        .filter(NoAllocationTest::allocates)
+                        .forEach(instruction -> found.add(method.methodName().stringValue() + ": " + instruction)));
+        return found;
+    }
+
+    private static boolean allocates(Instruction instruction) {
+        if (ALLOCATIONS.contains(instruction.opcode())) {
+            return true;
+        }
+        return instruction instanceof InvokeInstruction invoke
+                && invoke.name().equalsString("valueOf")
+                && WRAPPERS.contains(invoke.owner().asSymbol());
+    }
+}

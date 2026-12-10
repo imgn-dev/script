@@ -142,7 +142,8 @@ class VmRuntimeTest {
                 compiled.classes(),
                 linkage,
                 compiled.dependencies(),
-                compiled.exportedFunctions());
+                compiled.exportedFunctions(),
+                compiled.layouts());
         var firstTable = new ArrayList<Object>();
         var secondTable = new ArrayList<Object>();
         var first = runtimeRecordingLinkage(firstTable);

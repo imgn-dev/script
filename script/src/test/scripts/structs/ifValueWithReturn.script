@@ -1,0 +1,15 @@
+// A branch that cannot complete assigns nothing: the value of the other branch is used.
+struct Point { x: i32, y: i32 }
+
+fn pick(first: bool, q: Point) -> Point {
+    let p = if first {
+        Point { x: 1, y: 2 }
+    } else {
+        return q;
+        q // expect warning W0002: unreachable code
+    };
+    return Point { x: p.y, y: p.x };
+}
+
+print(pick(true, Point { x: 8, y: 9 }).x); // expect: 2
+print(pick(false, Point { x: 8, y: 9 }).x); // expect: 8

@@ -1,0 +1,13 @@
+// A recursive struct-returning function: each level reads its callee's registers before writing its own.
+struct Fibonacci { current: i32, next: i32 }
+
+fn fibonacci(n: i32) -> Fibonacci {
+    if n == 0 {
+        return Fibonacci { current: 0, next: 1 };
+    }
+    let previous = fibonacci(n - 1);
+    return Fibonacci { current: previous.next, next: previous.current + previous.next };
+}
+
+print(fibonacci(10).current); // expect: 55
+print(fibonacci(10).next); // expect: 89

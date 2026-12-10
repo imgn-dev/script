@@ -2,15 +2,21 @@ package be.imgn.script.internal.lowering;
 
 import static be.imgn.script.internal.lowering.Completion.asStatement;
 import static be.imgn.script.internal.lowering.Completion.completes;
+import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
+import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundFunction;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.FieldPlace;
 import be.imgn.script.internal.semantics.FieldSymbol;
+import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.ScalarPlace;
@@ -36,9 +42,11 @@ import java.util.Map;
 /// - Equality becomes the comparisons of the scalars, combined with an eager `&`, negated for `!=` (rule 5).
 /// - Storing a whole value becomes a [BoundStatement.ScalarAssignment] (rule 4), or declarations of the scalar
 ///   locals for a `let`, whose locals no initialiser can read.
-///
-/// Values of compound types returned by functions, held by module variables, or produced by blocks and `if`s are
-/// not compiled yet: lowering them throws [IllegalStateException].
+/// - A compound module variable becomes one scalar module variable per scalar, each in a cell of its own
+///   ([ModuleVariableScalars], design 7.6); its initialiser becomes a function of its own, `$init$name`, which
+///   returns the value as a function does.
+/// - A compound value crosses a return through the return registers ([RegisterTransfers], rule 6).
+/// - A block or an `if` whose value is compound assigns it to result locals ([ResultLocals], rule 7).
 final class ScalarExpansion {
 
     /// Joins a local's name and a scalar's path in the name of a scalar local, as the JVM forbids `.` in local names.
@@ -46,6 +54,11 @@ final class ScalarExpansion {
 
     private final Layouts layouts;
     private final Lowerer lowerer;
+    private final ModuleVariableScalars moduleVariables;
+    private final ResultLocals resultLocals;
+
+    /// The initialiser functions of the compound module variables lowered so far, in declaration order.
+    private final List<BoundFunction> initializers = new ArrayList<>();
 
     /// The scalar locals of each compound local, made at its first use. Only looked up, never iterated.
     private final Map<LocalVariable, List<LocalVariable>> scalarLocals = new HashMap<>();
@@ -53,6 +66,8 @@ final class ScalarExpansion {
     ScalarExpansion(Layouts layouts, Lowerer lowerer) {
         this.layouts = layouts;
         this.lowerer = lowerer;
+        this.moduleVariables = new ModuleVariableScalars(layouts);
+        this.resultLocals = new ResultLocals(this, lowerer, layouts);
     }
 
     /// Returns `parameters` with each one of a compound type replaced by its scalars, in layout order (design 7.3).
@@ -68,14 +83,17 @@ final class ScalarExpansion {
         return scalars;
     }
 
-    /// Returns whether `statement` stores or discards a compound value, which [#lowerStatement] lowers.
+    /// Returns whether `statement` stores, discards or returns a compound value, which [#lowerStatement] lowers.
     static boolean handles(BoundStatement statement) {
         return switch (statement) {
             case BoundStatement.Store store ->
                 Layouts.isCompound(store.variable().type());
+            case BoundStatement.ModuleVariableStore store ->
+                Layouts.isCompound(store.variable().type());
             case BoundStatement.FieldStore _ -> true;
             case BoundStatement.ExpressionStatement discarded ->
                 Layouts.isCompound(discarded.expression().type());
+            case BoundStatement.Return returnStatement -> returnsCompoundValue(returnStatement);
             default -> false;
         };
     }
@@ -85,12 +103,21 @@ final class ScalarExpansion {
         return switch (statement) {
             case BoundStatement.VariableDeclaration declaration -> lowerDeclaration(declaration);
             case BoundStatement.Assignment assignment ->
-                assignWhole(scalarsOf(assignment.variable()), assignment.value(), assignment.span());
+                assignWhole(localPlaces(scalarsOf(assignment.variable())), assignment.value(), assignment.span());
+            case BoundStatement.ModuleVariableDeclaration declaration -> lowerModuleVariableDeclaration(declaration);
+            case BoundStatement.ModuleVariableAssignment assignment ->
+                assignWhole(moduleVariables.placesOf(assignment.variable()), assignment.value(), assignment.span());
             case BoundStatement.FieldStore store -> lowerFieldStore(store);
             case BoundStatement.ExpressionStatement discarded ->
                 expand(discarded.expression()).discarded();
-            default -> throw new IllegalArgumentException("not a store of a compound value: " + statement);
+            case BoundStatement.Return returnStatement -> lowerReturn(returnStatement);
+            default -> throw new IllegalArgumentException("not a statement of a compound value: " + statement);
         };
+    }
+
+    /// Returns the initialiser functions of the compound module variables lowered so far, in declaration order.
+    List<BoundFunction> initializers() {
+        return List.copyOf(initializers);
     }
 
     /// Lowers `compound`, a field read or an equality whose value is a scalar, into a scalar expression.
@@ -99,30 +126,26 @@ final class ScalarExpansion {
             case BoundExpression.FieldRead read
             when !Layouts.isCompound(read.type()) -> expandFieldRead(read).scalarValue(read.type(), read.span());
             case BoundExpression.CompoundEquality equality -> lowerEquality(equality);
-            default -> throw new IllegalStateException("a compound value where a scalar is expected: " + compound);
+            default -> throw notScalar(compound);
         };
     }
 
-    /// Lowers a call of a function that takes compound parameters: the call takes each one as its scalars (design
-    /// 7.3), after rule 1.
+    /// Lowers a call of a function that takes compound parameters and returns a scalar: the call takes each one as its
+    /// scalars (design 7.3), after rule 1.
     BoundExpression lowerCall(BoundExpression.Call call) {
-        var function = call.function();
-        if (Layouts.isCompound(function.returnType())) {
-            throw notLowered(call);
+        if (Layouts.isCompound(call.type())) {
+            throw notScalar(call);
         }
-        var operands = new ScalarOperands();
-        var parameterTypes = function.parameterTypes();
-        for (var index = 0; index < parameterTypes.size(); index++) {
-            addOperand(operands, call.arguments().get(index), parameterTypes.get(index));
+        var arguments = expandArguments(call);
+        if (!arguments.completes()) {
+            return arguments.neverValue(call.type(), call.span());
         }
-        var expansion = operands.toExpansion();
-        if (!expansion.completes()) {
-            return expansion.neverValue(call.type(), call.span());
-        }
-        return expansion.around(new BoundExpression.Call(function, expansion.scalars(), call.span()), call.span());
+        return arguments.around(
+                new BoundExpression.Call(call.function(), arguments.scalars(), call.span()), call.span());
     }
 
-    /// Returns whether a call of `call`'s function passes some argument as several scalars, or none.
+    /// Returns whether a call of `call`'s function passes some argument as several scalars, or none, or returns a
+    /// compound value.
     static boolean takesCompoundValues(BoundExpression.Call call) {
         var function = call.function();
         if (Layouts.isCompound(function.returnType())) {
@@ -134,6 +157,32 @@ final class ScalarExpansion {
             }
         }
         return false;
+    }
+
+    /// Returns `compound`, an expression of a compound type, taken apart.
+    Expansion expand(BoundExpression compound) {
+        return switch (compound) {
+            case BoundExpression.LocalRead read -> Expansion.of(readsOf(scalarsOf(read.variable()), read.span()));
+            case BoundExpression.ModuleVariableRead read ->
+                Expansion.of(moduleVariables.readsOf(read.variable(), read.span()));
+            case BoundExpression.StructConstruction construction -> expandConstruction(construction);
+            case BoundExpression.FieldRead read -> expandFieldRead(read);
+            case BoundExpression.Call call -> expandCall(call);
+            case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
+            case BoundExpression.IfValue ifValue -> resultLocals.expandIf(ifValue);
+            default -> throw new IllegalStateException("not lowered: " + compound);
+        };
+    }
+
+    /// Stores the compound `value` in the scalar places `targets` (rule 4): its prelude, then one scalar
+    /// assignment, which reads every scalar before it writes any.
+    List<BoundStatement> assignWhole(List<ScalarPlace> targets, BoundExpression value, SourceSpan span) {
+        var expansion = expand(value);
+        var statements = new ArrayList<>(expansion.prelude());
+        if (expansion.completes()) {
+            statements.add(new BoundStatement.ScalarAssignment(targets, expansion.scalars(), span));
+        }
+        return statements;
     }
 
     /// `let p = value;`: the declarations of the scalar locals, each with its scalar. A local's own scalars cannot
@@ -151,52 +200,115 @@ final class ScalarExpansion {
         return statements;
     }
 
-    /// Stores the compound `value` in the scalar locals `targets` (rule 4): its prelude, then one scalar
-    /// assignment, which reads every scalar before it writes any.
-    private List<BoundStatement> assignWhole(List<LocalVariable> targets, BoundExpression value, SourceSpan span) {
-        var expansion = expand(value);
-        var statements = new ArrayList<>(expansion.prelude());
-        if (expansion.completes()) {
-            var places = new ArrayList<ScalarPlace>();
-            for (var target : targets) {
-                places.add(new ScalarPlace.LocalPlace(target));
-            }
-            statements.add(new BoundStatement.ScalarAssignment(places, expansion.scalars(), span));
+    /// A top-level `let` or `var` of a compound type: its initialiser becomes the function `$init$name`, which returns
+    /// the value as any function does, and the module initialiser stores the call's scalars in the variable's cells
+    /// (design 7.6). An initialiser that cannot complete normally stays inline, where nothing follows it, as for a
+    /// scalar variable.
+    private List<BoundStatement> lowerModuleVariableDeclaration(BoundStatement.ModuleVariableDeclaration declaration) {
+        var variable = declaration.variable();
+        var initializer = declaration.initializer();
+        if (!ExpressionCompletion.completesNormally(initializer)) {
+            return expand(initializer).discarded();
         }
+        var span = declaration.span();
+        var function = new FunctionSymbol(
+                ScriptStacks.VARIABLE_INITIALIZER_PREFIX + variable.name(),
+                List.of(),
+                variable.type(),
+                false,
+                true,
+                span);
+        var body = new BoundBlock(
+                List.of(new BoundStatement.Return(initializer, initializer.span())), null, false, initializer.span());
+        initializers.add(new BoundFunction(function, List.of(), lowerer.lowerBlock(body)));
+        return assignWhole(
+                moduleVariables.placesOf(variable), new BoundExpression.Call(function, List.of(), span), span);
+    }
+
+    /// `return value;` of a compound value (rule 6): its scalars, each first stored in a hidden local unless it is a
+    /// literal or a read of a local, then the register writes of all but the first, then the return of the first.
+    /// So nothing but constants and local loads lies between the first register write and the return.
+    private List<BoundStatement> lowerReturn(BoundStatement.Return returnStatement) {
+        var value = requireNonNull(returnStatement.value());
+        var layout = layouts.layoutOf(value.type());
+        var operands = new ScalarOperands();
+        operands.add(expand(value), scalarTypesOf(value.type()));
+        if (!operands.completes()) {
+            return operands.toExpansion().prelude();
+        }
+        if (layout.scalarCount() > 1 && !operands.allLocalReadsOrLiterals()) {
+            operands.storeImpureScalars();
+        }
+        var expansion = operands.toExpansion();
+        var statements = new ArrayList<>(expansion.prelude());
+        statements.addAll(RegisterTransfers.returnOf(expansion.scalars(), layout, returnStatement.span()));
         return statements;
     }
 
-    /// `hero.position.x = value;`: a store in the scalar locals of the field, a slice of the root's.
+    private static boolean returnsCompoundValue(BoundStatement.Return returnStatement) {
+        var value = returnStatement.value();
+        return value != null && Layouts.isCompound(value.type());
+    }
+
+    /// `hero.position.x = value;`: a store in the scalars of the field, a slice of the root's, which are locals or the
+    /// cells of a module variable.
     private List<BoundStatement> lowerFieldStore(BoundStatement.FieldStore store) {
         var place = store.place();
-        if (!(place.root() instanceof FieldPlace.PlaceRoot.LocalRoot(var root))) {
-            throw notLowered(store);
-        }
         var offset = 0;
-        var type = root.type();
+        var type = rootTypeOf(place.root());
         for (var field : place.path()) {
             offset += fieldOffset(type, field);
             type = field.type();
         }
-        var targets = scalarsOf(root).subList(offset, offset + scalarCount(type));
+        var targets = rootPlacesOf(place.root()).subList(offset, offset + scalarCount(type));
         if (Layouts.isCompound(type)) {
             return assignWhole(targets, store.value(), store.span());
         }
         var value = lowerer.lowerExpression(store.value());
+        if (!completes(value)) {
+            return List.of(asStatement(value, store.span()));
+        }
         return List.of(
-                completes(value)
-                        ? new BoundStatement.Assignment(targets.getFirst(), value, store.span())
-                        : asStatement(value, store.span()));
+                switch (targets.getFirst()) {
+                    case ScalarPlace.LocalPlace(var local) -> new BoundStatement.Assignment(local, value, store.span());
+                    case ScalarPlace.CellPlace(var variable) ->
+                        new BoundStatement.ModuleVariableAssignment(variable, value, store.span());
+                });
     }
 
-    /// Returns `compound`, an expression of a compound type, taken apart.
-    private Expansion expand(BoundExpression compound) {
-        return switch (compound) {
-            case BoundExpression.LocalRead read -> Expansion.of(readsOf(scalarsOf(read.variable()), read.span()));
-            case BoundExpression.StructConstruction construction -> expandConstruction(construction);
-            case BoundExpression.FieldRead read -> expandFieldRead(read);
-            default -> throw notLowered(compound);
+    private static Type rootTypeOf(FieldPlace.PlaceRoot root) {
+        return switch (root) {
+            case FieldPlace.PlaceRoot.LocalRoot(var local) -> local.type();
+            case FieldPlace.PlaceRoot.ModuleVariableRoot(var variable) -> variable.type();
         };
+    }
+
+    private List<ScalarPlace> rootPlacesOf(FieldPlace.PlaceRoot root) {
+        return switch (root) {
+            case FieldPlace.PlaceRoot.LocalRoot(var local) -> localPlaces(scalarsOf(local));
+            case FieldPlace.PlaceRoot.ModuleVariableRoot(var variable) -> moduleVariables.placesOf(variable);
+        };
+    }
+
+    /// A call of a function returning a compound value: its arguments after rule 1, then the call, whose scalars come
+    /// back through the return registers (rule 6).
+    private Expansion expandCall(BoundExpression.Call call) {
+        var arguments = expandArguments(call);
+        if (!arguments.completes()) {
+            return arguments;
+        }
+        var lowered = new BoundExpression.Call(call.function(), arguments.scalars(), call.span());
+        return RegisterTransfers.callResult(arguments.prelude(), lowered, layouts.layoutOf(call.type()));
+    }
+
+    /// Returns the arguments of `call` taken apart: each compound one as its scalars (design 7.3), after rule 1.
+    private Expansion expandArguments(BoundExpression.Call call) {
+        var operands = new ScalarOperands();
+        var parameterTypes = call.function().parameterTypes();
+        for (var index = 0; index < parameterTypes.size(); index++) {
+            addOperand(operands, call.arguments().get(index), parameterTypes.get(index));
+        }
+        return operands.toExpansion();
     }
 
     /// A construction: its initialisers in written order (design 1.2), then arranged in layout order. When an
@@ -385,9 +497,16 @@ final class ScalarExpansion {
         return types;
     }
 
-    /// Returns the error for a compound value this stage does not compile yet: a function's result, a module
-    /// variable, or the value of a block or an `if`.
-    private static IllegalStateException notLowered(Object node) {
-        return new IllegalStateException("not lowered: " + node);
+    private static List<ScalarPlace> localPlaces(List<LocalVariable> locals) {
+        var places = new ArrayList<ScalarPlace>();
+        for (var local : locals) {
+            places.add(new ScalarPlace.LocalPlace(local));
+        }
+        return places;
+    }
+
+    /// Returns the error for a compound value where the checker allows only a scalar one.
+    private static IllegalStateException notScalar(BoundExpression compound) {
+        return new IllegalStateException("a compound value where a scalar is expected: " + compound);
     }
 }

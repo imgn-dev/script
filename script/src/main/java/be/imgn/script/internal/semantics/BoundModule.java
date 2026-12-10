@@ -8,17 +8,20 @@ import java.util.List;
 ///
 /// @param moduleName the module's name, which also names its generated class
 /// @param source the source text, for line numbers and the class's `SourceFile` attribute
+/// @param types the types the module declares, in declaration order (milestone 4 design 7.1)
 /// @param functions the module's functions, in source order
 /// @param statements the top-level statements, which form the module initialiser
 /// @param dependencies the global definitions the module uses, in the order of their first use (design 4.2)
 public record BoundModule(
         String moduleName,
         SourceText source,
+        List<Type> types,
         List<BoundFunction> functions,
         List<BoundStatement> statements,
         List<Dependency> dependencies) {
 
     public BoundModule {
+        types = List.copyOf(types);
         functions = List.copyOf(functions);
         statements = List.copyOf(statements);
         dependencies = List.copyOf(dependencies);

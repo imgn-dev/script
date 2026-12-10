@@ -2,9 +2,13 @@ package be.imgn.script.internal.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
+import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.layout.Limits;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
@@ -12,6 +16,8 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.ArrayList;
+import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import org.junit.jupiter.api.Test;
 
@@ -119,6 +125,95 @@ class ReturnRegistersTest {
         assertThat(registers.takeReference(0)).isEqualTo("written");
         assertThatThrownBy(() -> entry.applyAsInt(1)).isInstanceOf(ScriptTrap.class);
         assertThat(registers.takeReference(0)).isNull();
+    }
+
+    /// A function returning a struct whose value calls a host function that calls back into the VM, where an exported
+    /// function calls another struct-returning function: each evaluates its value into locals before it writes a
+    /// register, so the inner call cannot overwrite the outer's registers (milestone 4 design 7.4).
+    @Test
+    void aStructReturnedAroundACallBackIntoTheVmKeepsItsOwnScalars() throws ReflectiveOperationException {
+        var printed = new ArrayList<String>();
+        var vm = Engine.create().newVm(printed::add);
+        var callBack = MethodHandles.lookup()
+                .findStatic(
+                        ReturnRegistersTest.class, "callBack", MethodType.methodType(int.class, Vm.class, int.class));
+        vm.defineFunction("host.back", MethodHandles.insertArguments(callBack, 0, vm));
+        vm.load(Source.of("game.script", """
+                struct Pair { a: i32, b: f32, c: string }
+                fn inner(n: i32) -> Pair { return Pair { a: n, b: 1.5, c: "inner" }; }
+                export fn callback(n: i32) -> i32 {
+                    let p = inner(n + 100);
+                    return p.a;
+                }
+                fn outer(n: i32) -> Pair { return Pair { c: "outer", a: host.back(n), b: 2.5 }; }
+                export fn run() -> i32 {
+                    let r = outer(5);
+                    print("${r.a} ${r.b} ${r.c}");
+                    return r.a;
+                }
+                """));
+
+        assertThat(vm.function("game", "run", IntSupplier.class).getAsInt()).isEqualTo(105);
+        assertThat(printed).containsExactly("105 2.5 outer");
+    }
+
+    /// Every caller reads every register of a result, whether it uses it or not, and reading a reference register
+    /// clears it: no host object stays reachable through the registers.
+    @Test
+    void noObjectStaysInTheRegistersAfterAStructWithAnObjectIsReturnedUsedOrDiscarded() {
+        var printed = new ArrayList<String>();
+        var engine = Engine.builder().declareClass(ProbeGadget.class).build();
+        var vm = engine.newVm(printed::add);
+
+        vm.load(Source.of("spawn.script", """
+                struct Spawn { delay: i32, gadget: ProbeGadget, label: string }
+                fn spawn(name: string) -> Spawn {
+                    return Spawn { delay: 1, gadget: new ProbeGadget(2), label: name };
+                }
+                fn play() {
+                    let used = spawn("Aria");
+                    print("${used.label} ${used.gadget.count}");
+                    spawn("Brom");
+                }
+                play();
+                """));
+
+        assertThat(printed).containsExactly("Aria 2");
+        assertNoReferenceIsHeld(ApiAccess.factory().runtimeOf(vm).registers());
+    }
+
+    /// A stack overflow can strike between a register write and its read; the host entry then clears the reference
+    /// registers (milestone 4 design 7.4).
+    @Test
+    void noObjectStaysInTheRegistersAfterARecursionOfStructReturningFunctionsOverflows() {
+        var vm = Engine.create().newVm(_ -> {});
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("deep.script", """
+                struct Node { depth: i32, label: string, note: string }
+                fn leaf(n: i32) -> Node { return Node { depth: n, label: "leaf", note: "note" }; }
+                fn down(n: i32) -> Node {
+                    let here = leaf(n);
+                    let next = down(n + 1);
+                    return Node { depth: next.depth, label: here.label, note: next.note };
+                }
+                print(down(0).depth);
+                """)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.CALL_DEPTH_EXCEEDED);
+        assertNoReferenceIsHeld(ApiAccess.factory().runtimeOf(vm).registers());
+    }
+
+    private static void assertNoReferenceIsHeld(ReturnRegisters registers) {
+        for (var register = 0; register < Limits.REGISTER_COUNT; register++) {
+            assertThat(registers.takeReference(register))
+                    .as("register %d", register)
+                    .isNull();
+        }
+    }
+
+    /// The host function `host.back`: calls the exported function `callback` of the module `game` of `vm`.
+    static int callBack(Vm vm, int value) {
+        return vm.function("game", "callback", IntUnaryOperator.class).applyAsInt(value);
     }
 
     /// Returns a host entry, as a [Runnable], into a VM of [#registers], whose target is the static method

@@ -34,6 +34,9 @@ final class TypeDeclarationBinder {
     /// binds them.
     private final List<DeclaredDefault> defaults = new ArrayList<>();
 
+    /// The valid types declared, in declaration order.
+    private final List<Type> declaredTypes = new ArrayList<>();
+
     TypeDeclarationBinder(BindingContext context, String moduleName) {
         this.context = context;
         this.moduleName = moduleName;
@@ -71,8 +74,15 @@ final class TypeDeclarationBinder {
         for (var symbol : declared) {
             if (erroneous.contains(symbol)) {
                 context.types().declareModuleType(symbol.name(), BuiltinType.ERROR);
+            } else {
+                declaredTypes.add(new StructType(symbol));
             }
         }
+    }
+
+    /// Returns the valid types of the module, in declaration order, once [#declare(ModuleSyntax)] has run.
+    List<Type> declaredTypes() {
+        return List.copyOf(declaredTypes);
     }
 
     private StructSymbol createSymbol(StructDeclaration declaration) {

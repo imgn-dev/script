@@ -1,8 +1,13 @@
 package be.imgn.script.internal.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import be.imgn.script.Engine;
 import be.imgn.script.ScriptStackFrame;
+import be.imgn.script.ScriptTrap;
+import be.imgn.script.Source;
+import be.imgn.script.TrapKind;
 import org.junit.jupiter.api.Test;
 
 class ScriptStacksTest {
@@ -44,5 +49,32 @@ class ScriptStacksTest {
 
         assertThat(ScriptStacks.scriptFrames(stackTrace))
                 .containsExactly(new ScriptStackFrame("<snippet>", "<snippet>", "<snippet>", 2));
+    }
+
+    /// A struct-returning function is a method of its own, whose frame names the function and the line of the trap,
+    /// and the initialiser of a struct module variable, a method of its own called by the module initialiser, is
+    /// named as the module initialiser too (milestone 4 design 7.4).
+    @Test
+    void aTrapInsideAStructReturningFunctionShowsItsFrames() {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                struct Split { whole: i32, rest: f32, label: string }
+                fn split(n: i32, by: i32) -> Split {
+                    let whole = n / by;
+                    return Split { whole: whole, rest: 0.5, label: "split" };
+                }
+                fn halve(n: i32) -> Split { return split(n, n - n); }
+                var parts = halve(3);
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("split.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("split", "split.script", "split", 3),
+                        new ScriptStackFrame("split", "split.script", "halve", 6),
+                        new ScriptStackFrame("split", "split.script", "<module initialiser>", 7),
+                        new ScriptStackFrame("split", "split.script", "<module initialiser>", 7));
     }
 }

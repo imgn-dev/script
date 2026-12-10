@@ -108,6 +108,21 @@ final class VariableEmitter {
         RuntimeReferences.invokeVirtual(context.code(), cell.set());
     }
 
+    /// Pushes the cell of the module variable `variable`, which [#storeInLoadedCell(ModuleVariableSymbol)] then stores
+    /// a
+    /// value in.
+    void loadCell(ModuleVariableSymbol variable) {
+        var cell = cellClassOf(variable.type());
+        RuntimeReferences.loadCell(context, moduleVariableRequest(variable), variable.name(), cell.type());
+    }
+
+    /// Stores the value on top of the stack in the cell of `variable`, under it.
+    void storeInLoadedCell(ModuleVariableSymbol variable) {
+        // Stack: cell, value -> empty.
+        RuntimeReferences.invokeVirtual(
+                context.code(), cellClassOf(variable.type()).set());
+    }
+
     private void emitCellRead(LinkageRequest request, String constantName, Type type) {
         var cell = cellClassOf(type);
         // Stack: cell.
