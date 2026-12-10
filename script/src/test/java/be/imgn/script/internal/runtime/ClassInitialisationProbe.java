@@ -47,20 +47,23 @@ public final class ClassInitialisationProbe {
     /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
     /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
     /// they were defined), host functions that call back into the module and run snippets, and a function and a
-    /// method returning a struct of every register kind and a struct module variable updated field by field
-    /// (milestone 4 design 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and
-    /// ranges with a shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and
-    /// `string` values (design 7.7); paths 2 to 5 end with the traps of host functions, from the warm-up's shapes
-    /// and from the new ones. Path 6 calls the declared class [ProbeGadget] (construction, methods, fields,
-    /// conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of mapped calls with a `string` error
-    /// and an error of a declared class, and matches of its nested types by type and by enum constant, design 7.7);
-    /// paths 7 to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out of
-    /// range, and an exception a mapped call does not match.
+    /// method returning a struct of every register kind, an operator definition returning one, and a struct module
+    /// variable updated field by field (milestone 4 design 5, 10.4), then matches the warm-up runs: on a sum type's
+    /// tags, on sparse `i32` literals and ranges with a shared guard, with a struct value, an `if let` with a
+    /// struct pattern, and on `f32` and `string` values (design 7.7); paths 2 to 5 end with the traps of host
+    /// functions, from the warm-up's shapes and from the new ones. Path 6 calls the declared class [ProbeGadget]
+    /// (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of
+    /// mapped calls with a `string` error and an error of a declared class, and matches of its nested types by type
+    /// and by enum constant, design 7.7); paths 7 to 10 end with its traps: an exception no mapping covers, a
+    /// `null` result, a conversion out of range, and an exception a mapped call does not match.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
                 fn doubled(self) -> Sample {
                     return Sample { count: self.count * 2, ratio: self.ratio, name: self.name, ready: !self.ready };
+                }
+                operator +(self, other: Sample) -> Sample {
+                    return Sample { count: self.count + other.count, ratio: self.ratio, name: other.name, ready: true };
                 }
             }
             var sample = Sample { count: 0, ratio: 0.5, name: "s", ready: false };
@@ -136,6 +139,7 @@ public final class ClassInitialisationProbe {
                     print("${sample.count} ${sample.name}");
                     let doubled = made.doubled();
                     print("${doubled.count} ${doubled.ready}");
+                    print((made + doubled).count);
                     print("${area(Shape.Circle(1.5))} ${area(Shape.Square(2))} ${bucket(1000)} ${bucket(-4)}");
                     let picked = match bucket(100000) { 0 => made, _ => doubled };
                     if let Sample { count: 3, name, .. } = picked {
@@ -218,10 +222,10 @@ public final class ClassInitialisationProbe {
     private static final List<String> PATH_1_OUTPUT = List.of("3", "6", "-3", "1.0 m", "9.0", "10", "true");
 
     /// What path 1 prints last, in order: the struct a function returns, the struct module variable it updates,
-    /// the struct a method returns, then the results of the matches and the binding of the `if let`, then those of
-    /// the `f32` and `string` matches.
+    /// the struct a method returns, the count of the struct an operator definition returns, then the results of the
+    /// matches and the binding of the `if let`, then those of the `f32` and `string` matches.
     private static final List<String> PATH_1_STRUCT_OUTPUT =
-            List.of("3 0.25 n true", "3 n", "6 false", "3.0 4.0 0 2", "n", "0 1 2 3 4 5 6", "44321");
+            List.of("3 0.25 n true", "3 n", "6 false", "9", "3.0 4.0 0 2", "n", "0 1 2 3 4 5 6", "44321");
 
     /// The trap of each of the paths 2 to 5.
     private static final List<TrapKind> PATH_TRAPS = List.of(

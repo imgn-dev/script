@@ -500,6 +500,74 @@ class ParserTest {
                 .isEqualTo("struct P {a: i32 fn m(self) <broken> {} fn n(self) {}}");
     }
 
+    /// Operator definitions follow the fields or variants, among the methods (milestone 4 design 5).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "struct M { c: i32 operator +(self, o: M) -> M { return o; } } ~ "
+                        + "struct M {c: i32 operator +(self, o: M) -> M {return o;}}",
+                "struct M { c: i32 operator -(self) -> M { return self; } fn f(self) { } "
+                        + "operator <(a: M, self) -> bool { return true; } } ~ "
+                        + "struct M {c: i32 fn f(self) {} operator -(self) -> M {return self;} "
+                        + "operator <(a: M, self) -> bool {return true;}}",
+                "struct M { c: i32, operator *(self, f: f32) -> M { return self; } } ~ "
+                        + "struct M {c: i32 operator *(self, f: f32) -> M {return self;}}",
+                "enum E { A, B operator %(self, o: E) -> E { return o; } } ~ "
+                        + "enum E {A, B operator %(self, o: E) -> E {return o;}}",
+                "struct M { c: i32 operator /(self, o: M, p: M) -> M { return o; } } ~ "
+                        + "struct M {c: i32 operator /(self, o: M, p: M) -> M {return o;}}"
+            })
+    void operatorDefinitionsHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void anOperatorDefinitionKeepsTheSpanOfItsOperator() {
+        var module = parse("struct M { c: i32 operator *(self, f: f32) -> M { return self; } }");
+
+        var struct = (StructDeclaration) module.items().getFirst();
+        var operator = struct.operators().getFirst();
+        assertThat(operator.operator()).isEqualTo(TokenKind.STAR);
+        assertThat(operator.operatorSpan()).isEqualTo(new SourceSpan(18, 28));
+        assertThat(operator.span()).isEqualTo(new SourceSpan(18, 64));
+    }
+
+    @Test
+    void anOperatorThatCannotBeDefinedIsReportedAndDroppedWithTheStructKept() {
+        var module =
+                parse("struct M { c: i32\n    operator ==(self, o: M) -> bool { return true; }\n    fn f(self) { }\n}");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("expected '+', '-', '*', '/', '%' or '<', found '=='");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct M {c: i32 fn f(self) {}}");
+    }
+
+    @Test
+    void anOperatorDefinitionNeedsItsReturnType() {
+        var module = parse("struct M { c: i32\n    operator +(self, o: M) { }\n}");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected '->', found '{'");
+        assertThat(SyntaxPrinter.print(module.items().getFirst()))
+                .isEqualTo("struct M {c: i32 operator +(self, o: M) <broken> {}}");
+    }
+
+    @Test
+    void anOperatorDefinitionWithABrokenHeaderKeepsItsBody() {
+        var module = parse("struct M { c: i32\n    operator +(self o) -> M { return 1 + ; }\n}");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("expected ')', found identifier 'o'", "expected an expression, found ';'");
+        assertThat(module.items()).hasSize(1);
+    }
+
     @Test
     void aStructMissingItsClosingBraceEndsBeforeTheNextDeclaration() {
         var module = parse("struct P { a: i32\nfn f() { }");

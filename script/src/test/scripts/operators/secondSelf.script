@@ -1,0 +1,8 @@
+// An operator takes 'self' once.
+struct Money {
+    cents: i32
+    operator +(self, self) -> Money { // expect error E0113: 'self' can only be the first parameter of a method or a parameter of an operator
+        return Money { cents: 1 };
+    }
+}
+print(Money { cents: 1 }.cents);

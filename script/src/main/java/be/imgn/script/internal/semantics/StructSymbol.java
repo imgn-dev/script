@@ -16,6 +16,7 @@ public final class StructSymbol implements TypeSymbol {
     private final SourceSpan span;
     private @Nullable List<FieldSymbol> fields;
     private @Nullable List<FunctionSymbol> methods;
+    private @Nullable List<OperatorDefinition> operators;
 
     /// Creates a struct whose fields are not defined yet.
     ///
@@ -99,6 +100,23 @@ public final class StructSymbol implements TypeSymbol {
             throw new IllegalStateException("the methods of '" + name + "' are already defined");
         }
         methods = List.copyOf(definedMethods);
+    }
+
+    @Override
+    public List<OperatorDefinition> operators() {
+        var defined = operators;
+        if (defined == null) {
+            throw new IllegalStateException("the operators of '" + name + "' are not defined yet");
+        }
+        return defined;
+    }
+
+    @Override
+    public void defineOperators(List<OperatorDefinition> definedOperators) {
+        if (operators != null) {
+            throw new IllegalStateException("the operators of '" + name + "' are already defined");
+        }
+        operators = List.copyOf(definedOperators);
     }
 
     @Override

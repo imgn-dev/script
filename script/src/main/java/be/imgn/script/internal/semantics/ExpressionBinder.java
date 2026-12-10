@@ -11,6 +11,7 @@ import be.imgn.script.internal.syntax.Expression.Literal;
 import be.imgn.script.internal.syntax.Expression.Operation;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
+import be.imgn.script.internal.syntax.UnaryOperator;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +51,7 @@ final class ExpressionBinder {
     private final VariantBinder variants;
     private final MatchBinder matches;
     private final ConstantResolution constantResolution;
+    private final OperatorResolver operators;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
@@ -62,6 +64,7 @@ final class ExpressionBinder {
         this.variants = new VariantBinder(context, this);
         this.matches = new MatchBinder(context, this);
         this.constantResolution = new ConstantResolution(context, this);
+        this.operators = new OperatorResolver(context);
     }
 
     StatementBinder statements() {
@@ -82,6 +85,10 @@ final class ExpressionBinder {
 
     StructBinder structs() {
         return structs;
+    }
+
+    OperatorResolver operators() {
+        return operators;
     }
 
     VariantBinder variants() {
@@ -461,6 +468,13 @@ final class ExpressionBinder {
         var operand = bindValue(unary.operand());
         if (operand.type().isError()) {
             return new BoundExpression.ErrorExpression(unary.span());
+        }
+        if (unary.operator() == UnaryOperator.NEGATE && TypeSymbol.of(operand.type()) != null) {
+            // A struct or sum type may define unary '-' (milestone 4 design 5).
+            var call = operators.resolveNegation(operand, unary.span());
+            if (call != null) {
+                return call;
+            }
         }
         var resolution = OperatorTable.resolveUnary(unary.operator(), operand.type());
         if (resolution == null) {

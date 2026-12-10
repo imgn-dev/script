@@ -11,12 +11,13 @@ test with it: `./mvnw test -pl script -Dtest='ScriptSuiteTest,FixtureClassesTest
 ## Layout
 
 One directory per language area (`arithmetic/`, `comparison/`, `literals/`, `structs/` for struct declarations and
-values, `enums/` for sum types, `options/` for `Option` values, `results/` for script `Result` values (`java/results/`
-for mapped Java calls), `unit/` for the empty type `()`, `never/` for code whose end cannot be reached, `patterns/`
-for the patterns of `match` and `if let` (`java/patterns/` for type patterns and Java enum constants), `match/` for
-`match` itself, `iflet/` for `if let` on script values (`java/iflet/` for Java values)...), one behaviour per file. A
-file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid
-module name (an identifier that is not a keyword), because the file is loaded as a module of that name.
+values, `operators/` for the operators structs and sum types define, `enums/` for sum types, `options/` for `Option`
+values, `results/` for script `Result` values (`java/results/` for mapped Java calls), `unit/` for the empty type
+`()`, `never/` for code whose end cannot be reached, `patterns/` for the patterns of `match` and `if let`
+(`java/patterns/` for type patterns and Java enum constants), `match/` for `match` itself, `iflet/` for `if let` on
+script values (`java/iflet/` for Java values)...), one behaviour per file. A file is named for its behaviour in lower
+camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a
+keyword), because the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
 
 ## Directives

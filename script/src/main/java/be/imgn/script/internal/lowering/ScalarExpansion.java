@@ -164,6 +164,51 @@ final class ScalarExpansion {
                 new BoundExpression.Call(call.function(), arguments.scalars(), call.span()), call.span());
     }
 
+    /// Lowers `call`, an operation that calls an operator definition (milestone 4 design 5) and gives a scalar: the
+    /// call of the operator's function, its value negated when `negated`. When `swapped`, the call takes the
+    /// operands as `(right, left)`: their scalars are first gathered in source order, each that is not pure stored
+    /// in a hidden variable, so that the operands are still evaluated left to right.
+    BoundExpression lowerOperatorCall(BoundExpression.OperatorCall call) {
+        if (Layouts.isCompound(call.type())) {
+            throw notScalar(call);
+        }
+        var called = call.swapped() ? lowerSwappedCall(call) : lowerer.lowerExpression(callOf(call));
+        if (!call.negated() || !completes(called)) {
+            return called;
+        }
+        return new BoundExpression.Unary(
+                BoundUnaryOperator.BOOL_NOT, called, BuiltinType.BOOL, call.span(), call.span());
+    }
+
+    /// Returns the call of the operator's function that `call`, an operation that does not swap its operands,
+    /// makes (milestone 4 design 5), whose value is the operation's unless it is negated.
+    static BoundExpression.Call callOf(BoundExpression.OperatorCall call) {
+        return new BoundExpression.Call(call.operator(), List.of(call.left(), call.right()), call.span());
+    }
+
+    /// Returns the call of the operator's function that `call`, an operation on one operand, makes.
+    static BoundExpression.Call callOf(BoundExpression.UnaryOperatorCall call) {
+        return new BoundExpression.Call(call.operator(), List.of(call.operand()), call.span());
+    }
+
+    /// Lowers the call that `call` makes with its operands swapped, after evaluating them left to right.
+    private BoundExpression lowerSwappedCall(BoundExpression.OperatorCall call) {
+        var parameterTypes = call.operator().parameterTypes();
+        var operands = new ScalarOperands();
+        addOperand(operands, call.left(), parameterTypes.get(1));
+        var leftScalarCount = operands.scalars().size();
+        addOperand(operands, call.right(), parameterTypes.get(0));
+        if (!operands.completes()) {
+            return operands.toExpansion().neverValue(call.type(), call.span());
+        }
+        operands.storeImpureScalars();
+        var scalars = operands.scalars();
+        var arguments = new ArrayList<>(scalars.subList(leftScalarCount, scalars.size()));
+        arguments.addAll(scalars.subList(0, leftScalarCount));
+        var lowered = new BoundExpression.Call(call.operator(), arguments, call.span());
+        return operands.toExpansion().around(lowered, call.span());
+    }
+
     /// Returns whether a call of `call`'s function passes some argument as several scalars, or none, or returns a
     /// compound value.
     static boolean takesCompoundValues(BoundExpression.Call call) {
@@ -195,6 +240,16 @@ final class ScalarExpansion {
             case BoundExpression.IfValue ifValue -> expandIf(ifValue);
             case BoundExpression.MatchValue match -> matches.expandValue(match);
             case BoundExpression.JavaCall _, BoundExpression.JavaNew _ -> materialisation.expand(compound, true);
+            default -> expandOperatorCall(compound);
+        };
+    }
+
+    /// Returns `compound`, a call of an operator definition that gives a compound value (milestone 4 design 5),
+    /// taken apart as the call of the operator's function it makes.
+    private Expansion expandOperatorCall(BoundExpression compound) {
+        return switch (compound) {
+            case BoundExpression.OperatorCall call -> expandCall(callOf(call));
+            case BoundExpression.UnaryOperatorCall call -> expandCall(callOf(call));
             default -> throw new IllegalStateException("not lowered: " + compound);
         };
     }

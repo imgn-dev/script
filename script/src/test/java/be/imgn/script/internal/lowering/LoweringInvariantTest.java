@@ -92,7 +92,14 @@ class LoweringInvariantTest {
                 "struct P { x: i32, y: i32 } fn f(x: i32) -> P { let p = match x { 0 => P { x: 0, y: 0 },"
                         + " _ => { return P { x: 1, y: 1 }; } }; return p; }",
                 "fn f(c: bool, o: Option<i32>) -> i32 { if c { return 0; } else if let Some(n) = o { return n; }"
-                        + " else { return 2; } }"
+                        + " else { return 2; } }",
+                "struct M { c: i32 operator +(self, o: M) -> M { return o; } operator <(self, o: M) -> bool {"
+                        + " return true; } operator -(self) -> M { return self; } } fn f(m: M) -> i32 {"
+                        + " let a = m + { return 1; m }; let b = { return 2; m } > m; let c = m <= { return 3; m };"
+                        + " let d = -{ return 4; m }; return 5; }",
+                "struct M { c: i32 operator <(self, o: f32) -> bool { return true; } } fn f(m: M) -> i32 {"
+                        + " print({ return 1; 2.0 } > m); print(2.0 <= { return 2; m }); print(m >= { return 3; 2.0 });"
+                        + " return 4; }"
             })
     void nothingFollowsWhatCannotCompleteNormally(String text) {
         var walker = new InvariantWalker();
@@ -362,6 +369,15 @@ class LoweringInvariantTest {
             children(expression);
         }
 
+        /// An invocation: its operands; a call of an operator definition is lowered to a plain call.
+        private void invocation(BoundExpression.Invocation invocation) {
+            if (invocation instanceof BoundExpression.OperatorCall
+                    || invocation instanceof BoundExpression.UnaryOperatorCall) {
+                violations.add("not lowered: " + invocation);
+            }
+            Operands.of(invocation).forEach(this::operand);
+        }
+
         private void children(BoundExpression expression) {
             switch (expression) {
                 case BoundExpression.Unary unary -> operand(unary.operand());
@@ -371,8 +387,7 @@ class LoweringInvariantTest {
                 }
                 case BoundExpression.Conversion conversion -> operand(conversion.operand());
                 case BoundExpression.JavaWidening widening -> operand(widening.operand());
-                case BoundExpression.Invocation invocation ->
-                    Operands.of(invocation).forEach(this::operand);
+                case BoundExpression.Invocation invocation -> invocation(invocation);
                 case BoundExpression.JavaFieldRead read -> Operands.of(read).forEach(this::operand);
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());

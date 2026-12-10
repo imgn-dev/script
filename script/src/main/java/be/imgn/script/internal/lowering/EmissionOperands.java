@@ -91,6 +91,8 @@ final class EmissionOperands {
                 new BoundExpression.JavaNew(
                         construction.constructor(), operands, construction.mapping(), construction.span());
             case BoundExpression.JavaCall call -> withOperands(call, operands);
+            case BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
+                throw notAnOperation(invocation);
         };
     }
 

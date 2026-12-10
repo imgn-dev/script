@@ -130,6 +130,27 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// `left op right` on a struct or sum type: a call of the operator definition `operator` (milestone 4 design 5).
+    /// The operands stay in source order, which is the order they are evaluated in. `a > b` calls `b < a`
+    /// (`swapped`), `a >= b` is `!(a < b)` (`negated`), and `a <= b` is `!(b < a)` (both).
+    ///
+    /// @param swapped whether the call takes the operands as `(right, left)`
+    /// @param negated whether the value is the negation of the call's
+    /// @param type the operator's return type, or `bool` when negated
+    record OperatorCall(
+            FunctionSymbol operator,
+            BoundExpression left,
+            BoundExpression right,
+            boolean swapped,
+            boolean negated,
+            Type type,
+            SourceSpan span)
+            implements Invocation {}
+
+    /// `-operand` on a struct or sum type: a call of its unary operator definition `operator` (milestone 4 design 5).
+    record UnaryOperatorCall(FunctionSymbol operator, BoundExpression operand, Type type, SourceSpan span)
+            implements Invocation {}
+
     /// A call of a built-in method, property or namespace function; the receiver, if any, is the first argument.
     record BuiltinCall(BuiltinFunction function, List<BoundExpression> arguments, SourceSpan span)
             implements Invocation {

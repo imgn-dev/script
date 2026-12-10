@@ -567,6 +567,8 @@ public final class Lowerer {
                         arguments);
             }
             case BoundExpression.JavaCall call -> lowerJavaCall(call);
+            case BoundExpression.OperatorCall call -> expansion.lowerOperatorCall(call);
+            case BoundExpression.UnaryOperatorCall call -> lowerInvocation(ScalarExpansion.callOf(call));
         };
     }
 

@@ -10,7 +10,9 @@ import be.imgn.script.internal.syntax.ModuleSyntax;
 import be.imgn.script.internal.syntax.StructDeclaration;
 import be.imgn.script.internal.syntax.TypeDeclaration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,7 +24,8 @@ import org.jspecify.annotations.Nullable;
 /// It creates a [StructSymbol] or a [SumTypeSymbol] per declaration and makes its name a top-level name of the
 /// module, then resolves the types of the fields and variants, which may name any type of the module, and finally
 /// checks that no type contains itself and that each fits the limits ([TypeContainment]).
-/// [#declareMethods(FunctionBinder, Map)] then declares the methods, whose signatures may name any type.
+/// [#declareMethods(FunctionBinder, Map)] then declares the methods and operator definitions, whose signatures may
+/// name any type.
 ///
 /// A type that cannot have a layout is **erroneous**: a broken declaration, one without fields or variants, one with
 /// a field whose type has an error, one that contains itself or exceeds a limit, and one that contains an erroneous
@@ -51,6 +54,10 @@ final class TypeDeclarationBinder {
 
     /// The valid types declared, in declaration order.
     private final List<Type> declaredTypes = new ArrayList<>();
+
+    /// The methods and operator definitions of each type declaration, in source order. Only looked up, never
+    /// iterated.
+    private final IdentityHashMap<TypeDeclaration, List<FunctionDeclaration>> memberFunctions = new IdentityHashMap<>();
 
     TypeDeclarationBinder(BindingContext context, String moduleName) {
         this.context = context;
@@ -94,31 +101,59 @@ final class TypeDeclarationBinder {
         }
     }
 
-    /// Declares the methods of every type with `functions`, once [#declare(ModuleSyntax)] has run, and records the
-    /// symbol of each method's declaration in `methodSymbols`, so that its body is bound with the functions'.
-    /// A method named like a field (of a struct), a variant (of a sum type) or an earlier method of its type is
-    /// reported (E0214) and left out of the type, its body still bound; a `toString` that does not give a text form
-    /// is reported (E0268).
+    /// Declares the methods and operator definitions of every type with `functions`, once
+    /// [#declare(ModuleSyntax)] has run, and records the symbol of each one's function in `methodSymbols`, so that
+    /// its body is bound with the functions'. [OperatorDefinitions] declares the operator definitions.
     void declareMethods(FunctionBinder functions, Map<FunctionDeclaration, FunctionSymbol> methodSymbols) {
+        var operatorDefinitions = new OperatorDefinitions(context);
         for (var index = 0; index < declarations.size(); index++) {
+            var declaration = declarations.get(index);
             var symbol = symbols.get(index);
             var selfType = erroneous.contains(symbol) ? BuiltinType.ERROR : symbol.type();
-            var names = memberNamesOf(symbol);
-            var methods = new ArrayList<FunctionSymbol>();
-            for (var declaration : declarations.get(index).methods()) {
-                var method = functions.declareMethod(declaration, symbol, selfType);
-                methodSymbols.put(declaration, method);
-                if (!names.add(declaration.name())) {
-                    context.report(DiagnosticCode.ALREADY_DEFINED, declaration.nameSpan(), declaration.name());
-                    continue;
-                }
-                methods.add(method);
-                if (declaration.name().equals(TO_STRING) && method.signatureKnown() && !givesTextForm(method)) {
-                    context.report(DiagnosticCode.INVALID_TO_STRING, declaration.nameSpan());
-                }
-            }
-            symbol.defineMethods(methods);
+            declareMethodsOf(declaration, symbol, selfType, functions, methodSymbols);
+            var members = new ArrayList<>(declaration.methods());
+            members.addAll(
+                    operatorDefinitions.declare(symbol, selfType, declaration.operators(), functions, methodSymbols));
+            members.sort(Comparator.comparingInt(member -> member.span().start()));
+            memberFunctions.put(declaration, List.copyOf(members));
         }
+    }
+
+    /// Declares the methods of `declaration`, whose symbol is `symbol` and whose `self` has the type `selfType`. A
+    /// method named like a field (of a struct), a variant (of a sum type) or an earlier method of its type is
+    /// reported (E0214) and left out of the type, its body still bound; a `toString` that does not give a text form
+    /// is reported (E0268).
+    private void declareMethodsOf(
+            TypeDeclaration declaration,
+            TypeSymbol symbol,
+            Type selfType,
+            FunctionBinder functions,
+            Map<FunctionDeclaration, FunctionSymbol> methodSymbols) {
+        var names = memberNamesOf(symbol);
+        var methods = new ArrayList<FunctionSymbol>();
+        for (var methodDeclaration : declaration.methods()) {
+            var method = functions.declareMethod(methodDeclaration, symbol, selfType);
+            methodSymbols.put(methodDeclaration, method);
+            if (!names.add(methodDeclaration.name())) {
+                context.report(DiagnosticCode.ALREADY_DEFINED, methodDeclaration.nameSpan(), methodDeclaration.name());
+                continue;
+            }
+            methods.add(method);
+            if (methodDeclaration.name().equals(TO_STRING) && method.signatureKnown() && !givesTextForm(method)) {
+                context.report(DiagnosticCode.INVALID_TO_STRING, methodDeclaration.nameSpan());
+            }
+        }
+        symbol.defineMethods(methods);
+    }
+
+    /// Returns the functions of `declaration`, a type declaration of the module, once
+    /// [#declareMethods(FunctionBinder, Map)] has run: its methods and operator definitions in source order.
+    List<FunctionDeclaration> functionsOf(TypeDeclaration declaration) {
+        var functions = memberFunctions.get(declaration);
+        if (functions == null) {
+            throw new IllegalArgumentException("not a declaration of the module: " + declaration.name());
+        }
+        return functions;
     }
 
     /// Returns the names of the fields of a struct, or of the variants of a sum type, which no method may take.

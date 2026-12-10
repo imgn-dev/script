@@ -75,19 +75,22 @@ final class RuntimeWarmUp {
     /// was redefined goes through its retargeted call site; installation creates the cells and the call site of the
     /// exported function; a variable's initialiser method runs; and a trap raised under script frames builds script
     /// stack frames. A struct module variable, one cell per scalar, is initialised by a method that returns it
-    /// through the return registers and updated field by field, and a function and a method return a struct of
-    /// every register kind, whose result is read (milestone 4 design 10.4). A `match` on a sum type's tags (a
-    /// `tableswitch`), one on sparse `i32` literals and ranges (a `lookupswitch` and comparisons) with a guard
-    /// two paths share, a `match` whose value is a struct, an `if let` with a struct pattern, a `match` on `f32`
-    /// (zeros by `Floats.identical`, NaN, other literals and ranges) and one on `string` literals (a switch on
-    /// their hash codes, with two literals of one hash code) and a range run the code of decision trees (milestone
-    /// 4 design 7.7).
+    /// through the return registers and updated field by field, and a function, a method and an operator definition
+    /// return a struct of every register kind, whose result is read (milestone 4 design 5, 10.4). A `match` on a
+    /// sum type's tags (a `tableswitch`), one on sparse `i32` literals and ranges (a `lookupswitch` and
+    /// comparisons) with a guard two paths share, a `match` whose value is a struct, an `if let` with a struct
+    /// pattern, a `match` on `f32` (zeros by `Floats.identical`, NaN, other literals and ranges) and one on
+    /// `string` literals (a switch on their hash codes, with two literals of one hash code) and a range run the
+    /// code of decision trees (milestone 4 design 7.7).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
                 fn doubled(self) -> Sample {
                     return Sample { count: self.count * 2, ratio: self.ratio, name: self.name, ready: !self.ready };
+                }
+                operator +(self, other: Sample) -> Sample {
+                    return Sample { count: self.count + other.count, ratio: self.ratio, name: other.name, ready: true };
                 }
             }
             var sample = Sample { count: 1, ratio: 0.5, name: "warm", ready: false };
@@ -117,6 +120,7 @@ final class RuntimeWarmUp {
             print("${sample.count} ${sample.name}");
             let doubled = made.doubled();
             print("${doubled.count} ${doubled.ready}");
+            print((made + doubled).count);
             print("${calls} ${ratio} ${ready} ${label} ${game.level}");
             print(maybe == null || maybe != label);
             print(warm.twice(2));

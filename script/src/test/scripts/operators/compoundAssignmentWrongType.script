@@ -1,0 +1,10 @@
+// A compound assignment needs the operator's result to have the place's type.
+struct Meters {
+    value: f32
+    operator *(self, other: Meters) -> f32 {
+        return self.value * other.value;
+    }
+}
+var m = Meters { value: 2.0 };
+m *= m; // expect error E0202: operator '*=' cannot be applied to 'Meters' and 'Meters'
+print(m.value);

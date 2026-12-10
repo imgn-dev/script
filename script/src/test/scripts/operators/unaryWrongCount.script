@@ -1,0 +1,8 @@
+// '-' takes one or two parameters.
+struct Money {
+    cents: i32
+    operator -(self, a: Money, b: Money) -> Money { // expect error E0265: operator '-' takes one or two parameters
+        return self;
+    }
+}
+print(Money { cents: 1 }.cents);

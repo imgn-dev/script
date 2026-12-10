@@ -167,7 +167,8 @@ struct Money {
 ### E0113
 
 `'self' can only be the first parameter of a method or a parameter of an operator`: `self` is the value a method is
-called on, so it is the first parameter of a method, and appears in no other parameter list.
+called on, so it is the first parameter of a method, or one of the parameters of an operator definition (only once),
+and appears in no other parameter list.
 
 ```
 fn describe(self) -> string { return "nothing"; }
@@ -200,7 +201,10 @@ the VM nor a predeclared name. For a path such as `characters.current.MOD`, the 
 There are no implicit conversions. On Java references, only `==` and `!=` apply: between two declared class types of
 which one is assignable to the other (identity), between `string?` and `string` or `string?` (content), and between
 a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opaque values and `name == null` for a
-`name` that cannot be null are this error ([language 6.3](language/06-expressions.md)).
+`name` that cannot be null are this error ([language 6.3](language/06-expressions.md)). On a struct or an enum, `==`
+and `!=` compare two values of one type, and the other operators apply only as the operands' types define them
+(operator definitions): `money * money` without a definition of `*` for two `Money` values is this error. A compound
+assignment `a op= b` is also this error when the operator's result does not have `a`'s type.
 
 ### E0203
 
@@ -306,8 +310,9 @@ let x = print("hi");
 `'x' is already defined in this scope`: a name declared twice in the same block, or by two top-level declarations of a
 module (types, functions, constants and module variables share one namespace), or two members of a struct with the
 same name (its fields and methods share one namespace). The same goes for two variants of a sum type, two fields of
-one variant, and a method named like a variant of its sum type. An inner block may shadow a name, but not the name of
-a type of the module: no local or parameter may be named like one.
+one variant, a method named like a variant of its sum type, and two definitions of one operator with the same
+parameter types (`'operator +' is already defined in this scope`). An inner block may shadow a name, but not the
+name of a type of the module: no local or parameter may be named like one.
 
 ### E0215
 
@@ -749,6 +754,61 @@ since `null` says nothing of its type either.
 ```
 let nothing = None;
 let total = 1 + None;
+```
+
+### E0264
+
+`operator '*' of 'Meters' needs a parameter of type 'Meters'`: an operator definition in a struct or enum body defines
+the operator for its declaring type, so one of its parameters is `self` or a parameter of that type. The other may be
+of any type, which allows both `meters * 2.0` and `2.0 * meters` as two definitions.
+
+```
+struct Meters {
+    value: f32
+    operator *(a: f32, b: f32) -> Meters { return Meters { value: a * b }; }
+}
+```
+
+### E0265
+
+`operator '+' takes two parameters`: the binary operators `+`, `-`, `*`, `/`, `%` and `<` take two parameters, unary
+`-` one; so `-` takes `one or two parameters`, and the others two. Uses of a definition with a wrong count report
+nothing more.
+
+```
+struct Money {
+    cents: i32
+    operator +(self) -> Money { return self; }
+}
+```
+
+### E0266
+
+`operator '<' must return 'bool'`: defining `<` also defines `>`, `<=` and `>=` from it (`a >= b` is `!(a < b)`), so it
+must answer the comparison with a `bool`. Uses of the definition report nothing more.
+
+```
+struct Rank {
+    value: i32
+    operator <(self, other: Rank) -> i32 { return self.value - other.value; }
+}
+```
+
+### E0267
+
+`'m * r' is ambiguous: both 'Meters' and 'Ratio' define it`: an operator is looked for in the types of both operands,
+and here each defines it for these operand types. Remove one of the two definitions, or call a method instead.
+
+```
+struct Meters {
+    value: f32
+    operator *(self, ratio: Ratio) -> Meters { return self; }
+}
+struct Ratio {
+    value: f32
+    operator *(meters: Meters, self) -> Meters { return meters; }
+}
+let m = Meters { value: 2.0 } * Ratio { value: 0.5 };
 ```
 
 ### E0268

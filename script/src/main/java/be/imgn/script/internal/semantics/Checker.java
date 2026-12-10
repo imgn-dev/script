@@ -22,7 +22,7 @@ import java.util.Set;
 /// [InitialisationOrder] checks that no call reads a module variable before its initialiser runs; [BindingContext]
 /// holds what they share.
 ///
-/// The module is checked in six passes (design 2.1): every type is declared, with its fields and methods
+/// The module is checked in six passes (design 2.1): every type is declared, with its fields, methods and operators
 /// ([TypeDeclarationBinder], milestone 4 design 1.1, 1.5); every function is declared; every top-level constant is
 /// declared, and the constants and the fields' defaults are folded on demand ([ConstantResolution], design 3.2,
 /// milestone 4 design 1.8); every module variable is declared; top-level statements and variable declarations are
@@ -70,7 +70,7 @@ public final class Checker {
         }
         var boundStatements = bindTopLevelStatements(module, statements, context);
         var functions = new ArrayList<BoundFunction>();
-        for (var declaration : functionDeclarations(module)) {
+        for (var declaration : functionDeclarations(module, types)) {
             functions.add(functionBinder.bind(declaration, requireNonNull(symbols.get(declaration))));
         }
         InitialisationOrder.check(functions, boundStatements, moduleVariables.variables(), context);
@@ -97,15 +97,15 @@ public final class Checker {
         return roots;
     }
 
-    /// Returns the declarations of the functions and methods of `module`, in source order: a type's methods where the
-    /// type is declared.
-    private static List<FunctionDeclaration> functionDeclarations(ModuleSyntax module) {
+    /// Returns the declarations of the functions, methods and operator definitions of `module`, in source order: a
+    /// type's methods and operators where the type is declared, as `types` declared them.
+    private static List<FunctionDeclaration> functionDeclarations(ModuleSyntax module, TypeDeclarationBinder types) {
         var declarations = new ArrayList<FunctionDeclaration>();
         for (var item : module.items()) {
             if (item instanceof FunctionDeclaration declaration) {
                 declarations.add(declaration);
             } else if (item instanceof TypeDeclaration type) {
-                declarations.addAll(type.methods());
+                declarations.addAll(types.functionsOf(type));
             }
         }
         return declarations;

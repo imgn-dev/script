@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.ScriptStackFrame;
+import be.imgn.script.internal.semantics.OverloadableOperator;
 import java.util.Arrays;
 import java.util.List;
 
@@ -32,6 +33,9 @@ public final class ScriptStacks {
     /// source. It is not an identifier, so no module can have it.
     public static final String SNIPPET_NAME = "<snippet>";
 
+    /// What joins a type's name and its method's in the name of the method's static method.
+    private static final char TYPE_SEPARATOR = '$';
+
     private ScriptStacks() {}
 
     /// Returns the script frames of `stackTrace`, innermost first.
@@ -58,13 +62,22 @@ public final class ScriptStacks {
     }
 
     /// Returns how a frame names the function of the method `methodName`: the module initialiser for its methods, a
-    /// snippet for its method, `T.m` for the method `T$m` of a type's method (milestone 4 design 7.10), and
-    /// otherwise the function the method compiles.
+    /// snippet for its method, `T.m` for the method `T$m` of a type's method, `T.operator *` for the method
+    /// `T$operator$multiply$k` of an operator definition (milestone 4 design 7.10), and otherwise the function the
+    /// method compiles.
     private static String functionNameOf(String methodName) {
         if (isInitializerMethod(methodName)) {
             return INITIALIZER_FUNCTION_NAME;
         }
-        return methodName.equals(SNIPPET_METHOD_NAME) ? SNIPPET_NAME : methodName.replace('$', '.');
+        if (methodName.equals(SNIPPET_METHOD_NAME)) {
+            return SNIPPET_NAME;
+        }
+        var separator = methodName.indexOf(TYPE_SEPARATOR);
+        if (separator < 0) {
+            return methodName;
+        }
+        var member = OverloadableOperator.displayNameOf(methodName.substring(separator + 1));
+        return methodName.substring(0, separator) + "." + member.replace(TYPE_SEPARATOR, '.');
     }
 
     /// Returns whether `methodName` names a method of the module initialiser: `$initialize`, the parts

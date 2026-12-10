@@ -4,7 +4,8 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// A type declared by a module or built into the language, with its methods (milestone 4 design 1.5). Compared by
+/// A type declared by a module or built into the language, with its methods and operator definitions (milestone 4
+/// design 1.5, 5). Compared by
 /// identity, as every declaration is. The name of a type a module declares is a top-level name of the module (design
 /// 1.1, 2.1).
 public sealed interface TypeSymbol extends Symbol permits StructSymbol, SumTypeSymbol {
@@ -32,6 +33,16 @@ public sealed interface TypeSymbol extends Symbol permits StructSymbol, SumTypeS
     ///
     /// @throws IllegalStateException if they are already defined
     void defineMethods(List<FunctionSymbol> definedMethods);
+
+    /// Returns the operator definitions in declaration order, malformed ones included (milestone 4 design 5).
+    ///
+    /// @throws IllegalStateException if they are not defined yet
+    List<OperatorDefinition> operators();
+
+    /// Defines the operator definitions, in declaration order.
+    ///
+    /// @throws IllegalStateException if they are already defined
+    void defineOperators(List<OperatorDefinition> definedOperators);
 
     /// Returns the method named `methodName`, or `null` if there is none.
     default @Nullable FunctionSymbol method(String methodName) {

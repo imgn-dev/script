@@ -1,0 +1,26 @@
+// 'a += b' is 'a = a + b' on a local, a field of one and a module variable; the right operand is evaluated once.
+struct Money {
+    cents: i32
+    operator +(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents };
+    }
+}
+struct Item {
+    name: string, cost: Money
+}
+fn coins(cents: i32) -> Money {
+    print("coins ${cents}");
+    return Money { cents: cents };
+}
+var total = Money { cents: 1 };
+fn run() {
+    var wallet = Money { cents: 10 };
+    wallet += coins(5); // expect: coins 5
+    print(wallet.cents); // expect: 15
+    var item = Item { name: "sword", cost: Money { cents: 100 } };
+    item.cost += coins(20); // expect: coins 20
+    print(item.cost.cents); // expect: 120
+    total += coins(2); // expect: coins 2
+    print(total.cents); // expect: 3
+}
+run();

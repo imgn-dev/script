@@ -1,0 +1,37 @@
+// Defining '<' defines '>', '<=' and '>=' with it; the operands are evaluated left to right in every one.
+struct Rank {
+    value: i32
+    operator <(self, other: Rank) -> bool {
+        print("${self.value} < ${other.value}");
+        return self.value < other.value;
+    }
+}
+fn rank(value: i32) -> Rank {
+    print("rank ${value}");
+    return Rank { value: value };
+}
+print(rank(1) < rank(2));
+// expect: rank 1
+// expect: rank 2
+// expect: 1 < 2
+// expect: true
+print(rank(1) > rank(2));
+// expect: rank 1
+// expect: rank 2
+// expect: 2 < 1
+// expect: false
+print(rank(1) <= rank(2));
+// expect: rank 1
+// expect: rank 2
+// expect: 2 < 1
+// expect: true
+print(rank(1) >= rank(2));
+// expect: rank 1
+// expect: rank 2
+// expect: 1 < 2
+// expect: false
+print(rank(3) <= rank(3));
+// expect: rank 3
+// expect: rank 3
+// expect: 3 < 3
+// expect: true

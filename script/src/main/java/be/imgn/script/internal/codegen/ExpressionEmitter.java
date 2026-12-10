@@ -96,6 +96,8 @@ final class ExpressionEmitter {
             case BoundExpression.HostFunctionCall call -> emitHostFunctionCall(call);
             case BoundExpression.JavaNew construction -> javaEmitter.emitNew(construction);
             case BoundExpression.JavaCall call -> javaEmitter.emitCall(call);
+            case BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
+                throw new IllegalStateException("an operator call is lowered before emission: " + invocation);
         }
     }
 

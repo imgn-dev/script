@@ -1659,8 +1659,9 @@ compound assignment.
 **Classes.**
 
 - `internal.syntax`: `OperatorDeclaration(TokenKind operator, SourceSpan operatorSpan, List<FunctionDeclaration
-  .Parameter> parameters, @Nullable TypeSyntax returnType, Block body, SourceSpan span)` in struct and enum bodies,
-  with the grammar of `docs/language/05-declarations.md` 5.7 (`operator +(self, other: Money) -> Money { ... }`).
+  .Parameter> parameters, @Nullable TypeSyntax returnType, Block body, boolean broken, SourceSpan span)` in struct and
+  enum bodies (amendment 22), with the grammar of `docs/language/05-declarations.md` 5.7 (`operator +(self, other:
+  Money) -> Money { ... }`).
 - `internal.semantics`:
   - `TypeDeclarationBinder`: E0265 for a wrong count (`operator '+' takes two parameters`; `-` takes `one or two
     parameters`; the same for `*`, `/`, `%`, `<` as for `+`); E0264 when no parameter is `self` or of the declaring
@@ -1668,31 +1669,34 @@ compound assignment.
     for two definitions of one operator with the same parameter types; E0113 for a second `self`. An operator is a
     `FunctionSymbol` with the owner, named `T$operator$name$k` (`add`, `subtract`, `multiply`, `divide`, `remainder`,
     `negate`, `less`; `k` its index among the type's operator definitions).
-  - `OperatorResolver` (new): for `a op b` with a struct or sum type operand, the candidates are the definitions of `op`
-    in each operand type's body whose parameter types equal the operand types (assignability only for Java class
-    parameters); one is called, none is E0202, two is E0267 (`'a * b' is ambiguous: both 'Meters' and 'Ratio' define
-    it`, the operator shown with the operands' source text). Unary `-` resolves in its operand's type. `a > b`, `a <=
-    b`, `a >= b` derive from `<` (5), with both operands evaluated left to right (the lowering below). `a op= b` is
-    design 5's compound assignment (below).
+  - `OperatorResolver` (new): for `a op b` with a struct or sum type operand (amendment 22: malformed definitions), the
+    candidates are the definitions of `op` in each operand type's body whose parameter types equal the operand types
+    (assignability only for Java class parameters); one is called, none is E0202, two is E0267 (`'a * b' is ambiguous:
+    both 'Meters' and 'Ratio' define it`, the operator shown with the operands' source text). Unary `-` resolves in its
+    operand's type. `a > b`, `a <= b`, `a >= b` derive from `<` (5), with both operands evaluated left to right (the
+    lowering below). `a op= b` is design 5's compound assignment (below).
   - `BoundExpression.Invocation` gains `OperatorCall(FunctionSymbol operator, BoundExpression left, BoundExpression
     right, boolean swapped, boolean negated, Type type, SourceSpan span)` and `UnaryOperatorCall(FunctionSymbol
     operator, BoundExpression operand, Type type, SourceSpan span)`, created by `OperatorResolver`. `left` and `right`
     stay in source order; `swapped` says that the call takes them as `(right, left)` (`a > b` is `b < a`), `negated`
     that the result is negated (`a >= b` is `!(a < b)`).
   - Compound assignment (design 5): `AssignmentBinder.bindCompound` first tries `OperatorTable.resolveBinary` as today;
-    when the place's type is a struct or sum type, it resolves through `OperatorResolver` instead, and the result type
-    must equal the place's type (otherwise E0202 on the operator, as `bindCompound` reports today: design 5). The four
-    existing compound nodes carry a `BoundBinaryOperator` and stay for scalar operators. For a user operator the bound
-    form is a `BoundStatement.BlockStatement` of a block that (1) stores the receiver the place is reached through, when
-    there is one, into a hidden `let` local, then (2) assigns the place, rewritten to go through that local, the value
-    `OperatorCall(operator, read of the place, v, false, false, type, span)`: the receiver is evaluated once, then the
-    place is read, then `v` is evaluated, as for scalar compound assignment. A place of a type with user operators is a
-    local, a field of one or a module variable (Java fields and globals hold records, whose structs have no operators),
-    so step (1) is empty here; step 23 reuses the form with a `VectorOperation`, and steps 28 and 33 reach the
-    Java-field and global places, where step (1) matters.
+    when the place's or the value's type is a struct or sum type, it resolves through `OperatorResolver` instead, and
+    the result type must equal the place's type (otherwise E0202 on the operator, as `bindCompound` reports today:
+    design 5). The four existing compound nodes carry a `BoundBinaryOperator` and stay for scalar operators. For a user
+    operator the bound form is a `BoundStatement.BlockStatement` of a block that (1) stores the receiver the place is
+    reached through, when there is one, into a hidden `let` local, then (2) assigns the place, rewritten to go through
+    that local, the value `OperatorCall(operator, read of the place, v, false, false, type, span)`: the receiver is
+    evaluated once, then the place is read, then `v` is evaluated, as for scalar compound assignment. A place of a type
+    with user operators is a local, a field of one or a module variable (Java fields and globals hold records, whose
+    structs have no operators), so step (1) is empty there, and the bound form is then the plain assignment, without a
+    block (amendment 22); a field of a Java object whose class a struct's operator takes already builds the block. Step
+    23 reuses the form with a `VectorOperation`, and steps 28 and 33 reach the Java-field and global places of records.
 - `internal.lowering`: an `OperatorCall` becomes a `Call` of the operator; when `swapped`, both operands are first
   stored into hidden locals in source order (a value block), so that they are evaluated left to right, then the call
-  takes them swapped; when `negated`, the call is wrapped in `!`. Compound operands are expanded as for any call.
+  takes them swapped (only the impure scalars are stored, with `ScalarOperands`); when `negated`, the call is wrapped
+  in `!`. Compound operands are expanded as for any call. An operation calling an operator definition is not a call
+  for the statement rule (E0206 as a statement, amendment 22).
 - `ScriptStacks`: `T$operator$multiply$0` shows as `T.operator *`.
 - `RuntimeWarmUp`: the module's struct gains a `+` operator used in the warm-up and deep in the probe.
 
@@ -3191,3 +3195,45 @@ every value form.
       `LowererTest.aStoredResultKeepsItsErrorAndADiscardedOneDropsIt`,
       `ModuleSizeCheckTest.theEstimateCoversTheRealCodeOfMappedCallsAsValues` (stored and compared, `let _`, passed,
       an operand) and `theEstimateCoversTheRealCodeOfAReturnedMappedCall`.
+22. **Operator definitions (step 22).**
+    - **Syntax.** `OperatorDeclaration` also has `broken` (a header with a syntax error keeps the definition, its body
+      still parsed, as for a function) and `abandoned()`, and `asFunction(name)` gives the `FunctionDeclaration` it is
+      declared and bound as. Its `operatorSpan` covers `operator +`. The grammar's `-> type` is required: a missing
+      one is E0102 (`expected '->', found '{'`) and leaves the definition broken; an operator that cannot be defined
+      is E0102 `expected '+', '-', '*', '/', '%' or '<', found '=='`, and the definition is dropped, its body still
+      parsed. `StructDeclaration`, `EnumDeclaration` and `TypeDeclaration` have `operators()` beside `methods()`;
+      `TypeDeclarationBinder.functionsOf` gives a type's methods and operators in source order, which the Checker
+      binds at the type's place.
+    - **Symbols.** `OverloadableOperator` (semantics) names the operators (`add` ... `less`) and gives
+      `functionName(k)` (`operator$add$0`), `calledBy(BinaryOperator)` (`>`, `<=`, `>=` call `less`) and
+      `displayNameOf` (`operator +`), which `FunctionSymbol.displayName()`/`qualifiedName()` (`Money.operator +`) and
+      `ScriptStacks` use. A type holds `OperatorDefinition(OverloadableOperator, FunctionSymbol)`s
+      (`TypeSymbol.operators()`, `defineOperators`). `OperatorDefinitions` declares them through
+      `FunctionBinder.declareOperator` (self in any position, once) and reports E0265, E0264, E0266 (on the return
+      type) and E0214 (`'operator +' is already defined in this scope`, on `operator +`). A **malformed** definition
+      (those errors, a type with an error in its signature, a broken header) stays among the type's definitions with
+      an unknown signature; an operation that finds no candidate but meets a malformed definition of its operator in
+      an operand's type reports nothing more. E0222 (`function 'operator +' must return ...`) names an operator so.
+    - **Resolution** (`OperatorResolver`) runs whenever either operand's type is a struct or sum type (a Java class
+      or scalar may be the other operand). E0267 quotes the operands' source text joined by the operator with single
+      spaces (`'m * r'`), read through `BindingContext.sourceText` (`DiagnosticBag.textOf`). An undefined unary `-`
+      on a struct keeps M3's E0203.
+    - **Statement rule.** An operation that calls an operator definition is written as an operation, not a call, so
+      as a discarded value it is E0206 like `1 + 2;` (`operators/operationAsStatement`).
+    - **Compound assignment** resolves through `OperatorResolver` when the place's or the value's type is a struct or
+      sum type; the result must equal the place's read type and be assignable to the place. The bound form is the
+      plain assignment of the `OperatorCall` (no block) for a local, a struct field, a module or global variable and
+      a static Java field; the block with a hidden receiver (`LocalKind.HIDDEN`, named `receiver`) is built for an
+      instance Java field, already reachable: a Java-class field with a struct's operator that takes that class
+      (`operators/compoundAssignmentOfJavaField`).
+    - **Calls.** `CallGraph.calledFunction` counts operator calls as calls, for `InitialisationOrder` (E0239).
+    - **Lowering.** A non-swapped `OperatorCall` becomes `Call(operator, [left, right])`, lowered or expanded as any
+      call (`ScalarExpansion.callOf`); a swapped one gathers the scalars of `left`, then `right`, with
+      `ScalarOperands`, stores the impure ones in hidden locals, and passes them swapped; a negated one is wrapped in
+      `!`. A `UnaryOperatorCall` becomes a `Call`. No operator node reaches the spiller or the emitter.
+    - **Bug fixed.** A second `self` (in a method or an operator) was reported E0113 and again E0214 as a duplicate
+      parameter; it is now only E0113 (`structs/selfTwiceInMethod`).
+    - **Tests beyond the step's list.** `ParserTest` (shapes, spans, an undefinable operator, a missing `->`, a broken
+      header), `CheckerTest` (definitions as functions, resolution, compound assignment), `LoweringInvariantTest`
+      (operands that cannot complete, swapped and negated), scripts `operators/compoundAssignmentOfJavaField`,
+      `operators/operationAsStatement`, `structs/selfTwiceInMethod`.

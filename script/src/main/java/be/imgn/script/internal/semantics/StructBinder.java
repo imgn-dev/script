@@ -272,13 +272,20 @@ final class StructBinder {
 
     /// Binds `left op right` where an operand is a value of a struct, a sum type, an `Option` or a `Result`: `==` and
     /// `!=` on two values of one type compare them field by field (design 1.3, 2.3, 3.7: `()` is always equal to
-    /// itself); any other operator, or operand types, is reported (E0202).
+    /// itself); any other operator calls the definition one of their types gives it (design 5), and is reported
+    /// (E0202) when neither type defines it for these operands.
     BoundExpression bindOperation(Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
         var operator = binary.operator();
         var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;
         if (isEquality && left.type().equals(right.type())) {
             var negated = operator == BinaryOperator.NOT_EQUAL;
             return new BoundExpression.CompoundEquality(left, right, negated, binary.span());
+        }
+        var operationText =
+                context.sourceText(left.span()) + " " + operator.text() + " " + context.sourceText(right.span());
+        var call = expressions.operators().resolveBinary(operator, left, right, operationText, binary.span());
+        if (call != null) {
+            return call;
         }
         context.report(
                 DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,

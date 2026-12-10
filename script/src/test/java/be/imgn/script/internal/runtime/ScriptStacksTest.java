@@ -126,4 +126,31 @@ class ScriptStacksTest {
                         new ScriptStackFrame("money", "money.script", "total", 7),
                         new ScriptStackFrame("money", "money.script", "<module initialiser>", 8));
     }
+
+    /// An operator definition of a type `T` is the static method `T$operator$name$k`, whose frame names it
+    /// `T.operator /` (milestone 4 design 7.10).
+    @Test
+    void aTrapInAnOperatorShowsTheOperatorThroughItsType() {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                struct Money {
+                    cents: i32
+                    operator +(self, other: Money) -> Money { return other; }
+                    operator /(self, parts: i32) -> Money {
+                        return Money { cents: self.cents / parts };
+                    }
+                }
+                fn share(m: Money) -> Money { return m / 0; }
+                print(share(Money { cents: 250 }).cents);
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("money.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("money", "money.script", "Money.operator /", 5),
+                        new ScriptStackFrame("money", "money.script", "share", 8),
+                        new ScriptStackFrame("money", "money.script", "<module initialiser>", 9));
+    }
 }

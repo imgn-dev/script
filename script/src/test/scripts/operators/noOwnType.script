@@ -1,0 +1,8 @@
+// An operator needs a parameter of its declaring type.
+struct Meters {
+    value: f32
+    operator *(a: f32, b: f32) -> Meters { // expect error E0264: operator '*' of 'Meters' needs a parameter of type 'Meters'
+        return Meters { value: a * b };
+    }
+}
+print(Meters { value: 1.0 }.value);

@@ -32,6 +32,11 @@ public final class DiagnosticBag {
         this.sourceText = sourceText;
     }
 
+    /// Returns the text of the source that `span` covers, as diagnostics quote it.
+    public String textOf(SourceSpan span) {
+        return sourceText.text().substring(span.start(), span.end());
+    }
+
     public void report(DiagnosticCode code, SourceSpan span, Object... messageArguments) {
         int count;
         int maximum;

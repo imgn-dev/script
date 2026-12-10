@@ -419,6 +419,123 @@ class CheckerTest {
         assertThat(call.arguments()).singleElement().isInstanceOf(BoundExpression.LocalRead.class);
     }
 
+    /// An operator definition is a function of its type, named for its operator and its index among the type's
+    /// definitions (milestone 4 design 5, 7.10), bound in source order with the methods.
+    @Test
+    void operatorDefinitionsAreFunctionsOfTheirType() {
+        var module = check("""
+                struct Meters {
+                    value: f32
+                    operator *(self, factor: f32) -> Meters { return self; }
+                    fn half(self) -> f32 { return self.value / 2.0; }
+                    operator *(factor: f32, self) -> Meters { return self; }
+                    operator -(self) -> Meters { return self; }
+                    operator <(self, other: Meters) -> bool { return self.value < other.value; }
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions())
+                .extracting(function -> function.symbol().name())
+                .containsExactly(
+                        "operator$multiply$0", "half", "operator$multiply$1", "operator$negate$2", "operator$less$3");
+        assertThat(module.functions())
+                .extracting(function -> function.symbol().qualifiedName())
+                .containsExactly(
+                        "Meters.operator *",
+                        "Meters.half",
+                        "Meters.operator *",
+                        "Meters.operator -",
+                        "Meters.operator <");
+        var meters = (StructType) module.functions().getFirst().symbol().returnType();
+        assertThat(meters.symbol().operators())
+                .extracting(OperatorDefinition::operator)
+                .containsExactly(
+                        OverloadableOperator.MULTIPLY,
+                        OverloadableOperator.MULTIPLY,
+                        OverloadableOperator.NEGATE,
+                        OverloadableOperator.LESS);
+        assertThat(module.functions().get(2).symbol().parameterTypes()).containsExactly(BuiltinType.F32, meters);
+        assertThat(meters.symbol().methods()).extracting(FunctionSymbol::name).containsExactly("half");
+    }
+
+    /// An operation on a struct calls the definition whose parameter types are the operands' types, in either
+    /// operand's type; the derived comparisons call `<` with their operands swapped or the result negated.
+    @Test
+    void operationsResolveToTheDefinitionOfTheirOperandTypes() {
+        var module = check("""
+                struct Meters {
+                    value: f32
+                    operator *(self, factor: f32) -> Meters { return self; }
+                    operator <(self, other: Meters) -> bool { return true; }
+                }
+                struct Ratio {
+                    value: f32
+                    operator *(meters: Meters, self) -> f32 { return self.value; }
+                    operator -(self) -> Ratio { return self; }
+                }
+                fn f(m: Meters, r: Ratio) {
+                    let scaled = m * 2.0;
+                    let ratio = m * r;
+                    let less = m < m;
+                    let greater = m > m;
+                    let atMost = m <= m;
+                    let atLeast = m >= m;
+                    let negated = -r;
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var symbols = module.functions().stream().map(BoundFunction::symbol).toList();
+        var initializers = module.functions().getLast().body().statements().stream()
+                .map(statement -> ((BoundStatement.VariableDeclaration) statement).initializer())
+                .toList();
+        var scaled = (BoundExpression.OperatorCall) initializers.get(0);
+        assertThat(scaled.operator()).isSameAs(symbols.get(0));
+        assertThat(scaled.type().displayName()).isEqualTo("Meters");
+        var ratio = (BoundExpression.OperatorCall) initializers.get(1);
+        assertThat(ratio.operator()).isSameAs(symbols.get(2));
+        assertThat(ratio.type()).isEqualTo(BuiltinType.F32);
+        assertThat(initializers.subList(2, 6))
+                .extracting(
+                        call -> ((BoundExpression.OperatorCall) call).swapped(),
+                        call -> ((BoundExpression.OperatorCall) call).negated(),
+                        BoundExpression::type)
+                .containsExactly(
+                        tuple(false, false, BuiltinType.BOOL),
+                        tuple(true, false, BuiltinType.BOOL),
+                        tuple(true, true, BuiltinType.BOOL),
+                        tuple(false, true, BuiltinType.BOOL));
+        var negated = (BoundExpression.UnaryOperatorCall) initializers.get(6);
+        assertThat(negated.operator()).isSameAs(symbols.get(3));
+    }
+
+    /// `a op= b` with an operator definition is `a = a op b`.
+    @Test
+    void aCompoundAssignmentWithAnOperatorDefinitionStoresItsCall() {
+        var module = check("""
+                struct Money {
+                    cents: i32
+                    operator +(self, other: Money) -> Money { return other; }
+                }
+                fn f(m: Money) {
+                    var total = m;
+                    total += m;
+                }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var assignment = (BoundStatement.Assignment)
+                module.functions().getLast().body().statements().get(1);
+        var call = (BoundExpression.OperatorCall) assignment.value();
+        assertThat(call.operator()).isSameAs(module.functions().getFirst().symbol());
+        assertThat(call.left())
+                .isInstanceOfSatisfying(
+                        BoundExpression.LocalRead.class,
+                        read -> assertThat(read.variable()).isSameAs(assignment.variable()));
+        assertThat(call.swapped()).isFalse();
+    }
+
     /// Constants and defaults are folded on demand, so their order in the source does not matter, as long as
     /// top-level code uses a constant only after its declaration.
     @Test

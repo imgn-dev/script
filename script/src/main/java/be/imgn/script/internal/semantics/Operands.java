@@ -10,7 +10,8 @@ public final class Operands {
 
     private Operands() {}
 
-    /// Returns the operands of `invocation`: the receiver of a Java method call, if it has one, then the arguments.
+    /// Returns the operands of `invocation`: the receiver of a Java method call, if it has one, then the arguments;
+    /// the operands of an operator definition's call in source order, whichever order the call takes them in.
     public static List<BoundExpression> of(BoundExpression.Invocation invocation) {
         return switch (invocation) {
             case BoundExpression.Print print -> List.of(print.argument());
@@ -19,6 +20,8 @@ public final class Operands {
             case BoundExpression.HostFunctionCall call -> call.arguments();
             case BoundExpression.JavaNew construction -> construction.arguments();
             case BoundExpression.JavaCall call -> javaCallOperands(call);
+            case BoundExpression.OperatorCall call -> List.of(call.left(), call.right());
+            case BoundExpression.UnaryOperatorCall call -> List.of(call.operand());
         };
     }
 

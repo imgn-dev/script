@@ -25,8 +25,10 @@ import be.imgn.script.internal.syntax.Statement.VariableDeclaration;
 import be.imgn.script.internal.syntax.Statement.WhileStatement;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -43,6 +45,14 @@ public final class Parser {
     private static final Map<TokenKind, AssignmentOperator> ASSIGNMENT_OPERATORS_BY_TOKEN = Arrays.stream(
                     AssignmentOperator.values())
             .collect(Collectors.toUnmodifiableMap(AssignmentOperator::tokenKind, Function.identity()));
+
+    /// The operators a type may define (milestone 4 design 5); the binder tells binary `-` from unary `-` by the
+    /// number of parameters.
+    private static final Set<TokenKind> DEFINABLE_OPERATORS = EnumSet.of(
+            TokenKind.PLUS, TokenKind.MINUS, TokenKind.STAR, TokenKind.SLASH, TokenKind.PERCENT, TokenKind.LESS);
+
+    /// How E0102 names what may follow `operator`.
+    private static final String DEFINABLE_OPERATORS_DESCRIPTION = "'+', '-', '*', '/', '%' or '<'";
 
     private final SourceText source;
     private final TokenStream tokens;
@@ -156,7 +166,8 @@ public final class Parser {
             }
             var fields = new ArrayList<FieldDeclaration>();
             var methods = new ArrayList<FunctionDeclaration>();
-            var end = parseTypeBody(() -> parseFields(fields), methods);
+            var operators = new ArrayList<OperatorDeclaration>();
+            var end = parseTypeBody(() -> parseFields(fields), methods, operators);
             var broken = tokens.statementHasError();
             if (!broken && fields.isEmpty()) {
                 tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "field");
@@ -166,6 +177,7 @@ public final class Parser {
                     name.span(),
                     fields,
                     methods,
+                    operators,
                     broken,
                     keyword.span().to(end));
         } finally {
@@ -186,7 +198,8 @@ public final class Parser {
             }
             var variants = new ArrayList<VariantDeclaration>();
             var methods = new ArrayList<FunctionDeclaration>();
-            var end = parseTypeBody(() -> parseVariants(variants), methods);
+            var operators = new ArrayList<OperatorDeclaration>();
+            var end = parseTypeBody(() -> parseVariants(variants), methods, operators);
             var broken = tokens.statementHasError();
             if (!broken && variants.isEmpty()) {
                 tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "variant");
@@ -196,6 +209,7 @@ public final class Parser {
                     name.span(),
                     variants,
                     methods,
+                    operators,
                     broken,
                     keyword.span().to(end));
         } finally {
@@ -215,12 +229,14 @@ public final class Parser {
         return tokens.advance();
     }
 
-    /// Parses the body of a type declaration, `{ members fn method(self) { ... } ... }`: its members with
-    /// `parseMembers` (a struct's fields or a sum type's variants), then its methods (milestone 4 design 1.5),
-    /// adding them to `methods`; returns the span of the body's last token. After a syntax error, which the caller
-    /// sees in the statement state, the rest of the body is skipped; a method reports its own errors and is kept as
-    /// [#parseFunction()] keeps a function.
-    private SourceSpan parseTypeBody(Runnable parseMembers, List<FunctionDeclaration> methods) {
+    /// Parses the body of a type declaration, `{ members fn method(self) { ... } operator +(...) -> T { ... } }`:
+    /// its members with `parseMembers` (a struct's fields or a sum type's variants), then its methods and
+    /// operator definitions (milestone 4 design 1.5, 5), adding them to `methods` and `operators`; returns the span
+    /// of the body's last token. After a syntax error, which the caller sees in the statement state, the rest of
+    /// the body is skipped; a method or an operator reports its own errors and is kept as [#parseFunction()] keeps
+    /// a function.
+    private SourceSpan parseTypeBody(
+            Runnable parseMembers, List<FunctionDeclaration> methods, List<OperatorDeclaration> operators) {
         if (!tokens.at(TokenKind.LEFT_BRACE)) {
             tokens.reportExpected(TokenKind.LEFT_BRACE);
             tokens.skipBracedDeclaration();
@@ -229,7 +245,7 @@ public final class Parser {
         tokens.advance();
         parseMembers.run();
         if (!tokens.statementHasError()) {
-            parseMethods(methods);
+            parseMethodsAndOperators(methods, operators);
         }
         if (!tokens.statementHasError() && tokens.at(TokenKind.RIGHT_BRACE)) {
             return tokens.advance().span();
@@ -243,11 +259,12 @@ public final class Parser {
         return tokens.previous().span();
     }
 
-    /// Returns whether the parser stands at the end of the members of a type body: its `}`, its first method, or
-    /// the end of the text.
+    /// Returns whether the parser stands at the end of the members of a type body: its `}`, its first method or
+    /// operator definition, or the end of the text.
     private boolean atEndOfMembers() {
         return tokens.at(TokenKind.RIGHT_BRACE)
                 || tokens.at(TokenKind.FN_KEYWORD)
+                || tokens.at(TokenKind.OPERATOR_KEYWORD)
                 || tokens.at(TokenKind.END_OF_FILE)
                 || tokens.abandoned();
     }
@@ -366,16 +383,89 @@ public final class Parser {
         return true;
     }
 
-    /// Parses the methods of a struct body: functions, each with its own error state, so that an error in one
-    /// leaves the struct and the other methods intact. A `fn` in the first column of a line is not a method but the
-    /// next top-level function, after a struct missing its `}`, as it ends a block missing its `}`.
-    private void parseMethods(List<FunctionDeclaration> methods) {
-        while (tokens.at(TokenKind.FN_KEYWORD) && !tokens.atDeclarationInFirstColumn() && !tokens.abandoned()) {
-            var method = parseFunction();
-            if (method != null) {
-                methods.add(method);
+    /// Parses the methods and operator definitions of a type body, each with its own error state, so that an error
+    /// in one leaves the type and the others intact. A `fn` in the first column of a line is not a method but the
+    /// next top-level function, after a type missing its `}`, as it ends a block missing its `}`.
+    private void parseMethodsAndOperators(List<FunctionDeclaration> methods, List<OperatorDeclaration> operators) {
+        while (atMethodOrOperator()) {
+            if (tokens.at(TokenKind.OPERATOR_KEYWORD)) {
+                var operator = parseOperator();
+                if (operator != null) {
+                    operators.add(operator);
+                }
+            } else {
+                var method = parseFunction();
+                if (method != null) {
+                    methods.add(method);
+                }
             }
         }
+    }
+
+    private boolean atMethodOrOperator() {
+        if (tokens.abandoned()) {
+            return false;
+        }
+        var atMethod = tokens.at(TokenKind.FN_KEYWORD) && !tokens.atDeclarationInFirstColumn();
+        return atMethod || tokens.at(TokenKind.OPERATOR_KEYWORD);
+    }
+
+    /// Parses an operator definition, `operator +(self, other: Money) -> Money { ... }` (milestone 4 design 5), with
+    /// its own error state. A header with a syntax error after the operator keeps the definition, marked as broken,
+    /// as [#parseFunction()] keeps a function; a definition of an operator that cannot be defined is dropped, its
+    /// body still parsed.
+    private @Nullable OperatorDeclaration parseOperator() {
+        var enclosingState = tokens.beginStatement();
+        try {
+            var keyword = tokens.advance();
+            var operator = tokens.current();
+            var definable = DEFINABLE_OPERATORS.contains(operator.kind());
+            if (definable) {
+                tokens.advance();
+            } else {
+                tokens.report(
+                        DiagnosticCode.EXPECTED_TOKEN,
+                        SourceSpan.emptyAt(keyword.span().end()),
+                        DEFINABLE_OPERATORS_DESCRIPTION,
+                        operator.describe());
+            }
+            var parameters = definable ? parseParameters() : List.<Parameter>of();
+            TypeSyntax returnType = null;
+            if (!tokens.statementHasError() && tokens.expect(TokenKind.ARROW).kind() == TokenKind.ARROW) {
+                returnType = parseType();
+            }
+            var broken = tokens.statementHasError();
+            var body = parseBodyAfterHeader(broken);
+            if (!definable) {
+                return null;
+            }
+            return new OperatorDeclaration(
+                    operator.kind(),
+                    keyword.span().to(operator.span()),
+                    parameters,
+                    returnType,
+                    body,
+                    broken,
+                    keyword.span().to(body.span()));
+        } finally {
+            tokens.endStatement(enclosingState);
+        }
+    }
+
+    /// Parses the body of a function or operator after its header, `broken` when the header had a syntax error:
+    /// parsing then resumes at the body's `{`, or at the next line that starts a declaration, which leaves the body
+    /// empty (design 8.2). The body's own errors are reported whatever happened in the header.
+    private Block parseBodyAfterHeader(boolean broken) {
+        if (broken) {
+            tokens.skipToFunctionBody();
+        }
+        tokens.clearStatementError();
+        return broken && !tokens.at(TokenKind.LEFT_BRACE)
+                ? new Block(
+                        List.of(),
+                        null,
+                        SourceSpan.emptyAt(tokens.previous().span().end()))
+                : parseBlock();
     }
 
     /// Parses `name: type`, optionally followed by `= default`; returns `null` after a syntax error.
@@ -423,17 +513,7 @@ public final class Parser {
                 returnType = parseType();
             }
             var broken = tokens.statementHasError();
-            if (broken) {
-                tokens.skipToFunctionBody();
-            }
-            // The body's own errors are reported whatever happened in the header.
-            tokens.clearStatementError();
-            var body = broken && !tokens.at(TokenKind.LEFT_BRACE)
-                    ? new Block(
-                            List.of(),
-                            null,
-                            SourceSpan.emptyAt(tokens.previous().span().end()))
-                    : parseBlock();
+            var body = parseBodyAfterHeader(broken);
             if (name.kind() != TokenKind.IDENTIFIER) {
                 return null;
             }

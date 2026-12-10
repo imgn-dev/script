@@ -171,6 +171,11 @@ final class BindingContext {
         diagnostics.report(code, span, arguments);
     }
 
+    /// Returns the source text `span` covers, for a diagnostic that quotes it.
+    String sourceText(SourceSpan span) {
+        return diagnostics.textOf(span);
+    }
+
     /// Reports that `place` cannot be assigned because it is what `description` says: `cannot assign to 'x' because
     /// it is a 'let' variable` (E0216).
     void reportNotAssignable(SourceSpan span, String place, String description) {

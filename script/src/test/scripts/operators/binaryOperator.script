@@ -1,0 +1,27 @@
+// A struct defines the binary operators '+', '-', '*', '/' and '%'; 'a op b' calls the definition.
+struct Money {
+    cents: i32
+    operator +(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents };
+    }
+    operator -(self, other: Money) -> Money {
+        return Money { cents: self.cents - other.cents };
+    }
+    operator *(self, factor: i32) -> Money {
+        return Money { cents: self.cents * factor };
+    }
+    operator /(self, parts: i32) -> Money {
+        return Money { cents: self.cents / parts };
+    }
+    operator %(self, parts: i32) -> i32 {
+        return self.cents % parts;
+    }
+}
+let a = Money { cents: 250 };
+let b = Money { cents: 175 };
+print((a + b).cents); // expect: 425
+print((a - b).cents); // expect: 75
+print((a * 3).cents); // expect: 750
+print((a / 3).cents); // expect: 83
+print(a % 3); // expect: 1
+print((a + b * 2 - a).cents); // expect: 350

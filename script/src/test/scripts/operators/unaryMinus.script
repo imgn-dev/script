@@ -1,0 +1,14 @@
+// Unary '-' is a definition of '-' with one parameter, beside binary '-'.
+struct Meters {
+    value: f32
+    operator -(self) -> Meters {
+        return Meters { value: -self.value };
+    }
+    operator -(self, other: Meters) -> Meters {
+        return Meters { value: self.value - other.value };
+    }
+}
+let m = Meters { value: 2.5 };
+print((-m).value); // expect: -2.5
+print((m - -m).value); // expect: 5.0
+print((-(-m)).value); // expect: 2.5

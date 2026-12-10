@@ -23,7 +23,9 @@ import be.imgn.script.internal.syntax.Expression.ParenthesizedExpression;
 import be.imgn.script.internal.syntax.Expression.RangeExpression;
 import be.imgn.script.internal.syntax.Expression.StringLiteral;
 import be.imgn.script.internal.syntax.Expression.UnaryExpression;
+import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /// Prints syntax fully parenthesised, so that tests can state the tree a parse must produce in one line.
@@ -125,6 +127,24 @@ final class SyntaxPrinter {
                 + (returnType == null ? "" : " -> " + printType(returnType))
                 + (function.broken() ? " <broken>" : "")
                 + " " + print(function.body());
+    }
+
+    private static String printOperator(OperatorDeclaration operator) {
+        var parameters = operator.parameters().stream()
+                .map(SyntaxPrinter::printParameter)
+                .collect(Collectors.joining(", "));
+        var returnType = operator.returnType();
+        return "operator " + operator.symbol() + "(" + parameters + ")"
+                + (returnType == null ? "" : " -> " + printType(returnType))
+                + (operator.broken() ? " <broken>" : "")
+                + " " + print(operator.body());
+    }
+
+    /// Prints the methods and operator definitions of a type, each after a space.
+    private static String printMembers(List<FunctionDeclaration> methods, List<OperatorDeclaration> operators) {
+        var members = methods.stream().map(method -> " " + printFunction(method));
+        var definitions = operators.stream().map(operator -> " " + printOperator(operator));
+        return Stream.concat(members, definitions).collect(Collectors.joining());
     }
 
     private static String printParameter(FunctionDeclaration.Parameter parameter) {
@@ -261,18 +281,14 @@ final class SyntaxPrinter {
 
     private static String printStruct(StructDeclaration struct) {
         var fields = struct.fields().stream().map(SyntaxPrinter::printField).collect(Collectors.joining(", "));
-        var methods = struct.methods().stream()
-                .map(method -> " " + printFunction(method))
-                .collect(Collectors.joining());
+        var methods = printMembers(struct.methods(), struct.operators());
         return "struct " + struct.name() + " {" + fields + methods + "}" + (struct.broken() ? " <broken>" : "");
     }
 
     private static String printEnum(EnumDeclaration declaration) {
         var variants =
                 declaration.variants().stream().map(SyntaxPrinter::printVariant).collect(Collectors.joining(", "));
-        var methods = declaration.methods().stream()
-                .map(method -> " " + printFunction(method))
-                .collect(Collectors.joining());
+        var methods = printMembers(declaration.methods(), declaration.operators());
         return "enum " + declaration.name() + " {" + variants + methods + "}"
                 + (declaration.broken() ? " <broken>" : "");
     }

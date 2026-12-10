@@ -9,7 +9,8 @@ import org.jspecify.annotations.Nullable;
 /// expression of a block used as a statement, and the body of an arm of a `match` or a branch of an `if` used as a
 /// statement. Only a call (`new` included), a block, an `if` or a `match` may stand there; blocks, `if`s and
 /// `match`es are bound as statements, whose own parts follow the rule. Anything else is unused (E0206),
-/// constructions included. A call whose value is a `Result` must not be discarded (E0248): a mapped exception, or a
+/// constructions included, and operations that call an operator definition (milestone 4 design 5), which are written
+/// as operations. A call whose value is a `Result` must not be discarded (E0248): a mapped exception, or a
 /// script function's error, is an expected failure that the script must handle. A call whose value only contains a
 /// `Result`, such as a struct with a `Result` field, is not reported: what it holds is the callee's data.
 final class StatementRule {
@@ -22,13 +23,19 @@ final class StatementRule {
         if (value.type().isError()) {
             return null;
         }
-        if (!(value instanceof BoundExpression.Invocation call)) {
+        if (!(value instanceof BoundExpression.Invocation call) || isOperatorCall(value)) {
             return new Violation(DiagnosticCode.UNUSED_EXPRESSION, value.span(), List.of());
         }
         if (!(value.type() instanceof ResultType result)) {
             return null;
         }
         return new Violation(DiagnosticCode.RESULT_DISCARDED, value.span(), discardedResultArguments(call, result));
+    }
+
+    /// Returns whether `value` is an operation that calls an operator definition (milestone 4 design 5): it is
+    /// written as an operation, and a discarded operation is unused, whatever it calls.
+    private static boolean isOperatorCall(BoundExpression value) {
+        return value instanceof BoundExpression.OperatorCall || value instanceof BoundExpression.UnaryOperatorCall;
     }
 
     /// Returns the arguments of E0248 for `call`, whose value is `result`: the callee's name, then the exception
@@ -51,6 +58,10 @@ final class StatementRule {
             case BoundExpression.JavaCall javaCall -> javaCall.method().name();
             case BoundExpression.JavaNew construction -> MappedCalls.displayName(construction.constructor());
             case BoundExpression.Print _ -> "print";
+            case BoundExpression.OperatorCall operatorCall ->
+                operatorCall.operator().qualifiedName();
+            case BoundExpression.UnaryOperatorCall operatorCall ->
+                operatorCall.operator().qualifiedName();
         };
     }
 

@@ -75,6 +75,9 @@ final class AssignmentBinder {
                     kind.conversionForms());
             return target.store(new BoundExpression.ErrorExpression(value.span()), assignment.span());
         }
+        if (TypeSymbol.of(targetType) != null || TypeSymbol.of(value.type()) != null) {
+            return bindDefinedCompound(assignment, binaryOperator, target, value);
+        }
         var operator = targetType.isError() || value.type().isError()
                 ? null
                 : OperatorTable.resolveBinary(binaryOperator, targetType, value.type());
@@ -91,6 +94,51 @@ final class AssignmentBinder {
             return target.store(new BoundExpression.ErrorExpression(value.span()), assignment.span());
         }
         return target.compoundStore(operator.operator(), value, assignment.operatorSpan(), assignment.span());
+    }
+
+    /// Binds `target op= value` where the place or the value is a struct or a sum type: `target = target op value`
+    /// with the operator that one of their types defines (milestone 4 design 5), whose result must have the place's
+    /// type (E0202 otherwise, as for an operator of the language). The place is read through what it is reached
+    /// by, evaluated once ([AssignmentTarget#definedOperatorStore]).
+    private BoundStatement bindDefinedCompound(
+            Statement.Assignment assignment,
+            BinaryOperator binaryOperator,
+            AssignmentTarget target,
+            BoundExpression value) {
+        var targetType = target.operandType();
+        var called = OverloadableOperator.calledBy(binaryOperator);
+        var lookup = called == null
+                ? new OperatorResolver.Lookup(List.of(), false)
+                : OperatorResolver.lookUp(called, List.of(targetType, value.type()));
+        var erroneous = new BoundExpression.ErrorExpression(value.span());
+        if (lookup.candidates().isEmpty() && lookup.malformed()) {
+            return target.store(erroneous, assignment.span());
+        }
+        FunctionSymbol function = null;
+        if (!lookup.candidates().isEmpty()) {
+            var operationText = context.sourceText(assignment.target().span()) + " "
+                    + assignment.operator().text() + " " + context.sourceText(value.span());
+            function = expressions.operators().single(lookup, operationText, assignment.span());
+            if (function == null) {
+                return target.store(erroneous, assignment.span());
+            }
+        }
+        if (function == null || !fits(function.returnType(), target)) {
+            context.report(
+                    DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
+                    assignment.operatorSpan(),
+                    assignment.operator().text(),
+                    targetType.displayName(),
+                    value.type().displayName());
+            return target.store(erroneous, assignment.span());
+        }
+        return target.definedOperatorStore(function, value, assignment.target().span(), assignment.span());
+    }
+
+    /// Returns whether a result of type `resultType` can be stored back into `target`: it has the type the place
+    /// is read with, and the place accepts it.
+    private static boolean fits(Type resultType, AssignmentTarget target) {
+        return resultType.equals(target.operandType()) && Assignability.isAssignable(resultType, target.type());
     }
 
     /// Returns the variable `target` names if it can be assigned, or `null` after reporting why it cannot. The parser
@@ -259,6 +307,18 @@ final class AssignmentBinder {
         /// Returns `variable op= value;`.
         BoundStatement compoundStore(
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span);
+
+        /// Returns `variable = variable op value;` for `operator`, an operator definition of a struct or sum type
+        /// (milestone 4 design 5): what the place is reached through is evaluated once, then the place,
+        /// written at `placeSpan`, is read, then `value` is evaluated.
+        BoundStatement definedOperatorStore(
+                FunctionSymbol operator, BoundExpression value, SourceSpan placeSpan, SourceSpan span);
+
+        /// Returns `read op value`, a call of `operator`.
+        static BoundExpression operatorCall(
+                FunctionSymbol operator, BoundExpression read, BoundExpression value, SourceSpan span) {
+            return new BoundExpression.OperatorCall(operator, read, value, false, false, operator.returnType(), span);
+        }
     }
 
     private record LocalTarget(LocalVariable variable) implements AssignmentTarget {
@@ -277,6 +337,14 @@ final class AssignmentBinder {
         public BoundStatement compoundStore(
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
             return new BoundStatement.CompoundAssignment(variable, operator, value, operatorSpan, span);
+        }
+
+        @Override
+        public BoundStatement definedOperatorStore(
+                FunctionSymbol operator, BoundExpression value, SourceSpan placeSpan, SourceSpan span) {
+            var read = new BoundExpression.LocalRead(variable, placeSpan);
+            var call = AssignmentTarget.operatorCall(operator, read, value, span);
+            return new BoundStatement.Assignment(variable, call, span);
         }
     }
 
@@ -297,6 +365,14 @@ final class AssignmentBinder {
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
             return new BoundStatement.GlobalVariableCompoundAssignment(
                     place.path(), place.signature(), operator, value, operatorSpan, span);
+        }
+
+        @Override
+        public BoundStatement definedOperatorStore(
+                FunctionSymbol operator, BoundExpression value, SourceSpan placeSpan, SourceSpan span) {
+            var read = new BoundExpression.GlobalVariableRead(place.path(), place.signature(), placeSpan);
+            var call = AssignmentTarget.operatorCall(operator, read, value, span);
+            return new BoundStatement.GlobalVariableAssignment(place.path(), place.signature(), call, span);
         }
     }
 
@@ -326,6 +402,28 @@ final class AssignmentBinder {
             return new BoundStatement.JavaFieldCompoundAssignment(
                     place.field(), place.receiver(), operator, value, operatorSpan, span);
         }
+
+        /// A field of an object is read and written through a hidden variable that holds the object, evaluated
+        /// once: `{ receiver = r; receiver.f = receiver.f op value; }`.
+        @Override
+        public BoundStatement definedOperatorStore(
+                FunctionSymbol operator, BoundExpression value, SourceSpan placeSpan, SourceSpan span) {
+            var field = place.field();
+            var receiver = place.receiver();
+            if (receiver == null) {
+                var read = new BoundExpression.JavaFieldRead(field, null, placeSpan);
+                var call = AssignmentTarget.operatorCall(operator, read, value, span);
+                return new BoundStatement.JavaFieldAssignment(field, null, call, span);
+            }
+            var hidden = new LocalVariable("receiver", receiver.type(), LocalKind.HIDDEN, receiver.span());
+            var hiddenRead = new BoundExpression.LocalRead(hidden, receiver.span());
+            var read = new BoundExpression.JavaFieldRead(field, hiddenRead, placeSpan);
+            var call = AssignmentTarget.operatorCall(operator, read, value, span);
+            var store = new BoundStatement.JavaFieldAssignment(field, hiddenRead, call, span);
+            var statements = List.<BoundStatement>of(
+                    new BoundStatement.VariableDeclaration(hidden, receiver, receiver.span()), store);
+            return new BoundStatement.BlockStatement(new BoundBlock(statements, null, store.completesNormally(), span));
+        }
     }
 
     /// A field of a struct variable. A compound assignment stores the operation on the field's value, read by
@@ -348,6 +446,13 @@ final class AssignmentBinder {
             var operation = new BoundExpression.Binary(operator, read, value, type(), operatorSpan, span);
             return new BoundStatement.FieldStore(place, operation, span);
         }
+
+        @Override
+        public BoundStatement definedOperatorStore(
+                FunctionSymbol operator, BoundExpression value, SourceSpan placeSpan, SourceSpan span) {
+            var call = AssignmentTarget.operatorCall(operator, read, value, span);
+            return new BoundStatement.FieldStore(place, call, span);
+        }
     }
 
     private record ModuleVariableTarget(ModuleVariableSymbol variable) implements AssignmentTarget {
@@ -366,6 +471,14 @@ final class AssignmentBinder {
         public BoundStatement compoundStore(
                 BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
             return new BoundStatement.ModuleVariableCompoundAssignment(variable, operator, value, operatorSpan, span);
+        }
+
+        @Override
+        public BoundStatement definedOperatorStore(
+                FunctionSymbol operator, BoundExpression value, SourceSpan placeSpan, SourceSpan span) {
+            var read = new BoundExpression.ModuleVariableRead(variable, placeSpan);
+            var call = AssignmentTarget.operatorCall(operator, read, value, span);
+            return new BoundStatement.ModuleVariableAssignment(variable, call, span);
         }
     }
 }

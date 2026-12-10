@@ -45,41 +45,79 @@ final class FunctionBinder {
         return createSymbol(declaration, owner, takesSelf ? selfType : null);
     }
 
+    /// Creates the symbol of an operator definition of `owner` (milestone 4 design 5), given as the function it
+    /// is, whose `self`, of type `selfType`, may be any one of its parameters; another `self` is reported (E0113)
+    /// and has the error type. `shape` reports what is wrong with the definition's shape and returns whether it is
+    /// well-formed; a malformed or broken definition has an unknown signature and returns the error type, so that
+    /// its uses report nothing more.
+    FunctionSymbol declareOperator(
+            FunctionDeclaration declaration, TypeSymbol owner, Type selfType, OperatorShape shape) {
+        var parameterTypes = parameterTypesOf(declaration, selfType, true);
+        var returnType = returnTypeOf(declaration);
+        var wellFormed = !declaration.broken() && shape.check(parameterTypes, returnType);
+        var symbol = new FunctionSymbol(
+                declaration.name(),
+                parameterTypes,
+                wellFormed ? returnType : BuiltinType.ERROR,
+                false,
+                wellFormed,
+                declaration.nameSpan(),
+                owner);
+        checkParameterSlots(symbol);
+        return symbol;
+    }
+
     /// Creates the symbol of a function, or of a method of `owner` whose first parameter is `self` of type
     /// `selfType` when that is not `null`. Any other `self` is reported (E0113) and has the error type.
     private FunctionSymbol createSymbol(
             FunctionDeclaration declaration, @Nullable TypeSymbol owner, @Nullable Type selfType) {
+        var parameterTypes = parameterTypesOf(declaration, selfType, false);
+        var returnType = returnTypeOf(declaration);
+        var symbol = new FunctionSymbol(
+                declaration.name(),
+                parameterTypes,
+                declaration.broken() ? BuiltinType.ERROR : returnType,
+                declaration.exported(),
+                !declaration.broken() && (owner == null || selfType != null),
+                declaration.nameSpan(),
+                owner);
+        checkParameterSlots(symbol);
+        return symbol;
+    }
+
+    /// Returns the types of the parameters of `declaration`. A `self` has the type `selfType`, when that is not
+    /// `null`, if it is the first parameter or, `selfAnywhere`, the first `self`; any other is reported (E0113) and
+    /// has the error type.
+    private List<Type> parameterTypesOf(
+            FunctionDeclaration declaration, @Nullable Type selfType, boolean selfAnywhere) {
         var parameterTypes = new ArrayList<Type>();
+        var selfTaken = false;
         for (var parameter : declaration.parameters()) {
             var typeSyntax = parameter.type();
             if (typeSyntax != null) {
                 parameterTypes.add(context.resolveType(typeSyntax));
-            } else if (parameterTypes.isEmpty() && selfType != null) {
+            } else if (selfType != null && !selfTaken && (selfAnywhere || parameterTypes.isEmpty())) {
                 parameterTypes.add(selfType);
+                selfTaken = true;
             } else {
                 context.report(DiagnosticCode.SELF_MISPLACED, parameter.nameSpan());
                 parameterTypes.add(BuiltinType.ERROR);
             }
         }
+        return parameterTypes;
+    }
+
+    private Type returnTypeOf(FunctionDeclaration declaration) {
         var returnTypeSyntax = declaration.returnType();
-        Type returnType = returnTypeSyntax == null ? BuiltinType.UNIT : context.resolveType(returnTypeSyntax);
-        if (declaration.broken()) {
-            returnType = BuiltinType.ERROR;
-        }
-        var symbol = new FunctionSymbol(
-                declaration.name(),
-                parameterTypes,
-                returnType,
-                declaration.exported(),
-                !declaration.broken() && (owner == null || selfType != null),
-                declaration.nameSpan(),
-                owner);
-        var slots = parameterSlots(parameterTypes);
+        return returnTypeSyntax == null ? BuiltinType.UNIT : context.resolveType(returnTypeSyntax);
+    }
+
+    /// Reports a function whose parameters need more slots than the JVM allows (E0234).
+    private void checkParameterSlots(FunctionSymbol symbol) {
+        var slots = parameterSlots(symbol.parameterTypes());
         if (slots > MAXIMUM_PARAMETER_SLOTS) {
-            context.report(
-                    DiagnosticCode.TOO_MANY_PARAMETER_SLOTS, declaration.nameSpan(), symbol.qualifiedName(), slots);
+            context.report(DiagnosticCode.TOO_MANY_PARAMETER_SLOTS, symbol.nameSpan(), symbol.qualifiedName(), slots);
         }
-        return symbol;
     }
 
     /// Returns how many parameter slots parameters of `types` take: the scalars of each type's layout, and one for a
@@ -109,7 +147,7 @@ final class FunctionBinder {
                     context.report(
                             DiagnosticCode.MISSING_RETURN,
                             declaration.nameSpan(),
-                            symbol.name(),
+                            symbol.displayName(),
                             returnType.displayName());
                 } else {
                     context.report(
@@ -128,18 +166,33 @@ final class FunctionBinder {
         }
     }
 
+    /// Declares the parameters of `declaration` in the current scope. A second `self` was reported as misplaced
+    /// (E0113) and is not declared again, which would report it a second time.
     private List<LocalVariable> declareParameters(FunctionDeclaration declaration, FunctionSymbol symbol) {
         var parameters = new ArrayList<LocalVariable>();
         var types = symbol.parameterTypes();
+        var selfDeclared = false;
         for (var index = 0; index < declaration.parameters().size(); index++) {
             var parameter = declaration.parameters().get(index);
             var variable =
                     new LocalVariable(parameter.name(), types.get(index), LocalKind.PARAMETER, parameter.nameSpan());
-            if (context.checkDeclarable(parameter.name(), parameter.nameSpan())) {
+            var repeatedSelf = parameter.isSelf() && selfDeclared;
+            selfDeclared |= parameter.isSelf();
+            if (!repeatedSelf && context.checkDeclarable(parameter.name(), parameter.nameSpan())) {
                 context.scope().declare(variable);
             }
             parameters.add(variable);
         }
         return parameters;
+    }
+
+    /// Checks the shape of an operator definition (milestone 4 design 5), once the types of its parameters and its
+    /// return type are resolved.
+    @FunctionalInterface
+    interface OperatorShape {
+
+        /// Reports what is wrong with a definition whose parameters have `parameterTypes` and which returns
+        /// `returnType`, and returns whether it is well-formed.
+        boolean check(List<Type> parameterTypes, Type returnType);
     }
 }

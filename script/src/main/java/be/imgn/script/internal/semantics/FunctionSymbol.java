@@ -5,7 +5,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /// A function declared by the module (design 4), or a method of one of its types (milestone 4 design 1.5), whose
-/// first parameter is `self`. Compared by identity, like every symbol.
+/// first parameter is `self`, or an operator definition of one of its types (design 5), named as
+/// [OverloadableOperator] says. Compared by identity, like every symbol.
 ///
 /// A function whose header had a syntax error has an unknown signature: its calls are not checked, and have the error
 /// type, so that they report nothing more.
@@ -80,10 +81,16 @@ public final class FunctionSymbol implements Symbol {
         return owner;
     }
 
-    /// Returns how diagnostics and stack traces name it: `dollars` for a function, `Money.dollars` for a method.
+    /// Returns how diagnostics name it without its type: its name, or `operator +` for an operator.
+    public String displayName() {
+        return owner == null ? name : OverloadableOperator.displayNameOf(name);
+    }
+
+    /// Returns how diagnostics and stack traces name it: `dollars` for a function, `Money.dollars` for a method,
+    /// `Money.operator +` for an operator.
     public String qualifiedName() {
         var type = owner;
-        return type == null ? name : type.name() + "." + name;
+        return type == null ? name : type.name() + "." + displayName();
     }
 
     @Override
