@@ -314,11 +314,12 @@ stack, collection shape, empty collection), 8.6 (with interim rule "Counts after
 
 **Classes.**
 
-- `internal.layout`: `ColumnKind { TAG, BOOL, INT, FLOAT, REFERENCE }` and `ColumnLayout`, built from a `Layout`: per
-  scalar its column kind (4.1: a tag `TAG`, a `bool` field `BOOL`, an `int` pool slot `INT`), its number within its
-  kind, which reference columns hold collections and of which storage class (`ColumnStorage` only until step 8; none
-  can before step 2), and `descriptor()`, the shape descriptor string of 8.4 (kinds, collection flags, logical layout
-  from `LayoutDescription`), deterministic.
+- `internal.layout`: `ColumnKind { TAG, BOOL, INT, FLOAT, REFERENCE }` and `ColumnLayout`, built from the element
+  type and its `Layouts` (amendment 2): per scalar its column kind (4.1: a tag `TAG`, a `bool` field `BOOL`, an
+  `int` pool slot `INT`), its number within its kind, which reference columns hold collections and of which storage
+  class (`ColumnStorage` only until step 8; none can before step 2), and `descriptor()`, the shape descriptor string
+  of 8.4 (kinds, collection flags, logical layout from `LayoutDescription`), deterministic, in the format of
+  amendment 5.
 - `support.ColumnShape` (immutable; built from a descriptor at installation), `support.ColumnStorage` (fields of 4.2:
   `length`, `capacity`, `holders`, `pins`, `lends`, `immortal`, `version`, `next` (declared `Object`, so that one
   work list chains both storage classes), one column array per kind; `create`, `length`, the five column accessors,
@@ -338,18 +339,18 @@ stack, collection shape, empty collection), 8.6 (with interim rule "Counts after
   storages): explicit work list, immortal storages left as they are, entries beyond each length neutralised.
 - `VmRuntime`: one `PinStack` per VM; a dirty flag; the host-entry nesting depth, so that the outermost entry
   recounts when dirty (refinement 12); resolution of the new requests. `internal.compiler.LinkageRequest` gains
-  `PinStack()`, `CollectionShape(String descriptor)` and `EmptyCollection(String descriptor)`; `ModuleInstaller` and
-  `InstalledModule` build each installation's shapes and immortal empty storages (one per descriptor per installed
-  unit); `codegen.RuntimeReferences` gains their constant loads.
+  `PinStack()`, `CollectionShape(String descriptor)` and `EmptyCollection(String descriptor)`; `VmRuntime`'s linkage
+  resolution builds each installation's shapes and immortal empty storages (one per descriptor per installed unit;
+  amendment 3); `codegen.RuntimeReferences` gains their constant loads.
 - `HostEntry.wrap` gains the pin stack (8.6): records the depth on entry (`foldArguments` reading `depth()`), unwinds
   to it in the existing throwable handler, marks the counts dirty (interim: for every throwable), and recounts at the
-  outermost entry when dirty. Every caller passes its VM's runtime.
+  outermost entry when dirty. Every caller passes its VM's `HostEntryState` (amendment 1).
 - `CompilerRuntime`: the members above (not `RuntimeHooks`, `VmCounts`), operand classes; `RuntimeWarmUp` calls each
   directly on every path. Warm-up path `recount`: the warm-up's existing trapping paths now mark the counts dirty, so
   a call after one of them runs the recount; it is marked as such and `MILESTONE_5_PATHS` is created with it.
 - Borrow-check switch (refinement 6): `ApiAccess.Factory.enableBorrowChecks` and `disableAliasWriteCheck`,
-  `ApiFactory`, `EngineState`, `Compiler.compile`/`compileSnippet` and `SnippetCompiler` take a `CompilerSettings`
-  record; `Lowerer` receives it (it emits nothing until step 3).
+  `ApiFactory`, `EngineState`, `Compiler.compile`/`compileSnippet` (amendment 4) and `SnippetCompiler` take a
+  `CompilerSettings` record; `Lowerer` receives it (it emits nothing until step 3).
 - Tests: `testsuite.TestEngines` turns the borrow checker on for every engine it builds; `StandardTestHost` calls
   `VmInvariants.check(vm)` after every host call of a file (module load, snippet section, traps included) and fails
   the file with the storage's path from its root.
@@ -1114,3 +1115,27 @@ index `docs/design/README.md` (titles and milestone tags).
 | 16 Later milestones | 13, 14 |
 | 17 Departures | 13, 14 |
 | 18 Documents | 10 (`05-17`), 13, 14 |
+
+## Amendments during implementation
+
+1. **Step 1: host entries take a `HostEntryState`, not the runtime.** The state a host entry reads and writes (the
+   return registers, the pin stack, the roots to recount, the dirty flag and the nesting depth) is one
+   package-private `HostEntryState` per VM, which `VmRuntime` owns and passes to `HostEntry.wrap`, `HostCalls` and
+   the snippets. It keeps `VmRuntime` from escaping its constructor, and lets tests wrap a target without a VM.
+2. **Step 1: `ColumnLayout.of(Type, Layouts)`.** The columns are computed from the element type and its layouts
+   rather than from a `Layout` alone: a flattened struct's scalar names cannot tell a nested sum type's tag from a
+   field named `tag`, while the type walk knows which scalar is a tag (a `TAG` column) and which a `bool` field (a
+   `BOOL` column), as against a `bool` in an `int` pool slot (an `INT` column).
+3. **Step 1: shapes and empty storages are resolved by `VmRuntime`.** Its linkage resolution, which already resolves
+   each unit's entries, builds one `ColumnShape` per descriptor per unit, which that unit's empty storages share, and
+   one immortal empty storage per `EmptyCollection` entry (a unit lists each request once). `ModuleInstaller` and
+   `InstalledModule` are unchanged but for the module's root cells, which `VmInvariants` and the recount read.
+4. **Step 1: `Compiler.compile` and `compileSnippet` keep their overloads without settings.** They compile with
+   `CompilerSettings.PRODUCTION`; the overloads taking a `CompilerSettings` are what engines and the suite use. This
+   keeps the many compiler tests unchanged.
+5. **Step 1: the shape descriptor format.** `<codes>/<logical layout>/<display name>`. The codes are one per column
+   in layout order: `T` tag, `Z` `bool`, `I` `int`, `F` `float`, `R` reference, and `C` a reference column whose
+   values are `ColumnStorage`s (the collection flag; step 8 adds the map storage's code). The logical layout is empty
+   for a scalar element; for a struct, each field with its column numbers in layout order (`{hp:0;position:1,2,3}`);
+   for a sum type, an `Option` or a `Result`, each variant with its tag and fields
+   (`[Some#0{0:1}|None#1{}]`).

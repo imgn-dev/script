@@ -9,6 +9,9 @@ import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.support.BoolCell;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
@@ -19,6 +22,7 @@ import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
@@ -52,7 +56,8 @@ import org.jspecify.annotations.Nullable;
 /// every such class is already initialised and linked. Each support method added to [CompilerRuntime] must be called
 /// here, which `RuntimeWarmUpTest` checks; `WarmUpCoverageTest` checks that calling them with extreme arguments, and
 /// running generated code, afterwards initialises no class, so a path that needs a class of its own (such as the
-/// large angles of `sin`) must be run here too. Each path of milestone 4 design 10.4 is marked by a comment
+/// large angles of `sin`) must be run here too. Each path of milestone 4 design 10.4, and of milestone 5 design 8.7, is
+/// marked by a comment
 /// `// warm-up: <path>`, in the modules' texts or beside the host's call, here and in the test's probe, which
 /// `WarmUpCoverageTest` checks.
 ///
@@ -333,6 +338,19 @@ final class RuntimeWarmUp {
 
     private static final String MODULE_NAME = "warmUp";
 
+    /// The shape descriptor of the storages of [#warmUpStorages(List)]: a column of every kind, the last one holding
+    /// storages of [#ELEMENT_DESCRIPTOR].
+    private static final String STORAGE_DESCRIPTOR = "TZIFRC/{}/Warm";
+
+    /// The shape descriptor of a list of `i32`.
+    private static final String ELEMENT_DESCRIPTOR = "I//i32";
+
+    /// The elements [#warmUpStorages(List)] appends to a storage of capacity 1: it grows to 8, then doubles.
+    private static final int GROWN_LENGTH = 8;
+
+    /// More protections than the pin stack holds at first, so that it grows.
+    private static final int PROTECTIONS = 17;
+
     /// The capacity of the warm-up's snippet caches: smaller than the number of snippets it evaluates, so that both
     /// caches evict as well as hit.
     private static final int SNIPPET_CACHE_CAPACITY = 4;
@@ -377,6 +395,8 @@ final class RuntimeWarmUp {
         var structGlobal = defineStructGlobal(runtime);
         var frames = new ArrayList<ScriptStackFrame>();
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
+        // The module above trapped, which marked the counts dirty: installing the next one recounts them first.
+        // warm-up: recount
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "NullResult", NULL_RESULT_MODULE));
         frames.addAll(runJavaModule(runtime));
@@ -613,6 +633,141 @@ final class RuntimeWarmUp {
         results.add(referenceCell.get() == null);
     }
 
+    /// Calls each method of the storages on every path (milestone 5 design 8.7), on a shape with a column of every
+    /// kind whose collection column holds storages of `i32`: index checks passing and trapping, growth from a small
+    /// capacity and by doubling, publication at the end and by insertion, every removal passing and trapping, a
+    /// detach retaining nested storages, a clear and a release reaching 0 holders that release nested ones, and the
+    /// retains and releases of `null`, of an immortal storage and of one that a retain makes immortal. Then the pin
+    /// stack, the borrow checker and the recount.
+    private static void warmUpStorages(List<Object> results) {
+        var shape = new ColumnShape(STORAGE_DESCRIPTOR);
+        var elementShape = new ColumnShape(ELEMENT_DESCRIPTOR);
+        var storage = ColumnStorage.create(shape, 1);
+        storage.referenceColumn(1)[0] = ColumnStorage.create(elementShape, 1);
+        storage.tagColumn(0)[storage.checkIndex(0)] = 1;
+        storage.boolColumn(0)[0] = true;
+        storage.intColumn(0)[0] = 1;
+        storage.floatColumn(0)[0] = 1;
+        storage.referenceColumn(0)[0] = "a";
+        results.add(storage.isShared());
+        results.add(ColumnStorage.retain(storage) == storage);
+        results.add(storage.isShared());
+        var copy = storage.detach();
+        ColumnStorage.release(storage);
+        for (var index = 0; index < GROWN_LENGTH; index++) {
+            copy.reserveSlot();
+            copy.referenceColumn(1)[copy.length()] = ColumnStorage.retain(ColumnStorage.createEmpty(elementShape));
+            copy.appendSlot();
+        }
+        copy.reserveSlot();
+        copy.insertSlot(copy.checkInsertIndex(1));
+        copy.removeAt(1);
+        copy.swapRemove(0);
+        copy.swapRemove(copy.length() - 1);
+        copy.removeLast();
+        warmUpStorageTraps(copy, results);
+        copy.clear();
+        results.add(copy.length());
+        results.add(ColumnStorage.release(copy) == null);
+        warmUpCounting(shape, elementShape, results);
+        warmUpPinStack(elementShape, results);
+        warmUpBorrowChecks(elementShape, results);
+    }
+
+    /// Calls each check of a storage that traps, so that it traps.
+    private static void warmUpStorageTraps(ColumnStorage storage, List<Object> results) {
+        var empty = ColumnStorage.createEmpty(storage.shape());
+        try {
+            results.add(storage.checkIndex(-1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(storage.checkInsertIndex(storage.length() + 1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.removeAt(storage.length());
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.swapRemove(-1);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            empty.removeLast();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
+    /// Retains and releases `null`, an immortal storage and one that a retain makes immortal; releases a list of
+    /// lists to 0 holders, which releases its elements; and recounts storages reachable from roots, as a host entry
+    /// does after a trap.
+    private static void warmUpCounting(ColumnShape shape, ColumnShape elementShape, List<Object> results) {
+        results.add(ColumnStorage.retain(null) == null);
+        results.add(ColumnStorage.release(null) == null);
+        var empty = ColumnStorage.createEmpty(elementShape);
+        results.add(ColumnStorage.retain(empty) == empty);
+        results.add(ColumnStorage.release(empty) == null);
+        var saturated = ColumnStorage.create(elementShape, 0);
+        saturated.resetCounts(Integer.MAX_VALUE - 1);
+        ColumnStorage.retain(saturated);
+        results.add(saturated.isImmortal());
+        var nested = ColumnStorage.create(shape, 2);
+        nested.referenceColumn(1)[0] = ColumnStorage.create(elementShape, 0);
+        nested.referenceColumn(1)[1] = empty;
+        var roots = List.of(new VmCounts.Root("warm.nested", nested), new VmCounts.Root("warm.text", "a"));
+        nested.resetCounts(2);
+        VmCounts.recount(roots);
+        results.add(VmCounts.count(roots).getLast().path());
+        results.add(ColumnStorage.release(nested) == null);
+    }
+
+    /// Protects `null` and more storages than the pin stack holds at first, so that it grows, then unwinds it twice
+    /// to the same depth, the second time doing nothing.
+    private static void warmUpPinStack(ColumnShape elementShape, List<Object> results) {
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        pinStack.protect(null);
+        for (var index = 0; index < PROTECTIONS; index++) {
+            pinStack.protect(ColumnStorage.create(elementShape, 0));
+        }
+        pinStack.unwindTo(depth);
+        pinStack.unwindTo(depth);
+        results.add(pinStack.depth());
+    }
+
+    /// Runs each check of the borrow checker passing, then failing for a released storage and a changed one.
+    private static void warmUpBorrowChecks(ColumnShape elementShape, List<Object> results) {
+        var storage = ColumnStorage.create(elementShape, 0);
+        var version = BorrowChecks.read(storage);
+        results.add(BorrowChecks.read(null));
+        BorrowChecks.check(storage, version, 1, 1);
+        BorrowChecks.held(storage, 1);
+        BorrowChecks.changed(storage);
+        BorrowChecks.changed(null);
+        try {
+            BorrowChecks.check(storage, version, 1, 1);
+        } catch (AssertionError changed) {
+            results.add(changed);
+        }
+        ColumnStorage.release(storage);
+        try {
+            BorrowChecks.check(storage, BorrowChecks.read(storage), 1, 1);
+        } catch (AssertionError released) {
+            results.add(released);
+        }
+        try {
+            BorrowChecks.held(storage, 1);
+        } catch (AssertionError released) {
+            results.add(released);
+        }
+    }
+
     /// Calls each accessor of the return registers, and clears their references as a host entry does on a trap; then
     /// the support methods that return through them.
     private static void warmUpRegisters(List<Object> results) {
@@ -795,6 +950,7 @@ final class RuntimeWarmUp {
         warmUpCells(results);
         warmUpRegisters(results);
         warmUpRandom(results);
+        warmUpStorages(results);
         results.add(runGeneratedCode(results));
         try {
             results.add(IntegerArithmetic.divide(1, 0));

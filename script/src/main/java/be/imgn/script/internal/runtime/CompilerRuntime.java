@@ -16,6 +16,9 @@ import static java.lang.constant.ConstantDescs.CD_short;
 import static java.lang.constant.ConstantDescs.CD_void;
 
 import be.imgn.script.internal.runtime.support.BoolCell;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
@@ -27,6 +30,7 @@ import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
@@ -75,6 +79,10 @@ public final class CompilerRuntime {
     public static final ClassDesc FLOATS = describe(Floats.class);
     public static final ClassDesc VECTOR_MATH = describe(VectorMath.class);
     public static final ClassDesc NUMBERS = describe(Numbers.class);
+    public static final ClassDesc COLUMN_SHAPE = describe(ColumnShape.class);
+    public static final ClassDesc COLUMN_STORAGE = describe(ColumnStorage.class);
+    public static final ClassDesc PIN_STACK = describe(PinStack.class);
+    public static final ClassDesc BORROW_CHECKS = describe(BorrowChecks.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -296,6 +304,91 @@ public final class CompilerRuntime {
     public static final RuntimeMember NUMBERS_PARSE_F32 = new RuntimeMember(
             NUMBERS, "parseF32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
 
+    /// Creates the storage of a non-empty literal or of `filled` (milestone 5 design 2.5): its shape, a linkage
+    /// entry, and its length.
+    public static final RuntimeMember COLUMN_STORAGE_CREATE = new RuntimeMember(
+            COLUMN_STORAGE,
+            "create",
+            MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_SHAPE, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember COLUMN_STORAGE_LENGTH = storageMethod("length", CD_int);
+
+    /// The column accessors of a storage (milestone 5 design 5.1), each taking the column's number within its kind.
+    public static final RuntimeMember COLUMN_STORAGE_TAG_COLUMN =
+            storageMethod("tagColumn", CD_byte.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_BOOL_COLUMN =
+            storageMethod("boolColumn", CD_boolean.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_INT_COLUMN =
+            storageMethod("intColumn", CD_int.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_FLOAT_COLUMN =
+            storageMethod("floatColumn", CD_float.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REFERENCE_COLUMN =
+            storageMethod("referenceColumn", CD_Object.arrayType(), CD_int);
+
+    /// The checks of an index from the script (milestone 5 design 5.1): each returns its argument or traps.
+    public static final RuntimeMember COLUMN_STORAGE_CHECK_INDEX = storageMethod("checkIndex", CD_int, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_CHECK_INSERT_INDEX =
+            storageMethod("checkInsertIndex", CD_int, CD_int);
+
+    /// The resolution of a place for a change (milestone 5 design 2.4).
+    public static final RuntimeMember COLUMN_STORAGE_IS_SHARED = storageMethod("isShared", CD_boolean);
+
+    public static final RuntimeMember COLUMN_STORAGE_DETACH = storageMethod("detach", COLUMN_STORAGE);
+
+    /// The list operations (milestone 5 design 4.3).
+    public static final RuntimeMember COLUMN_STORAGE_RESERVE_SLOT = storageMethod("reserveSlot", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_APPEND_SLOT = storageMethod("appendSlot", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_INSERT_SLOT = storageMethod("insertSlot", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_AT = storageMethod("removeAt", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_SWAP_REMOVE = storageMethod("swapRemove", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_LAST = storageMethod("removeLast", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_CLEAR = storageMethod("clear", CD_void);
+
+    /// The counting of value semantics (milestone 5 design 2.3): a retain returns what to store, a release `null`.
+    public static final RuntimeMember COLUMN_STORAGE_RETAIN = new RuntimeMember(
+            COLUMN_STORAGE, "retain", MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember COLUMN_STORAGE_RELEASE = new RuntimeMember(
+            COLUMN_STORAGE, "release", MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    /// The methods of the VM's pin stack (milestone 5 design 3.2), called on the stack, a linkage entry.
+    public static final RuntimeMember PIN_STACK_DEPTH =
+            new RuntimeMember(PIN_STACK, "depth", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_PROTECT = new RuntimeMember(
+            PIN_STACK, "protect", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_UNWIND_TO =
+            new RuntimeMember(PIN_STACK, "unwindTo", MethodTypeDesc.of(CD_void, CD_int), MemberKind.INSTANCE_METHOD);
+
+    /// The test-only borrow checker (milestone 5 design 13), which only code compiled with it calls.
+    public static final RuntimeMember BORROW_CHECKS_READ = new RuntimeMember(
+            BORROW_CHECKS, "read", MethodTypeDesc.of(CD_int, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHECK = new RuntimeMember(
+            BORROW_CHECKS,
+            "check",
+            MethodTypeDesc.of(CD_void, COLUMN_STORAGE, CD_int, CD_int, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_HELD = new RuntimeMember(
+            BORROW_CHECKS, "held", MethodTypeDesc.of(CD_void, COLUMN_STORAGE, CD_int), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHANGED = new RuntimeMember(
+            BORROW_CHECKS, "changed", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -387,7 +480,34 @@ public final class CompilerRuntime {
                             VECTOR_MATH_NORMALIZED_4,
                             STRING_INDEX_OF,
                             NUMBERS_PARSE_I32,
-                            NUMBERS_PARSE_F32),
+                            NUMBERS_PARSE_F32,
+                            COLUMN_STORAGE_CREATE,
+                            COLUMN_STORAGE_LENGTH,
+                            COLUMN_STORAGE_TAG_COLUMN,
+                            COLUMN_STORAGE_BOOL_COLUMN,
+                            COLUMN_STORAGE_INT_COLUMN,
+                            COLUMN_STORAGE_FLOAT_COLUMN,
+                            COLUMN_STORAGE_REFERENCE_COLUMN,
+                            COLUMN_STORAGE_CHECK_INDEX,
+                            COLUMN_STORAGE_CHECK_INSERT_INDEX,
+                            COLUMN_STORAGE_IS_SHARED,
+                            COLUMN_STORAGE_DETACH,
+                            COLUMN_STORAGE_RESERVE_SLOT,
+                            COLUMN_STORAGE_APPEND_SLOT,
+                            COLUMN_STORAGE_INSERT_SLOT,
+                            COLUMN_STORAGE_REMOVE_AT,
+                            COLUMN_STORAGE_SWAP_REMOVE,
+                            COLUMN_STORAGE_REMOVE_LAST,
+                            COLUMN_STORAGE_CLEAR,
+                            COLUMN_STORAGE_RETAIN,
+                            COLUMN_STORAGE_RELEASE,
+                            PIN_STACK_DEPTH,
+                            PIN_STACK_PROTECT,
+                            PIN_STACK_UNWIND_TO,
+                            BORROW_CHECKS_READ,
+                            BORROW_CHECKS_CHECK,
+                            BORROW_CHECKS_HELD,
+                            BORROW_CHECKS_CHANGED),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -414,7 +534,11 @@ public final class CompilerRuntime {
             ExceptionMapping.class,
             ReturnRegisters.class,
             VectorMath.class,
-            Numbers.class);
+            Numbers.class,
+            ColumnShape.class,
+            ColumnStorage.class,
+            PinStack.class,
+            BorrowChecks.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
@@ -443,6 +567,12 @@ public final class CompilerRuntime {
     /// Returns the `VectorMath` method `name`, of these parameter types, which returns a `float`.
     private static RuntimeMember vectorMath(String name, ClassDesc... parameters) {
         return new RuntimeMember(VECTOR_MATH, name, MethodTypeDesc.of(CD_float, parameters), MemberKind.STATIC_METHOD);
+    }
+
+    /// Returns the `ColumnStorage` instance method `name`, of this result and these parameter types.
+    private static RuntimeMember storageMethod(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(
+                COLUMN_STORAGE, name, MethodTypeDesc.of(result, parameters), MemberKind.INSTANCE_METHOD);
     }
 
     /// Returns the `JavaConversions` method `name`, of this result and parameter type.

@@ -8,6 +8,7 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
@@ -1109,7 +1110,7 @@ class ModuleSizeCheckTest {
         var bag = new DiagnosticBag(source);
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         assertThat(bag.hasErrors()).isFalse();
-        return Lowerer.lower(module, globals.javaClasses().structRecords());
+        return Lowerer.lower(module, globals.javaClasses().structRecords(), CompilerSettings.PRODUCTION);
     }
 
     private static String literalOf(Type type) {

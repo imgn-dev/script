@@ -1,6 +1,7 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Engine;
+import be.imgn.script.internal.ApiAccess;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -13,6 +14,9 @@ import org.jspecify.annotations.Nullable;
 /// directives gets an engine of its own, which declares the classes those directives name with their options, and
 /// the others as the standard engine does, and declares each record a struct directive names as that directive
 /// says, after the others, instead of its standard declaration.
+///
+/// Every engine compiles with the borrow checker on (milestone 5 plan refinement 6), so that the whole suite runs
+/// checked.
 final class TestEngines {
 
     private static @Nullable Engine standard;
@@ -39,6 +43,7 @@ final class TestEngines {
 
     private static Engine declaring(List<ClassDirective> directives, List<StructDirective> structDirectives) {
         var builder = Engine.builder();
+        ApiAccess.factory().enableBorrowChecks(builder);
         for (var fixture : FixtureClasses.classes().values()) {
             var directive = directives.stream()
                     .filter(candidate -> candidate.fixture().equals(fixture))

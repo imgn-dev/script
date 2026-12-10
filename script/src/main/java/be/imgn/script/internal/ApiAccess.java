@@ -89,6 +89,16 @@ public final class ApiAccess {
         /// design 10.4).
         void declareRuntimeSupportStruct(Engine.Builder builder, Class<? extends Record> record);
 
+        /// Makes every compilation of the engines `builder` builds (modules, snippets and background compilations)
+        /// call the test-only borrow checker (milestone 5 plan refinement 6): the script test suite's
+        /// engines, and the tests of the counting rules.
+        void enableBorrowChecks(Engine.Builder builder);
+
+        /// Makes the compilations of the engines `builder` builds accept an operand that writes an alias after a
+        /// read it changes, which E0289 otherwise rejects, so that a test can see the borrow checker catch it
+        /// (milestone 5 plan refinement 6). No engine of the script test suite turns it off.
+        void disableAliasWriteCheck(Engine.Builder builder);
+
         /// Returns the Java class of a token made by [be.imgn.script.ScriptType#of(Class)], nullable or not, or
         /// `null` for a built-in type.
         @Nullable

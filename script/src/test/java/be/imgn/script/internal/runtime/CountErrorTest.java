@@ -1,0 +1,290 @@
+package be.imgn.script.internal.runtime;
+
+import static be.imgn.script.internal.runtime.ColumnStorageTest.INTEGERS;
+import static be.imgn.script.internal.runtime.ColumnStorageTest.LISTS;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import be.imgn.script.ScriptTrap;
+import be.imgn.script.TrapKind;
+import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.PinStack;
+import be.imgn.script.internal.runtime.support.ReferenceCell;
+import be.imgn.script.internal.runtime.support.ReturnRegisters;
+import be.imgn.script.internal.runtime.support.RuntimeHooks;
+import java.lang.invoke.MethodHandleProxies;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/// A JVM `Error` at any call or allocation of the runtime's counting sequences leaves storages consistent and counts
+/// too high, never too low (milestone 5 design 2.3, R8); the host entries mark such counts dirty, and the next
+/// outermost entry recounts them (design 8.6).
+///
+/// Each sequence runs once to count the hook points it reaches, then once per point with an [InjectedError] thrown
+/// there through [RuntimeHooks]. After each, the pin stack is unwound as a host entry does, the counts are checked
+/// never too low, then recounted and checked exact.
+class CountErrorTest {
+
+    private static final int THROWABLES = 4;
+
+    private int entriesRun;
+    private IntConsumer nestedEntry = _ -> {};
+
+    @Test
+    void anErrorInADetachLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> {
+            var storage = (ColumnStorage) fixture.list().get();
+            if (storage != null && storage.isShared()) {
+                var copy = storage.detach();
+                fixture.list().set(copy);
+                ColumnStorage.release(storage);
+            }
+        });
+    }
+
+    @Test
+    void anErrorInAGrowthLeavesTheNewElementUnseen() {
+        checkEveryInjection(fixture -> {
+            var storage = fixture.ownList();
+            storage.reserveSlot();
+            storage.referenceColumn(0)[storage.length()] = ColumnStorage.retain(fixture.element());
+            storage.appendSlot();
+        });
+    }
+
+    @Test
+    void anErrorInAnOverwriteLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> {
+            var column = fixture.ownList().referenceColumn(0);
+            var old = (ColumnStorage) column[0];
+            column[0] = ColumnStorage.retain(fixture.element());
+            ColumnStorage.release(old);
+        });
+    }
+
+    @Test
+    void anErrorInAReleaseOfNestedDataLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> {
+            var old = (ColumnStorage) fixture.own().get();
+            fixture.own().set(null);
+            ColumnStorage.release(old);
+        });
+    }
+
+    @Test
+    void anErrorInAClearLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> fixture.ownList().clear());
+    }
+
+    @Test
+    void anErrorInProtectionsAndTheirUnwindingLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> {
+            var pinStack = fixture.pinStack();
+            var depth = pinStack.depth();
+            pinStack.protect(fixture.ownList());
+            pinStack.protect(fixture.element());
+            var old = (ColumnStorage) fixture.own().get();
+            fixture.own().set(null);
+            ColumnStorage.release(old);
+            pinStack.unwindTo(depth);
+        });
+    }
+
+    /// Until the cleanup handlers exist, a host entry marks the counts dirty for every throwable, an ordinary trap
+    /// included, and the next outermost entry recounts them (plan, "Interim rules").
+    @Test
+    void everyThrowableMarksTheCountsDirty() throws ReflectiveOperationException {
+        var storage = ColumnStorage.create(INTEGERS, 0);
+        var roots = List.of(new VmCounts.Root("game.list", storage));
+        var entryState = new HostEntryState(new ReturnRegisters(), new PinStack(), () -> roots);
+        var entry = entry(entryState, "throwEach");
+
+        for (var throwable = 0; throwable < THROWABLES; throwable++) {
+            var kind = throwable;
+            storage.resetCounts(3);
+            assertThatThrownBy(() -> entry.accept(kind)).isNotNull();
+            assertThat(entryState.countsDirty()).isTrue();
+            assertThat(storage.holders()).isEqualTo(3);
+
+            entry.accept(-1);
+
+            assertThat(entryState.countsDirty()).isFalse();
+            assertThat(storage.holders()).isOne();
+        }
+    }
+
+    /// A trap in a nested entry marks the counts dirty, but only the next outermost entry recounts them: a nested one
+    /// runs while the frames outside it still hold counts of their own.
+    @Test
+    void onlyTheOutermostEntryRecounts() throws ReflectiveOperationException {
+        var storage = ColumnStorage.create(INTEGERS, 0);
+        storage.resetCounts(4);
+        var entryState = new HostEntryState(
+                new ReturnRegisters(), new PinStack(), () -> List.of(new VmCounts.Root("game.list", storage)));
+        var inner = entry(entryState, "throwEach");
+        var outer = entry(entryState, "callNested");
+        nestedEntry = inner;
+
+        outer.accept(0);
+
+        assertThat(entriesRun).isEqualTo(2);
+        assertThat(entryState.countsDirty()).isTrue();
+        assertThat(storage.holders()).isEqualTo(4);
+        inner.accept(-1);
+        assertThat(storage.holders()).isOne();
+    }
+
+    // The targets below are package-private, not private, because only their method handles use them.
+
+    /// Throws a `ScriptTrap`, an exception, an `Error`, or a stack overflow, by `kind`; returns for -1.
+    void throwEach(int kind) {
+        entriesRun++;
+        if (kind < 0) {
+            return;
+        }
+        switch (kind) {
+            case 0 -> throw ApiAccess.factory().newScriptTrap(TrapKind.INVALID_ARGUMENT);
+            case 1 -> throw new IllegalStateException("a host function failed");
+            case 2 -> throw new InjectedError();
+            default -> throw new StackOverflowError();
+        }
+    }
+
+    /// Calls the nested entry with a trap, then again normally, without recounting in between.
+    void callNested(int kind) {
+        try {
+            nestedEntry.accept(kind);
+        } catch (ScriptTrap expected) {
+            nestedEntry.accept(-1);
+        }
+    }
+
+    private IntConsumer entry(HostEntryState entryState, String methodName) throws ReflectiveOperationException {
+        var target = MethodHandles.lookup()
+                .findVirtual(CountErrorTest.class, methodName, MethodType.methodType(void.class, int.class))
+                .bindTo(this);
+        return MethodHandleProxies.asInterfaceInstance(IntConsumer.class, HostEntry.wrap(target, entryState));
+    }
+
+    /// Runs `sequence` once on a fresh fixture to count the hook points it reaches, then once per point on a fresh
+    /// fixture with an [InjectedError] thrown at it; checks each outcome.
+    private static void checkEveryInjection(Consumer<Fixture> sequence) {
+        var points = new ArrayList<String>();
+        var fixture = Fixture.create();
+        RuntimeHooks.install(points::add);
+        try {
+            sequence.accept(fixture);
+        } finally {
+            RuntimeHooks.remove();
+        }
+        fixture.checkExact();
+        assertThat(points).isNotEmpty();
+        for (var injected = 0; injected < points.size(); injected++) {
+            checkInjection(sequence, injected, points.get(injected));
+        }
+    }
+
+    private static void checkInjection(Consumer<Fixture> sequence, int injected, String point) {
+        var fixture = Fixture.create();
+        var reached = new int[1];
+        RuntimeHooks.install(_ -> {
+            if (reached[0] == injected) {
+                throw new InjectedError();
+            }
+            reached[0]++;
+        });
+        try {
+            assertThatThrownBy(() -> sequence.accept(fixture))
+                    .as("the error injected at point %d (%s)", injected, point)
+                    .isInstanceOf(InjectedError.class);
+        } finally {
+            RuntimeHooks.remove();
+        }
+        // As the host entry does.
+        fixture.pinStack().unwindTo(0);
+        VmInvariants.checkState(fixture.state(true));
+        fixture.checkConsistent();
+        VmCounts.recount(fixture.roots());
+        fixture.checkExact();
+    }
+
+    /// An `Error` that a test hook throws, as a stack overflow or an out-of-memory error would be thrown there.
+    private static final class InjectedError extends Error {
+
+        private static final long serialVersionUID = 1;
+
+        InjectedError() {
+            super("injected", null, false, false);
+        }
+    }
+
+    /// The VM state of a sequence: a module variable `list` holding a list of two lists, which `copy` shares; a
+    /// variable `own` holding a list of one list nested twice, which nothing shares; and a list `element` held by
+    /// `spare` only.
+    private record Fixture(
+            ReferenceCell list, ReferenceCell copy, ReferenceCell own, ReferenceCell spare, PinStack pinStack) {
+
+        static Fixture create() {
+            var list = ColumnStorageTest.listOfLists(2);
+            var nested = ColumnStorageTest.listOfLists(1);
+            var own = ColumnStorage.create(LISTS, 1);
+            own.referenceColumn(0)[0] = nested;
+            var fixture = new Fixture(
+                    cellOf(list), cellOf(ColumnStorage.retain(list)), cellOf(own), cellOf(null), new PinStack());
+            fixture.spare().set(ColumnStorage.create(INTEGERS, 0));
+            return fixture;
+        }
+
+        private static ReferenceCell cellOf(@Nullable Object value) {
+            var cell = new ReferenceCell();
+            cell.set(value);
+            return cell;
+        }
+
+        ColumnStorage ownList() {
+            return (ColumnStorage) Objects.requireNonNull(own.get());
+        }
+
+        ColumnStorage element() {
+            return (ColumnStorage) Objects.requireNonNull(spare.get());
+        }
+
+        List<VmCounts.Root> roots() {
+            return List.of(
+                    new VmCounts.Root("game.list", list.get()),
+                    new VmCounts.Root("game.copy", copy.get()),
+                    new VmCounts.Root("game.own", own.get()),
+                    new VmCounts.Root("game.spare", spare.get()));
+        }
+
+        VmInvariants.State state(boolean countsDirty) {
+            return new VmInvariants.State(roots(), pinStack, countsDirty, List.of());
+        }
+
+        void checkExact() {
+            VmInvariants.checkState(state(false));
+            checkConsistent();
+        }
+
+        /// Checks that each reachable storage's length is within its capacity, and its column as long as its
+        /// capacity (each storage here has one column).
+        void checkConsistent() {
+            for (var counted : VmCounts.count(roots())) {
+                var storage = counted.storage();
+                assertThat(storage.length()).as(counted.path()).isBetween(0, storage.capacity());
+                var columnLength = storage.shape().referenceColumns() > 0
+                        ? storage.referenceColumn(0).length
+                        : storage.intColumn(0).length;
+                assertThat(columnLength).as(counted.path()).isEqualTo(storage.capacity());
+            }
+        }
+    }
+}

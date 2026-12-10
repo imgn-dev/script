@@ -228,6 +228,11 @@ and stores, constants, `checkcast` and read accessors in between; no register is
 loads, constants and write accessors lie between a register write and the return. A class that fails any of these
 fails the test.
 
+Every file also runs with the borrow checker on, and after each module's installation and each snippet's run, traps
+included, `VmInvariants` recounts the VM's storages from its roots and checks their counters, the empty pin stack,
+the empty storages and that no storage reaches itself (milestone 5 design 13). A failure of either is a bug of the
+implementation, never of the file: fix the compiler or the runtime, not the expectations.
+
 ## Java tests
 
 No test class may live in the package `be.imgn.script.internal.runtime.support`: Surefire opens the packages that

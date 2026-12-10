@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.java.ClassDeclarations;
 import be.imgn.script.internal.java.DeclarableClasses;
@@ -53,7 +54,11 @@ public final class Engine {
 
     private Engine(Builder builder) {
         var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
-        this.state = new EngineState(builder.snippetCacheCapacity, builder.definitions.build(javaClasses), javaClasses);
+        this.state = new EngineState(
+                builder.snippetCacheCapacity,
+                builder.definitions.build(javaClasses),
+                javaClasses,
+                builder.compilerSettings);
     }
 
     /// Creates an engine with the default configuration; the same as `builder().build()`.
@@ -170,14 +175,14 @@ public final class Engine {
         if (definitions.engine() != this) {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
         }
-        return new CompiledSnippet(this, key, SnippetCompiler.compile(state.snippetCache(), key, definitions.scope()));
+        return new CompiledSnippet(this, key, SnippetCompiler.compile(state, key, definitions.scope()));
     }
 
     /// Compiles `source` as the module `moduleName`, already validated, against the global definitions `globals`.
     ///
     /// @throws CompilationException if the source has compile errors
     CompiledModule compileModule(Source source, String moduleName, GlobalScope globals) {
-        var result = Compiler.compile(source, moduleName, globals);
+        var result = Compiler.compile(source, moduleName, globals, state.compilerSettings());
         if (result.hasErrors()) {
             throw CompilationException.of(source.name(), result.diagnostics());
         }
@@ -212,6 +217,7 @@ public final class Engine {
         private final ClassDeclarations classes = new ClassDeclarations();
         private final List<StructDeclaration> structs = new ArrayList<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
+        private CompilerSettings compilerSettings = CompilerSettings.PRODUCTION;
 
         private Builder() {}
 
@@ -427,6 +433,18 @@ public final class Engine {
         /// warm-up (milestone 4 design 10.4).
         Builder declareRuntimeSupportStruct(Class<? extends Record> record) {
             return defineStruct(record, record.getSimpleName(), ExportCheck.EXCEPT_RUNTIME_SUPPORT);
+        }
+
+        /// Makes every compilation of the engines this builder builds call the test-only borrow checker (milestone 5
+        /// plan refinement 6): for the tests' engines.
+        void enableBorrowChecks() {
+            compilerSettings = compilerSettings.withBorrowChecks();
+        }
+
+        /// Makes the compilations of the engines this builder builds accept what E0289 rejects, so that a test can see
+        /// the borrow checker catch it (milestone 5 plan refinement 6).
+        void disableAliasWriteCheck() {
+            compilerSettings = compilerSettings.withoutAliasWriteCheck();
         }
 
         /// Checks the script name, then defines it and records the declaration of `record`, whose class `build()`

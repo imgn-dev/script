@@ -11,6 +11,7 @@ import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.layout.Limits;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleProxies;
@@ -31,6 +32,7 @@ class ReturnRegistersTest {
     private static final int LAST_REGISTER = Limits.REGISTER_COUNT - 1;
 
     private final ReturnRegisters registers = new ReturnRegisters();
+    private final HostEntryState entryState = new HostEntryState(registers, new PinStack(), List::of);
 
     @Test
     void eachRegisterKeepsWhatWasWritten() {
@@ -124,7 +126,7 @@ class ReturnRegistersTest {
                         "writeAndOverflowWith",
                         MethodType.methodType(int.class, ReturnRegisters.class, int.class))
                 .bindTo(registers);
-        var entry = MethodHandleProxies.asInterfaceInstance(IntUnaryOperator.class, HostEntry.wrap(target, registers));
+        var entry = MethodHandleProxies.asInterfaceInstance(IntUnaryOperator.class, HostEntry.wrap(target, entryState));
 
         assertThat(entry.applyAsInt(-1)).isEqualTo(-1);
         assertThat(registers.takeReference(0)).isEqualTo("written");
@@ -312,7 +314,7 @@ class ReturnRegistersTest {
                 .findStatic(
                         ReturnRegistersTest.class, methodName, MethodType.methodType(void.class, ReturnRegisters.class))
                 .bindTo(registers);
-        return MethodHandleProxies.asInterfaceInstance(Runnable.class, HostEntry.wrap(target, registers));
+        return MethodHandleProxies.asInterfaceInstance(Runnable.class, HostEntry.wrap(target, entryState));
     }
 
     // The targets below are package-private, not private, because only their method handles use them.

@@ -55,4 +55,22 @@ public sealed interface LinkageRequest {
     /// @param descriptor the member's erased descriptor
     record ExceptionMapping(DeclaredClass seenThrough, String memberName, MethodTypeDesc descriptor)
             implements LinkageRequest {}
+
+    /// The VM's pin stack, through which loops and operations protect collections (milestone 5 design 3.2).
+    record PinStack() implements CollectionLinkage {}
+
+    /// The column shape of a collection's storages (milestone 5 design 8.4), which each installation of the unit
+    /// builds from the descriptor, for literals and `filled`.
+    ///
+    /// @param descriptor the shape descriptor of the element type (`ColumnLayout`)
+    record CollectionShape(String descriptor) implements CollectionLinkage {}
+
+    /// The immortal empty storage of a collection (milestone 5 design 2.4), which each installation of the unit
+    /// creates, for empty literals.
+    ///
+    /// @param descriptor the shape descriptor of the element type (`ColumnLayout`)
+    record EmptyCollection(String descriptor) implements CollectionLinkage {}
+
+    /// The entries of the runtime of collections (milestone 5 design 8.4).
+    sealed interface CollectionLinkage extends LinkageRequest {}
 }

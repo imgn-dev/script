@@ -28,6 +28,11 @@ public final class ScriptClassLoader extends ClassLoader implements LinkageProvi
         return linkageTable.get(index);
     }
 
+    /// Returns the unit's linkage table, an immutable list; for the checks of tests.
+    public List<Object> linkageTable() {
+        return linkageTable;
+    }
+
     /// Defines one of the unit's classes.
     public Class<?> define(String binaryName, byte[] classBytes) {
         return defineClass(binaryName, classBytes, 0, classBytes.length);

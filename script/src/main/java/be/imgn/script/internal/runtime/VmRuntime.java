@@ -4,7 +4,11 @@ import be.imgn.script.PrintSink;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.InstalledModule.State;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.PinStack;
+import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.vm.Cells;
@@ -17,14 +21,16 @@ import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/// The internal state of one VM: its engine's shared state, its services, its random generator, its return
-/// registers, its global definitions, the modules installed in it with their class loaders, and its snippets.
+/// The internal state of one VM: its engine's shared state, its services, its random generator, the state its host
+/// entries keep (its return registers, its pin stack and whether its counts are dirty), its global definitions, the
+/// modules installed in it with their class loaders, and its snippets.
 ///
 /// `be.imgn.script.Vm` checks the host's arguments and delegates to it; the script test runner uses it directly
 /// (through `ApiAccess.Factory.runtimeOf`), so that tests install modules through exactly the code a host uses.
@@ -40,6 +46,7 @@ public final class VmRuntime {
     private final VmServices services;
     private final DeterministicRandom random;
     private final ReturnRegisters registers;
+    private final HostEntryState entryState;
     private final UnitDefiner unitDefiner;
     private final DependantRegistrar dependantRegistrar;
     private final Map<String, InstalledModule> modulesByName = new LinkedHashMap<>();
@@ -68,10 +75,11 @@ public final class VmRuntime {
         this.services = new VmServices(printSink);
         this.random = new DeterministicRandom(DEFAULT_SEED);
         this.registers = new ReturnRegisters();
+        this.entryState = new HostEntryState(registers, new PinStack(), this::countRoots);
         this.unitDefiner = unitDefiner;
         this.dependantRegistrar = dependantRegistrar;
         this.globals = new GlobalState(engineState.definitions());
-        this.snippets = new VmSnippets(engineState, globals, registers, this::defineUnit);
+        this.snippets = new VmSnippets(engineState, globals, entryState, this::defineUnit);
         this.globalBridges = new GlobalBridgeCompiler(engineState.javaClasses());
     }
 
@@ -155,11 +163,13 @@ public final class VmRuntime {
         // Creating the cells, defining the unit and creating the call sites of its exported functions run no script or
         // host code and change no VM state, so if they fail (a JVM error, such as a stack overflow when a host function
         // loads a module deep in a recursion), there is nothing to undo.
-        var loader = defineUnit(compiled);
+        var linkageTable = resolveLinkage(compiled.linkage());
+        var loader = unitDefiner.define(compiled, linkageTable);
         var module = new InstalledModule(
                 moduleName,
                 loader,
                 HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
+                rootCellsOf(compiled.linkage(), linkageTable),
                 State.INSTALLING);
         // Reserving the name and registering as a dependant before the initialiser runs keep code it calls from
         // installing a module of that name, and from redefining a global the module uses incompatibly. They run inside
@@ -169,7 +179,7 @@ public final class VmRuntime {
         try {
             modulesByName.put(moduleName, module);
             dependantRegistrar.register(globals, moduleName, dependencies);
-            HostEntry.runInitializer(loader, moduleName, registers);
+            HostEntry.runInitializer(loader, moduleName, entryState);
             modulesByName.put(moduleName, module.withState(State.INSTALLED));
             installed = true;
         } finally {
@@ -199,7 +209,7 @@ public final class VmRuntime {
     ///     or the method does not match the function's signature
     <F> F function(String moduleName, String functionName, Class<F> functionalInterface, Method method) {
         var call = exportedCall(moduleName, functionName);
-        return HostCalls.typedEntryPoint(moduleName, call, functionalInterface, method, registers);
+        return HostCalls.typedEntryPoint(moduleName, call, functionalInterface, method, entryState);
     }
 
     /// Calls the exported function `functionName`, already validated, of the installed module `moduleName` with
@@ -210,7 +220,7 @@ public final class VmRuntime {
     ///     or the arguments do not match the function's parameters
     /// @throws be.imgn.script.ScriptTrap if the call traps
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object[] arguments) {
-        return HostCalls.call(moduleName, exportedCall(moduleName, functionName), arguments, registers);
+        return HostCalls.call(moduleName, exportedCall(moduleName, functionName), arguments, entryState);
     }
 
     /// Returns the exported function `functionName` of the installed module `moduleName`, with its call site: only
@@ -236,10 +246,12 @@ public final class VmRuntime {
     /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return registers,
     /// a new cell for each module variable, so that a module installed in two VMs, or installed again after its
     /// initialiser failed, has cells of its own, the VM's cell of each global variable, and of each scalar of
-    /// one of a struct type, the call site of each host function, and the engine's exception mapping of each
-    /// mapped Java member (milestone 3 design 7.5).
+    /// one of a struct type, the call site of each host function, the engine's exception mapping of each
+    /// mapped Java member (milestone 3 design 7.5), and the entries of collections ([#resolveCollectionLinkage]).
     private List<Object> resolveLinkage(List<LinkageRequest> requests) {
         var entries = new ArrayList<Object>();
+        // Looked up only, never iterated: the shapes of this unit, by descriptor.
+        var shapes = new HashMap<String, ColumnShape>();
         for (var request : requests) {
             entries.add(
                     switch (request) {
@@ -258,9 +270,55 @@ public final class VmRuntime {
                                     .javaClasses()
                                     .exceptionMapping(
                                             mapping.seenThrough(), mapping.memberName(), mapping.descriptor());
+                        case LinkageRequest.CollectionLinkage collectionRequest ->
+                            resolveCollectionLinkage(collectionRequest, shapes);
                     });
         }
         return entries;
+    }
+
+    /// Resolves an entry of the runtime of collections for a unit whose shapes so far are `shapes`, by descriptor
+    /// (milestone 5 design 8.4): the VM's pin stack, or the unit's own shape or immortal empty storage of a
+    /// descriptor, the two sharing one shape.
+    private Object resolveCollectionLinkage(LinkageRequest.CollectionLinkage request, Map<String, ColumnShape> shapes) {
+        return switch (request) {
+            case LinkageRequest.PinStack _ -> entryState.pinStack();
+            case LinkageRequest.CollectionShape shape -> shapes.computeIfAbsent(shape.descriptor(), ColumnShape::new);
+            case LinkageRequest.EmptyCollection empty ->
+                ColumnStorage.createEmpty(shapes.computeIfAbsent(empty.descriptor(), ColumnShape::new));
+        };
+    }
+
+    /// Returns the cells of `linkageTable`, the resolved entries of `requests`, that are counted references to
+    /// storages: the [ReferenceCell] of each module variable, named after the variable (milestone 5 design 2.3).
+    private static List<RootCell> rootCellsOf(List<LinkageRequest> requests, List<Object> linkageTable) {
+        var cells = new ArrayList<RootCell>();
+        for (var index = 0; index < requests.size(); index++) {
+            if (requests.get(index) instanceof LinkageRequest.ModuleVariable variable
+                    && linkageTable.get(index) instanceof ReferenceCell cell) {
+                cells.add(new RootCell(variable.name(), cell));
+            }
+        }
+        return cells;
+    }
+
+    /// Returns the counted references outside storages (milestone 5 design 2.3): the cells of the module variables of
+    /// every module installed or being installed, in installation order, each named after its module and variable.
+    List<VmCounts.Root> countRoots() {
+        var roots = new ArrayList<VmCounts.Root>();
+        for (var module : modulesByName.values()) {
+            for (var rootCell : module.rootCells()) {
+                roots.add(new VmCounts.Root(
+                        module.name() + "." + rootCell.name(), rootCell.cell().get()));
+            }
+        }
+        return roots;
+    }
+
+    /// Returns the state the VM's host entries keep: its pin stack and whether its counts are dirty; for the checks of
+    /// tests.
+    HostEntryState entryState() {
+        return entryState;
     }
 
     /// Defines a compiled unit, validated against the current definitions, in a new class loader whose linkage table
@@ -273,6 +331,12 @@ public final class VmRuntime {
     List<ScriptClassLoader> unitLoaders() {
         return modulesByName.values().stream().map(InstalledModule::loader).toList();
     }
+
+    /// A module variable's cell that holds a counted reference.
+    ///
+    /// @param name the variable's name
+    /// @param cell its cell
+    record RootCell(String name, ReferenceCell cell) {}
 
     /// Defines a compiled unit in a new class loader whose linkage table is `linkageTable`.
     @FunctionalInterface

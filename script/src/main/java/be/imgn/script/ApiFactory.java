@@ -52,6 +52,16 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
+    public void enableBorrowChecks(Engine.Builder builder) {
+        builder.enableBorrowChecks();
+    }
+
+    @Override
+    public void disableAliasWriteCheck(Engine.Builder builder) {
+        builder.disableAliasWriteCheck();
+    }
+
+    @Override
     public @Nullable Class<?> javaClassOf(ScriptType scriptType) {
         return scriptType.javaClass();
     }

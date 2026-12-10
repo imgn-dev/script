@@ -2,6 +2,7 @@ package be.imgn.script.internal.lowering;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
@@ -235,7 +236,7 @@ class LoweringInvariantTest {
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         // Every case has unreachable code, a warning.
         assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
-        return Lowerer.lower(module, globals.javaClasses().structRecords());
+        return Lowerer.lower(module, globals.javaClasses().structRecords(), CompilerSettings.PRODUCTION);
     }
 
     /// Collects the places where a lowered tree breaks the invariant.

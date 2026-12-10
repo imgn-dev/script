@@ -3,13 +3,19 @@ package be.imgn.script.internal.runtime;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.VectorMath;
+import java.lang.constant.ClassDesc;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class CompilerRuntimeTest {
@@ -92,5 +98,47 @@ class CompilerRuntimeTest {
         assertThat(registerMembers)
                 .containsExactlyInAnyOrder("setInt", "getInt", "setFloat", "getFloat", "setReference", "takeReference");
         assertThat(CompilerRuntime.operandClasses()).contains(ReturnRegisters.class);
+    }
+
+    /// Generated code reaches storages, the pin stack and the borrow checker through the members it calls (milestone
+    /// 5 design 8.7); what only the runtime does (recounting, immortality, the empty storage) is not listed.
+    @Test
+    void theStorageMembersAreListedButNotTheRuntimes() {
+        var storageMembers = namesOf(CompilerRuntime.COLUMN_STORAGE);
+
+        assertThat(storageMembers)
+                .containsExactlyInAnyOrder(
+                        "create",
+                        "length",
+                        "tagColumn",
+                        "boolColumn",
+                        "intColumn",
+                        "floatColumn",
+                        "referenceColumn",
+                        "checkIndex",
+                        "checkInsertIndex",
+                        "isShared",
+                        "detach",
+                        "reserveSlot",
+                        "appendSlot",
+                        "insertSlot",
+                        "removeAt",
+                        "swapRemove",
+                        "removeLast",
+                        "clear",
+                        "retain",
+                        "release");
+        assertThat(namesOf(CompilerRuntime.PIN_STACK)).containsExactlyInAnyOrder("depth", "protect", "unwindTo");
+        assertThat(namesOf(CompilerRuntime.BORROW_CHECKS))
+                .containsExactlyInAnyOrder("read", "check", "held", "changed");
+        assertThat(CompilerRuntime.operandClasses())
+                .contains(ColumnShape.class, ColumnStorage.class, PinStack.class, BorrowChecks.class);
+    }
+
+    private static List<String> namesOf(ClassDesc owner) {
+        return CompilerRuntime.members().stream()
+                .filter(member -> member.owner().equals(owner))
+                .map(CompilerRuntime.RuntimeMember::name)
+                .toList();
     }
 }

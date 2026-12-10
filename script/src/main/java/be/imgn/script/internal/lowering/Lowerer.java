@@ -7,6 +7,7 @@ import static be.imgn.script.internal.lowering.Completion.firstConditionThatCann
 import static be.imgn.script.internal.lowering.Completion.orNever;
 import static be.imgn.script.internal.lowering.Completion.sequence;
 
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.java.StructRecords;
@@ -61,17 +62,25 @@ import org.jspecify.annotations.Nullable;
 public final class Lowerer {
 
     private final ScalarExpansion expansion;
+    private final CompilerSettings settings;
 
-    private Lowerer(PatternResults patterns) {
+    private Lowerer(PatternResults patterns, CompilerSettings settings) {
         this.expansion = new ScalarExpansion(new Layouts(), this, patterns);
+        this.settings = settings;
     }
 
-    /// Lowers a checked module, compiled for an engine whose struct records are `structRecords`: a function's
-    /// compound parameters become their scalars (milestone 4 design 7.3); each exported function whose compound
-    /// types are all structs with a primary record gets its host bridge (design 8.3), after the module's
-    /// functions; and the initialiser of each compound module variable becomes a function of its own, after those.
-    public static BoundModule lower(BoundModule module, StructRecords structRecords) {
-        var lowerer = new Lowerer(module.patterns());
+    /// Returns the settings of the compilation: whether the lowered code calls the borrow checker.
+    CompilerSettings settings() {
+        return settings;
+    }
+
+    /// Lowers a checked module, compiled with the settings `settings` for an engine whose struct records are
+    /// `structRecords`: a function's compound parameters become their scalars (milestone 4 design 7.3); each
+    /// exported function whose compound types are all structs with a primary record gets its host bridge (design
+    /// 8.3), after the module's functions; and the initialiser of each compound module variable becomes a function
+    /// of its own, after those.
+    public static BoundModule lower(BoundModule module, StructRecords structRecords, CompilerSettings settings) {
+        var lowerer = new Lowerer(module.patterns(), settings);
         var functions = new ArrayList<BoundFunction>();
         for (var function : module.functions()) {
             var parameters = lowerer.expansion.parameters(function.parameters());
@@ -100,10 +109,11 @@ public final class Lowerer {
                 module.patterns());
     }
 
-    /// Lowers a checked snippet: its body like a block's, except that a struct result becomes the record object the
-    /// host receives it as (milestone 4 design 8.3), which the lowered snippet returns.
-    public static BoundSnippet lower(BoundSnippet snippet) {
-        var lowerer = new Lowerer(snippet.patterns());
+    /// Lowers a checked snippet with the settings `settings`: its body like a block's, except that a struct
+    /// result becomes the record object the host receives it as (milestone 4 design 8.3), which the lowered
+    /// snippet returns.
+    public static BoundSnippet lower(BoundSnippet snippet, CompilerSettings settings) {
+        var lowerer = new Lowerer(snippet.patterns(), settings);
         var record = snippet.resultRecord();
         var body =
                 record == null ? lowerer.lowerBlock(snippet.body()) : lowerer.lowerRecordResult(snippet.body(), record);

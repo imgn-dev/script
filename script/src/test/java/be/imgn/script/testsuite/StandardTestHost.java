@@ -11,6 +11,7 @@ import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.SandboxAudit;
+import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.TextForms;
 import java.lang.reflect.RecordComponent;
@@ -29,8 +30,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the engine's
 /// Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before it is
-/// installed. Host functions come from [TestFixtures] and declared classes from [FixtureClasses], selected by
-/// `// setup:` directives.
+/// installed. After every call into the VM, a module's installation or a snippet's run, traps included, the VM's counts
+/// are checked by [VmInvariants] (milestone 5 design 13). Host functions come from [TestFixtures] and declared classes
+/// from [FixtureClasses], selected by `// setup:` directives.
 final class StandardTestHost {
 
     private final List<String> output = new ArrayList<>();
@@ -94,7 +96,8 @@ final class StandardTestHost {
         var compiled = Compiler.compile(
                 Source.of(sourceName, section.text()),
                 section.moduleName(),
-                runtime.globals().scope());
+                runtime.globals().scope(),
+                runtime.engineState().compilerSettings());
         diagnostics.addAll(compiled.diagnostics());
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
@@ -105,6 +108,8 @@ final class StandardTestHost {
         } catch (ScriptTrap raised) {
             trap = raised;
             return false;
+        } finally {
+            VmInvariants.check(vm);
         }
     }
 
@@ -115,7 +120,8 @@ final class StandardTestHost {
         var compiled = Compiler.compileSnippet(
                 Source.of(sourceName, section.text()),
                 section.expectedOn(runtime.engineState().javaClasses()),
-                runtime.globals().scope());
+                runtime.globals().scope(),
+                runtime.engineState().compilerSettings());
         diagnostics.addAll(compiled.diagnostics());
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
@@ -129,6 +135,8 @@ final class StandardTestHost {
         } catch (ScriptTrap raised) {
             trap = raised;
             return false;
+        } finally {
+            VmInvariants.check(vm);
         }
     }
 

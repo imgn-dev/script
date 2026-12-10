@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime;
 
+import java.util.List;
 import java.util.Map;
 
 /// A module in a VM's module table (design 2.5): its name is taken from the moment it is reserved, while its
@@ -10,17 +11,24 @@ import java.util.Map;
 /// @param exportedFunctions each exported function, by name, with the VM's call site targeting its method (design
 ///     5.1): the host calls through them, never through the module class directly; a function with a compound type
 ///     has none (milestone 4 design 8.3)
+/// @param rootCells the cells of its module variables that hold counted references to storages, the roots of a
+///     recount (milestone 5 design 2.3)
 /// @param state whether its initialiser has returned
 record InstalledModule(
-        String name, ScriptClassLoader loader, Map<String, HostCalls.ExportedCall> exportedFunctions, State state) {
+        String name,
+        ScriptClassLoader loader,
+        Map<String, HostCalls.ExportedCall> exportedFunctions,
+        List<VmRuntime.RootCell> rootCells,
+        State state) {
 
     InstalledModule {
         exportedFunctions = Map.copyOf(exportedFunctions);
+        rootCells = List.copyOf(rootCells);
     }
 
     /// Returns this module in the state `newState`.
     InstalledModule withState(State newState) {
-        return new InstalledModule(name, loader, exportedFunctions, newState);
+        return new InstalledModule(name, loader, exportedFunctions, rootCells, newState);
     }
 
     /// The installation state of a module.

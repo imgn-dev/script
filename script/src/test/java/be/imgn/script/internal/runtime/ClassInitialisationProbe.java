@@ -10,11 +10,15 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -431,6 +435,8 @@ public final class ClassInitialisationProbe {
             generatedCode(results, module, mode);
         }
         var outcomes = new ArrayList<Object>();
+        // Paths 2 to 5 trap, which marks the counts dirty: the call of the next path recounts them first.
+        // warm-up: recount
         for (var path = 1; path <= LAST_PATH; path++) {
             deepPath(results, outcomes, deep, path);
         }
@@ -448,6 +454,7 @@ public final class ClassInitialisationProbe {
             }
         }
         numbers(results, registers);
+        storages(results);
         for (var s : STRINGS) {
             for (var t : STRINGS) {
                 strings(results, s, t);
@@ -666,6 +673,48 @@ public final class ClassInitialisationProbe {
         for (var x : FLOATS) {
             results.add(Numbers.parseF32(registers, TextForms.of(x)));
         }
+    }
+
+    /// Runs the storages' methods (milestone 5 design 8.7): index checks with the extreme `i32` values, a list of
+    /// lists grown, detached, changed by each removal, cleared and released, protections on the pin stack, and the
+    /// borrow checker's passing checks.
+    private static void storages(List<Object> results) {
+        var shape = new ColumnShape("TZIFRC/{}/Probe");
+        var elementShape = new ColumnShape("I//i32");
+        var storage = ColumnStorage.create(shape, 0);
+        for (var i : INTEGERS) {
+            try {
+                results.add(storage.checkIndex(i) + storage.checkInsertIndex(i));
+            } catch (ScriptTrap trap) {
+                results.add(trap.kind());
+            }
+        }
+        for (var index = 0; index < INTEGERS.length; index++) {
+            storage.reserveSlot();
+            storage.referenceColumn(1)[storage.length()] = ColumnStorage.create(elementShape, 1);
+            storage.appendSlot();
+        }
+        ColumnStorage.retain(storage);
+        var copy = storage.detach();
+        ColumnStorage.release(storage);
+        copy.reserveSlot();
+        copy.insertSlot(0);
+        copy.removeAt(1);
+        copy.swapRemove(0);
+        copy.removeLast();
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        pinStack.protect(copy);
+        var version = BorrowChecks.read(copy);
+        BorrowChecks.check(copy, version, 1, 2);
+        BorrowChecks.held(copy, 2);
+        BorrowChecks.changed(copy);
+        pinStack.unwindTo(depth);
+        results.add(copy.tagColumn(0).length + copy.boolColumn(0).length + copy.intColumn(0).length);
+        results.add(copy.floatColumn(0).length + copy.length());
+        copy.clear();
+        ColumnStorage.release(copy);
+        ColumnStorage.release(storage);
     }
 
     private static void strings(List<Object> results, String s, String t) {

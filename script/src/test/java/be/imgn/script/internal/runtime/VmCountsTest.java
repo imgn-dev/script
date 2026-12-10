@@ -1,0 +1,132 @@
+package be.imgn.script.internal.runtime;
+
+import static be.imgn.script.internal.runtime.ColumnStorageTest.INTEGERS;
+import static be.imgn.script.internal.runtime.ColumnStorageTest.LISTS;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.imgn.script.internal.runtime.support.ColumnStorage;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/// The count of counted references from a VM's roots, and the recount (milestone 5 design 2.3).
+class VmCountsTest {
+
+    private static final int CHAIN_DEPTH = 200_000;
+
+    @Test
+    void aStorageHeldByTwoRootsAndAnElementHasThreeReferences() {
+        var shared = ColumnStorage.create(INTEGERS, 0);
+        var list = ColumnStorage.create(LISTS, 1);
+        list.referenceColumn(0)[0] = shared;
+        var roots = List.of(
+                new VmCounts.Root("game.first", shared),
+                new VmCounts.Root("game.list", list),
+                new VmCounts.Root("game.second", shared),
+                new VmCounts.Root("game.name", "not a storage"),
+                new VmCounts.Root("game.nothing", null));
+
+        var counted = VmCounts.count(roots);
+
+        assertThat(counted).extracting(VmCounts.CountedStorage::storage).containsExactly(shared, list);
+        assertThat(counted).extracting(VmCounts.CountedStorage::references).containsExactly(3, 1);
+        assertThat(counted).extracting(VmCounts.CountedStorage::path).containsExactly("game.first", "game.list");
+    }
+
+    @Test
+    void aStorageFoundThroughElementsIsNamedByItsIndices() {
+        var inner = ColumnStorage.create(INTEGERS, 0);
+        var middle = ColumnStorage.create(LISTS, 3);
+        middle.referenceColumn(0)[2] = inner;
+        var outer = ColumnStorage.create(LISTS, 2);
+        outer.referenceColumn(0)[1] = middle;
+
+        var counted = VmCounts.count(List.of(new VmCounts.Root("game.grid", outer)));
+
+        assertThat(counted)
+                .extracting(VmCounts.CountedStorage::path)
+                .containsExactly("game.grid", "game.grid[1]", "game.grid[1][2]");
+    }
+
+    @Test
+    void aDeepChainIsCountedWithoutRecursion() {
+        var innermost = ColumnStorage.create(INTEGERS, 0);
+        var outer = innermost;
+        for (var level = 0; level < CHAIN_DEPTH; level++) {
+            var holder = ColumnStorage.create(LISTS, 1);
+            holder.referenceColumn(0)[0] = outer;
+            outer = holder;
+        }
+
+        var counted = VmCounts.count(List.of(new VmCounts.Root("game.chain", outer)));
+
+        assertThat(counted).hasSize(CHAIN_DEPTH + 1);
+        assertThat(counted.getLast().storage()).isSameAs(innermost);
+        assertThat(counted.getLast().references()).isOne();
+    }
+
+    /// Only the first `length` entries are references: an element written but unpublished is not one.
+    @Test
+    void entriesBeyondTheLengthAreNotReferences() {
+        var unpublished = ColumnStorage.create(INTEGERS, 0);
+        var list = ColumnStorage.create(LISTS, 0);
+        list.reserveSlot();
+        list.referenceColumn(0)[0] = unpublished;
+
+        var counted = VmCounts.count(List.of(new VmCounts.Root("game.list", list)));
+
+        assertThat(counted).extracting(VmCounts.CountedStorage::storage).containsExactly(list);
+    }
+
+    @Test
+    void theCountWritesNothing() {
+        var element = ColumnStorage.create(INTEGERS, 0);
+        element.resetCounts(5);
+        var list = ColumnStorage.create(LISTS, 0);
+        list.reserveSlot();
+        list.referenceColumn(0)[0] = element;
+        list.resetCounts(7);
+
+        var _ = VmCounts.count(List.of(new VmCounts.Root("game.list", list)));
+
+        assertThat(list.holders()).isEqualTo(7);
+        assertThat(element.holders()).isEqualTo(5);
+        assertThat(list.referenceColumn(0)[0]).isSameAs(element);
+    }
+
+    @Test
+    void theRecountSetsTheCountsFoundAndNeutralisesUnpublishedEntries() {
+        var element = ColumnStorage.create(INTEGERS, 0);
+        element.resetCounts(5);
+        var unpublished = ColumnStorage.create(INTEGERS, 0);
+        var list = ColumnStorage.create(LISTS, 1);
+        list.referenceColumn(0)[0] = element;
+        list.reserveSlot();
+        list.referenceColumn(0)[1] = unpublished;
+        list.resetCounts(9);
+
+        VmCounts.recount(List.of(new VmCounts.Root("game.list", list), new VmCounts.Root("game.copy", list)));
+
+        assertThat(list.holders()).isEqualTo(2);
+        assertThat(element.holders()).isOne();
+        assertThat(list.referenceColumn(0)[1]).isNull();
+        assertThat(unpublished.holders()).isOne();
+    }
+
+    @Test
+    void theRecountLeavesImmortalStoragesAsTheyAreButCountsThroughThem() {
+        var empty = ColumnStorage.createEmpty(INTEGERS);
+        var element = ColumnStorage.create(INTEGERS, 0);
+        element.resetCounts(3);
+        var saturated = ColumnStorage.create(LISTS, 1);
+        saturated.referenceColumn(0)[0] = element;
+        saturated.resetCounts(Integer.MAX_VALUE - 1);
+        ColumnStorage.retain(saturated);
+
+        VmCounts.recount(List.of(new VmCounts.Root("game.empty", empty), new VmCounts.Root("game.big", saturated)));
+
+        assertThat(empty.holders()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(saturated.isImmortal()).isTrue();
+        assertThat(saturated.holders()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(element.holders()).isOne();
+    }
+}

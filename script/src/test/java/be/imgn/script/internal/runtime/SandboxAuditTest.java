@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import static java.lang.constant.ConstantDescs.CD_Class;
+import static java.lang.constant.ConstantDescs.CD_List;
 import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
@@ -16,6 +17,7 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructDeclaration;
+import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.TypeFixtures;
 import java.lang.classfile.ClassFile;
@@ -109,6 +111,26 @@ class SandboxAuditTest {
     void rejectsClearingTheReturnRegisters() {
         assertRejected(code -> code.aconst_null()
                 .invokevirtual(CompilerRuntime.RETURN_REGISTERS, "clearReferences", MethodTypeDesc.of(CD_void)));
+    }
+
+    /// Recounting, test hooks and the counters only the runtime sets are not for generated code (milestone 5 design
+    /// 8.7): a class calling them is rejected, while the listed members of storages are accepted.
+    @Test
+    void rejectsTheRuntimesOwnMembersOfStorages() {
+        var storage = CompilerRuntime.COLUMN_STORAGE;
+        assertRejected(code -> code.ldc("x")
+                .invokestatic(describe(RuntimeHooks.class), "reach", MethodTypeDesc.of(CD_void, CD_String)));
+        assertRejected(code -> code.aconst_null()
+                .invokestatic(describe(VmCounts.class), "recount", MethodTypeDesc.of(CD_void, CD_List)));
+        assertRejected(code -> code.aconst_null()
+                .iconst_1()
+                .invokevirtual(storage, "resetCounts", MethodTypeDesc.of(CD_void, CD_int)));
+        assertRejected(code -> code.aconst_null()
+                .invokestatic(storage, "createEmpty", MethodTypeDesc.of(storage, CompilerRuntime.COLUMN_SHAPE))
+                .pop());
+        assertAccepted(code -> code.aconst_null()
+                .invokestatic(storage, "release", MethodTypeDesc.of(storage, storage))
+                .pop());
     }
 
     /// The identity rule of `f32` patterns goes through `Floats.identical` (milestone 4 design 10.1): no member of

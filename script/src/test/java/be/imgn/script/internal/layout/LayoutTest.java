@@ -12,6 +12,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.LinkageRequest;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.semantics.BuiltinStructs;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.JavaPrimitiveKind;
@@ -364,6 +366,86 @@ class LayoutTest {
     void onlyDeclaredTypesAreRecorded() {
         assertThatThrownBy(() -> LayoutDescription.of(BuiltinType.I32, layouts))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /// A collection of a struct has a column per scalar, a `bool` in a `bool` column, numbered within its kind
+    /// (milestone 5 design 4.2); its descriptor names the fields' columns.
+    @Test
+    void aStructsColumnsAreItsScalarsNumberedByKind() {
+        var vec2 = struct("vec2", field("x", BuiltinType.F32), field("y", BuiltinType.F32));
+        var body = struct(
+                "Body",
+                field("name", BuiltinType.STRING),
+                field("position", vec2),
+                field("alive", BuiltinType.BOOL),
+                field("hp", BuiltinType.I32),
+                field("rider", NULLABLE_HERO));
+
+        var columns = ColumnLayout.of(body, layouts);
+
+        assertThat(columns.columns())
+                .containsExactly(
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null),
+                        new ColumnLayout.Column(ColumnKind.FLOAT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.FLOAT, 1, null),
+                        new ColumnLayout.Column(ColumnKind.BOOL, 0, null),
+                        new ColumnLayout.Column(ColumnKind.INT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 1, null));
+        assertThat(columns.count(ColumnKind.REFERENCE)).isEqualTo(2);
+        assertThat(columns.count(ColumnKind.TAG)).isZero();
+        assertThat(columns.descriptor()).isEqualTo("RFFZIR/{name:0;position:1,2;alive:3;hp:4;rider:5}/Body");
+    }
+
+    /// A sum type's tag has a tag column, and its pool slots a column of their kind: a `bool` in an `int` pool slot
+    /// stays an `int` column.
+    @Test
+    void aSumTypesColumnsAreItsTagThenItsPools() {
+        var columns = ColumnLayout.of(outcome(), layouts);
+
+        assertThat(columns.columns())
+                .extracting(ColumnLayout.Column::kind)
+                .containsExactly(ColumnKind.TAG, ColumnKind.INT, ColumnKind.INT, ColumnKind.REFERENCE);
+        assertThat(columns.descriptor())
+                .isEqualTo("TIIR/[Hit#0{damage:1;critical:2}|Heal#1{0:1}|Miss#2{}|Taunt#3{0:3}]/Outcome");
+        assertThat(ColumnLayout.of(new OptionType(BuiltinType.F32), layouts).descriptor())
+                .isEqualTo("TF/[Some#0{0:1}|None#1{}]/Option<f32>");
+    }
+
+    @Test
+    void aScalarOrVectorElementHasItsColumnsAndAnEmptyOrFlatLayout() {
+        assertThat(ColumnLayout.of(BuiltinType.I32, layouts).descriptor()).isEqualTo("I//i32");
+        assertThat(ColumnLayout.of(BuiltinType.BOOL, layouts).descriptor()).isEqualTo("Z//bool");
+        assertThat(ColumnLayout.of(BuiltinType.STRING, layouts).descriptor()).isEqualTo("R//string");
+        assertThat(ColumnLayout.of(new StructType(BuiltinStructs.VEC3), layouts).descriptor())
+                .isEqualTo("FFF/{x:0;y:1;z:2}/vec3");
+    }
+
+    /// The descriptor reads back as the shape the runtime allocates; a column of collections is a reference column
+    /// whose code is the class of its storages.
+    @Test
+    void aDescriptorRoundTripsThroughTheRuntimesShape() {
+        var columns = new ColumnLayout(
+                List.of(
+                        new ColumnLayout.Column(ColumnKind.TAG, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE),
+                        new ColumnLayout.Column(ColumnKind.BOOL, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 1, null),
+                        new ColumnLayout.Column(ColumnKind.FLOAT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.INT, 0, null)),
+                "{a:0}",
+                "Mixed");
+
+        var shape = new ColumnShape(columns.descriptor());
+
+        assertThat(columns.descriptor()).isEqualTo("TCZRFI/{a:0}/Mixed");
+        assertThat(shape.tagColumns()).isOne();
+        assertThat(shape.boolColumns()).isOne();
+        assertThat(shape.intColumns()).isOne();
+        assertThat(shape.floatColumns()).isOne();
+        assertThat(shape.referenceColumns()).isEqualTo(2);
+        assertThat(shape.collectionColumnCount()).isOne();
+        assertThat(shape.collectionColumn(0)).isZero();
+        assertThat(shape.displayName()).isEqualTo("Mixed");
     }
 
     private static SumType outcome() {

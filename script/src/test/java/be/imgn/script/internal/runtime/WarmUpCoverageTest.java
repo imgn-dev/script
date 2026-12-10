@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /// The warm-up initialises every class a support method can initialise, whatever its arguments, and every class the
@@ -46,6 +47,10 @@ class WarmUpCoverageTest {
             "bridge-call",
             "record-snippet",
             "struct-global");
+
+    /// The paths of milestone 5 design 8.7 built so far, marked as those of milestone 4 are: `recount`, the recount a
+    /// host entry runs after a trap marked the counts dirty.
+    private static final List<String> MILESTONE_5_PATHS = List.of("recount");
 
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 
@@ -82,7 +87,8 @@ class WarmUpCoverageTest {
         var warmUp = Files.readString(root.resolve(sourcePath("main", RuntimeWarmUp.class)));
         var probe = Files.readString(root.resolve(sourcePath("test", ClassInitialisationProbe.class)));
 
-        for (var path : MILESTONE_4_PATHS) {
+        for (var path : Stream.concat(MILESTONE_4_PATHS.stream(), MILESTONE_5_PATHS.stream())
+                .toList()) {
             var marker = "(?m)^\\s*// warm-up: " + Pattern.quote(path) + "\\s*$";
             assertThat(warmUp).as("RuntimeWarmUp marks %s", path).containsPattern(marker);
             assertThat(probe).as("ClassInitialisationProbe marks %s", path).containsPattern(marker);

@@ -12,6 +12,8 @@ import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.VmRuntime.UnitDefiner;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalScope;
@@ -138,15 +140,7 @@ class VmRuntimeTest {
         var compiled = compile("registers", "print(1);");
         var linkage = new ArrayList<>(compiled.linkage());
         linkage.add(new LinkageRequest.ReturnRegisters());
-        var withRegisters = new CompilationResult(
-                compiled.moduleName(),
-                compiled.sourceName(),
-                compiled.diagnostics(),
-                compiled.classes(),
-                linkage,
-                compiled.dependencies(),
-                compiled.exportedFunctions(),
-                compiled.layouts());
+        var withRegisters = withLinkage(compiled, linkage);
         var firstTable = new ArrayList<Object>();
         var secondTable = new ArrayList<Object>();
         var first = runtimeRecordingLinkage(firstTable);
@@ -158,6 +152,42 @@ class VmRuntimeTest {
         assertThat(firstTable.getLast()).isSameAs(first.registers());
         assertThat(secondTable.getLast()).isSameAs(second.registers());
         assertThat(first.registers()).isNotSameAs(second.registers());
+    }
+
+    /// A unit's collection entries resolve per VM (milestone 5 design 8.2): the pin stack to the VM's own; a shape to
+    /// one instance per descriptor, which the installation's empty storage of that descriptor shares; and an empty
+    /// storage to an immortal storage of length 0, one per installation (a unit lists each request once).
+    @Test
+    void theCollectionEntriesResolvePerVm() {
+        var compiled = compile("collections", "print(1);");
+        var linkage = new ArrayList<>(compiled.linkage());
+        var start = linkage.size();
+        linkage.add(new LinkageRequest.PinStack());
+        linkage.add(new LinkageRequest.CollectionShape("I//i32"));
+        linkage.add(new LinkageRequest.EmptyCollection("I//i32"));
+        linkage.add(new LinkageRequest.EmptyCollection("Z//bool"));
+        var withCollections = withLinkage(compiled, linkage);
+        var firstTable = new ArrayList<Object>();
+        var secondTable = new ArrayList<Object>();
+        var first = runtimeRecordingLinkage(firstTable);
+        var second = runtimeRecordingLinkage(secondTable);
+
+        first.install(withCollections);
+        second.install(withCollections);
+
+        assertThat(firstTable.get(start)).isSameAs(first.entryState().pinStack());
+        assertThat(secondTable.get(start)).isSameAs(second.entryState().pinStack());
+        assertThat(first.entryState().pinStack())
+                .isNotSameAs(second.entryState().pinStack());
+        var shape = (ColumnShape) firstTable.get(start + 1);
+        var empty = (ColumnStorage) firstTable.get(start + 2);
+        assertThat(shape.descriptor()).isEqualTo("I//i32");
+        assertThat(empty.shape()).isSameAs(shape);
+        assertThat(empty.isImmortal()).isTrue();
+        assertThat(empty.length()).isZero();
+        assertThat(((ColumnStorage) firstTable.get(start + 3)).shape().descriptor())
+                .isEqualTo("Z//bool");
+        assertThat(secondTable.get(start + 2)).isNotSameAs(empty);
     }
 
     /// A unit that reads a field of a global variable of a struct type links to the cell of each scalar it
@@ -217,6 +247,18 @@ class VmRuntimeTest {
         var loader = runtime.snippets().cachedLoaders().getFirst();
         assertThat(loader.getName()).isEqualTo("script:<snippet>");
         return new WeakReference<>(loader);
+    }
+
+    private static CompilationResult withLinkage(CompilationResult compiled, List<LinkageRequest> linkage) {
+        return new CompilationResult(
+                compiled.moduleName(),
+                compiled.sourceName(),
+                compiled.diagnostics(),
+                compiled.classes(),
+                linkage,
+                compiled.dependencies(),
+                compiled.exportedFunctions(),
+                compiled.layouts());
     }
 
     private static CompilationResult compile(String moduleName, String text) {

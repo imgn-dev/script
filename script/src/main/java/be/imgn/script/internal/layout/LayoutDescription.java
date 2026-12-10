@@ -1,19 +1,23 @@
 package be.imgn.script.internal.layout;
 
+import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.FieldSymbol;
+import be.imgn.script.internal.semantics.OptionType;
+import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import java.util.ArrayList;
 import java.util.List;
 
-/// The layout of a type a module declares, as the compilation result records it (milestone 4 design 7.1): which
-/// scalars hold each field, and for a sum type, each variant's tag. Later milestones rebuild values from it by field
-/// and variant names, never by slot alone: saving a VM (M7) and inspecting it (M9).
+/// The layout of a type a module declares, as the compilation result records it (milestone 4 design 7.1), or of the
+/// elements of a collection (milestone 5 design 4.2): which scalars hold each field, and for a sum type, an `Option`
+/// or a `Result`, each variant's tag. Later milestones rebuild values from it by field and variant names, never by
+/// slot alone: saving a VM (M7) and inspecting it (M9).
 ///
 /// @param typeName the type's name
-/// @param fields for a struct, its fields in declaration order; empty for a sum type
-/// @param variants for a sum type, its variants in tag order; empty for a struct
+/// @param fields for a struct, its fields in declaration order; empty for the others
+/// @param variants for a sum type, an `Option` or a `Result`, its variants in tag order; empty for a struct
 public record LayoutDescription(String typeName, List<FieldDescription> fields, List<VariantDescription> variants) {
 
     public LayoutDescription {
@@ -21,16 +25,17 @@ public record LayoutDescription(String typeName, List<FieldDescription> fields, 
         variants = List.copyOf(variants);
     }
 
-    /// Returns the description of `type`, a struct or a sum type, whose layouts `layouts` computes.
+    /// Returns the description of `type`, a struct, a sum type, an `Option` or a `Result`, whose layouts `layouts`
+    /// computes.
     ///
-    /// @throws IllegalArgumentException if `type` is neither a struct nor a sum type
+    /// @throws IllegalArgumentException if `type` is none of them
     public static LayoutDescription of(Type type, Layouts layouts) {
         return switch (type) {
             case StructType struct ->
                 new LayoutDescription(
                         struct.displayName(), describeFields(struct.symbol().fields(), layouts), List.of());
-            case SumType sum -> describeSumType(sum, layouts);
-            default -> throw new IllegalArgumentException("not a declared type: " + type.displayName());
+            case SumType _, OptionType _, ResultType _ -> describeSumType(type, layouts);
+            default -> throw new IllegalArgumentException("not a struct or a sum type: " + type.displayName());
         };
     }
 
@@ -51,12 +56,12 @@ public record LayoutDescription(String typeName, List<FieldDescription> fields, 
 
     /// A variant's fields take the pool slots its [VariantLayout] lists, in their order: each field takes as many as it
     /// has scalars.
-    private static LayoutDescription describeSumType(SumType sum, Layouts layouts) {
+    private static LayoutDescription describeSumType(Type sum, Layouts layouts) {
         var variantLayouts = layouts.layoutOf(sum).variants();
         var variants = new ArrayList<VariantDescription>();
-        for (var variant : sum.symbol().variants()) {
-            var variantSlots = variantLayouts.get(variant.tag()).slots();
-            var positions = describeFields(variant.fields(), layouts);
+        for (var tag = 0; tag < BuiltinVariants.variantCount(sum); tag++) {
+            var variantSlots = variantLayouts.get(tag).slots();
+            var positions = describeFields(BuiltinVariants.fieldsOf(sum, tag), layouts);
             var fields = new ArrayList<FieldDescription>();
             for (var position : positions) {
                 var slots = new ArrayList<Integer>();
@@ -65,7 +70,7 @@ public record LayoutDescription(String typeName, List<FieldDescription> fields, 
                 }
                 fields.add(new FieldDescription(position.name(), slots));
             }
-            variants.add(new VariantDescription(variant.name(), variant.tag(), fields));
+            variants.add(new VariantDescription(BuiltinVariants.nameOf(sum, tag), tag, fields));
         }
         return new LayoutDescription(sum.displayName(), List.of(), variants);
     }
