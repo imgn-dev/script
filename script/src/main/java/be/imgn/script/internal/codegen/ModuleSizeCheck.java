@@ -39,12 +39,14 @@ import org.jspecify.annotations.Nullable;
 /// Keeps generated classes inside the JVM's limits (`docs/design/03-05-emitter.md` 3.5): a method has at most
 /// 64 KiB of code and 65535 local slots, and a class at most 65535 constant-pool entries.
 ///
-/// The module initialiser is split into several methods, each holding a group of statements whose code is estimated
-/// to stay well below the limit. The estimate is deliberately generous: every node of the bound tree is counted as
-/// [#BYTES_PER_NODE] bytes, more than any node emits; a scalar assignment counts as a node, and each of its sources
-/// as another. A single statement or function too large for one method, a function or snippet with too many local
-/// slots (its struct locals take one slot per scalar), or a module with too many constants or too much constant
-/// text, is reported as a diagnostic, never as a JVM error.
+/// The module initialiser is split into several methods, each holding a group of statements whose code is
+/// estimated to stay well below the limit. The estimate is deliberately generous: every node of the bound tree is
+/// counted as [#BYTES_PER_NODE] bytes, more than any node emits; a scalar assignment counts as a node, and each
+/// of its sources as another. A materialised call and a lowered `match`, whose code depends on their layout and
+/// decision tree, are weighed instead by bounds of what they emit, measured on their parts. A single statement or
+/// function too large for one method, a function or snippet with too many local slots (its struct locals take one
+/// slot per scalar), or a module with too many constants or too much constant text, is reported as a diagnostic,
+/// never as a JVM error.
 public final class ModuleSizeCheck {
 
     /// More bytes than the code of any bound node: the largest, a string ordering, emits eleven (checked by
@@ -56,10 +58,11 @@ public final class ModuleSizeCheck {
     /// over its handler and the handler, at most 19 bytes in all (checked by `ModuleSizeCheckTest`).
     private static final int JAVA_CALL_ALLOWANCE = 16;
 
-    /// The bytes a materialised call (milestone 4 design 7.8) emits beyond [#BYTES_PER_NODE] and the call's own:
-    /// the test of the mapping in its handler (`dup`, `ldc_w`, `swap`, `invokevirtual`, `ifeq`: 11 bytes), the
-    /// conversion of the error (3) and the handler's jump to the join (3), at most 17 bytes in all (checked by
-    /// `ModuleSizeCheckTest`).
+    /// The bytes a materialised call (milestone 4 design 7.8) emits besides its call's, whose allowance covers the
+    /// normal path's jump to the join and the trap: the test of the mapping in its handler (`dup`, `ldc_w`, `swap`,
+    /// `invokevirtual`, `ifeq`: 11 bytes), the conversion of the error, or the `pop` and `aconst_null` of an unread
+    /// one (3), and the handler's jump to the join (3), at most 17 bytes in all (checked by `ModuleSizeCheckTest`).
+    /// With [#MATERIALISED_SCALAR_BYTES], it bounds the node's code, which is weighed by them alone.
     private static final int MAPPED_HANDLER_ALLOWANCE = 24;
 
     /// The bytes a materialised call emits for each scalar of its `Result`: on each of its two paths, the push of a
@@ -111,18 +114,26 @@ public final class ModuleSizeCheck {
     /// (three each), and its bucket's `goto` (five as `goto_w`): 26 bytes.
     private static final int STRING_CASE_BYTES = 28;
 
-    /// The bytes of a leaf of a decision tree besides its bindings: its `goto` (five bytes as `goto_w`); and of a
-    /// guarded leaf, the store of its index for a shared guard (five) and the guard's `ifne` (three).
-    private static final int TREE_LEAF_BYTES = 16;
+    /// The bytes of a leaf of a decision tree besides its bindings, and of a failed match: its `goto` (five bytes
+    /// as `goto_w`).
+    private static final int TREE_LEAF_BYTES = 8;
+
+    /// The bytes of a guarded leaf besides its bindings: its `goto` (five bytes as `goto_w`), the store of its index
+    /// for a shared guard (five) and the guard's `ifne` (three), 13 bytes.
+    private static final int GUARD_LEAF_BYTES = 16;
 
     /// The bytes of each scalar a leaf binds: its load and its store (four bytes each with `wide`) and a
     /// `checkcast` (three).
     private static final int BINDING_SCALAR_BYTES = 12;
 
     /// The bytes of each arm of a lowered `match` and of its failed path: the `goto` to the end (five bytes as
-    /// `goto_w`); and for an arm whose guard leaves share, the load of the index and its `tableswitch` (at most 20
-    /// bytes besides its entries, four bytes each, counted with the leaves).
-    private static final int TREE_ARM_BYTES = 32;
+    /// `goto_w`). With [#TREE_SWITCH_BYTES] and the other weights of its tree, it bounds the code of a lowered
+    /// `match`, which is weighed by them alone.
+    private static final int TREE_ARM_BYTES = 8;
+
+    /// The bytes of an arm whose guard several leaves share besides its jumps: the load of the continuation index
+    /// and its `tableswitch`, at most 20 bytes besides its entries (four bytes each, counted with the leaves).
+    private static final int SHARED_GUARD_BYTES = 24;
 
     /// The most local slots a JVM method can use (JVMS 4.7.3, `max_locals`).
     private static final int MAXIMUM_LOCAL_SLOTS = 65_535;
@@ -367,11 +378,10 @@ public final class ModuleSizeCheck {
     private static int nodeBytes(BoundStatement statement) {
         return switch (statement) {
             case BoundStatement.MaterialisedCall call ->
-                BYTES_PER_NODE
-                        + MAPPED_HANDLER_ALLOWANCE
+                MAPPED_HANDLER_ALLOWANCE
                         + MATERIALISED_SCALAR_BYTES * call.targets().size();
             case BoundStatement.RegisterWrite _ -> BYTES_PER_NODE + REGISTER_TRANSFER_ALLOWANCE;
-            case BoundStatement.LoweredMatch match -> BYTES_PER_NODE + matchBytes(match);
+            case BoundStatement.LoweredMatch match -> matchBytes(match);
             case BoundStatement.ScalarAssignment assignment ->
                 BYTES_PER_NODE + CELL_STORE_ALLOWANCE * cellCount(assignment.targets());
             default -> BYTES_PER_NODE;
@@ -379,15 +389,19 @@ public final class ModuleSizeCheck {
     }
 
     /// Returns the bytes a lowered `match` emits beyond the nodes of its guards and blocks: the code of each node of
-    /// its decision tree, walked with a stack of its own since a tree may be thousands of nodes deep, and the jumps
-    /// of its arms.
+    /// its decision tree, walked with a stack of its own since a tree may be thousands of nodes deep, the jumps of
+    /// its arms, and the dispatch of each guard that several leaves share.
     private static int matchBytes(BoundStatement.LoweredMatch match) {
         var bytes = TREE_ARM_BYTES * (match.arms().size() + 1);
+        var guardLeaves = new int[match.arms().size()];
         Deque<DecisionTree> pending = new ArrayDeque<>();
         pending.push(match.tree());
         while (!pending.isEmpty()) {
             var tree = pending.pop();
             bytes += treeNodeBytes(tree, match);
+            if (tree instanceof DecisionTree.GuardLeaf leaf && ++guardLeaves[leaf.arm()] == 2) {
+                bytes += SHARED_GUARD_BYTES;
+            }
             for (var child : tree.children()) {
                 pending.push(child);
             }
@@ -406,7 +420,7 @@ public final class ModuleSizeCheck {
             case DecisionTree.StringRangeTest _ -> STRING_RANGE_TEST_BYTES;
             case DecisionTree.Leaf leaf -> TREE_LEAF_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
             case DecisionTree.GuardLeaf leaf ->
-                TREE_LEAF_BYTES + TAG_ENTRY_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
+                GUARD_LEAF_BYTES + TAG_ENTRY_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
             case DecisionTree.Fail _ -> TREE_LEAF_BYTES;
             default -> TREE_TEST_BYTES;
         };

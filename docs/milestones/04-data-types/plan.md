@@ -3116,15 +3116,29 @@ every value form.
       `LowererTest.aMaterialisedCallStoresItsErrorOnlyWhenAPatternReadsIt` and the script
       `java/results/unreadErrorIsNotConverted`.
     - **Size estimate.** `ModuleSizeCheck` drops M3's `if let` allowances (`IF_LET_ALLOWANCE` and the arm and binding
-      counts): an `if let` is now a lowered match with step 16's weights, plus `MAPPED_HANDLER_ALLOWANCE` and
-      `MATERIALISED_SCALAR_BYTES` (12, covering the 10 bytes of a scalar's neutral push or tag and store on both
-      paths) per target for a `MaterialisedCall`, whose targets it counts as declared slots and whose mapping
-      constant, `ExceptionMapping` class and error class it counts in the constant pool. The estimate of an `if let`
-      over a mapped call is now several hundred bytes, against about 70 emitted, so the functions of 100 and 120 such
-      `if let`s in `CompilerLimitsTest.mappedHandlersCountInTheSizeOfTheCode` and
-      `ModuleSizeCheckTest.theEstimateCoversTheConstantPoolOfIfLetOverResults` exceeded the method budget: the first
-      now has 60, the second 20 functions of 6, each keeping what it tests (a statement of thousands still gets
-      E0209; the estimate still covers the constant pool).
+      counts): an `if let` is now a lowered match, plus a `MaterialisedCall`, whose targets it counts as declared
+      slots and whose mapping constant, `ExceptionMapping` class and error class it counts in the constant pool. Both
+      nodes are weighed by bounds of what they emit, measured on real classes, without the `BYTES_PER_NODE` of
+      other nodes. A `MaterialisedCall` is `MAPPED_HANDLER_ALLOWANCE` (24: the mapping test, 11 bytes, the
+      conversion or the `pop` and `aconst_null` of an unread error, 3, and the handler's `goto`, 3) plus
+      `MATERIALISED_SCALAR_BYTES` (12: a push and a store on each path, 10 at most with `wide`) per target; its call
+      keeps the Java call's weight, whose allowance covers the normal path's `goto` and the trap. A lowered match is
+      its tree and its jumps: `TREE_ARM_BYTES` 8 per arm and failed path (a `goto_w`, 5), `TREE_LEAF_BYTES` 8 per
+      leaf and `Fail` (a `goto_w`), `GUARD_LEAF_BYTES` 16 per guarded leaf (13), and `SHARED_GUARD_BYTES` 24 (the
+      continuation's load and `tableswitch`, 20 besides its entries) only for an arm whose guard several leaves
+      share, which the old 32 per arm charged every arm. Measured on `if let Ok(box) = lookup.find(1) { }` (71
+      bytes): the materialisation emits 27 bytes besides the call (weighed 60), the call and its operands 16
+      (weighed 64), the tree and its jumps 28 (weighed 72), and its empty block nothing (weighed 16); the `if let`
+      is estimated at 212 bytes, against 308 with the first weights of this step and 124 in M3, whose `if let`
+      emitted 31 bytes. A line `if let Ok(box) = lookup.find(i) { total += box.size; }
+      else if let Err(m) = lookup.parse("x") { total += m.length; }` emits 164 bytes (79 in M3) and is estimated at
+      568 (392 in M3), so one function holds about 56 such lines (81 in M3).
+      `CompilerLimitsTest.mappedHandlersCountInTheSizeOfTheCode` (50 such lines, 100 `if let`s, in one function) and
+      `ModuleSizeCheckTest.theEstimateCoversTheConstantPoolOfIfLetOverResults` (120 in one function) keep their M3
+      sizes and pin that M3's tested functions still compile.
+      `ModuleSizeCheckTest.theEstimateCoversTheRealCodeOfMatchOverResults` compares the estimate with the emitted
+      code of `match`es over mapped calls (both outcomes bound, an unread error, a declared error, a method without
+      a result, a constructor, a guard, and a guard several leaves share).
     - **Changed expectations.** `EmitterTest.ifLetChainsVerifyAndFreeTheirSlotsAfterTheChain` (renamed): a lowered
       match declares an arm's bindings for its whole tree, `otherwise` included, so an `else if let` arm's binding
       takes the next slot and both are freed after the chain; a `let` scrutinee is read without a hidden local. Its

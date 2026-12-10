@@ -241,14 +241,12 @@ class ModuleSizeCheckTest {
     }
 
     /// Each mapped member an `if let` matches has a linkage constant, and each declared error a cast: the estimate
-    /// must still cover the real constant pool, with bindings of distinct names, in functions small enough for one
-    /// method each.
+    /// must still cover the real constant pool, with bindings of distinct names.
     @Test
     void theEstimateCoversTheConstantPoolOfIfLetOverResults() {
         var globals = MemberFixtures.mappingScope();
-        var text = new StringBuilder();
+        var text = new StringBuilder("fn f(lookup: Lookup) {\n");
         for (var index = 0; index < 20; index++) {
-            text.append("fn f").append(index).append("(lookup: Lookup) {\n");
             text.append("    if let Ok(box")
                     .append(index)
                     .append(") = lookup.find(")
@@ -264,8 +262,8 @@ class ModuleSizeCheckTest {
                     .append(") = new Lookup(")
                     .append(index);
             text.append(") { } else if let Ok(name").append(index).append(") = lookup.pick(\"a\") { }\n");
-            text.append("}\n");
         }
+        text.append("}\n");
 
         var result = Compiler.compile(Source.of("test.script", text.toString()), "test", globals);
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
@@ -559,6 +557,31 @@ class ModuleSizeCheckTest {
 
         assertThat(estimate(text, globals))
                 .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// `match` over calls that map exceptions to results (milestone 4 design 7.8): both outcomes bound, an unread
+    /// error, a declared error, a method without a result, a constructor, and guards, one of which several leaves
+    /// share. The estimate must still cover their real code.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ if let Ok(l) = new Lookup(1) { print(match l.parse(\"x\") { Ok(n) => n, Err(_) => 0 }); } }",
+                "{ if let Ok(l) = new Lookup(1) { print(match l.parse(\"x\") { Ok(n) => n, Err(m) => m.length }); } }",
+                "{ if let Ok(l) = new Lookup(1) { match l.find(1) { Ok(b) if b.size > 1 => print(1), Ok(_) => print(2),"
+                        + " Err(e) => print(e.code()) } } }",
+                "{ if let Ok(l) = new Lookup(1) { match l.find(1) { Ok(_) | Err(_) if l.pick(1) == \"1\" => print(1),"
+                        + " _ => print(2) } } }",
+                "{ if let Ok(l) = new Lookup(1) { match l.check(1) { Ok() => print(1), Err(e) => print(e.code()) } } }",
+                "{ match new Lookup(2) { Ok(m) => print(m.pick(1)), Err(_) => print(0) } }",
+                "{ let o: Option<i32> = Some(1); let c = o != None;"
+                        + " print(match o { Some(1) | None if c => 1, _ => 2 }); }"
+            })
+    void theEstimateCoversTheRealCodeOfMatchOverResults(String text) {
+        var globals = MemberFixtures.mappingScope();
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
     }
 
     /// Matches by type and by Java enum constant (milestone 4 design 7.7): `instanceof` tests, bindings cast to

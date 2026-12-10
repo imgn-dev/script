@@ -131,9 +131,9 @@ class CompilerLimitsTest {
                 .isEmpty();
     }
 
-    /// Each `if let` over a call that maps exceptions to results has an allowance for its materialised call (plan
-    /// amendment 9, milestone 4 design 7.8) and its decision tree (design 7.11): a statement of thousands of them
-    /// gets the diagnostic, and a function of sixty compiles and verifies.
+    /// Each `if let` over a call that maps exceptions to results has an allowance for its mapped handler (plan
+    /// amendment 9): a statement of thousands of them gets the diagnostic, and a function of a hundred compiles
+    /// and verifies.
     @Test
     void mappedHandlersCountInTheSizeOfTheCode() {
         var globals = MemberFixtures.mappingScope();
@@ -144,7 +144,7 @@ class CompilerLimitsTest {
         var hugeResult =
                 Compiler.compile(Source.of("huge.script", huge.append("}").toString()), "huge", globals);
         var many = new StringBuilder("fn many(lookup: Lookup) -> i32 {\n    var total = 0;\n");
-        for (var index = 0; index < 30; index++) {
+        for (var index = 0; index < 50; index++) {
             many.append("    if let Ok(box) = lookup.find(").append(index).append(") { total += box.size; }");
             many.append(" else if let Err(m) = lookup.parse(\"x\") { total += m.length; }\n");
         }

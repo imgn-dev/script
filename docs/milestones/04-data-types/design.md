@@ -1091,8 +1091,9 @@ operator definitions (two `*` definitions of `vec`-like types can have the same 
 ### 7.11 Size estimates
 
 `ModuleSizeCheck` weighs each lowered node by its scalars (a struct copy of *n* scalars counts *n* nodes), adds an
-allowance of 16 bytes per register transfer and per record component (8.2), counts decision-tree nodes from 7.7, and
-adds to the constant pool the registers entry (once), one cell entry per scalar of a module variable, and the members of
+allowance of 16 bytes per register transfer and per record component (8.2), counts decision-tree nodes from 7.7 and a
+materialised call's handler and stores (7.8), each by a bound of what it emits measured on real classes, and adds to
+the constant pool the registers entry (once), one cell entry per scalar of a module variable, and the members of
 record crossings. Bridge methods `f$host` (8.3) count as methods of the module class, weighed like functions: 16 bytes
 per accessor call, register read and record component, one exception-table entry per Java call, and their constant-pool
 members. A method whose locals would exceed 65,535 slots is E0209. A global variable's bridge unit (8.3) is bounded by
