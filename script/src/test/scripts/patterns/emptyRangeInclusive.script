@@ -1,0 +1,8 @@
+// An inclusive range contains no value when its low bound is above its high bound.
+fn describe(n: i32) -> string {
+    return match n {
+        5..=4 => "none", // expect error E0272: this range matches no value
+        _ => "other",
+    };
+}
+print(describe(5));

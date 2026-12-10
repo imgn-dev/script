@@ -62,8 +62,7 @@ final class StatementBinder {
             case Statement.Assignment assignment -> assignments.bind(assignment);
             case Statement.IfStatement ifStatement -> bindIfStatement(ifStatement.ifExpression());
             case Statement.MatchStatement matchStatement ->
-                new BoundStatement.ExpressionStatement(
-                        expressions.bindMatch(matchStatement.match()), matchStatement.span());
+                expressions.matches().bindStatement(matchStatement.match());
             case Statement.WhileStatement whileStatement -> bindWhile(whileStatement);
             case Statement.ForStatement forStatement -> bindFor(forStatement);
             case Statement.BlockStatement block -> new BoundStatement.BlockStatement(bindStatementBlock(block.block()));
@@ -72,8 +71,8 @@ final class StatementBinder {
         };
     }
 
-    /// Binds an expression whose value, if any, is discarded: a call, or a block or `if` bound as a statement. Any
-    /// other expression is reported as unused (design 5.5).
+    /// Binds an expression whose value, if any, is discarded: a call, or a block, `if` or `match` bound as a
+    /// statement. Any other expression is reported as unused (design 5.5).
     BoundStatement bindExpressionStatement(Expression expression) {
         var inner = ExpressionBinder.withoutParentheses(expression);
         if (inner instanceof Expression.BlockExpression block) {
@@ -82,18 +81,20 @@ final class StatementBinder {
         if (inner instanceof Expression.IfExpression ifExpression) {
             return bindIfStatement(ifExpression);
         }
+        if (inner instanceof Expression.MatchExpression match) {
+            return expressions.matches().bindStatement(match);
+        }
         var bound = expressions.bind(expression);
         if (JavaConversionForm.argumentFormOf(bound) != null) {
             // An argument form gives a value only to Java (milestone 3 design 4.5): discarding it is misplacing it.
             bound = context.requireValue(bound);
         }
         var deferred = deferredUnused;
-        if (bound instanceof BoundExpression.Invocation || bound.type().isError()) {
-            return new BoundStatement.ExpressionStatement(bound, expression.span());
-        }
-        if (inTrailingChain && deferred != null) {
+        var unused =
+                !(bound instanceof BoundExpression.Invocation) && !bound.type().isError();
+        if (unused && inTrailingChain && deferred != null) {
             deferred.add(bound.span());
-        } else {
+        } else if (unused) {
             context.report(DiagnosticCode.UNUSED_EXPRESSION, bound.span());
         }
         return new BoundStatement.ExpressionStatement(bound, expression.span());

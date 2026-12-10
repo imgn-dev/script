@@ -26,7 +26,7 @@ public final class BoundTreeWalker {
             case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
             case BoundStatement.FieldStore store -> walk(store.value());
             case BoundStatement.Lowered lowered -> walkAll(Operands.of(lowered));
-            case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.Branching branching -> walkBranching(branching);
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);
             case BoundStatement.Jump jump -> walkJump(jump);
@@ -41,6 +41,7 @@ public final class BoundTreeWalker {
             case BoundExpression.JavaFieldRead read -> walkAll(Operands.of(read));
             case BoundExpression.BlockValue block -> walk(block.block());
             case BoundExpression.IfValue ifValue -> walkIf(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.MatchValue match -> walkMatch(match.scrutinee(), match.arms());
             case BoundExpression.Compound compound -> walkAll(Operands.of(compound));
             case BoundExpression.Lowered lowered -> walkAll(Operands.of(lowered));
             case BoundExpression.Literal _,
@@ -90,6 +91,24 @@ public final class BoundTreeWalker {
         }
         if (elseBlock != null) {
             walk(elseBlock);
+        }
+    }
+
+    private void walkBranching(BoundStatement.Branching branching) {
+        switch (branching) {
+            case BoundStatement.If ifStatement -> walkIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.MatchStatement match -> walkMatch(match.scrutinee(), match.arms());
+        }
+    }
+
+    private void walkMatch(BoundExpression scrutinee, List<BoundArm> arms) {
+        walk(scrutinee);
+        for (var arm : arms) {
+            var guard = arm.guard();
+            if (guard != null) {
+                walk(guard);
+            }
+            walk(arm.body());
         }
     }
 

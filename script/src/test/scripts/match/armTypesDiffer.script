@@ -1,0 +1,9 @@
+// The arms of a match used as a value must have the same type, as the branches of an if.
+fn describe(n: i32) -> string {
+    let text = match n {
+        0 => "none",
+        _ => 1, // expect error E0211: 'match' arms have different types: 'string' and 'i32'
+    };
+    return text;
+}
+print(describe(0));

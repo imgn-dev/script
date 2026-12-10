@@ -1016,18 +1016,6 @@ class CheckerTest {
                         tuple("E0201", "unknown name 'missing'"));
     }
 
-    @Test
-    void everyArmPatternOfAMatchIsNotSupportedYetAndItsScrutineeIsBound() {
-        check("let v = match missing { 1 => 2, _ => 3 };\nprint(v);");
-
-        assertThat(diagnostics)
-                .extracting(diagnostic -> diagnostic.location().column() + ": " + diagnostic.message())
-                .containsExactly(
-                        "15: unknown name 'missing'",
-                        "25: this pattern is not supported until milestone 4",
-                        "33: this pattern is not supported until milestone 4");
-    }
-
     private BoundModule check(String text) {
         return check(text, GlobalScope.EMPTY);
     }

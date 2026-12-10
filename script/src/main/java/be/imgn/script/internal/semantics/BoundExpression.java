@@ -31,7 +31,7 @@ public sealed interface BoundExpression {
     /// A call.
     sealed interface Invocation extends BoundExpression {}
 
-    /// A block or an `if` used as a value.
+    /// A block, an `if` or a `match` used as a value.
     sealed interface ControlValue extends BoundExpression {}
 
     /// A compound value (milestone 4 design 1) built, taken apart or compared; lowering expands each into scalars
@@ -251,6 +251,16 @@ public sealed interface BoundExpression {
     record IfValue(List<BoundIfArm> arms, BoundBlock elseBlock, Type type, SourceSpan span) implements ControlValue {
 
         public IfValue {
+            arms = List.copyOf(arms);
+        }
+    }
+
+    /// A `match` used as a value (milestone 4 design 4.4): every arm's body has a value of the `match`'s type, or
+    /// cannot complete normally.
+    record MatchValue(BoundExpression scrutinee, List<BoundArm> arms, Type type, SourceSpan span)
+            implements ControlValue {
+
+        public MatchValue {
             arms = List.copyOf(arms);
         }
     }

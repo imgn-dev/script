@@ -1,0 +1,17 @@
+// A single name in a pattern always binds a new variable, even when a constant has that name: the pattern does not
+// compare with the constant.
+// setup: constant bonus: i32 = 5
+const limit = 10;
+fn describe(n: i32) -> string {
+    return match n {
+        limit => "limit", // expect warning W0005: 'limit' binds a new name here; it does not compare with the constant 'limit'
+    };
+}
+fn bonusOf(n: i32) -> i32 {
+    return match n {
+        bonus => bonus, // expect warning W0005: 'bonus' binds a new name here; it does not compare with the constant 'bonus'
+    };
+}
+print(describe(1));
+print(bonusOf(1));
+let keepFromRunning: i32 = ""; // expect error E0210: expected a value of type 'i32', found 'string'

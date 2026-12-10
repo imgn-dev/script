@@ -1,0 +1,7 @@
+// The arms of a match run where the match stands: in an operand, the operand stack is not empty there, so an 'if let'
+// on a mapped call in an arm cannot be compiled yet.
+// setup: class Quests map parse: BadInputException
+fn parsed(x: i32, s: string) -> i32 {
+    return 1 + match x { _ => if let Ok(n) = Quests.parse(s) { n } else { 0 } }; // expect error E0249: 'if let' on a 'Result' cannot be nested in an expression until milestone 4; assign it to a local first
+}
+print(parsed(1, "2"));

@@ -1,0 +1,9 @@
+// A type pattern names a declared Java class; any other name is an unknown type there.
+fn describe(entity: Entity?) -> string {
+    return match entity {
+        Monster m => "monster", // expect error E0229: unknown type 'Monster'
+        null => "nobody",
+        _ => "someone",
+    };
+}
+print(describe(null));

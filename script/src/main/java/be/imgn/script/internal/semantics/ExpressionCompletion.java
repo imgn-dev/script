@@ -25,6 +25,7 @@ public final class ExpressionCompletion {
             case BoundExpression.JavaFieldRead read -> allCompleteNormally(Operands.of(read));
             case BoundExpression.BlockValue block -> block.block().completesNormally();
             case BoundExpression.IfValue ifValue -> ifCompletesNormally(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.MatchValue match -> matchCompletesNormally(match.scrutinee(), match.arms());
             case BoundExpression.Compound compound -> allCompleteNormally(Operands.of(compound));
         };
     }
@@ -55,6 +56,21 @@ public final class ExpressionCompletion {
         return elseBlock == null || elseBlock.completesNormally();
     }
 
+    /// Returns whether a `match` can complete normally: once its scrutinee completes, through an arm whose guard, if
+    /// any, completes and whose body completes. A `match` covers every value (milestone 4 design 4.4), so it has no
+    /// other way past it.
+    public static boolean matchCompletesNormally(BoundExpression scrutinee, List<BoundArm> arms) {
+        if (!completesNormally(scrutinee)) {
+            return false;
+        }
+        for (var arm : arms) {
+            var guard = arm.guard();
+            if ((guard == null || completesNormally(guard)) && arm.body().completesNormally()) {
+                return true;
+            }
+        }
+        return false;
+    }
     /// Returns whether `binary` is `&&` or `||`, whose right operand is evaluated only when the left does not decide.
     public static boolean isShortCircuit(BoundExpression.Binary binary) {
         return binary.operator() == BoundBinaryOperator.BOOL_AND || binary.operator() == BoundBinaryOperator.BOOL_OR;

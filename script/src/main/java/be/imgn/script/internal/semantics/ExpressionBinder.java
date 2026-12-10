@@ -28,6 +28,11 @@ final class ExpressionBinder {
     /// The name of the built-in `print` function.
     private static final String PRINT_FUNCTION_NAME = "print";
 
+    /// How the type mismatch of the branches of an `if` (E0211) names the construct and its parts.
+    private static final String IF_KEYWORD = "if";
+
+    private static final String IF_PARTS = "branches";
+
     private static final Set<Type> PRINTABLE_TYPES =
             Set.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
 
@@ -43,6 +48,7 @@ final class ExpressionBinder {
     private final JavaValueChecks javaValues;
     private final StructBinder structs;
     private final VariantBinder variants;
+    private final MatchBinder matches;
     private final ConstantResolution constantResolution;
 
     ExpressionBinder(BindingContext context) {
@@ -54,6 +60,7 @@ final class ExpressionBinder {
         this.javaValues = new JavaValueChecks(context);
         this.structs = new StructBinder(context, this);
         this.variants = new VariantBinder(context, this);
+        this.matches = new MatchBinder(context, this);
         this.constantResolution = new ConstantResolution(context, this);
     }
 
@@ -79,6 +86,10 @@ final class ExpressionBinder {
 
     VariantBinder variants() {
         return variants;
+    }
+
+    MatchBinder matches() {
+        return matches;
     }
 
     /// Returns the resolution that folds the top-level constants and the fields' defaults on demand.
@@ -262,22 +273,11 @@ final class ExpressionBinder {
                     yield new BoundExpression.BlockValue(boundBlock, valueType(boundBlock));
                 }
                 case Expression.IfExpression ifExpression -> bindIfValue(ifExpression, expected);
-                case Expression.MatchExpression match -> bindMatch(match);
+                case Expression.MatchExpression match -> matches.bindValue(match, expected);
             };
         } finally {
             context.exitValue();
         }
-    }
-
-    /// Binds a `match`, used as a value or as a statement. Its scrutinee is bound as an `if let`'s is, so that its
-    /// own errors are reported and a mapped call there is not E0248; its arm patterns are not bound yet: each is
-    /// reported as not supported (E0246), and the `match` is erroneous, so that nothing more is reported about it.
-    BoundExpression bindMatch(Expression.MatchExpression match) {
-        bindScrutinee(match.scrutinee());
-        for (var arm : match.arms()) {
-            context.report(DiagnosticCode.PATTERN_NOT_SUPPORTED, arm.pattern().span());
-        }
-        return new BoundExpression.ErrorExpression(match.span());
     }
 
     /// Binds an `if` used as a value: it needs an `else`, and its branches must have one type, or types assignable to
@@ -295,7 +295,7 @@ final class ExpressionBinder {
         if (elseSyntax != null) {
             branchSyntax.add(elseSyntax);
         }
-        var branches = bindBranches(conditions, branchSyntax, expected);
+        var branches = bindBranches(new IfBranches(conditions, branchSyntax), expected);
         var arms = new ArrayList<BoundIfArm>();
         for (var index = 0; index < conditions.size(); index++) {
             arms.add(new BoundIfArm(conditions.get(index), branches.get(index)));
@@ -304,58 +304,49 @@ final class ExpressionBinder {
             context.report(DiagnosticCode.IF_WITHOUT_ELSE, ifExpression.span());
             return new BoundExpression.ErrorExpression(ifExpression.span());
         }
-        var type = commonType(branches);
+        var type = commonType(branches, IF_KEYWORD, IF_PARTS);
         if (type == null) {
             return new BoundExpression.ErrorExpression(ifExpression.span());
         }
         return new BoundExpression.IfValue(arms, branches.getLast(), type, ifExpression.span());
     }
 
-    /// Binds the branches of an `if` used as a value: the blocks `blocks` of its arms, each in the scope of the
-    /// condition of `conditions` at the same index, then its `else` block, if any. Each value is expected to be of
-    /// type `expected`; without one, of the type of the first branch whose value needs no expected type (milestone
-    /// 4 design 3.4), bound first. A branch of type `never` or of the error type gives no expected type.
-    private List<BoundBlock> bindBranches(
-            List<BoundCondition> conditions, List<Block> blocks, @Nullable Type expected) {
+    /// Binds the branches of an `if` or the arms of a `match` used as a value, in their order. Each value is expected
+    /// to be of type `expected`; without one, of the type of the first branch whose value needs no expected type
+    /// (milestone 4 design 3.4), bound first. A branch of type `never` or of the error type gives no expected type.
+    List<BoundBlock> bindBranches(ValueBranches branches, @Nullable Type expected) {
         // Looked up by index only, never iterated.
         var boundFirst = new HashMap<Integer, BoundBlock>();
         var branchExpected = expected;
-        for (var index = 0; index < blocks.size() && branchExpected == null; index++) {
-            if (!variants.needsExpectedType(blocks.get(index))) {
-                var branch = bindBranch(conditions, blocks, index, null);
+        for (var index = 0; index < branches.count() && branchExpected == null; index++) {
+            if (!branches.needsExpectedType(index)) {
+                var branch = branches.bind(index, null);
                 boundFirst.put(index, branch);
                 branchExpected = givenExpectedType(valueType(branch));
             }
         }
-        var branches = new ArrayList<BoundBlock>();
-        for (var index = 0; index < blocks.size(); index++) {
+        var bound = new ArrayList<BoundBlock>();
+        for (var index = 0; index < branches.count(); index++) {
             var branch = boundFirst.get(index);
-            branches.add(branch == null ? bindBranch(conditions, blocks, index, branchExpected) : branch);
+            bound.add(branch == null ? branches.bind(index, branchExpected) : branch);
         }
-        return branches;
+        return bound;
     }
 
     /// Returns `type`, the type of a branch, as the expected type of the other branches, or `null` for `never` and
-    /// the error type, which say nothing of the type of the `if`.
+    /// the error type, which say nothing of the type of the `if` or `match`.
     private static @Nullable Type givenExpectedType(Type type) {
         return type.isError() || type == NeverType.NEVER ? null : type;
     }
 
-    /// Binds the branch of index `index` of an `if` used as a value, whose blocks are `blocks` and the conditions of
-    /// whose arms are `conditions`.
-    private BoundBlock bindBranch(
-            List<BoundCondition> conditions, List<Block> blocks, int index, @Nullable Type expected) {
-        var block = blocks.get(index);
-        return index < conditions.size()
-                ? statements.conditions().bindValueBlock(conditions.get(index), block, expected)
-                : statements.bindValueBlock(block, expected);
-    }
-
-    /// Returns the type of the `if`: the type every branch's value is assignable to, which is one of theirs; the
-    /// error type if a branch has an error; or `null` after reporting the first branch whose type is neither
-    /// assignable to nor from the type of the branches before it. A branch of type `never` is assignable to every
-    /// type, so it is ignored, and the `if` has type `never` only when every branch has (milestone 4 design 3.5).
-    private @Nullable Type commonType(List<BoundBlock> branches) {
+    /// Returns the type of an `if` or a `match` whose branches or arms are `branches`, at least one: the type every
+    /// branch's value is assignable to, which is one of theirs; the error type if a branch has an error; or `null`
+    /// after reporting the first branch whose type is neither assignable to nor from the type of the branches
+    /// before it (E0211, naming the construct `keyword` and its `parts`). A branch of type `never` is assignable to
+    /// every type, so it is ignored, and the result has type `never` only when every branch has (milestone 4 design
+    /// 3.5).
+    @Nullable
+    Type commonType(List<BoundBlock> branches, String keyword, String parts) {
         if (branches.stream().anyMatch(branch -> valueType(branch).isError())) {
             return BuiltinType.ERROR;
         }
@@ -367,7 +358,12 @@ final class ExpressionBinder {
                 var value = branch.value();
                 var span = value == null ? branch.span() : value.span();
                 context.report(
-                        DiagnosticCode.IF_BRANCH_TYPES_DIFFER, span, commonType.displayName(), type.displayName());
+                        DiagnosticCode.BRANCH_TYPES_DIFFER,
+                        span,
+                        keyword,
+                        parts,
+                        commonType.displayName(),
+                        type.displayName());
                 return null;
             }
             commonType = wider;
@@ -722,4 +718,35 @@ final class ExpressionBinder {
     /// @param type the declared or inferred type; the error type when it cannot be computed
     /// @param value the initialiser, of that type or erroneous
     record TypedInitializer(Type type, BoundExpression value) {}
+
+    /// The branches of an `if` used as a value: the blocks of its arms, each in the scope of its condition, then its
+    /// `else` block, if any.
+    private final class IfBranches implements ValueBranches {
+
+        private final List<BoundCondition> conditions;
+        private final List<Block> blocks;
+
+        IfBranches(List<BoundCondition> conditions, List<Block> blocks) {
+            this.conditions = conditions;
+            this.blocks = blocks;
+        }
+
+        @Override
+        public int count() {
+            return blocks.size();
+        }
+
+        @Override
+        public boolean needsExpectedType(int index) {
+            return variants.needsExpectedType(blocks.get(index));
+        }
+
+        @Override
+        public BoundBlock bind(int index, @Nullable Type expected) {
+            var block = blocks.get(index);
+            return index < conditions.size()
+                    ? statements.conditions().bindValueBlock(conditions.get(index), block, expected)
+                    : statements.bindValueBlock(block, expected);
+        }
+    }
 }

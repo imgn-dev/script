@@ -136,7 +136,7 @@ New codes:
 | E0268 | `INVALID_TO_STRING`             | `'toString' must take only 'self' and return 'string'`                             | 6          |
 | E0269 | `MATCH_NOT_EXHAUSTIVE`          | `this 'match' does not cover every value: missing case '%s'`                       | 13         |
 | E0270 | `ALTERNATIVES_BIND_DIFFERENTLY` | `the alternatives of this pattern bind different names or types: %s`               | 11         |
-| E0271 | `NAME_BOUND_TWICE`              | `'%s' is bound twice in this pattern`                                              | 11         |
+| E0271 | `NAME_BOUND_TWICE`              | `'%s' is bound twice in this pattern`                                              | 12         |
 | E0272 | `EMPTY_RANGE_PATTERN`           | `this range matches no value`                                                      | 11         |
 | E0273 | `PATTERN_FIELD_COUNT`           | `'%s' has %d fields, but the pattern gives %d`                                     | 12         |
 | E0274 | `PATTERN_FIELD_MISSING`         | `the pattern of '%s' does not mention '%s'; add it or '..'`                        | 12         |
@@ -203,7 +203,7 @@ in force, and the step that changes the rule changes them.
 |-------|--------|--------------------------------------------------------------------------------------------|----------------------|
 | E0246 | 1–9    | M3: `PatternParser` reports every pattern but a name, `_` and `Ok`/`Err` of a name or `_`; from step 8, the binder also reports any `if let` over a `Result` that is not a mapped call, or over an `Option` | `java/iflet/unsupportedPatterns`, `ParserTest` (unsupported patterns), `results/ifLetOnScriptResult` (step 8) |
 | E0246 | 10     | the parser accepts every pattern; the binder reports E0246 on every `match` arm pattern and on every `if let` pattern that is not an M3 form, nor one of M3's E0210 cases (a name or `_` over a mapped call; `Ok(p)` or `Err(p)` over a scrutinee whose type is not `Result`), which keep E0210; the `match` scrutinee is bound with `bindScrutinee`, so a mapped call there is not E0248 | `java/iflet/unsupportedPatterns`, `match/matchNotYetBound`, `CheckerTest` (the moved `ParserTest` cases), `results/ifLetOnScriptResult`; unchanged E0210: `java/iflet/variantPatternWithoutResult`, `java/results/mappingOfOneOverloadNotResult`, `java/results/bindingPatternOnResult` |
-| E0246 | 11     | non-structural patterns bind in `match`; structural patterns (struct, variant, `Some`, `None`, `Ok`, `Err`) in `match`, and every pattern that is not an M3 form in `if let` (M3's E0210 cases as in step 10), are E0246 | `patterns/structuralPatternNotYet`, `java/iflet/unsupportedPatterns`, `results/ifLetOnScriptResult`; unchanged E0210: `java/iflet/variantPatternWithoutResult`, `java/results/mappingOfOneOverloadNotResult`, `java/results/bindingPatternOnResult` |
+| E0246 | 11     | non-structural patterns bind in `match`; structural patterns (struct, variant, `Some`, `None`, `Ok`, `Err`) in `match`, every arm of a `match` whose scrutinee is a mapped Java call (as in step 10), and every pattern that is not an M3 form in `if let` (M3's E0210 cases as in step 10), are E0246 | `patterns/structuralPatternNotYet`, `java/iflet/unsupportedPatterns`, `results/ifLetOnScriptResult`; `java/results/matchOnMappedCall` (unchanged); unchanged E0210: `java/iflet/variantPatternWithoutResult`, `java/results/mappingOfOneOverloadNotResult`, `java/results/bindingPatternOnResult` |
 | E0246 | 12–19  | only a `match` whose scrutinee is a mapped Java call, and an `if let` over a mapped call whose pattern is neither form (b) nor a name or `_` (that one keeps M3's E0210 until step 13) | `java/results/matchOnMappedCall`, `java/results/ifLetPatternOnMappedCall` |
 | E0246 | 20–    | retired                                                                                     | "Retired codes" |
 | E0247 | 1–12   | M3's rule and message, for form (a) only; other patterns get no refutability check; a name or `_` over a mapped call keeps M3's E0210 | `java/iflet/notNullable`, `java/results/bindingPatternOnResult` (E0210) |
@@ -1052,10 +1052,11 @@ step 13), 4.7 (as a typing matter), 7.7 (provable disjointness, for E0275). **Re
     (E0210 otherwise). Qualified paths name a constant of the expected Java enum (E0210 for another type, E0230 for an
     unknown constant); constants hidden by M3 narrowing are E0230. E0270 when alternatives bind different names or
     types, on the first alternative that differs from the first one, `%s` naming the first difference: `'x' is not bound
-    in every alternative` or `'x' has type 'i32' in one alternative and 'string' in another`; E0271 for a name bound
-    twice. W0005 for a binding named like a module or global constant (`it does not compare with the constant 'limit'`),
-    a constant of the expected Java enum (`... the constant 'Direction.NORTH'`) or a type in scope (`to test the type,
-    write 'Hero _'`). Struct patterns, variant patterns, and `Some`, `None`, `Ok`, `Err` in a `match`, are E0246 in this
+    in every alternative` or `'x' has type 'i32' in one alternative and 'string' in another` (E0271, a name bound
+    twice, needs a structural pattern and comes with them in step 12). W0005 for a binding named like a module or
+    global constant (`it does not compare with the constant 'limit'`), a constant of the expected Java enum (`... the
+    constant 'Direction.NORTH'`) or a declared Java class (`to test the type, write 'Hero _'`; a struct, sum type or
+    built-in type name is already E0214 or E0215 as a binding). Struct patterns, variant patterns, and `Some`, `None`, `Ok`, `Err` in a `match`, are E0246 in this
     step.
   - `MatchBinder` (new): binds `match` as `BoundExpression.MatchValue(BoundExpression scrutinee, List<BoundArm> arms,
     Type type, SourceSpan span)` (group `ControlValue`) or `BoundStatement.MatchStatement(BoundExpression scrutinee,
@@ -1069,24 +1070,25 @@ step 13), 4.7 (as a typing matter), 7.7 (provable disjointness, for E0275). **Re
   - `IfConditionBinder` keeps M3's forms and M3's E0210 cases (step 10); any other pattern stays E0246.
   - Walkers and switches gain the new nodes; `Lowerer` throws `IllegalStateException("not lowered")` for them.
 
-**Diagnostics:** E0270, E0271, E0272, E0275, W0005; E0211 changed; E0246 narrowed.
+**Diagnostics:** E0270, E0272, E0275, W0005; E0211 changed; E0246 narrowed (amendment 11).
 
 **Tests.**
 
-- `CheckerTest`: bound patterns per row of 4.2, the top-of-pattern rule, bindings' scopes and types.
+- `PatternBinderTest` (amendment 11): bound patterns per row of 4.2, the top-of-pattern rule, bindings' scopes and
+  types.
 - Scripts `patterns/`: the E0272 files `emptyRangeExclusive` (`5..5`), `emptyRangeInclusive` (`5..=4`),
   `nanRangeBound` and `emptyStringRange`, `literalOfWrongType` (E0210), `typePatternUnknown` (E0229),
   `typePatternNeverMatches` (E0275: `Villain` against `Entity`), `alternativesBindDifferently` (E0270),
-  `alternativesBindDifferentTypes` (E0270), `nameBoundTwice` (E0271), `bindingLooksLikeConstant` (W0005),
+  `alternativesBindDifferentTypes` (E0270), `bindingLooksLikeConstant` (W0005),
   `bindingLooksLikeEnumConstant` (W0005), `bindingLooksLikeType` (W0005), `structuralPatternNotYet` (E0246; step 12
   deletes it), `guardNotBool` (E0210), `oneDiagnosticPerPattern` (a pattern with two errors reports the first only).
-  `match/`: `armTypesDiffer` (E0211 with `'match' arms`), `unknownEnumConstant` (E0230), `ifLetInMatchArmOperand`
-  (`1 + match x { _ => if let Ok(n) = Quests.parse(s) { n } else { 0 } }`: E0249). `match/matchNotYetBound` (step 10)
-  is deleted.
+  `match/`: `armTypesDiffer` (E0211 with `'match' arms`), `unknownEnumConstant` (E0230), `hiddenEnumConstant` (E0230,
+  amendment 11), `ifLetInMatchArmOperand` (`1 + match x { _ => if let Ok(n) = Quests.parse(s) { n } else { 0 }
+  }`: E0249). `match/matchNotYetBound` (step 10) is deleted.
 - Changed (13.3): the E0211 files `control/ifBranchesDiffer`, `java/nullability/ifValueOfStringAndNull` and
   `java/types/siblingClassesIfValue` keep their messages, now produced by the new template.
 
-**Documents.** `docs/DIAGNOSTICS.md`: E0270, E0271, E0272, E0275, W0005; E0211's message.
+**Documents.** `docs/DIAGNOSTICS.md`: E0270, E0272, E0275, W0005; E0211's message; E0246's narrowed meaning.
 
 ### Step 12 — Structural patterns and the general `if let` (front end, about 1,100 lines)
 
@@ -1113,6 +1115,9 @@ is step 13). **Read:** as step 11.
     field (E0273). A struct pattern on a sum type, or a positional pattern on a struct, is E0278 with the right form.
   - `()` positions: `Ok()` and `Ok(_)` match; a name is E0256 with the new template (`'Ok' holds no value here, so it
     cannot bind 'x'; write 'Ok(_)' or 'Ok()'`), for every variant whose field is `()`.
+  - E0271 for a name bound twice in one pattern (`Point { x, y: x }`), moved from step 11 (amendment 11): the check
+    belongs in `PatternBinder.bindVariable`, where a name already in `bound` is reported; with its `DiagnosticCode`
+    constant, its `docs/DIAGNOSTICS.md` entry and the script `patterns/nameBoundTwice`.
 - `IfConditionBinder`: any pattern; the bound condition is `BoundCondition.PatternMatch(BoundExpression scrutinee,
   BoundPattern pattern, List<LocalVariable> bindings, SourceSpan span)`, except M3's forms, chosen by meaning ("Interim
   rules"): form (a), a name or `_` over a scrutinee that is neither a `Result` nor an `Option`, keeps `NonNullMatch`;
@@ -1121,14 +1126,14 @@ is step 13). **Read:** as step 11.
   `PatternMatch`, never `ResultMatch`. A name or `_` over a mapped call keeps M3's E0210 until step 13. A `match` whose
   scrutinee is a mapped call, and an `if let` over one whose pattern is neither form (b) nor a name or `_`, stay E0246.
 
-**Diagnostics:** E0273, E0274; E0278 (pattern forms); E0256 changed; E0246 narrowed.
+**Diagnostics:** E0271 (from step 11), E0273, E0274; E0278 (pattern forms); E0256 changed; E0246 narrowed.
 
 **Tests.**
 
 - `CheckerTest`: bound structural patterns, wildcards for unmentioned fields, variant names resolved by expected type.
-- Scripts `patterns/`: `fieldPatternGivenTwice` (E0261), `fieldPatternMissing` (E0274), `positionalFieldCount`
-  (E0273), `variantWrittenBare` (E0278), `structPatternOnEnum` (E0278), `someOnNonOption` (E0210), `unknownVariant`
-  (E0230), `unitPositionBound` (E0256 for `Some(x)` on `Option<()>`). `java/results/matchOnMappedCall` (E0246 until step
+- Scripts `patterns/`: `fieldPatternGivenTwice` (E0261), `nameBoundTwice` (E0271), `fieldPatternMissing` (E0274),
+  `positionalFieldCount` (E0273), `variantWrittenBare` (E0278), `structPatternOnEnum` (E0278), `someOnNonOption`
+  (E0210), `unknownVariant` (E0230), `unitPositionBound` (E0256 for `Some(x)` on `Option<()>`). `java/results/matchOnMappedCall` (E0246 until step
   20), `java/results/ifLetPatternOnMappedCall` (`if let Ok(5) = Quests.parse("5")`: E0246 until step 20).
   `results/ifLetOnScriptResult` (step 8) and `patterns/structuralPatternNotYet` (step 11) are deleted; step 16 adds
   runnable files. `CheckerTest`: `if let Ok(x) = r` over a stored `Result` binds a `PatternMatch`; over a mapped call,
@@ -1137,7 +1142,8 @@ is step 13). **Read:** as step 11.
   are valid cases, the E0210 lines, `Point { .. }` E0229, `a | b` E0270 alone; it reports diagnostics only, so the valid
   cases need no back end), `java/results/okOfVoid` (E0256's new message).
 
-**Documents.** `docs/DIAGNOSTICS.md`: E0273, E0274, E0278's pattern form, E0256's message, E0246's narrowed meaning.
+**Documents.** `docs/DIAGNOSTICS.md`: E0271, E0273, E0274, E0278's pattern form, E0256's message, E0246's narrowed
+meaning.
 
 
 ### Step 13 — Usefulness: exhaustiveness, reachability and budgets (about 1,400 lines)
@@ -2762,3 +2768,49 @@ every value form.
     - **Tests.** `java/results/matchOnMappedCall` exists from this step (E0246 on each arm of a `match` over a
       mapped call, no E0248); step 12 rewrites it. `ParserTest`'s tests of keywords that have no feature yet use
       `start` instead of `match`.
+11. **Pattern binding: `match` and non-structural patterns (step 11).**
+    - **E0271 moves to step 12.** In this step a top-level pattern binds at most one name per alternative (a name or
+      a type pattern; alternatives each bind their own), so no script can bind a name twice before structural
+      patterns exist, and the suite needs a script for each code. Step 12 adds the code, its check in
+      `PatternBinder.bindVariable`, its entry and `patterns/nameBoundTwice`.
+    - **Bound nodes.** Every `BoundPattern` carries its `SourceSpan` (step 13 reports W0004 on patterns); the
+      literals, ranges and `Null` form the sealed group `BoundPattern.Value`. `BoundStatement.If` and
+      `MatchStatement` form the sealed group `BoundStatement.Branching`, so that the statement switches stay within
+      the complexity limit. `MatchStatement` also has `completesNormally`, like `If`:
+      `ExpressionCompletion.matchCompletesNormally` (the scrutinee completes, then some arm whose guard, if any, and
+      body complete; a `match` without arms does not complete). A `match` value without arms has type `never`.
+    - **Statement arms.** In a `match` statement, an arm body written as a block is a statement block (the statement
+      rule of its trailing expression applies, as for `if`); a body written as an expression is bound as a value of
+      any type (interim E0206 rule). A trailing `match` of a block bound as a statement is a `MatchStatement`, like a
+      trailing `if`.
+    - **Shared branch binding.** `ExpressionBinder.bindBranches(ValueBranches, Type)` binds the branches of an `if`
+      value and the arms of a `match` value (`ValueBranches`: count, `needsExpectedType`, `bind`); arms bind their
+      pattern and guard first, in a scope of their own, then each body in a new scope declaring the same variables.
+      `commonType(branches, keyword, parts)` reports E0211 with `'if'`/`branches` or `'match'`/`arms`
+      (`DiagnosticCode.BRANCH_TYPES_DIFFER`, renamed from `IF_BRANCH_TYPES_DIFFER`).
+    - **Mapped calls.** A `match` over a mapped call still reports E0246 on every arm and binds nothing else, as in
+      step 10, so `java/results/matchOnMappedCall` is unchanged until step 12 (the interim table says so).
+    - **Errors.** One error per pattern: binding stops at the first one, and the arm's pattern is `Invalid`. The names
+      such a pattern would bind (names, type-pattern bindings, field shorthands; not predeclared names, types of the
+      module nor `Some`/`None`/`Ok`/`Err`) are declared with the error type, so that their uses report nothing. A
+      scrutinee of the error type accepts every pattern silently (a path pattern is then `Invalid` without a
+      report). Bindings are checked with `checkDeclarable` (E0214, E0215, W0001) when first bound; a later
+      alternative binds the first one's variable when the name and type match, so every alternative stores into the
+      same locals.
+    - **Wordings left open.** A range whose bounds have different types, or `bool` bounds, is E0202 `operator '..'
+      cannot be applied to 'i32' and 'f32'` (`'..='` for inclusive ranges), on the range, before its check against
+      the matched type. A `null` pattern on a non-nullable value is E0210 with `'T?'`; `string s` on anything but a
+      `string?` is E0210 with `'string?'`. E0275 names the matched type without `?`. An unknown numeric constant is
+      E0230 (`'i32' has no member 'maximum'`) on the whole constant. A path pattern whose type part names no type is
+      E0229 on the pattern; one naming another type than the matched Java enum is E0210 with that name; an unknown or
+      hidden constant, or a static field that is no enum constant (read through `Field.isEnumConstant`, which does not
+      initialise the class), is E0230 on the pattern. A type pattern naming anything but a declared class or `string`
+      (a struct, `i32`, a name with type arguments) is E0229 with the name.
+    - **W0005** flags, among types, only declared Java classes: a binding named like a struct, sum type or built-in
+      type is already E0214 or E0215, and a binding that cannot be declared gets no warning. It is not repeated for
+      the same name in later alternatives.
+    - **Disjointness.** `TypeRelations.provablyDisjoint(Class, Class)` works on Java classes, so that an opaque
+      matched type is checked by its class too; an enum or record counts as final.
+    - **Tests.** The bound-pattern tests are in `PatternBinderTest` rather than `CheckerTest` (whose step-10 `match`
+      test is removed), with an enum fixture `TypeFixtures.Compass`; `match/hiddenEnumConstant` covers a constant
+      hidden by the class declaration.

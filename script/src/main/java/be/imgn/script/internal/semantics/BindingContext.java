@@ -11,6 +11,7 @@ import be.imgn.script.internal.vm.DefinitionRecord;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
+import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
@@ -107,6 +108,12 @@ final class BindingContext {
         return definition != null && definition.signature() instanceof ClassSignature(var declaredClass)
                 ? declaredClass
                 : null;
+    }
+
+    /// Returns whether `path` is a constant of the global scope, without recording a dependency.
+    boolean isGlobalConstant(String path) {
+        var definition = globals.lookup(path);
+        return definition != null && definition.signature() instanceof ConstantSignature;
     }
 
     /// Returns the Java classes of the engine, with the members scripts can use (milestone 3 design 2).

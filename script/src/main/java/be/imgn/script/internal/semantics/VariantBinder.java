@@ -106,8 +106,9 @@ final class VariantBinder {
 
     /// Returns whether `expression`, as written, has a type only where one is expected (design 3.4): `None`,
     /// `Ok(...)` and `Err(...)`; `Some(v)` with such a `v`; and parentheses around such an expression, a
-    /// block whose value is one, or an `if` each of whose branches has one. It walks the syntax with an explicit
-    /// stack rather than by recursion, since it may be asked at every level of a deep nesting.
+    /// block whose value is one, or an `if` or a `match` each of whose branches or arms has one. It walks the
+    /// syntax with an explicit stack rather than by recursion, since it may be asked at every level of a deep
+    /// nesting.
     boolean needsExpectedType(Expression expression) {
         var pending = new ArrayDeque<Expression>();
         pending.push(expression);
@@ -135,6 +136,7 @@ final class VariantBinder {
             case Expression.CallExpression call -> needsOrPushesArgument(call, pending);
             case Expression.BlockExpression block -> pushed(block.block().trailingExpression(), pending);
             case Expression.IfExpression ifExpression -> pushedBranchValues(ifExpression, pending);
+            case Expression.MatchExpression match -> pushedArmValues(match, pending);
             default -> false;
         };
     }
@@ -167,6 +169,14 @@ final class VariantBinder {
             }
         }
         return pushed(elseBlock.trailingExpression(), pending);
+    }
+
+    /// Pushes the body of every arm of `match` onto `pending`, and returns whether it has an arm.
+    private static boolean pushedArmValues(Expression.MatchExpression match, Deque<Expression> pending) {
+        for (var arm : match.arms()) {
+            pending.push(arm.body());
+        }
+        return !match.arms().isEmpty();
     }
 
     /// Pushes `expression` onto `pending` and returns `true`, or returns `false` if there is none.

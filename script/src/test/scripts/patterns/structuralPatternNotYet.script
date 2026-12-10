@@ -1,0 +1,23 @@
+// Patterns that take a value apart are not bound yet: struct and variant patterns, and 'Some', 'None', 'Ok' and 'Err'.
+struct Point { x: i32, y: i32 }
+enum Outcome { Hit { damage: i32 }, Heal(i32), Miss }
+fn point(p: Point) -> i32 {
+    return match p {
+        Point { x, .. } => x, // expect error E0246: this pattern is not supported until milestone 4
+    };
+}
+fn outcome(o: Outcome) -> i32 {
+    return match o {
+        Outcome.Heal(n) => n, // expect error E0246: this pattern is not supported until milestone 4
+        Miss => 0, // expect error E0246: this pattern is not supported until milestone 4
+        Outcome.Miss => 0, // expect error E0246: this pattern is not supported until milestone 4
+        _ => 1,
+    };
+}
+fn option(o: Option<i32>) -> i32 {
+    return match o {
+        Some(n) => n, // expect error E0246: this pattern is not supported until milestone 4
+        None => 0, // expect error E0246: this pattern is not supported until milestone 4
+    };
+}
+print(point(Point { x: 1, y: 2 }) + outcome(Outcome.Miss) + option(None));

@@ -1,0 +1,12 @@
+// A literal pattern has the type of its literal, which the matched value must have; the pattern's type is named first.
+fn describe(n: i32) -> string {
+    return match n {
+        "one" => "one", // expect error E0210: expected a value of type 'string', found 'i32'
+        1.5 => "half", // expect error E0210: expected a value of type 'f32', found 'i32'
+        true..=false => "bool", // expect error E0202: operator '..=' cannot be applied to 'bool' and 'bool'
+        1..2.0 => "mixed", // expect error E0202: operator '..' cannot be applied to 'i32' and 'f32'
+        null => "null", // expect error E0210: expected a value of type 'T?', found 'i32'
+        _ => "other",
+    };
+}
+print(describe(1));

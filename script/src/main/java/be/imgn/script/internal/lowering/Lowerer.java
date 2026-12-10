@@ -130,10 +130,17 @@ public final class Lowerer {
             case BoundStatement.JavaFieldStore store -> lowerJavaFieldStore(store);
             case BoundStatement.FieldStore store -> throw notLowered(store);
             case BoundStatement.Lowered lowered -> throw notLowered(lowered);
-            case BoundStatement.If ifStatement -> lowerIf(ifStatement);
+            case BoundStatement.Branching branching -> lowerBranching(branching);
             case BoundStatement.BlockStatement block -> new BoundStatement.BlockStatement(lowerBlock(block.block()));
             case BoundStatement.Looping loop -> lowerLoop(loop);
             case BoundStatement.Jump jump -> lowerJump(jump);
+        };
+    }
+
+    private BoundStatement lowerBranching(BoundStatement.Branching branching) {
+        return switch (branching) {
+            case BoundStatement.If ifStatement -> lowerIf(ifStatement);
+            case BoundStatement.MatchStatement match -> throw notLowered(match);
         };
     }
 
@@ -579,6 +586,7 @@ public final class Lowerer {
             case BoundExpression.BlockValue block ->
                 new BoundExpression.BlockValue(lowerBlock(block.block()), block.type());
             case BoundExpression.IfValue ifValue -> lowerIfValue(ifValue);
+            case BoundExpression.MatchValue match -> throw notLowered(match);
         };
     }
 
@@ -597,7 +605,8 @@ public final class Lowerer {
         return new BoundExpression.IfValue(arms, elseBlock, ifValue.type(), ifValue.span());
     }
 
-    /// Returns the error for a node that lowering does not handle: one that only lowering produces.
+    /// Returns the error for a node that lowering does not handle: one that only lowering produces, or a `match`,
+    /// which it does not take apart.
     private static IllegalStateException notLowered(Object node) {
         return new IllegalStateException("not lowered: " + node);
     }

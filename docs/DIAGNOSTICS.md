@@ -277,7 +277,8 @@ let speed: f32 = 2;
 
 `'if' branches have different types: 'i32' and 'string'`: the branches of an `if` used as a value must all have the
 same type, or types assignable to the widest of them (`string` and `string?` give `string?`; `string` and `null` have
-no common type).
+no common type). The arms of a `match` used as a value follow the same rule: `'match' arms have different types:
+'string' and 'i32'`. A branch or arm that cannot complete normally, of type `never`, is ignored.
 
 ### E0212
 
@@ -568,12 +569,14 @@ let n = counter.asLong();
 ### E0246
 
 `this pattern is not supported until milestone 4`: the parser accepts every pattern of milestone 4, but the binder
-binds only milestone 3's patterns yet. The pattern of an `if let` is a name, `_`, or `Ok` or `Err` around a name or
-`_` (`if let Ok(amount) = ...`); any other pattern (a literal, a range, `null`, a dotted path, a struct or variant
-with braces, alternatives, a Java type pattern, several positional sub-patterns, another name before parentheses,
-or another sub-pattern of `Ok` and `Err`) is reported, and its `if let` binds nothing. An `if let` over an `Option`,
-or over a `Result` that is not the value of a mapped Java call, is reported too, whatever its pattern. The pattern
-of every arm of a `match` is reported; its scrutinee is still checked, and a mapped Java call there is not E0248.
+does not bind every one yet. In a `match`, the patterns that take a value apart are reported: a struct pattern
+(`Point { x, .. }`), a variant pattern, qualified or not (`Outcome.Heal(n)`, `Miss`, `Outcome.Miss`), and `Some`,
+`None`, `Ok` and `Err`; so is every arm of a `match` over a mapped Java call, whose scrutinee is still checked and is
+not E0248. The pattern of an `if let` is a name, `_`, or `Ok` or `Err` around a name or `_` (`if let Ok(amount) =
+...`); any other pattern (a literal, a range, `null`, a dotted path, a struct or variant with braces, alternatives, a
+Java type pattern, several positional sub-patterns, another name before parentheses, or another sub-pattern of `Ok`
+and `Err`) is reported, and its `if let` binds nothing. An `if let` over an `Option`, or over a `Result` that is not
+the value of a mapped Java call, is reported too, whatever its pattern.
 
 ```
 if let 0 = count { print("none"); }
@@ -779,6 +782,37 @@ struct Point {
 }
 ```
 
+### E0270
+
+`the alternatives of this pattern bind different names or types: 'x' is not bound in every alternative`: each
+alternative of `p | q` binds the same names, each with the same type, since the arm's guard and body use them
+whatever alternative matched. The first alternative that differs from the first one is reported, with the first
+difference: a name one of them does not bind, or `'x' has type 'Hero' in one alternative and 'Villain' in another`.
+
+```
+match named { Hero x | Villain x => print(x.name()), _ => {} }
+```
+
+### E0272
+
+`this range matches no value`: a range pattern must contain a value. `5..5` and `"a".."a"` exclude their only value,
+`5..=4` and `"b".."a"` go downwards, and a range with a NaN bound contains no `f32`, since NaN is not ordered.
+
+```
+match n { 5..5 => print("five"), _ => {} }
+```
+
+### E0275
+
+`a value of type 'Entity' is never a 'Villain'`: a type pattern tests for a class that no value of the matched type
+can be an instance of. That is the case when both are classes and neither extends the other, or when one is a final
+class (a record or an enum included) that does not implement the other, an interface. A pattern of an interface on a
+class that is not final, or of a subclass, can match.
+
+```
+match entity { Villain villain => print("villain"), _ => {} }
+```
+
 ### E0277
 
 `'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`:
@@ -852,6 +886,15 @@ statement. Unreachable code is still checked, but no code is generated for it.
 
 `too many warnings; stopping after 100`: the script has more than 100 warnings. The compiler keeps the first 100 in
 report order, as for E0236, reports this warning at the place of the 101st, and drops the rest.
+
+### W0005
+
+`'limit' binds a new name here; it does not compare with the constant 'limit'`: a single name in a pattern always
+binds a new variable that matches every value, even when a constant of the module or of the global scope, or a
+constant of the matched Java enum (`'NORTH' binds a new name here; it does not compare with the constant
+'Direction.NORTH'`), has that name. Write the enum's constant with its enum's name, `Direction.NORTH`, or compare
+with a guard: `n if n == limit`. A name that is a declared Java class is flagged too, since a type pattern names a
+variable or `_` after the type: `'Hero' binds a new name here; to test the type, write 'Hero _'`.
 
 ## Retired codes
 

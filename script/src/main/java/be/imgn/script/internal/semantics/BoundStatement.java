@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 /// The code generator relies on it to emit no jump that could never run and no label that nothing reaches.
 ///
 /// The nodes are grouped in families ([Store], [ModuleVariableStore], [GlobalVariableStore], [JavaFieldStore],
-/// [Lowered], [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
+/// [Lowered], [Branching], [Looping], [Jump]) so that a stage can dispatch on a handful of cases.
 public sealed interface BoundStatement {
 
     SourceSpan span();
@@ -95,6 +95,9 @@ public sealed interface BoundStatement {
 
     /// A statement that only lowering creates, for the code generator (milestone 4 design 7.5); the binder never does.
     sealed interface Lowered extends BoundStatement {}
+
+    /// A statement that runs one of several blocks: an `if` or a `match`.
+    sealed interface Branching extends BoundStatement {}
 
     /// A statement that jumps: it never completes normally.
     sealed interface Jump extends BoundStatement {
@@ -246,9 +249,18 @@ public sealed interface BoundStatement {
 
     /// An `if` used as a statement; its blocks are statement blocks, and it may have no `else`.
     record If(List<BoundIfArm> arms, @Nullable BoundBlock elseBlock, boolean completesNormally, SourceSpan span)
-            implements BoundStatement {
+            implements Branching {
 
         public If {
+            arms = List.copyOf(arms);
+        }
+    }
+
+    /// A `match` used as a statement (milestone 4 design 4.4): the value of its arm's body, if any, is discarded.
+    record MatchStatement(BoundExpression scrutinee, List<BoundArm> arms, boolean completesNormally, SourceSpan span)
+            implements Branching {
+
+        public MatchStatement {
             arms = List.copyOf(arms);
         }
     }

@@ -203,6 +203,7 @@ final class ExpressionEmitter {
         switch (control) {
             case BoundExpression.BlockValue block -> controlFlow.emitBlock(block.block());
             case BoundExpression.IfValue ifValue -> controlFlow.emitIf(ifValue.arms(), ifValue.elseBlock());
+            case BoundExpression.MatchValue match -> throw new IllegalStateException("not lowered: " + match);
         }
     }
 

@@ -1,0 +1,10 @@
+// String ranges follow the order of '<': a range from "b" down to "a", or from "a" to "a" excluded, is empty.
+fn describe(word: string) -> string {
+    return match word {
+        "b".."a" => "backwards", // expect error E0272: this range matches no value
+        "a".."a" => "nothing", // expect error E0272: this range matches no value
+        "a"..="a" => "a",
+        _ => "other",
+    };
+}
+print(describe("a"));

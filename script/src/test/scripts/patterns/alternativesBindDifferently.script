@@ -1,0 +1,9 @@
+// Every alternative of a pattern binds the same names: the first alternative that differs from the first one is
+// reported, naming the first difference.
+fn describe(named: Named?) -> string {
+    return match named {
+        null | other => "maybe", // expect error E0270: the alternatives of this pattern bind different names or types: 'other' is not bound in every alternative
+        _ => "someone",
+    };
+}
+print(describe(null));

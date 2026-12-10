@@ -48,7 +48,7 @@ public enum DiagnosticCode {
     NOT_CALLABLE("E0208", "a value of type '%s' cannot be called"),
     MODULE_TOO_LARGE("E0209", "module is too large to compile: %s"),
     TYPE_MISMATCH("E0210", "expected a value of type '%s', found '%s'"),
-    IF_BRANCH_TYPES_DIFFER("E0211", "'if' branches have different types: '%s' and '%s'"),
+    BRANCH_TYPES_DIFFER("E0211", "'%s' %s have different types: '%s' and '%s'"),
     IF_WITHOUT_ELSE("E0212", "'if' used as a value needs an 'else' branch"),
     NO_VALUE("E0213", "this expression produces no value"),
     ALREADY_DEFINED("E0214", "'%s' is already defined in this scope"),
@@ -106,6 +106,9 @@ public enum DiagnosticCode {
     FIELD_GIVEN_TWICE("E0261", "field '%s' is given twice"),
     TYPE_NOT_INFERRED("E0262", "the type of '%s' cannot be inferred here; store it in a typed variable first"),
     INVALID_TO_STRING("E0268", "'toString' must take only 'self' and return 'string'"),
+    ALTERNATIVES_BIND_DIFFERENTLY("E0270", "the alternatives of this pattern bind different names or types: %s"),
+    EMPTY_RANGE_PATTERN("E0272", "this range matches no value"),
+    TYPE_PATTERN_NEVER_MATCHES("E0275", "a value of type '%s' is never a '%s'"),
     TYPE_ARGUMENT_COUNT("E0277", "'%s' takes %s, found %d"),
     WRONG_CONSTRUCTOR_FORM("E0278", "%s; write '%s'"),
     NOT_RETURNABLE_TO_HOST("E0279", "a value of type '%s' cannot be returned to the host"),
@@ -113,7 +116,8 @@ public enum DiagnosticCode {
     CONSTANT_CYCLE("E0281", "'%s' depends on itself through %s"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
-    TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d");
+    TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),
+    BINDING_LOOKS_LIKE_CONSTANT("W0005", "'%s' binds a new name here; %s");
 
     private final String code;
     private final String messageTemplate;

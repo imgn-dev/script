@@ -43,7 +43,7 @@ final class StatementEmitter {
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
             case BoundStatement.FieldStore store -> throw notLowered(store);
             case BoundStatement.Lowered lowered -> emitLowered(lowered);
-            case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.Branching branching -> emitBranching(branching);
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
             case BoundStatement.Looping looping -> emitLooping(looping);
             case BoundStatement.Jump jump -> controlFlow.emitJump(jump);
@@ -108,6 +108,13 @@ final class StatementEmitter {
                 case ScalarPlace.CellPlace(var variable) ->
                     expressions.variables().storeInLoadedCell(variable);
             }
+        }
+    }
+
+    private void emitBranching(BoundStatement.Branching branching) {
+        switch (branching) {
+            case BoundStatement.If ifStatement -> controlFlow.emitIf(ifStatement.arms(), ifStatement.elseBlock());
+            case BoundStatement.MatchStatement match -> throw notLowered(match);
         }
     }
 

@@ -1,0 +1,8 @@
+// No 'f32' value lies between NaN and another bound: a range with a NaN bound matches no value.
+fn describe(x: f32) -> string {
+    return match x {
+        0.0..f32.nan => "low", // expect error E0272: this range matches no value
+        _ => "other",
+    };
+}
+print(describe(1.0));
