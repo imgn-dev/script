@@ -185,7 +185,7 @@ class CheckerTest {
             value = {
                 "{ let x: i32 = 1.0; } ~ expected a value of type 'i32', found 'f32'",
                 "{ let x: vec = 1; } ~ unknown type 'vec'",
-                "{ let x: List = 1; } ~ 'List' is a built-in name that is not supported yet",
+                "{ let x: Map = 1; } ~ 'Map' is a built-in name that is not supported yet",
                 "{ let x = print(1); } ~ this expression produces no value",
                 "{ let x = 1; let x = 2; } ~ 'x' is already defined in this scope",
                 "{ let math = 1; } ~ 'math' is a built-in name and cannot be redefined",
@@ -1359,6 +1359,75 @@ class CheckerTest {
                 """);
 
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102", "E0102", "E0213");
+    }
+
+    /// `Array<T>` and `List<T>` are written wherever a type is (milestone 5 design 1.1), of any element type a local
+    /// can hold, collections and the types that hold them included.
+    @Test
+    void collectionTypesResolveWithTheirElementTypes() {
+        var module = check("""
+                fn spawn(enemies: List<Enemy>, grid: Array<Array<i32>>, maybe: Option<Array<string?>>) -> List<f32> {
+                    let none: Option<List<Enemy>> = None;
+                    return spawn(enemies, grid, maybe);
+                }
+                struct Enemy { name: string, path: List<vec2>, squad: Squad }
+                enum Squad { Alone, Members(List<Enemy>) }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var spawn = module.functions().getFirst().symbol();
+        assertThat(spawn.parameterTypes())
+                .extracting(Type::displayName)
+                .containsExactly("List<Enemy>", "Array<Array<i32>>", "Option<Array<string?>>");
+        assertThat(spawn.returnType()).isEqualTo(new ListType(BuiltinType.F32));
+        var enemies = (ListType) spawn.parameterTypes().getFirst();
+        var enemy = (StructType) enemies.elementType();
+        assertThat(requireNonNull(enemy.symbol().field("path")).type())
+                .isEqualTo(new ListType(new StructType(BuiltinStructs.VEC2)));
+    }
+
+    /// `Array` and `List` take exactly one type argument, never `()`; `Map` is not supported yet.
+    @Test
+    void collectionTypesTakeOneTypeArgumentThatALocalCanHold() {
+        check("""
+                fn a(x: List) {}
+                fn b(x: Array<i32, i32>) {}
+                fn c(x: List<()>) {}
+                fn d(x: Map<string, i32>) {}
+                fn e(x: List<i32>?) {}
+                fn f(x: Option<()>, y: Result<(), List<()>>) {}
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0277", "'List' takes one type argument, found 0"),
+                        tuple("E0277", "'Array' takes one type argument, found 2"),
+                        tuple("E0280", "'()' can only be a type argument of 'Option' or 'Result'"),
+                        tuple("E0237", "'Map' is a built-in name that is not supported yet"),
+                        tuple("E0253", "only Java class types and 'string' can be nullable"),
+                        tuple("E0280", "'()' can only be a type argument of 'Option' or 'Result'"));
+    }
+
+    /// A cycle through a collection is recursive data, not an error (milestone 5 design 1.1); a cycle of values held
+    /// by value next to it still is, and a type holding such a type through a collection is erroneous silently.
+    @Test
+    void onlyCyclesOfValuesHeldByValueAreErrors() {
+        check("""
+                struct Node { value: i32, children: List<Node> }
+                struct Forest { trees: Array<Tree> }
+                struct Tree { root: Node, forest: Option<Forest> }
+                struct Loop { other: Other, all: List<Loop> }
+                struct Other { back: Loop }
+                struct Holder { loops: List<Loop> }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple(
+                        "E0257",
+                        "'Loop' contains itself through 'other' (Other), then 'back' (Loop); a struct or sum type"
+                                + " cannot contain itself"));
     }
 
     /// A `let` or `var` local of a `Result` type that nothing reads is W0006; assigning it is not reading it, a read

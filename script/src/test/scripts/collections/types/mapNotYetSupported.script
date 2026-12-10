@@ -1,0 +1,2 @@
+// 'Map' comes later in this milestone: it is a reserved name that is not supported yet.
+fn f(scores: Map<string, i32>) { } // expect error E0237: 'Map' is a built-in name that is not supported yet

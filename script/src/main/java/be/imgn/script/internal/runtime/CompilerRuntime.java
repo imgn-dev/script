@@ -330,6 +330,15 @@ public final class CompilerRuntime {
     public static final RuntimeMember COLUMN_STORAGE_REFERENCE_COLUMN =
             storageMethod("referenceColumn", CD_Object.arrayType(), CD_int);
 
+    /// The column accessors, whose results are the only arrays generated code may read and write elements of besides
+    /// the `String` arrays it creates (milestone 5 design 8.3).
+    public static final List<RuntimeMember> COLUMN_ACCESSORS = List.of(
+            COLUMN_STORAGE_TAG_COLUMN,
+            COLUMN_STORAGE_BOOL_COLUMN,
+            COLUMN_STORAGE_INT_COLUMN,
+            COLUMN_STORAGE_FLOAT_COLUMN,
+            COLUMN_STORAGE_REFERENCE_COLUMN);
+
     /// The checks of an index from the script (milestone 5 design 5.1): each returns its argument or traps.
     public static final RuntimeMember COLUMN_STORAGE_CHECK_INDEX = storageMethod("checkIndex", CD_int, CD_int);
 

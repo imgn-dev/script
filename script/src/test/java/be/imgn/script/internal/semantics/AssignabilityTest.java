@@ -77,6 +77,26 @@ class AssignabilityTest {
                 .isNull();
     }
 
+    /// The element types of arrays and lists are invariant (milestone 5 design 1.1), and an array is not a list.
+    @Test
+    void collectionsAreAssignableOnlyToTheSameCollectionType() {
+        assertThat(Assignability.isAssignable(new ListType(HERO_TYPE), new ListType(HERO_TYPE)))
+                .isTrue();
+        assertThat(Assignability.isAssignable(new ListType(HERO_TYPE), new ListType(ENTITY_TYPE)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(new ArrayType(BuiltinType.STRING), new ArrayType(NULLABLE_STRING)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(new ArrayType(BuiltinType.I32), new ListType(BuiltinType.I32)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(
+                        new ListType(new ListType(HERO_TYPE)), new ListType(new ListType(ENTITY_TYPE))))
+                .isFalse();
+        assertThat(Assignability.isAssignable(NeverType.NEVER, new ArrayType(HERO_TYPE)))
+                .isTrue();
+        assertThat(Assignability.widerOf(new ListType(HERO_TYPE), new ListType(ENTITY_TYPE)))
+                .isNull();
+    }
+
     @Test
     void aDeclaredClassIsAssignableToItsDeclaredSupertypes() {
         assertThat(Assignability.isAssignable(HERO_TYPE, ENTITY_TYPE)).isTrue();
@@ -207,6 +227,9 @@ class AssignabilityTest {
                 .isEqualTo("<opaque be.imgn.script.internal.semantics.TypeFixtures$Hero[]>");
         assertThat(new JavaPrimitiveType(JavaPrimitiveKind.CHAR).displayName()).isEqualTo("char");
         assertThat(NullType.NULL.displayName()).isEqualTo("null");
+        assertThat(new ListType(HERO_TYPE).displayName()).isEqualTo("List<Hero>");
+        assertThat(new ArrayType(new OptionType(new ListType(BuiltinType.STRING))).displayName())
+                .isEqualTo("Array<Option<List<string>>>");
     }
 
     @Test
@@ -219,6 +242,7 @@ class AssignabilityTest {
                 BuiltinType.UNIT,
                 NULLABLE_STRING,
                 NullType.NULL,
+                new ListType(BuiltinType.I32),
                 new JavaPrimitiveType(JavaPrimitiveKind.LONG))) {
             assertThatThrownBy(() -> new NullableType(type))
                     .as("%s", type)

@@ -140,6 +140,36 @@ class HostCallsTest {
                 .hasMessage(message);
     }
 
+    /// An exported function whose signature holds a collection, as a parameter, as its result or in a struct, is
+    /// rejected by the host the same way (milestone 5 design 9): no record stands for a collection.
+    @Test
+    void aFunctionWhoseSignatureHoldsACollectionCannotBeCalledFromTheHost() {
+        load("""
+                struct Bag { count: i32, items: List<i32> }
+                export fn count(scale: i32, items: List<i32>) -> i32 { return scale; }
+                export fn same(scale: i32, items: Array<string>) -> Array<string> { return items; }
+                export fn total(scale: i32, bag: Bag) -> i32 { return bag.count * scale; }
+                print(1);
+                """);
+
+        assertThat(printed).containsExactly("1");
+        var refusals = List.of(
+                List.of("count", "List<i32>", "cannot cross to the host"),
+                List.of("same", "Array<string>", "cannot cross to the host"),
+                List.of("total", "Bag", "has no record"));
+        for (var refusal : refusals) {
+            var function = refusal.getFirst();
+            var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
+                    + "' " + refusal.get(2);
+            assertThatThrownBy(() -> vm.function("game", function, IntBinaryOperator.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> vm.call("game", function, 1, 2))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+        }
+    }
+
     /// The module class's generated methods (the initialiser, its parts and the variables' initialisers) have names
     /// that are not identifiers: they are rejected before any lookup, so even for a module that does not exist.
     @Test

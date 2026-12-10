@@ -1,0 +1,5 @@
+// 'List.filled' and 'Array.filled' come later in this milestone. The function never runs.
+fn make() {
+    let values = List.filled(3, 0); // expect error E0230: 'List' has no member 'filled'
+    let fixed = Array.filled(3, 0); // expect error E0230: 'Array' has no member 'filled'
+}

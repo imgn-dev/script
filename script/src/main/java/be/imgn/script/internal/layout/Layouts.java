@@ -2,8 +2,10 @@ package be.imgn.script.internal.layout;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.BuiltinVariants;
+import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.NeverType;
 import be.imgn.script.internal.semantics.NullableType;
@@ -24,7 +26,9 @@ import java.util.Map;
 /// Computes the layout of every type (milestone 4 design 7.1), once per type: one instance serves one compilation.
 ///
 /// A scalar type has one scalar, whose path is empty; the unit type `()` has none, and so has `never`, whose values
-/// are never made. A struct concatenates its fields' layouts in declaration order, nested structs flattened, each
+/// are never made. An array or a list is one reference scalar, a `ColumnStorage`, whatever its element type
+/// (milestone 5 design 2.2), so its layout never needs its element's: recursion through a collection ends there. A
+/// struct concatenates its fields' layouts in declaration order, nested structs flattened, each
 /// scalar's path prefixed with its field's name. A sum type, an `Option` (`Some(T) | None`) and a `Result` (`Ok(T) |
 /// Err(E)`) have an `int` tag, then the union of their variants' layouts ([BuiltinVariants]) over per-kind pools: the
 /// `int` pool, the `float` pool, then one pool per reference class, in the order the classes first appear in the
@@ -40,6 +44,9 @@ public final class Layouts {
     private static final String FLOAT_SLOT_PREFIX = "float";
     private static final String REFERENCE_SLOT_PREFIX = "ref";
     private static final String PATH_SEPARATOR = "$";
+
+    /// The JVM class of an array's or a list's only scalar (milestone 5 design 2.2).
+    private static final ClassDesc COLUMN_STORAGE = describe(ColumnStorage.class);
 
     /// The layouts computed so far. Only looked up, never iterated, so its order does not matter.
     private final Map<Type, Layout> layouts = new HashMap<>();
@@ -87,6 +94,7 @@ public final class Layouts {
             case JavaClassType(var declaredClass) ->
                 new Scalar("", ScalarKind.REFERENCE, describe(declaredClass.javaClass()), type);
             case OpaqueType(var opaqueClass) -> new Scalar("", ScalarKind.REFERENCE, describe(opaqueClass), type);
+            case CollectionType _ -> new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE, type);
             case NullableType(var base) ->
                 new Scalar("", ScalarKind.REFERENCE, scalarOf(base).jvmClass(), type);
             default -> throw new IllegalArgumentException("no layout for the type " + type.displayName());
@@ -267,8 +275,11 @@ public final class Layouts {
         }
 
         /// Returns the type of a reference pool slot holding values of `type`: nullable, since the variants that do
-        /// not use the slot store `null` in it.
+        /// not use the slot store `null` in it; a collection type, which cannot be nullable, is kept as it is.
         private static Type nullableFormOf(Type type) {
+            if (type instanceof CollectionType) {
+                return type;
+            }
             return new NullableType(NullableType.nonNullBase(type));
         }
     }
@@ -276,7 +287,8 @@ public final class Layouts {
     /// A pool of reference slots, all of one JVM class.
     ///
     /// @param jvmClass the class of its slots
-    /// @param slotType the script type of its slots: the nullable type of the class
+    /// @param slotType the script type of its slots: the nullable type of the class, or the first
+    ///     collection type of the class for a pool of storages
     /// @param size its number of slots
     private record ReferencePool(ClassDesc jvmClass, Type slotType, int size) {}
 }

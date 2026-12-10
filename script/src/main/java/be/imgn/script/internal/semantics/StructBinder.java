@@ -359,11 +359,12 @@ final class StructBinder {
     /// `!=` on two values of one type compare them field by field (design 1.3, 2.3, 3.7: `()` is always equal to
     /// itself); an operator the language defines on the built-in structs is one of their operations (design 6.1);
     /// any other operator calls the definition one of their types gives it (design 5), and is reported (E0202) when
-    /// neither type defines it for these operands.
+    /// neither type defines it for these operands. A value holding a collection has no `==` yet: comparing
+    /// collections comes with their element-wise equality (milestone 5 design 1.6).
     BoundExpression bindOperation(Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
         var operator = binary.operator();
         var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;
-        if (isEquality && left.type().equals(right.type())) {
+        if (isEquality && left.type().equals(right.type()) && !holdsCollection(left.type())) {
             var negated = operator == BinaryOperator.NOT_EQUAL;
             return new BoundExpression.CompoundEquality(left, right, negated, binary.span());
         }
@@ -384,5 +385,16 @@ final class StructBinder {
                 left.type().displayName(),
                 right.type().displayName());
         return new BoundExpression.ErrorExpression(binary.span());
+    }
+
+    /// Returns whether a value of the compound type `type` holds a collection among its scalars, in a field or a
+    /// variant's pool slot.
+    private boolean holdsCollection(Type type) {
+        for (var scalar : context.layouts().layoutOf(type).scalars()) {
+            if (scalar.type() instanceof CollectionType) {
+                return true;
+            }
+        }
+        return false;
     }
 }

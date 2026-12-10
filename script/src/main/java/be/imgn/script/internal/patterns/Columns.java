@@ -35,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 /// | declared Java enum           | every constant, if scripts can see every one     |
 /// | declared Java class          | its cells ([ClassCells]), given a type pattern   |
 /// | `f32`, `string`, opaque type | never: a wildcard is needed                      |
+/// | `Array<T>`, `List<T>`        | never: only a name or `_` matches a collection   |
 final class Columns {
 
     static final Constructor SINGLE = new Constructor.Single();

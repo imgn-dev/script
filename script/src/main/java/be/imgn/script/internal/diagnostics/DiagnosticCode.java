@@ -119,7 +119,7 @@ public enum DiagnosticCode {
     TYPE_ARGUMENT_COUNT("E0277", "'%s' takes %s, found %d"),
     WRONG_CONSTRUCTOR_FORM("E0278", "%s; write '%s'"),
     NOT_RETURNABLE_TO_HOST("E0279", "a value of type '%s' cannot be returned to the host"),
-    EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument"),
+    EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument of 'Option' or 'Result'"),
     CONSTANT_CYCLE("E0281", "'%s' depends on itself through %s"),
     NEVER_TYPE_NOT_INFERRED(
             "E0282", "the type of '%s' cannot be inferred: its initialiser never completes; write the variable's type"),

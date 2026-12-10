@@ -504,8 +504,8 @@ this error appears where its place sorts. Fix the errors shown and compile again
 
 ### E0237
 
-`'List' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
-(`Array`, `List`, `Map`, `Subscription`, `Coroutine`, `events`).
+`'Map' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
+(`Map`, `Subscription`, `Coroutine`, `events`).
 
 ### E0238
 
@@ -727,7 +727,9 @@ not reported again. An `Option` or a `Result` holds its value by value too: `'No
 (Option<Node>)`.
 A sum type holds the fields of its variants by value too, and its steps name the variant: `'Tree' contains itself
 through 'Node.1' (Tree)` for a positional field, `'Shape' contains itself through 'Group.inner' (Shape)` for a named
-one.
+one. An array or a list holds its elements in a storage, not by value, and may be empty, so a cycle through one is
+not an error: `struct Node { value: i32, children: List<Node> }` is valid, while a struct holding an `Option` of
+itself next to such a list still contains itself.
 
 ```
 struct Node { value: i32, next: Node }
@@ -747,7 +749,9 @@ the same way, as a sum type of its two variants: `'Option<Wide>' has too many va
 `'Level1' nests types too deeply: 33 levels, the limit is 32`: a struct of scalar fields is one level deep, and a
 struct holding another struct is one level deeper than it, and so is an `Option` or a `Result` around a type, wherever
 it is written: `'Option<Level32>' nests types too deeply: 33 levels, the limit is 32`. Types nest at most 32 levels
-deep.
+deep. An array or a list is one level deeper than its element type (`List<Level32>` is 33 levels deep), except
+that a struct or sum type that holds the collection's holder in turn, met again through the collection as recursive
+data, counts no level there: in `struct Node { value: i32, children: List<Node> }`, `Node` is two levels deep.
 
 ### E0260
 
@@ -959,9 +963,10 @@ match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(f
 
 ### E0277
 
-`'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`:
-one for `Option<T>` (`'Option' takes one type argument, found 0` for a bare `Option`) and two for `Result<T, E>`
-(`'Result' takes two type arguments, found 1`).
+`'Point' takes no type arguments, found 1`: only `Option`, `Result`, `Array` and `List` take type arguments, between
+`<` and `>`: one for `Option<T>` (`'Option' takes one type argument, found 0` for a bare `Option`), `Array<T>` and
+`List<T>` (`'List' takes one type argument, found 0`), and two for `Result<T, E>` (`'Result' takes two type
+arguments, found 1`).
 
 ```
 fn f(p: Point<i32>) { }
@@ -998,8 +1003,9 @@ Some(1)
 
 ### E0280
 
-`'()' can only be a type argument`: the empty type `()` is written only as a type argument, as in `Result<(), string>`.
-A function without a value has no return type.
+`'()' can only be a type argument of 'Option' or 'Result'`: the empty type `()` is written only as a type argument
+of `Option` or `Result`, as in `Result<(), string>`. A function without a value has no return type, and an array or a
+list holds values a local can hold, so `List<()>` is an error too.
 
 ```
 fn f() -> () { }

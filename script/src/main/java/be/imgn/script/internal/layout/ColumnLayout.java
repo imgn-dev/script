@@ -35,14 +35,14 @@ public record ColumnLayout(List<Column> columns, String logicalLayout, String di
     ///
     /// @throws IllegalArgumentException if `elementType` has no layout
     public static ColumnLayout of(Type elementType, Layouts layouts) {
-        var kinds = new ArrayList<ColumnKind>();
+        var kinds = new ArrayList<ColumnContent>();
         addKinds(elementType, layouts, kinds);
         var numbers = new EnumMap<ColumnKind, Integer>(ColumnKind.class);
         var columns = new ArrayList<Column>();
-        for (var kind : kinds) {
-            var number = numbers.getOrDefault(kind, 0);
-            numbers.put(kind, number + 1);
-            columns.add(new Column(kind, number, null));
+        for (var content : kinds) {
+            var number = numbers.getOrDefault(content.kind(), 0);
+            numbers.put(content.kind(), number + 1);
+            columns.add(new Column(content.kind(), number, content.collection()));
         }
         var logicalLayout = Layouts.isCompound(elementType) ? describe(LayoutDescription.of(elementType, layouts)) : "";
         return new ColumnLayout(columns, logicalLayout, elementType.displayName());
@@ -50,8 +50,10 @@ public record ColumnLayout(List<Column> columns, String logicalLayout, String di
 
     /// Adds the kinds of the columns of `type`'s scalars to `kinds`, in layout order. A struct's fields follow each
     /// other, nested structs flattened; a sum type, an `Option` or a `Result` has its tag, then its pool
-    /// slots, whose kind is their scalar's: a `bool` or a tag in an `int` pool slot stays an `int` column.
-    private static void addKinds(Type type, Layouts layouts, List<ColumnKind> kinds) {
+    /// slots, whose kind is their scalar's: a `bool` or a tag in an `int` pool slot stays an `int` column. A
+    /// reference scalar of a collection's storage class, a collection field or a pool slot of storages, makes a
+    /// column flagged with that class.
+    private static void addKinds(Type type, Layouts layouts, List<ColumnContent> kinds) {
         switch (type) {
             case StructType struct -> {
                 for (var field : struct.symbol().fields()) {
@@ -60,25 +62,25 @@ public record ColumnLayout(List<Column> columns, String logicalLayout, String di
             }
             case SumType _, OptionType _, ResultType _ -> {
                 var scalars = layouts.layoutOf(type).scalars();
-                kinds.add(ColumnKind.TAG);
+                kinds.add(new ColumnContent(ColumnKind.TAG, null));
                 for (var scalar : scalars.subList(1, scalars.size())) {
-                    kinds.add(kindOf(scalar.kind()));
+                    kinds.add(contentOf(scalar));
                 }
             }
-            case BuiltinType.BOOL -> kinds.add(ColumnKind.BOOL);
+            case BuiltinType.BOOL -> kinds.add(new ColumnContent(ColumnKind.BOOL, null));
             default -> {
                 for (var scalar : layouts.layoutOf(type).scalars()) {
-                    kinds.add(kindOf(scalar.kind()));
+                    kinds.add(contentOf(scalar));
                 }
             }
         }
     }
 
-    private static ColumnKind kindOf(ScalarKind scalarKind) {
-        return switch (scalarKind) {
-            case INT -> ColumnKind.INT;
-            case FLOAT -> ColumnKind.FLOAT;
-            case REFERENCE -> ColumnKind.REFERENCE;
+    private static ColumnContent contentOf(Scalar scalar) {
+        return switch (scalar.kind()) {
+            case INT -> new ColumnContent(ColumnKind.INT, null);
+            case FLOAT -> new ColumnContent(ColumnKind.FLOAT, null);
+            case REFERENCE -> new ColumnContent(ColumnKind.REFERENCE, CollectionStorage.holding(scalar.jvmClass()));
         };
     }
 
@@ -130,6 +132,10 @@ public record ColumnLayout(List<Column> columns, String logicalLayout, String di
                 .append(displayName)
                 .toString();
     }
+
+    /// What a column holds before it is numbered: its kind, and the class of its storages if its values are
+    /// collections.
+    private record ColumnContent(ColumnKind kind, @Nullable CollectionStorage collection) {}
 
     /// One column.
     ///

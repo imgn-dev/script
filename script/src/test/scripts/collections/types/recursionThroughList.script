@@ -1,0 +1,7 @@
+// A struct may hold a list of itself: a list may be empty, so the struct does not contain itself, and its layout
+// holds one reference for the list whatever the list holds. So may types that hold each other through collections.
+struct Node { value: i32, children: List<Node> }
+struct Forest { trees: Array<Tree> }
+struct Tree { root: Node, forest: Option<Forest> }
+enum Shape { Dot, Group(List<Shape>) }
+print("ok"); // expect: ok

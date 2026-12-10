@@ -1,0 +1,18 @@
+// '==' and '!=' on collections, and on values holding them, come later in this milestone. The functions never run.
+struct Bag { items: List<i32> }
+enum Holder { Empty, Full(Array<i32>) }
+fn lists(a: List<i32>, b: List<i32>) -> bool {
+    return a == b; // expect error E0202: operator '==' cannot be applied to 'List<i32>' and 'List<i32>'
+}
+fn bags(a: Bag, b: Bag) -> bool {
+    return a != b; // expect error E0202: operator '!=' cannot be applied to 'Bag' and 'Bag'
+}
+fn holders(a: Holder, b: Holder) -> bool {
+    return a == b; // expect error E0202: operator '==' cannot be applied to 'Holder' and 'Holder'
+}
+fn options(a: Option<List<i32>>, b: Option<List<i32>>) -> bool {
+    return a == b; // expect error E0202: operator '==' cannot be applied to 'Option<List<i32>>' and 'Option<List<i32>>'
+}
+fn results(a: Result<Array<i32>, string>, b: Result<Array<i32>, string>) -> bool {
+    return a == b; // expect error E0202: operator '==' cannot be applied to 'Result<Array<i32>, string>' and 'Result<Array<i32>, string>'
+}

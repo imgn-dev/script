@@ -1,0 +1,8 @@
+// There are no list patterns: '[' cannot start a pattern, reported where the pattern was due, just after the '{'.
+// The function never runs.
+fn first(values: List<i32>) -> i32 {
+    return match values { // expect error E0111 at 4:26: expected a pattern, found '['
+        [a, b] => a,
+        _ => 0,
+    };
+}

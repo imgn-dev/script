@@ -10,6 +10,7 @@ import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.StructSignature;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -18,9 +19,10 @@ import org.jspecify.annotations.Nullable;
 /// class (milestone 3 design 1.4) or a struct type (milestone 4 design 8.1) the engine declares, so that a module's
 /// type hides an engine definition of the same name. Local names never hide a type.
 ///
-/// Type arguments are written only on `Option` and `Result`, one for `Option<T>` and two for `Result<T, E>` (design
-/// 3.1, 3.2); any other count, and any type argument on another type, is an error (E0277). `()` is written only as a
-/// type argument (E0280), where it is the unit type (design 3.7).
+/// Type arguments are written only on `Option`, `Result`, `Array` and `List`: one for `Option<T>`, `Array<T>`
+/// and `List<T>`, two for `Result<T, E>` (design 3.1, 3.2; milestone 5 design 1.1); any other count, and any type
+/// argument on another type, is an error (E0277). `()` is written only as a type argument of `Option` or `Result`
+/// (E0280), where it is the unit type (design 3.7): the elements of a collection are values a local can hold.
 final class TypeResolver {
 
     /// The built-in types, scalars and structs (milestone 4 design 6.1), by name.
@@ -47,6 +49,12 @@ final class TypeResolver {
 
     /// The name of `Result<T, E>`.
     private static final String RESULT = "Result";
+
+    /// The name of `Array<T>`.
+    private static final String ARRAY = "Array";
+
+    /// The name of `List<T>`.
+    private static final String LIST = "List";
 
     private final DiagnosticBag diagnostics;
     private final GlobalScope globals;
@@ -91,11 +99,11 @@ final class TypeResolver {
         };
     }
 
-    /// Resolves a named type: `Option` or `Result` with their type arguments, or another name without any, then `?`
-    /// after a type that can be nullable (milestone 3 design 3.1).
+    /// Resolves a named type: `Option`, `Result`, `Array` or `List` with their type arguments, or another name
+    /// without any, then `?` after a type that can be nullable (milestone 3 design 3.1).
     private Type resolveNamed(TypeSyntax.Named type) {
         var named = switch (type.name()) {
-            case OPTION, RESULT -> resolveGeneric(type);
+            case OPTION, RESULT, ARRAY, LIST -> resolveGeneric(type);
             default -> resolveWithoutArguments(type);
         };
         if (named.isError()) {
@@ -104,13 +112,15 @@ final class TypeResolver {
         return type.nullable() ? nullableFormOf(named, type) : named;
     }
 
-    /// Resolves `Option<T>` or `Result<T, E>`. A wrong count of type arguments is reported without looking at them.
+    /// Resolves `Option<T>`, `Result<T, E>`, `Array<T>` or `List<T>`. A wrong count of type arguments is reported
+    /// without looking at them.
     private Type resolveGeneric(TypeSyntax.Named type) {
-        var isOption = type.name().equals(OPTION);
-        var expectedCount = isOption ? 1 : 2;
+        var name = type.name();
+        var takesOne = !name.equals(RESULT);
+        var expectedCount = takesOne ? 1 : 2;
         var arguments = type.arguments();
         if (arguments.size() != expectedCount) {
-            var expected = isOption ? "one type argument" : "two type arguments";
+            var expected = takesOne ? "one type argument" : "two type arguments";
             diagnostics.report(
                     DiagnosticCode.TYPE_ARGUMENT_COUNT, type.span(), type.name(), expected, arguments.size());
             return BuiltinType.ERROR;
@@ -118,24 +128,35 @@ final class TypeResolver {
         var resolved = new ArrayList<Type>();
         var valid = true;
         for (var argument : arguments) {
-            var argumentType = resolveArgument(argument);
+            var argumentType = resolveArgument(argument, name);
             valid &= !argumentType.isError();
             resolved.add(argumentType);
         }
         if (!valid) {
             return BuiltinType.ERROR;
         }
-        var formed =
-                isOption ? new OptionType(resolved.getFirst()) : new ResultType(resolved.getFirst(), resolved.get(1));
+        var formed = formGeneric(name, resolved);
         return fitsLimits(formed, type.span()) ? formed : BuiltinType.ERROR;
     }
 
-    /// Resolves a type argument: `()` is the unit type there, and nowhere else.
-    private Type resolveArgument(TypeSyntax argument) {
-        return argument instanceof TypeSyntax.Empty ? BuiltinType.UNIT : resolve(argument);
+    /// Returns the type `name` forms from the type arguments `arguments`, resolved and as many as it takes.
+    private static Type formGeneric(String name, List<Type> arguments) {
+        return switch (name) {
+            case OPTION -> new OptionType(arguments.getFirst());
+            case RESULT -> new ResultType(arguments.getFirst(), arguments.get(1));
+            case ARRAY -> new ArrayType(arguments.getFirst());
+            default -> new ListType(arguments.getFirst());
+        };
     }
 
-    /// Resolves a named type other than `Option` and `Result`: it takes no type arguments (E0277).
+    /// Resolves a type argument of the type named `name`: `()` is the unit type in one of `Option` or `Result`, and
+    /// nowhere else.
+    private Type resolveArgument(TypeSyntax argument, String name) {
+        var unitAllowed = name.equals(OPTION) || name.equals(RESULT);
+        return argument instanceof TypeSyntax.Empty && unitAllowed ? BuiltinType.UNIT : resolve(argument);
+    }
+
+    /// Resolves a named type other than `Option`, `Result`, `Array` and `List`: it takes no type arguments (E0277).
     private Type resolveWithoutArguments(TypeSyntax.Named type) {
         var named = resolveName(type);
         if (named.isError() || type.arguments().isEmpty()) {

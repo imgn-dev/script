@@ -13,11 +13,14 @@ import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.semantics.ArrayType;
 import be.imgn.script.internal.semantics.BuiltinStructs;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.JavaPrimitiveKind;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
+import be.imgn.script.internal.semantics.ListType;
 import be.imgn.script.internal.semantics.NullType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OptionType;
@@ -44,6 +47,7 @@ class LayoutTest {
     private static final TypeOrigin ORIGIN = new TypeOrigin.ModuleOrigin("test");
     private static final ClassDesc HERO_CLASS = describe(TypeFixtures.Hero.class);
     private static final ClassDesc VILLAIN_CLASS = describe(TypeFixtures.Villain.class);
+    private static final ClassDesc COLUMN_STORAGE_CLASS = describe(ColumnStorage.class);
     private static final NullableType NULLABLE_HERO = new NullableType(HERO_TYPE);
     private static final NullableType NULLABLE_VILLAIN = new NullableType(VILLAIN_TYPE);
     private static final NullableType NULLABLE_STRING = new NullableType(BuiltinType.STRING);
@@ -446,6 +450,67 @@ class LayoutTest {
         assertThat(shape.collectionColumnCount()).isOne();
         assertThat(shape.collectionColumn(0)).isZero();
         assertThat(shape.displayName()).isEqualTo("Mixed");
+    }
+
+    /// An array or a list is one reference scalar, a `ColumnStorage`, whatever it holds (milestone 5 design 2.2),
+    /// so a struct may hold a list of itself.
+    @Test
+    void aCollectionIsOneStorageScalarWhateverItHolds() {
+        var node = new StructSymbol("Node", ORIGIN, SPAN);
+        var nodeType = new StructType(node);
+        var children = new ListType(nodeType);
+        node.defineFields(List.of(field("value", BuiltinType.I32), field("children", children)));
+        var nested = new ArrayType(new ListType(new OptionType(BuiltinType.STRING)));
+
+        assertThat(layouts.layoutOf(children).scalars())
+                .containsExactly(new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, children));
+        assertThat(layouts.layoutOf(nested).scalars())
+                .containsExactly(new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, nested));
+        assertThat(layouts.layoutOf(nodeType).scalars())
+                .containsExactly(
+                        new Scalar("value", ScalarKind.INT, CD_int, BuiltinType.I32),
+                        new Scalar("children", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, children));
+    }
+
+    /// Collections in variants share one reference pool, of the storage class, whose slots keep the first
+    /// collection type met: a storage is never `null` but in the variants that do not use the slot.
+    @Test
+    void collectionsInVariantsShareThePoolOfTheStorageClass() {
+        var squad = sum(
+                "Squad",
+                variant("Empty"),
+                variant("Members", new ListType(BuiltinType.I32)),
+                variant("Ranks", new ArrayType(BuiltinType.STRING), new ListType(HERO_TYPE)));
+
+        var layout = layouts.layoutOf(squad);
+
+        assertThat(layout.scalars())
+                .containsExactly(
+                        tag(),
+                        new Scalar("ref0", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, new ListType(BuiltinType.I32)),
+                        new Scalar("ref1", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, new ListType(BuiltinType.I32)));
+        assertThat(layout.variants())
+                .extracting(VariantLayout::slots)
+                .containsExactly(List.of(), List.of(1), List.of(1, 2));
+    }
+
+    /// A column whose values are collections, a field's or a pool slot's, is flagged with the class of its storages.
+    @Test
+    void aColumnOfCollectionsIsFlaggedWithItsStorageClass() {
+        var bag = struct("Bag", field("count", BuiltinType.I32), field("items", new ListType(BuiltinType.I32)));
+        var holder = new OptionType(new ArrayType(BuiltinType.F32));
+
+        assertThat(ColumnLayout.of(bag, layouts).columns())
+                .containsExactly(
+                        new ColumnLayout.Column(ColumnKind.INT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE));
+        assertThat(ColumnLayout.of(bag, layouts).descriptor()).isEqualTo("IC/{count:0;items:1}/Bag");
+        assertThat(ColumnLayout.of(holder, layouts).descriptor())
+                .isEqualTo("TC/[Some#0{0:1}|None#1{}]/Option<Array<f32>>");
+        assertThat(ColumnLayout.of(new ListType(BuiltinType.I32), layouts).descriptor())
+                .isEqualTo("C//List<i32>");
+        assertThat(ColumnLayout.of(BuiltinType.STRING, layouts).columns())
+                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null));
     }
 
     private static SumType outcome() {

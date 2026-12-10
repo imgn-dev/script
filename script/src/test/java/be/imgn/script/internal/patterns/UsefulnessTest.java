@@ -48,6 +48,7 @@ class UsefulnessTest {
             struct Point { x: i32, y: i32 }
             enum Outcome { Hit { damage: i32, critical: bool }, Heal(i32), Miss }
             struct Wrapper { inner: Option<Entity?> }
+            struct Bag { items: List<i32>, count: i32 }
             """;
 
     private static final String NOT_EXHAUSTIVE = "E0269 this 'match' does not cover every value: missing case ";
@@ -109,6 +110,12 @@ class UsefulnessTest {
                 "Option<Entity?> ~ Some(Entity e) => 1, None => 2 ~ 'Some(null)'",
                 "Option<Entity?> ~ Some(null) => 1, None => 2 ~ 'Some(Entity _)'",
                 "Wrapper ~ Wrapper { inner: Some(_) } => 1 ~ 'Wrapper { inner: None }'",
+                "List<i32> ~ items => 1 ~ ",
+                "Array<string> ~ _ => 1 ~ ",
+                "Option<List<i32>> ~ Some(items) => 1, None => 2 ~ ",
+                "Option<List<i32>> ~ None => 1 ~ 'Some(_)'",
+                "Bag ~ Bag { items, count: 0 } => 1, Bag { items: _, .. } => 2 ~ ",
+                "Bag ~ Bag { items, count: 0 } => 1 ~ 'Bag { count: -2147483648, .. }'",
             })
     void aMatchCoversEveryValueOrNamesAMissingOne(String type, String arms, String missing) {
         check(match(type, arms));

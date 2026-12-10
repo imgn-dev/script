@@ -221,7 +221,7 @@ changes or deletes them.
   (`collections/lists/filledNotYet`, added in step 2 with the code the binder gives then, updated by a step that
   changes it, deleted in step 7).
 - **`==`, `!=` and text forms.** Steps 2–8: E0202 for `==` and `!=` on collections and on structs, sum types,
-  `Option`s and `Result`s holding them, E0205 (E0232 for `string(...)`) for `print` and interpolation
+  `Option`s and `Result`s holding them, E0205 for `print`, E0232 for `string(...)` and interpolation (amendment 7)
   (`collections/equality/notYetComparable`, `collections/text/notYetPrintable`, added in step 2 on parameters in
   function bodies that never run, one case per kind of holder, deleted in step 9).
 - **Replacement checks.** Steps 3–5 emit none: nothing can be pinned or lent before step 6.
@@ -415,18 +415,20 @@ and `vm.call` for an exported function whose signature holds a collection.
   `ListType(Type elementType)` (`displayName` `List<Enemy>`); `PredeclaredNames` makes `Array` and `List` available;
   `TypeResolver` resolves them (E0277, E0280 for `List<()>`, element types of 1.1); `Assignability` keeps type
   arguments invariant (E0210); `TypeContainment` lets a cycle pass through a collection (no E0257) and counts a
-  collection as one nesting level, a type met again through one not counted again (E0259).
+  collection as one nesting level, a type met again through one not counted again (E0259): a type of the holder's
+  strongly connected component (`TypeComponents`) counts no level inside a collection (amendment 6).
 - `internal.layout.Layouts`: a collection type is one `REFERENCE` scalar whose JVM class is `ColumnStorage`, in the
-  reference pool of that class in sum types (M4 7.1); `ColumnLayout` flags collection columns. `codegen.JvmTypes`
-  maps the types to `ColumnStorage`.
+  reference pool of that class in sum types (M4 7.1), whose slot type is the first collection type met (amendment 8);
+  `ColumnLayout` flags collection columns by their scalar's JVM class. `codegen.JvmTypes` maps the types to
+  `ColumnStorage`, and a module variable's collection scalar lives in a `ReferenceCell` (amendment 9).
 - `internal.patterns`: a collection column has no constructors (as an `f32` column without literals); only a name and
   `_` cover it; any other pattern on it is E0210 and `[` is E0111 (`PatternParser`, `PatternBinder`).
 - `internal.runtime.HostCalls` (and `vm.function`/`vm.call`): refuse signatures holding a collection, directly or in a
   struct, naming the function and the type, as for sum types.
 - `internal.runtime.SandboxAudit`: the forward, flow-sensitive provenance analysis of 8.3 over each method's control
-  flow, for the operand stack and the locals, on {column, read-only column, text array, other}; array instructions
-  admitted only as 8.3 says (`removedColumn`, `hashColumn` and `indexColumn` are added to the read-only sources in
-  step 8). The existing interpolation `String[]` passes as a text array.
+  flow, for the operand stack and the locals, on {column, text array, other} (`internal.runtime.ArrayProvenance`;
+  step 8 adds the read-only column with its sources `removedColumn`, `hashColumn` and `indexColumn`: amendment 10);
+  array instructions admitted only as 8.3 says. The existing interpolation `String[]` passes as a text array.
 
 **Tests.**
 
@@ -823,7 +825,8 @@ of them; `key not found` traps.
 - Lowering and emission: a lowered `HelperCall`; `ModuleClassEmitter` and `SnippetClassEmitter` emit helpers as private
   static methods numbered in order of first use (5.3); `$slot$n` returns `-1 - entry`, the caller writes the value's
   columns and calls `appendEntry`; map loops hoist `removed` and skip removed entries; `remove` follows the removal
-  order of the conventions; `ScriptStacks` leaves helper frames out. `SandboxAudit` gains the read-only column sources.
+  order of the conventions; `ScriptStacks` leaves helper frames out. `ArrayProvenance` (the audit's analysis) gains the
+  read-only column value and its sources (amendment 10).
 - Warm-up paths: `map-lookup`, `map-insertion`, `map-removal`, `map-iteration` (keys of `i32`, `string` and a struct),
   `map-nesting` (a list of maps and a map of lists released and detached).
 
@@ -1139,3 +1142,34 @@ index `docs/design/README.md` (titles and milestone tags).
    for a scalar element; for a struct, each field with its column numbers in layout order (`{hp:0;position:1,2,3}`);
    for a sum type, an `Option` or a `Result`, each variant with its tag and fields
    (`[Some#0{0:1}|None#1{}]`).
+6. **Step 2: how a collection counts in the nesting depth.** Design 1.1 says a collection counts one level and "a type
+   met again through one is not counted again"; counting the longest simple path is costly in general, so the rule
+   is made exact this way: `TypeContainment` splits the module's types into the strongly connected components of
+   what they contain, through collections included (`TypeComponents`, Tarjan's algorithm on an explicit stack), and
+   measures one component at a time, each after those its types contain. A collection is one level deeper than its
+   element type, where a struct or sum type of the component being measured (one that holds the collection's holder
+   in turn: recursive data) counts no level. So `struct Node { value: i32, children: List<Node> }` is two levels
+   deep, and the depth of every type is finite and independent of declaration order. Cycles of values held by value
+   (E0257) are still found by the walk that does not pass through collections.
+7. **Step 2: interpolating a collection is E0232.** The interim rule for text forms said E0205 for `print` and
+   interpolation; interpolation has always reported a part without a text form as E0232 (`cannot convert
+   'List<i32>' to 'string'`), as `string(...)` does, so `collections/text/notYetPrintable` pins E0205 for `print`
+   and E0232 for interpolation and `string(...)`.
+8. **Step 2: the slot type of a pool of storages.** A reference pool slot's type is the nullable form of its class's
+   type, but a collection type cannot be nullable: a pool of `ColumnStorage` slots takes the first collection type
+   met among the variants (`Layouts`), which only its JVM class matters for. `StructBinder` finds a value holding a
+   collection by its scalars' types (`CollectionType`), and `ColumnLayout` flags a column of collections by its
+   scalar's JVM class (`CollectionStorage.holding`), so a pool slot of storages is flagged like a field.
+9. **Step 2: module variables holding collections.** A module variable of a sum type with a collection in a variant
+   (`let squad = Squad.Empty;`) already has a cell for the collection's pool slot, so `VariableEmitter` keeps a
+   collection scalar in a `ReferenceCell` (cast to `ColumnStorage` when read) from step 2, as design 9 says for
+   step 3's collection-typed module variables. Step 2 adds no generated-code path that runs runtime code, so it adds
+   no warm-up path.
+10. **Step 2: the provenance analysis without the read-only column.** No source of a read-only column exists before
+    step 8, so step 2's lattice is {column, text array, other} (`ArrayProvenance.Provenance`), the column sources
+    being `CompilerRuntime.COLUMN_ACCESSORS`; step 8 adds the read-only value, its sources and its rule (loads
+    only). The analysis finds labels by their offsets in the code, since a class parsed without stack maps lists
+    no label targets. Every array element instruction of code it cannot follow (a stack that underflows or whose
+    heights differ at a join, a local outside the method's, a path off the end of the code, `jsr`, `ret`) or that no
+    path reaches is a violation; code without array instructions is left to the verifier, so the audit's existing
+    hand-built probes, which need not verify, keep their own violations only.

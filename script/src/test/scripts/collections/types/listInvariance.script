@@ -1,0 +1,12 @@
+// The element type of a collection is invariant: a 'List<Hero>' is not a 'List<Entity>', which could then be given
+// an 'Entity' that is not a 'Hero'. The function never runs.
+fn keep(entities: List<Entity>) { }
+fn pass(heroes: List<Hero>) {
+    keep(heroes); // expect error E0210: expected a value of type 'List<Entity>', found 'List<Hero>'
+}
+fn widen(values: Array<i32>) -> Array<f32> {
+    return values; // expect error E0210: expected a value of type 'Array<f32>', found 'Array<i32>'
+}
+fn kind(values: List<i32>) -> Array<i32> {
+    return values; // expect error E0210: expected a value of type 'Array<i32>', found 'List<i32>'
+}

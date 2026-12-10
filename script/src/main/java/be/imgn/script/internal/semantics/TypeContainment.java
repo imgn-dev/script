@@ -9,6 +9,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -29,6 +30,13 @@ import org.jspecify.annotations.Nullable;
 /// recursion; only the type arguments of one member are measured recursively, as deep as the parser lets types nest.
 /// Every type it finds at fault, and every type that contains one, joins the erroneous types; a type that
 /// contains an erroneous type is not reported itself.
+///
+/// A collection holds its elements in a storage, not by value (milestone 5 design 1.1): it is one reference scalar
+/// whatever its element type, and a cycle through it is recursive data, not an error. It counts one nesting level
+/// over its element type, except that a struct or sum type that holds the collection's holder in turn (one of its
+/// [TypeComponents]: recursive data, met again through the collection) counts no level there, so every depth is
+/// finite. The types are measured one component at a time, each after those its types contain, and within one in
+/// the order the walk finished them, each after the types it holds by value.
 ///
 /// Once the module's types are checked, it also measures the `Option` and `Result` types that code forms, written or
 /// inferred ([#fitsLimits(Type, SourceSpan)]), which may exceed the limits too: `Option<Big>` for a `Big` of 127
@@ -61,6 +69,12 @@ final class TypeContainment {
     /// The types whose size exceeds a limit, with that size, reported in declaration order.
     private final Map<TypeSymbol, Size> oversized = new HashMap<>();
 
+    /// The component whose types are being measured; empty once they all are.
+    private Set<TypeSymbol> currentComponent = Set.of();
+
+    /// How many collections enclose the type being measured, in the type a field or a type argument wrote.
+    private int collectionNesting;
+
     /// Prepares the checks of `types`, every type of the module in declaration order, whose members are defined.
     /// `erroneous` holds the types already known to be erroneous, and receives those the checks find.
     TypeContainment(BindingContext context, List<TypeSymbol> types, Set<TypeSymbol> erroneous) {
@@ -79,9 +93,7 @@ final class TypeContainment {
                 walkFrom(type);
             }
         }
-        for (var type : finishOrder) {
-            measure(type);
-        }
+        measureByComponents();
         for (var type : types) {
             var size = oversized.get(type);
             if (size != null) {
@@ -128,24 +140,25 @@ final class TypeContainment {
 
     private void enter(TypeSymbol type, List<PathStep> path) {
         states.put(type, VisitState.ON_PATH);
-        path.add(new PathStep(type, membersOf(type)));
+        path.add(new PathStep(type, membersOf(type, false)));
     }
 
     /// Returns the members of `type` that contain a struct or a sum type, in declaration order, once per type they
     /// contain: a struct's fields, named as written, or the fields of a sum type's variants, named after their
-    /// variant: `Hit.target`, `Heal.0`.
-    private static List<Member> membersOf(TypeSymbol type) {
+    /// variant: `Hit.target`, `Heal.0`. The types a collection holds are among them only if `throughCollections`:
+    /// the cycles are those of values held by value.
+    private static List<Member> membersOf(TypeSymbol type, boolean throughCollections) {
         var members = new ArrayList<Member>();
         switch (type) {
             case StructSymbol struct -> {
                 for (var field : struct.fields()) {
-                    addMembers(field.name(), field.type(), members);
+                    addMembers(field.name(), field.type(), members, throughCollections);
                 }
             }
             case SumTypeSymbol sum -> {
                 for (var variant : sum.variants()) {
                     for (var field : variant.fields()) {
-                        addMembers(variant.name() + "." + field.name(), field.type(), members);
+                        addMembers(variant.name() + "." + field.name(), field.type(), members, throughCollections);
                     }
                 }
             }
@@ -154,8 +167,9 @@ final class TypeContainment {
     }
 
     /// Adds to `members` one member labelled `label`, of type `type`, for each struct or sum type `type` contains:
-    /// itself, or the type arguments of an `Option` or a `Result`, left to right, at any depth.
-    private static void addMembers(String label, Type type, List<Member> members) {
+    /// itself, or the type arguments of an `Option` or a `Result`, left to right, at any depth, and the element
+    /// types of collections if `throughCollections`.
+    private static void addMembers(String label, Type type, List<Member> members, boolean throughCollections) {
         var pending = new ArrayDeque<Type>();
         pending.push(type);
         while (!pending.isEmpty()) {
@@ -164,6 +178,11 @@ final class TypeContainment {
                 case ResultType(var valueType, var errorType) -> {
                     pending.push(errorType);
                     pending.push(valueType);
+                }
+                case CollectionType collection -> {
+                    if (throughCollections) {
+                        pending.push(collection.elementType());
+                    }
                 }
                 case Type other -> {
                     var contained = TypeSymbol.of(other);
@@ -211,6 +230,34 @@ final class TypeContainment {
         return requireNonNull(declarationIndexes.get(type));
     }
 
+    /// Measures every type the walk finished, one component at a time, each after the components its types
+    /// contain; within a component, in the order the walk finished them, so each after the types it holds by value.
+    private void measureByComponents() {
+        var finishIndexes = new HashMap<TypeSymbol, Integer>();
+        for (var index = 0; index < finishOrder.size(); index++) {
+            finishIndexes.put(finishOrder.get(index), index);
+        }
+        var contained = new HashMap<TypeSymbol, List<TypeSymbol>>();
+        for (var type : finishOrder) {
+            var targets = new ArrayList<TypeSymbol>();
+            for (var member : membersOf(type, true)) {
+                if (finishIndexes.containsKey(member.target())) {
+                    targets.add(member.target());
+                }
+            }
+            contained.put(type, targets);
+        }
+        for (var component : TypeComponents.of(finishOrder, contained)) {
+            var ordered = new ArrayList<>(component);
+            ordered.sort(Comparator.comparing(type -> requireNonNull(finishIndexes.get(type))));
+            currentComponent = new HashSet<>(component);
+            for (var type : ordered) {
+                measure(type);
+            }
+        }
+        currentComponent = Set.of();
+    }
+
     /// Measures `type`, whose contained types were measured or found erroneous before: a type that contains an
     /// erroneous one is erroneous itself, silently; one that exceeds a limit is noted to be reported.
     private void measure(TypeSymbol type) {
@@ -249,26 +296,43 @@ final class TypeContainment {
 
     /// Returns the size of a value of `type`, or `null` if it contains an erroneous type: a built-in or engine
     /// struct's size, of its fields, which the engine checked (milestone 4 design 8.1); a module's struct's or sum
-    /// type's size, measured before; an `Option` or a `Result` measured as a sum type of its variants, `Some(T) |
-    /// None` or `Ok(T) | Err(E)`; or the scalars of any other type, at depth 0, since it contains no type.
+    /// type's size, measured before, or no size at all inside a collection if it is of the component being
+    /// measured; an `Option` or a `Result` measured as a sum type of its variants, `Some(T) | None` or `Ok(T) |
+    /// Err(E)`; a collection's; or the scalars of any other type, at depth 0, since it contains no type.
     private @Nullable Size measureType(Type type) {
         if (type instanceof StructType(var struct) && !(struct.origin() instanceof TypeOrigin.ModuleOrigin)) {
             return measureTypes(fieldTypesOf(struct.fields()));
         }
         var declared = TypeSymbol.of(type);
         if (declared != null) {
-            return sizes.get(declared);
+            return collectionNesting > 0 && currentComponent.contains(declared) ? Size.metAgain() : sizes.get(declared);
         }
         return switch (type) {
             case OptionType(var valueType) -> measureVariants(List.of(List.of(valueType), List.of()));
             case ResultType(var valueType, var errorType) ->
                 measureVariants(List.of(List.of(valueType), List.of(errorType)));
+            case CollectionType collection -> measureCollection(collection);
             default -> {
                 var counts = new ScalarCounts();
                 counts.addScalarsOf(type, context);
                 yield new Size(0, counts, 0);
             }
         };
+    }
+
+    /// Returns the size of a collection, or `null` if its element type contains an erroneous type: one reference
+    /// scalar, one level deeper than its element type, where a type of the component being measured counts
+    /// no level.
+    private @Nullable Size measureCollection(CollectionType collection) {
+        collectionNesting++;
+        var element = measureType(collection.elementType());
+        collectionNesting--;
+        if (element == null) {
+            return null;
+        }
+        var counts = new ScalarCounts();
+        counts.addScalarsOf(collection, context);
+        return new Size(element.depth() + 1, counts, 0);
     }
 
     /// Returns the size of a sum type, or `null` if a variant contains an erroneous type.
@@ -372,6 +436,11 @@ final class TypeContainment {
     /// The nesting depth of a type (1 for a type of scalars, 0 for a scalar type), its scalars by kind, and its
     /// number of variants (0 for a struct).
     private record Size(int depth, ScalarCounts counts, int variants) {
+
+        /// Returns the size a type met again through a collection counts for: no level, no scalar.
+        static Size metAgain() {
+            return new Size(0, new ScalarCounts(), 0);
+        }
 
         boolean exceedsLimits() {
             return depth > Limits.MAX_NESTING || variants > Limits.MAX_VARIANTS || counts.total() > Limits.MAX_SCALARS;

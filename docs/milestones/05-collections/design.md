@@ -63,8 +63,9 @@ expected type instead (1.2).
 since a collection may be empty: `struct Node { value: i32, children: List<Node> }` is valid, and E0257 (containment
 cycle) is no longer reported for a cycle that passes through a collection; `Option<Node>` inside `Node` stays E0257.
 The nesting limit (E0259, 32 levels) counts a collection as one level, and a type met again through a collection
-(recursive data) is not counted again, so every walk over types stays bounded. Walks over recursive *data* are
-bounded by 5.3 and R6 (2.3).
+(recursive data) is not counted again, so every walk over types stays bounded: inside a collection, a type that holds
+the collection's holder in turn (of its strongly connected component) counts no level (plan, amendment 6). Walks
+over recursive *data* are bounded by 5.3 and R6 (2.3).
 
 ### 1.2 Literals and creation
 

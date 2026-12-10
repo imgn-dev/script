@@ -1,0 +1,11 @@
+// An 'Option' may hold a collection: 'None' holds none, and matches as any 'None' does.
+let missing: Option<List<i32>> = None;
+match missing {
+    Some(values) => print("some"),
+    None => print("none"), // expect: none
+}
+if let Some(_) = missing {
+    print("some");
+} else {
+    print("still none"); // expect: still none
+}
