@@ -18,9 +18,10 @@ final class StatementRule {
     private StatementRule() {}
 
     /// Returns what discarding `value`, an expression bound in a discarded position, breaks: E0206 when it is not a
-    /// call, E0248 when it is a call of a `Result`, and nothing (`null`) otherwise or when it has an error.
+    /// call, E0248 when it is a call of a `Result`, and nothing (`null`) otherwise, when it has an error, or when
+    /// it has the type `never`, whose value never exists to be thrown away.
     static @Nullable Violation check(BoundExpression value) {
-        if (value.type().isError()) {
+        if (value.type().isError() || NeverOperands.isNever(value)) {
             return null;
         }
         if (!(value instanceof BoundExpression.Invocation call) || isOperatorCall(value)) {

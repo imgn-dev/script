@@ -1,0 +1,6 @@
+// A module variable cannot take its type from an initialiser that never completes, since it would never hold a value
+// of any type; the functions that use it are not reported again.
+fn next() -> i32 {
+    return spin + 1;
+}
+var spin = { while true {} }; // expect error E0282: the type of 'spin' cannot be inferred: its initialiser never completes; write the variable's type

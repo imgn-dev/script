@@ -1014,6 +1014,18 @@ struct Config { size: i32 = base.size }
 const base = Config {};
 ```
 
+### E0282
+
+`the type of 'spin' cannot be inferred: its initialiser never completes; write the variable's type`: a module
+variable without a type annotation takes its initialiser's type, and an initialiser that never completes (a block
+that loops forever) has the type `never`, which no value has. Write the type; the variable still never gets a value,
+since the module's top-level code does not get past it. A local variable may have the type `never`: the statements
+after its declaration are unreachable.
+
+```
+var spin = { while true {} };
+```
+
 ## Warnings
 
 A module with warnings but no errors compiles and runs.

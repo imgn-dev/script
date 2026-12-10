@@ -1,0 +1,50 @@
+// An operation on a value that never completes evaluates the operands before it, then leaves as that value does:
+// the operation itself never runs. '&&' and '||' take their right operand for a 'bool', since they may not evaluate it.
+fn noted(text: string) -> i32 {
+    print(text);
+    return 1;
+}
+fn sum() -> i32 {
+    let total = noted("left") + { return 2; };
+}
+fn negated() -> i32 {
+    let n = -{ return 3; };
+}
+fn printed() -> i32 {
+    print({ return 4; });
+}
+fn text() -> i32 {
+    let s = "${noted("first")} and ${ { return 5; } }";
+}
+fn converted() -> i32 {
+    let v = i32({ return 6; });
+}
+fn length() -> i32 {
+    let n = { return 7; }.length;
+}
+fn method() -> i32 {
+    let n = { return 8; }.indexOf("a");
+}
+fn both(flag: bool) -> bool {
+    return flag && { return true; };
+}
+fn either(flag: bool) -> bool {
+    return flag || { return false; };
+}
+fn compared(v: vec3) -> i32 {
+    let same = v == { return 9; };
+}
+print(sum()); // expect: left
+// expect: 2
+print(negated()); // expect: 3
+print(printed()); // expect: 4
+print(text()); // expect: first
+// expect: 5
+print(converted()); // expect: 6
+print(length()); // expect: 7
+print(method()); // expect: 8
+print(both(false)); // expect: false
+print(both(true)); // expect: true
+print(either(true)); // expect: true
+print(either(false)); // expect: false
+print(compared(vec3(1.0, 2.0, 3.0))); // expect: 9

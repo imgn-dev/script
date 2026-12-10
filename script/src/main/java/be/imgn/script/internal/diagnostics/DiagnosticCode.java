@@ -121,6 +121,8 @@ public enum DiagnosticCode {
     NOT_RETURNABLE_TO_HOST("E0279", "a value of type '%s' cannot be returned to the host"),
     EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument"),
     CONSTANT_CYCLE("E0281", "'%s' depends on itself through %s"),
+    NEVER_TYPE_NOT_INFERRED(
+            "E0282", "the type of '%s' cannot be inferred: its initialiser never completes; write the variable's type"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),

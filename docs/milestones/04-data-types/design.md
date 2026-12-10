@@ -315,6 +315,14 @@ let amount = match Numbers.parse(text) {
 Branches of type `never` are ignored when computing an `if` or `match` value's type. Existing scripts with a
 placeholder stay valid (the placeholder is still reported as unreachable code, W0002).
 
+A value of type `never` never exists, so an operator, a conversion, a member access, `print` or an interpolation
+applied to it is not checked, as one applied to an erroneous value is not, and assigning a variable of type `never`
+checks only the value: the checker binds the operation as the evaluation of its operands, in order, up to the first
+of type `never` (`NeverOperands`), so the emitter never sees an operation on it. `&&` and `||` take a right operand of
+type `never` for a `bool`, since they may not evaluate it. A local of type `never` is only used after its declaration,
+which never completes, so lowering drops every use. A module variable cannot take the type `never` from its
+initialiser (E0282): a function that uses it is compiled, and would need a cell of that type.
+
 ### 3.6 Searching and parsing
 
 The two operations `docs/language/06-expressions.md` (6.5, 6.8) defers to `Option`:

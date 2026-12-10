@@ -148,7 +148,10 @@ let value = match parsed {
 
 A block with a trailing value keeps that value's type even when its end cannot be reached: in
 `if x < 0 { return -1; 0 } else { x }`, the `0` is valid, and reported as unreachable code. `let v = { return 1; };`
-gives `v` the type `never`; the statements after it are unreachable.
+gives `v` the type `never`; the statements after it are unreachable. A module variable cannot take the type `never`
+from its initialiser (E0282). An operator, a conversion, a member access, `print` or an interpolation applied to a
+value of type `never` never runs, so it is not checked: it evaluates its operands up to that value, which leaves as
+it does. `&&` and `||`, which may not evaluate their right operand, take one of type `never` for a `bool`.
 
 A block, `if` or *(M4)* `match` that starts a statement is a statement, and needs no `;` (7). When it is the last item
 of its enclosing block and no `;` follows it, it is that block's trailing expression: its value is the block's value

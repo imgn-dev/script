@@ -37,13 +37,19 @@ final class AssignmentBinder {
         // (milestone 4 design 3.4).
         var target = resolveTarget(assignment.target());
         var binaryOperator = assignment.operator().binaryOperator();
-        var expected = target == null || binaryOperator != null ? null : target.type();
+        var neverTarget = target != null && target.type() == NeverType.NEVER;
+        var expected = target == null || binaryOperator != null || neverTarget ? null : target.type();
         // A Java field's value need not be a script value: it is checked once the place is known.
         var value = expressions.bind(assignment.value(), expected);
         if (target == null) {
             context.requireValue(value);
             return new BoundStatement.ExpressionStatement(
                     new BoundExpression.ErrorExpression(assignment.span()), assignment.span());
+        }
+        if (neverTarget) {
+            // A variable of type `never` is declared by a statement that never completes, so no assignment to it
+            // runs (milestone 4 design 3.5): only the value is checked.
+            return new BoundStatement.ExpressionStatement(context.requireValue(value), assignment.span());
         }
         if (binaryOperator == null) {
             return target.store(checkStoredValue(target, value), assignment.span());

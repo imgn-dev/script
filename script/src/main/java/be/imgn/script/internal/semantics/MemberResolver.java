@@ -49,6 +49,16 @@ final class MemberResolver {
         if (declaredType != null) {
             return expressions.structs().bindMember(receiver, declaredType, access);
         }
+        return bindMemberOfValue(receiver, access);
+    }
+
+    /// Binds `receiver.name` where the receiver is a value that is not a struct or sum type: a member of a Java
+    /// object, or a property of a built-in type. A value of type `never` never exists, so its member is never read
+    /// (milestone 4 design 3.5): the receiver alone is evaluated.
+    private BoundExpression bindMemberOfValue(BoundExpression receiver, Expression.MemberAccess access) {
+        if (NeverOperands.isNever(receiver)) {
+            return receiver;
+        }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
                 : bindProperty(receiver, access);
@@ -177,6 +187,11 @@ final class MemberResolver {
     /// Binds `receiver.name(arguments)` where the receiver is a value: the call of one of its methods.
     private BoundExpression bindMethodCall(Expression.MemberAccess access, Expression.CallExpression call) {
         var receiver = expressions.bindValue(access.receiver());
+        if (NeverOperands.isNever(receiver)) {
+            // A value of type `never` never exists, so its method is never called: only the arguments are checked.
+            expressions.bindArgumentValues(call.arguments(), List.of());
+            return receiver;
+        }
         // The arguments of a Java method need not be script values (milestone 3 design 4.5).
         if (JavaMemberBinder.handles(receiver.type())) {
             return expressions.javaMembers().bindInstanceCall(receiver, access, call);
@@ -188,6 +203,15 @@ final class MemberResolver {
         if (declaredType != null) {
             return expressions.structs().bindMethodCall(receiver, declaredType, arguments, access, call);
         }
+        return bindBuiltinMethodCall(receiver, arguments, access, call);
+    }
+
+    /// Binds the call of a method of a built-in type on `receiver`, with the bound `arguments`.
+    private BoundExpression bindBuiltinMethodCall(
+            BoundExpression receiver,
+            List<BoundExpression> arguments,
+            Expression.MemberAccess access,
+            Expression.CallExpression call) {
         var member = resolveMethod(receiver, access);
         var checked = member == null
                 ? null

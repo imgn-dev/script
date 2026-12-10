@@ -151,7 +151,7 @@ final class ExpressionBinder {
         var valid = true;
         for (var part : interpolated.parts()) {
             var value = withTextForm(bindValue(part));
-            if (!value.type().isError() && !PRINTABLE_TYPES.contains(value.type())) {
+            if (!value.type().isError() && !NeverOperands.isNever(value) && !PRINTABLE_TYPES.contains(value.type())) {
                 context.report(
                         DiagnosticCode.INVALID_CONVERSION,
                         value.span(),
@@ -161,9 +161,14 @@ final class ExpressionBinder {
             }
             parts.add(value);
         }
-        return valid
-                ? new BoundExpression.Interpolation(interpolated.pieces(), parts, interpolated.span())
-                : new BoundExpression.ErrorExpression(interpolated.span());
+        if (!valid) {
+            return new BoundExpression.ErrorExpression(interpolated.span());
+        }
+        var never = NeverOperands.firstNever(parts, interpolated.span());
+        if (never != null) {
+            return never;
+        }
+        return new BoundExpression.Interpolation(interpolated.pieces(), parts, interpolated.span());
     }
 
     /// Returns `value`, or the call of its `toString` when it is a value of a struct or a sum type that has one
@@ -481,8 +486,9 @@ final class ExpressionBinder {
 
     private BoundExpression bindUnary(Expression.UnaryExpression unary) {
         var operand = bindValue(unary.operand());
-        if (operand.type().isError()) {
-            return new BoundExpression.ErrorExpression(unary.span());
+        var unchecked = NeverOperands.unchecked(operand, unary.span());
+        if (unchecked != null) {
+            return unchecked;
         }
         if (unary.operator() == UnaryOperator.NEGATE && TypeSymbol.of(operand.type()) != null) {
             // A built-in struct has unary '-' (milestone 4 design 6.1); another struct or sum type may define it
@@ -531,24 +537,41 @@ final class ExpressionBinder {
     /// Resolves the operator of `binary`, whose operands are bound as `left` and `right`.
     private BoundExpression resolveBinary(
             Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
-        if (left.type().isError() || right.type().isError()) {
-            return new BoundExpression.ErrorExpression(binary.span());
+        var unchecked = uncheckedBinary(binary, left, right);
+        if (unchecked != null) {
+            return unchecked;
         }
-        if (Layouts.isCompound(left.type()) || Layouts.isCompound(right.type())) {
+        // `&&` and `||` may not evaluate their right operand: one of type `never` is taken for the `bool` it would be.
+        var rightType = NeverOperands.isNever(right) ? BuiltinType.BOOL : right.type();
+        if (Layouts.isCompound(left.type()) || Layouts.isCompound(rightType)) {
             return structs.bindOperation(binary, left, right);
         }
-        var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), right.type());
+        var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), rightType);
         if (resolution == null) {
             context.report(
                     DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
                     binary.span(),
                     binary.operator().text(),
                     left.type().displayName(),
-                    right.type().displayName());
+                    rightType.displayName());
             return new BoundExpression.ErrorExpression(binary.span());
         }
         return new BoundExpression.Binary(
                 resolution.operator(), left, right, resolution.resultType(), binary.operatorSpan(), binary.span());
+    }
+
+    /// Returns what `binary` binds to when it is not checked, or `null`: an erroneous expression when an operand has
+    /// an error, and the evaluation of the operands up to one of type `never`, unless it is the right operand of
+    /// `&&` or `||`, which may not evaluate it (milestone 4 design 3.5).
+    private static @Nullable BoundExpression uncheckedBinary(
+            Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
+        if (left.type().isError() || right.type().isError()) {
+            return new BoundExpression.ErrorExpression(binary.span());
+        }
+        var shortCircuit = binary.operator() == BinaryOperator.AND || binary.operator() == BinaryOperator.OR;
+        return shortCircuit && !NeverOperands.isNever(left)
+                ? null
+                : NeverOperands.firstNever(List.of(left, right), binary.span());
     }
 
     private BoundExpression bindCall(Expression.CallExpression call, @Nullable Type expected) {
@@ -627,13 +650,17 @@ final class ExpressionBinder {
             reportArgumentCount(target.displayName(), 1, arguments.size(), call.span());
             return new BoundExpression.ErrorExpression(call.span());
         }
+        var unchecked = NeverOperands.unchecked(arguments.getFirst(), call.span());
+        if (unchecked != null) {
+            return unchecked;
+        }
         var operand = conversionOperand(target, arguments.getFirst());
         var source = operand.type();
         var convertible = source == target
                 || (target == BuiltinType.STRING && PRINTABLE_TYPES.contains(source))
                 || (source == BuiltinType.I32 && target == BuiltinType.F32)
                 || (source == BuiltinType.F32 && target == BuiltinType.I32);
-        if (!convertible && !source.isError()) {
+        if (!convertible) {
             context.report(DiagnosticCode.INVALID_CONVERSION, call.span(), source.displayName(), target.displayName());
         }
         return convertible
@@ -652,6 +679,9 @@ final class ExpressionBinder {
         if (arguments.size() != 1) {
             reportArgumentCount(PRINT_FUNCTION_NAME, 1, arguments.size(), call.span());
             return new BoundExpression.ErrorExpression(call.span());
+        }
+        if (NeverOperands.isNever(arguments.getFirst())) {
+            return arguments.getFirst();
         }
         var argument = withTextForm(arguments.getFirst());
         var type = argument.type();
