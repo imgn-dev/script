@@ -173,8 +173,8 @@ public final class VmRuntime {
         // Creating the cells, defining the unit and creating the call sites of its exported functions run no script or
         // host code and change no VM state, so if they fail (a JVM error, such as a stack overflow when a host function
         // loads a module deep in a recursion), there is nothing to undo.
-        var linkageTable = resolveLinkage(compiled.linkage());
-        var loader = unitDefiner.define(compiled, linkageTable);
+        var linkageTable = resolveLinkage(moduleName, compiled.linkage());
+        var loader = defineAndLink(compiled, linkageTable);
         var module = new InstalledModule(
                 moduleName,
                 loader,
@@ -253,12 +253,14 @@ public final class VmRuntime {
         return HostCalls.callable(call);
     }
 
-    /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return registers,
-    /// a new cell for each module variable, so that a module installed in two VMs, or installed again after its
-    /// initialiser failed, has cells of its own, the VM's cell of each global variable, and of each scalar of
-    /// one of a struct type, the call site of each host function, the engine's exception mapping of each
-    /// mapped Java member (milestone 3 design 7.5), and the entries of collections ([#resolveCollectionLinkage]).
-    private List<Object> resolveLinkage(List<LinkageRequest> requests) {
+    /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return
+    /// registers, a new cell for each module variable, so that a module installed in two VMs, or installed
+    /// again after its initialiser failed, has cells of its own, the VM's cell of each global variable, and of
+    /// each scalar of one of a struct type, the call site of each host function, the engine's exception mapping
+    /// of each mapped Java member (milestone 3 design 7.5), the entries of collections
+    /// ([#resolveCollectionLinkage]), and a new immortal value of each function of the module `moduleName` the
+    /// unit takes as a value, whose slot is linked once the unit is defined ([FunctionConstants]).
+    private List<Object> resolveLinkage(String moduleName, List<LinkageRequest> requests) {
         var entries = new ArrayList<Object>();
         // Looked up only, never iterated: the shapes of this unit, by descriptor.
         var shapes = new HashMap<String, ColumnShape>();
@@ -280,6 +282,7 @@ public final class VmRuntime {
                                     .javaClasses()
                                     .exceptionMapping(
                                             mapping.seenThrough(), mapping.memberName(), mapping.descriptor());
+                        case LinkageRequest.FunctionConstant function -> FunctionConstants.create(moduleName, function);
                         case LinkageRequest.CollectionLinkage collectionRequest ->
                             resolveCollectionLinkage(collectionRequest, shapes);
                     });
@@ -351,7 +354,15 @@ public final class VmRuntime {
     /// Defines a compiled unit, validated against the current definitions, in a new class loader whose linkage table
     /// is resolved in this VM.
     private ScriptClassLoader defineUnit(CompilationResult compiled) {
-        return unitDefiner.define(compiled, resolveLinkage(compiled.linkage()));
+        return defineAndLink(compiled, resolveLinkage(compiled.moduleName(), compiled.linkage()));
+    }
+
+    /// Defines a compiled unit in a new class loader whose linkage table is `linkageTable`, then links the
+    /// slots of the functions the unit takes as values to their methods, before any of its code runs.
+    private ScriptClassLoader defineAndLink(CompilationResult compiled, List<Object> linkageTable) {
+        var loader = unitDefiner.define(compiled, linkageTable);
+        FunctionConstants.link(loader, compiled.moduleName(), compiled.linkage(), linkageTable);
+        return loader;
     }
 
     /// Returns the class loaders of the installed units; for tests.

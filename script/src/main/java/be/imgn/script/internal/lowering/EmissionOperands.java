@@ -111,6 +111,8 @@ final class EmissionOperands {
         return switch (invocation) {
             case BoundExpression.Print print -> new BoundExpression.Print(operands.getFirst(), print.span());
             case BoundExpression.Call call -> new BoundExpression.Call(call.function(), operands, call.span());
+            case BoundExpression.ValueCall call ->
+                new BoundExpression.ValueCall(operands.getFirst(), operands.subList(1, operands.size()), call.span());
             case BoundExpression.BuiltinCall call ->
                 new BoundExpression.BuiltinCall(call.function(), operands, call.span());
             case BoundExpression.HostFunctionCall call ->

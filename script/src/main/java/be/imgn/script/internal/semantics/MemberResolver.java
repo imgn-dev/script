@@ -216,6 +216,11 @@ final class MemberResolver {
             return expressions.javaMembers().bindInstanceCall(receiver, access, call);
         }
         var declaredType = TypeSymbol.of(receiver.type());
+        var functionField = functionFieldOf(declaredType, access);
+        if (functionField != null) {
+            var read = new BoundExpression.FieldRead(receiver, functionField, access.span());
+            return expressions.bindValueCall(read, (FunctionType) functionField.type(), access.name(), call);
+        }
         var parameterTypes =
                 declaredType == null ? List.<Type>of() : parameterTypesOf(receiver.type(), declaredType, access);
         var arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
@@ -223,6 +228,17 @@ final class MemberResolver {
             return expressions.structs().bindMethodCall(receiver, declaredType, arguments, access, call);
         }
         return bindBuiltinMethodCall(receiver, arguments, access, call);
+    }
+
+    /// Returns the field of a function type that `access`, called, names in the struct `type`, which the call
+    /// goes through (milestone 6 design 1.5); `null` when `type` is no struct or the name is not such a field.
+    /// Fields and methods share one namespace (E0214), so the name is never also a method's.
+    private static @Nullable FieldSymbol functionFieldOf(@Nullable TypeSymbol type, Expression.MemberAccess access) {
+        if (!(type instanceof StructSymbol struct)) {
+            return null;
+        }
+        var field = struct.field(access.name());
+        return field != null && field.type() instanceof FunctionType ? field : null;
     }
 
     /// Binds the call of a method of a built-in type on `receiver`, with the bound `arguments`.

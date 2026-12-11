@@ -24,7 +24,7 @@ import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinTable;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.JavaTypes;
 import be.imgn.script.internal.semantics.LocalVariable;
@@ -641,7 +641,7 @@ public final class Lowerer {
     /// function's body, is owned and moved out of its counted local, as `return` moves it.
     private BoundExpression lowerBlockValue(BoundExpression value) {
         var frame = frames.open(value.span());
-        var lowered = value.type() instanceof CollectionType ? collections.movedOut(value) : lowerExpression(value);
+        var lowered = value.type() instanceof CountedType ? collections.movedOut(value) : lowerExpression(value);
         return frames.close(frame, lowered);
     }
 
@@ -789,6 +789,7 @@ public final class Lowerer {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.Call(call.function(), arguments, call.span()), arguments);
             }
+            case BoundExpression.ValueCall call -> expansion.lowerValueCall(call);
             case BoundExpression.BuiltinCall call -> {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.BuiltinCall(call.function(), arguments, call.span()), arguments);

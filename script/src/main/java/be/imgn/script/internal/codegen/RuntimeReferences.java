@@ -5,6 +5,7 @@ import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
@@ -132,6 +133,21 @@ final class RuntimeReferences {
             EmissionContext context, LinkageRequest.GlobalFunction request, String callName, MethodTypeDesc type) {
         var index = context.linkage().indexOf(request);
         context.code().invokedynamic(DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
+    }
+
+    /// Pushes this installation's immortal value of the function of the module `request` (milestone 6 design
+    /// 2.2), through a linkage constant named after the function.
+    static void loadFunctionConstant(EmissionContext context, LinkageRequest.FunctionConstant request) {
+        loadLinkageEntry(context, request, request.functionName(), CompilerRuntime.FUNCTION_VALUE);
+    }
+
+    /// Calls the target of the function value under the arguments on the stack, `invokeExact` of the method
+    /// handle under it, with the descriptor `type`, `(FunctionValue, P...)R` (milestone 6 design 2.3).
+    static void invokeFunctionValue(CodeBuilder code, MethodTypeDesc type) {
+        if (!CompilerRuntime.isFunctionValueCall(ConstantDescs.CD_MethodHandle, CompilerRuntime.INVOKE_EXACT, type)) {
+            throw new IllegalArgumentException("not the type of a call through a function value: " + type);
+        }
+        code.invokevirtual(ConstantDescs.CD_MethodHandle, CompilerRuntime.INVOKE_EXACT, type);
     }
 
     static void invokeStatic(CodeBuilder code, RuntimeMember member) {

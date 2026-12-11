@@ -425,15 +425,26 @@ final class ExpressionBinder {
             case LocalVariable variable -> new BoundExpression.LocalRead(variable, name.span());
             case ConstantSymbol constant -> bindConstantUse(constant, name);
             case ModuleVariableSymbol variable -> bindModuleVariableUse(variable, name);
-            case FunctionSymbol _ -> {
-                context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
-                yield new BoundExpression.ErrorExpression(name.span());
-            }
+            case FunctionSymbol function -> bindFunctionValue(function, name.span());
             case TypeSymbol type -> {
                 context.report(DiagnosticCode.NOT_A_VALUE, name.span(), name.name(), type.description());
                 yield new BoundExpression.ErrorExpression(name.span());
             }
         };
+    }
+
+    /// Binds a function of the module named as a value (milestone 6 design 1.4): its installation's immortal
+    /// value, whose type is the function type of its signature. A method is not a value (E0207).
+    BoundExpression bindFunctionValue(FunctionSymbol function, SourceSpan span) {
+        if (function.owner() != null) {
+            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, span, function.name());
+            return new BoundExpression.ErrorExpression(span);
+        }
+        if (!function.signatureKnown()) {
+            return new BoundExpression.ErrorExpression(span);
+        }
+        var type = new FunctionType(function.parameterTypes(), function.returnType());
+        return new BoundExpression.FunctionConstant(function, type, span);
     }
 
     /// Binds a name that is neither declared by the script nor global: a built-in variant, or a predeclared name,
@@ -662,10 +673,14 @@ final class ExpressionBinder {
                 : bindCallOfValue(name, call);
     }
 
-    /// Binds a call of something that is not callable: the callee and the arguments are bound for their own
-    /// diagnostics, and the call has no value.
+    /// Binds a call of a value: a call through a function value when the callee has a function type (milestone
+    /// 6 design 1.5); otherwise the value is not callable, the arguments are bound for their own diagnostics,
+    /// and the call has no value.
     BoundExpression bindCallOfValue(Expression callee, Expression.CallExpression call) {
         var boundCallee = bind(callee);
+        if (boundCallee.type() instanceof FunctionType type) {
+            return bindValueCall(boundCallee, type, nameOf(callee, type), call);
+        }
         bindArguments(call.arguments());
         if (!boundCallee.type().isError()) {
             context.report(
@@ -674,6 +689,27 @@ final class ExpressionBinder {
                     boundCallee.type().displayName());
         }
         return new BoundExpression.ErrorExpression(call.span());
+    }
+
+    /// Binds a call through `callee`, a value of the function type `type` (milestone 6 design 1.5), named
+    /// `name` in the diagnostics of its arguments: each argument must be assignable to its parameter's type.
+    BoundExpression bindValueCall(
+            BoundExpression callee, FunctionType type, String name, Expression.CallExpression call) {
+        var arguments = bindArgumentValues(call.arguments(), type.parameterTypes());
+        var checked = checkArguments(name, type.parameterTypes(), arguments, call.span());
+        return checked == null
+                ? new BoundExpression.ErrorExpression(call.span())
+                : new BoundExpression.ValueCall(callee, checked, call.span());
+    }
+
+    /// Returns the name of `callee`, of the function type `type`, in a diagnostic: the name it reads, the
+    /// member it accesses, or else its type.
+    private static String nameOf(Expression callee, FunctionType type) {
+        return switch (callee) {
+            case Expression.NameExpression name -> name.name();
+            case Expression.MemberAccess access -> access.name();
+            default -> type.displayName();
+        };
     }
 
     /// Binds `i32(x)`, `f32(x)` or `string(x)`: between `i32` and `f32`, from `i32`, `f32` or `bool` to `string`, or

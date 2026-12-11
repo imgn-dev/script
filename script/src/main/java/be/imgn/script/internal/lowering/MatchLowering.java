@@ -14,7 +14,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundStatement.LoweredMatch;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
@@ -390,7 +390,7 @@ final class MatchLowering {
         if (Layouts.isCompound(scrutinee.type())) {
             return storeCompound(scrutinee, tree);
         }
-        var lowered = scrutinee.type() instanceof CollectionType
+        var lowered = scrutinee.type() instanceof CountedType
                 ? lowerer.collections().lower(scrutinee)
                 : lowerer.lowerExpression(scrutinee);
         var span = scrutinee.span();

@@ -46,7 +46,7 @@ final class Protections {
             case BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
                     BoundExpression.HostArrayRead _ -> Source.SHARED;
-            case BoundExpression.EmptyCollection _ -> Source.STABLE;
+            case BoundExpression.EmptyCollection _, BoundExpression.FunctionConstant _ -> Source.STABLE;
             default -> Source.OWNED;
         };
     }

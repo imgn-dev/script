@@ -1,0 +1,47 @@
+// A named function in each holder of milestone 6 design 2.4, called from it.
+fn double(x: i32) -> i32 {
+    return x * 2;
+}
+fn triple(x: i32) -> i32 {
+    return x * 3;
+}
+struct Op {
+    name: string,
+    apply: fn(i32) -> i32,
+}
+enum Choice {
+    Pick(fn(i32) -> i32),
+    Nothing,
+}
+fn pass(f: fn(i32) -> i32) -> fn(i32) -> i32 {
+    return f;
+}
+var current: fn(i32) -> i32 = double;
+{
+    print(pass(triple)(5)); // expect: 15
+    let op = Op { name: "double", apply: double };
+    print(op.apply(4)); // expect: 8
+    match Choice.Pick(triple) {
+        Choice.Pick(f) => print(f(2)), // expect: 6
+        Choice.Nothing => print("none"),
+    }
+    let maybe: Option<fn(i32) -> i32> = Some(double);
+    if let Some(f) = maybe {
+        print(f(10)); // expect: 20
+    }
+    let result: Result<fn(i32) -> i32, string> = Ok(triple);
+    if let Ok(f) = result {
+        print(f(10)); // expect: 30
+    }
+    let list: List<fn(i32) -> i32> = [double, triple];
+    print(list[1](7)); // expect: 21
+    let array: Array<fn(i32) -> i32> = Array.filled(2, triple);
+    print(array[0](1)); // expect: 3
+    let map: Map<string, fn(i32) -> i32> = ["d": double, "t": triple];
+    if let Some(f) = map.get("t") {
+        print(f(4)); // expect: 12
+    }
+    print(current(1)); // expect: 2
+    current = triple;
+    print(current(1)); // expect: 3
+}

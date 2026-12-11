@@ -16,12 +16,14 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.FieldPlace;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.JavaTypes;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.Operands;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.StructType;
@@ -218,6 +220,20 @@ final class ScalarExpansion {
                 new BoundExpression.Call(call.function(), arguments.scalars(), call.span()), call.span());
     }
 
+    /// Lowers a call through a function value (milestone 6 design 2.3) whose result is a scalar: its callee,
+    /// then its arguments, each compound one as its scalars, after rule 1. The operation frame that [Lowerer]
+    /// opens for every invocation with a counted operand protects the callee as F6 says.
+    BoundExpression lowerValueCall(BoundExpression.ValueCall call) {
+        if (Layouts.isCompound(call.type())) {
+            throw notScalar(call);
+        }
+        var operands = valueCallOperands(call);
+        if (!operands.completes()) {
+            return operands.neverValue(call.type(), call.span());
+        }
+        return operands.around(valueCallOf(call, operands.scalars()), call.span());
+    }
+
     /// Lowers `call`, an operation that calls an operator definition (milestone 4 design 5) and gives a scalar: the
     /// call of the operator's function, its value negated when `negated`. When `swapped`, the call takes the
     /// operands as `(right, left)`: their scalars are first gathered in source order, each that is not pure stored
@@ -289,7 +305,7 @@ final class ScalarExpansion {
             case BoundExpression.VariantConstruction construction -> expandVariantConstruction(construction);
             case BoundExpression.CompoundConstant constant -> Expansion.of(constantScalars(constant));
             case BoundExpression.FieldRead read -> expandFieldRead(read);
-            case BoundExpression.Call call -> expandFramedCall(call);
+            case BoundExpression.Call _, BoundExpression.ValueCall _ -> expandScriptCall(compound);
             case BoundExpression.CollectionExpression collection ->
                 lowerer.collections().expand(collection);
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
@@ -619,7 +635,7 @@ final class ScalarExpansion {
             type = field.type();
         }
         var targets = rootPlacesOf(place.root()).subList(offset, offset + scalarCount(type));
-        if (Layouts.isCompound(type) || type instanceof CollectionType) {
+        if (Layouts.isCompound(type) || type instanceof CountedType) {
             return assignWhole(targets, store.value(), store.span());
         }
         var value = lowerer.lowerExpression(store.value());
@@ -692,6 +708,53 @@ final class ScalarExpansion {
     /// assignment is E0286, and a change of its elements resolves it with a loan check (milestone 5 design 6.3).
     private static IllegalStateException neverReplaced(FieldPlace.PlaceRoot.HostArrayRoot root) {
         return new IllegalStateException("a host array is never replaced: " + root.path());
+    }
+
+    /// A call of a function of the module, or through a function value, returning a compound value.
+    private Expansion expandScriptCall(BoundExpression call) {
+        return switch (call) {
+            case BoundExpression.Call direct -> expandFramedCall(direct);
+            case BoundExpression.ValueCall throughValue -> expandFramedValueCall(throughValue);
+            default -> throw new IllegalArgumentException("not a call of a script function: " + call);
+        };
+    }
+
+    /// A call through a function value returning a compound value, in an operation frame of its own, since its
+    /// callee is counted (milestone 6 design F6).
+    private Expansion expandFramedValueCall(BoundExpression.ValueCall call) {
+        var frames = lowerer.collections().frames();
+        var frame = frames.openOperation(Operands.of(call), true, call.span());
+        return frames.closeExpansion(frame, expandValueCall(call));
+    }
+
+    /// A call through a function value returning a compound value: its callee and arguments after rule 1, then
+    /// the call, whose scalars come back through the return registers (rule 6), its counted ones owned.
+    private Expansion expandValueCall(BoundExpression.ValueCall call) {
+        var operands = valueCallOperands(call);
+        if (!operands.completes()) {
+            return operands;
+        }
+        var lowered = valueCallOf(call, operands.scalars());
+        var result = RegisterTransfers.callResult(operands.prelude(), lowered, layouts.layoutOf(call.type()));
+        return lowerer.ownership().adoptResult(result, call.type());
+    }
+
+    /// Returns the callee of `call`, then its arguments, taken apart: each compound argument as its scalars,
+    /// after rule 1.
+    private Expansion valueCallOperands(BoundExpression.ValueCall call) {
+        var operands = new ScalarOperands();
+        addOperand(operands, call.callee(), call.functionType());
+        var parameterTypes = call.functionType().parameterTypes();
+        for (var index = 0; index < parameterTypes.size(); index++) {
+            addOperand(operands, call.arguments().get(index), parameterTypes.get(index));
+        }
+        return operands.toExpansion();
+    }
+
+    /// Returns the call `call` makes with `scalars`, its lowered callee then the scalars of its arguments.
+    private static BoundExpression.ValueCall valueCallOf(
+            BoundExpression.ValueCall call, List<BoundExpression> scalars) {
+        return new BoundExpression.ValueCall(scalars.getFirst(), scalars.subList(1, scalars.size()), call.span());
     }
 
     /// A call of a function returning a compound value, in an operation frame of its own when it takes collections

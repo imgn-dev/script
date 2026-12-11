@@ -7,7 +7,7 @@ import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
@@ -219,13 +219,13 @@ final class VariableEmitter {
         return valueClass.equals(ConstantDescs.CD_Object) ? null : valueClass;
     }
 
-    /// Returns whether a variable of `type` lives in a `ReferenceCell`: a Java reference, or a collection's storage
+    /// Returns whether a variable of `type` lives in a `ReferenceCell`: a Java reference, or a counted object
     /// (milestone 5 design 2.2).
     private static boolean isReference(Type type) {
         return type instanceof JavaClassType
                 || type instanceof NullableType
                 || type instanceof OpaqueType
-                || type instanceof CollectionType;
+                || type instanceof CountedType;
     }
 
     private static IllegalStateException notLowered(BoundStatement statement) {

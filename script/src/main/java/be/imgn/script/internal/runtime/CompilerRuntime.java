@@ -46,6 +46,7 @@ import be.imgn.script.internal.runtime.support.VmServices;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.CallSite;
+import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
@@ -93,6 +94,10 @@ public final class CompilerRuntime {
     public static final ClassDesc BORROW_CHECKS = describe(BorrowChecks.class);
     public static final ClassDesc FUNCTION_VALUE = describe(FunctionValue.class);
     public static final ClassDesc FUNCTION_SLOT = describe(FunctionSlot.class);
+
+    /// The name of the method through which generated code calls a function value's target (milestone 6 design
+    /// 2.3): `MethodHandle.invokeExact`, with the descriptor `(FunctionValue, P...)R` of the call.
+    public static final String INVOKE_EXACT = "invokeExact";
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -876,7 +881,8 @@ public final class CompilerRuntime {
             PinStack.class,
             BorrowChecks.class,
             FunctionValue.class,
-            FunctionSlot.class);
+            FunctionSlot.class,
+            MethodHandle.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
@@ -967,6 +973,17 @@ public final class CompilerRuntime {
         throw new IllegalArgumentException("no counterpart of " + member.name() + " for " + countedClass.displayName());
     }
 
+    /// Returns whether a call of `owner`.`name` with the descriptor `type` is a call through a function value
+    /// (milestone 6 design 2.3, 12): `MethodHandle.invokeExact` whose first parameter is a `FunctionValue`. The
+    /// handle comes from [FunctionValue#target()], the only way generated code obtains one, and a slot's target
+    /// always takes its function value first, so no other handle can be invoked.
+    public static boolean isFunctionValueCall(ClassDesc owner, String name, MethodTypeDesc type) {
+        return owner.equals(CD_MethodHandle)
+                && name.equals(INVOKE_EXACT)
+                && type.parameterCount() > 0
+                && type.parameterType(0).equals(FUNCTION_VALUE);
+    }
+
     /// Returns every listed member.
     public static List<RuntimeMember> members() {
         return MEMBERS;
@@ -992,7 +1009,8 @@ public final class CompilerRuntime {
     }
 
     /// Returns the classes generated code may use as types, in class entries and in any descriptor: [Object],
-    /// [String], [Exception] (the catch type of the handlers of Java calls) and the runtime support classes.
+    /// [String], [Exception] (the catch type of the handlers of Java calls), [MethodHandle] (the target of a
+    /// function value, which only [#isFunctionValueCall] may invoke) and the runtime support classes.
     public static List<Class<?>> operandClasses() {
         return OPERAND_CLASSES;
     }

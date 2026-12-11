@@ -1,6 +1,11 @@
-// A function must be called: function values come later.
+// A function of the module is a value (milestone 6 design 1.4): naming it without calling it gives its value, which
+// a call through the value runs.
 fn tick() {
+    print("tick");
 }
 {
-    let f = tick; // expect error E0207: 'tick' is a function and must be called
+    let f = tick;
+    f(); // expect: tick
+    let g: fn() = tick;
+    g(); // expect: tick
 }

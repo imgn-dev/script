@@ -1,0 +1,10 @@
+// A named function held by a local and called through it.
+fn square(x: i32) -> i32 {
+    return x * x;
+}
+{
+    let f = square;
+    print(f(7)); // expect: 49
+    var g: fn(i32) -> i32 = square;
+    print(g(3)); // expect: 9
+}

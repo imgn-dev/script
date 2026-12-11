@@ -200,6 +200,9 @@ public final class SandboxAudit {
             auditOwnMethodReference(methodReference);
             return;
         }
+        if (isFunctionValueCall(methodReference)) {
+            return;
+        }
         var member = findMember(
                 owner,
                 methodReference.name().stringValue(),
@@ -208,6 +211,19 @@ public final class SandboxAudit {
             violations.add("method reference not allowed: "
                     + describe(methodReference.owner(), methodReference.name(), methodReference.type()));
         }
+    }
+
+    /// Returns whether `methodReference` is `MethodHandle.invokeExact` with a descriptor whose first parameter
+    /// is a `FunctionValue` (milestone 6 design 12): a call of the target of a function value, which only
+    /// `FunctionValue.target()` gives. Its other types are checked as any descriptor's.
+    private boolean isFunctionValueCall(MethodRefEntry methodReference) {
+        var type = methodReference.typeSymbol();
+        if (!CompilerRuntime.isFunctionValueCall(
+                methodReference.owner().asSymbol(), methodReference.name().stringValue(), type)) {
+            return false;
+        }
+        auditDescriptor(type, "call through a function value");
+        return true;
     }
 
     /// An interface method reference must name a visible method of a declared interface: no listed member is one.
@@ -316,6 +332,11 @@ public final class SandboxAudit {
 
     private void auditInvokedMember(InvokeInstruction invoke) {
         var target = invoke.method();
+        if (CompilerRuntime.isFunctionValueCall(
+                        target.owner().asSymbol(), target.name().stringValue(), invoke.typeSymbol())
+                && invoke.opcode() != Opcode.INVOKEVIRTUAL) {
+            violations.add("call through a function value invoked the wrong way (" + invoke.opcode() + ")");
+        }
         var member = findMember(
                 target.owner().asSymbol(),
                 target.name().stringValue(),

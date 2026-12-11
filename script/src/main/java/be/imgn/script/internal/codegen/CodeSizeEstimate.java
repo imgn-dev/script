@@ -120,6 +120,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// arguments: at most five bytes.
     private static final int CALL_BYTES = 5;
 
+    /// The bytes of a call through a function value besides its operands (milestone 6 design 2.3): `dup`, the
+    /// `invokevirtual` of `target()`, `swap` and the `invokevirtual` of `invokeExact`.
+    private static final int VALUE_CALL_BYTES = 8;
+
     /// A block value besides its statements and its value: nothing.
     private static final int BLOCK_VALUE_BYTES = 0;
 
@@ -682,11 +686,15 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         }
 
         /// Pushes the arguments of `invocation` if it is a call of a script or host function, a `print` or a
-        /// call of a built-in that takes no array.
+        /// call of a built-in that takes no array, and the callee and arguments of a call through a value.
         private static void pushArguments(BoundExpression.Invocation invocation, Deque<BoundExpression> pending) {
             switch (invocation) {
                 case BoundExpression.Call call -> pushAll(call.arguments(), pending);
                 case BoundExpression.HostFunctionCall call -> pushAll(call.arguments(), pending);
+                case BoundExpression.ValueCall call -> {
+                    pushAll(call.arguments(), pending);
+                    pending.push(call.callee());
+                }
                 case BoundExpression.Print print -> pending.push(print.argument());
                 case BoundExpression.BuiltinCall call
                 when !(call.function().compilation() instanceof BuiltinFunction.ArrayHelper) ->
@@ -766,12 +774,13 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             return ComparisonEmitter.handles(binary.operator()) ? 0 : NOT_EXACT;
         }
 
-        /// Returns the bytes `invocation` itself emits: a call of a script or host function, a `print` (the
-        /// VM's services, the conversion of its argument to text and the call) or a call of a built-in;
-        /// [#NOT_EXACT] for another kind.
+        /// Returns the bytes `invocation` itself emits: a call of a script or host function or through a
+        /// function value, a `print` (the VM's services, the conversion of its argument to text and the call)
+        /// or a call of a built-in; [#NOT_EXACT] for another kind.
         private static int invocationBytes(BoundExpression.Invocation invocation) {
             return switch (invocation) {
                 case BoundExpression.Call _, BoundExpression.HostFunctionCall _ -> CALL_BYTES;
+                case BoundExpression.ValueCall _ -> VALUE_CALL_BYTES;
                 case BoundExpression.Print _ -> LINKAGE_READ_BYTES + INVOKE_BYTES + INVOKE_BYTES;
                 case BoundExpression.BuiltinCall call -> builtinCallBytes(call);
                 default -> NOT_EXACT;
@@ -849,6 +858,7 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
                 case BoundExpression.FloatLiteral floatingPoint -> constantBytes(floatingPoint.value());
                 case BoundExpression.BooleanLiteral _, BoundExpression.NullLiteral _ -> SMALL_CONSTANT_BYTES;
                 case BoundExpression.StringLiteral _ -> CONSTANT_BYTES;
+                case BoundExpression.FunctionConstant _ -> LINKAGE_READ_BYTES;
             };
         }
 

@@ -22,7 +22,9 @@ public final class FunctionSlot {
 
     private final FunctionIdentity identity;
     private final CaptureLayout layout;
-    private final MethodHandle target;
+    /// The method handle a call invokes; `null` until the slot of a named function is linked, once its unit is
+    /// defined.
+    private @Nullable MethodHandle target;
 
     /// Where the value given this poison slot was popped; `null` for a slot that is not a poison slot.
     private final @Nullable Throwable poppedAt;
@@ -38,20 +40,47 @@ public final class FunctionSlot {
     ///
     /// @throws IllegalArgumentException if `target`'s first parameter is not a [FunctionValue]
     public FunctionSlot(FunctionIdentity identity, CaptureLayout layout, MethodHandle target) {
+        requireTakesValueFirst(target);
+        this(identity, layout, target, null);
+    }
+
+    private FunctionSlot(
+            FunctionIdentity identity,
+            CaptureLayout layout,
+            @Nullable MethodHandle target,
+            @Nullable Throwable poppedAt) {
+        this.identity = identity;
+        this.layout = layout;
+        this.target = target;
+        this.poppedAt = poppedAt;
+    }
+
+    /// Returns the slot of the function `identity`, whose values have captures of `layout`, before its target
+    /// exists: the slot of a named function is created with its unit's linkage, before the unit defines the
+    /// function's method, and is linked ([#link(MethodHandle)]) once it does, before any of the unit's code
+    /// runs.
+    public static FunctionSlot unlinked(FunctionIdentity identity, CaptureLayout layout) {
+        return new FunctionSlot(identity, layout, null, null);
+    }
+
+    /// Links an [unlinked][#unlinked] slot to its target.
+    ///
+    /// @throws IllegalStateException if the slot is linked already
+    /// @throws IllegalArgumentException if `target`'s first parameter is not a [FunctionValue]
+    public void link(MethodHandle target) {
+        if (this.target != null) {
+            throw new IllegalStateException("the slot is linked already: ".concat(displayText()));
+        }
+        requireTakesValueFirst(target);
+        this.target = target;
+    }
+
+    private static void requireTakesValueFirst(MethodHandle target) {
         var type = target.type();
         if (type.parameterCount() == 0 || type.parameterType(0) != FunctionValue.class) {
             throw new IllegalArgumentException(
                     "the target of a function slot must take the function value first: ".concat(type.toString()));
         }
-        this(identity, layout, target, null);
-    }
-
-    private FunctionSlot(
-            FunctionIdentity identity, CaptureLayout layout, MethodHandle target, @Nullable Throwable poppedAt) {
-        this.identity = identity;
-        this.layout = layout;
-        this.target = target;
-        this.poppedAt = poppedAt;
     }
 
     public FunctionIdentity identity() {
@@ -68,8 +97,14 @@ public final class FunctionSlot {
     }
 
     /// Returns the method handle a call through a value of this slot invokes, of type `(FunctionValue, P...)R`.
+    ///
+    /// @throws IllegalStateException if the slot is not linked yet
     public MethodHandle target() {
-        return target;
+        var linked = target;
+        if (linked == null) {
+            throw new IllegalStateException("the slot is not linked yet: ".concat(displayText()));
+        }
+        return linked;
     }
 
     /// Returns a new value of this slot, with neutral captures that generated code then writes with the `init`
@@ -113,7 +148,7 @@ public final class FunctionSlot {
     FunctionSlot poisoned(Throwable poppedAt) {
         var poisoning = poisonTarget;
         if (poisoning == null) {
-            poisoning = createPoisonTarget(target.type());
+            poisoning = createPoisonTarget(target().type());
             poisonTarget = poisoning;
         }
         return new FunctionSlot(identity, layout, poisoning, poppedAt);

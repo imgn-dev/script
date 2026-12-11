@@ -3,7 +3,7 @@ package be.imgn.script.internal.lowering;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.ScalarPlace;
@@ -13,20 +13,21 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// The ownership of the collection scalars of compound values: structs, variants, `Option`s and `Result`s that hold
-/// collections (milestone 5 design 2.3, 2.6).
+/// The ownership of the counted scalars of compound values: structs, variants, `Option`s and `Result`s that
+/// hold collections or functions (milestone 5 design 2.3, 2.6; milestone 6 design F1).
 ///
-/// A compound value taken apart ([Expansion]) holds each of its collection scalars in one of three ways:
+/// A compound value taken apart ([Expansion]) holds each of its counted scalars in one of three ways:
 ///
-/// - **owned**: a read of a counted hidden local (an `OWNED` local) that a frame of [OwnershipFrames] releases when
-///   it ends, unless a store moves it out first: a construction, a call's result, a block, `if` or `match` value,
-///   an element read through its storage, or a field of one of these;
+/// - **owned**: a read of a counted hidden local (an `OWNED` local) that a frame of [OwnershipFrames] releases
+///   when it ends, unless a store moves it out first: a construction, a call's result, a block, `if` or `match`
+///   value, an element read through its storage, or a field of one of these;
 /// - **borrowed**: a read of a variable, or of a field of one, which counts nothing, protected by R3 where the
 ///   operation holding it decided so;
-/// - **uncounted**: the immortal empty storage of a constant, or the `null` of a variant's unused slot.
+/// - **uncounted**: the immortal empty storage of a constant, an immortal function constant, or the `null` of a
+///   variant's unused slot.
 ///
-/// Stores move owned scalars (the store, then the owner set to `null`) and retain borrowed ones (R1), and release
-/// what they overwrite after storing (R2).
+/// Stores move owned scalars (the store, then the owner set to `null`) and retain borrowed ones (R1), and
+/// release what they overwrite after storing (R2).
 final class CompoundOwnership {
 
     private static final String OLD_NAME = "old";
@@ -45,13 +46,12 @@ final class CompoundOwnership {
         this.lowerer = lowerer;
     }
 
-    /// Returns whether a value of `type` holds a collection scalar.
-    /// Returns the positions of the collection scalars in the layout of `type`.
-    List<Integer> collectionPositions(Type type) {
+    /// Returns the positions of the counted scalars, collections and functions, in the layout of `type`.
+    List<Integer> countedPositions(Type type) {
         var positions = new ArrayList<Integer>();
         var scalars = layouts.layoutOf(type).scalars();
         for (var position = 0; position < scalars.size(); position++) {
-            if (scalars.get(position).type() instanceof CollectionType) {
+            if (scalars.get(position).type() instanceof CountedType) {
                 positions.add(position);
             }
         }
@@ -66,15 +66,18 @@ final class CompoundOwnership {
         return null;
     }
 
-    /// Returns whether `scalar`, a collection scalar, needs no count: the empty storage, immortal, or `null`.
+    /// Returns whether `scalar`, a counted scalar, needs no count: the empty storage or a function constant,
+    /// both immortal, or `null`.
     private static boolean isUncounted(BoundExpression scalar) {
-        return scalar instanceof BoundExpression.EmptyStorage || scalar instanceof BoundExpression.NullLiteral;
+        return scalar instanceof BoundExpression.EmptyStorage
+                || scalar instanceof BoundExpression.FunctionConstant
+                || scalar instanceof BoundExpression.NullLiteral;
     }
 
     /// Returns `value`, of a type that holds collections, taken apart with each collection scalar owned or
     /// uncounted: a borrowed one retained at once (R1), where it was read.
     Expansion owned(BoundExpression value) {
-        if (value.type() instanceof CollectionType) {
+        if (value.type() instanceof CountedType) {
             var owned = lowerer.collections().owned(value);
             return owned.completes()
                     ? new Expansion(owned.prelude(), List.of(owned.read()), true)
@@ -91,7 +94,7 @@ final class CompoundOwnership {
             return value;
         }
         var borrowed = new ArrayList<Integer>();
-        for (var position : collectionPositions(type)) {
+        for (var position : countedPositions(type)) {
             var scalar = value.scalars().get(position);
             if (ownerOf(scalar) == null && !isUncounted(scalar)) {
                 borrowed.add(position);
@@ -124,7 +127,7 @@ final class CompoundOwnership {
         }
         var prelude = new ArrayList<>(value.prelude());
         var scalars = new ArrayList<>(value.scalars());
-        for (var position : collectionPositions(type)) {
+        for (var position : countedPositions(type)) {
             var scalar = scalars.get(position);
             var owner = frames.ownedTemp(scalar.type(), scalar.span());
             prelude.add(new BoundStatement.Assignment(owner, scalar, scalar.span()));
@@ -144,7 +147,7 @@ final class CompoundOwnership {
         var span = operand.span();
         var prelude = new ArrayList<>(reads.prelude());
         var scalars = new ArrayList<>(reads.scalars());
-        for (var position : collectionPositions(operand.type())) {
+        for (var position : countedPositions(operand.type())) {
             var held = frames.capture(scalars.get(position), protect, check, prelude, span);
             scalars.set(position, RuntimeCalls.read(held, span));
         }
@@ -174,7 +177,7 @@ final class CompoundOwnership {
             return statements;
         }
         var olds = new ArrayList<BoundExpression>();
-        for (var position : collectionPositions(value.type())) {
+        for (var position : countedPositions(value.type())) {
             var target = targets.get(position);
             // The target's own type types the old scalar: the new value's may be a `null` of no storage class.
             var targetRead = readOf(target, span);

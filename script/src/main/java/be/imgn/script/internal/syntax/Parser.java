@@ -686,6 +686,12 @@ public final class Parser {
                     ? new TypeSyntax.Empty(opening.span().to(closing.span()))
                     : null;
         }
+        return parseNamedType();
+    }
+
+    /// Parses a named type with optional type arguments, optionally followed by `?`, or returns `null` after a
+    /// syntax error.
+    private @Nullable TypeSyntax parseNamedType() {
         var name = tokens.expect(TokenKind.IDENTIFIER);
         if (name.kind() != TokenKind.IDENTIFIER) {
             return null;
@@ -712,29 +718,24 @@ public final class Parser {
     /// syntax error.
     private @Nullable TypeSyntax parseFunctionType() {
         var keyword = tokens.advance();
-        if (tokens.expect(TokenKind.LEFT_PARENTHESIS).kind() != TokenKind.LEFT_PARENTHESIS) {
-            return null;
-        }
         var parameters = new ArrayList<TypeSyntax>();
-        var end = parseFunctionTypeParameters(parameters);
-        if (end == null) {
+        var opened = tokens.expect(TokenKind.LEFT_PARENTHESIS).kind() == TokenKind.LEFT_PARENTHESIS;
+        var closing = opened ? parseFunctionTypeParameters(parameters) : null;
+        if (closing == null) {
             return null;
         }
         var nullable = tokens.at(TokenKind.QUESTION);
-        if (nullable) {
-            end = tokens.advance().span();
+        var end = nullable ? tokens.advance().span() : closing;
+        if (!tokens.at(TokenKind.ARROW)) {
+            return new TypeSyntax.Function(
+                    parameters, null, nullable, keyword.span().to(end));
         }
-        TypeSyntax result = null;
-        if (tokens.at(TokenKind.ARROW)) {
-            tokens.advance();
-            result = parseType();
-            if (result == null) {
-                return null;
-            }
-            end = result.span();
-        }
-        return new TypeSyntax.Function(
-                parameters, result, nullable, keyword.span().to(end));
+        tokens.advance();
+        var result = parseType();
+        return result == null
+                ? null
+                : new TypeSyntax.Function(
+                        parameters, result, nullable, keyword.span().to(result.span()));
     }
 
     /// Parses the parameter types of a function type, after its `(`, into `parameters`, and returns the span of

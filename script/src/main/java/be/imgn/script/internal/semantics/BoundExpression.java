@@ -91,6 +91,14 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// A function of the module used as a value (milestone 6 design 1.4): its installation's immortal value,
+    /// one linkage constant (design 2.2, F3), which no count changes. A constant of function type folds to one
+    /// too.
+    ///
+    /// @param function the function, of the module, not a method
+    /// @param type its type, the function type of its signature
+    record FunctionConstant(FunctionSymbol function, FunctionType type, SourceSpan span) implements Literal {}
+
     /// A prefix operator applied to its operand.
     ///
     /// @param operatorSpan the span of the operator token, for the line of code generated for the operator
@@ -136,6 +144,30 @@ public sealed interface BoundExpression {
         @Override
         public Type type() {
             return function.returnType();
+        }
+    }
+
+    /// A call through a function value (milestone 6 design 1.5): `f(x)`, `handlers[i](x)`, `self.onDone()`,
+    /// `make()(x)`. The callee is evaluated first, then the arguments left to right; its type is the function
+    /// type's result. Lowering keeps the callee as the call's first operand (design F6) and takes the arguments
+    /// apart as a call of a function of the module does.
+    ///
+    /// @param callee the function value, of a function type
+    /// @param arguments the arguments, each of its parameter's type
+    record ValueCall(BoundExpression callee, List<BoundExpression> arguments, SourceSpan span) implements Invocation {
+
+        public ValueCall {
+            arguments = List.copyOf(arguments);
+        }
+
+        /// Returns the type of the callee.
+        public FunctionType functionType() {
+            return (FunctionType) callee.type();
+        }
+
+        @Override
+        public Type type() {
+            return functionType().resultType();
         }
     }
 

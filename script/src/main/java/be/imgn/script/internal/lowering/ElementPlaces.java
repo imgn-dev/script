@@ -673,7 +673,7 @@ final class ElementPlaces {
     private void write(Holder holder, Type type, Evaluated value, List<BoundStatement> statements, SourceSpan span) {
         var olds = new ArrayList<BoundExpression>();
         var placeTypes = lowerer.ownership().scalarTypesOf(type);
-        for (var position : lowerer.ownership().collectionPositions(type)) {
+        for (var position : lowerer.ownership().countedPositions(type)) {
             // The place's layout types the old scalar: the new value's may be a `null` of no storage class.
             var oldType = placeTypes.get(position);
             var old = holder.read(holder.offset() + position, oldType, span);

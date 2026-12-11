@@ -64,6 +64,7 @@ final class StatementRule {
     private static String calleeName(BoundExpression.Invocation call) {
         return switch (call) {
             case BoundExpression.Call scriptCall -> scriptCall.function().name();
+            case BoundExpression.ValueCall valueCall -> calleeName(valueCall.callee());
             case BoundExpression.BuiltinCall builtinCall ->
                 builtinCall.function().name();
             case BoundExpression.HostFunctionCall hostCall -> hostCall.path();
@@ -74,6 +75,20 @@ final class StatementRule {
                 operatorCall.operator().qualifiedName();
             case BoundExpression.UnaryOperatorCall operatorCall ->
                 operatorCall.operator().qualifiedName();
+        };
+    }
+
+    /// Returns the name of the callee of a call through a function value: the variable, field or function it
+    /// reads, or `function value` for any other expression.
+    private static String calleeName(BoundExpression callee) {
+        return switch (callee) {
+            case BoundExpression.LocalRead read -> read.variable().name();
+            case BoundExpression.ModuleVariableRead read -> read.variable().name();
+            case BoundExpression.GlobalVariableRead read -> read.path();
+            case BoundExpression.FieldRead read -> read.field().name();
+            case BoundExpression.FunctionConstant constant ->
+                constant.function().name();
+            default -> "function value";
         };
     }
 

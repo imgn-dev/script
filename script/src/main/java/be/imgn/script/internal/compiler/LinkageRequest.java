@@ -57,6 +57,16 @@ public sealed interface LinkageRequest {
     record ExceptionMapping(DeclaredClass seenThrough, String memberName, MethodTypeDesc descriptor)
             implements LinkageRequest {}
 
+    /// The installation's immortal value of a function of the module (milestone 6 design 2.1, 10.3): a value of
+    /// the function's slot, which installation creates, one per function per installation, and whose target is
+    /// the function's method with the `FunctionValue` parameter dropped.
+    ///
+    /// @param functionName the function's name, its identity in the module (design 1.6)
+    /// @param methodName the name of the function's method in the module class
+    /// @param descriptor the function's method type
+    record FunctionConstant(String functionName, String methodName, MethodTypeDesc descriptor)
+            implements LinkageRequest {}
+
     /// The VM's pin stack, through which loops and operations protect collections (milestone 5 design 3.2).
     record PinStack() implements CollectionLinkage {}
 

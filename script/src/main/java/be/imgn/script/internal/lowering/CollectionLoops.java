@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ElementPlace;
 import be.imgn.script.internal.semantics.ElementPlace.PlaceStep;
 import be.imgn.script.internal.semantics.FieldPlace;
@@ -288,7 +289,7 @@ final class CollectionLoops {
                         span);
                 statements.add(new BoundStatement.VariableDeclaration(target, column, span));
                 var live = iterated.live();
-                if (live != null && target.type() instanceof CollectionType) {
+                if (live != null && target.type() instanceof CountedType) {
                     held.add(retainWhenLive(target, live, statements, span));
                 }
             }

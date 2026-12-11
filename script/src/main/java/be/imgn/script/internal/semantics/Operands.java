@@ -10,12 +10,14 @@ public final class Operands {
 
     private Operands() {}
 
-    /// Returns the operands of `invocation`: the receiver of a Java method call, if it has one, then the arguments;
-    /// the operands of an operator definition's call in source order, whichever order the call takes them in.
+    /// Returns the operands of `invocation`: the receiver of a Java method call, if it has one, or the callee
+    /// of a call through a function value (milestone 6 design F6), then the arguments; the operands of an
+    /// operator definition's call in source order, whichever order the call takes them in.
     public static List<BoundExpression> of(BoundExpression.Invocation invocation) {
         return switch (invocation) {
             case BoundExpression.Print print -> List.of(print.argument());
             case BoundExpression.Call call -> call.arguments();
+            case BoundExpression.ValueCall call -> valueCallOperands(call);
             case BoundExpression.BuiltinCall call -> call.arguments();
             case BoundExpression.HostFunctionCall call -> call.arguments();
             case BoundExpression.JavaNew construction -> construction.arguments();
@@ -129,6 +131,13 @@ public final class Operands {
             values.add(value.value());
         }
         return values;
+    }
+
+    private static List<BoundExpression> valueCallOperands(BoundExpression.ValueCall call) {
+        var operands = new ArrayList<BoundExpression>();
+        operands.add(call.callee());
+        operands.addAll(call.arguments());
+        return operands;
     }
 
     private static List<BoundExpression> javaCallOperands(BoundExpression.JavaCall call) {

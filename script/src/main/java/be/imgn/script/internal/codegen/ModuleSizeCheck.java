@@ -14,6 +14,8 @@ import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.FunctionSymbol;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.LocalVariable;
@@ -81,6 +83,11 @@ public final class ModuleSizeCheck {
     /// Pool entries of the calls of one host function (design 3.3): the `invokedynamic` entry, its name-and-type, its
     /// name, its descriptor and the integer of its linkage index. Every host function shares its bootstrap method.
     private static final int ENTRIES_PER_HOST_FUNCTION = 5;
+
+    /// Pool entries of the calls through values of one function type (milestone 6 design 2.3): the method
+    /// reference of `invokeExact` with the type's descriptor, its name-and-type, its descriptor and one more.
+    /// The name `invokeExact`, the class `MethodHandle` and `FunctionValue.target()` are shared by every type.
+    private static final int ENTRIES_PER_VALUE_CALL_TYPE = 4;
 
     /// Pool entries of a named local or parameter: its name and its descriptor in the `LocalVariableTable`, which a
     /// parameter's `MethodParameters` entry shares.
@@ -455,6 +462,12 @@ public final class ModuleSizeCheck {
         private final Set<GlobalScalar> linkedGlobalScalars = new HashSet<>();
 
         private final Set<String> calledHostFunctions = new HashSet<>();
+
+        /// The functions of the module taken as values, each a linkage constant (milestone 6 design 2.2).
+        private final Set<FunctionSymbol> linkedFunctions = new HashSet<>();
+
+        /// The function types of the calls through values, each an `invokeExact` descriptor.
+        private final Set<FunctionType> calledFunctionTypes = new HashSet<>();
         private final Set<JavaMember> javaMembers = new HashSet<>();
 
         /// The record components whose accessors the code calls (milestone 4 design 8.2), each a member reference.
@@ -516,6 +529,7 @@ public final class ModuleSizeCheck {
                     addClass(VariableEmitter.castClassOf(read.type()));
                 }
                 case BoundExpression.HostFunctionCall call -> calledHostFunctions.add(call.path());
+                case BoundExpression.FunctionConstant _, BoundExpression.ValueCall _ -> collectFunctionUse(expression);
                 case BoundExpression.HelperCall call -> collectHelper(call);
                 case BoundExpression.RegisterRead _ -> usesRegisters = true;
                 case BoundExpression.JavaNew construction -> addJavaMember(construction.constructor());
@@ -540,6 +554,21 @@ public final class ModuleSizeCheck {
                     classes.add(construction.recordClass().describeConstable().orElseThrow());
                 }
                 default -> collectConstant(expression, constants);
+            }
+        }
+
+        /// Collects the linkage constant of a function taken as a value, or the `invokeExact` of a call through
+        /// a value of its function type, with `FunctionValue.target()` and the class `MethodHandle` (milestone
+        /// 6 design 2.2, 2.3).
+        private void collectFunctionUse(BoundExpression expression) {
+            switch (expression) {
+                case BoundExpression.FunctionConstant constant -> linkedFunctions.add(constant.function());
+                case BoundExpression.ValueCall call -> {
+                    calledFunctionTypes.add(call.functionType());
+                    runtimeMembers.add(CompilerRuntime.FUNCTION_VALUE_TARGET);
+                    classes.add(ConstantDescs.CD_MethodHandle);
+                }
+                default -> throw new IllegalArgumentException("not a use of a function: " + expression);
             }
         }
 
@@ -721,8 +750,10 @@ public final class ModuleSizeCheck {
                             * (linkedVariables.size()
                                     + linkedGlobals.size()
                                     + linkedGlobalScalars.size()
-                                    + mappingConstants.size())
+                                    + mappingConstants.size()
+                                    + linkedFunctions.size())
                     + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
+                    + (long) ENTRIES_PER_VALUE_CALL_TYPE * calledFunctionTypes.size()
                     + (long) ENTRIES_PER_JAVA_MEMBER
                             * (javaMembers.size() + recordAccessors.size() + recordConstructors.size())
                     + (long) ENTRIES_PER_RUNTIME_MEMBER * runtimeMembers.size()

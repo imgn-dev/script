@@ -10,7 +10,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.NeverType;
@@ -141,7 +141,7 @@ final class ResultLocals {
             }
             return expansion.initialiseWhole(places, value, span);
         }
-        if (value.type() instanceof CollectionType && !results.isEmpty()) {
+        if (value.type() instanceof CountedType && !results.isEmpty()) {
             return lowerer.collections().assignOwned(value, results.getFirst());
         }
         var lowered = lowerer.lowerExpression(value);
@@ -157,14 +157,14 @@ final class ResultLocals {
         var locals = new ArrayList<LocalVariable>();
         if (!Layouts.isCompound(type)) {
             if (type != BuiltinType.UNIT && type != NeverType.NEVER) {
-                // A collection result holds the owned value its branches move in (milestone 5 design 2.6).
-                var kind = type instanceof CollectionType ? LocalKind.OWNED : LocalKind.HIDDEN;
+                // A counted result holds the owned value its branches move in (milestone 5 design 2.6).
+                var kind = type instanceof CountedType ? LocalKind.OWNED : LocalKind.HIDDEN;
                 locals.add(new LocalVariable(RESULT_NAME, type, kind, span));
             }
             return locals;
         }
         for (var scalar : layouts.layoutOf(type).scalars()) {
-            var kind = scalar.type() instanceof CollectionType ? LocalKind.OWNED : LocalKind.HIDDEN;
+            var kind = scalar.type() instanceof CountedType ? LocalKind.OWNED : LocalKind.HIDDEN;
             locals.add(new LocalVariable(RESULT_NAME, scalar.type(), kind, span));
         }
         return locals;

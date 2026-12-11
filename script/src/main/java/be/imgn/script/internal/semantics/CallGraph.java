@@ -8,8 +8,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// The calls between the functions of a module, and the module variables each function uses (reads or assigns)
-/// directly, for [InitialisationOrder]. Functions and variables are numbered: functions in source order, variables in
+/// The calls between the functions of a module, a named function taken as a value counting as a call (milestone
+/// 6 design 1.4), and the module variables each function uses (reads or assigns) directly, for
+/// [InitialisationOrder]. Functions and variables are numbered: functions in source order, variables in
 /// declaration order, so that a set of variables is a [BitSet] whose ascending order is the declaration order.
 final class CallGraph {
 
@@ -35,7 +36,7 @@ final class CallGraph {
                         }
                     },
                     expression -> {
-                        var called = calledFunction(expression);
+                        var called = usedFunction(expression);
                         if (expression instanceof BoundExpression.ModuleVariableRead read) {
                             uses.set(numberOf(variableIndices, read.variable()));
                         } else if (called != null) {
@@ -48,11 +49,14 @@ final class CallGraph {
         }
     }
 
-    /// Returns the function of the module that `expression` calls, if it is a call of one: a call of a function or
-    /// a method, or an operation that calls an operator definition (milestone 4 design 5).
-    static @Nullable FunctionSymbol calledFunction(BoundExpression expression) {
+    /// Returns the function of the module whose module variables `expression` uses: the function it calls, if
+    /// it is a call of a function or a method, or an operation that calls an operator definition (milestone 4
+    /// design 5); or the function it takes as a value (milestone 6 design 1.4), which may run whenever the
+    /// value is called, so that taking it counts as calling it.
+    static @Nullable FunctionSymbol usedFunction(BoundExpression expression) {
         return switch (expression) {
             case BoundExpression.Call call -> call.function();
+            case BoundExpression.FunctionConstant constant -> constant.function();
             case BoundExpression.OperatorCall call -> call.operator();
             case BoundExpression.UnaryOperatorCall call -> call.operator();
             default -> null;

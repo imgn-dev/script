@@ -16,6 +16,7 @@ import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.CollectionMember;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.MapType;
@@ -166,7 +167,7 @@ final class CollectionLowering {
     private @Nullable List<BoundStatement> lowerLocalStore(BoundStatement statement) {
         return switch (statement) {
             case BoundStatement.Discarding discarding
-            when discarding.value().type() instanceof CollectionType -> discard(discarding.value());
+            when discarding.value().type() instanceof CountedType -> discard(discarding.value());
             case BoundStatement.VariableDeclaration declaration
             when declaration.variable().isCounted() ->
                 storeNew(declaration.variable(), declaration.initializer(), true);
@@ -182,9 +183,9 @@ final class CollectionLowering {
     private @Nullable List<BoundStatement> lowerSharedStore(BoundStatement statement) {
         return switch (statement) {
             case BoundStatement.ModuleVariableDeclaration declaration
-            when declaration.variable().type() instanceof CollectionType -> declareModuleVariable(declaration);
+            when declaration.variable().type() instanceof CountedType -> declareModuleVariable(declaration);
             case BoundStatement.ModuleVariableAssignment assignment
-            when assignment.variable().type() instanceof CollectionType -> assignModuleVariable(assignment);
+            when assignment.variable().type() instanceof CountedType -> assignModuleVariable(assignment);
             case BoundStatement.ElementStore store -> places.store(store);
             default -> null;
         };
@@ -225,7 +226,7 @@ final class CollectionLowering {
     /// collection type.
     static boolean handles(BoundExpression expression) {
         return expression instanceof BoundExpression.CollectionExpression
-                || (expression.type() instanceof CollectionType
+                || (expression.type() instanceof CountedType
                         && !(expression instanceof BoundExpression.ErrorExpression));
     }
 
@@ -233,12 +234,12 @@ final class CollectionLowering {
     /// collection type: a borrowed collection is protected if the operation holding it decided so.
     BoundExpression lower(BoundExpression expression) {
         return switch (expression) {
-            case BoundExpression.ElementRead read when !(read.type() instanceof CollectionType) -> scalarRead(read);
+            case BoundExpression.ElementRead read when !(read.type() instanceof CountedType) -> scalarRead(read);
             case BoundExpression.CollectionCall call when call.member() == CollectionMember.LENGTH -> length(call);
             case BoundExpression.CollectionCall call
             when call.member() == CollectionMember.CONTAINS -> maps.contains(call);
             case BoundExpression.CollectionChange change
-            when !(change.type() instanceof CollectionType) -> places.change(change);
+            when !(change.type() instanceof CountedType) -> places.change(change);
             case BoundExpression.CollectionText text -> helperCalls.text(text);
             case BoundExpression.PlaceValue value -> places.currentValue(value).getFirst();
             default -> operand(expression);
@@ -296,8 +297,11 @@ final class CollectionLowering {
             case BoundExpression.BlockValue block -> blockValue(block);
             case BoundExpression.IfValue ifValue -> adopted(expansion.expand(ifValue), ifValue.type());
             case BoundExpression.MatchValue match -> adopted(expansion.expand(match), match.type());
-            case BoundExpression.Call _, BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
-                produced(lowerer.lowerOrdinary(expression));
+            case BoundExpression.FunctionConstant _ -> Value.borrowed(expression, Protections.Source.STABLE);
+            case BoundExpression.Call _,
+                    BoundExpression.ValueCall _,
+                    BoundExpression.OperatorCall _,
+                    BoundExpression.UnaryOperatorCall _ -> produced(lowerer.lowerOrdinary(expression));
             default -> retained(lowerer.lowerOrdinary(expression));
         };
     }
@@ -486,7 +490,7 @@ final class CollectionLowering {
             statements.add(returnStatement);
             return statements;
         }
-        var lowered = value.type() instanceof CollectionType ? movedOut(value) : lowerer.lowerExpression(value);
+        var lowered = value.type() instanceof CountedType ? movedOut(value) : lowerer.lowerExpression(value);
         if (!completes(lowered)) {
             statements.add(asStatement(lowered, span));
             return statements;
@@ -618,7 +622,7 @@ final class CollectionLowering {
         var columns = columnsOf(elementType);
         var statements = new ArrayList<BoundStatement>();
         var span = element.span();
-        if (elementType instanceof CollectionType) {
+        if (elementType instanceof CountedType) {
             var owned = owned(element);
             statements.addAll(owned.prelude());
             if (owned.completes()) {
@@ -688,7 +692,7 @@ final class CollectionLowering {
         var scalars = layouts.layoutOf(read.type()).scalars().subList(from, to);
         var owners = new ArrayList<@Nullable LocalVariable>();
         for (var scalar : scalars) {
-            owners.add(scalar.type() instanceof CollectionType ? frames.ownedTemp(scalar.type(), span) : null);
+            owners.add(scalar.type() instanceof CountedType ? frames.ownedTemp(scalar.type(), span) : null);
         }
         var frame = frames.openOperation(List.of(read.collection(), read.index()), false, span);
         var statements = new ArrayList<BoundStatement>();
@@ -750,7 +754,7 @@ final class CollectionLowering {
         var option = (OptionType) call.type();
         var owners = new ArrayList<@Nullable LocalVariable>();
         for (var scalar : layouts.layoutOf(option).scalars()) {
-            owners.add(scalar.type() instanceof CollectionType ? frames.ownedTemp(scalar.type(), span) : null);
+            owners.add(scalar.type() instanceof CountedType ? frames.ownedTemp(scalar.type(), span) : null);
         }
         var frame = frames.openOperation(List.of(receiver, index), false, span);
         var statements = new ArrayList<BoundStatement>();

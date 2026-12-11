@@ -271,7 +271,20 @@ final class SyntaxPrinter {
         return switch (type) {
             case TypeSyntax.Empty _ -> "()";
             case TypeSyntax.Named named -> printNamedType(named);
+            case TypeSyntax.Function function -> printFunctionType(function);
         };
+    }
+
+    /// Prints a function type with explicit parentheses around a function result, so that tests see that `->`
+    /// binds to the right.
+    private static String printFunctionType(TypeSyntax.Function type) {
+        var parameters =
+                type.parameters().stream().map(SyntaxPrinter::printType).collect(Collectors.joining(", "));
+        var result = type.result();
+        var printedResult = result == null
+                ? ""
+                : " -> " + (result instanceof TypeSyntax.Function ? "(" + printType(result) + ")" : printType(result));
+        return "fn(" + parameters + ")" + (type.nullable() ? "?" : "") + printedResult;
     }
 
     private static String printNamedType(TypeSyntax.Named type) {

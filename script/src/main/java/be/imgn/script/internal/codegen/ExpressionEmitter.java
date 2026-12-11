@@ -108,6 +108,7 @@ final class ExpressionEmitter {
         switch (invocation) {
             case BoundExpression.Print print -> printEmitter.emitPrint(print);
             case BoundExpression.Call call -> emitCall(call);
+            case BoundExpression.ValueCall call -> emitValueCall(call);
             case BoundExpression.BuiltinCall call -> emitBuiltinCall(call);
             case BoundExpression.HostFunctionCall call -> emitHostFunctionCall(call);
             case BoundExpression.JavaNew construction -> javaEmitter.emitNew(construction);
@@ -143,6 +144,27 @@ final class ExpressionEmitter {
                         context.moduleClass(),
                         FunctionEmitter.methodNameOf(function),
                         context.descriptors().of(function));
+    }
+
+    /// Emits a call through a function value (milestone 6 design 2.3): the callee, whose target is read while
+    /// the value stays under it as the call's first argument, then the arguments, left to right, then
+    /// `invokeExact` of the target, attributed to the line of the call. A compound result's other scalars come
+    /// back through the return registers, read by the caller after the call, as for a call of a function of the
+    /// module.
+    private void emitValueCall(BoundExpression.ValueCall call) {
+        var code = context.code();
+        emit(call.callee());
+        // Stack: function value, function value.
+        code.dup();
+        RuntimeReferences.invokeVirtual(code, CompilerRuntime.FUNCTION_VALUE_TARGET);
+        // Stack: function value, method handle.
+        code.swap();
+        // Stack: method handle, function value.
+        for (var argument : call.arguments()) {
+            emit(argument);
+        }
+        context.markLine(call.span());
+        RuntimeReferences.invokeFunctionValue(code, context.descriptors().ofValueCall(call.functionType()));
     }
 
     /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,

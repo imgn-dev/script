@@ -8,12 +8,12 @@ import java.util.List;
 
 /// Checks that no module variable is used before its initialiser runs (design 2.2).
 ///
-/// Top-level code cannot name a variable before its declaration (E0225), but it can call a function that uses one.
-/// After binding, this check computes the variables each function uses, directly or through the functions it calls
-/// ([CallGraph]), then walks the top-level statements in order, keeping the variables declared so far: a call of a
-/// function that uses a variable not yet declared is an error, once per call and variable, in declaration order. A
-/// variable's own initialiser runs before it is declared. The check is conservative: a call on a path that never runs
-/// still counts.
+/// Top-level code cannot name a variable before its declaration (E0225), but it can call a function that uses
+/// one. After binding, this check computes the variables each function uses, directly or through the functions
+/// it calls ([CallGraph]), then walks the top-level statements in order, keeping the variables declared so far:
+/// a call of a function, or a named function taken as a value (milestone 6 design 1.4), that uses a variable
+/// not yet declared is an error, once per call and variable, in declaration order. A variable's own initialiser
+/// runs before it is declared. The check is conservative: a call on a path that never runs still counts.
 final class InitialisationOrder {
 
     private final BindingContext context;
@@ -47,7 +47,7 @@ final class InitialisationOrder {
         }
         var order = new InitialisationOrder(functions, variables, context);
         var walker = new BoundTreeWalker(_ -> {}, expression -> {
-            var called = CallGraph.calledFunction(expression);
+            var called = CallGraph.usedFunction(expression);
             if (called != null) {
                 order.checkCall(called, expression.span());
             }
