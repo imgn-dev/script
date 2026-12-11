@@ -38,3 +38,30 @@ than, or more precisely than, proposed: S3, S4, S8, m9 and m14, as their rows sa
 | m12 | Shapes did not say which module's type they record. | 6.6 note (a): a shape built for `a.Damage` in any module records `a.Damage`. |
 | m13 | The searches belonged with the inlining step. | 14: step 4 holds direct and scoped lambdas, inlining and the searches; step 5 only the members that pin. |
 | m14 | Accessor exceptions in a host raise had no stated outcome. | 9.4: they reach the host unchanged and no handler runs. Applied to adapter methods too (5.2), which previously turned them into a trap at the conversion's line, a frame the engine-owned adapters no longer have. |
+
+## Design review, round 2
+
+Reviewer: one fresh-context agent, given the brief and the design at `3eeae04`; it checked the claims about `PinStack`,
+`HostEntry`, `ColumnStorage.retain`, `Storage` and `VmCounts` against the code, and tried every write site of a scoped
+value. Verdict: **0 blockers**, 4 should fix, 12 minor; F11's memory model holds, each defect has a local fix, and the
+design passes. The orchestrator took the reviewer's fix or stated decision for each finding, narrowed m1 to the layout
+(with signatures checked per member used) and asked for m12's line for the owner. All findings are addressed.
+
+| #   | Finding | Resolution |
+|-----|---------|------------|
+| S1  | A scoped lambda's capture of a pinned collection saw an alias write made by a later operand; 1.3 and 3.2 claimed a copy. | F11 rule 3: a scoped lambda's captures are operand reads for E0289. 1.3 and 3.2 corrected per lambda form (allocating and direct copy, scoped holds it uncounted or lent, inlined reads in place); 3.2's table, a 3.3 case and a table 3 row in 13. |
+| S2  | Freezing copied only mortal objects reached through captures, so it could share a scoped one with Java. | F8, 5.2 step 1 and F11 rule 6 copy every mortal **or scoped** object reached; a 3.3 case stores a wrapper of a scoped parameter for Java and calls it after reuse. |
+| S3  | Tests never exercised arena reuse; poisoning did not reach retain, freeze or protect. | F11 rule 8: a popped state that `retain`, `toJava` and `protect` test first; the scoped cases of 3.3 and table 5 run with the checker on and off, outputs compared (3.3, 13); the reuse is by a different lambda with more captures of each kind. |
+| S4  | The `log.add(fn() => log.length)` case contradicted the capture rules for module variables. | 3.3: 0 on a local, 1 on a module variable (read live); 3.1 states its example is inside a function. |
+| m1  | Fingerprints included method and operator signatures, rejecting compatible changes. | 6.5: a type's fingerprint covers its layout only (fields with types and defaults, variants with fields), memoised per type per installation; each method or operator an importer calls is a recorded definition with its own signature. Two 6.9 cases. |
+| m2  | A saturated function value became immortal while holding mortal captures. | F3: a retain that would saturate a function value returns a heap copy. |
+| m3  | The acyclicity argument said no value reaches a registry entry. | 3.1: a `Subscription` handle does, through an uncounted edge that the recount and M7's cycle check do not follow. |
+| m4  | `pushScoped`'s order under `OutOfMemoryError`; arena retention. | F11 rule 2: grow, push (recording the arena index), take; a pop sets the top from the index; rule 8 checks the top against the `SCOPED` entries; 17 records retention under M8's VM size. |
+| m5  | Avoidable copies of scoped values. | F11 rule 6 and 2.2: a direct lambda's capture of a scoped value is borrowed. The repeated-store cost is documented in 2.2, F11 rule 6 and language 6.11's performance note (19); no memoised copy. |
+| m6  | Failed installations did not cancel entries wrapping their values. | Decided as stated: the direct-slot rule stays; 2.5 and 9.5 document the wrapped case (traps per raise, reported to the listener, M8's fault hooks the remedy), a 9.7 case, and the language chapter (19). |
+| m7  | Table 5's Java and registry rows needed later steps. | 14: step 4 covers the rows it can reach; steps 6 and 11 add theirs. |
+| m8  | Counter encoding and cost claim were inconsistent. | 10.2: `Counted` holds `holders`, the version and `next`; `Storage` keeps its flag; `FunctionValue` encodes its state in `holders`. F11 rule 9: "a `null` test and one unsigned comparison", for retain, protect and release. |
+| m9  | The invariant claimed to see every frozen copy. | F11 rule 8 names what it walks (proxies cached in installation constants); the S2 test covers the rest. |
+| m10 | Underspecified points. | 6.4: earlier batch sources' publications are in later ones' snapshots, and a use not ordered after its publisher is a new code, **E0310** (11, 6.9, step 9). 7.2: `ImportedVariable` on the owner's cell, by path. 2.2: calling a direct lambda is a script call. 4.1: `sortBy`'s lambda takes its parameters from `T` and its result from its body, then E0293. 11: E0206 among the reused codes (and E0289 with its new reach). |
+| m11 | Exceptions after the script returns had no attribution. | 5.2 and 8: they carry no module and are no module's fault for M8. |
+| m12 | The time-per-module deferral needed to reach the owner. | 18: a line for the owner, to be flagged in the milestone report, that per-module timing is delivered in milestone 9. |

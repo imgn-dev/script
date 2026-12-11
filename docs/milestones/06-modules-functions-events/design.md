@@ -136,8 +136,10 @@ show();                              // 3
   local's scope. Java's alternative (only effectively final locals can be captured) rejects code whose meaning is
   clear; the warning flags the case that can surprise.
 - **Collections** are captured as any value: the function holds the collection as it was, sharing its storage until
-  one side changes it (copy-on-write, M5 2.4). Capturing a collection that a `for var` loop pins copies it, as every
-  store of a pinned collection does (M5 3.1 rule 5); section 3 gives the counting rules.
+  one side changes it (copy-on-write, M5 2.4). An allocating or direct lambda that captures a collection a `for var`
+  loop pins copies it, as every store of a pinned collection does (M5 3.1 rule 5); a scoped lambda (2.2) holds it for
+  the call, uncounted or lent, and E0289 keeps the call's later operands from writing it through the loop's alias (F11
+  rule 3); an inlined lambda reads it in place. Section 3 gives the counting rules.
 
 ### 1.4 Named functions as values
 
@@ -253,18 +255,23 @@ count as callee positions only in its own function, outside every lambda body ex
 inside another direct, scoped or allocating lambda's body is not one, since that body is another method, which does not
 have the hidden capture locals. One mention that is not a callee position (stored, passed, returned, captured, or
 called from another lambda's body) makes the lambda allocate. A direct lambda evaluates its captures at the `let` into
-hidden locals (counted ones owned, released at the local's last mention, M5 R5), so it sees the values of that moment,
-as a function value would. When its captures and parameters need more than 255 parameter slots, it allocates instead.
+hidden locals (counted ones owned, released at the local's last mention, M5 R5; a scoped parameter it captures held
+borrowed, F11 rule 6), so it sees the values of that moment, as a function value would. When its captures and
+parameters need more than 255 parameter slots, it allocates instead.
 
 A **scoped value** is the value of a lambda literal that captures and is written directly as an argument of a **script
 call**: a call of a function of the module, of an imported or published function, of a method or operator of a struct
-or sum type, or through a function value (`forEachInRange(pos, r, fn(e) => hit(e, damage))`). It is not taken from the
+or sum type, through a function value, or of a direct lambda (`let g = fn(h: fn()) => h(); g(fn() => print(k));`), as
+in `forEachInRange(pos, r, fn(e) => hit(e, damage))`. It is not taken from the
 heap but from the VM's **arena**, a stack of reusable `FunctionValue` objects, and goes back to it when the call ends;
 its captures are operands of the call, as extra arguments would be. A callee that only calls it, passes it on to
 further calls or to a member of 4.1 keeps it scoped; a callee that keeps it (stores, returns, captures it in an
 allocating lambda, subscribes it or hands it to Java) copies it to the heap at that point, as R1 copies a pinned
 storage. So the brief's "function values that never leave the scope that created them" never allocate, without
-compiling the callee once per lambda. F11 gives the rules. A lambda literal that is an argument of anything else (a
+compiling the callee once per lambda. A callee that stores its scoped parameter several times (`for i in 0..n {
+list.add(f); }`) makes one heap copy per store, each retaining the captures, where an allocating lambda would have cost
+one allocation; M6 does not memoise the copy, which would need a counted arena reference released at the pop. F11
+gives the rules. A lambda literal that is an argument of anything else (a
 host function or a Java method, which convert it, 5.2; `subscribe`; a collection member that stores it, such as `add`;
 a construction; a collection literal) is not scoped. A lambda written in a snippet is never scoped (6.8).
 
@@ -350,7 +357,11 @@ before it frees the module's name:
 
 A function value of the failed installation held elsewhere (a cell, a column, a capture, a frozen copy behind a proxy)
 stays, and traps when called: it is an ordinary value whose function no longer exists, the case M7's binding rules
-generalise.
+generalise. This includes a registry entry whose own value is another module's and only **wraps** one of the failed
+installation (`b` subscribing `fn(m, d) => f(m, d)` around the `f` it was given): its slot is `b`'s, so it stays, traps
+with `function unavailable` at every raise and is reported to the listener (or, with none, thrown after the other
+handlers ran, 9.5). Walking captures to cancel it would cancel entries `b` deliberately owns; M8's per-module fault
+hooks are the remedy.
 
 The VM is then as it was before the installation, except for what the initialiser did to other state, as before.
 
@@ -381,6 +392,9 @@ about places, pins and loans keep concerning storages only (F2).
   created by evaluating a lambda that captures only uncounted scalars (`fn() => print(i)`), and the frozen copies of F8,
   which carry data. Retaining, releasing or protecting an immortal value changes nothing; a protection of one pushes no
   pin-stack entry. An immortal value holds no mortal object, so the recount neither counts it nor descends into it.
+  A mortal function value never becomes immortal by saturation, as a storage does under R7: a retain that would bring
+  its `holders` to the immortal value returns a heap copy instead (F11 rule 5's copy), which nothing can tell apart,
+  since values are immutable; so the claim above holds for every immortal function value.
 - **F4. Creation is a construction** (M5 2.6, "Constructions and literals"). The captured values are the operands of
   the lambda expression, in the order of the capture layout (the order of their first mention in the body). Each
   counted capture read from a borrowed source is **retained at its read** (R1: a count, or a copy of a pinned storage),
@@ -403,9 +417,10 @@ about places, pins and loans keep concerning storages only (F2).
   call of any kind").
 - **F7. Acyclicity holds** (argued below): no counted object is reachable from itself, function values included.
 - **F8. Function values that cross to Java are frozen** (5.2): Java holds an immortal copy that shares no mortal object
-  with the VM, so nothing Java keeps is a counted reference and no count depends on the garbage collector. Freezing
-  copies each mortal counted object it reaches once, through an identity-memoised work list, so its cost is linear in
-  the distinct objects reached, however much they share.
+  with the VM and nothing with the arena, so nothing Java keeps is a counted reference and no count depends on the
+  garbage collector. Freezing copies each mortal or scoped counted object it reaches through the value's captures once,
+  through an identity-memoised work list, so its cost is linear in the distinct objects reached, however much they
+  share.
 - **F9. Subscriptions and dispatch.** `subscribe` stores its argument into the event's registry entry, a counted
   reference: moved if owned, retained if borrowed (R1, which copies a scoped value), after the registry's new array is
   allocated (R8). `cancel` unpublishes the entry, marks it cancelled, releases its value (R8's order: publish, then
@@ -420,66 +435,79 @@ about places, pins and loans keep concerning storages only (F2).
      (2.2), and is not in a snippet, is scoped. Inlining (4.2) and direct lambdas (2.2) take precedence; a capture-free
      lambda is an installation constant (F3).
   2. *The arena.* The VM's arena is a stack of reusable `FunctionValue` objects kept with the pin stack. Creating a
-     scoped value pushes a pin-stack entry of a new kind, `SCOPED`, and takes the arena's next object, which is
-     allocated only when the arena grows past its deepest use, and whose capture arrays are allocated only when they
-     grow past their largest use; its slot is set and its state is scoped. The entry is popped by the `unwindTo` that
-     ends the call's operation, after the call's register reads, where M5 releases the call's owned operands (R4), or
-     by the `unwindTo` of an enclosing operation, a `return` (M5 2.6), the dispatcher or a host entry after a trap.
-     Popping clears the object's reference captures, so the arena keeps nothing alive.
+     scoped value, in this order (R8): first grows whatever must grow (the arena, past its deepest use; the next
+     object; its capture arrays, past their largest use), so that an `OutOfMemoryError` changes nothing; then pushes a
+     pin-stack entry of a new kind, `SCOPED`, which records the object's arena index; then takes that object, with no
+     allocation in between, and sets its slot and its scoped state. Popping the entry sets the arena's top from the
+     recorded index, so the two cannot drift apart. The entry is popped by the `unwindTo` that ends the call's
+     operation, after the call's register reads, where M5 releases the call's owned operands (R4), or by the
+     `unwindTo` of an enclosing operation, a `return` (M5 2.6), the dispatcher or a host entry after a trap. Popping
+     clears the object's reference captures, so the arena keeps nothing alive.
   3. *Captures are operands of the call.* Each capture is read where the lambda stands, as an extra argument at that
      position would be (M5 2.6, "Calls"): a borrowed one is protected by R3 when a later operand of the call can change
      its source (counting, or a loan of a pinned storage, M5 3.1 rule 5); an alias's element is copied into counted
      hidden locals (owned, released after the call, R4), as for an inlined lambda (3.2). The captures are written into
      the arena object uncounted. They are locals, parameters, bindings and `self` of the creating function, which no
-     callee can reach and which the creating function does not touch until the call returns, so each is covered from
-     the push to the pop.
+     callee can reach; the creating function changes them before the call returns only through the call's later
+     operands, which R3 covers for changes rooted at the capture, and **E0289** covers for writes through a `for var`
+     alias: the captures of a scoped lambda are operand reads for E0289, so a capture whose value holds a collection on
+     the path of an enclosing `for var` (the whole path, M5 2.6) makes a later operand of the same call that writes
+     through that loop's alias E0289. So each capture is covered, and unchanged, from the push to the pop.
   4. *Classification.* A scoped value is **borrowed**, never owned: it has no holder, is never moved and never
      released. It is covered by its arena entry from the push to the pop, and the callee, everything the callee calls,
      and every use of the value happen within the call, between the two.
   5. *A retain copies it.* R1's retain of a scoped value **copies it to the heap**: a new `FunctionValue` of the same
      slot with the same scalar captures, each counted capture retained (R1: a count, a copy of a pinned storage, or,
-     recursively, a heap copy of a scoped value a scoped lambda captured under rule 3),
-     mortal with one holder or immortal by F3: F4's creation from borrowed captures. This is R1's rule for a pinned
-     storage applied to function values. A protection of a scoped value does nothing. A release of one cannot happen
-     (rule 4) and fails an assertion under the borrow checker.
+     recursively, a heap copy of a scoped value a scoped lambda captured under rule 3), mortal with one holder or
+     immortal by F3: F4's creation from borrowed captures. This is R1's rule for a pinned storage applied to function
+     values. A protection of a scoped value does nothing. A release of one cannot happen (rule 4) and fails an
+     assertion under the borrow checker.
   6. *Every retain site.* A reference outlives the call only if it is written into a location that outlives the call.
      These are all the locations that can hold a function value (2.4), with the operation that writes each:
      - a counted local, named or hidden (a declaration, an assignment, a block, `if` or `match` result, a binding, a
-       loop variable, a direct lambda's capture local): R1, so a copy;
+       loop variable): R1, so a copy;
      - a returned value or a return register: M5 2.6's return rule retains a borrowed value, so a copy;
      - a module, published or global variable's cell: R1, so a copy;
      - a field of a struct, a variant, `Some`, `Ok` or `Err`: the construction retains at the read (M5 2.6), so a copy;
      - an element or a map value (a store, `add`, `insert`, `set`, a literal, `filled`): R1, so a copy;
-     - a capture of an allocating or direct lambda: F4 and 2.2 retain, so a copy; of a scoped lambda: rule 3, no copy,
-       since the new arena entry is pushed above this one and popped first; of an inlined lambda: read in place, no
-       copy;
+     - a capture of an allocating lambda: F4 retains, so a copy; of a direct lambda: its hidden capture local holds it
+       borrowed, no copy, since that local is a frame local of the callee and ends before the pop; of a scoped lambda:
+       rule 3, no copy, since the new arena entry is pushed above this one and popped first; of an inlined lambda: read
+       in place, no copy;
      - a registry entry: F9, so a copy;
-     - Java: freezing (5.2) copies a scoped value whatever its layout and never caches a proxy in it;
+     - Java: freezing (5.2) copies a scoped value whatever its layout, including the scoped values reached through its
+       captures, and never caches a proxy in it;
      - an argument of a further script call, a member of 4.1 or the callee position: a borrowed operand, no copy, still
        the same entry, valid for the inner call, which ends before the outer one.
 
      M5 2.6 routes every write of a counted scalar into a location through R1, a construction, a return or F9, and a
      scoped value is borrowed, so no path moves it without a retain. Function values have no `==` (E0202) and no text
      form (E0205), so nothing else observes the arena object. A local of the callee is counted, so `let g = f;` in a
-     callee copies once; calling the parameter directly does not. M10's coroutine frames will be one more location,
-     written by a retain (17).
+     callee copies once; calling the parameter directly does not. A callee that stores its scoped parameter `n` times
+     makes `n` copies (2.2). M10's coroutine frames will be one more location, written by a retain (17).
   7. *Traps, `Error`s and re-entrancy.* An arena entry holds no counted reference, so neither a trap nor an `Error`
      leaves a count to repair, and the unwinds that pop the pin stack pop it. A nested host entry (a Java callback
      during a script call, 5.3) pushes above the outer call's entries and leaves the pin stack at its entry depth when
      it returns or traps, so the outer entries are untouched, even when Java catches the trap and returns to the
      script. The recount runs with the pin stack unwound to 0, so the arena is empty: it is not a root set, since it
      holds no counted reference, and rule 8's invariant guarantees that no root reaches an arena object.
-  8. *Checks.* `VmInvariants`, after each host entry: the arena is empty at pin depth 0, and no function value reachable
-     from the roots (cells, columns, captures, registries, the frozen copies Java holds through the VM's adapter
-     tables) is scoped. The borrow checker (test mode): the arena never reuses an object (each push takes a fresh one);
-     a popped object is **poisoned**: its slot becomes a poison slot whose target throws an `AssertionError` naming the
-     lambda and where it was popped, and its capture accessors throw the same; so any use after the pop (a call, a
-     capture read, a retain, a freeze, a protection) fails loudly; and each borrowed reference to a scoped value
-     recorded at its read is checked at its last use to name an entry still on the arena.
-  9. *Cost.* A scoped value's `holders` holds a reserved negative value. The common path of a retain, the mortal one,
-     is one unsigned comparison of `holders` against the mortal range, as before; immortal and scoped values take the
-     slow path, which tells them apart with a second test. The arena costs a push and a pop per scoped argument: about
-     what M5's protection of an argument costs.
+  8. *Checks.* `VmInvariants`, after each host entry: the arena's top equals the number of `SCOPED` entries on the pin
+     stack, both 0 at pin depth 0; and no function value reachable from the roots it walks (cells, columns, captures,
+     registries, and the frozen values behind the proxies cached in installation constants) is scoped. Frozen copies
+     behind other proxies are recorded nowhere; the tests of 3.3 cover them. The borrow checker (test mode): the arena
+     never reuses an object (each push takes a fresh one); a popped object gets a **popped state** and is
+     **poisoned**: its slot becomes a poison slot whose target throws an `AssertionError` naming the lambda and where
+     it was popped, and its capture accessors throw the same; `retain`, `toJava` and `protect` of a function value test
+     the popped state first and throw the same error, since they read the slot and capture arrays directly or would do
+     nothing; so any use after the pop (a call, a capture read, a retain, a freeze, a protection) fails loudly; and each
+     borrowed reference to a scoped value recorded at its read is checked at its last use to name an entry still on the
+     arena. Because the checker never reuses an object, the cases of 3.3 that concern scoped values and table 5 of 13
+     run twice, with the checker on and with it off (real reuse), and their outputs are compared.
+  9. *Cost.* A scoped value's `holders` holds a reserved negative value. A function value's retain, protection and
+     release take a `null` test and one unsigned comparison of `holders` against the mortal range on the common, mortal
+     path; immortal and scoped values take the slow path, which tells them apart with a second test. (A storage's
+     retain keeps M5's tests: `null`, `pins`, the immortal flag, saturation.) The arena costs a push and a pop per
+     scoped argument: about what M5's protection of an argument costs.
 
 **The recount** (M5 2.3) gains the active subscriptions as roots, beside the cells of installed modules and the host
 arrays' storages, and descends into the counted captures of mortal function values as into the counted columns of
@@ -503,13 +531,16 @@ value before resolving its place. Function values add two kinds of edges:
   of function values in it. If the place's path contains a storage reachable from the value, that storage has a second
   holder through the value (a capture is a counted reference), so resolution copies it and every storage after it on
   the path, and the store goes into a fresh storage that the value cannot reach. A capture of a newer function value
-  points from a new object, and a registry entry is not reachable from any value.
+  points from a new object. A registry entry is reachable from a value only through a `Subscription` handle (the
+  handle is the entry, 9.6), which is not a counted reference: the recount and M7's cycle check do not follow handle
+  edges, and an entry is in any case created after its function value.
 - **Scoped values** (F11) are in no heap object: every write of one into a location copies it (F11 rule 6), so they
   take part in no edge, and the copy is a new object, created as F4 creates one.
 
-So `var log: List<fn() -> i32> = []; log.add(fn() => log.length);` captures the empty list (two holders: `log` and the
-capture), the `add` detaches `log`, and the stored function sees an empty list: `log[0]()` is 0, and no storage
-contains itself. M7's loader still rejects a save whose back-references make a counted object reach itself.
+So, inside a function, `var log: List<fn() -> i32> = []; log.add(fn() => log.length);` captures the empty list (two
+holders: the local `log` and the capture), the `add` detaches `log`, and the stored function sees an empty list:
+`log[0]()` is 0, and no storage contains itself. M7's loader still rejects a save whose back-references make a counted
+object reach itself.
 
 ### 3.2 How each construct meets the coverage rule
 
@@ -519,8 +550,8 @@ The constructs of M6 that read, hold, move or store a counted scalar, in the for
 |----------------------------------|---------------------------------------------------------------------------------|
 | allocating lambda expression     | a construction (F4): borrowed captures retained at their read; owned result     |
 | inlined lambda (4.2)             | captures read in place; an alias's element copied before the loop, owned        |
-| direct lambda (2.2)              | captures evaluated at the `let` into owned hidden locals, released by R5        |
-| scoped lambda (2.2, F11)         | captures are operands of the call; the value is borrowed from the arena         |
+| direct lambda (2.2)              | captures in owned hidden locals, released by R5; a scoped one held borrowed     |
+| scoped lambda (2.2, F11)         | captures are operands of the call, for R3 and E0289; the value is borrowed      |
 | a capture read in a body         | borrowed from the value, which the call covers (F6)                             |
 | named or capture-free value      | an immortal linkage constant (F3)                                               |
 | call through a function value    | the callee is the first operand (F6); arguments as any call (M5 2.6)            |
@@ -538,11 +569,14 @@ The constructs of M6 that read, hold, move or store a counted scalar, in the for
 Captures of an inlined lambda need no protection: no code of the enclosing function runs between the lambda and its last
 use except its own body, which cannot change a captured local (E0216). An alias is the exception, since a callee may
 write the element of a pinned storage through another place. A store never runs the replacement check for a function
-value (F2), and a pinned storage captured by any lambda is copied by the retain (M5 3.1 rule 5).
+value (F2). A pinned storage captured by an allocating or direct lambda is copied by the retain (M5 3.1 rule 5); a
+scoped lambda holds it uncounted, or lent when R3 protects it, with E0289 guarding the call's later operands (F11 rule
+3); an inlined lambda reads it in place.
 
 ### 3.3 Checked cases
 
-Each case has a script test (13), run under `VmInvariants` and the borrow checker:
+Each case has a script test (13), run under `VmInvariants` and the borrow checker; the cases about scoped values also
+run with the checker off, so that the arena really reuses its objects, and both outputs are compared (F11 rule 8):
 
 - `var xs = [1]; let f = fn() => xs.length; xs.add(2); print(f());` (with `xs` a local): prints 1; `xs` is copied once
   by the `add`, since the capture holds the old storage.
@@ -550,8 +584,9 @@ Each case has a script test (13), run under `VmInvariants` and the borrow checke
   lambda and then prints the captured list's length: `handler()` prints the length, since the callee is protected (F6)
   and keeps its captures alive; afterwards the old value is released and the recount agrees.
 - A subscription whose handler cancels itself and then reads its captured list: reads it whole (F9).
-- `log.add(fn() => log.length)` on a module variable and on a local: the stored function returns 0, no storage
-  reaches itself (3.1).
+- `log.add(fn() => log.length)` on a local: the stored function returns 0 (the capture holds the old storage, and
+  `log` is detached); on a module variable, which is not captured, it returns 1 (read live). No storage reaches itself
+  in either (3.1).
 - A lambda capturing a struct that holds a list pinned by the enclosing `for var`: the capture copies the list (F4,
   rule 5); the loop's later writes do not show in the function.
 - A lambda capturing a `for var` alias: a copy; a callee writing the element through the module variable afterwards
@@ -579,8 +614,15 @@ Scoped values (F11), each also with the borrow checker's poisoning on:
 - Helpers that keep their argument: one stores it into a module variable, one returns it, one returns it inside
   `Some`, one adds it to a list, one captures it in a lambda it stores, one subscribes it, one passes it to
   `Callbacks.store` for Java to call later, one passes it on to a second helper that stores it. Each kept value is a
-  heap copy: called after the helper returns, and after another scoped call has reused the arena object, it still
-  prints its own captured list, and the counts are exact.
+  heap copy: called after the helper returns, and after another scoped call, of a different lambda with more captures
+  of each kind, has reused the arena object, it still prints its own captured values, and the counts are exact.
+- `fn outer(f: fn()) { inner(fn() => f()); }` with `fn inner(g: fn()) { Callbacks.store(g); }`: freezing `g` also
+  copies the scoped `f` it captures; Java calls the stored callback after the arena object has been reused, and it
+  runs `f`'s lambda with `f`'s captures.
+- `for var x in xs { apply(fn() => print(xs[0].hp), { x.hp = 99; 0 }); }` with `xs` a local list: E0289 on the second
+  argument (the scoped lambda's capture of `xs` is an operand read); likewise with a struct local `team` captured while
+  the loop iterates `team.members`.
+- A helper with a direct lambda `let h = fn() => f();` over its scoped parameter `f`, called twice: nothing allocated.
 - A scoped lambda capturing a `var` local list, with a later argument of the same call assigning that local: the
   capture is protected, and the lambda sees the old list.
 - A scoped lambda capturing a `for var` alias, passed to a helper that writes the element through the module variable
@@ -617,6 +659,8 @@ and on `List<T>` only (`list`):
   code units). Other element or key types are E0293 (`'List<vec3>' cannot be sorted: 'sort' needs elements of type
   i32, f32 or string; use 'sortBy'`, `a sort key must be of type i32, f32 or string, found 'vec3'`). `string?` is not
   ordered (6.3).
+- **Key functions.** `sortBy`'s expected type is `fn(T) -> K` with `K` unknown: a lambda takes its parameter type from
+  `T` and its result type from its body, and E0293 then checks that result.
 - **Places.** `removeWhere` and the sorts change their collection: they need a place (E0284, E0216 on a `let`, a
   parameter or a capture), not a host array (E0286: `'particles' is a host array: its elements can be changed, but not
   the array itself`), and follow the static conflict rules of M5 3.1 rule 7: in the body of a `for var` loop over the
@@ -764,10 +808,11 @@ Generated code converts with `JavaAdapter.toJava(FunctionValue)Object` on an **a
 `checkcast` to `I`. `toJava`:
 
 1. **freezes** the value (F8). An installation constant or an immortal run-time value is used as it is. A mortal or
-   scoped value is copied, with every mortal counted object reachable from its captures copied into a new immortal
-   object: storages flagged immortal (R7) and function values flagged immortal, so the copy shares nothing mortal with
-   the VM and nothing with the arena. The copy is **identity-memoised**: a work list visits each reachable mortal
-   object once and maps it to its one copy, so shared data stays shared in the copy and the cost is linear in the
+   scoped value is copied, with every mortal **or scoped** counted object reachable from its captures copied into a new
+   immortal object: storages flagged immortal (R7) and function values flagged immortal, so the copy shares nothing
+   mortal with the VM and nothing with the arena (a scoped value can capture another scoped value without a copy, F11
+   rule 6). The copy is **identity-memoised**: a work list visits each reachable mortal or scoped object once and maps
+   it to its one copy, so shared data stays shared in the copy and the cost is linear in the
    distinct objects reached (`var x = [0]; for i in 0..40 { x = [x, x]; }` freezes 41 storages, not 2^41). The copy
    is invisible to scripts, since captures are immutable; it is an allocation point for M8, charged per object copied.
    A body running from the proxy that stores a captured collection into VM state stores an immortal storage, which the
@@ -779,6 +824,8 @@ Generated code converts with `JavaAdapter.toJava(FunctionValue)Object` on an **a
    exact JVM parameters, reads the components of record arguments into scalars, calls through the value, and builds
    the result record. An exception thrown by a record's accessor or constructor there reaches the Java caller
    unchanged, as `defineVariable`'s accessor exceptions reach the host: no script code has run, or all of it has.
+   Such an exception carries no module, even when the result record's constructor rejects what the script returned,
+   and it does not count as a fault of any module for M8 (8).
    Adapters are generated when a module or snippet that converts to a new pair is installed or linked, at the host's
    depth, under the engine's lock, in a new small unit of the engine's loader; the engine keeps them as long as it
    lives, and their number is bounded by the distinct pairs in compiled code. So a proxy references the engine's
@@ -924,7 +971,11 @@ public List<CompiledModule> loadAll(List<Source> sources)                       
 
 `compileAll` reads every source's imports, orders the sources so that each comes after the sources it imports (among
 sources free to come next, the earliest in the list first), and compiles them in that order, each against the snapshot
-plus the interfaces of the sources compiled before it. It returns the compiled modules in that order.
+plus the interfaces of the sources compiled before it, **publications included**: a global path a source publishes
+(7.2) is in the snapshot of the sources compiled after it. A source that uses a path another source of the batch
+publishes, without being ordered after it, would compile or fail depending on list order; it is E0310 (`'spawnWave' is
+published by module 'waves' of this batch; import 'waves' to use it`), and importing orders it. It returns the compiled
+modules in that order.
 
 - A **cycle** among the sources is E0304 on each import that is part of it, naming the cycle (`modules 'a', 'b' and
   'c' import each other: a imports b, b imports c, c imports a`); a module that imports itself is E0304 too (`module
@@ -950,13 +1001,17 @@ crosses, at any depth, whether or not it names that type: `a.apply(a.make())` pa
 naming `Damage`. So each recorded definition carries an **interface fingerprint** over the transitive closure of the
 types it mentions:
 
-- a function, method or operator: its parameter and result types;
+- a function, method or operator the importer uses: its parameter and result types. Every method and operator of a
+  type that the importer calls is recorded as a definition of its own, so the importer depends on the signature of
+  each member it calls, and on no other;
 - a variable: its type; a constant: its type and value;
-- a struct: its fields in order, with their types and their defaults (which importers fold into their constructions),
-  and its methods' and operators' signatures; a sum type: its variants in order, with their fields and types, and its
-  methods' and operators' signatures;
-- and, recursively, every struct and sum type that any of these types mentions, through fields, variants, `Option`,
-  `Result`, collections and function types, of any module, each by its module and name with its own fingerprint.
+- a struct or sum type: its **layout** only: a struct's fields in order, with their types and their defaults (which
+  importers fold into their constructions); a sum type's variants in order, with their fields and types. Adding a
+  method to a type, or changing one the importer does not call, changes nothing the importer depends on, which matters
+  most to M7's reload, where adding a helper method is the commonest edit;
+- and, recursively, the layout of every struct and sum type that any of these types mentions, through fields,
+  variants, `Option`, `Result`, collections and function types, of any module, each by its module and name. A type's
+  layout fingerprint is computed once per type per installation and memoised, so the closure costs one walk per type.
 
 The same fingerprint covers what a module uses of the global scope that modules published (7.2), beside the host
 definitions design 5.8 already checks. `install` checks, before it links anything, that each module the importer uses
@@ -1048,6 +1103,10 @@ is M9's debug console, and M6's linkage kinds are the ones M9 extends to a modul
   its two `i32` fields swapped, a field retyped to `f32`, a changed default, or (for an enum reached only through
   `make`'s result) a variant added: `DefinitionsChangedException` naming `a.Damage` each time, never a
   `WrongMethodTypeException`. Reached also by `compileAll([a, b])`, `load(a')` in another VM, `install(b)` there.
+- `a.Damage` gains a method, or changes one `b` does not call: `b` installs. A method `b` calls changes its signature:
+  `DefinitionsChangedException` naming that method.
+- `compileAll([ui, waves])` where `ui` uses the published `spawnWave` without importing `waves`: E0310; with the
+  import, `waves` is compiled first and `ui` compiles.
 - Same-named private structs in `a` and `b` passed across: E0210 (`expected 'a.Point', found 'b.Point'`).
 - Two modules each with a private `var count`: independent.
 - `b` calls `a.f`, which traps: the trap names `a`, its stack shows `b`'s frame below `a`'s.
@@ -1098,6 +1157,8 @@ M9's inspection. E0240's message names the owner: `cannot assign to 'waveNumber'
   and function types included, as a new `ScriptFunctionSignature` (beside the host's `FunctionSignature`, which only
   takes host types). Other modules call it through the `GlobalFunction` linkage of design 5.8, whose call site targets
   the module's script call site (6.6). Its fingerprint (6.5) covers the types it mentions.
+- **Variables.** Another module, or a snippet, reads a published variable through an `ImportedVariable` linkage entry
+  on the owner's cell, resolved by the path.
 - **Values.** A function taken as a value through the path is the installation constant of the VM's path slot (2.1),
   whose target is the global call site's dynamic invoker: it runs what the path names at each call. A new linkage
   request, `GlobalFunctionValue`, resolves it.
@@ -1162,8 +1223,9 @@ runtime error came from, and how much time each module used". M6 gives the first
 - **Traps.** A trap's module (`ScriptTrap.moduleName()`) stays the module of its innermost script frame. M6 fixes which
   module each new kind of frame belongs to: a lambda's frame to the module whose source contains it, wherever the value
   travelled; a handler's frame (`on entityHit`) to its module; a function value of a failed installation to the module
-  whose installation failed (`function unavailable`); an adapter method has no script frame (5.2); a raise
-  has no frame of its own. So a module that calls another module's function value with bad data is not at fault for a
+  whose installation failed (`function unavailable`); an adapter method has no script frame, and an exception of a
+  record accessor or constructor in it carries no module and is no module's fault (5.2); a raise has no frame of its
+  own. So a module that calls another module's function value with bad data is not at fault for a
   trap inside it, and the reverse: as for direct calls.
 - **Handlers.** Each registry entry records its owner (9.3); a trap in a handler reaches the host's listener with the
   trap, whose module is the handler code's module.
@@ -1287,7 +1349,8 @@ the host unchanged, as `defineVariable`'s does, and no handler runs.
 **Order.** Modules come in the order their installations began; within a module, its declared handlers in
 declaration order, then its subscriptions in subscription order. Re-entrant dispatch is bounded by the call depth; a
 stack overflow is an `Error`. A failed installation cancels every entry whose value's slot is its own, whoever owns
-the entry (2.5), so no handler of a function that never existed stays registered.
+the entry (2.5), so no handler of a function that never existed stays registered. An entry whose own value only wraps
+a function of the failed installation stays, and traps at each raise, reported by the policy below (2.5).
 
 **Traps in handlers.** The brief requires that a trap in one handler not stop the others unless the host asks:
 
@@ -1363,6 +1426,9 @@ function value and no capture. So:
   `function unavailable`.
 - An event with a record parameter whose accessor throws, raised through `vm.event`: the exception reaches the host
   unchanged and no handler ran.
+- `a`'s initialiser calls `b.register(f)`, where `b` subscribes `fn(m, d) => f(m, d)`, and traps: `b`'s entry stays;
+  each later raise traps in it with `function unavailable`, reported to a listener, or thrown after the other handlers
+  ran when there is none.
 - 1,000 raises of a 10-handler event from Java allocate nothing (13).
 
 ## 10. Public API and runtime
@@ -1396,8 +1462,9 @@ value (it holds proxies, 5.2) and reads module state only through published vari
 
 In `be.imgn.script.internal.runtime` and its `support` package, which generated code references (12):
 
-- `Counted`, a new sealed abstract class holding the counters of M5 2.3 (`holders`, the immortal flag, the version and
-  `next`), permitting `Storage` and `FunctionValue`; `Storage` keeps its pins and loans.
+- `Counted`, a new sealed abstract class holding `holders`, the borrow checker's version and `next` (M5 2.3),
+  permitting `Storage` and `FunctionValue`; `Storage` keeps its immortal flag, pins and loans; `FunctionValue` encodes
+  its state (mortal, immortal, scoped, and popped under the checker) in `holders` (F11 rule 9).
 - `FunctionValue` (2.1), `FunctionSlot` (2.1), `JavaAdapter` (5.2).
 - `EventRegistry` (9.6) and `Subscription`, its entry and the scripts' handle (9.3).
 - `ColumnStorage` gains the removal marks, the key scratch and the sorts (4.2).
@@ -1451,6 +1518,7 @@ New codes, each with its section and an example message:
 - **E0307** (9.2): `no event named 'entityHit' is declared`.
 - **E0308** (9.2): `event 'entityHit' has 2 parameters, but this handler takes 1`.
 - **E0309** (9.3): `'subscribe' can only be called in a module's code`.
+- **E0310** (6.4): `'spawnWave' is published by module 'waves' of this batch; import 'waves' to use it`.
 - **W0008** (1.3): `'count' is captured by value here and changed afterwards; the lambda keeps the value it had when it
   was created`.
 
@@ -1469,8 +1537,8 @@ Codes whose use or message changes:
 - **E0285**: gains the verb `reorder` (4.1).
 - Reused as they are: E0202 and E0205 (no `==` or text form of function values and subscriptions), E0210 (types of
   lambda parameters and handlers, struct types of different modules), E0215 (an import binding a predeclared name),
-  E0217 (`break` in a lambda), E0222 (a block-bodied lambda's result), E0226, E0253, E0279, E0283, E0284,
-  E0286.
+  E0206 (a lambda alone as a statement), E0217 (`break` in a lambda), E0222 (a block-bodied lambda's result), E0226,
+  E0253, E0279, E0283, E0284, E0286, E0289 (also for a scoped lambda's captures, F11 rule 3).
 
 **Traps.** One new kind, `FUNCTION_UNAVAILABLE` (`function unavailable`), raised by a call through a function value of
 an installation that failed, including from Java through a proxy (2.5, 5.3). The members of section 4 reuse `collection
@@ -1544,9 +1612,11 @@ checked cases of 3.3, 4.3, 6.9 and 9.7, and every row of the tables of 3.2, 4.2 
   steady capacity, a cross-module call, and a host raise of a 10-handler event allocate nothing; a capturing lambda
   that is stored allocates exactly its value and arrays.
 - **Ownership**: the whole suite already runs under `VmInvariants` after each host entry and with `BorrowChecks`
-  enabled (M5 13), which M6 extends with the arena's poisoning (F11 rule 8) and the capture-version check (3); a
-  randomised test builds lambdas capturing nested collections, stores them in collections, module variables and
-  subscriptions, calls and cancels them, and checks the invariants and the recount after each step.
+  enabled (M5 13), which M6 extends with the arena's poisoning and popped-state checks (F11 rule 8) and the
+  capture-version check (3); the scoped-value cases of 3.3 and table 5 also run with the checker off (real reuse),
+  their outputs compared with the checked run; a randomised test builds lambdas capturing nested collections, stores
+  them in collections, module variables and subscriptions, calls and cancels them, and checks the invariants and the
+  recount after each step.
 - **Systematic tables**, required, each generated over every combination, run with `VmInvariants`, `BorrowChecks` and
   class verification, as M5's `AliasWriteCoverageTest` and `CompoundReplacementCoverageTest` are:
   1. function scalars in every holder of 2.4 (locals and hidden locals of each kind, struct and variant fields, pool
@@ -1563,7 +1633,10 @@ checked cases of 3.3, 4.3, 6.9 and 9.7, and every row of the tables of 3.2, 4.2 
      alias, a lent collection, one pinned by an outer loop) × an inlined or a non-inlined function, for
      `removeWhere`, `sortBy` and each search;
   5. a scoped value × every retain site of F11 rule 6, each checked to produce a heap copy that outlives a reuse of
-     the arena object.
+     the arena object by a different lambda with more captures of each kind, run with the checker on and off and the
+     outputs compared (F11 rule 8).
+  Table 3 has a row for a scoped lambda capturing a collection on the path of an enclosing `for var`, with a later
+  operand writing through the loop's alias: E0289.
 - **Initialisation check**: the `make` script of 1.4 is E0239; the same through a named function taken as a value.
 - Sandbox: adversarial scripts converting a lambda to `java.util.function.Function` (E0292: `Object` is not declared),
   to an interface of an undeclared class, and using a function value to reach another module's private function
@@ -1589,19 +1662,21 @@ Fourteen large steps, each a whole feature from the parser to the emitter with i
    identities and frame names.
 4. **Non-allocating forms and searches**: direct lambdas, scoped values and the arena (F11, with its poisoning),
    inlining into members (its rules, 4.2), the searches `indexWhere`, `find` and `any`, which use it without pinning,
-   E0294 in snippets, the allocation tests, tables 3 and 5 of 13.
+   E0294 in snippets, the allocation tests, table 3 of 13 and the rows of table 5 it can reach (steps 6 and 11 add
+   the Java and registry rows).
 5. **Members that pin**: `removeWhere` and the sorts, with marks and key scratch (E0293, E0285's verb), their checked
    cases and table 4 of 13.
 6. **Java callbacks**: E0292, overload resolution with functions, the engine's adapter units, memoised freezing,
-   proxies and their cache, their warm-up.
+   proxies and their cache, their warm-up, table 5's Java rows.
 7. **Exports**: every declaration kind, E0305, E0240's module form, E0108's message, interfaces in the snapshot.
 8. **Imports**: syntax and lookup (E0117, E0301–E0303), qualified types, script call sites and imported variables,
    install checks.
-9. **Batches**: `compileAll`, `loadAll`, cycles (E0304), the `load together` directive.
+9. **Batches**: `compileAll`, `loadAll`, cycles (E0304), publications within a batch (E0310), the `load together`
+   directive.
 10. **Global publishing**: `export global`, E0306, path values, `permitReplacement` and its retargeting,
     `definingModule`, published variables for the host.
 11. **Events**: `declareEvent`, `on` (E0118, E0307, E0308), `subscribe` and `cancel` (E0309), raises, the event bridge
-    unit, listeners, `vm.event` and `vm.raise`.
+    unit, listeners, `vm.event` and `vm.raise`, table 5's registry rows.
 12. **Failed installations and attribution**: retiring slots (`function unavailable`), releasing cells, cancelling
     subscriptions and the entries holding the installation's values, frames and modules of lambdas and handlers.
 13. **Sandbox, warm-up and the example**: the allowlist and audit changes, `WarmUpCoverageTest`, the events example, the
@@ -1739,7 +1814,9 @@ which decides between a fix and a documented exception.
 
 **M8, limits and fault handling.** Allocation points: allocating lambdas, the heap copy of a scoped value, the arena's
 growth, `subscribe`, `cancel`, freezing for Java (per object copied), growing marks and sort scratch (2.2, 4.2, 5.2,
-9.6, F11). Call depth counts lambda, handler and adapter frames. A transactional call
+9.6, F11). The VM's size counts the arena, which keeps its high-water objects and their largest capture arrays for
+the VM's life: one deep recursion of scoped calls leaves that many `FunctionValue`s. Call depth counts lambda, handler
+and adapter frames. A transactional call
 must undo function-value stores (counted references, as collections) and registry changes (an array swap to journal).
 Per-module fault hooks hang off the boundaries of 8: the event dispatcher's per-trap method is where handler faults
 are counted, and disabling a module skips its registry entries and retargets its script call sites and slots to a
@@ -1788,14 +1865,20 @@ Departures from the milestone-0 drafts:
 - **Module names are single identifiers** (draft 11.3's `module-path`).
 - **Events have parameters, not one payload struct, and are named by paths** (`entityHit`, draft 12's `EntityHit`).
 - **Time per module** is M9's (8), although the brief lists attribution of time with M6's attribution.
+
+**For the owner, to be flagged in the milestone report:** per-module timing ("how much time each module used") is
+delivered in milestone 9, with M9's timing, not in milestone 6; M6 provides the boundaries M9 hooks into (8). This
+changes the milestone cut, which is the owner's decision.
 - **Built-in and host functions are not values** (E0207 keeps its meaning for them).
 
 ## 19. Changes to the language reference and the design
 
 **Language reference:** 02 (modules: imports, batches, failed installations); 04 (function types, `Subscription`);
-05 (5.1, 5.3, 5.4, 5.5 exports; 5.8 points to 12); 06 (6.11 lambdas, captures, calls through values; 6.3 unchanged);
+05 (5.1, 5.3, 5.4, 5.5 exports; 5.8 points to 12); 06 (6.11 lambdas, captures, calls through values, and a performance
+note on what allocates, including a callee that stores a scoped parameter several times; 6.3 unchanged);
 09 (9.3 the new members, 9.9 trimmed); 10 (a section on functions as Java callbacks); 11 (11.1 publishing and
-replacement, 11.3 modules); 12 (events); 16 (grammar: function types, lambdas, imports, `export global`, handlers, type
+replacement, 11.3 modules); 12 (events, including a wrapped function of a failed installation that keeps trapping,
+2.5); 16 (grammar: function types, lambdas, imports, `export global`, handlers, type
 paths).
 
 **Design:** 02 (public API); 04 (function-type scalars); 05-01 (no negative dependencies); 05-02 (linkage kinds,

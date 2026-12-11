@@ -12,7 +12,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 3  | Java integration                           | complete    |        |              |
 | 4  | Data types                                 | complete    |        |              |
 | 5  | Collections and data layout                | complete    |        |              |
-| 6  | Modules, functions as values, events       | in progress | design | 1            |
+| 6  | Modules, functions as values, events       | in progress | plan   |              |
 | 7  | Serialization and hot reload               | not started |        |              |
 | 8  | Limits and fault handling                  | not started |        |              |
 | 9  | Tooling and performance                    | not started |        |              |
@@ -82,3 +82,4 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 5 complete (4884 tests green, 2 skipped; 1517 script files). Open for the owner: four benchmark thresholds are missed and host entry is slower than in milestone 4 (`docs/milestones/05-collections/benchmarks.md`).
 - Milestone 6: design phase started.
 - Milestone 6: design review round 1 done (1 blocker, 12 should fix, 14 minor; all addressed); round 2 next.
+- Milestone 6: design review round 2 done (0 blockers, 4 should fix, 12 minor; all addressed). Design approved; plan phase started.
