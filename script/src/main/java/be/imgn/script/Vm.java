@@ -7,15 +7,19 @@ import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetInterfaces;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.vm.GlobalPaths;
+import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.invoke.MethodHandle;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// A VM: the long-lived state scripts run against. A VM is confined to one thread at a time and is not thread-safe.
 ///
 /// Besides the modules installed in it, a VM holds **global definitions** that the host makes and every module and
 /// snippet of the VM sees: variables, read-only variables, constants and host functions, each under a path of
-/// identifiers separated by `.` (`gold`, `character.current.level`, `dice.roll`). A VM starts with the constants
-/// and host functions of its engine ([Engine.Builder]), which it cannot redefine. Every proper prefix of a defined
+/// identifiers separated by `.` (`gold`, `character.current.level`, `dice.roll`). A VM starts with the constants,
+/// host functions and host arrays of its engine ([Engine.Builder]), which it cannot redefine; it binds its own
+/// arrays to each host array ([#hostArray(String)]). Every proper prefix of a defined
 /// path, such as `character` and `character.current`, is a **namespace**: scripts reach its members with `.`, but it
 /// is not a value. A path is either a definition or a namespace, never both.
 ///
@@ -41,11 +45,15 @@ public final class Vm {
     private final Engine engine;
     private final VmRuntime runtime;
     private final VmRandom random;
+    private final Map<String, HostArray> hostArrays = new LinkedHashMap<>();
 
     Vm(Engine engine, PrintSink printSink) {
         this.engine = engine;
         this.runtime = new VmRuntime(engine.state(), printSink);
         this.random = new VmRandom(runtime.random());
+        for (var binding : runtime.hostArrays().all()) {
+            hostArrays.put(binding.name(), new HostArray(binding, elementTypeOf(binding.signature())));
+        }
     }
 
     /// Compiles `source` as a module against this VM's current definitions, installs it, and runs its top-level
@@ -253,12 +261,30 @@ public final class Vm {
     /// @return a handle of the variable
     /// @throws NullPointerException if `name` is `null`
     /// @throws IllegalArgumentException if `name` is not a valid path, is not defined, or names a namespace, a
-    ///     constant or a function
+    ///     constant, a function, a class, a struct or a host array ([#hostArray(String)])
     /// @since 0.1.0
     public GlobalVariable variable(String name) {
         requireNonNull(name, "name");
         GlobalPaths.validate(name);
         return new GlobalVariable(runtime.globals().variable(name));
+    }
+
+    /// Returns the host array `name` that this VM's engine declares
+    /// ([Engine.Builder#declareHostArray(String, ScriptType)]), through which the host binds its arrays in this VM.
+    /// A new VM's host arrays have length 0 and empty columns.
+    ///
+    /// @param name the host array's path
+    /// @return the host array, the same object at each call
+    /// @throws NullPointerException if `name` is `null`
+    /// @throws IllegalArgumentException if the engine declares no host array `name`
+    /// @since 0.1.0
+    public HostArray hostArray(String name) {
+        requireNonNull(name, "name");
+        var hostArray = hostArrays.get(name);
+        if (hostArray == null) {
+            throw new IllegalArgumentException("the engine declares no host array '" + name + "'");
+        }
+        return hostArray;
     }
 
     /// Returns an entry point into an exported function of an installed module: an instance of a host functional
@@ -494,6 +520,12 @@ public final class Vm {
         return compiledType.isNullable()
                 && hasNullableForm
                 && interfaceType.nullable().equals(compiledType);
+    }
+
+    /// Returns the token of the element type of a host array of signature `signature`.
+    private static ScriptType elementTypeOf(HostArraySignature signature) {
+        var record = signature.record();
+        return record == null ? HostTypes.toScriptType(signature.elementType()) : ScriptType.of(record);
     }
 
     VmRuntime runtime() {

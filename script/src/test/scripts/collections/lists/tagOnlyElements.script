@@ -1,0 +1,32 @@
+// Elements whose only scalar is a tag, of a sum type whose variants hold nothing and of 'Option<()>', are stored,
+// moved, compared and used as keys and values as any other.
+// setup: function check as invariants.check
+enum Light { Red, Amber, Green }
+
+var lights = [Light.Red, Light.Green];
+lights.add(Light.Amber);
+lights.insert(0, Light.Green);
+lights[1] = Light.Amber;
+print(lights.length); // expect: 4
+print(match lights.removeAt(1) { Light.Amber => "amber", _ => "other" }); // expect: amber
+print(match lights.swapRemove(0) { Light.Green => "green", _ => "other" }); // expect: green
+print(match lights.removeLast() { Some(Light.Green) => "green", Some(_) => "other", None => "none" }); // expect: green
+print(match lights.get(0) { Some(Light.Amber) => "amber", _ => "other" }); // expect: amber
+for var light in lights {
+    light = Light.Red;
+}
+print(lights == [Light.Red]); // expect: true
+let frozen = lights.toArray();
+var all = List.filled(3, Light.Green);
+all.clear();
+print(all.length + frozen.length); // expect: 1
+var flags: List<Option<()>> = [Some(), None];
+flags.add(Some());
+print(flags.swapRemove(1) == None); // expect: true
+print(flags == [Some(), Some()]); // expect: true
+print(flags.get(5) == None); // expect: true
+var seen: Map<Light, Option<()>> = [Light.Red: Some()];
+seen[Light.Green] = None;
+print(seen[Light.Red] == Some()); // expect: true
+print(seen.length); // expect: 2
+invariants.check();

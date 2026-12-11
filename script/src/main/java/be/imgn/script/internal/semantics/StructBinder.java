@@ -76,7 +76,7 @@ final class StructBinder {
 
     /// Returns the construction of `type` whose field values are `values`, or, if one of them has the type `never`,
     /// the evaluation of the values up to it, of that type: the construction never completes (design 3.5).
-    private static BoundExpression structConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) {
+    private BoundExpression structConstruction(StructType type, List<BoundFieldValue> values, SourceSpan span) {
         var never = NeverOperands.firstNeverField(values, span);
         return never == null ? new BoundExpression.StructConstruction(type, values, span) : never;
     }
@@ -359,11 +359,12 @@ final class StructBinder {
     /// `!=` on two values of one type compare them field by field (design 1.3, 2.3, 3.7: `()` is always equal to
     /// itself); an operator the language defines on the built-in structs is one of their operations (design 6.1);
     /// any other operator calls the definition one of their types gives it (design 5), and is reported (E0202) when
-    /// neither type defines it for these operands.
+    /// neither type defines it for these operands. Two collections, or values holding collections, have `==` when
+    /// every collection they hold has element types with `==` (milestone 5 design 1.6).
     BoundExpression bindOperation(Expression.BinaryExpression binary, BoundExpression left, BoundExpression right) {
         var operator = binary.operator();
         var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;
-        if (isEquality && left.type().equals(right.type())) {
+        if (isEquality && left.type().equals(right.type()) && CollectionForms.hasEquality(left.type())) {
             var negated = operator == BinaryOperator.NOT_EQUAL;
             return new BoundExpression.CompoundEquality(left, right, negated, binary.span());
         }

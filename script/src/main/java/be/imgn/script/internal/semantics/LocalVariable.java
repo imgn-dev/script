@@ -2,7 +2,8 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.syntax.SourceSpan;
 
-/// A local variable: declared with `let` or `var`, a function parameter or a `for` loop variable. Each declaration is
+/// A local variable: declared with `let` or `var`, a function parameter, a `for` loop variable or a `for var` alias.
+/// Each declaration is
 /// its own variable, compared by identity, so that the code generator can map it to a JVM local slot.
 public final class LocalVariable implements Symbol {
 
@@ -35,6 +36,20 @@ public final class LocalVariable implements Symbol {
         return declarationSpan;
     }
 
+    /// Returns whether the variable is a counted reference to a collection (milestone 5 design 2.3, 5.4 rule 6): a
+    /// `let` or `var` local, a pattern binding, or a hidden variable holding an owned value, of a collection type;
+    /// the scalars of a compound local of these kinds take its kind, so its collection scalars are counted too. Its
+    /// JVM local is a slot of the method's pool of counted references, which the cleanup handler releases.
+    public boolean isCounted() {
+        return type instanceof CollectionType
+                && (kind == LocalKind.LET || kind == LocalKind.VAR || kind == LocalKind.OWNED);
+    }
+
+    /// Returns whether the compiler introduced the variable, which has no name in the script.
+    public boolean isHidden() {
+        return kind == LocalKind.HIDDEN || kind == LocalKind.OWNED || kind == LocalKind.PIN_DEPTH;
+    }
+
     @Override
     public String toString() {
         return kind + " " + name + ": " + type.displayName();
@@ -47,8 +62,21 @@ public final class LocalVariable implements Symbol {
         PARAMETER("a parameter"),
         LOOP_VARIABLE("a loop variable"),
 
+        /// The element variable of a `for var` loop: an alias of the element at the loop's index, a place that can be
+        /// assigned, which has no JVM local of its own (milestone 5 design 3.1 rule 2, 5.2).
+        ALIAS("a 'for var' alias"),
+
         /// A variable that the compiler introduces, such as the end of a `for` range; it has no name in the script.
-        HIDDEN("a hidden variable");
+        HIDDEN("a hidden variable"),
+
+        /// A variable that the compiler introduces to hold an owned collection value, which counts as one of its
+        /// storage's holders (milestone 5 design 2.3, 5.4 rule 6); it has no name in the script.
+        OWNED("a hidden variable"),
+
+        /// A variable that the compiler introduces to hold the depth of the VM's pin stack before an operation's
+        /// first protection, which the operation and the jumps out of it unwind to (milestone 5 design 5.4
+        /// rule 1).
+        PIN_DEPTH("a hidden variable");
 
         private final String description;
 

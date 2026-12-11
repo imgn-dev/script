@@ -22,6 +22,7 @@ final class ExpressionEmitter {
     private final VariableEmitter variableEmitter;
     private final JavaEmitter javaEmitter;
     private final RegisterEmitter registerEmitter;
+    private final CollectionEmitter collectionEmitter;
 
     ExpressionEmitter(EmissionContext context, StatementEmitter statements) {
         this.context = context;
@@ -33,6 +34,7 @@ final class ExpressionEmitter {
         this.variableEmitter = new VariableEmitter(context, this);
         this.javaEmitter = new JavaEmitter(context, this);
         this.registerEmitter = new RegisterEmitter(context, this);
+        this.collectionEmitter = new CollectionEmitter(context, this);
     }
 
     VariableEmitter variables() {
@@ -47,6 +49,10 @@ final class ExpressionEmitter {
         return registerEmitter;
     }
 
+    CollectionEmitter collections() {
+        return collectionEmitter;
+    }
+
     void emit(BoundExpression expression) {
         switch (expression) {
             case BoundExpression.Literal literal -> LiteralEmitter.emit(context, literal);
@@ -58,12 +64,14 @@ final class ExpressionEmitter {
                         .loadLocal(
                                 JvmTypes.typeKindOf(read.type()),
                                 context.slots().slotOf(read.variable()));
-            case BoundExpression.ModuleVariableRead read -> variableEmitter.emitRead(read);
-            case BoundExpression.GlobalVariableRead read -> variableEmitter.emitRead(read);
+            case BoundExpression.ModuleVariableRead _,
+                    BoundExpression.GlobalVariableRead _,
+                    BoundExpression.HostArrayRead _ -> variableEmitter.emitVariableRead(expression);
             case BoundExpression.JavaFieldRead read -> javaEmitter.emitFieldRead(read);
             case BoundExpression.Lowered lowered -> emitLowered(lowered);
-            case BoundExpression.Compound compound ->
-                throw new IllegalStateException("code generation reached a compound expression: " + compound);
+            case BoundExpression.Compound _, BoundExpression.CollectionExpression _ ->
+                throw new IllegalStateException(
+                        "code generation reached an expression lowering removes: " + expression);
             case BoundExpression.ErrorExpression error ->
                 throw new IllegalStateException("code generation reached an erroneous expression at " + error.span());
         }
@@ -77,6 +85,11 @@ final class ExpressionEmitter {
             case BoundExpression.RecordConstruction construction -> javaEmitter.emitRecordConstruction(construction);
             case BoundExpression.SwitchValue switchValue ->
                 statements.controlFlow().emitSwitch(switchValue);
+            case BoundExpression.RuntimeCall call -> collectionEmitter.emitRuntimeCall(call);
+            case BoundExpression.EmptyStorage empty -> collectionEmitter.emitEmptyStorage(empty);
+            case BoundExpression.HelperCall call -> collectionEmitter.emitHelperCall(call);
+            case BoundExpression.NewStorage storage -> collectionEmitter.emitNewStorage(storage);
+            case BoundExpression.ColumnRead read -> collectionEmitter.emitColumnRead(read);
         }
     }
 

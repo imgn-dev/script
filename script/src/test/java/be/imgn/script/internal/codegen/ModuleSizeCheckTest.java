@@ -8,6 +8,7 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
@@ -28,18 +29,23 @@ import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import java.io.IOException;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.invoke.MethodHandles;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ModuleSizeCheckTest {
@@ -48,12 +54,33 @@ class ModuleSizeCheckTest {
     /// more) and of its owner class (the class and its name), as `ModuleSizeCheck` counts them.
     private static final int ENTRIES_OF_A_MEMBER_AND_ITS_OWNER = 7;
 
+    /// How many times the cases that measure a kind of code repeat it, and twice as many.
+    private static final int MEASURED_REPETITIONS = 8;
+
+    /// The most the estimate of a kind of code may exceed its real code by: three halves of it.
+    private static final int MAXIMUM_RATIO_NUMERATOR = 3;
+
+    private static final int MAXIMUM_RATIO_DENOMINATOR = 2;
+
+    /// More locals than a one-byte index reaches.
+    private static final int MANY_LOCALS = 300;
+
+    /// Fewer functions than the script suite holds that compile without an engine.
+    private static final int MINIMUM_SUITE_FUNCTIONS = 500;
+
     /// The types and the function the struct and sum type cases use: a struct of every register kind, and a sum
     /// type whose variants share the pools.
     private static final String STRUCT_DECLARATIONS = """
             struct Wide { a: i32, b: f32, c: string, d: bool }
             enum Event { Miss(i32), Hit { at: f32, by: string }, Idle }
             fn made(n: i32) -> Wide { return Wide { a: n, b: f32(n), c: "${n}", d: n > 0 }; }
+            """;
+
+    /// What the loop cases iterate besides parameters: a module variable a function changes, and fresh lists.
+    private static final String LOOP_DECLARATIONS = """
+            var cells = [1, 2];
+            fn grow() -> i32 { cells.add(3); return 0; }
+            fn grid() -> List<List<i32>> { return [[1, 2], [3]]; }
             """;
 
     /// The nodes with the largest code: the estimate must still cover the real code of each.
@@ -75,6 +102,266 @@ class ModuleSizeCheckTest {
         var statement = lower(text).statements().getFirst();
 
         assertThat(ModuleSizeCheck.estimateBytes(statement)).isGreaterThanOrEqualTo(initializerCodeLength(text));
+    }
+
+    /// Collection loops (milestone 5 design 5.2), over a struct list whose columns are hoisted, a protected module
+    /// variable, an owned temporary, and nested with exits, `for var` loops with a live loop, field writes, a
+    /// nested place and a loop over an element, and loops over maps with lookups, insertions and removals: the
+    /// estimate must still cover their real code, with and without the borrow checker, whose version checks hold
+    /// the loop's source.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for i, w in ws { if w.d { s += w.a + i32(w.b) + w.c.length + i; } }                | false",
+                "for i, w in ws { if w.d { s += w.a + i32(w.b) + w.c.length + i; } }                | true",
+                "var m = [ws[0]: 1]; for w, var n in m { n += w.a; if m.contains(w) { s += m[w]; } }    | false",
+                "var m = [ws[0]: 1]; for w, var n in m { n += w.a; if m.contains(w) { s += m[w]; } }    | true",
+                "var m = [Event.Idle: rows]; for e, r in m { m[e] = []; s += r.length; m.remove(e); } | false",
+                "var m = [Event.Idle: rows]; for e, r in m { m[e] = []; s += r.length; m.remove(e); } | true",
+                "for c in cells { s += c + grow(); }                                                  | false",
+                "for c in cells { s += c + grow(); }                                                  | true",
+                "for x in grid()[1] { for y in grid()[0] { if x > y { break; } s += y; } continue; } | false",
+                "for x in grid()[1] { for y in grid()[0] { if x > y { break; } s += y; } continue; } | true",
+                "for row in rows { for _, v in row { if v < 0 { return v; } s += v; } }              | false",
+                "for row in rows { for _, v in row { if v < 0 { return v; } s += v; } }              | true",
+                "for i, var c in cells { c += i; for d in cells { s += d + c; } }                  | false",
+                "for i, var c in cells { c += i; for d in cells { s += d + c; } }                  | true",
+                "var l = ws; for var w in l { w.a += 1; w.c = \"x\"; if w.d { break; } }          | false",
+                "var l = ws; for var w in l { w.a += 1; w.c = \"x\"; if w.d { break; } }          | true",
+                "var g = grid(); for var x in g[1] { x += g[0][0]; s += x; }                      | false",
+                "var g = grid(); for var x in g[1] { x += g[0][0]; s += x; }                      | true",
+                "var g = grid(); for var r in g { for x in g[0] { s += x; r.add(1); } }           | false",
+                "var g = grid(); for var r in g { for x in g[0] { s += x; r.add(1); } }           | true",
+            })
+    void theEstimateCoversTheRealCodeOfCollectionLoops(String loop, boolean borrowChecks) {
+        var settings = borrowChecks ? CompilerSettings.PRODUCTION.withBorrowChecks() : CompilerSettings.PRODUCTION;
+        var text = STRUCT_DECLARATIONS + LOOP_DECLARATIONS
+                + "fn f(ws: List<Wide>, rows: List<List<i32>>) -> i32 {\n    var s = 0;\n    " + loop
+                + "\n    return s;\n}\n";
+        var source = new SourceText("test.script", text);
+        var bag = new DiagnosticBag(source);
+        var module =
+                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        assertThat(bag.hasErrors()).as("%s", bag.diagnostics()).isFalse();
+        var lowered = Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), settings);
+        var function = lowered.functions().stream()
+                .filter(candidate -> candidate.symbol().name().equals("f"))
+                .findFirst()
+                .orElseThrow();
+        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY, settings);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(ModuleSizeCheck.estimateOf(function).shortJumpBytes())
+                .isGreaterThanOrEqualTo(codeLength(model, "f"));
+        assertThat(ModuleSizeCheck.estimateConstantPoolEntries(lowered, GlobalScope.EMPTY.javaClasses()))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// The collection operations besides loops (milestone 5 design 5.4): element reads and writes through nested
+    /// places, ownership (copies into locals, assignments that release, compound values holding lists, results of
+    /// calls, `get` matched), the length changes and removals, `filled` and the conversions, map lookups,
+    /// insertions and removals through the helpers, and `==` and text forms through theirs. The estimate must
+    /// still cover their real code and the class's constant pool, with and without the borrow checker.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "var g = grid(); g[1][0] += ws[0].a; vs[0].c = \"x\"; s += g[0][1] + rows[1].length;  | false",
+                "var g = grid(); g[1][0] += ws[0].a; vs[0].c = \"x\"; s += g[0][1] + rows[1].length;  | true",
+                "var copy = rows; copy[0].add(1); rs = copy; cells = [s, 2]; s += copy.length;      | false",
+                "var copy = rows; copy[0].add(1); rs = copy; cells = [s, 2]; s += copy.length;      | true",
+                "var b = Bag { items: cells, n: 1 }; b.items.add(2); var bs = [b, b]; s += bs[1].items[0]; | false",
+                "var b = Bag { items: cells, n: 1 }; b.items.add(2); var bs = [b, b]; s += bs[1].items[0]; | true",
+                "s += match rows.get(0) { Some(r) if r.length > 1 => r[0], Some(r) => r.length, None => 0 }; | false",
+                "s += match rows.get(0) { Some(r) if r.length > 1 => r[0], Some(r) => r.length, None => 0 }; | true",
+                "rs.insert(0, [1]); s += rs.removeAt(1).length + rs.swapRemove(0).length; rs.clear();    | false",
+                "rs.insert(0, [1]); s += rs.removeAt(1).length + rs.swapRemove(0).length; rs.clear();    | true",
+                "let f = List.filled(3, cells); s += f.toArray().toList()[2].length + Array.filled(2, 0)[1]; | false",
+                "let f = List.filled(3, cells); s += f.toArray().toList()[2].length + Array.filled(2, 0)[1]; | true",
+                "var m = [\"a\": rows]; m[\"b\"] = []; m[\"a\"][0].add(2); s += m[\"a\"].length + m.length;  | false",
+                "var m = [\"a\": rows]; m[\"b\"] = []; m[\"a\"][0].add(2); s += m[\"a\"].length + m.length;  | true",
+                "var m = [ws[0]: 1]; m[ws[0]] += 1; s += match m.remove(ws[0]) { Some(n) => n, None => 0 }; | false",
+                "var m = [ws[0]: 1]; m[ws[0]] += 1; s += match m.remove(ws[0]) { Some(n) => n, None => 0 }; | true",
+                "if rows == grid() && [Event.Idle] != [] { s += 1; } print(\"${rows} ${[1: [0.5]]}\");     | false",
+                "if rows == grid() && [Event.Idle] != [] { s += 1; } print(\"${rows} ${[1: [0.5]]}\");     | true",
+            })
+    void theEstimateCoversTheRealCodeOfCollectionOperations(String statements, boolean borrowChecks) {
+        var settings = borrowChecks ? CompilerSettings.PRODUCTION.withBorrowChecks() : CompilerSettings.PRODUCTION;
+        var text = STRUCT_DECLARATIONS + LOOP_DECLARATIONS + "struct Bag { items: List<i32>, n: i32 }\n"
+                + "fn f(ws: List<Wide>, rows: List<List<i32>>) -> i32 {\n    var s = 0;\n"
+                + "    var vs = ws;\n    var rs = rows;\n    "
+                + statements
+                + "\n    return s;\n}\n";
+        var source = new SourceText("test.script", text);
+        var bag = new DiagnosticBag(source);
+        var module =
+                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        assertThat(bag.hasErrors()).as("%s", bag.diagnostics()).isFalse();
+        var lowered = Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), settings);
+        var function = lowered.functions().stream()
+                .filter(candidate -> candidate.symbol().name().equals("f"))
+                .findFirst()
+                .orElseThrow();
+        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY, settings);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+
+        assertThat(ModuleSizeCheck.estimateOf(function).shortJumpBytes())
+                .isGreaterThanOrEqualTo(codeLength(model, "f"));
+        assertThat(ModuleSizeCheck.estimateConstantPoolEntries(lowered, GlobalScope.EMPTY.javaClasses()))
+                .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Each kind of lowered collection code, repeated `N` and `2N` times in a function: the estimate must cover
+    /// the real code of both functions, with and without the borrow checker, and what `N` more repetitions add
+    /// to the estimate must cover what they add to the real code, without exceeding it by more than half (plan
+    /// amendment 85). The upper bound keeps the weights honest: a weight that drifts high shrinks the largest
+    /// function a script may hold for no reason.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "element reads         | s += rs[1][0] + vs[0].a + #;",
+                "element writes        | vs[# % 2].a = s; vs[1].d = s > #;",
+                "compound assignments  | rs[# % 2][0] += s;",
+                "string fields         | vs[0].c = \"x#\";",
+                "list growth           | rs[0].add(#); rs[1].insert(0, #);",
+                "list removals         | s += rs[0].removeAt(0) + rs[0].swapRemove(#);",
+                "list clears           | rs[#].clear();",
+                "map stores            | scores[\"k#\"] = #; scores[\"a\"] += 1;",
+                "map lookups           | s += scores[\"a\"] + match scores.get(\"x\") { Some(v) => v, None => # };",
+                "map removals          | s += match scores.remove(\"k#\") { Some(v) => v, _ => 0 };",
+                "map tests             | if scores.contains(\"a#\") { s += 1; }",
+                "snapshot loops        | for i, w in vs { s += w.a + i + #; }",
+                "hoisting loops        | for w in vs { if w.d { s += w.a + w.c.length + i32(w.b) + #; } }",
+                "for var loops         | for var w in vs { w.a += #; }",
+                "for var on lists      | for var r in rs { r.add(#); }",
+                "nested loops          | for r in rs { for x in r { if x > # { break; } s += x; } }",
+                "loops over maps       | for k, v in scores { s += v + k.length + #; }",
+                "exits with locals     | for r in rs { let c = r; if c.length > # { continue; } s += c.length; }",
+                "returns with locals   | if s > # { let c = rs; if c.length > 9 { return s; } }",
+                "copies                | var c# = rs; c#[0].add(1); rs = c#;",
+                "literals              | rs = [[#], rs[0]]; vs = [made(#), vs[0]];",
+                "conversions           | s += List.filled(#, 0).length + rs[0].toArray().toList().length;",
+                "equality              | if rs == [[#]] && vs[0] != made(#) { s += 1; }",
+                "text forms            | print(\"${rs} ${vs.length} #\");",
+                "element matches       | s += match rs.get(0) { Some(r) if r.length > # => r[0], _ => 0 };",
+            })
+    void theEstimateOfEachKindOfCollectionCodeIsCloseToItsRealCode(String kind, String statement) {
+        for (var borrowChecks : List.of(false, true)) {
+            var settings = borrowChecks ? CompilerSettings.PRODUCTION.withBorrowChecks() : CompilerSettings.PRODUCTION;
+            var once = measure(repeated(statement, MEASURED_REPETITIONS), settings);
+            var twice = measure(repeated(statement, 2 * MEASURED_REPETITIONS), settings);
+            var estimated = twice.estimate() - once.estimate();
+            var real = twice.real() - once.real();
+
+            assertThat(once.estimate()).as("%s", kind).isGreaterThanOrEqualTo(once.real());
+            assertThat(twice.estimate()).as("%s", kind).isGreaterThanOrEqualTo(twice.real());
+            assertThat(estimated).as("%s", kind).isGreaterThanOrEqualTo(real);
+            assertThat(estimated * MAXIMUM_RATIO_DENOMINATOR)
+                    .as("%s: estimated %d, real %d", kind, estimated, real)
+                    .isLessThanOrEqualTo(real * MAXIMUM_RATIO_NUMERATOR);
+        }
+    }
+
+    /// Locals beyond what a one-byte index reaches: a function whose block holds them all is estimated with
+    /// wide local accesses, and one whose blocks free their slots again with narrow ones. The estimate must
+    /// cover the real code of both.
+    @ParameterizedTest
+    @ValueSource(strings = {"let v# = s + #; s += v#;", "if s > # { let v = s; s += v; }"})
+    void theEstimateCoversTheRealCodeOfManyLocals(String statement) {
+        var measure = measure(repeated(statement, MANY_LOCALS), CompilerSettings.PRODUCTION);
+
+        assertThat(measure.estimate()).isGreaterThanOrEqualTo(measure.real());
+    }
+
+    /// Every function of the script suite that compiles without an engine, with and without the borrow checker:
+    /// the estimate the check weighs it by, with the `return` that may end it, must cover its real code (plan
+    /// amendment 85).
+    @Test
+    void theEstimateCoversTheRealCodeOfEveryFunctionOfTheScriptSuite() throws IOException {
+        var root = Path.of(Objects.requireNonNull(System.getProperty("script.suite.root")));
+        List<Path> files;
+        try (var walk = Files.walk(root)) {
+            files = walk.filter(path -> path.toString().endsWith(".script"))
+                    .sorted()
+                    .toList();
+        }
+        var checked = 0;
+        for (var file : files) {
+            var text = Files.readString(file);
+            for (var settings : List.of(CompilerSettings.PRODUCTION, CompilerSettings.PRODUCTION.withBorrowChecks())) {
+                checked += checkFunctionsOf(file.toString(), text, settings);
+            }
+        }
+
+        assertThat(checked).isGreaterThan(MINIMUM_SUITE_FUNCTIONS);
+    }
+
+    /// Checks the estimate of each function of `text` against its real code; returns how many it checked, none
+    /// if the module does not compile without an engine.
+    private static int checkFunctionsOf(String name, String text, CompilerSettings settings) {
+        var source = new SourceText(name, text);
+        var bag = new DiagnosticBag(source);
+        var module =
+                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        var result = Compiler.compile(Source.of(name, text), "test", GlobalScope.EMPTY, settings);
+        if (bag.hasErrors() || result.hasErrors()) {
+            return 0;
+        }
+        var lowered = Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), settings);
+        var checked = 0;
+        for (var function : lowered.functions()) {
+            var methodName = FunctionEmitter.methodNameOf(function.symbol());
+            for (var compiled : result.classes()) {
+                for (var method : ClassFile.of().parse(compiled.classBytes()).methods()) {
+                    if (method.methodName().equalsString(methodName)) {
+                        var real = method.findAttribute(Attributes.code())
+                                .orElseThrow()
+                                .codeLength();
+                        var estimate = ModuleSizeCheck.estimateOf(function).shortJumpBytes();
+                        assertThat(estimate + CodeSizeEstimate.RETURN_BYTES)
+                                .as("%s %s", name, methodName)
+                                .isGreaterThanOrEqualTo(real);
+                        checked++;
+                    }
+                }
+            }
+        }
+        return checked;
+    }
+    /// Returns a module whose function `f` repeats `statement`, `#` replaced by the repetition's number.
+    private static String repeated(String statement, int repetitions) {
+        var text = new StringBuilder(STRUCT_DECLARATIONS + LOOP_DECLARATIONS);
+        text.append("var scores = [\"a\": 1];\n")
+                .append("fn f(ws: List<Wide>, rows: List<List<i32>>) -> i32 {\n")
+                .append("    var s = 0;\n    var vs = ws;\n    var rs = rows;\n");
+        for (var index = 0; index < repetitions; index++) {
+            text.append("    ")
+                    .append(statement.replace("#", Integer.toString(index)))
+                    .append('\n');
+        }
+        return text.append("    return s;\n}\n").toString();
+    }
+
+    /// Returns the estimate and the real size of the code of the function `f` of `text`.
+    private static Measure measure(String text, CompilerSettings settings) {
+        var source = new SourceText("test.script", text);
+        var bag = new DiagnosticBag(source);
+        var module =
+                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        assertThat(bag.hasErrors()).as("%s", bag.diagnostics()).isFalse();
+        var lowered = Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), settings);
+        var function = lowered.functions().stream()
+                .filter(candidate -> candidate.symbol().name().equals("f"))
+                .findFirst()
+                .orElseThrow();
+        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY, settings);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
+        return new Measure(ModuleSizeCheck.estimateOf(function).shortJumpBytes(), codeLength(model, "f"));
     }
 
     /// Each module variable adds an initialiser method and a linkage constant to the class: the estimate must still
@@ -894,7 +1181,7 @@ class ModuleSizeCheckTest {
             var name = function.symbol().name();
             if (name.endsWith(ScriptStacks.HOST_BRIDGE_SUFFIX)) {
                 bridges.add(name);
-                assertThat(ModuleSizeCheck.estimateBytes(new BoundStatement.BlockStatement(function.body())))
+                assertThat(ModuleSizeCheck.estimateOf(function).shortJumpBytes())
                         .as(name)
                         .isGreaterThanOrEqualTo(codeLength(model, name));
             }
@@ -982,6 +1269,35 @@ class ModuleSizeCheckTest {
 
         assertThat(functionEstimate(text.toString(), GlobalScope.EMPTY, "big"))
                 .isGreaterThanOrEqualTo(methodCodeLength(text.toString(), GlobalScope.EMPTY, "big"));
+    }
+
+    /// The counted locals of a function, after 300 others so that each access is `wide`, take pool slots whose
+    /// prologue, cleanup handler and the releases of each `return` and `break` the estimate must still cover.
+    @Test
+    void theEstimateCoversTheRealCodeOfThePoolAndItsReleases() {
+        var text = new StringBuilder("fn pooled(n: i32) -> i32 {\n");
+        for (var index = 0; index < 300; index++) {
+            text.append("    let filler").append(index).append(" = n;\n");
+        }
+        for (var index = 0; index < 10; index++) {
+            text.append("    var list").append(index).append(" = [n];\n");
+        }
+        text.append("    var i = 0;\n    while i < n {\n");
+        for (var index = 0; index < 5; index++) {
+            text.append("        if i == ").append(index).append(" { break; }\n");
+            text.append("        if n == ")
+                    .append(index)
+                    .append(" { return list")
+                    .append(index);
+            text.append(".length; }\n");
+        }
+        text.append("        i += 1;\n    }\n    return list9.length + list0.length;\n}\n");
+
+        var estimated = functionEstimate(text.toString(), GlobalScope.EMPTY, "pooled");
+        var real = methodCodeLength(text.toString(), GlobalScope.EMPTY, "pooled");
+
+        assertThat(estimated).as("estimated %d, real %d", estimated, real).isGreaterThanOrEqualTo(real);
+        assertThat(estimated).as("estimated %d, real %d", estimated, real).isLessThan(real * 4);
     }
 
     /// A function beyond 32767 bytes, which the Class-File API builds with long jumps (a `goto_w`, or an inverted
@@ -1090,7 +1406,7 @@ class ModuleSizeCheckTest {
     private static int functionEstimate(String text, GlobalScope globals, String name) {
         for (var function : lower(text, globals).functions()) {
             if (function.symbol().name().equals(name)) {
-                return ModuleSizeCheck.estimateBytes(new BoundStatement.BlockStatement(function.body()));
+                return ModuleSizeCheck.estimateOf(function).shortJumpBytes();
             }
         }
         throw new AssertionError("no function " + name);
@@ -1109,7 +1425,7 @@ class ModuleSizeCheckTest {
         var bag = new DiagnosticBag(source);
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         assertThat(bag.hasErrors()).isFalse();
-        return Lowerer.lower(module, globals.javaClasses().structRecords());
+        return Lowerer.lower(module, globals.javaClasses().structRecords(), CompilerSettings.PRODUCTION);
     }
 
     private static String literalOf(Type type) {
@@ -1158,4 +1474,7 @@ class ModuleSizeCheckTest {
         }
         throw new AssertionError("no method " + methodName);
     }
+
+    /// The estimate of a function's code and its real size.
+    private record Measure(int estimate, int real) {}
 }

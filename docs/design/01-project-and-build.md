@@ -86,8 +86,14 @@ copied and returned), `ReturnBenchmark` (returns through reference registers), `
 module variable updated in a loop), `MatchBenchmark` (`match` over a sum type, `string` literals and Java type
 patterns), `ResultBenchmark` (a mapped call as a `Result`, on both paths), `RecordBoundaryBenchmark` (a record passed to
 Java) and `BridgeBenchmark` (an exported function called through its bridge), with the record `Vec3` and the host class
-`BoundaryHost` they share. JMH's version is not managed by the parent and is set in the benchmark POM. `ci.yml` builds
-the module as part of `verify`; each milestone records its figures in its `benchmarks.md`.
+`BoundaryHost` they share. M5 adds, against plain Java over primitive arrays, `ArrayList`s and `HashMap`s:
+`StructArrayBenchmark` (`for var` updates of a script-owned array and of a host array of the record `Swarming`, whose
+components carry JSpecify's `@NonNull` since the benchmarks' package is not null-marked; a snapshot sum, a vectorised
+scale, the n-body loop, an indexed loop, and many small `for var` loops), `ListBenchmark` (`add` of structs and
+`swapRemove`), `MapBenchmark` (lookups by `i32`, `string` and struct keys, and insertion) and `CopyOnWriteBenchmark` (a
+module-variable list read, passed and changed every frame without a copy). JMH's version is not managed by the parent
+and is set in the benchmark POM. `ci.yml` builds the module as part of `verify`; each milestone records its figures in
+its `benchmarks.md`.
 
 The examples module exists since M2. It holds the brief's `examples/` directory: game scripts as resources and a minimal
 Java host per example, which runs on the class path and uses only the public API. Its first example,
@@ -101,4 +107,9 @@ let`, and handling the mapped exception of a host parser. The third, `be.imgn.sc
 types: turrets that defend a base against drones keep their state in structs, a sum type, vectors and quaternions, match
 drones by type and state, parse their configuration with `i32.parse`, and exchange values with the host through its own
 records, mapped to `vec3` and `quat`, a record declared as a struct for a struct global variable, and a bridged exported
-function. The other examples of the brief come with their features: entities and events (M5, M6), save and resume (M7).
+function. The fourth, `be.imgn.script.examples.particles` (M5), shows collections: the host owns the columns of its
+sparks (`float[]` positions and velocities, a `boolean[]` alive flag) and exposes them as the host array `particles` of
+the record `Spark`; the script integrates them each frame with `for var`, queues bursts in a `List` of structs that it
+merges into the host's columns through a host function, keeps a `Map<string, i32>` of counters, and removes cold embers
+from a second list with a backward index loop and `swapRemove`. The other examples of the brief come with their
+features: events (M6), save and resume (M7).

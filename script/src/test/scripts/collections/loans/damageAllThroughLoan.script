@@ -1,0 +1,17 @@
+// A 'for var' over a lent list traps when it starts: it would change what the caller lent.
+var enemies = [10, 20];
+
+fn damageAll() {
+    for var e in enemies { // expect trap: collection is borrowed
+        e -= 1;
+    }
+}
+
+fn total(values: List<i32>) -> i32 {
+    damageAll();
+    return values.length;
+}
+
+for var x in enemies {
+    x += total(enemies);
+}

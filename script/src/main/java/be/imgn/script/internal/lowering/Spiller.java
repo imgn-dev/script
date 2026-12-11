@@ -89,7 +89,8 @@ final class Spiller {
                 List.of(new BoundStatement.BlockStatement(lowerBlock(block.block())));
             case BoundStatement.Looping looping -> List.of(lowerLoop(looping));
             case BoundStatement.Jump jump -> lowerJump(jump);
-            case BoundStatement.FieldStore _, BoundStatement.Discard _ -> throw notLowered(statement);
+            case BoundStatement.FieldStore _, BoundStatement.Discard _, BoundStatement.ElementStore _ ->
+                throw notLowered(statement);
         };
     }
 
@@ -173,6 +174,17 @@ final class Spiller {
                 yield statements;
             }
             case BoundStatement.RegisterWrite write -> List.of(write);
+            case BoundStatement.ExitCleanup cleanup -> List.of(cleanup);
+            case BoundStatement.ColumnWrite write -> {
+                var spilled = spillOperands(List.of(write.storage(), write.index(), write.value()));
+                var statements = new ArrayList<>(spilled.statements());
+                if (Completion.endsNormally(statements)) {
+                    var operands = spilled.operands();
+                    statements.add(new BoundStatement.ColumnWrite(
+                            operands.getFirst(), write.column(), operands.get(1), operands.get(2), write.span()));
+                }
+                yield statements;
+            }
             case BoundStatement.LoweredMatch match -> List.of(lowerMatch(match));
             case BoundStatement.MaterialisedCall call -> lowerMaterialisedCall(call);
         };
@@ -236,8 +248,13 @@ final class Spiller {
 
     /// A loop's body and step are statement lists of their own. A condition holding a needy node is evaluated
     /// before every iteration, so its spilled statements become the first statements of a loop without
-    /// condition, followed by `if !condition { break; }`: `continue` runs the step and comes back to them.
+    /// condition, followed by `if !condition { break; }`: `continue` runs the step and comes back to them. A
+    /// collection loop has no condition to spill.
     private static BoundStatement lowerLoop(BoundStatement.Looping looping) {
+        if (looping instanceof BoundStatement.CollectionLoop loop) {
+            var body = lowerBlock(loop.body());
+            return new BoundStatement.CollectionLoop(loop.target(), loop.storage(), loop.index(), body, loop.span());
+        }
         if (!(looping instanceof BoundStatement.Loop loop)) {
             throw notLowered(looping);
         }

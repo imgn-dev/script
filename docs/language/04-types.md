@@ -33,6 +33,14 @@ cannot be written. The Java primitives `long`, `double`, `short`, `byte` and `ch
 returning copy them, and `==` compares their contents (6.3). None of them is ever `null`, and none can be made
 nullable: `Point?` and `Option<i32>?` are compile errors. A value that may be absent is an `Option` (5.6).
 
+*(M5)* Arrays, lists and maps are values too (9.5): assignment, argument passing, returning and storing them give an
+independent value, and `==` compares their elements when the element types have `==` (6.3). They share their storage
+until one is about to change while another holds it, and that change copies it first (copy-on-write), so a collection
+held in one place is never copied. Two constructs are not values, and both are visible where they are written: the
+variable of a `for var` loop is an **alias** of the current element, and a loop written in the body of a `for var`
+loop reads the collection the `for var` pins as it is now. A pinned collection passed to a call or iterated is
+**lent** instead of copied, and a change to it during the loan traps (9.6). No collection is ever `null`.
+
 There is no `void` type: a function that returns nothing omits `->`. *(M4)* The type of no value is written `()`, and
 only as a type argument (`Result<(), string>`, 5.6); anywhere else it is a compile error. A call of a function without
 a result, `print` or a Java method without a result (`void`) has this type, and its value cannot be used.
@@ -54,6 +62,10 @@ two types. The vector types and the engine's struct types (10.9) are the same ty
 `Entity` (4.4): the two are laid out differently, so neither is assignable to the other. A construction of `Some`,
 `Ok` or `Err` takes its type from the type expected where it stands, so `let o: Option<Entity> = Some(hero);` is
 valid (5.6).
+
+*(M5)* So are the type arguments of `Array`, `List` and `Map`: a `List<Hero>` is not a `List<Entity>`, since storing an
+`Entity` into it would then be allowed, and an `Array<i32>` is not a `List<i32>`. A list or map literal takes its
+element types from the type expected where it stands, so `let all: List<Entity> = [hero];` is valid (9.2).
 
 ### 4.3 No implicit conversions
 

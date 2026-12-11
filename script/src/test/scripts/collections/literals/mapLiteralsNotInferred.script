@@ -1,0 +1,5 @@
+// '[:]', and a map literal whose keys or values all need a type from where they go, has no type of its own.
+fn make() {
+    let empty = [:]; // expect error E0262: the type of '[:]' cannot be inferred here; store it in a typed variable first
+    let values = [1: None]; // expect error E0262: the type of '[1: None]' cannot be inferred here; store it in a typed variable first
+}

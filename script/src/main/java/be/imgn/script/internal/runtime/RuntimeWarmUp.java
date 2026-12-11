@@ -1,5 +1,7 @@
 package be.imgn.script.internal.runtime;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptStackFrame;
 import be.imgn.script.ScriptTrap;
@@ -9,6 +11,9 @@ import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.support.BoolCell;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
@@ -18,7 +23,10 @@ import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
+import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.Overflows;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
@@ -52,7 +60,8 @@ import org.jspecify.annotations.Nullable;
 /// every such class is already initialised and linked. Each support method added to [CompilerRuntime] must be called
 /// here, which `RuntimeWarmUpTest` checks; `WarmUpCoverageTest` checks that calling them with extreme arguments, and
 /// running generated code, afterwards initialises no class, so a path that needs a class of its own (such as the
-/// large angles of `sin`) must be run here too. Each path of milestone 4 design 10.4 is marked by a comment
+/// large angles of `sin`) must be run here too. Each path of milestone 4 design 10.4, and of milestone 5 design 8.7, is
+/// marked by a comment
 /// `// warm-up: <path>`, in the modules' texts or beside the host's call, here and in the test's probe, which
 /// `WarmUpCoverageTest` checks.
 ///
@@ -125,7 +134,15 @@ final class RuntimeWarmUp {
     /// code of decision trees (milestone 4 design 7.7). The operations of the built-in structs, compound
     /// assignment included, run inline, and their text form is printed; `normalized` calls `VectorMath`, and
     /// `slerp` takes each of its four paths (design 7.9). `indexOf`, `i32.parse` and `f32.parse` give an `Option`
-    /// read by a `match`, `Some` and `None` (design 3.6).
+    /// read by a `match`, `Some` and `None` (design 3.6). Collection module variables of `i32`, `string`, a struct
+    /// with a `bool`, a sum type and a nested list, and an `Array`, are made by literals (`[]` included), read and
+    /// written element by element, grown, shrunk, copied on write, passed as a protected argument and read from an
+    /// owned value, iterated by `for var` loops, over a module variable, a local and a nested place, around a live
+    /// loop, a loan to a call and the store of a pinned list, which copies it; maps are looked up, grown, emptied,
+    /// iterated and nested; collections, and values holding them, are compared and printed through their helpers;
+    /// the host array `warm.spots` is iterated by a `for var` loop and a snapshot loop, written and copied;
+    /// the trap comes from a function holding counted locals and a protection, which its cleanup handler and
+    /// the host entry release (milestone 5 design 8.7).
     private static final String MODULE = """
             enum Shape { Circle(f32), Square(i32), Point }
             struct Sample {
@@ -226,8 +243,173 @@ final class RuntimeWarmUp {
             // warm-up: index-of
             print("${found("warm".indexOf("rm"))} ${found("warm".indexOf("x"))} ${found(i32.parse("-12"))}");
             print("${found(i32.parse("12x"))} ${parsed("2.5e1")} ${parsed("x")}");
-            print(inverse(0));
+            // warm-up: collection-literal
+            // warm-up: collection-module-variable
+            var cells = [1, 2, 3];
+            var words = ["warm", "up"];
+            var samples = [sample];
+            var shapes = [Shape.Point, Shape.Circle(1.0)];
+            var grid = [[1], [2, 3]];
+            var fixed: Array<i32> = [4, 5];
+            var none: List<i32> = [];
+            fn grown() -> i32 {
+                cells.add(4);
+                return 0;
+            }
+            fn total(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+            fn nested() -> List<List<i32>> { return [[1], [2]]; }
+            // warm-up: element-access
+            cells[0] += fixed[1];
+            words[1] = words[0];
+            samples[0].ready = !samples[0].ready;
+            shapes[0] = Shape.Square(2);
+            print("${cells[0]} ${words[1]} ${samples[0].ready} ${area(shapes[0])} ${grid[1][1]} ${none.length}");
+            // warm-up: collection-change
+            words.add("ed");
+            none.add(1);
+            let last = match cells.removeLast() { Some(n) => n, None => 0 };
+            let gotten = match cells.get(9) { Some(n) => n, None => -1 };
+            print(last + gotten + match none.get(0) { Some(n) => n, None => 0 });
+            // warm-up: list-removal
+            cells.insert(0, 7);
+            cells.insert(cells.length, 8);
+            let removed = cells.removeAt(0) + cells.swapRemove(cells.length - 1);
+            var refilled = List.filled(2, [removed]);
+            let moved = refilled.removeAt(1);
+            refilled.insert(0, moved);
+            let refilledLength = refilled.toArray().length;
+            print(refilled.swapRemove(0).length + Array.filled(1, 0.5).toList().length + refilledLength);
+            refilled.clear();
+            // warm-up: copy-on-write
+            var copied = grid;
+            copied[0].add(4);
+            print(copied[0].length + grid[0].length);
+            // warm-up: protected-argument
+            print(total(cells, grown()));
+            // warm-up: nested-release
+            print(nested()[1][0] + { let t = nested(); t }[0].length);
+            // warm-up: collection-in-compound
+            struct Bag { items: List<i32>, n: i32 }
+            var bags = [Bag { items: cells, n: 1 }];
+            print(bags[0].items.length + Bag { items: [1], n: 2 }.items[0]);
+            // warm-up: collection-option
+            print(match grid.get(0) { Some(row) if row.length > 5 => 0, Some(row) => row.length, None => 0 });
+            print(if let Some(bag) = bags.removeLast() { bag.n } else { 0 });
+            // warm-up: snapshot-loop
+            fn summed(rows: List<List<i32>>) -> i32 {
+                var sum = 0;
+                for i, row in rows { sum += row.length + i; }
+                for value in nested()[1] { sum += value; }
+                return sum;
+            }
+            fn scanned() -> i32 {
+                var sum = 0;
+                for cell in cells { sum += cell + grown(); }
+                return sum;
+            }
+            print(summed(grid) + scanned());
+            // warm-up: for-var
+            fn shifted() -> i32 {
+                var sum = 0;
+                for var cell in cells { cell += 1; sum += cell; }
+                for i, var bag in bags { bag.n += i; }
+                for var value in grid[1] { value *= 2; }
+                for var word in words { word = "${word}!"; }
+                var local = [1, 2];
+                for var value in local { value -= sum; }
+                return sum + local[0];
+            }
+            // warm-up: live-loop
+            fn pulled() -> i32 {
+                var sum = 0;
+                for var row in grid { for other in grid { row.add(other.length); sum += other.length; } }
+                return sum;
+            }
+            // warm-up: loan
+            // warm-up: pinned-store-copy
+            fn lent() -> i32 {
+                var sum = 0;
+                for var cell in cells { sum += total(cells, cell); let kept = cells; sum += kept.length; }
+                return sum;
+            }
+            print(shifted() + pulled() + lent());
+            // warm-up: host-array
+            fn drifted() -> f32 {
+                var sum = 0.0;
+                for var spot in warm.spots { spot.x += spot.y; sum += spot.x; }
+                for spot in warm.spots { sum += spot.y + warm.spotSum(spot); }
+                warm.spots[0].y = sum;
+                let kept = warm.spots;
+                return sum + kept[0].x + f32(kept.length);
+            }
+            print(drifted());
+            // warm-up: trap-with-counted-locals
+            fn held(rows: List<List<i32>>, n: i32) -> i32 {
+                var local = rows;
+                local[0].add(n);
+                return total(cells, inverse(n));
+            }
+            print(held(grid, 0));
+            // warm-up: map-lookup
+            // warm-up: map-insertion
+            struct Key { x: i32, name: string }
+            var counts = [1: 10, 2: 20];
+            var names = ["a": [1], "b": []];
+            var keyed = [Key { x: 1, name: "k" }: 0.5];
+            var weights: Map<f32, string?> = [0.5: null];
+            counts[3] = counts[1] + match counts.get(2) { Some(n) => n, None => 0 };
+            counts[1] += 1;
+            names["c"] = [3];
+            keyed[Key { x: 2, name: "j" }] = 1.5;
+            weights[-0.0] = "zero";
+            print(counts.contains(3) && names.contains("a") && keyed.contains(Key { x: 1, name: "k" }));
+            print(weights.contains(f32.nan) || weights.length > 1);
+            // warm-up: map-removal
+            let removedCount = match counts.remove(2) { Some(n) => n, None => 0 };
+            print(removedCount + match names.remove("b") { Some(list) => list.length, None => 0 });
+            weights.clear();
+            // warm-up: map-iteration
+            fn mapped() -> i32 {
+                var sum = 0;
+                for key, value in counts { sum += key + value; }
+                for name, var list in names { list.add(name.length); sum += list.length; }
+                for key, var value in keyed { value += f32(key.x); }
+                return sum;
+            }
+            print(mapped());
+            // warm-up: map-nesting
+            var nestedMaps = [["x": [1]], [:]];
+            var copiedMaps = nestedMaps;
+            copiedMaps[0]["x"].add(2);
+            copiedMaps[1]["y"] = [];
+            print(copiedMaps[0]["x"].length + nestedMaps[0]["x"].length);
+            // warm-up: collection-equality
+            struct Shelf { items: List<i32>, label: string }
+            enum Held { Ints(List<i32>), Words(List<string?>), Empty }
+            print(counts == [1: 11, 3: 21] && [[0.5], []] != [[f32.nan]] && names != [:]);
+            let shelf = Shelf { items: [1], label: "b" };
+            print(shelf == Shelf { items: [1], label: "b" } && [Key { x: 1, name: "k" }] == []);
+            print(Held.Words(["a", null]) == Held.Words(["a", null]) || Held.Ints([1]) != Held.Empty);
+            // warm-up: collection-text
+            struct Shown {
+                n: i32,
+                fn toString(self) -> string { return "#${self.n}"; }
+            }
+            let texts: List<string?> = ["a\\\"\\n", null, "\\u{1}"];
+            print(texts);
+            print("${[Shown { n: 1 }]} ${keyed.length} ${[1: [true]]} ${string([vec2(1.0, 2.0)])} ${[0.5]}");
             """;
+
+    /// A module that traps inside a `for var` loop, so that its cleanup handler and the host entry unwind the pin.
+    private static final String FOR_VAR_TRAP_MODULE = """
+            var items = [1, 2];
+            // warm-up: trap-in-for-var
+            for var item in items { item += 10 / (item - 1); }
+            """;
+
+    /// A module whose host function throws a [StackOverflowError], which no handler of the adapter or of the
+    /// module catches: the host entry turns it into a `call depth exceeded` trap and marks the counts dirty.
+    private static final String OVERFLOWING_HOST_FUNCTION_MODULE = "print(warm.overflow(0));";
 
     /// A module whose host function throws: the adapter's exception path creates a `java exception` trap.
     private static final String THROWING_HOST_FUNCTION_MODULE = "warm.fail();";
@@ -333,6 +515,32 @@ final class RuntimeWarmUp {
 
     private static final String MODULE_NAME = "warmUp";
 
+    /// The host array of [WarmUpTarget.Spot] the warm-up's engine declares and its module iterates, writes and copies.
+    private static final String SPOTS = "warm.spots";
+
+    /// The shape descriptor of the storages of [#warmUpStorages(List)]: a column of every kind, the last one holding
+    /// storages of [#ELEMENT_DESCRIPTOR].
+    private static final String STORAGE_DESCRIPTOR = "TZIFRC/{}/Warm";
+
+    /// The shape descriptor of the maps of [#warmUpMaps(ColumnShape, List)]: an `i32` key, and a value with a column
+    /// of every kind, then one holding lists of `i32` and one holding such maps.
+    private static final String MAP_DESCRIPTOR = "I:TZIFRCM/{}/Warm";
+
+    /// The shape descriptor of a list of `i32`.
+    private static final String ELEMENT_DESCRIPTOR = "I//i32";
+
+    /// The elements [#warmUpStorages(List)] appends to a storage of capacity 1: it grows to 8, then doubles.
+    private static final int GROWN_LENGTH = 8;
+
+    /// More linkage constants than the JDK resolves through one bootstrap method handle before it customizes the
+    /// handle, spinning a `LambdaForm` class (`java.lang.invoke.MethodHandle.CUSTOMIZE_THRESHOLD`, 127 by default),
+    /// with a margin. The JVM resolves the bootstrap `Linkage.entry` to one handle for every unit, so without them
+    /// the customization would come with the constants of later modules, at any depth of the stack.
+    private static final int LINKAGE_CONSTANTS = 256;
+
+    /// More protections than the pin stack holds at first, so that it grows.
+    private static final int PROTECTIONS = 17;
+
     /// The capacity of the warm-up's snippet caches: smaller than the number of snippets it evaluates, so that both
     /// caches evict as well as hit.
     private static final int SNIPPET_CACHE_CAPACITY = 4;
@@ -368,6 +576,7 @@ final class RuntimeWarmUp {
                 lookUp("retarget", MethodType.methodType(void.class, VmRuntime.class))
                         .bindTo(runtime));
         defineHostFunction(runtime, "warm.fail", lookUp("fail", MethodType.methodType(void.class)));
+        defineHostFunction(runtime, "warm.overflow", lookUp("overflow", MethodType.methodType(int.class, int.class)));
         defineHostFunction(runtime, "warm.nothing", lookUp("nothing", MethodType.methodType(String.class)));
         defineHostFunction(runtime, "warm.spot", lookUp("spot", MethodType.methodType(WarmUpTarget.Spot.class)));
         defineHostFunction(
@@ -375,15 +584,55 @@ final class RuntimeWarmUp {
                 "warm.spotSum",
                 lookUp("spotSum", MethodType.methodType(float.class, WarmUpTarget.Spot.class)));
         var structGlobal = defineStructGlobal(runtime);
+        bindSpots(runtime, results);
         var frames = new ArrayList<ScriptStackFrame>();
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
+        frames.add(installToTrap(runtime, MODULE_NAME + "ForVar", FOR_VAR_TRAP_MODULE));
+        frames.add(installToTrap(runtime, MODULE_NAME + "Overflowing", OVERFLOWING_HOST_FUNCTION_MODULE));
+        // The `call depth exceeded` trap above marked the counts dirty: installing the next module recounts them
+        // first.
+        // warm-up: recount
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "NullResult", NULL_RESULT_MODULE));
         frames.addAll(runJavaModule(runtime));
+        resolveLinkageConstants(runtime);
         warmUpHostCalls(runtime, results);
         warmUpSnippets(runtime, results);
         warmUpStructGlobal(structGlobal, results);
         return frames;
+    }
+
+    /// Binds the host array [#SPOTS] to two spots, as a host binds arrays to a new VM, and sets its length; then
+    /// pins it, as a `for var` loop does, and lends it, as a call does, each of which refuses both (milestone 5
+    /// design 6.2).
+    private static void bindSpots(VmRuntime runtime, List<Object> results) {
+        var spots = requireNonNull(runtime.hostArrays().get(SPOTS));
+        var arrays = new Object[] {new float[] {1, 2}, new float[] {2, 1}};
+        spots.bind(2, arrays);
+        spots.setLength(1);
+        spots.setLength(2);
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        pinStack.pin(spots.storage());
+        refuseSpots(spots, arrays, results);
+        pinStack.unwindTo(depth);
+        pinStack.protect(spots.storage());
+        refuseSpots(spots, arrays, results);
+        pinStack.unwindTo(depth);
+    }
+
+    /// Binds `spots` to `arrays` again and sets its length, each of which a pin or a loan of it refuses.
+    private static void refuseSpots(HostArrayBinding spots, Object[] arrays, List<Object> results) {
+        try {
+            spots.bind(2, arrays);
+        } catch (IllegalStateException refused) {
+            results.add(refused.getMessage());
+        }
+        try {
+            spots.setLength(2);
+        } catch (IllegalStateException refused) {
+            results.add(refused.getMessage());
+        }
     }
 
     /// Creates a runtime as a VM of the warm-up's engine has: the engine declares [WarmUpTarget], its exception
@@ -392,7 +641,7 @@ final class RuntimeWarmUp {
     /// it maps the exceptions of `parse` and `refuse`, and declares `nothing` non-null, though it returns `null`,
     /// and the results of `maybeSpot` and `kept` nullable: by options, not by annotations, since JSpecify, which
     /// the library requires statically only, may be missing at run time. [WarmUpTarget.Sight] is declared without
-    /// options, so that its nullable record parameter is nullable either way.
+    /// options, so that its nullable record parameter is nullable either way. It declares the host array [#SPOTS].
     private static VmRuntime newRuntime() {
         var builder = Engine.builder().snippetCacheCapacity(SNIPPET_CACHE_CAPACITY);
         var api = ApiAccess.factory();
@@ -403,6 +652,8 @@ final class RuntimeWarmUp {
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Mode.class, _ -> {});
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Sight.class, _ -> {});
         api.declareRuntimeSupportStruct(builder, WarmUpTarget.Spot.class);
+        // warm-up: host-array
+        builder.declareHostArray(SPOTS, ScriptType.of(WarmUpTarget.Spot.class));
         api.declareRuntimeSupportClass(
                 builder,
                 WarmUpTarget.class,
@@ -430,6 +681,16 @@ final class RuntimeWarmUp {
             throw new IllegalStateException("the warm-up function " + functionName + " did not trap");
         }
         return frames;
+    }
+
+    /// Installs a module of [#LINKAGE_CONSTANTS] module variables, each written by the module's code, so that each
+    /// one's linkage constant is resolved.
+    private static void resolveLinkageConstants(VmRuntime runtime) {
+        var text = new StringBuilder();
+        for (var index = 0; index < LINKAGE_CONSTANTS; index++) {
+            text.append("var v").append(index).append(" = 0;\nv").append(index).append(" += 1;\n");
+        }
+        runtime.install(compile(runtime, MODULE_NAME + "Linkage", text.toString()));
     }
 
     /// Compiles and installs the module `text`, which must trap; returns the innermost frame of its trap.
@@ -577,6 +838,15 @@ final class RuntimeWarmUp {
         throw new IllegalStateException("the warm-up's failing host function");
     }
 
+    /// The host function `warm.overflow`, which throws the error a script's too deep recursion raises for a
+    /// natural `depth`, and returns a negative one.
+    static int overflow(int depth) {
+        if (depth >= 0) {
+            throw new StackOverflowError("the warm-up's overflowing host function");
+        }
+        return depth;
+    }
+
     /// The host function `warm.spot`, which returns a record the warm-up's engine declares as a struct.
     static WarmUpTarget.Spot spot() {
         return new WarmUpTarget.Spot(1, 2);
@@ -611,6 +881,438 @@ final class RuntimeWarmUp {
         results.add(String.valueOf(referenceCell.get()));
         referenceCell.set(null);
         results.add(referenceCell.get() == null);
+    }
+
+    /// Calls each method of the storages on every path (milestone 5 design 8.7), on a shape with a column of every
+    /// kind whose collection column holds storages of `i32`: the fill of `filled` with and without elements, index
+    /// checks and creations passing and trapping, growth from a small
+    /// capacity and by doubling, publication at the end and by insertion, every removal passing and trapping, a
+    /// detach retaining nested storages, a clear and a release reaching 0 holders that release nested ones, and the
+    /// retains and releases of `null`, of an immortal storage and of one that a retain makes immortal. Then the pin
+    /// stack, the borrow checker and the recount.
+    private static void warmUpStorages(List<Object> results) {
+        var shape = new ColumnShape(STORAGE_DESCRIPTOR);
+        var elementShape = new ColumnShape(ELEMENT_DESCRIPTOR);
+        var storage = ColumnStorage.create(shape, 1);
+        var nested = ColumnStorage.create(elementShape, 1);
+        storage.referenceColumn(1)[0] = nested;
+        storage.fill();
+        ColumnStorage.release(nested);
+        ColumnStorage.create(elementShape, 0).fill();
+        storage.tagColumn(0)[storage.checkIndex(0)] = 1;
+        storage.boolColumn(0)[0] = true;
+        storage.intColumn(0)[0] = 1;
+        storage.floatColumn(0)[0] = 1;
+        storage.referenceColumn(0)[0] = "a";
+        results.add(storage.isShared());
+        results.add(ColumnStorage.retain(storage) == storage);
+        results.add(storage.isShared());
+        var copy = storage.detach();
+        ColumnStorage.release(storage);
+        for (var index = 0; index < GROWN_LENGTH; index++) {
+            copy.reserveSlot();
+            copy.referenceColumn(1)[copy.length()] = ColumnStorage.retain(ColumnStorage.createEmpty(elementShape));
+            copy.appendSlot();
+        }
+        copy.reserveSlot();
+        copy.insertSlot(copy.checkInsertIndex(1));
+        copy.removeAt(1);
+        copy.swapRemove(0);
+        copy.swapRemove(copy.length() - 1);
+        copy.removeLast();
+        warmUpStorageTraps(copy, results);
+        copy.clear();
+        results.add(copy.length());
+        results.add(ColumnStorage.release(copy) == null);
+        warmUpCounting(shape, elementShape, results);
+        warmUpPinStack(elementShape, results);
+        warmUpPins(shape, elementShape, results);
+        warmUpBorrowChecks(elementShape, results);
+        warmUpMaps(elementShape, results);
+    }
+
+    /// Calls each check of a storage that traps, so that it traps.
+    private static void warmUpStorageTraps(ColumnStorage storage, List<Object> results) {
+        var empty = ColumnStorage.createEmpty(storage.shape());
+        try {
+            results.add(storage.checkIndex(-1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(storage.checkInsertIndex(storage.length() + 1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.removeAt(storage.length());
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.swapRemove(-1);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            empty.removeLast();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(ColumnStorage.create(storage.shape(), -1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(ColumnStorage.create(storage.shape(), Integer.MAX_VALUE));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
+    /// Retains and releases `null`, an immortal storage and one that a retain makes immortal; releases a list of
+    /// lists to 0 holders, which releases its elements; and recounts storages reachable from roots, as a host entry
+    /// does after a trap.
+    private static void warmUpCounting(ColumnShape shape, ColumnShape elementShape, List<Object> results) {
+        results.add(ColumnStorage.retain(null) == null);
+        results.add(ColumnStorage.release(null) == null);
+        var empty = ColumnStorage.createEmpty(elementShape);
+        results.add(ColumnStorage.retain(empty) == empty);
+        results.add(ColumnStorage.release(empty) == null);
+        var saturated = ColumnStorage.create(elementShape, 0);
+        saturated.resetCounts(Integer.MAX_VALUE - 1);
+        ColumnStorage.retain(saturated);
+        results.add(saturated.isImmortal());
+        var nested = ColumnStorage.create(shape, 2);
+        nested.referenceColumn(1)[0] = ColumnStorage.create(elementShape, 0);
+        nested.referenceColumn(1)[1] = empty;
+        var roots = List.of(new VmCounts.Root("warm.nested", nested), new VmCounts.Root("warm.text", "a"));
+        nested.resetCounts(2);
+        VmCounts.recount(roots);
+        results.add(VmCounts.count(roots).getLast().path());
+        results.add(ColumnStorage.release(nested) == null);
+    }
+
+    /// Protects `null` and more storages than the pin stack holds at first, so that it grows, then unwinds it twice
+    /// to the same depth, the second time doing nothing.
+    private static void warmUpPinStack(ColumnShape elementShape, List<Object> results) {
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        pinStack.protect((ColumnStorage) null);
+        for (var index = 0; index < PROTECTIONS; index++) {
+            pinStack.protect(ColumnStorage.create(elementShape, 0));
+        }
+        pinStack.unwindTo(depth);
+        pinStack.unwindTo(depth);
+        results.add(pinStack.depth());
+    }
+
+    /// Pins a storage holding a nested one and lends it, as a `for var` loop and a call in its body do: a retain of
+    /// it copies it, and the copy copies the pinned nested storage; a replacement check passes for `null` and an
+    /// unpinned storage, and the check of a pinned storage not lent, which a place through a host array
+    /// runs, passes; every check of a pinned storage and of a lent one traps, each length change, a
+    /// replacement, the check not lent, a detach and a pin; then the pin stack unwinds each kind of entry.
+    private static void warmUpPins(ColumnShape shape, ColumnShape elementShape, List<Object> results) {
+        var storage = ColumnStorage.create(shape, 2);
+        var nested = ColumnStorage.create(elementShape, 1);
+        storage.reserveSlot();
+        storage.referenceColumn(1)[0] = nested;
+        storage.appendSlot();
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        ColumnStorage.requireReplaceable(null);
+        ColumnStorage.requireReplaceable(storage);
+        pinStack.pin(storage);
+        pinStack.pin(nested);
+        storage.checkNotLent();
+        var copy = requireNonNull(ColumnStorage.retain(storage));
+        results.add(copy != storage && copy.referenceColumn(1)[0] != nested);
+        ColumnStorage.release(copy);
+        warmUpPinnedTraps(storage, results);
+        pinStack.protect(storage);
+        warmUpPinnedTraps(storage, results);
+        try {
+            storage.checkNotLent();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.detach();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            pinStack.pin(storage);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        pinStack.unwindTo(depth);
+        results.add(pinStack.depth());
+        ColumnStorage.release(storage);
+    }
+
+    /// Calls each check that traps for `storage`, pinned or lent: each method that changes its length, and the
+    /// replacement check.
+    private static void warmUpPinnedTraps(ColumnStorage storage, List<Object> results) {
+        try {
+            storage.reserveSlot();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.insertSlot(0);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.removeAt(0);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.swapRemove(0);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.removeLast();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.clear();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            ColumnStorage.requireReplaceable(storage);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
+    /// Runs each check of the borrow checker passing, then failing for a released storage and a changed one.
+    private static void warmUpBorrowChecks(ColumnShape elementShape, List<Object> results) {
+        var storage = ColumnStorage.create(elementShape, 0);
+        var version = BorrowChecks.read(storage);
+        results.add(BorrowChecks.read((ColumnStorage) null));
+        BorrowChecks.check(storage, version, 1, 1);
+        BorrowChecks.held(storage, 1);
+        BorrowChecks.changed(storage);
+        BorrowChecks.changed((ColumnStorage) null);
+        BorrowChecks.check(storage, BorrowChecks.LIVE_VERSION, 1, 1);
+        try {
+            BorrowChecks.check(storage, version, 1, 1);
+        } catch (AssertionError changed) {
+            results.add(changed);
+        }
+        ColumnStorage.release(storage);
+        try {
+            BorrowChecks.check(storage, BorrowChecks.read(storage), 1, 1);
+        } catch (AssertionError released) {
+            results.add(released);
+        }
+        try {
+            BorrowChecks.held(storage, 1);
+        } catch (AssertionError released) {
+            results.add(released);
+        }
+    }
+    /// Calls each method of maps on every path (milestone 5 design 8.7), on a map keyed by `i32` whose value has a
+    /// column of every kind, a list and a map among them: lookups probing the index, insertions growing the map
+    /// from a small capacity and by doubling, removals of present and absent keys, an insertion that compacts, a
+    /// detach retaining the nested collections, a clear and a release of a map of maps and lists reaching 0
+    /// holders; then every check that traps, the pin stack, the borrow checker and a recount naming an entry by its
+    /// key.
+    private static void warmUpMaps(ColumnShape elementShape, List<Object> results) {
+        var shape = new ColumnShape(MAP_DESCRIPTOR);
+        var map = MapStorage.create(shape, 1);
+        for (var key = 0; key <= GROWN_LENGTH; key++) {
+            insertWarmEntry(map, key, elementShape);
+        }
+        results.add(findWarmEntry(map, GROWN_LENGTH));
+        results.add(findWarmEntry(map, -1));
+        results.add(Strings.hashNullable(null));
+        results.add(map.removedColumn()[map.checkFound(0)]);
+        for (var entry = 0; entry < GROWN_LENGTH; entry++) {
+            map.removeEntry(entry);
+        }
+        map.removeEntry(-1);
+        for (var key = 0; key <= GROWN_LENGTH; key++) {
+            insertWarmEntry(map, key, elementShape);
+        }
+        results.add(map.length());
+        results.add(map.isShared());
+        results.add(MapStorage.retain(map) == map);
+        var copy = map.detach();
+        MapStorage.release(map);
+        warmUpMapTraps(copy, results);
+        copy.clear();
+        results.add(copy.entryCount());
+        var nested = MapStorage.create(shape, 1);
+        insertWarmEntry(nested, 0, elementShape);
+        copy.reserveEntry(Floats.keyBits(0) ^ Strings.hashNullable("a"));
+        copy.referenceColumn(2)[copy.entryCount()] = nested;
+        copy.appendEntry();
+        var roots = List.of(new VmCounts.Root("warm.map", copy));
+        VmCounts.recount(roots);
+        results.add(VmCounts.count(roots).getLast().path());
+        results.add(MapStorage.release(copy) == null);
+        warmUpMapCounting(shape, results);
+        warmUpMapPins(shape, elementShape, results);
+    }
+
+    /// Inserts the key `key` into `map`, a map of [#MAP_DESCRIPTOR], as generated code does: reserves its entry,
+    /// writes every column, then publishes it.
+    private static void insertWarmEntry(MapStorage map, int key, ColumnShape elementShape) {
+        map.reserveEntry(key);
+        var entry = map.entryCount();
+        map.intColumn(0)[entry] = key;
+        map.tagColumn(0)[entry] = 1;
+        map.boolColumn(0)[entry] = true;
+        map.intColumn(1)[entry] = key;
+        map.floatColumn(0)[entry] = 1;
+        map.referenceColumn(0)[entry] = "a";
+        map.referenceColumn(1)[entry] = ColumnStorage.retain(ColumnStorage.createEmpty(elementShape));
+        map.appendEntry();
+    }
+
+    /// Returns the entry of the key `key` in `map`, a map of [#MAP_DESCRIPTOR], or -1, as a generated lookup finds
+    /// it: probing the index from the first slot of the key's hash.
+    private static int findWarmEntry(MapStorage map, int key) {
+        var index = map.indexColumn();
+        var hashes = map.hashColumn();
+        var removed = map.removedColumn();
+        var keys = map.intColumn(0);
+        var slot = map.firstSlot(key);
+        while (index[slot] >= 0) {
+            var entry = index[slot];
+            if (hashes[entry] == key && !removed[entry] && keys[entry] == key) {
+                return entry;
+            }
+            slot = map.nextSlot(slot);
+        }
+        return -1;
+    }
+
+    /// Calls each check of a map that traps, so that it traps.
+    private static void warmUpMapTraps(MapStorage map, List<Object> results) {
+        try {
+            results.add(map.checkFound(-1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(MapStorage.create(map.shape(), -1));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(MapStorage.create(map.shape(), Integer.MAX_VALUE));
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
+    /// Retains and releases `null`, an immortal map and one that a retain makes immortal.
+    private static void warmUpMapCounting(ColumnShape shape, List<Object> results) {
+        results.add(MapStorage.retain(null) == null);
+        results.add(MapStorage.release(null) == null);
+        var empty = MapStorage.createEmpty(shape);
+        results.add(MapStorage.retain(empty) == empty);
+        results.add(MapStorage.release(empty) == null);
+        var saturated = MapStorage.create(shape, 0);
+        saturated.resetCounts(Integer.MAX_VALUE - 1);
+        MapStorage.retain(saturated);
+        results.add(saturated.isImmortal());
+    }
+    /// Pins a map holding a list and lends it, as a `for var` loop and a call in its body do: a retain copies it; a
+    /// replacement check passes for `null` and an unpinned map; every check of a pinned map and of a lent one
+    /// traps; then the pin stack unwinds each kind of entry, a counting protection of a map included; and each
+    /// check of the borrow checker on maps runs, passing and failing.
+    private static void warmUpMapPins(ColumnShape shape, ColumnShape elementShape, List<Object> results) {
+        var map = MapStorage.create(shape, 1);
+        insertWarmEntry(map, 0, elementShape);
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        MapStorage.requireReplaceable(null);
+        MapStorage.requireReplaceable(map);
+        pinStack.protect((MapStorage) null);
+        pinStack.protect(map);
+        pinStack.unwindTo(depth);
+        pinStack.pin(map);
+        var copy = requireNonNull(MapStorage.retain(map));
+        results.add(copy != map);
+        MapStorage.release(copy);
+        warmUpPinnedMapTraps(map, results);
+        pinStack.protect(map);
+        warmUpPinnedMapTraps(map, results);
+        try {
+            map.detach();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            pinStack.pin(map);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        pinStack.unwindTo(depth);
+        results.add(pinStack.depth());
+        warmUpMapBorrowChecks(map, results);
+    }
+
+    /// Calls each check that traps for `map`, pinned or lent: each method that changes its length, and the
+    /// replacement check.
+    private static void warmUpPinnedMapTraps(MapStorage map, List<Object> results) {
+        try {
+            map.reserveEntry(0);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            map.removeEntry(-1);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            map.clear();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            MapStorage.requireReplaceable(map);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+    }
+
+    /// Runs each check of the borrow checker on `map` passing, then failing for a changed map and a released one,
+    /// which this releases.
+    private static void warmUpMapBorrowChecks(MapStorage map, List<Object> results) {
+        var version = BorrowChecks.read(map);
+        results.add(BorrowChecks.read((MapStorage) null));
+        BorrowChecks.check(map, version, 1, 1);
+        BorrowChecks.held(map, 1);
+        BorrowChecks.changed(map);
+        BorrowChecks.changed((MapStorage) null);
+        try {
+            BorrowChecks.check(map, version, 1, 1);
+        } catch (AssertionError changed) {
+            results.add(changed);
+        }
+        MapStorage.release(map);
+        try {
+            BorrowChecks.check(map, BorrowChecks.read(map), 1, 1);
+        } catch (AssertionError released) {
+            results.add(released);
+        }
+        try {
+            BorrowChecks.held(map, 1);
+        } catch (AssertionError released) {
+            results.add(released);
+        }
     }
 
     /// Calls each accessor of the return registers, and clears their references as a host entry does on a trap; then
@@ -662,6 +1364,7 @@ final class RuntimeWarmUp {
         var trap = JavaBoundary.trap(exception);
         results.add(trap);
         results.add(JavaBoundary.trap(trap));
+        results.add(Overflows.trap(new StackOverflowError()));
         results.add(JavaBoundary.messageOf(exception));
         results.add(JavaBoundary.messageOf(new IllegalArgumentException()));
         var mapping = new ExceptionMapping(List.of(IllegalStateException.class));
@@ -777,6 +1480,10 @@ final class RuntimeWarmUp {
         results.add(TextForms.of(1));
         results.add(TextForms.of(1f / 2));
         results.add(TextForms.of(true));
+        results.add(TextForms.quoted(null));
+        results.add(TextForms.quoted("a\"\\\n\u0001\u007F"));
+        results.add(TextForms.list(new String[] {"1", "2"}));
+        results.add(TextForms.map(new String[] {"1"}, new String[] {"2"}));
         results.add(Strings.concat("a", "b"));
         results.add(Strings.equalsNullable(null, null));
         results.add(Strings.equalsNullable(null, "a"));
@@ -795,6 +1502,7 @@ final class RuntimeWarmUp {
         warmUpCells(results);
         warmUpRegisters(results);
         warmUpRandom(results);
+        warmUpStorages(results);
         results.add(runGeneratedCode(results));
         try {
             results.add(IntegerArithmetic.divide(1, 0));

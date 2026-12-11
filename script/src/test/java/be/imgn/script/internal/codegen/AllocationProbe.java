@@ -1,6 +1,7 @@
 package be.imgn.script.internal.codegen;
 
 import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.testsuite.fixtures.Position;
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.function.IntConsumer;
+import java.util.function.IntUnaryOperator;
 import java.util.function.LongUnaryOperator;
 
 /// Runs in a JVM of its own, started by [NoAllocationTest], and writes what warmed-up script code allocates on the
@@ -19,17 +21,20 @@ import java.util.function.LongUnaryOperator;
 /// a JVM of its own because the module of the tests does not read `jdk.management`, which the class path of the
 /// child does, and so that the test can choose the child's options (plan refinement 9).
 ///
-/// It writes to the file its argument names three lines of the form `name=bytes`, each the minimum of [#RUNS]
-/// measured runs after [#WARM_UP_CALLS] calls of the same code: [#STEP] for [#MEASURED_CALLS] calls of the exported
-/// function `step`, whose struct, sum type, `Option` and `Result` values live in locals and registers; [#CROSSING]
-/// for one call of the exported function `keepAll`, which passes [#MEASURED_CALLS] new `vec3`s to [AllocationSink]
-/// as [Position]s; and [#JAVA] for a Java loop passing as many new [Position]s to the same sink, the reference for
-/// the size of a record.
+/// It writes to the file its argument names four lines of the form `name=bytes`, each the minimum of [#RUNS]
+/// measured runs after [#WARM_UP_CALLS] calls of the same code: [#STEP] for [#MEASURED_CALLS] calls of the
+/// exported function `step`, whose struct, sum type, `Option` and `Result` values live in locals and registers;
+/// [#CROSSING] for one call of the exported function `keepAll`, which passes [#MEASURED_CALLS] new `vec3`s to
+/// [AllocationSink] as [Position]s; [#JAVA] for a Java loop passing as many new [Position]s to the same sink, the
+/// reference for the size of a record; and [#COLLECTIONS] for [#MEASURED_CALLS] calls of the exported function
+/// `collections`, whose collection code allocates nothing once its lists and maps have their capacity
+/// (milestone 5 design 2.5).
 public final class AllocationProbe {
 
     static final String STEP = "step";
     static final String CROSSING = "crossing";
     static final String JAVA = "java";
+    static final String COLLECTIONS = "collections";
 
     /// How many calls of the code each measured run makes.
     static final int MEASURED_CALLS = 100_000;
@@ -37,6 +42,9 @@ public final class AllocationProbe {
     private static final int WARM_UP_CALLS = 200_000;
 
     private static final int RUNS = 3;
+
+    /// The length of the host array `speeds`, which `collections` iterates.
+    private static final int SPEEDS = 4;
 
     /// `step` runs vector arithmetic (`normalized` through `VectorMath` and its registers), returns a struct, builds
     /// and matches a sum type, returns an `Option` and matches it, and matches a mapped call on its `Ok` path; its
@@ -68,6 +76,40 @@ public final class AllocationProbe {
                 let level = match Gauge.level("12") { Ok(v) => v, Err(_) => 0 };
                 return body.position.x + height(chosen(n)) + extra + f32(level);
             }
+            struct Unit { hp: i32, speed: f32, alive: bool }
+            enum Order { Hold, Move(f32), Attack { target: i32 } }
+            struct Cell { x: i32, y: i32 }
+            var units = [Unit { hp: 3, speed: 1.0, alive: true }, Unit { hp: 1, speed: 0.5, alive: false }];
+            var orders = [Order.Hold, Order.Move(1.5), Order.Attack { target: 2 }];
+            var byId = [1: 10, 2: 20, 3: 30];
+            var byName = ["a": 1, "b": 2];
+            var byCell = [Cell { x: 1, y: 2 }: 0.5];
+            var pool = [1, 2, 3, 4];
+            fn total(values: List<Unit>) -> i32 {
+                var sum = 0;
+                for unit in values { sum += unit.hp; }
+                return sum;
+            }
+            export fn collections(n: i32) -> i32 {
+                var sum = units[n % 2].hp;
+                units[(n + 1) % 2].hp = n % 7;
+                orders[n % 3] = if n % 2 == 0 { Order.Move(f32(n)) } else { Order.Attack { target: n } };
+                sum += match orders[(n + 1) % 3] { Order.Attack { target } => target, Order.Move(x) => i32(x), _ => 0 };
+                for var unit in units { unit.alive = unit.hp > 0; sum += total(units); }
+                for var a in units { for b in units { a.speed += b.speed * 0.5; } }
+                for unit in units { sum += unit.hp; }
+                for i, cell in pool { sum += cell * i; }
+                for var speed in speeds { speed *= 0.5; }
+                sum += match units.get(n % 3) { Some(unit) => unit.hp, None => 0 };
+                sum += match byId.get(n % 4) { Some(v) => v, None => 0 } + byName["a"];
+                byId[1 + n % 3] += 1;
+                byName["b"] = n;
+                byCell[Cell { x: 1, y: 2 }] += 1.0;
+                if byCell.contains(Cell { x: n, y: 2 }) { sum += 1; }
+                let last = pool.swapRemove(n % 4);
+                pool.add(last);
+                return sum;
+            }
             export fn keepAll(count: i32) {
                 var index = 0;
                 while index < count {
@@ -84,11 +126,14 @@ public final class AllocationProbe {
                 .mapRecord(Position.class, "vec3")
                 .declareClass(AllocationSink.class)
                 .declareClass(Gauge.class, gauge -> gauge.mapException("level", NumberFormatException.class))
+                .declareHostArray("speeds", ScriptType.F32)
                 .build()
                 .newVm(_ -> {});
+        vm.hostArray("speeds").bind(SPEEDS, new float[SPEEDS]);
         vm.load(Source.of("allocation.script", MODULE));
         var step = vm.function("allocation", "step", Step.class);
         var keepAll = vm.function("allocation", "keepAll", IntConsumer.class);
+        var collections = vm.function("allocation", "collections", IntUnaryOperator.class);
         var allocated = allocatedBytesCounter();
         var thread = Thread.currentThread().threadId();
 
@@ -96,11 +141,13 @@ public final class AllocationProbe {
         for (var call = 0; call < WARM_UP_CALLS; call++) {
             sum += step.apply(call);
             keepAll.accept(1);
+            sum += collections.applyAsInt(call);
             keepInJava(1);
         }
         var stepBytes = Long.MAX_VALUE;
         var crossingBytes = Long.MAX_VALUE;
         var javaBytes = Long.MAX_VALUE;
+        var collectionBytes = Long.MAX_VALUE;
         for (var run = 0; run < RUNS; run++) {
             var before = allocated.applyAsLong(thread);
             for (var call = 0; call < MEASURED_CALLS; call++) {
@@ -114,11 +161,17 @@ public final class AllocationProbe {
             stepBytes = Math.min(stepBytes, afterSteps - before);
             crossingBytes = Math.min(crossingBytes, afterCrossings - afterSteps);
             javaBytes = Math.min(javaBytes, afterJava - afterCrossings);
+            var beforeCollections = allocated.applyAsLong(thread);
+            for (var call = 0; call < MEASURED_CALLS; call++) {
+                sum += collections.applyAsInt(call);
+            }
+            collectionBytes = Math.min(collectionBytes, allocated.applyAsLong(thread) - beforeCollections);
         }
         var lines = new ArrayList<String>();
         lines.add(line(STEP, stepBytes));
         lines.add(line(CROSSING, crossingBytes));
         lines.add(line(JAVA, javaBytes));
+        lines.add(line(COLLECTIONS, collectionBytes));
         // Written so that the results of the calls have a use.
         lines.add(String.format(Locale.ROOT, "sum=%s kept=%s", sum, AllocationSink.kept()));
         Files.write(Path.of(arguments[0]), lines);

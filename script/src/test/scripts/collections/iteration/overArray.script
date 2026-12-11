@@ -1,0 +1,11 @@
+// A loop over an array visits each element in order.
+fn total(values: Array<f32>) -> f32 {
+    var sum = 0.0;
+    for value in values {
+        sum += value;
+    }
+    return sum;
+}
+
+let halves: Array<f32> = [0.5, 1.5, 2.0];
+print(total(halves)); // expect: 4.0

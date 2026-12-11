@@ -31,9 +31,9 @@ its own.
 The built-in type names `i32`, `f32`, `bool`, `string`, `vec2`, `vec3`, `vec4`, `quat`, `Option`, `Result`, `Array`,
 `List`, `Map`, `Subscription` and `Coroutine`, the built-in function `print`, the namespaces `math`, `random` and
 `events`, and the variants `Some`, `None`, `Ok` and `Err` are not keywords but **predeclared names**: no function,
-constant, variable, parameter, pattern binding, type or variant may be declared with one of them. `Array`, `List`,
-`Map`, `Subscription`, `Coroutine` and `events` are reserved for the milestones that bring their features (M5, M6, M10):
-using one before then is a compile error saying it is not supported yet.
+constant, variable, parameter, pattern binding, type or variant may be declared with one of them. *(M5)* `Array`, `List`
+and `Map` name the collection types (9). `Subscription`, `Coroutine` and `events` are reserved for the milestones that
+bring their features (M6, M10): using one before then is a compile error saying it is not supported yet.
 
 ### 3.3 Literals
 

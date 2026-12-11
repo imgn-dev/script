@@ -2,9 +2,13 @@ package be.imgn.script.internal.codegen;
 
 import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
+import be.imgn.script.internal.semantics.BoundCondition;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.BuiltinFunction;
+import be.imgn.script.internal.semantics.LoopTarget;
+import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -12,21 +16,33 @@ import java.util.IdentityHashMap;
 import java.util.List;
 
 /// An estimate of the code of lowered statements, never less than its real size (`docs/design/03-05-emitter.md`
-/// 3.5, milestone 4 design 7.11), in two parts: the bytes of code known to hold no jump, and the bytes of the rest.
+/// 3.5, milestone 4 design 7.11), in two parts: the bytes of code known to hold no jump, and the bytes of the
+/// rest.
 ///
-/// **Exact weights.** The code that scalar expansion multiplies is weighed by what it emits at most: the store of
-/// a local declaration, assignment or whole-value assignment, a cell write and a register write; and, as an operand
-/// of one of them or of another of the following, a literal, a local read, a cell read, a register read, an
-/// arithmetic operator, a comparison, the eager `&` of a compound equality, a conversion, a call of a script or
-/// host function, and a block value. Those parents emit nothing for an operand besides its own code, so these
-/// weights hold no slack for them. Each is measured on real classes, with `wide` local accesses and `ldc_w`
-/// constants (`ModuleSizeCheckTest`), and none of this code holds a jump but a comparison's, counted with the
-/// rest. A block statement emits nothing itself.
+/// **Exact weights.** The code that scalar expansion and collection lowering multiply is weighed by what it
+/// emits at most. As statements: the store of a local declaration, assignment or whole-value assignment, a cell
+/// write, a register write, an expression statement, a column write, the release of what a jump leaves (the
+/// counted slots it really leaves: its loop's for a `break` or `continue`, the whole pool for a `return`), an
+/// `if`, a lowered `while` or collection loop besides its body, and the jumps. As an operand of one of them or
+/// of another of the following: a literal, a local read, a cell read, a register read, an arithmetic operator,
+/// a comparison, the eager `&` of a compound equality, a conversion, a call of a script or host function, a
+/// block value, a `print`, a call of a built-in that takes no array, a call of a runtime member or a collection
+/// helper, an empty or a new storage, and a column read. Those parents emit nothing for an operand besides its
+/// own code, so these weights hold no slack for them. A column read or write that loads a column its loop
+/// hoisted is weighed so, its storage unloaded, as the innermost loop over that storage decides. Each is
+/// measured on real classes (`ModuleSizeCheckTest`). A block statement emits nothing itself. The code that
+/// holds jumps, a comparison's, the overflow handler of `$equals$n`, and that of the statements with jumps, is
+/// counted with the rest.
+///
+/// **Local accesses.** In a method whose slots, as the code generator allocates them, all fit in a one-byte
+/// index, a local access is at most two bytes; otherwise, or when the slots are not known, it is a `wide` one
+/// of four.
 ///
 /// **Generic weights.** Every other node, and any of the above as the operand of another parent, counts as
 /// [#BYTES_PER_NODE] bytes, more than any node emits, plus the allowances of the nodes whose code depends on a
-/// layout or a call; a parent such as an `if` arm, the array of a long interpolation or a call's argument list
-/// emits some code per operand that its operands' slack covers. A lowered `match` is weighed by its decision tree.
+/// layout or a call; a parent such as an `if` value's arm, the array of a long interpolation or a call's
+/// argument list emits some code per operand that its operands' slack covers. A lowered `match` is weighed by
+/// its decision tree.
 ///
 /// **Jumps.** The weights count every jump as its short form, three bytes. They bound the real code when the
 /// method holds at most 32767 bytes, since then no jump offset can overflow. Beyond that, the Class-File API
@@ -85,6 +101,9 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// `checkcast`, nine bytes.
     private static final int CELL_READ_BYTES = 9;
 
+    /// The read of a linkage entry used as it is, such as a host array's storage: its `ldc_w`, three bytes.
+    private static final int LINKAGE_READ_BYTES = 3;
+
     /// The store of one scalar in a cell by a whole-value assignment: the cell's `ldc_w` before the source and the
     /// `invokevirtual` of its setter after it, six bytes.
     private static final int CELL_WRITE_BYTES = 6;
@@ -114,6 +133,32 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// call too (`new`, `dup`, `invokespecial`, the jump over its handler and the handler: 14 bytes), its
     /// components nodes of their own, so that each component weighs 16 bytes (milestone 4 design 7.11).
     private static final int JAVA_CALL_ALLOWANCE = 16;
+
+    /// The load or the store of a local in a method of at most [#NARROW_LOCAL_SLOTS] slots: the instruction and
+    /// a one-byte index, or a one-byte `aload_<n>` and the like.
+    private static final int NARROW_LOCAL_ACCESS_BYTES = 2;
+
+    /// The most local slots a method can have for every slot to fit in an instruction's one-byte index.
+    private static final int NARROW_LOCAL_SLOTS = 256;
+
+    /// An `iinc` of a local: `wide`, the instruction, a two-byte index and a two-byte increment.
+    private static final int WIDE_INCREMENT_BYTES = 6;
+
+    /// An `iinc` of a local with a one-byte index and a one-byte increment.
+    private static final int NARROW_INCREMENT_BYTES = 3;
+
+    /// An `invokestatic` or an `invokevirtual`.
+    private static final int INVOKE_BYTES = 3;
+
+    /// An array load or store, a `pop` or a `pop2`, an `athrow`, a value's `return`: one instruction of one
+    /// byte.
+    private static final int ONE_BYTE = 1;
+
+    /// The mask of a tag read from a column: `sipush 255`, `iand`.
+    private static final int TAG_MASK_BYTES = 4;
+
+    /// A `checkcast`.
+    private static final int CHECKCAST_BYTES = 3;
 
     /// The bytes a materialised call (milestone 4 design 7.8) emits besides its call's, whose allowance covers the
     /// normal path's jump to the join and the trap: the test of the mapping in its handler (`dup`, `ldc_w`, `swap`,
@@ -188,15 +233,32 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// `checkcast` (three).
     private static final int BINDING_SCALAR_BYTES = 11;
 
+    /// The bytes of each counted scalar a leaf binds besides [#BINDING_SCALAR_BYTES]: the `invokestatic` of its
+    /// retain (three).
+    private static final int COUNTED_BINDING_BYTES = 3;
+
+    /// The bytes of each counted scalar a guarded leaf binds, released when its guard is `false`: its load and its
+    /// store (four bytes each with `wide`) and the `invokestatic` of the release (three).
+    private static final int GUARD_RELEASE_BYTES = 11;
+
     /// The bytes of an arm whose guard several leaves share besides its jumps: the load of the continuation index
     /// and its `tableswitch`, at most 20 bytes besides its entries (four bytes each, counted with the leaves).
     private static final int SHARED_GUARD_BYTES = 24;
 
-    /// Returns the estimate of the code of `statement`.
+    /// Returns the estimate of the code of `statement`, in a method whose local slots are not known: every
+    /// local access is taken as wide.
     static CodeSizeEstimate of(BoundStatement statement) {
-        var weigher = new Weigher();
+        return of(statement, Long.MAX_VALUE);
+    }
+
+    /// Returns the estimate of the code of `statement`, in a method that uses at most `localSlots` local slots:
+    /// when they all fit in a one-byte index, no local access is wide.
+    static CodeSizeEstimate of(BoundStatement statement, long localSlots) {
+        var pool = CleanupHandlerEmitter.countedLocalsOf(statement).size();
+        var weigher = new Weigher(localSlots <= NARROW_LOCAL_SLOTS, pool);
         new BoundTreeWalker(weigher::weighStatement, weigher::weighExpression).walk(statement);
-        return new CodeSizeEstimate(Math.toIntExact(weigher.jumpFreeBytes), Math.toIntExact(weigher.otherBytes));
+        return new CodeSizeEstimate(
+                Math.toIntExact(weigher.jumpFreeBytes + weigher.poolBytes()), Math.toIntExact(weigher.otherBytes));
     }
 
     /// Returns the estimate of this code followed by `other`'s.
@@ -280,9 +342,12 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             case DecisionTree.StringSwitch stringSwitch ->
                 STRING_SWITCH_BYTES + STRING_CASE_BYTES * stringSwitch.cases().size();
             case DecisionTree.StringRangeTest _ -> STRING_RANGE_TEST_BYTES;
-            case DecisionTree.Leaf leaf -> JUMP_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
+            case DecisionTree.Leaf leaf -> JUMP_BYTES + bindingBytes(match, leaf.arm());
             case DecisionTree.GuardLeaf leaf ->
-                GUARD_LEAF_BYTES + TAG_ENTRY_BYTES + BINDING_SCALAR_BYTES * bindingScalars(match, leaf.arm());
+                GUARD_LEAF_BYTES
+                        + TAG_ENTRY_BYTES
+                        + bindingBytes(match, leaf.arm())
+                        + GUARD_RELEASE_BYTES * countedBindingScalars(match, leaf.arm());
             case DecisionTree.Fail _ -> JUMP_BYTES;
             default -> TREE_TEST_BYTES;
         };
@@ -323,6 +388,26 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         return (lowIsCompared ? 1 : 0) + (highIsCompared ? 1 : 0);
     }
 
+    /// Returns the bytes of the stores of the bindings of arm `arm` of `match`, with the retains of the counted
+    /// ones.
+    private static int bindingBytes(BoundStatement.LoweredMatch match, int arm) {
+        return BINDING_SCALAR_BYTES * bindingScalars(match, arm)
+                + COUNTED_BINDING_BYTES * countedBindingScalars(match, arm);
+    }
+
+    /// Returns the number of counted scalars that arm `arm` of `match` binds.
+    private static int countedBindingScalars(BoundStatement.LoweredMatch match, int arm) {
+        var count = 0;
+        for (var binding : match.arms().get(arm).bindings()) {
+            for (var scalar : binding.scalars()) {
+                if (scalar.isCounted()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
     /// Returns the number of scalars the bindings of arm `arm` of `match` hold.
     private static int bindingScalars(BoundStatement.LoweredMatch match, int arm) {
         var count = 0;
@@ -332,46 +417,205 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         return count;
     }
 
-    /// Adds up the weights of the nodes of a tree, visited by a [BoundTreeWalker] in prefix order: a node weighed
-    /// exactly as an operand of its parent is weighed when its parent is, and skipped when the walker reaches it,
-    /// as many times as it was weighed so.
+    /// Adds up the weights of the nodes of a tree, visited by a [BoundTreeWalker] in prefix order: a node
+    /// weighed exactly as an operand of its parent is weighed when its parent is, and skipped when the walker
+    /// reaches it, as many times as it was weighed so.
     private static final class Weigher {
 
         /// The weight of a node whose code [#exactBytes(BoundExpression)] does not know.
         private static final int NOT_EXACT = -1;
 
+        /// The bytes of the load or the store of a local: narrow when every slot of the method fits in a
+        /// one-byte index, wide otherwise.
+        private final int localBytes;
+
+        /// The bytes of the `iinc` of a collection loop's index.
+        private final int incrementBytes;
+
+        /// The counted slots of the method's pool.
+        private final int pool;
+
         private long jumpFreeBytes;
         private long otherBytes;
 
-        /// The operands weighed exactly with their parent that the walker has yet to reach, each counted once per
-        /// time it was weighed: lowering may use one node in several places, and the emitter emits each.
+        /// The operands weighed exactly with their parent that the walker has yet to reach, each counted once
+        /// per time it was weighed: lowering may use one node in several places, and the emitter emits each.
         private final IdentityHashMap<BoundExpression, Integer> weighed = new IdentityHashMap<>();
+
+        /// Whether each read or write of a column of a collection loop's storage in the loop's body loads the
+        /// column the loop hoisted, recorded when the walker reaches the loop, before its body: so the
+        /// innermost loop over a storage decides, as when the code is emitted. A read or write that is absent
+        /// fetches its column. Only looked up, never iterated.
+        private final IdentityHashMap<Object, Boolean> hoisted = new IdentityHashMap<>();
+
+        /// The counted slots a `break` or `continue` of each loop releases, recorded when the walker reaches
+        /// the loop, before its jumps. Only looked up, never iterated.
+        private final IdentityHashMap<LoopTarget, Integer> releasedByJumps = new IdentityHashMap<>();
+
+        Weigher(boolean narrowLocals, int pool) {
+            this.localBytes = narrowLocals ? NARROW_LOCAL_ACCESS_BYTES : LOCAL_ACCESS_BYTES;
+            this.incrementBytes = narrowLocals ? NARROW_INCREMENT_BYTES : WIDE_INCREMENT_BYTES;
+            this.pool = pool;
+        }
+
+        /// Returns the bytes of the pool of counted slots (milestone 5 design 5.4 rule 6): the prologue that
+        /// sets each to `null` (`aconst_null`, `astore`), and the cleanup handler that releases each (`aload`,
+        /// `invokestatic`, `pop`) and rethrows.
+        long poolBytes() {
+            if (pool == 0) {
+                return 0;
+            }
+            var perSlot = SMALL_CONSTANT_BYTES + localBytes + localBytes + INVOKE_BYTES + ONE_BYTE;
+            return (long) pool * perSlot + ONE_BYTE;
+        }
 
         void weighStatement(BoundStatement statement) {
             switch (statement) {
                 case BoundStatement.VariableDeclaration declaration -> {
-                    jumpFreeBytes += LOCAL_ACCESS_BYTES;
+                    jumpFreeBytes += localBytes;
                     weighOperand(declaration.initializer());
                 }
                 case BoundStatement.Assignment assignment -> {
-                    jumpFreeBytes += LOCAL_ACCESS_BYTES;
+                    jumpFreeBytes += localBytes;
                     weighOperand(assignment.value());
                 }
-                case BoundStatement.ScalarAssignment assignment -> {
-                    for (var target : assignment.targets()) {
-                        jumpFreeBytes +=
-                                target instanceof ScalarPlace.LocalPlace ? LOCAL_ACCESS_BYTES : CELL_WRITE_BYTES;
-                    }
-                    assignment.sources().forEach(this::weighOperand);
-                }
+                case BoundStatement.ScalarAssignment assignment -> weighScalarAssignment(assignment);
                 case BoundStatement.RegisterWrite write -> {
                     jumpFreeBytes += REGISTER_WRITE_BYTES;
                     weighOperand(write.value());
                 }
+                case BoundStatement.ExpressionStatement expressionStatement -> {
+                    // The `pop` or `pop2` of its value, if it has one.
+                    jumpFreeBytes += ONE_BYTE;
+                    weighOperand(expressionStatement.expression());
+                }
+                case BoundStatement.ColumnWrite write -> weighColumnWrite(write);
                 case BoundStatement.BlockStatement _ -> {
                     // A block emits nothing itself: its slots and the scope of its locals are bookkeeping.
                 }
+                case BoundStatement.ExitCleanup cleanup -> weighExitCleanup(cleanup);
+                case BoundStatement.If ifStatement -> weighIf(ifStatement);
+                case BoundStatement.Looping looping -> weighLooping(looping);
+                case BoundStatement.Jump jump -> weighJump(jump);
                 default -> otherBytes += genericBytes(statement);
+            }
+        }
+
+        private void weighScalarAssignment(BoundStatement.ScalarAssignment assignment) {
+            for (var target : assignment.targets()) {
+                jumpFreeBytes += target instanceof ScalarPlace.LocalPlace ? localBytes : CELL_WRITE_BYTES;
+            }
+            assignment.sources().forEach(this::weighOperand);
+        }
+
+        /// Weighs the write of one scalar of an element: the column, hoisted or fetched by its accessor, the
+        /// index and the value, then the array store.
+        private void weighColumnWrite(BoundStatement.ColumnWrite write) {
+            var isHoisted = hoisted.getOrDefault(write, false);
+            jumpFreeBytes += columnBytes(write.column(), isHoisted) + ONE_BYTE;
+            var pending = new ArrayDeque<BoundExpression>();
+            pending.push(write.value());
+            pending.push(write.index());
+            pushStorage(write.storage(), isHoisted ? 0 : 1, pending);
+            weighOperands(pending);
+        }
+
+        /// Weighs what a jump releases (milestone 5 design 5.4 rule 4): each counted slot it leaves (`aload`,
+        /// `invokestatic`, `astore`), those its loop declares for a `break` or a `continue` and the whole pool
+        /// for a `return`, then the unwinding of the pin stack (its linkage constant, `iload`,
+        /// `invokevirtual`), which it emits when an operation it leaves recorded a depth.
+        private void weighExitCleanup(BoundStatement.ExitCleanup cleanup) {
+            var target = cleanup.target();
+            var released = target == null ? pool : releasedByJumps.getOrDefault(target, pool);
+            var unwind = LINKAGE_READ_BYTES + localBytes + INVOKE_BYTES;
+            jumpFreeBytes += (long) released * (localBytes + INVOKE_BYTES + localBytes) + unwind;
+        }
+
+        /// Weighs an `if` statement: each arm's condition, then its `ifeq` and the `goto` after its block.
+        private void weighIf(BoundStatement.If ifStatement) {
+            for (var arm : ifStatement.arms()) {
+                otherBytes += JUMP_BYTES + JUMP_BYTES;
+                if (arm.condition() instanceof BoundCondition.BooleanCondition condition) {
+                    weighOperand(condition.head());
+                }
+            }
+        }
+
+        /// Weighs a loop besides its body, and records what its jumps release.
+        private void weighLooping(BoundStatement.Looping looping) {
+            releasedByJumps.put(
+                    looping.target(),
+                    CleanupHandlerEmitter.countedLocalsLeftBy(looping).size());
+            switch (looping) {
+                case BoundStatement.Loop loop -> {
+                    // The `ifeq` after its condition, if it has one, and the `goto` back to it.
+                    otherBytes += JUMP_BYTES + JUMP_BYTES;
+                    var condition = loop.condition();
+                    if (condition != null) {
+                        weighOperand(condition);
+                    }
+                }
+                case BoundStatement.CollectionLoop loop -> weighCollectionLoop(loop);
+                default -> otherBytes += genericBytes(looping);
+            }
+        }
+
+        /// Weighs what a collection loop (milestone 5 design 5.2) emits besides its body: the read of the
+        /// length (`aload`, `invokevirtual`, `istore`), the start of the index (`iconst_0`, `istore`), the
+        /// fetch of each column it hoists (`aload`, the column's number, `invokevirtual`, `astore`) and for a
+        /// map of its `removed` array; then, with jumps, the test at its head (two `iload`s, `if_icmpge`), for
+        /// a map the test that skips a removed entry (`aload`, `iload`, `baload`, `ifne`), and the increment
+        /// and the jump back (`iinc`, `goto`). Records which column reads and writes of its body load the
+        /// hoisted columns.
+        private void weighCollectionLoop(BoundStatement.CollectionLoop loop) {
+            var columns = CollectionLoopEmitter.hoistedColumns(loop);
+            var fetch = localBytes + INVOKE_BYTES + localBytes;
+            jumpFreeBytes += fetch + SMALL_CONSTANT_BYTES + localBytes;
+            for (var column : columns) {
+                jumpFreeBytes += fetch + constantBytes(column.number());
+            }
+            otherBytes += localBytes + localBytes + JUMP_BYTES + incrementBytes + JUMP_BYTES;
+            if (loop.storage().type() instanceof MapType) {
+                jumpFreeBytes += fetch;
+                otherBytes += localBytes + localBytes + ONE_BYTE + JUMP_BYTES;
+            }
+            new BoundTreeWalker(
+                            statement -> {
+                                if (statement instanceof BoundStatement.ColumnWrite write) {
+                                    recordHoisting(loop, columns, write, write.storage(), write.column());
+                                }
+                            },
+                            expression -> {
+                                if (expression instanceof BoundExpression.ColumnRead read) {
+                                    recordHoisting(loop, columns, read, read.storage(), read.column());
+                                }
+                            })
+                    .walk(new BoundStatement.BlockStatement(loop.body()));
+        }
+
+        /// Records whether `use`, a read or write of `column` of `storage`, loads a column `loop` hoists, if
+        /// `storage` is the loop's.
+        private void recordHoisting(
+                BoundStatement.CollectionLoop loop,
+                List<BoundExpression.ColumnAccess> columns,
+                Object use,
+                BoundExpression storage,
+                BoundExpression.ColumnAccess column) {
+            if (storage instanceof BoundExpression.LocalRead read && read.variable() == loop.storage()) {
+                hoisted.put(use, columns.contains(column));
+            }
+        }
+
+        private void weighJump(BoundStatement.Jump jump) {
+            switch (jump) {
+                case BoundStatement.Return returnStatement -> {
+                    jumpFreeBytes += ONE_BYTE;
+                    var value = returnStatement.value();
+                    if (value != null) {
+                        weighOperand(value);
+                    }
+                }
+                case BoundStatement.Break _, BoundStatement.Continue _ -> otherBytes += JUMP_BYTES;
             }
         }
 
@@ -394,38 +638,32 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             weighOperands(pending);
         }
 
-        /// Weighs exactly each of `pending` whose kind's code is known, and its operands in turn, with a stack of
-        /// its own rather than by recursion: the walker already recurses as deep as the tree.
+        /// Weighs exactly each of `pending` whose kind's code is known, and its operands in turn, with a stack
+        /// of its own rather than by recursion: the walker already recurses as deep as the tree.
         private void weighOperands(Deque<BoundExpression> pending) {
             while (!pending.isEmpty()) {
                 var operand = pending.pop();
                 var bytes = exactBytes(operand);
-                var comparison = bytes == NOT_EXACT
-                        && operand instanceof BoundExpression.Binary binary
-                        && ComparisonEmitter.handles(binary.operator());
-                if (bytes != NOT_EXACT || comparison) {
+                if (bytes != NOT_EXACT) {
                     weighed.merge(operand, 1, Integer::sum);
-                    if (comparison) {
-                        // Its code holds jumps, which may grow long.
-                        otherBytes += COMPARISON_BYTES;
-                    } else {
-                        jumpFreeBytes += bytes;
-                    }
+                    jumpFreeBytes += bytes;
+                    otherBytes += jumpBytes(operand);
                     pushOperands(operand, pending);
                 }
             }
         }
 
-        /// Returns whether `binary` is a comparison or the eager `&` of a compound equality, which emit nothing for
-        /// their operands besides their own code.
+        /// Returns whether `binary` is a comparison or the eager `&` of a compound equality, which emit nothing
+        /// for their operands besides their own code.
         private static boolean isComparisonOrEagerAnd(BoundExpression.Binary binary) {
             return ComparisonEmitter.handles(binary.operator())
                     || binary.operator() == BoundBinaryOperator.BOOL_EAGER_AND;
         }
 
-        /// Pushes the operands of `expression` if it emits no code for them but their own: an arithmetic operator, a
-        /// conversion, a call of a script or host function, or the value of a block value.
-        private static void pushOperands(BoundExpression expression, Deque<BoundExpression> pending) {
+        /// Pushes the operands of `expression` if it emits no code for them but their own: an arithmetic
+        /// operator, a conversion, a call of a script or host function, the value of a block value, or a
+        /// lowered collection node. The storage of a column read is pushed as many times as it is emitted.
+        private void pushOperands(BoundExpression expression, Deque<BoundExpression> pending) {
             switch (expression) {
                 case BoundExpression.Binary binary
                 when ArithmeticEmitter.handles(binary.operator()) || isComparisonOrEagerAnd(binary) -> {
@@ -434,12 +672,57 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
                 }
                 case BoundExpression.Unary unary -> pending.push(unary.operand());
                 case BoundExpression.Conversion conversion -> pending.push(conversion.operand());
-                case BoundExpression.Call call -> pushAll(call.arguments(), pending);
-                case BoundExpression.HostFunctionCall call -> pushAll(call.arguments(), pending);
+                case BoundExpression.Invocation invocation -> pushArguments(invocation, pending);
                 case BoundExpression.BlockValue block -> pushValue(block, pending);
+                case BoundExpression.Lowered lowered -> pushLoweredOperands(lowered, pending);
                 default -> {
                     // Other parents are weighed generically, and so are their operands.
                 }
+            }
+        }
+
+        /// Pushes the arguments of `invocation` if it is a call of a script or host function, a `print` or a
+        /// call of a built-in that takes no array.
+        private static void pushArguments(BoundExpression.Invocation invocation, Deque<BoundExpression> pending) {
+            switch (invocation) {
+                case BoundExpression.Call call -> pushAll(call.arguments(), pending);
+                case BoundExpression.HostFunctionCall call -> pushAll(call.arguments(), pending);
+                case BoundExpression.Print print -> pending.push(print.argument());
+                case BoundExpression.BuiltinCall call
+                when !(call.function().compilation() instanceof BuiltinFunction.ArrayHelper) ->
+                    pushAll(call.arguments(), pending);
+                default -> {
+                    // Its arguments are weighed generically.
+                }
+            }
+        }
+
+        /// Pushes the operands of `lowered` if it is a call of a runtime member or a collection helper, a new
+        /// storage or a column read, whose storage is pushed as many times as it is emitted.
+        private void pushLoweredOperands(BoundExpression.Lowered lowered, Deque<BoundExpression> pending) {
+            switch (lowered) {
+                case BoundExpression.RuntimeCall call -> pushAll(call.operands(), pending);
+                case BoundExpression.HelperCall call -> pushAll(call.operands(), pending);
+                case BoundExpression.NewStorage storage -> pending.push(storage.length());
+                case BoundExpression.ColumnRead read -> {
+                    pending.push(read.index());
+                    var fetches = hoisted.getOrDefault(read, false) ? 0 : 1;
+                    pushStorage(read.storage(), fetches + (read.checksIndex() ? 1 : 0), pending);
+                }
+                default -> {
+                    // Its operands, if any, are weighed generically.
+                }
+            }
+        }
+
+        /// Pushes `storage` `times` times; when it is emitted no time, the read of a hoisted column without an
+        /// index check, it is weighed as emitting nothing, which only a local read can be.
+        private void pushStorage(BoundExpression storage, int times, Deque<BoundExpression> pending) {
+            if (times == 0) {
+                weighed.merge(storage, 1, Integer::sum);
+            }
+            for (var time = 0; time < times; time++) {
+                pending.push(storage);
             }
         }
 
@@ -456,23 +739,107 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             }
         }
 
-        /// Returns the most bytes `expression` itself emits, or [#NOT_EXACT] for a kind weighed generically.
-        private static int exactBytes(BoundExpression expression) {
+        /// Returns the most bytes holding no jump that `expression` itself emits, or [#NOT_EXACT] for a kind
+        /// weighed generically.
+        private int exactBytes(BoundExpression expression) {
             return switch (expression) {
                 case BoundExpression.Literal literal -> literalBytes(literal);
-                case BoundExpression.LocalRead _ -> LOCAL_ACCESS_BYTES;
-                case BoundExpression.ModuleVariableRead _,
-                        BoundExpression.GlobalVariableRead _,
-                        BoundExpression.GlobalScalarRead _ -> CELL_READ_BYTES;
-                case BoundExpression.RegisterRead _ -> REGISTER_READ_BYTES;
-                case BoundExpression.Binary binary
-                when ArithmeticEmitter.handles(binary.operator())
-                        || binary.operator() == BoundBinaryOperator.BOOL_EAGER_AND -> OPERATOR_BYTES;
+                case BoundExpression.LocalRead _ -> localBytes;
+                case BoundExpression.ModuleVariableRead _, BoundExpression.GlobalVariableRead _ -> CELL_READ_BYTES;
+                case BoundExpression.HostArrayRead _ -> LINKAGE_READ_BYTES;
+                case BoundExpression.Binary binary -> binaryBytes(binary);
                 case BoundExpression.Unary _, BoundExpression.Conversion _ -> OPERATOR_BYTES;
-                case BoundExpression.Call _, BoundExpression.HostFunctionCall _ -> CALL_BYTES;
+                case BoundExpression.Invocation invocation -> invocationBytes(invocation);
                 case BoundExpression.BlockValue _ -> BLOCK_VALUE_BYTES;
+                case BoundExpression.Lowered lowered -> loweredBytes(lowered);
                 default -> NOT_EXACT;
             };
+        }
+
+        /// Returns the bytes holding no jump that `binary` itself emits: an arithmetic operator's or the eager
+        /// `&`'s, none for a comparison, whose code holds jumps; [#NOT_EXACT] for `&&` and `||`.
+        private static int binaryBytes(BoundExpression.Binary binary) {
+            if (ArithmeticEmitter.handles(binary.operator())
+                    || binary.operator() == BoundBinaryOperator.BOOL_EAGER_AND) {
+                return OPERATOR_BYTES;
+            }
+            return ComparisonEmitter.handles(binary.operator()) ? 0 : NOT_EXACT;
+        }
+
+        /// Returns the bytes `invocation` itself emits: a call of a script or host function, a `print` (the
+        /// VM's services, the conversion of its argument to text and the call) or a call of a built-in;
+        /// [#NOT_EXACT] for another kind.
+        private static int invocationBytes(BoundExpression.Invocation invocation) {
+            return switch (invocation) {
+                case BoundExpression.Call _, BoundExpression.HostFunctionCall _ -> CALL_BYTES;
+                case BoundExpression.Print _ -> LINKAGE_READ_BYTES + INVOKE_BYTES + INVOKE_BYTES;
+                case BoundExpression.BuiltinCall call -> builtinCallBytes(call);
+                default -> NOT_EXACT;
+            };
+        }
+
+        /// Returns the most bytes holding no jump that `lowered` itself emits, or [#NOT_EXACT] for a kind
+        /// weighed generically.
+        private int loweredBytes(BoundExpression.Lowered lowered) {
+            return switch (lowered) {
+                case BoundExpression.GlobalScalarRead _ -> CELL_READ_BYTES;
+                case BoundExpression.RegisterRead _ -> REGISTER_READ_BYTES;
+                case BoundExpression.EmptyStorage _ -> LINKAGE_READ_BYTES;
+                case BoundExpression.RuntimeCall call -> (call.onPinStack() ? LINKAGE_READ_BYTES : 0) + INVOKE_BYTES;
+                case BoundExpression.HelperCall call -> helperCallBytes(call);
+                case BoundExpression.NewStorage _ -> LINKAGE_READ_BYTES + INVOKE_BYTES;
+                case BoundExpression.ColumnRead read -> columnReadBytes(read);
+                default -> NOT_EXACT;
+            };
+        }
+
+        /// Returns the bytes holding jumps that `expression`, weighed exactly, emits: a comparison's, or the
+        /// `goto` over the overflow handler of a call of `$equals$n`.
+        private static int jumpBytes(BoundExpression expression) {
+            return switch (expression) {
+                case BoundExpression.Binary binary
+                when ComparisonEmitter.handles(binary.operator()) -> COMPARISON_BYTES;
+                case BoundExpression.HelperCall call
+                when call.helper() == BoundExpression.CollectionHelper.EQUALS -> JUMP_BYTES;
+                default -> 0;
+            };
+        }
+
+        /// Returns the bytes of the call of a collection helper: its `invokestatic`, and for `$equals$n` the
+        /// overflow handler besides its `goto`, an `invokestatic` and an `athrow`.
+        private static int helperCallBytes(BoundExpression.HelperCall call) {
+            var handler = call.helper() == BoundExpression.CollectionHelper.EQUALS ? INVOKE_BYTES + ONE_BYTE : 0;
+            return INVOKE_BYTES + handler;
+        }
+
+        /// Returns the bytes of the call of a built-in besides its arguments: what the helper takes first, the
+        /// registers or the generator, then its invoke instruction, or the instructions of one compiled inline,
+        /// at most three; [#NOT_EXACT] for one taking a `String[]` of its arguments.
+        private static int builtinCallBytes(BoundExpression.BuiltinCall call) {
+            return switch (call.function().compilation()) {
+                case BuiltinFunction.Helper _, BuiltinFunction.Inline _ -> INVOKE_BYTES;
+                case BuiltinFunction.GeneratorMethod _, BuiltinFunction.CompoundHelper _ ->
+                    LINKAGE_READ_BYTES + INVOKE_BYTES;
+                case BuiltinFunction.ArrayHelper _ -> NOT_EXACT;
+            };
+        }
+
+        /// Returns the bytes of a column read besides its operands: the column, the `invokevirtual` of the
+        /// index check if it has one, the array load, then a tag's mask or a reference's `checkcast`.
+        private int columnReadBytes(BoundExpression.ColumnRead read) {
+            var check = read.checksIndex() ? INVOKE_BYTES : 0;
+            var conversion = switch (read.column().kind()) {
+                case TAG -> TAG_MASK_BYTES;
+                case REFERENCE -> CHECKCAST_BYTES;
+                case BOOL, INT, FLOAT -> 0;
+            };
+            return columnBytes(read.column(), hoisted.getOrDefault(read, false)) + check + ONE_BYTE + conversion;
+        }
+
+        /// Returns the bytes of the push of `column` besides its storage: the load of the hoisted column, or
+        /// its number and the accessor's `invokevirtual`.
+        private int columnBytes(BoundExpression.ColumnAccess column, boolean isHoisted) {
+            return isHoisted ? localBytes : constantBytes(column.number()) + INVOKE_BYTES;
         }
 
         /// Returns the bytes the push of `literal` emits.
@@ -490,8 +857,8 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             return value >= SMALL_INT_MINIMUM && value <= SMALL_INT_MAXIMUM ? SMALL_CONSTANT_BYTES : CONSTANT_BYTES;
         }
 
-        /// Returns the bytes `CodeBuilder.loadConstant` emits for `value`: `fconst_<n>` for positive zero, one and
-        /// two.
+        /// Returns the bytes `CodeBuilder.loadConstant` emits for `value`: `fconst_<n>` for positive zero, one
+        /// and two.
         private static int constantBytes(float value) {
             var isSmall = Float.floatToRawIntBits(value) == 0 || value == 1.0f || value == 2.0f;
             return isSmall ? SMALL_CONSTANT_BYTES : CONSTANT_BYTES;

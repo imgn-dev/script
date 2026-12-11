@@ -1,0 +1,7 @@
+// A host array's elements can be changed, but not the array itself: neither assigned nor compound-assigned, nor
+// changed in length.
+// setup: hostarray weights: f32 = [1.0, 2.0]
+// setup: hostarray particles: Particle = []
+weights = [3.0]; // expect error E0286: 'weights' is a host array: its elements can be changed, but not the array itself
+particles = particles; // expect error E0286: 'particles' is a host array: its elements can be changed, but not the array itself
+weights += [1.0]; // expect error E0286: 'weights' is a host array: its elements can be changed, but not the array itself

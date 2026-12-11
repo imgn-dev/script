@@ -1,0 +1,15 @@
+// A trap inside a loop that protects the module variable it iterates: the cleanup handler unwinds the protection
+// and releases what the loop held, so the counts and the pin stack are exact after the trap (the runner checks
+// them).
+var items = [1, 2, 3];
+
+fn grow() {
+    items.add(0);
+}
+
+for item in items {
+    grow();
+    let held = [item];
+    // expect: -10
+    print(10 / (held[0] - 2)); // expect trap: integer division by zero
+}

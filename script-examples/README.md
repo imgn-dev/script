@@ -127,6 +127,43 @@ variables and never allocate.
 operations give the same bits on every machine, so the transcript does too. The test also checks that a `match` on a
 drone must cover both subclasses, and that a script cannot name a mapped record.
 
+## The particles example
+
+Fireworks burst over a courtyard: sparks fly, fall, bounce and land, leaving embers that fade. The host keeps the
+sparks as an engine written for speed does, one array per field, and a script moves them in place in those arrays,
+while it keeps its own data in lists and a map, which are values.
+
+- [`ParticlesExample`](src/main/java/be/imgn/script/examples/particles/ParticlesExample.java) is the host. It owns
+  the sparks as **columns**: `float[]` positions and velocities and a `boolean[]` of whether each spark flies. Its
+  engine declares the records [`Vector`](src/main/java/be/imgn/script/examples/particles/Vector.java) and
+  [`Spark`](src/main/java/be/imgn/script/examples/particles/Spark.java) as structs, then **declares a host array**
+  of `Spark` named `particles` (`Engine.Builder.declareHostArray`); its VM **binds** the host's arrays to it, one per
+  scalar of `Spark` in component order (`vm.hostArray("particles").bind(...)`). Scripts then read and write the
+  sparks in the host's own arrays: no spark is copied, no object is made per spark, and the host prints the
+  positions straight from its arrays.
+  - It defines the **host function** `emitter.spawn`, through the
+    [`Emitter`](src/main/java/be/imgn/script/examples/particles/Emitter.java) interface. No collection crosses
+    between scripts and Java, so a script hands a spark over as its scalars; the host writes them into a dead
+    spark's entry or after the last one, and raises the length scripts see with `HostArray.setLength`. A host array
+    cannot change while a script loop iterates it or a script has borrowed it: `setLength` and `bind` would throw,
+    so the script calls `emitter.spawn` outside any loop over `particles`.
+  - It calls the script's exported functions through its own interfaces: `burst` before some frames, `frame` once per
+    frame, `glowing` and `report`.
+- [`fireworks.script`](src/main/resources/particles/fireworks.script) is the show's logic:
+  - `fly` moves the sparks with `for var spark in particles`, whose alias `spark` writes each field of the element in
+    the host's columns (`spark.position.y += spark.velocity.y * seconds;`): a fast spark that hits the ground
+    bounces, a slow one lands and leaves an `Ember` in a script list;
+  - `burst` queues the sparks of a burst in a `List<Spark>` of the script's own, which `merge` hands to the host one
+    by one, then clears;
+  - `fade` cools the embers with `for var`, then removes the cold ones with a backward index loop and `swapRemove`,
+    which moves the last ember into the place it empties: going backward, the loop never skips the moved one;
+  - a `Map<string, i32>` counts the sparks spawned, lost, bounced and landed and the embers burnt out, updated in
+    place with `counters["bounced"] += 1`; `report` prints it as `["spawned": 13, ...]`, in insertion order.
+
+`ParticlesExampleTest` runs the example and compares the story with
+[`transcript.txt`](src/test/resources/be/imgn/script/examples/particles/transcript.txt), and checks that a script
+cannot assign the host array itself.
+
 ## Running an example
 
 From the repository's root:
@@ -139,12 +176,14 @@ java -cp script/target/classes:script-examples/target/classes be.imgn.script.exa
 The argument is the seed of the VM's random generator (42 without one): with the seed 1, Brom fails the persuasion
 check and the elder pays no bonus.
 
-The guards and turrets examples need JSpecify at run time (see the guards example), here from the local Maven
-repository:
+The guards, turrets and particles examples need JSpecify at run time (see the guards example), here from the local
+Maven repository:
 
 ```
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
     be.imgn.script.examples.guards.GuardsExample
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
     be.imgn.script.examples.turrets.TurretsExample
+java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
+    be.imgn.script.examples.particles.ParticlesExample
 ```

@@ -1,0 +1,16 @@
+// Lists and arrays of `i32` and `bool` are equal when they have the same length and equal elements in order.
+let list = [1, 2, 3];
+var other = [1, 2];
+other.add(3);
+print(list == other); // expect: true
+print(list != other); // expect: false
+print(list == [1, 2]); // expect: false
+print(list == [1, 2, 4]); // expect: false
+print(list == [3, 2, 1]); // expect: false
+let array: Array<i32> = [4, 5];
+print(array == [4, 5]); // expect: true
+print(array != [5, 4]); // expect: true
+print(list.toArray() == [1, 2, 3].toArray()); // expect: true
+let flags = [true, false];
+print(flags == [true, false]); // expect: true
+print(flags == [true, true]); // expect: false

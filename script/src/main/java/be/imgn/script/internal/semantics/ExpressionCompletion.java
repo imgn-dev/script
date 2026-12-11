@@ -18,6 +18,7 @@ public final class ExpressionCompletion {
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
+                    BoundExpression.HostArrayRead _,
                     BoundExpression.ErrorExpression _ -> true;
             case BoundExpression.Lowered lowered -> allCompleteNormally(Operands.of(lowered));
             case BoundExpression.Operation operation -> operationCompletesNormally(operation);
@@ -27,6 +28,7 @@ public final class ExpressionCompletion {
             case BoundExpression.IfValue ifValue -> ifCompletesNormally(ifValue.arms(), ifValue.elseBlock());
             case BoundExpression.MatchValue match -> matchCompletesNormally(match.scrutinee(), match.arms());
             case BoundExpression.Compound compound -> allCompleteNormally(Operands.of(compound));
+            case BoundExpression.CollectionExpression collection -> allCompleteNormally(Operands.of(collection));
         };
     }
 

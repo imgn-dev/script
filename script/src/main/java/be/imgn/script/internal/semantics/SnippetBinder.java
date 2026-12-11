@@ -100,6 +100,12 @@ final class SnippetBinder {
         if (value.type() == NullType.NULL) {
             // As for a variable without a written type: no nullable type is meant more than another.
             context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "state the snippet's result type");
+        } else if (holdsCollection(value.type())) {
+            // No collection crosses to the host (milestone 5 design 9).
+            context.report(
+                    DiagnosticCode.NOT_RETURNABLE_TO_HOST,
+                    value.span(),
+                    value.type().displayName());
         } else if (Layouts.isCompound(value.type())) {
             record = primaryRecordOf(value.type());
             if (record == null) {
@@ -110,6 +116,10 @@ final class SnippetBinder {
             }
         }
         return record;
+    }
+
+    private boolean holdsCollection(Type type) {
+        return context.layouts().holdsCollection(type);
     }
 
     /// Returns the primary record of `type` on the engine, or `null` if it is not a struct or has none.

@@ -1,6 +1,7 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Engine;
+import be.imgn.script.internal.ApiAccess;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -9,10 +10,14 @@ import org.jspecify.annotations.Nullable;
 /// of [FixtureClasses], but those declared only on request, which it declares only when a directive names them,
 /// then declares or maps the fixture records of [FixtureClasses#structs()] as structs (milestone 4 design 13.1).
 /// The **standard engine**, which declares them with default options, is built once per test run and shared by
-/// every file without `// setup: class`, `// setup: struct` or `// setup: record` directives; a file with such
-/// directives gets an engine of its own, which declares the classes those directives name with their options, and
-/// the others as the standard engine does, and declares each record a struct directive names as that directive
-/// says, after the others, instead of its standard declaration.
+/// every file without `// setup: class`, `// setup: struct`, `// setup: record` or `// setup: hostarray` directives;
+/// a file with such directives gets an engine of its own, which declares the classes those directives name with
+/// their options, and the others as the standard engine does, declares each record a struct directive names as
+/// that directive says, after the others, instead of its standard declaration, and declares the host array of each
+/// hostarray directive (milestone 5 design 6).
+///
+/// Every engine compiles with the borrow checker on (milestone 5 plan refinement 6), so that the whole suite runs
+/// checked.
 final class TestEngines {
 
     private static @Nullable Engine standard;
@@ -22,23 +27,31 @@ final class TestEngines {
     /// Returns the standard engine, building it on first use.
     static synchronized Engine standard() {
         if (standard == null) {
-            standard = declaring(List.of(), List.of());
+            standard = declaring(List.of(), List.of(), List.of());
         }
         return standard;
     }
 
-    /// Returns the engine for a file with the class directives `classDirectives` and the struct directives
-    /// `structDirectives`: the standard engine if there are none, else a new engine.
+    /// Returns the engine for a file with the class directives `classDirectives`, the struct directives
+    /// `structDirectives` and the host array directives `hostArrays`: the standard engine if there are none, else a
+    /// new engine.
     ///
     /// @throws TestScriptException if the engine rejects a declaration, naming the directive's line
-    static Engine forDirectives(List<ClassDirective> classDirectives, List<StructDirective> structDirectives) {
-        return classDirectives.isEmpty() && structDirectives.isEmpty()
+    static Engine forDirectives(
+            List<ClassDirective> classDirectives,
+            List<StructDirective> structDirectives,
+            List<SetupStep.DefineHostArray> hostArrays) {
+        return classDirectives.isEmpty() && structDirectives.isEmpty() && hostArrays.isEmpty()
                 ? standard()
-                : declaring(classDirectives, structDirectives);
+                : declaring(classDirectives, structDirectives, hostArrays);
     }
 
-    private static Engine declaring(List<ClassDirective> directives, List<StructDirective> structDirectives) {
+    private static Engine declaring(
+            List<ClassDirective> directives,
+            List<StructDirective> structDirectives,
+            List<SetupStep.DefineHostArray> hostArrays) {
         var builder = Engine.builder();
+        ApiAccess.factory().enableBorrowChecks(builder);
         for (var fixture : FixtureClasses.classes().values()) {
             var directive = directives.stream()
                     .filter(candidate -> candidate.fixture().equals(fixture))
@@ -55,6 +68,7 @@ final class TestEngines {
             }
         }
         declareStructs(builder, structDirectives);
+        declareHostArrays(builder, hostArrays);
         try {
             return builder.build();
         } catch (IllegalArgumentException | IllegalStateException rejected) {
@@ -83,6 +97,20 @@ final class TestEngines {
             } catch (IllegalArgumentException | IllegalStateException rejected) {
                 var failure = new TestScriptException("line " + declaration.line()
                         + ": the engine rejected the setup struct directive: " + rejected.getMessage());
+                failure.initCause(rejected);
+                throw failure;
+            }
+        }
+    }
+
+    /// Declares the host array of each of `hostArrays`, in file order.
+    private static void declareHostArrays(Engine.Builder builder, List<SetupStep.DefineHostArray> hostArrays) {
+        for (var hostArray : hostArrays) {
+            try {
+                builder.declareHostArray(hostArray.path(), hostArray.type());
+            } catch (IllegalArgumentException | IllegalStateException rejected) {
+                var failure = new TestScriptException("line " + hostArray.line()
+                        + ": the engine rejected the setup hostarray directive: " + rejected.getMessage());
                 failure.initCause(rejected);
                 throw failure;
             }

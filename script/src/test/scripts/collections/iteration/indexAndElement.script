@@ -1,0 +1,8 @@
+// 'for i, e in c' also gives each element's index, from 0.
+let words = ["zero", "one", "two"];
+for i, word in words {
+    print("${i}: ${word}");
+}
+// expect: 0: zero
+// expect: 1: one
+// expect: 2: two

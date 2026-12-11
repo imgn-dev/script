@@ -8,6 +8,7 @@ import be.imgn.script.internal.patterns.BindingSource;
 import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.patterns.Occurrence;
 import be.imgn.script.internal.patterns.Occurrences;
+import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement.LoweredMatch;
@@ -386,13 +387,32 @@ final class MatchEmitter {
             }
         }
 
-        /// Evaluates `guard` and, when it can complete normally, jumps to the arm when it is `true`.
+        /// Evaluates `guard` and, when it can complete normally, jumps to the arm when it is `true`; when it is
+        /// `false`, the counted bindings of the arm are released before the next row (milestone 5 design 1.7).
         private void emitGuard(BoundExpression guard, int arm) {
             context.markLine(guard.span());
             expressions.emit(guard);
             if (ExpressionCompletion.completesNormally(guard)) {
                 // Stack: the guard's value.
                 context.code().ifne(armLabel(arm));
+                releaseBindings(arm);
+            }
+        }
+
+        /// Releases each counted binding scalar of arm `arm`, which a failed guard leaves unused.
+        private void releaseBindings(int arm) {
+            var code = context.code();
+            for (var binding : match.arms().get(arm).bindings()) {
+                for (var scalar : binding.scalars()) {
+                    if (scalar.isCounted()) {
+                        var slot = context.slots().slotOf(scalar);
+                        code.aload(slot);
+                        RuntimeReferences.invokeStatic(
+                                code,
+                                CollectionEmitter.onStorage(CompilerRuntime.COLUMN_STORAGE_RELEASE, scalar.type()));
+                        code.astore(slot);
+                    }
+                }
             }
         }
 
@@ -413,8 +433,8 @@ final class MatchEmitter {
             code.tableswitch(0, last - 1, continuations.get(last), switchCases);
         }
 
-        /// Stores the bindings of arm `arm` from the scrutinee's locals that `sources` name, cast to the class a
-        /// type test established.
+        /// Stores the bindings of arm `arm` from the scrutinee's locals that `sources` name, cast to the class
+        /// a type test established; a counted binding retains what it binds (milestone 5 design 1.7).
         private void storeBindings(int arm, List<BindingSource> sources) {
             var code = context.code();
             var matchArm = match.arms().get(arm);
@@ -426,6 +446,11 @@ final class MatchEmitter {
                     load(values.get(index));
                     if (source.cast() != null) {
                         code.checkcast(JvmTypes.descriptorOf(target.type()));
+                    }
+                    if (target.isCounted()) {
+                        RuntimeReferences.invokeStatic(
+                                code,
+                                CollectionEmitter.onStorage(CompilerRuntime.COLUMN_STORAGE_RETAIN, target.type()));
                     }
                     code.storeLocal(
                             JvmTypes.typeKindOf(target.type()), context.slots().slotOf(target));

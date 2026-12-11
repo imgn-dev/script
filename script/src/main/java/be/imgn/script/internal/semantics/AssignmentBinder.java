@@ -183,18 +183,43 @@ final class AssignmentBinder {
     }
 
     /// Returns the variable `target` names if it can be assigned, or `null` after reporting why it cannot. The parser
-    /// keeps only assignments whose target is a path: a name, or names separated by `.` (design 3.2).
+    /// keeps only assignments whose target is a place: a name followed by `.name` and `[index]` (design 3.2,
+    /// milestone 5 design 1.4).
     private @Nullable AssignmentTarget resolveTarget(Expression target) {
         return switch (target) {
             case Expression.NameExpression name -> resolveNameTarget(name);
             case Expression.MemberAccess access -> resolveMemberTarget(access);
+            case Expression.IndexExpression index -> resolveElementTarget(index, index);
             default -> throw new IllegalStateException("the parser kept an assignment to " + target);
         };
+    }
+
+    /// Returns the place `target` names, an element of a collection or a field of one (milestone 5 design 1.4),
+    /// whose read `value` binds, if it can be changed; otherwise `null`, after reporting why it cannot.
+    private @Nullable AssignmentTarget resolveElementTarget(Expression target, Expression value) {
+        var read = expressions.bindValue(value);
+        if (read.type().isError()) {
+            return null;
+        }
+        var place = expressions.collections().placeOf(read, target, CollectionBinder.Change.assignment());
+        return place == null ? null : new ElementTarget(place, target.span());
+    }
+
+    /// Returns whether `target`, the receiver of a field an assignment writes, reaches an element of a collection.
+    private static boolean throughElement(Expression target) {
+        var current = target;
+        while (current instanceof Expression.MemberAccess access) {
+            current = access.receiver();
+        }
+        return current instanceof Expression.IndexExpression;
     }
 
     /// Returns the place `receiver.name` names if it can be assigned: a global variable of a namespace (plan
     /// amendment 23), or a field of a declared Java class (milestone 3 design 4.1). Anything else is reported.
     private @Nullable AssignmentTarget resolveMemberTarget(Expression.MemberAccess access) {
+        if (throughElement(access)) {
+            return resolveElementTarget(access, access);
+        }
         var globalPaths = expressions.globalPaths();
         var namespace = globalPaths.namespacePath(access.receiver());
         if (namespace != null) {
@@ -204,8 +229,21 @@ final class AssignmentBinder {
         return switch (expressions.members().resolveFieldTarget(access)) {
             case null -> null;
             case MemberResolver.FieldTarget.JavaField field -> new JavaFieldTarget(field.place());
+            case MemberResolver.FieldTarget.StructField field
+            when ofAlias(field) ->
+                // The fields of an alias are those of the element it is: written in place (milestone 5 design 5.2).
+                resolveElementTarget(access, access);
             case MemberResolver.FieldTarget.StructField field -> resolveStructField(field, access);
         };
+    }
+
+    /// Returns whether `target` is a field of a `for var` alias, through any depth of struct fields.
+    private static boolean ofAlias(MemberResolver.FieldTarget.StructField target) {
+        var root = target.receiver();
+        while (root instanceof BoundExpression.FieldRead read) {
+            root = read.target();
+        }
+        return root instanceof BoundExpression.LocalRead read && read.variable().kind() == LocalKind.ALIAS;
     }
 
     /// Returns the field of a struct that `access` names if it can be assigned: the struct is a `var` local, a
@@ -244,6 +282,7 @@ final class AssignmentBinder {
         context.report(
                 DiagnosticCode.NOT_ASSIGNABLE,
                 access.span(),
+                "assign to",
                 ExpressionBinder.pathText(access),
                 whyNotAPlaceRoot(root));
         return null;
@@ -299,10 +338,15 @@ final class AssignmentBinder {
         return null;
     }
 
-    /// A local can be assigned if it is a `var`.
+    /// A local can be assigned if it is a `var`, or a `for var` alias, whose element is the place (milestone 5
+    /// design 3.1 rule 2).
     private @Nullable AssignmentTarget resolveLocal(LocalVariable variable, Expression.NameExpression target) {
         if (variable.kind() == LocalKind.VAR || variable.type().isError()) {
             return new LocalTarget(variable);
+        }
+        if (variable.kind() == LocalKind.ALIAS) {
+            var place = new ElementPlace(new FieldPlace.PlaceRoot.LocalRoot(variable), List.of(), variable.type());
+            return new ElementTarget(place, target.span());
         }
         context.reportNotAssignable(
                 target.span(), target.name(), variable.kind().description());
@@ -489,6 +533,35 @@ final class AssignmentBinder {
             var statements = List.<BoundStatement>of(
                     new BoundStatement.VariableDeclaration(hidden, receiver, receiver.span()), store);
             return new BoundStatement.BlockStatement(new BoundBlock(statements, null, store.completesNormally(), span));
+        }
+    }
+
+    /// An element of a collection, or a field of one, at any depth (milestone 5 design 1.4). A compound assignment
+    /// stores the operation on the place's current value, which [BoundExpression.PlaceValue] reads.
+    private record ElementTarget(ElementPlace place, SourceSpan placeSpan) implements AssignmentTarget {
+
+        @Override
+        public Type type() {
+            return place.type();
+        }
+
+        @Override
+        public BoundStatement store(BoundExpression value, SourceSpan span) {
+            return new BoundStatement.ElementStore(place, value, span);
+        }
+
+        @Override
+        public BoundStatement compoundStore(
+                BoundBinaryOperator operator, BoundExpression value, SourceSpan operatorSpan, SourceSpan span) {
+            var current = new BoundExpression.PlaceValue(type(), placeSpan);
+            var operation = new BoundExpression.Binary(operator, current, value, type(), operatorSpan, span);
+            return new BoundStatement.ElementStore(place, operation, span);
+        }
+
+        @Override
+        public BoundStatement operationStore(PlaceOperation operation, SourceSpan placeSpan, SourceSpan span) {
+            var current = new BoundExpression.PlaceValue(type(), placeSpan);
+            return new BoundStatement.ElementStore(place, operation.applyTo(current), span);
         }
     }
 

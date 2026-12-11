@@ -2,6 +2,7 @@ package be.imgn.script.internal.vm;
 
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.runtime.support.TextForms;
+import be.imgn.script.internal.semantics.ArrayType;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.StructSymbol;
@@ -166,6 +167,40 @@ public sealed interface Signature {
         @Override
         public String describe() {
             return "struct " + struct.name();
+        }
+    }
+
+    /// The signature of a host array (milestone 5 design 6.4): an engine definition whose script type is
+    /// `Array<T>` of its element type, which each VM of the engine holds in a storage of its own and binds to the
+    /// host's arrays.
+    ///
+    /// @param name the host array's path
+    /// @param elementType the type of its elements: `i32`, `f32`, `bool`, or a struct whose fields are, at any
+    ///     depth, of those types or such structs
+    /// @param record the record class through which the host declared a struct element type; `null` for a scalar
+    ///     one
+    record HostArraySignature(
+            String name, Type elementType, @Nullable Class<? extends Record> record) implements Signature {
+
+        public HostArraySignature {
+            if ((elementType instanceof StructType) != (record != null)) {
+                throw new IllegalArgumentException(
+                        "a host array has a record class exactly when its elements are structs: "
+                                + elementType.displayName());
+            }
+        }
+
+        /// Returns the script type of the host array: `Array<T>` of its element type.
+        public ArrayType type() {
+            return new ArrayType(elementType);
+        }
+
+        /// Returns how messages show the signature: `host array Array<f32>`, and for a struct element type with
+        /// its record class, `host array Array<Particle> (record com.example.Particle)`.
+        @Override
+        public String describe() {
+            var text = "host array " + type().displayName();
+            return record == null ? text : text + " (record " + record.getName() + ")";
         }
     }
 }

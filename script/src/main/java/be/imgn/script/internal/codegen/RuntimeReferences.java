@@ -40,6 +40,14 @@ final class RuntimeReferences {
     /// file.
     private static final String RETURN_REGISTERS_CONSTANT_NAME = "registers";
 
+    /// The names of the dynamic constants of the VM's pin stack, of a collection shape and of an empty collection; the
+    /// names only document the constants in the class file.
+    private static final String PIN_STACK_CONSTANT_NAME = "pinStack";
+
+    private static final String COLLECTION_SHAPE_CONSTANT_NAME = "shape";
+
+    private static final String EMPTY_COLLECTION_CONSTANT_NAME = "empty";
+
     private RuntimeReferences() {}
 
     /// Pushes the VM's services object.
@@ -60,6 +68,33 @@ final class RuntimeReferences {
                 new LinkageRequest.ReturnRegisters(),
                 RETURN_REGISTERS_CONSTANT_NAME,
                 CompilerRuntime.RETURN_REGISTERS);
+    }
+
+    /// Pushes the VM's pin stack (milestone 5 design 3.2).
+    static void loadPinStack(EmissionContext context) {
+        loadLinkageEntry(context, new LinkageRequest.PinStack(), PIN_STACK_CONSTANT_NAME, CompilerRuntime.PIN_STACK);
+    }
+
+    /// Pushes this installation's column shape of the shape descriptor `descriptor` (milestone 5 design 8.4).
+    static void loadCollectionShape(EmissionContext context, String descriptor) {
+        loadLinkageEntry(
+                context,
+                new LinkageRequest.CollectionShape(descriptor),
+                COLLECTION_SHAPE_CONSTANT_NAME,
+                CompilerRuntime.COLUMN_SHAPE);
+    }
+
+    /// Pushes this installation's immortal empty storage of the shape descriptor `descriptor` (milestone 5 design
+    /// 2.4), an object of the storage class `storageClass`: a `ColumnStorage`, or a `MapStorage` for a map's shape.
+    static void loadEmptyCollection(EmissionContext context, String descriptor, ClassDesc storageClass) {
+        loadLinkageEntry(
+                context, new LinkageRequest.EmptyCollection(descriptor), EMPTY_COLLECTION_CONSTANT_NAME, storageClass);
+    }
+
+    /// Pushes the VM's storage of the host array `request` (milestone 5 design 6.4), through a linkage constant named
+    /// `constantName`, which must be a valid name in a class file.
+    static void loadHostArray(EmissionContext context, LinkageRequest.HostArray request, String constantName) {
+        loadLinkageEntry(context, request, constantName, CompilerRuntime.COLUMN_STORAGE);
     }
 
     /// Pushes the cell of the variable `request`, an object of class `cellClass`, through a linkage constant named

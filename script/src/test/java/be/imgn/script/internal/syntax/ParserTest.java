@@ -2,6 +2,7 @@ package be.imgn.script.internal.syntax;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
@@ -89,6 +90,43 @@ class ParserTest {
     void aMinusDirectlyBeforeAnIntegerLiteralFormsANegativeLiteral(String source, String expectedTree) {
         assertThat(SyntaxPrinter.print(parseExpression(source))).isEqualTo(expectedTree);
         assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void listLiteralsNestAndTakeATrailingComma() {
+        assertThat(SyntaxPrinter.print(parseExpression("[[1, 2], [], [3,],]"))).isEqualTo("#[#[1, 2], #[], #[3]]");
+    }
+
+    @Test
+    void indexingIsAPostfixOperatorThatChainsWithCallsAndMembers() {
+        assertThat(SyntaxPrinter.print(parseExpression("f(x)[i + 1].y[0]"))).isEqualTo("f(x)#[(i + 1)].y#[0]");
+    }
+
+    @Test
+    void indexingBindsTighterThanUnaryOperators() {
+        assertThat(SyntaxPrinter.print(parseExpression("-xs[0] * 2"))).isEqualTo("((-xs#[0]) * 2)");
+    }
+
+    @Test
+    void aListLiteralCanBeIndexed() {
+        assertThat(SyntaxPrinter.print(parseExpression("[1, 2][1]"))).isEqualTo("#[1, 2]#[1]");
+    }
+
+    @Test
+    void aMapLiteralListsEntriesAndCanBeIndexed() {
+        assertThat(SyntaxPrinter.print(parseExpression("[\"a\": 1, b: c + 1,][\"a\"]")))
+                .isEqualTo("#[\"a\": 1, b: (c + 1)]#[\"a\"]");
+        assertThat(SyntaxPrinter.print(parseExpression("[:]"))).isEqualTo("#[:]");
+    }
+
+    @Test
+    void aLiteralMixingElementsAndEntriesIsAnError() {
+        parse("let l = [1, \"a\": 2];\nlet m = [\"a\": 1, 2];");
+
+        assertThat(diagnostics)
+                .extracting(
+                        Diagnostic::code, diagnostic -> diagnostic.location().line())
+                .containsExactly(tuple("E0116", 1), tuple("E0116", 2));
     }
 
     @Test
@@ -238,6 +276,16 @@ class ParserTest {
                 "for i in 0..10 { print(i); } ~ for i in (0 .. 10) {print(i);}",
                 "for i in a + 1..=b * 2 { } ~ for i in ((a + 1) ..= (b * 2)) {}",
                 "for i in (0..n) { } ~ for i in [(0 .. n)] {}",
+                "for e in items { print(e); } ~ for e in items {print(e);}",
+                "for i, e in items { } ~ for i, e in items {}",
+                "for _, e in a.b { } ~ for _, e in a.b {}",
+                "for i, _ in make() { } ~ for i, _ in make() {}",
+                "for _ in 0..3 { } ~ for _ in (0 .. 3) {}",
+                "for var e in items { e += 1; } ~ for var e in items {e += 1;}",
+                "for i, var e in items { } ~ for i, var e in items {}",
+                "for var _ in a.b { } ~ for var _ in a.b {}",
+                "for var i, e in items { } ~ for var i, e in items {}",
+                "for var i in 0..2 { } ~ for var i in (0 .. 2) {}",
                 "while true { break; } ~ while true {break;}",
                 "while true { continue; } ~ while true {continue;}",
                 "let r = 0..1 < 2; ~ let r = ((0 .. 1) < 2);",
@@ -638,10 +686,28 @@ class ParserTest {
     }
 
     @Test
-    void aForLoopVariableIsAName() {
-        parse("for var i in 0..2 { }");
+    void aForLoopVariableIsANameOrUnderscoreAfterAnOptionalVar() {
+        parse("for var var in items { }");
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected an identifier, found 'var'");
+    }
+
+    @Test
+    void theVarOfALoopVariableMarksItAsAnAlias() {
+        var module = parse("for i, var e in items { }");
+
+        var loop = (Statement.ForStatement) module.items().getFirst();
+        assertThat(loop.element().alias()).isTrue();
+        assertThat(loop.element().name()).isEqualTo("e");
+        assertThat(loop.element().span().start()).isEqualTo(7);
+        assertThat(requireNonNull(loop.index()).alias()).isFalse();
+    }
+
+    @Test
+    void aForLoopTakesAtMostTwoNames() {
+        parse("for i, j, e in items { }");
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("expected 'in', found ','");
     }
 
     @Test

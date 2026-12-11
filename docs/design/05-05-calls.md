@@ -1,4 +1,4 @@
-### 5.5 Calls *(M1, M2, M3, M4, M6)*
+### 5.5 Calls *(M1, M2, M3, M4, M5, M6)*
 
 - Within a module: `invokestatic` of the module class's own methods (direct, inlinable).
 - Across modules (M6): `invokedynamic` linked to a `MutableCallSite` owned by the VM for that function, like the call
@@ -70,6 +70,18 @@ argument is rejected with a `NullPointerException` naming it, and `vm.call` requ
 instance of the primary record. An exported function with any other compound type has no host call site, and
 `vm.function` and `vm.call` throw `IllegalArgumentException` naming the function and the type. M6's cross-module call
 sites will target the scalarised `f` itself, never a wrapper (4.1).
+
+*(M5)* A collection argument is one storage reference, passed as any reference scalar. The callee's parameters and
+`self` are uncounted: the caller covers them for the whole call (4.3), with a counted local, an owned hidden local
+released after the call's register reads, or a protection of an argument read from a place the callee could change (a
+`var` local that a later argument changes, or a module variable, global, host array or alias when a later
+argument has an effect or the call runs script code, as every call of a function, method or operator does). A
+protection counts, so that a change through that place during the call copies first and the parameter keeps its value;
+on a pinned collection it lends, so that such a change traps. Calls into the host never take a collection: a host
+function's signature has no collection type, since no `ScriptType` names one, and an exported function whose signature
+holds a collection, directly or in a struct, has no host call site: `vm.function` and `vm.call` throw
+`IllegalArgumentException` naming the function and the type (`function 'count' cannot be called from the host: its
+type 'List<i32>' cannot cross to the host`).
 
 Generated adapter classes, one per (interface, function type) in their own unit loader, would save the proxy's few
 nanoseconds; they need the host's interface to be a declared class of the engine (5.4), and M9's

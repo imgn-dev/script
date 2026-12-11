@@ -1,0 +1,11 @@
+// Only ranges, arrays, lists and maps can be iterated; the names of the loop are still declared in its body.
+struct Point { x: i32 }
+
+fn walk(n: i32, p: Point) {
+    for i, value in n { // expect error E0228: cannot iterate over a value of type 'i32'
+        print(i);
+    }
+    for value in p { // expect error E0228: cannot iterate over a value of type 'Point'
+        print(value);
+    }
+}

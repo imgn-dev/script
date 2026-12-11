@@ -26,15 +26,22 @@ final class EmissionOperands {
             case BoundExpression.JavaFieldRead read -> Operands.of(read);
             case BoundExpression.SwitchValue switchValue -> List.of(switchValue.selector());
             case BoundExpression.RecordConstruction construction -> construction.components();
-            case BoundExpression.RegisterRead _,
+            case BoundExpression.RuntimeCall call -> call.operands();
+            case BoundExpression.HelperCall call -> call.operands();
+            case BoundExpression.NewStorage storage -> List.of(storage.length());
+            case BoundExpression.ColumnRead read -> List.of(read.storage(), read.index());
+            case BoundExpression.EmptyStorage _,
+                    BoundExpression.RegisterRead _,
                     BoundExpression.RecordAccessor _,
                     BoundExpression.GlobalScalarRead _,
                     BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
+                    BoundExpression.HostArrayRead _,
                     BoundExpression.ErrorExpression _ -> List.of();
-            case BoundExpression.ControlValue _, BoundExpression.Compound _ -> throw notAnOperation(expression);
+            case BoundExpression.ControlValue _, BoundExpression.Compound _, BoundExpression.CollectionExpression _ ->
+                throw notAnOperation(expression);
         };
     }
 
@@ -50,6 +57,21 @@ final class EmissionOperands {
                         operands.getFirst(), switchValue.cases(), switchValue.type(), switchValue.span());
             case BoundExpression.RecordConstruction construction ->
                 new BoundExpression.RecordConstruction(construction.recordClass(), operands, construction.span());
+            case BoundExpression.RuntimeCall call ->
+                new BoundExpression.RuntimeCall(call.member(), operands, call.onPinStack(), call.type(), call.span());
+            case BoundExpression.HelperCall call ->
+                new BoundExpression.HelperCall(call.helper(), call.collectionType(), operands, call.span());
+            case BoundExpression.NewStorage storage ->
+                new BoundExpression.NewStorage(
+                        storage.descriptor(), operands.getFirst(), storage.type(), storage.span());
+            case BoundExpression.ColumnRead read ->
+                new BoundExpression.ColumnRead(
+                        operands.getFirst(),
+                        read.column(),
+                        operands.get(1),
+                        read.checksIndex(),
+                        read.type(),
+                        read.span());
             default -> expression;
         };
     }

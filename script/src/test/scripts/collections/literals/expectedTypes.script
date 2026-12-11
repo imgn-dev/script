@@ -1,0 +1,23 @@
+// A literal takes its element type from where it goes: a variable, an argument, a return, 'add' and an element
+// store, and nested literals; without one, from its first element.
+fn floats(values: List<f32>) -> f32 {
+    return values[0];
+}
+
+fn rows() -> List<List<f32>> {
+    return [[1.0], []];
+}
+
+var nested: List<List<f32>> = [[], [2.0]];
+nested.add([3.0]);
+nested[0] = [4.0, 5.0];
+nested[1] = [];
+var maybes: List<Option<i32>> = [None];
+maybes.add(None);
+maybes[0] = Some(2);
+print(floats([1.0, 2.5])); // expect: 1.0
+print(rows()[0][0]); // expect: 1.0
+print(nested[0][1] + nested[2][0]); // expect: 8.0
+print(nested[1].length + maybes.length); // expect: 2
+let inferred = [1, 2];
+print(inferred[1]); // expect: 2

@@ -141,7 +141,7 @@ final class ConstantResolution {
         var syntax = declared.value();
         var value = context.withFieldDefault(true, () -> expressions.bindAs(syntax, field.type()));
         if (context.takeUndeclaredModuleVariableUse()) {
-            context.report(DiagnosticCode.NOT_CONSTANT, syntax.span(), FIELD_DEFAULT, declared.qualifiedName());
+            context.report(DiagnosticCode.NOT_CONSTANT, syntax.span(), FIELD_DEFAULT, declared.qualifiedName(), "");
             return null;
         }
         if (value.type().isError() || field.type().isError()) {

@@ -1,0 +1,16 @@
+// Elements of struct, sum-type and `Option` types compare as `==` compares two values of their type: field by field,
+// the tag first for a sum type.
+struct Point { x: i32, y: f32 }
+enum Shape { Dot, Circle(f32), Named(string, i32) }
+let points = [Point { x: 1, y: 2.0 }];
+print(points == [Point { x: 1, y: 2.0 }]); // expect: true
+print(points == [Point { x: 1, y: 2.5 }]); // expect: false
+let shapes = [Shape.Dot, Shape.Circle(1.0), Shape.Named("n", 3)];
+print(shapes == [Shape.Dot, Shape.Circle(1.0), Shape.Named("n", 3)]); // expect: true
+print(shapes == [Shape.Dot, Shape.Circle(1.0), Shape.Named("n", 4)]); // expect: false
+print(shapes == [Shape.Dot, Shape.Dot, Shape.Named("n", 3)]); // expect: false
+let options = [Some(1), None];
+print(options == [Some(1), None]); // expect: true
+print(options == [None, None]); // expect: false
+let vectors = [vec2(1.0, 2.0)];
+print(vectors == [vec2(1.0, 2.0)]); // expect: true

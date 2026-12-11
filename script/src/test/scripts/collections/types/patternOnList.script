@@ -1,0 +1,8 @@
+// A collection is matched only by a name or '_': any other pattern on it is an error. The function never runs.
+fn describe(values: List<i32>) -> string {
+    return match values {
+        1 => "one", // expect error E0210: expected a value of type 'i32', found 'List<i32>'
+        "many" => "many", // expect error E0210: expected a value of type 'string', found 'List<i32>'
+        _ => "other",
+    };
+}

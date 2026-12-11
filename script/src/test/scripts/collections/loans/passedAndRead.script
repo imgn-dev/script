@@ -1,0 +1,28 @@
+// A pinned list passed to a function is lent, not copied: the callee reads it, iterates it and passes it on, and sees
+// the writes the alias made before the call.
+// setup: function check as invariants.check
+var list = [1, 2, 3];
+
+fn total(values: List<i32>) -> i32 {
+    var sum = 0;
+    for value in values {
+        sum += value;
+    }
+    invariants.check();
+    return sum;
+}
+
+fn counted() -> i32 {
+    var count = 0;
+    for value in list {
+        count += value;
+    }
+    return count;
+}
+
+for var e in list {
+    e += total(list);
+    e += counted() - counted();
+}
+print("${list[0]} ${list[1]} ${list[2]}"); // expect: 7 14 27
+invariants.check();

@@ -7,9 +7,11 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import be.imgn.script.internal.vm.Signature.StructSignature;
 import java.lang.invoke.ConstantCallSite;
 import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -18,9 +20,8 @@ import java.util.Set;
 import java.util.function.Function;
 
 /// The global definitions of an engine (design 1.3): constants, host functions, declared Java classes (milestone 3
-/// design 1.4) and engine struct types (milestone 4 design 8.1) that every VM of the engine starts with and cannot
-/// redefine. Immutable and
-/// thread-safe.
+/// design 1.4), engine struct types (milestone 4 design 8.1) and host arrays (milestone 5 design 6.4) that every VM
+/// of the engine starts with and cannot redefine. Immutable and thread-safe.
 ///
 /// Each host function has one [ConstantCallSite], shared by every VM of the engine: its implementation never changes,
 /// so the JIT inlines through it as through a direct call.
@@ -42,6 +43,17 @@ public final class EngineDefinitions {
         return table;
     }
 
+    /// Returns the signatures of the host arrays the engine declares, in declaration order.
+    public List<HostArraySignature> hostArrays() {
+        var hostArrays = new ArrayList<HostArraySignature>();
+        for (var record : table.definitions()) {
+            if (record.signature() instanceof HostArraySignature hostArray) {
+                hostArrays.add(hostArray);
+            }
+        }
+        return hostArrays;
+    }
+
     /// Returns the call site of the host function `path`.
     ///
     /// @throws IllegalStateException if the engine defines no host function `path`
@@ -60,16 +72,16 @@ public final class EngineDefinitions {
     /// arguments.
     public static final class Builder {
 
-        /// What this builder's table holds for a host function, whose signature [#build(JavaClasses)] computes:
-        /// it reserves the path, so that the function conflicts with other definitions as any definition does,
-        /// and no engine sees it.
+        /// What this builder's table holds for a host function or a host array, whose signature
+        /// [#build(JavaClasses)] computes: it reserves the path, so that the definition conflicts with other
+        /// definitions as any definition does, and no engine sees it.
         private static final FunctionSignature PENDING_SIGNATURE = new FunctionSignature(List.of(), BuiltinType.UNIT);
 
         private final DefinitionTable table = new DefinitionTable();
 
-        /// How [#build(JavaClasses)] computes the signature of each host function, by path. Only looked up, never
-        /// iterated.
-        private final Map<String, Function<JavaClasses, FunctionSignature>> pendingSignatures = new HashMap<>();
+        /// How [#build(JavaClasses)] computes the signature of each host function and host array, by path. Only
+        /// looked up, never iterated.
+        private final Map<String, Function<JavaClasses, ? extends Signature>> pendingSignatures = new HashMap<>();
 
         private final Map<String, ConstantCallSite> callSites = new HashMap<>();
 
@@ -97,6 +109,16 @@ public final class EngineDefinitions {
             add(DefinitionRecord.newEngineDefinition(path, PENDING_SIGNATURE));
             pendingSignatures.put(path, signature);
             callSites.put(path, new ConstantCallSite(target));
+        }
+
+        /// Declares a host array (milestone 5 design 6.4) at `path`, whose signature [#build(JavaClasses)] computes
+        /// with `signature` from the engine's Java classes, which give a struct element type its fields.
+        ///
+        /// @throws IllegalStateException if the path is defined already, is a namespace, or extends a
+        ///     definition
+        public void declareHostArray(String path, Function<JavaClasses, HostArraySignature> signature) {
+            add(DefinitionRecord.newEngineDefinition(path, PENDING_SIGNATURE));
+            pendingSignatures.put(path, signature);
         }
 
         /// Defines a declared Java class at the path of its script name (milestone 3 design 1.4).

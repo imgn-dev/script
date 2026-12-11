@@ -1,0 +1,19 @@
+// Elements of the built-in structs use their text form, and elements of structs and sum types their 'toString',
+// called for each element in order.
+struct Point {
+    x: i32,
+    y: i32,
+    fn toString(self) -> string { return "(${self.x}, ${self.y})"; }
+}
+enum Item {
+    Coin(i32),
+    Gem(string),
+    fn toString(self) -> string {
+        return match self { Item.Coin(n) => "${n} coins", Item.Gem(name) => name };
+    }
+}
+print([Point { x: 1, y: 2 }, Point { x: -3, y: 4 }]); // expect: [(1, 2), (-3, 4)]
+print([Item.Coin(3), Item.Gem("ruby")]); // expect: [3 coins, ruby]
+print([vec2(1.0, 2.0)]); // expect: [vec2(1.0, 2.0)]
+print([quat(0.0, 0.0, 0.0, 1.0)]); // expect: [quat(0.0, 0.0, 0.0, 1.0)]
+print([Point { x: 0, y: 0 }: vec3(1.0, 0.5, 0.0)]); // expect: [(0, 0): vec3(1.0, 0.5, 0.0)]

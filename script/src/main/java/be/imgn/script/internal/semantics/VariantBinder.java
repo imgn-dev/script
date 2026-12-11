@@ -102,8 +102,7 @@ final class VariantBinder {
     /// Returns the construction of the variant of tag `tag` of `type` whose field values are `values`, or, if one of
     /// them has the type `never`, the evaluation of the values up to it, of that type: the construction never
     /// completes (design 3.5).
-    private static BoundExpression variantConstruction(
-            Type type, int tag, List<BoundFieldValue> values, SourceSpan span) {
+    private BoundExpression variantConstruction(Type type, int tag, List<BoundFieldValue> values, SourceSpan span) {
         var never = NeverOperands.firstNeverField(values, span);
         return never == null ? new BoundExpression.VariantConstruction(type, tag, values, span) : never;
     }
@@ -149,13 +148,41 @@ final class VariantBinder {
             case Expression.BlockExpression block -> pushed(block.block().trailingExpression(), pending);
             case Expression.IfExpression ifExpression -> pushedBranchValues(ifExpression, pending);
             case Expression.MatchExpression match -> pushedArmValues(match, pending);
+            case Expression.ListLiteral literal -> pushedElements(literal, pending);
+            case Expression.MapLiteral literal -> pushedEntries(literal, pending);
             default -> false;
         };
     }
 
-    /// Returns `true` for a call of `Ok` or `Err`, and for a call of `Some` with one argument after pushing it onto
+    /// Returns `true` for a list literal, after pushing its elements onto `pending` (milestone 5 design 1.2): `[]`
+    /// needs an expected type, and so does a literal whose elements all do.
+    private static boolean pushedElements(Expression.ListLiteral literal, Deque<Expression> pending) {
+        for (var element : literal.elements()) {
+            pending.push(element);
+        }
+        return true;
+    }
+
+    /// Returns `true` for a map literal, after pushing its keys and values onto `pending` (milestone 5 design
+    /// 1.2): `[:]` needs an expected type, and so does a literal whose keys and values all do. A literal of
+    /// which only the keys, or only the values, all need one is taken to have a type of its own, and is E0262
+    /// where it is bound.
+    private static boolean pushedEntries(Expression.MapLiteral literal, Deque<Expression> pending) {
+        for (var entry : literal.entries()) {
+            pending.push(entry.key());
+            pending.push(entry.value());
+        }
+        return true;
+    }
+
+    /// Returns `true` for a call of `Ok` or `Err`, and for a call of `Some` with one argument, or of `Array.filled`
+    /// or `List.filled` with two (milestone 5 design 1.2), after pushing the argument that gives its type onto
     /// `pending`; `false` for any other call, whose type is its own.
     private boolean needsOrPushesArgument(Expression.CallExpression call, Deque<Expression> pending) {
+        if (ExpressionBinder.withoutParentheses(call.callee()) instanceof Expression.MemberAccess access
+                && namesFilled(access)) {
+            return call.arguments().size() == 2 && pushed(call.arguments().getLast(), pending);
+        }
         if (!(ExpressionBinder.withoutParentheses(call.callee()) instanceof Expression.NameExpression name)
                 || !namesBuiltinVariant(name.name())) {
             return false;
@@ -202,6 +229,16 @@ final class VariantBinder {
 
     /// Returns whether `name`, where it is used, names the built-in variant of that name: no declaration of the
     /// module or of the global scope hides it.
+    /// Returns whether `access` names `Array.filled` or `List.filled`, the types not shadowed.
+    private boolean namesFilled(Expression.MemberAccess access) {
+        if (!(ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name)
+                || context.scope().lookup(name.name()) != null) {
+            return false;
+        }
+        var predeclared = PredeclaredNames.lookup(name.name());
+        return predeclared != null && CollectionBinder.namesFilled(predeclared, access);
+    }
+
     private boolean namesBuiltinVariant(String name) {
         return isBuiltinVariant(name) && context.scope().lookup(name) == null && !context.isGlobalPath(name);
     }
@@ -329,8 +366,7 @@ final class VariantBinder {
             return new BoundExpression.ErrorExpression(span);
         }
         var field = BuiltinVariants.fieldsOf(type, BuiltinVariants.SOME_TAG).getFirst();
-        return new BoundExpression.VariantConstruction(
-                type, BuiltinVariants.SOME_TAG, List.of(new BoundFieldValue(field, value)), span);
+        return variantConstruction(type, BuiltinVariants.SOME_TAG, List.of(new BoundFieldValue(field, value)), span);
     }
 
     /// Returns the type of `Some(value)`, or `null` when `value` is erroneous or `null`, whose type says nothing of

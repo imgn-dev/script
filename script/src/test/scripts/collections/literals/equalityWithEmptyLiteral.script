@@ -1,0 +1,9 @@
+// The other operand of '==' and '!=' gives an empty literal its type, on either side.
+var list = [1];
+print(list == []); // expect: false
+print([] != list); // expect: true
+let removed = list.removeLast();
+print([] == list); // expect: true
+let map = ["a": 1];
+print(map == [:]); // expect: false
+print([:] != map); // expect: true

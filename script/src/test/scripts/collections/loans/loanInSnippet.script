@@ -1,0 +1,15 @@
+// A snippet's 'for var' pins its list too: an index operand that changes a list inside it, after the indexed list
+// was read and lent, traps.
+// snippet: i32
+var lists = [[1], [2]];
+var total = 0;
+for var row in lists {
+    total += row.length;
+}
+total
+// expect: 2
+// snippet: void
+var lists = [[1], [2]];
+for var row in lists {
+    let n = lists[{ lists[1].add(2); 0 }].length; // expect trap: collection is borrowed
+}

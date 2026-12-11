@@ -1,0 +1,31 @@
+// Structs and sum types made of valid keys are keys too: two keys are the same when all their scalars are.
+// setup: function check as invariants.check
+struct Cell { x: i32, y: i32 }
+enum Slot { Hand(bool), Belt(i32), Back }
+struct Item { name: string, count: i32 }
+
+var grid = [Cell { x: 0, y: 0 }: "origin", Cell { x: 1, y: 0 }: "east"];
+grid[Cell { x: 0, y: 1 }] = "north";
+grid[Cell { x: 1, y: 0 }] = "east!";
+print(grid.length); // expect: 3
+print(grid[Cell { x: 1, y: 0 }]); // expect: east!
+print(grid.contains(Cell { x: 1, y: 1 })); // expect: false
+for cell, label in grid {
+    print("${cell.x},${cell.y} ${label}");
+}
+// expect: 0,0 origin
+// expect: 1,0 east!
+// expect: 0,1 north
+var gear: Map<Slot, Item> = [:];
+gear[Slot.Hand(true)] = Item { name: "sword", count: 1 };
+gear[Slot.Hand(false)] = Item { name: "shield", count: 1 };
+gear[Slot.Belt(2)] = Item { name: "potion", count: 3 };
+gear[Slot.Back] = Item { name: "bow", count: 1 };
+gear[Slot.Belt(2)].count -= 1;
+gear[Slot.Hand(true)].name = "axe";
+print(gear[Slot.Belt(2)].count); // expect: 2
+print(gear[Slot.Hand(true)].name); // expect: axe
+print(gear.contains(Slot.Belt(1))); // expect: false
+print(match gear.remove(Slot.Back) { Some(item) => item.name, None => "none" }); // expect: bow
+print(gear.length); // expect: 3
+invariants.check();

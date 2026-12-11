@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import static java.lang.constant.ConstantDescs.CD_Class;
+import static java.lang.constant.ConstantDescs.CD_List;
 import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_String;
@@ -16,8 +17,12 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructDeclaration;
+import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.TypeFixtures;
+import be.imgn.script.testsuite.ScriptField;
+import be.imgn.script.testsuite.fixtures.Escapes;
+import be.imgn.script.testsuite.fixtures.Hero;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
@@ -35,6 +40,9 @@ import org.junit.jupiter.api.Test;
 
 class SandboxAuditTest {
 
+    /// The start of the violation of an element load from an array that is not a column.
+    private static final String LOAD_VIOLATION =
+            "array instruction on an array that is not a column or a read-only column: ";
     private static final ClassDesc PROBE = ClassDesc.of("script.probe");
     private static final ClassDesc BOX = describe(MemberFixtures.Box.class);
     private static final ClassDesc CRATE = describe(MemberFixtures.Crate.class);
@@ -109,6 +117,26 @@ class SandboxAuditTest {
     void rejectsClearingTheReturnRegisters() {
         assertRejected(code -> code.aconst_null()
                 .invokevirtual(CompilerRuntime.RETURN_REGISTERS, "clearReferences", MethodTypeDesc.of(CD_void)));
+    }
+
+    /// Recounting, test hooks and the counters only the runtime sets are not for generated code (milestone 5 design
+    /// 8.7): a class calling them is rejected, while the listed members of storages are accepted.
+    @Test
+    void rejectsTheRuntimesOwnMembersOfStorages() {
+        var storage = CompilerRuntime.COLUMN_STORAGE;
+        assertRejected(code -> code.ldc("x")
+                .invokestatic(describe(RuntimeHooks.class), "reach", MethodTypeDesc.of(CD_void, CD_String)));
+        assertRejected(code -> code.aconst_null()
+                .invokestatic(describe(VmCounts.class), "recount", MethodTypeDesc.of(CD_void, CD_List)));
+        assertRejected(code -> code.aconst_null()
+                .iconst_1()
+                .invokevirtual(storage, "resetCounts", MethodTypeDesc.of(CD_void, CD_int)));
+        assertRejected(code -> code.aconst_null()
+                .invokestatic(storage, "createEmpty", MethodTypeDesc.of(storage, CompilerRuntime.COLUMN_SHAPE))
+                .pop());
+        assertAccepted(code -> code.aconst_null()
+                .invokestatic(storage, "release", MethodTypeDesc.of(storage, storage))
+                .pop());
     }
 
     /// The identity rule of `f32` patterns goes through `Floats.identical` (milestone 4 design 10.1): no member of
@@ -325,8 +353,8 @@ class SandboxAuditTest {
         assertRejected(code -> code.ldc("lock").monitorexit());
     }
 
-    /// The compiler only fills new `String` arrays for its helpers; it never reads an array, nor writes to one of
-    /// primitives, and the host's arrays are opaque values.
+    /// The compiler reads and writes only the elements of columns, and fills new `String` arrays for its helpers;
+    /// it never makes other arrays, nor reads an array's length, and the host's arrays are opaque values.
     @Test
     void rejectsArrayInstructionsTheCompilerNeverEmits() {
         assertRejected(code -> code.iconst_1().newarray(TypeKind.INT).pop());
@@ -349,6 +377,323 @@ class SandboxAuditTest {
                 .ldc("a")
                 .aastore()
                 .pop());
+    }
+
+    /// Generated code reads and writes the elements of the columns that the column accessors return, kept in a local
+    /// or on the stack (milestone 5 design 8.3).
+    @Test
+    void acceptsElementLoadsAndStoresOnEveryColumn() {
+        for (var accessor : CompilerRuntime.COLUMN_ACCESSORS) {
+            var elementKind = TypeKind.from(accessor.type().returnType().componentType());
+            assertAccepted(code -> {
+                loadColumn(code, accessor);
+                code.astore(0).aload(0).iconst_0().arrayLoad(elementKind).pop();
+                code.aload(0).iconst_0();
+                pushZero(code, elementKind);
+                code.arrayStore(elementKind);
+                loadColumn(code, accessor);
+                code.dup().iconst_0().arrayLoad(elementKind).pop();
+                code.iconst_0();
+                pushZero(code, elementKind);
+                code.arrayStore(elementKind);
+            });
+        }
+    }
+
+    /// A map's read-only arrays (`removed`, `hashes`, `index`) are loaded from, never stored into (design 8.3).
+    @Test
+    void acceptsLoadsFromTheReadOnlyArraysOfAMap() {
+        for (var accessor : CompilerRuntime.READ_ONLY_COLUMN_ACCESSORS) {
+            var elementKind = TypeKind.from(accessor.type().returnType().componentType());
+            assertAccepted(code -> {
+                code.aconst_null().invokevirtual(accessor.owner(), accessor.name(), accessor.type());
+                code.astore(0).aload(0).iconst_0().arrayLoad(elementKind).pop();
+            });
+        }
+    }
+
+    @Test
+    void rejectsAStoreIntoTheIndexOfAMap() {
+        var index = CompilerRuntime.MAP_STORAGE_INDEX_COLUMN;
+        assertThat(SandboxAudit.violations(probeClass(code -> code.aconst_null()
+                        .invokevirtual(index.owner(), index.name(), index.type())
+                        .iconst_0()
+                        .iconst_1()
+                        .iastore())))
+                .containsExactly("array instruction on an array that is not a column: IASTORE in method run");
+    }
+
+    /// A local holding a column on one path and a read-only array on another holds neither where they join.
+    @Test
+    void rejectsALoadFromALocalHoldingAReadOnlyArrayOnOnlyOnePath() {
+        var hashes = CompilerRuntime.MAP_STORAGE_HASH_COLUMN;
+        assertThat(SandboxAudit.violations(probeClass(code -> {
+                    var join = code.newLabel();
+                    loadColumn(code, CompilerRuntime.MAP_STORAGE_INT_COLUMN);
+                    code.astore(0).iconst_1().ifeq(join);
+                    code.aconst_null().invokevirtual(hashes.owner(), hashes.name(), hashes.type());
+                    code.astore(0).labelBinding(join);
+                    code.aload(0).iconst_0().iaload().pop();
+                })))
+                .containsExactly(LOAD_VIOLATION + "IALOAD in method run");
+    }
+
+    /// A local holding a column on every path into a join, a loop's back edge included, still holds one there.
+    @Test
+    void acceptsAColumnThatEveryPathKeeps() {
+        assertAccepted(code -> {
+            var join = code.newLabel();
+            var loop = code.newLabel();
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.astore(0).iconst_1().ifeq(join).iconst_0().istore(1).labelBinding(join);
+            code.labelBinding(loop).aload(0).iconst_0().iaload().ifne(loop);
+        });
+    }
+
+    /// An array a declared Java method returns may be the host's own: no script can index it (E0288), and the audit
+    /// rejects generated code that would.
+    @Test
+    void rejectsArrayInstructionsOnTheArrayResultOfADeclaredMethod() {
+        var escapes = Escapes.class.describeConstable().orElseThrow();
+        var heroArray =
+                MethodTypeDesc.of(Hero.class.describeConstable().orElseThrow().arrayType());
+        var javaClasses = JavaClasses.of(List.of(
+                new DeclarationOptions.Builder(Escapes.class).build(),
+                new DeclarationOptions.Builder(Hero.class).build()));
+        var bytes = probeClass(code -> code.aconst_null()
+                .invokevirtual(escapes, "heroArray", heroArray)
+                .iconst_0()
+                .aaload()
+                .pop());
+
+        assertThat(SandboxAudit.violations(bytes, javaClasses))
+                .containsExactly(LOAD_VIOLATION + "AALOAD in method run");
+    }
+
+    @Test
+    void rejectsArrayInstructionsOnParameters() {
+        var intArrayParameter = MethodTypeDesc.of(CD_void, CD_int.arrayType());
+        assertThat(SandboxAudit.violations(probeMethod(
+                        intArrayParameter,
+                        code -> code.aload(0).iconst_0().iaload().pop())))
+                .containsExactly(LOAD_VIOLATION + "IALOAD in method run");
+        assertThat(SandboxAudit.violations(probeMethod(
+                        intArrayParameter,
+                        code -> code.aload(0).iconst_0().iconst_1().iastore())))
+                .containsExactly("array instruction on an array that is not a column: IASTORE in method run");
+    }
+
+    /// A local that holds a column on one path and another array on another holds an array of other provenance
+    /// where they join.
+    @Test
+    void rejectsArrayInstructionsOnALocalAlsoStoredFromElsewhere() {
+        var bytes = probeMethod(MethodTypeDesc.of(CD_void, CD_int.arrayType(), CD_boolean), code -> {
+            var join = code.newLabel();
+            code.iload(1).ifeq(join);
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.astore(0).labelBinding(join).aload(0).iconst_0().iaload().pop();
+        });
+
+        assertThat(SandboxAudit.violations(bytes)).containsExactly(LOAD_VIOLATION + "IALOAD in method run");
+    }
+
+    /// `aastore` needs a column or a `String` array the method created; the other stores need a column.
+    @Test
+    void rejectsStoresIntoOpaqueArraysAndPrimitiveStoresIntoTextArrays() {
+        var objectArrayParameter = MethodTypeDesc.of(CD_void, CD_Object.arrayType());
+        assertThat(SandboxAudit.violations(probeMethod(
+                        objectArrayParameter,
+                        code -> code.aload(0).iconst_0().ldc("x").aastore())))
+                .containsExactly("array instruction on an array that is not a column or a String array the method "
+                        + "created: AASTORE in method run");
+        assertThat(SandboxAudit.violations(probeClass(code -> code.iconst_1()
+                        .anewarray(CD_String)
+                        .iconst_0()
+                        .iconst_0()
+                        .iastore())))
+                .containsExactly("array instruction on an array that is not a column: IASTORE in method run");
+    }
+
+    /// The array instructions no column needs stay rejected on columns too.
+    @Test
+    void rejectsTheOtherArrayInstructionsOnColumns() {
+        assertRejected(code -> {
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.arraylength().pop();
+        });
+        assertRejected(code -> {
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.iconst_0().caload().pop();
+        });
+    }
+
+    /// An array instruction that no path reaches, or in code whose stack the audit cannot follow, is rejected,
+    /// whatever its operand.
+    @Test
+    void rejectsArrayInstructionsOnNoPathTheAuditCanFollow() {
+        var unreachable = probeClass(code -> {
+            var end = code.newLabel();
+            code.goto_(end);
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.iconst_0().iaload().pop().labelBinding(end);
+        });
+        var underflow = probeClass(code -> {
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.iconst_0().iaload().pop().pop();
+        });
+
+        assertThat(SandboxAudit.violations(unreachable))
+                .containsExactly("array instruction on no path the audit can follow: IALOAD in method run");
+        assertThat(SandboxAudit.violations(underflow))
+                .containsExactly("array instruction on no path the audit can follow: IALOAD in method run");
+    }
+
+    /// An exception handler starts with the locals of every instruction its range covers: a column there stays one
+    /// in the handler unless an instruction of the range stores something else in its local.
+    @Test
+    void readsTheLocalsOfAHandlersRange() {
+        assertThat(SandboxAudit.violations(probeClass(code -> readingInHandler(code, false))))
+                .isEmpty();
+        assertThat(SandboxAudit.violations(probeClass(code -> readingInHandler(code, true))))
+                .containsExactly(LOAD_VIOLATION + "IALOAD in method run");
+    }
+
+    /// An array that a call of anything but a column accessor returns is of other provenance, even a method of the
+    /// class itself whose result is an `int[]`.
+    @Test
+    void rejectsArrayInstructionsOnTheArrayResultOfAnUnlistedCall() {
+        var ownArray = MethodTypeDesc.of(CD_int.arrayType());
+        var bytes = probeClass(code ->
+                code.invokestatic(PROBE, "hoard", ownArray).iconst_0().iaload().pop());
+
+        assertThat(SandboxAudit.violations(bytes)).contains(LOAD_VIOLATION + "IALOAD in method run");
+    }
+
+    /// A static field holding an array, such as a host's own, is of other provenance: loading it then indexing it
+    /// is rejected, whatever else the audit says of the field.
+    @Test
+    void rejectsArrayInstructionsOnAnArrayReadFromAField() {
+        var hoard = describe(Hoard.class);
+        var javaClasses = JavaClasses.of(List.of(new DeclarationOptions.Builder(Hoard.class).build()));
+        var load = probeClass(code -> code.getstatic(hoard, "values", CD_int.arrayType())
+                .iconst_0()
+                .iaload()
+                .pop());
+        var store = probeClass(code -> code.getstatic(hoard, "values", CD_int.arrayType())
+                .iconst_0()
+                .iconst_1()
+                .iastore());
+
+        assertThat(SandboxAudit.violations(load, javaClasses)).contains(LOAD_VIOLATION + "IALOAD in method run");
+        assertThat(SandboxAudit.violations(store, javaClasses))
+                .contains("array instruction on an array that is not a column: IASTORE in method run");
+    }
+
+    /// A host array's columns are the host's own arrays (design 6.3): generated code reaches them only through the
+    /// column accessors of the storage its linkage constant gives. A linkage constant typed as an array, which
+    /// would hand them over directly, is of other provenance.
+    @Test
+    void rejectsArrayInstructionsOnALinkageConstantOfArrayType() {
+        var bootstrap = MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.STATIC,
+                CompilerRuntime.LINKAGE,
+                CompilerRuntime.LINKAGE_ENTRY.name(),
+                CompilerRuntime.LINKAGE_ENTRY.type());
+        var floats = DynamicConstantDesc.ofNamed(bootstrap, "particles", CD_float.arrayType(), 0);
+        var load = probeClass(code -> code.ldc(floats).iconst_0().faload().pop());
+        var store = probeClass(code -> code.ldc(floats).iconst_0().fconst_0().fastore());
+
+        assertThat(SandboxAudit.violations(load)).contains(LOAD_VIOLATION + "FALOAD in method run");
+        assertThat(SandboxAudit.violations(store))
+                .contains("array instruction on an array that is not a column: FASTORE in method run");
+    }
+
+    /// A column stored into another array, a reference column or a `String` array the method created, and read
+    /// back is of other provenance: an element read gives no column, whatever its cast.
+    @Test
+    void rejectsAColumnReadBackFromAnotherArray() {
+        var throughColumn = probeClass(code -> {
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_REFERENCE_COLUMN);
+            code.astore(0).aload(0).iconst_0();
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.aastore();
+            code.aload(0)
+                    .iconst_0()
+                    .aaload()
+                    .checkcast(CD_int.arrayType())
+                    .iconst_0()
+                    .iaload()
+                    .pop();
+        });
+        var throughText = probeClass(code -> {
+            code.iconst_1().anewarray(CD_String).astore(0).aload(0).iconst_0();
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.aastore();
+            code.aload(0)
+                    .iconst_0()
+                    .aaload()
+                    .checkcast(CD_int.arrayType())
+                    .iconst_0()
+                    .iaload()
+                    .pop();
+        });
+
+        assertThat(SandboxAudit.violations(throughColumn)).containsExactly(LOAD_VIOLATION + "IALOAD in method run");
+        assertThat(SandboxAudit.violations(throughText)).contains(LOAD_VIOLATION + "IALOAD in method run");
+    }
+
+    /// The stores no generated code makes into a map's read-only arrays (`removed`, `hashes`, `index`): only the
+    /// runtime writes them (design 4.4, 8.3).
+    @Test
+    void rejectsStoresIntoEveryReadOnlyArrayOfAMap() {
+        for (var accessor : CompilerRuntime.READ_ONLY_COLUMN_ACCESSORS) {
+            var elementKind = TypeKind.from(accessor.type().returnType().componentType());
+            var bytes = probeClass(code -> {
+                code.aconst_null().invokevirtual(accessor.owner(), accessor.name(), accessor.type());
+                code.iconst_0();
+                pushZero(code, elementKind);
+                code.arrayStore(elementKind);
+            });
+
+            assertThat(SandboxAudit.violations(bytes))
+                    .as(accessor.name())
+                    .containsExactly("array instruction on an array that is not a column: "
+                            + (elementKind == TypeKind.BOOLEAN ? "BASTORE" : "IASTORE") + " in method run");
+        }
+    }
+
+    /// `fill` and the host arrays' binding are the runtime's: generated code fills a list through the listed
+    /// `ColumnStorage.fill` only, never with `Arrays.fill` on a column, and never binds a host array or sets its
+    /// length.
+    @Test
+    void rejectsFillingAColumnOrBindingAHostArrayOtherThanThroughTheListedMembers() {
+        var storage = CompilerRuntime.COLUMN_STORAGE;
+        assertRejected(code -> {
+            loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+            code.iconst_1()
+                    .invokestatic(
+                            describe(Arrays.class), "fill", MethodTypeDesc.of(CD_void, CD_int.arrayType(), CD_int));
+        });
+        assertRejected(code -> code.aconst_null()
+                .iconst_1()
+                .invokevirtual(storage, "setHostLength", MethodTypeDesc.of(CD_void, CD_int)));
+        assertRejected(code -> code.aconst_null()
+                .invokestatic(storage, "createHostArray", MethodTypeDesc.of(storage, CompilerRuntime.COLUMN_SHAPE))
+                .pop());
+        assertAccepted(code -> code.aconst_null().invokevirtual(storage, "fill", MethodTypeDesc.of(CD_void)));
+        assertAccepted(code -> code.aconst_null().invokevirtual(storage, "checkNotLent", MethodTypeDesc.of(CD_void)));
+    }
+
+    /// Every class the compiler emits passes the analysis: here a module whose sum type holds a list.
+    @Test
+    void acceptsTheClassesOfAModuleWithCollectionTypes() {
+        var text = "enum Squad { Empty, Members(List<i32>) } let squad = Squad.Empty;"
+                + " print(\"${1}-${2}-${3}-${4}-${5}\");";
+        var result = Compiler.compile(Source.of("test.script", text), "test", MemberFixtures.scope());
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        for (var compiled : result.classes()) {
+            assertThat(SandboxAudit.violations(compiled.classBytes())).isEmpty();
+        }
     }
 
     @Test
@@ -624,6 +969,39 @@ class SandboxAuditTest {
         }
     }
 
+    /// A `StackOverflowError` handler is admitted only when it throws the trap of `Overflows.trap` at once:
+    /// rethrowing the overflow, going on after it, or calling anything else first is rejected.
+    @Test
+    void admitsOnlyTheOverflowHandlerOfAComparison() {
+        assertAccepted(code -> overflowHandler(
+                code,
+                handler -> handler.invokestatic(
+                                CompilerRuntime.OVERFLOWS_TRAP.owner(),
+                                CompilerRuntime.OVERFLOWS_TRAP.name(),
+                                CompilerRuntime.OVERFLOWS_TRAP.type())
+                        .athrow()));
+        var rejected = List.<Consumer<CodeBuilder>>of(
+                handler -> handler.athrow(),
+                handler -> handler.pop().return_(),
+                handler -> handler.invokestatic(
+                                CompilerRuntime.JAVA_BOUNDARY_TRAP.owner(),
+                                CompilerRuntime.JAVA_BOUNDARY_TRAP.name(),
+                                CompilerRuntime.JAVA_BOUNDARY_TRAP.type())
+                        .athrow(),
+                handler -> handler.invokestatic(
+                                CompilerRuntime.OVERFLOWS_TRAP.owner(),
+                                CompilerRuntime.OVERFLOWS_TRAP.name(),
+                                CompilerRuntime.OVERFLOWS_TRAP.type())
+                        .pop()
+                        .return_());
+        for (var handlerCode : rejected) {
+            assertThat(SandboxAudit.violations(probeClass(code -> overflowHandler(code, handlerCode))))
+                    .singleElement()
+                    .asString()
+                    .startsWith("a StackOverflowError handler must throw the trap of Overflows.trap");
+        }
+    }
+
     private static DynamicConstantDesc<Object> linkageConstant() {
         var bootstrap = MethodHandleDesc.ofMethod(
                 DirectMethodHandleDesc.Kind.STATIC,
@@ -664,6 +1042,19 @@ class SandboxAuditTest {
         }
     }
 
+    /// Emits code that a handler catching a `StackOverflowError`, whose code `handlerCode` emits, covers.
+    private static void overflowHandler(CodeBuilder code, Consumer<CodeBuilder> handlerCode) {
+        var start = code.newBoundLabel();
+        code.iconst_0().pop();
+        var end = code.newBoundLabel();
+        var handler = code.newLabel();
+        var done = code.newLabel();
+        code.goto_(done).labelBinding(handler);
+        handlerCode.accept(code);
+        code.labelBinding(done);
+        code.exceptionCatch(start, end, handler, CompilerRuntime.STACK_OVERFLOW_ERROR);
+    }
+
     /// Builds a class whose `run` method holds `body`. The code need not be valid: the audit reads the class file, it
     /// never loads it, so stack maps are not generated.
     private static byte[] probeClass(Consumer<CodeBuilder> body) {
@@ -680,6 +1071,59 @@ class SandboxAuditTest {
                                 }));
     }
 
+    /// Pushes the column that `accessor` returns of a storage, `null` here: the audit never runs the code.
+    private static void loadColumn(CodeBuilder code, CompilerRuntime.RuntimeMember accessor) {
+        code.aconst_null().iconst_0().invokevirtual(accessor.owner(), accessor.name(), accessor.type());
+    }
+
+    /// Emits a column stored in local 0, a range that calls a method, storing `null` in local 0 first if
+    /// `replaceColumn`, and a handler of that range that reads an element of local 0.
+    private static void readingInHandler(CodeBuilder code, boolean replaceColumn) {
+        loadColumn(code, CompilerRuntime.COLUMN_STORAGE_INT_COLUMN);
+        code.astore(0);
+        var start = code.newBoundLabel();
+        if (replaceColumn) {
+            code.aconst_null().astore(0);
+        }
+        var length = CompilerRuntime.COLUMN_STORAGE_LENGTH;
+        code.aconst_null()
+                .invokevirtual(length.owner(), length.name(), length.type())
+                .pop();
+        var end = code.newBoundLabel();
+        var handler = code.newLabel();
+        var done = code.newLabel();
+        code.goto_(done)
+                .labelBinding(handler)
+                .pop()
+                .aload(0)
+                .iconst_0()
+                .iaload()
+                .pop()
+                .labelBinding(done);
+        code.exceptionCatch(start, end, handler, ClassDesc.of("java.lang.Exception"));
+    }
+
+    /// Pushes a zero of the kind of value an array of `elementKind` holds.
+    private static void pushZero(CodeBuilder code, TypeKind elementKind) {
+        switch (elementKind) {
+            case FLOAT -> code.fconst_0();
+            case REFERENCE -> code.aconst_null();
+            default -> code.iconst_0();
+        }
+    }
+
+    /// Builds a class whose static method `run`, of type `type`, holds `body`, then returns.
+    private static byte[] probeMethod(MethodTypeDesc type, Consumer<CodeBuilder> body) {
+        return ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS)
+                .build(
+                        PROBE,
+                        classBuilder -> classBuilder.withMethodBody(
+                                "run", type, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> {
+                                    body.accept(code);
+                                    code.return_();
+                                }));
+    }
+
     private static JavaClasses withGadgetRecord() {
         return JavaClasses.of(
                 List.of(), List.of(new StructDeclaration(GadgetRecord.class, StructDeclaration.Kind.STRUCT, "Gadget")));
@@ -687,5 +1131,15 @@ class SandboxAuditTest {
 
     private static ClassDesc describe(Class<?> type) {
         return type.describeConstable().orElseThrow();
+    }
+
+    /// A declared class whose static field holds an array of the host.
+    public static final class Hoard {
+
+        /// The host's array.
+        @ScriptField
+        public static int[] values = {1, 2};
+
+        private Hoard() {}
     }
 }

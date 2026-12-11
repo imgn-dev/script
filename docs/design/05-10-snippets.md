@@ -1,4 +1,4 @@
-### 5.10 Snippets *(M2, M4)*
+### 5.10 Snippets *(M2, M4, M5)*
 
 A snippet ([language 11.2](../language/11-scopes-snippets-and-modules.md)) is compiled in the global scope against the
 VM's definitions, with an expected result (`ExpectedResult`: a type, `()` for `void`, any, or a struct record), into a
@@ -15,6 +15,12 @@ binder recording it as the snippet's result record; a snippet whose value is any
 lowering builds the record from the value's scalars as the block's value, so `$snippet` returns it, and a
 constructor's trap reports the line of the snippet's value (5.16). Snippets cannot declare types (E0110): they use
 built-in and engine struct types.
+
+*(M5)* Snippets use collections freely, under the rules of functions (4.3): literals, locals, members, loops, and the
+engine's host arrays, which they see as every module does (`vm.snippet("particles.length > 0", ...)`) and whose
+elements they may write. A snippet's value never holds a collection, since none crosses to the host: E0279 (`a value
+of type 'List<i32>' cannot be returned to the host`), for a collection and for a compound value holding one alike. A
+host array is an engine definition, so it is never a dependency of a snippet and never retires one.
 
 **Caches.** Two caches, both keyed by the snippet's text and expected result (`SnippetKey`), both evicting the least
 recently used entry beyond the engine's `snippetCacheCapacity` (default 1024):

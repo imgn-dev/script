@@ -40,6 +40,12 @@ public final class Strings {
         return left == null ? right == null : left.equals(right);
     }
 
+    /// Returns the hash of a `string` or `string?` map key (milestone 5 design 4.4): [String#hashCode()], which the
+    /// JDK specifies, or 0 for `null`.
+    public static int hashNullable(@Nullable String key) {
+        return key == null ? 0 : key.hashCode();
+    }
+
     /// Implements a string interpolation of two texts (design 6.5).
     public static String interpolate(String first, String second) {
         return first.concat(second);

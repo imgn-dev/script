@@ -1,4 +1,4 @@
-### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M8)*
+### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M8)*
 
 A trap is a `ScriptTrap` (a `RuntimeException`) with a `TrapKind`, a message, the module at fault, a script stack trace
 and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw
@@ -15,11 +15,11 @@ traps with `index out of bounds` (M1), and `DeterministicRandom` its arguments, 
 **Host entries (M2).** Every way the host enters script code goes through one **host entry** wrapper (`HostEntry.wrap`):
 a module initialiser, a typed entry point (`Vm.function`), a boxed call (`Vm.call`), a snippet handle and `Vm.evaluate`.
 It is built from `MethodHandles` combinators (`catchException`), so no Java code catches the error it handles, and it is
-where M8 will reset per-call bookkeeping (budgets, iteration counts). A `ScriptTrap` passes through it unchanged. A host
-function that calls back into the VM makes a nested entry; nested entries share nothing in M2. *(M4)* Whatever throwable
-leaves a host entry, the entry first clears the reference registers of its VM (`ReturnRegisters.clearReferences()`),
-since a stack overflow can strike between a function's register writes and its caller's reads (4.1); after any trap, no
-host object is reachable through the registers.
+where per-call bookkeeping is reset: the pin stack (M5, below), and M8's budgets. A `ScriptTrap` passes through it
+unchanged. A host function that calls back into the VM makes a nested entry; nested entries share nothing in M2. *(M4)*
+Whatever throwable leaves a host entry, the entry first clears the reference registers of its VM
+(`ReturnRegisters.clearReferences()`), since a stack overflow can strike between a function's register writes and its
+caller's reads (4.1); after any trap, no host object is reachable through the registers.
 
 **Call-depth fallback (M1).** Until M8 counts call depth (5.7), a `StackOverflowError` raised by script code is caught
 by the host entry, after the stack has unwound, and becomes a `call depth exceeded` trap (`CallDepth.trap`) whose
@@ -107,6 +107,39 @@ it deep in a recursion; the test fails if a listed path lacks its marker in eith
 of `WarmUpTarget`'s members by declaration options rather than JSpecify annotations, since a host may run the library
 without JSpecify, which it requires statically only; `WarmUpCoverageTest` also runs the warm-up in a child JVM on the
 build's classes alone, without JSpecify.
+*(M5)* **Collections.** The traps of collection code ([language 15](../language/15-runtime-errors.md)) are raised inside
+runtime methods called from the script line of the operation, so the script stack trace shows that line, as for
+`substring`'s: `index out of bounds` (`checkIndex`, `checkInsertIndex`), `key not found` (`checkFound`), `collection
+modified during iteration` (a length change or a replacement of a pinned storage), `collection is borrowed` (a change of
+a lent storage, or a `for var` over one), `collection too large` (a length above `Integer.MAX_VALUE - 8`, a map above
+2^29 entries; M8 adds a configurable cap), `invalid argument` (`filled` with a negative length), and `call depth
+exceeded` for equality and text forms of data nested deeper than the stack, whose helpers recurse (3.5). Every runtime
+method checks before it changes anything, so a trap leaves every storage consistent.
+
+Counts stay exact through a trap in two parts. Each method with counted locals has a **cleanup handler** (3.5) that
+releases them and rethrows, so a trap releases every counted reference of the frames it ends. Pins, loans and
+protections are the **host entry**'s: each host entry records the pin stack's depth on entry (a `foldArguments` step
+reading `PinStack.depth()`) and, in the handler that already clears the reference registers when a throwable leaves,
+unwinds the stack to that depth, so that a trap in a nested entry (a host function calling back into the VM from inside
+a loop, catching the trap) undoes only its own entries and the outer loop goes on pinned. When the throwable is not a
+`ScriptTrap`, or is the `call depth exceeded` trap made from a `StackOverflowError`, frames ended without their
+cleanup, so the entry also marks the VM's counts **dirty**; the outermost host entry, when the counts are dirty,
+recounts them (4.3) before it runs anything. Knowing the outermost entry costs a nesting depth that every entry
+increments and decrements in a `tryFinally` cleanup, the only cost on the normal path, where balanced loops and
+operations leave the stack's depth as they found it. Module initialisers, snippets, exported-function call sites and
+bridges all go through a host entry, so every way into script code is covered.
+
+The warm-up's modules add a list, an array and a map of `i32`, of `string`, of a struct with a `bool`, a sum type and a
+nested collection, and keyed by a struct; every member on each; a `for var`, a live inner loop and a snapshot loop
+over each, a protected argument, a loan, a detach, a store of a pinned storage, the release of nested data, and the
+text form and `==` of each; a host array bound, iterated, written, copied, and refused rebinding under a pin and under
+a loan; a trap inside a `for var` loop, so that the cleanup handler and the host entry's unwinding run; and a recount,
+reached through the host function `warm.overflow`, which throws a `StackOverflowError`. It also installs a module of
+256 linkage constants, so that the JDK customises the bootstrap handle of `Linkage.entry`, which it does after 127
+invocations, during the warm-up rather than at a later unit's first constant (`resolveLinkageConstants`). The map and
+host-array paths of `ClassInitialisationProbe` run in functions of their own, since the probe's `deep` function would
+otherwise be too large to compile (E0209).
+
 
 **Java boundary (M3).** Each call of a Java method or constructor is covered by its own exception-table entry emitted in
 the generated code, catching `java.lang.Exception` (3.5); the catch is never written in Java (1.3). The handler of an
@@ -132,18 +165,19 @@ no handler: an exception of a record's code there reaches the host unchanged, an
 null`, raised by `set$host` for a `null` non-null component before any cell is written. A `match` cannot fail and
 adds no trap kind: a tree has no default path (4.4).
 
-JVM errors (`Error`) are not caught: generated code catches only `Exception`, and `StackOverflowError` becomes
-`call depth exceeded` only at the host entry, after the stack has unwound (above). So an `AssertionError` or
-`OutOfMemoryError` a host method throws, or an `ExceptionInInitializerError` or `NoClassDefFoundError` from a host
-class, reaches the host as it is, without a script stack or module attribution, and M8's fault counts will not see it.
-Catching `Throwable` would turn errors the VM may not survive into script traps; trapping the errors that are not
-`VirtualMachineError` or `LinkageError` would attribute more failures to modules, but some (an `AssertionError` of a
-broken host invariant) are not the script's fault either, so M8 revisits it with its fault hooks. **Until M8**, a
-hostile script can also recurse to near the end of the stack and then call a Java method whose code makes the first
-use of a host class that is not declared (a helper of a declared class): a `StackOverflowError` in its static
-initialiser breaks that class for the rest of the process. Declared classes are initialised when the engine is built
-for that reason (5.15), but their dependencies cannot all be found; M8's counted depth, which keeps a margin for host
-code, removes the problem.
+JVM errors (`Error`) are not caught: generated code catches only `Exception` (and, around an equality helper,
+`StackOverflowError`), and `StackOverflowError` becomes `call depth exceeded` only at the host entry, after the stack
+has unwound (above), or *(M5)* around a call of a collection type's equality helper, whose handler only makes the trap
+at the comparison's line and throws it (`Overflows.trap`, 5.4). So an `AssertionError` or `OutOfMemoryError` a host
+method throws, or an `ExceptionInInitializerError` or `NoClassDefFoundError` from a host class, reaches the host as it
+is, without a script stack or module attribution, and M8's fault counts will not see it. Catching `Throwable` would turn
+errors the VM may not survive into script traps; trapping the errors that are not `VirtualMachineError` or
+`LinkageError` would attribute more failures to modules, but some (an `AssertionError` of a broken host invariant) are
+not the script's fault either, so M8 revisits it with its fault hooks. **Until M8**, a hostile script can also recurse
+to near the end of the stack and then call a Java method whose code makes the first use of a host class that is not
+declared (a helper of a declared class): a `StackOverflowError` in its static initialiser breaks that class for the rest
+of the process. Declared classes are initialised when the engine is built for that reason (5.15), but their dependencies
+cannot all be found; M8's counted depth, which keeps a margin for host code, removes the problem.
 
 **Nested entries (M2, M3, M6).** Java code called by a script may call back into the VM (a host function, M2, a method
 of a declared class, M3, or a script function passed as a Java functional interface, M6). A `ScriptTrap` that crosses
@@ -156,8 +190,9 @@ the first declared class on the superclass chain of the mapped type that is a su
 member, or else `string` (its message, or its class's simple name when it has none, from `JavaBoundary.messageOf`,
 whose own handler traps if the host's `getMessage()` throws).
 
-**State after a trap.** The VM stays consistent: every runtime structure finishes or undoes its own operation before
-a trap can be thrown, and per-call bookkeeping (iteration counts, 4.3; call depth) is reset when the call unwinds.
+**State after a trap.** The VM stays consistent: every runtime structure finishes or undoes its own operation before a
+trap can be thrown, and per-call bookkeeping (the pin stack, 4.3; M8's call depth) is reset when the call unwinds, and
+counts are exact, or marked dirty and recounted before the next call (M5, above).
 
 **Transactional calls (M8)** must cost nothing when not used. Plan of record: a unit is compiled in a second, *logging*
 variant on first transactional use, in which every write to a cell or collection records the old value in the VM's undo

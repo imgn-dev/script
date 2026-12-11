@@ -67,3 +67,18 @@ node's exact span.
   including in `if let`, where the `=` ends the pattern, and in a `match` arm, where `=>` ends it, so patterns have no
   head-expression restriction. After a syntax error inside a struct pattern, the parser skips past its `}` by
   matching braces, and after one in its arms a `match` skips past its own `}`, so that one mistake gives one error.
+
+*(M5)* The lexer is unchanged: collections use the existing tokens `[`, `]`, `:` and `,`.
+
+- **Literals.** `[` starts a primary expression, a collection literal (`parseCollectionLiteral`): `[:]`, or items
+  separated by `,`, with an optional trailing comma, then `]`. An item is an element or an entry `key: value`; a
+  literal whose first item is an entry is a `MapLiteral`, otherwise a `ListLiteral` (so `[]` is a list literal), and an
+  item of the other form is E0116 and left out. `[` cannot start a block, so a literal needs no parentheses in a head
+  expression.
+- **Indexing.** `[` after an expression is a postfix operator (`IndexExpression`), a level of nesting like a call; its
+  index is a whole expression, so a block or `if` inside it is not a head's. Patterns are unchanged: `[` in a pattern
+  is E0111.
+- **`for` variables.** `ForStatement` carries an optional index `LoopName` and an element `LoopName` (`for x in c`,
+  `for i, x in c`, `for k, v in m`), each a name or `_` (a `null` name) with an `alias` flag for a `var` before it
+  (`for var x in c`, `for i, var x in c`); which forms apply to which iterable, and a `var` in the wrong place, are the
+  binder's checks (E0287), so that a range and a collection share one grammar.

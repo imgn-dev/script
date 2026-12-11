@@ -1,0 +1,12 @@
+// Removing at an index from a pinned list of lists through a call traps at the removal; the counts and the pin stack
+// are exact after the trap (the runner checks them).
+var lists = [[1], [2]];
+
+fn shrink() {
+    lists.removeAt(0); // expect trap: collection modified during iteration
+}
+
+for var row in lists {
+    row.add(1);
+    shrink();
+}

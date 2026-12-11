@@ -27,6 +27,9 @@ arguments of `vec3(a, b, c).x` are two levels deeper than the expression *(M4)*;
 long it is, and an interpolated expression is one level inside its string. Deeper code is a compile error (`E0105`); the
 limit keeps a hostile script from exhausting the compiler.
 
+*(M5)* The postfix `[]` indexes an array, a list or a map (9.3): `list[i]`, `grid[y][x]`, `scores["ada"]`. It binds like
+a call, so `-list[0]` negates the element and `units[i].hp` reads a field of it.
+
 Comparison operators do not chain: `a < b < c` is a compile error, as is `a == b == c`; neither do ranges (`0..1..2`).
 Bitwise operators bind tighter than comparisons, unlike C, so `flags & mask == 0` means `(flags & mask) == 0`.
 
@@ -45,7 +48,7 @@ truncating remainder (the sign of the dividend, like C `fmodf`).
 The bitwise operators `& | ^ ~` and the shifts `<< >> >>>` take `i32` *(M1)*. Shift counts are masked to their low 5
 bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
 
-### 6.3 Comparison and equality *(M0, string ordering M1)*
+### 6.3 Comparison and equality *(M0, string ordering M1, collections M5)*
 
 `== != < <= > >=` compare two operands of the same type and return `bool`.
 
@@ -61,8 +64,12 @@ bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
   each field with its own type's `==`: a struct holding a NaN is not equal to itself, `0.0` equals `-0.0`, strings
   compare by content and Java references by identity. Every field is compared, without short-circuit. `()` is always
   equal to itself. `< <= > >=` apply only to a type that defines `<` (5.7).
-- Arrays, lists and maps (M5): `==` and `!=` element by element (maps: same keys with equal values, in any order),
-  defined when the element types have `==`.
+- *(M5)* Arrays, lists and maps: `==` and `!=` compare two collections of one type, defined when the element types
+  (keys and values for maps) have `==`. Arrays and lists compare their lengths, then their elements in order, each
+  with its type's `==`, so a list holding NaN is not equal to itself. Maps are equal when they have the same keys, by
+  the identity rule below, with equal values, in any order: two equal maps may print differently, since their text
+  forms follow their insertion orders (6.10). A comparison stops at the first difference. A struct or sum type holding
+  a collection compares it as a field. `< <= > >=` do not apply to collections.
 - Java references *(M3)*: `==` and `!=` compare identity, as Java's `==` does, and only between two declared class
   types (`T` or `T?`) of which one is assignable to the other. They are not defined on opaque values, nor between a
   `string` and any other reference: the identity of strings and of value-based Java classes (boxed numbers,
@@ -75,9 +82,9 @@ bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
   that contain them.
 
 For the places where a total order or an equivalence relation is needed, NaN is handled differently, as the
-**identity rule**: map keys (M5), `match` literal patterns (8.2) and sorting (M5) treat all NaN values as one value
-equal to itself, and distinguish `-0.0` from `0.0`; sorting puts `-0.0` before `0.0` and NaN after positive infinity.
-This is the order of Java's `Float.compare`.
+**identity rule**: map keys (M5, 9.1), `match` literal patterns (8.2) and sorting (M6) treat all NaN values as one
+value equal to itself, and distinguish `-0.0` from `0.0`; sorting will put `-0.0` before `0.0` and NaN after positive
+infinity, the order of Java's `Float.compare`.
 
 ### 6.4 Logic *(M0)*
 
@@ -173,10 +180,14 @@ evaluation order of every expression is left to right.
 (14.3) and `random` (14.5), and the host functions of the global scope (11.1); the members are those of strings (6.5)
 and numbers (14.2), those of the namespaces `math`, `random` and the global scope's, and the visible members of the
 declared Java classes (10.3). *(M4)* So are the fields and methods of structs (5.4), the methods of sum types (5.5), the
-members of the vector types (14.4), and `i32.parse` and `f32.parse` (6.8). A struct is built with `Point { x: 1, y: 2
-}`, a vector also with `vec3(x, y, z)`, and a variant with `Outcome.Hit { ... }`, `Outcome.Heal(5)` or `Outcome.Miss`
-(5.5). A `.` directly after the digits of an integer literal is read as a decimal point, so `1.isNaN()` is a malformed
-number literal: a member of an integer literal needs parentheses, as in `(1).member`.
+members of the vector types (14.4), and `i32.parse` and `f32.parse` (6.8). *(M5)* So are the members of arrays, lists
+and maps (9.3), and `Array.filled` and `List.filled` (9.2). A struct is built with `Point { x: 1, y: 2 }`, a vector also
+with `vec3(x, y, z)`, and a variant with `Outcome.Hit { ... }`, `Outcome.Heal(5)` or `Outcome.Miss` (5.5). *(M5)* Reads
+of collections follow the same order: `ys[f()]`, `m.get(k())` and `c.contains(x)` read the collection first, then the
+index, key or argument, so `ys[f()]` reads the value `ys` had before `f` ran, even when `f` changes it. Only the places
+of assignments and changing methods are resolved after their value (9.5). A `.` directly after the digits of an integer
+literal is read as a decimal point, so `1.isNaN()` is a malformed number literal: a member of an integer literal needs
+parentheses, as in `(1).member`.
 
 ### 6.8 Conversions *(M1)*
 
@@ -186,7 +197,7 @@ Conversions are written as calls of the target type:
 |---------------|---------------------------------------------------------------------------------|
 | `f32(i)`      | nearest `f32` to the `i32` value (round half to even)                           |
 | `i32(f)`      | truncates toward zero; NaN gives 0; out-of-range values saturate to `i32.min`/`i32.max` |
-| `string(x)`   | the text form of an `i32`, `f32` or `bool` (see 6.10)                           |
+| `string(x)`   | the text form of `x`, for every value that has one (6.10)                       |
 
 These are the Java conversions `(float)`, `(int)` and the canonical text forms, so they are the same on every
 machine. `math.round`, `math.floor` and `math.ceil` return `f32`; rounding to `i32` combines them with `i32(...)`.
@@ -213,12 +224,13 @@ if let Some(count) = i32.parse(input) {
 
 `"hp: ${hp}/${maxHp}"` evaluates each embedded expression, converts it with the rules of `string(...)`, and
 concatenates. Only the values that have a text form (6.10) can be interpolated: `i32`, `f32`, `bool` and `string`, and
-*(M4)* the vector types and the structs and sum types that define `toString`. An expression without a value is a compile
-error, and so is an empty `${}`. A Java object and a `string?` have no text form (6.10): test a `string?` with `if let`
-first (8.4). An embedded expression may be any expression, strings and interpolations included, so `"${ if ok { "yes" }
-else { "no" } }"` is valid. The whole literal lies on one line (3.3).
+*(M4)* the vector types and the structs and sum types that define `toString`, and *(M5)* the collections whose element
+types have a text form. An expression without a value is a compile error, and so is an empty `${}`. A Java object and a
+`string?` have no text form (6.10): test a `string?` with `if let` first (8.4). An embedded expression may be any
+expression, strings and interpolations included, so `"${ if ok { "yes" } else { "no" } }"` is valid. The whole literal
+lies on one line (3.3).
 
-### 6.10 Text form of values *(M0)*
+### 6.10 Text form of values *(M0; structs M4, collections M5)*
 
 `print` and `string(...)` use one canonical text form:
 
@@ -232,8 +244,15 @@ else { "no" } }"` is valid. The whole literal lies on one line (3.3).
 - *(M4)* `vec2`, `vec3`, `vec4` and `quat`: the type's name and its components in order, each in the form of an `f32`:
   `vec3(1.0, 0.1, 1.0E10)`, `quat(0.0, 0.0, 0.0, 1.0)`.
 
+- *(M5)* an array or a list: its elements in order, each in its own text form, between `[` and `]` and separated by
+  `, `: `[1, 2, 3]`, `[vec2(1.0, 2.0)]`, `[]`. A map: its entries in insertion order, each `key: value`: `["sword": 10,
+  "shield": 5]`, `[:]`. A `string` element, key or value is written as a string literal would be: in double quotes,
+  with the escapes `\\`, `\"`, `\$`, `\n`, `\r`, `\t` and `\0`, and `\u{X}` in upper-case hexadecimal for every other code
+  point below U+0020 and for U+007F (`["a\tb", "\u{1B}"]`); a `string?` that is `null` is written `null`. A collection
+  has a text form when every element type (keys and values for maps) has one, so a `List<Option<i32>>` has none.
+
 *(M4)* Other structs and sum types, `Option`, `Result` and `()` have no text form: `print(Some(1))` is a compile
-error.
+error. A struct or sum type holding a collection has a text form only through its own `toString`.
 *(M3)* Java references have no text form, nullable or not, and neither has a `string?`: they cannot be printed,
 interpolated or converted with `string(...)`. A Java object's `toString()` is not visible unless its class redeclares
 it, and its result could depend on identity hash codes. A host that wants a text form exposes a method that returns a
@@ -245,10 +264,12 @@ it, and its result could depend on identity hash codes. A host that wants a text
 lambda = "fn" , "(" , [ lambda-parameters ] , ")" , [ "->" , type ] , ( "=>" , expression | block ) ;
 ```
 
-`fn(x: i32) -> i32 { return x * 2; }`, or with an expression body, `fn(x: i32) => x * 2`. Parameter types may be
-omitted when the expected function type gives them: `particles.removeWhere(fn(p) => p.life <= 0.0)`. A lambda
-captures the variables it uses **by value** at the moment it is created; it cannot assign to them. A lambda that does
-not outlive the expression that creates it (an argument to a built-in collection operation, or to a function that
+`fn(x: i32) -> i32 { return x * 2; }`, or with an expression body, `fn(x: i32) => x * 2`. Parameter types may be omitted
+when the expected function type gives them: `particles.removeWhere(fn(p) => p.life <= 0.0)`, which M6 brings with
+sorting and searching (9.9): each of these collection operations will be compiled as a loop over the element layout,
+with the lambda inlined, so it neither boxes elements nor allocates a closure. A lambda captures the variables it uses
+**by value** at the moment it is created; it cannot assign to them. A lambda that does not outlive the expression that
+creates it (an argument to a built-in collection operation, or to a function that
 only calls it) does not allocate: the compiler inlines it or passes its captures as arguments ([design 5.12](../design/05-12-function-values-events-coroutines.md)).
 
 ### 6.12 Java objects *(M3)*

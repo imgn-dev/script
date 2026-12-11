@@ -22,6 +22,7 @@ import be.imgn.script.testsuite.fixtures.Named;
 import be.imgn.script.testsuite.fixtures.NotFoundException;
 import be.imgn.script.testsuite.fixtures.Nullness;
 import be.imgn.script.testsuite.fixtures.Overloads;
+import be.imgn.script.testsuite.fixtures.Particle;
 import be.imgn.script.testsuite.fixtures.Pin;
 import be.imgn.script.testsuite.fixtures.Placement;
 import be.imgn.script.testsuite.fixtures.Position;
@@ -100,7 +101,8 @@ final class FixtureClasses {
             StructDirective.struct(Placement.class),
             StructDirective.struct(Strict.class),
             StructDirective.struct(Pin.class),
-            StructDirective.struct(Faulty.class));
+            StructDirective.struct(Faulty.class),
+            StructDirective.struct(Particle.class));
 
     /// The fixture classes, declared by default or on request, by their simple names.
     private static final SequencedMap<String, Class<?>> CLASSES = allOf(DECLARED, ON_REQUEST);

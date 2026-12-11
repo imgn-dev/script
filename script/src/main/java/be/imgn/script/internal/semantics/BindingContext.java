@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,8 +68,20 @@ final class BindingContext {
     /// one (design 5.4).
     private int valueDepth;
 
+    /// Whether E0289 is reported (milestone 5 plan refinement 6).
+    private final boolean aliasWriteCheck;
+
+    /// The place each `for var` alias of the code being bound is the element of. Only looked up, never
+    /// iterated.
+    private final IdentityHashMap<LocalVariable, ElementPlace> aliasPlaces = new IdentityHashMap<>();
+
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
+        this(diagnostics, globals, true);
+    }
+
+    BindingContext(DiagnosticBag diagnostics, GlobalScope globals, boolean aliasWriteCheck) {
         this.diagnostics = diagnostics;
+        this.aliasWriteCheck = aliasWriteCheck;
         this.globals = globals;
         this.types = new TypeResolver(diagnostics, globals);
         // The engine struct types are types of every module and snippet (milestone 4 design 8.1), in a scope around
@@ -84,6 +97,23 @@ final class BindingContext {
         for (var struct : BuiltinStructs.all()) {
             scope.declare(struct);
         }
+    }
+
+    /// Returns whether E0289 is reported: always, except in a test of the borrow checker.
+    boolean aliasWriteCheck() {
+        return aliasWriteCheck;
+    }
+
+    /// Records that `alias` is the element of the `for var` loop over `place`, for the body of that loop.
+    void bindAlias(LocalVariable alias, ElementPlace place) {
+        aliasPlaces.put(alias, place);
+    }
+
+    /// Returns the place of the `for var` loop whose alias is `variable`, or `null` if `variable` is no alias
+    /// of the code being bound.
+    @Nullable
+    ElementPlace placeOfAlias(LocalVariable variable) {
+        return aliasPlaces.get(variable);
     }
 
     /// Returns the global definition of `path`, used at `span`, recording it as a dependency of the module unless the
@@ -194,6 +224,11 @@ final class BindingContext {
         diagnostics.report(code, span, arguments);
     }
 
+    /// Reports a diagnostic unless the same one was reported at the same place already.
+    void reportOnce(DiagnosticCode code, SourceSpan span, Object... arguments) {
+        diagnostics.reportOnce(code, span, arguments);
+    }
+
     /// Returns the source text `span` covers, for a diagnostic that quotes it.
     String sourceText(SourceSpan span) {
         return diagnostics.textOf(span);
@@ -202,7 +237,7 @@ final class BindingContext {
     /// Reports that `place` cannot be assigned because it is what `description` says: `cannot assign to 'x' because
     /// it is a 'let' variable` (E0216).
     void reportNotAssignable(SourceSpan span, String place, String description) {
-        report(DiagnosticCode.NOT_ASSIGNABLE, span, place, "it is " + description);
+        report(DiagnosticCode.NOT_ASSIGNABLE, span, "assign to", place, "it is " + description);
     }
 
     ConstantFolder folder() {

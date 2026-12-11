@@ -1,5 +1,7 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.ScriptType;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.syntax.Lexer;
@@ -16,8 +18,10 @@ import org.jspecify.annotations.Nullable;
 /// Reads the `// setup:` directives that the host performs through the VM (milestone 2 design 12.1, milestone 3
 /// design 13.1): `seed N`, which seeds the VM's random generator; `function FIXTURE [as PATH]`, which defines one of
 /// the fixture functions of [TestFixtures]; `variable`, `readonly` and `constant`, each `PATH: TYPE = VALUE`, where
-/// `VALUE` is a literal written as in a script, or `null` under a nullable type; and `[readonly] object PATH =
-/// FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class.
+/// `VALUE` is a literal written as in a script, or `null` under a nullable type; `[readonly] object PATH =
+/// FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class; and `hostarray PATH: TYPE = [v1,
+/// v2, ...]`, a host array of `i32`, `f32`, `bool` or a fixture record, bound to new arrays holding the elements
+/// (milestone 5 design 6), each a literal or a record's value as for a variable.
 ///
 /// `TYPE` is `i32`, `f32`, `bool`, `string` or the name of a fixture class as the file's engine names it, followed by
 /// `?` for a nullable type (`string` and classes only). A variable may also be of a fixture record's type, its value
@@ -37,8 +41,14 @@ final class SetupDirectiveParser {
 
     private static final Pattern SEED = Pattern.compile("^setup: seed (-?[0-9]+)$");
 
+    private static final Pattern HOST_ARRAY = Pattern.compile("^setup: hostarray ([^\\s:]+): (\\S+) = \\[(.*)\\]$");
+
     private static final Map<String, ScriptType> TYPES =
             Map.of("i32", ScriptType.I32, "f32", ScriptType.F32, "bool", ScriptType.BOOL, "string", ScriptType.STRING);
+
+    /// The scalar element types of a host array.
+    private static final Map<String, ScriptType> HOST_ARRAY_SCALARS =
+            Map.of("i32", ScriptType.I32, "f32", ScriptType.F32, "bool", ScriptType.BOOL);
 
     private static final String NULL = "null";
 
@@ -58,6 +68,16 @@ final class SetupDirectiveParser {
         if (seed.matches()) {
             return new SetupStep.Seed(line, parseSeed(seed.group(1), line));
         }
+        var hostArray = HOST_ARRAY.matcher(text);
+        if (hostArray.matches()) {
+            return parseHostArray(hostArray, line, classNames);
+        }
+        return parseGlobal(text, comment, line, classNames);
+    }
+
+    /// Parses `text`, the directive `comment` stripped, as an `object`, `variable`, `readonly` or `constant`
+    /// directive.
+    private static SetupStep parseGlobal(String text, String comment, int line, Map<String, Class<?>> classNames) {
         var object = OBJECT.matcher(text);
         if (object.matches()) {
             return parseObject(object, line, classNames);
@@ -76,6 +96,58 @@ final class SetupDirectiveParser {
             throw new TestScriptException("line " + line + ": unknown fixture function '" + fixture + "'");
         }
         return new SetupStep.DefineFunction(line, fixture, path == null ? fixture : path);
+    }
+
+    /// Returns the step of `hostarray PATH: TYPE = [v1, v2, ...]`, matched by `hostArray`: each element a literal of
+    /// `i32`, `f32` or `bool`, or a value of a fixture record as [RecordValueParser] reads it.
+    private static SetupStep parseHostArray(Matcher hostArray, int line, Map<String, Class<?>> classNames) {
+        var typeName = hostArray.group(2);
+        var record = FixtureClasses.structRecord(typeName);
+        var scalarType = HOST_ARRAY_SCALARS.get(typeName);
+        if (record == null && scalarType == null) {
+            throw new TestScriptException("line " + line + ": a host array holds i32, f32, bool or a fixture record, "
+                    + "not '" + typeName + "'");
+        }
+        var elements = new ArrayList<Object>();
+        for (var element : elementTexts(hostArray.group(3), line)) {
+            elements.add(
+                    record != null
+                            ? RecordValueParser.parse(element, record, line, classNames)
+                            : literalValue(element, requireNonNull(scalarType), line));
+        }
+        var type = record != null ? ScriptType.of(record) : requireNonNull(scalarType);
+        return new SetupStep.DefineHostArray(line, hostArray.group(1), type, elements);
+    }
+
+    /// Returns the elements of `text`, the inside of a list, split at the commas outside parentheses; none if it is
+    /// blank.
+    private static List<String> elementTexts(String text, int line) {
+        var elements = new ArrayList<String>();
+        if (text.isBlank()) {
+            return elements;
+        }
+        var depth = 0;
+        var start = 0;
+        for (var index = 0; index < text.length(); index++) {
+            switch (text.charAt(index)) {
+                case '(' -> depth++;
+                case ')' -> depth--;
+                case ',' -> {
+                    if (depth == 0) {
+                        elements.add(text.substring(start, index).strip());
+                        start = index + 1;
+                    }
+                }
+                default -> {
+                    // Part of an element.
+                }
+            }
+            if (depth < 0) {
+                throw new TestScriptException("line " + line + ": unbalanced parentheses in '[" + text + "]'");
+            }
+        }
+        elements.add(text.substring(start).strip());
+        return elements;
     }
 
     /// Returns the seed written `digits`, a decimal `long` with an optional `-`.

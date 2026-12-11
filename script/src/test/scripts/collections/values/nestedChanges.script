@@ -1,0 +1,16 @@
+// Nested collections changed one level at a time: each change copies only the shared level it goes through.
+// setup: function check as invariants.check
+var outer = [[[1], [2]], [[3]]];
+let kept = outer;
+outer[0][1].add(5);
+invariants.check();
+outer[1] = [];
+invariants.check();
+outer[0].add([6]);
+invariants.check();
+print(outer[0][1].length); // expect: 2
+print(kept[0][1].length); // expect: 1
+print(kept[1].length); // expect: 1
+print(outer[1].length); // expect: 0
+print(outer[0].length); // expect: 3
+print(kept[0].length); // expect: 2

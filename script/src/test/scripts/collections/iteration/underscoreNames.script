@@ -1,0 +1,24 @@
+// '_' takes no variable: for the index, for the element, or for the one name of a loop.
+let values = [10, 20, 30];
+for _, value in values {
+    print(value);
+}
+// expect: 10
+// expect: 20
+// expect: 30
+for i, _ in values {
+    print(i);
+}
+// expect: 0
+// expect: 1
+// expect: 2
+var count = 0;
+for _ in values {
+    count += 1;
+}
+print(count); // expect: 3
+for _ in 0..2 {
+    print("range");
+}
+// expect: range
+// expect: range

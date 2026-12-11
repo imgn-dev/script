@@ -1,0 +1,12 @@
+// While a pinned list is lent to a call, a write to it through its module variable traps: the callee would see its
+// argument change.
+var list = [1, 2, 3];
+
+fn length(values: List<i32>) -> i32 {
+    list[0] = 5; // expect trap: collection is borrowed
+    return values.length;
+}
+
+for var e in list {
+    e += length(list);
+}

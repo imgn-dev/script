@@ -1,4 +1,4 @@
-### 5.11 Threading, snapshots and installation *(M2, M4)*
+### 5.11 Threading, snapshots and installation *(M2, M4, M5)*
 
 A VM is confined to one thread at a time, and does not check which. The engine is thread-safe: `Engine.compile` and
 `Engine.compileSnippet` run on any thread, concurrently with each other and with the VMs, against a **definitions
@@ -22,6 +22,13 @@ same source gives the same bytes. A struct global's definition record carries it
 its cells and bridge unit, like every cell, stay with the VM. Each VM has its own return registers (4.1), used only on
 its thread: compiled code reaches them through a linkage entry resolved at installation, so a unit installed into two
 VMs uses each VM's registers.
+*(M5)* Collections change nothing in background compilation: shapes and helpers are computed per compilation from
+declaration order, so the same source gives the same bytes, and host arrays are engine definitions, the same in every
+snapshot. Storages, the pin stack and host arrays' bindings are VM state, used only on the VM's thread. Every
+`HostArray` method runs on that thread too, between calls or from a host function a script calls (5.17), and the
+host's arrays are read and written by scripts in place: a host that binds the same arrays in two VMs used on two
+threads makes its own data race.
+
 
 **Installation.** `vm.install(compiledModule)` validates before changing anything: the module was compiled by this
 VM's engine (`IllegalArgumentException`), no module of its name is installed or installing (`IllegalStateException`),

@@ -1,0 +1,5 @@
+// A collection holds values a local can hold, and no local holds '()': it is a type argument of 'Option' and 'Result'
+// only.
+fn f(items: List<()>) { } // expect error E0280: '()' can only be a type argument of 'Option' or 'Result'
+fn g(items: Array<()>) { } // expect error E0280: '()' can only be a type argument of 'Option' or 'Result'
+fn h(value: Option<()>) { }

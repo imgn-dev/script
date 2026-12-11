@@ -1,0 +1,26 @@
+// 'insert' puts an element before index i, from 0 to the length included, moving the later ones up; 'removeAt'
+// takes element i out, moving the later ones down, and returns it.
+// setup: function check as invariants.check
+var numbers = [10, 20, 30];
+numbers.insert(0, 5);
+numbers.insert(2, 15);
+numbers.insert(numbers.length, 40);
+invariants.check();
+print("${numbers[0]} ${numbers[1]} ${numbers[2]} ${numbers[3]} ${numbers[4]} ${numbers[5]}"); // expect: 5 10 15 20 30 40
+print(numbers.removeAt(1)); // expect: 10
+print(numbers.removeAt(numbers.length - 1)); // expect: 40
+print(numbers.removeAt(0)); // expect: 5
+print("${numbers.length} ${numbers[0]} ${numbers[1]} ${numbers[2]}"); // expect: 3 15 20 30
+var empty: List<i32> = [];
+empty.insert(0, 1);
+empty.insert(0, 2);
+print("${empty.length} ${empty[0]} ${empty[1]}"); // expect: 2 2 1
+var index = 0;
+while index < 20 {
+    empty.insert(1, index);
+    index += 1;
+}
+print("${empty.length} ${empty[1]} ${empty[20]} ${empty[21]}"); // expect: 22 19 0 1
+numbers.removeAt(0);
+print(numbers.length); // expect: 2
+invariants.check();

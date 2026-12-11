@@ -1,0 +1,13 @@
+// Storing under a new key of a map that a 'for var' loop pins, through a call, traps at the store; storing under a
+// present key replaces its value and is allowed. The counts and the pin stack are exact after the trap (the runner
+// checks them).
+var groups: Map<i32, List<i32>> = [1: [1], 2: [2]];
+
+fn store(key: i32) {
+    groups[key] = [key]; // expect trap: collection modified during iteration
+}
+
+for key, var group in groups {
+    group.add(0);
+    store(3);
+}

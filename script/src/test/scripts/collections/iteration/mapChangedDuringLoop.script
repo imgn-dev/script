@@ -1,0 +1,16 @@
+// A loop without 'var' over a map iterates the value the map had when it began: changing the map in its body is
+// W0007, and changes the variable, not what the loop iterates.
+// setup: function check as invariants.check
+var counts = ["a": 1, "b": 2];
+var seen = 0;
+for key, count in counts {
+    seen += count;
+    counts[key] = 0; // expect warning W0007: the loop iterates the value 'counts' had when it began, and its body changes 'counts[key]': write 'for var' to change elements in place
+    counts["${key}${key}"] = count; // expect warning W0007: the loop iterates the value 'counts' had when it began, and its body changes 'counts["${key}${key}"]': write 'for var' to change elements in place
+    counts.remove("b"); // expect warning W0007: the loop iterates the value 'counts' had when it began, and its body changes 'counts': write 'for var' to change elements in place
+    invariants.check();
+}
+print(seen); // expect: 3
+print(counts.length); // expect: 3
+print(counts["aa"] + counts["bb"]); // expect: 3
+invariants.check();

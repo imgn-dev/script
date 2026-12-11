@@ -1,0 +1,18 @@
+// A script function that a host function calls back while a 'for var' runs sees the list pinned: changing its length
+// traps there.
+// setup: function callingBack
+// module: store
+var items = [1, 2];
+export fn grow() {
+    items.add(3); // expect trap: collection modified during iteration
+}
+export fn run() {
+    let failing = callingBack();
+    for var item in items {
+        item += 1;
+        failing.callBack("store", "grow");
+    }
+}
+// module: game
+let failing = callingBack();
+failing.callBack("store", "run");

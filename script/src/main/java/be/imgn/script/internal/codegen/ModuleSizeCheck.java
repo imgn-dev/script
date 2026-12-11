@@ -17,6 +17,7 @@ import be.imgn.script.internal.semantics.BoundTreeWalker;
 import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.MappingConstant;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.semantics.ResultType;
@@ -26,6 +27,7 @@ import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -105,6 +107,39 @@ public final class ModuleSizeCheck {
     /// its name-and-type, its name, its descriptor, and its owner class and that class's name.
     private static final int ENTRIES_PER_RUNTIME_MEMBER = 6;
 
+    /// The runtime members the helpers of collection types may call (milestone 5 design 4.4, 5.3).
+    private static final List<CompilerRuntime.RuntimeMember> HELPER_MEMBERS = List.of(
+            CompilerRuntime.COLUMN_STORAGE_LENGTH,
+            CompilerRuntime.COLUMN_STORAGE_TAG_COLUMN,
+            CompilerRuntime.COLUMN_STORAGE_BOOL_COLUMN,
+            CompilerRuntime.COLUMN_STORAGE_INT_COLUMN,
+            CompilerRuntime.COLUMN_STORAGE_FLOAT_COLUMN,
+            CompilerRuntime.COLUMN_STORAGE_REFERENCE_COLUMN,
+            CompilerRuntime.MAP_STORAGE_LENGTH,
+            CompilerRuntime.TEXT_FORM_OF_I32,
+            CompilerRuntime.TEXT_FORM_OF_F32,
+            CompilerRuntime.TEXT_FORM_OF_BOOL,
+            CompilerRuntime.TEXT_FORMS_QUOTED,
+            CompilerRuntime.TEXT_FORMS_LIST,
+            CompilerRuntime.TEXT_FORMS_MAP,
+            CompilerRuntime.STRINGS_INTERPOLATE_ARRAY,
+            CompilerRuntime.MAP_STORAGE_INDEX_COLUMN,
+            CompilerRuntime.MAP_STORAGE_HASH_COLUMN,
+            CompilerRuntime.MAP_STORAGE_REMOVED_COLUMN,
+            CompilerRuntime.MAP_STORAGE_FIRST_SLOT,
+            CompilerRuntime.MAP_STORAGE_NEXT_SLOT,
+            CompilerRuntime.MAP_STORAGE_RESERVE_ENTRY,
+            CompilerRuntime.MAP_STORAGE_ENTRY_COUNT,
+            CompilerRuntime.MAP_STORAGE_TAG_COLUMN,
+            CompilerRuntime.MAP_STORAGE_BOOL_COLUMN,
+            CompilerRuntime.MAP_STORAGE_INT_COLUMN,
+            CompilerRuntime.MAP_STORAGE_FLOAT_COLUMN,
+            CompilerRuntime.MAP_STORAGE_REFERENCE_COLUMN,
+            CompilerRuntime.FLOATS_KEY_BITS,
+            CompilerRuntime.FLOATS_IDENTICAL,
+            CompilerRuntime.STRINGS_HASH_NULLABLE,
+            CompilerRuntime.STRINGS_EQUALS_NULLABLE);
+
     /// Pool entries of a string constant: the string and its UTF-8 text.
     private static final int ENTRIES_PER_STRING = 2;
 
@@ -146,12 +181,13 @@ public final class ModuleSizeCheck {
     public static boolean check(BoundSnippet snippet, JavaClasses javaClasses, DiagnosticBag diagnostics) {
         var body = bodyOf(snippet);
         var start = SourceSpan.emptyAt(snippet.body().span().start());
-        if (localSlots(List.of(), body) > MAXIMUM_LOCAL_SLOTS) {
+        var slots = localSlots(List.of(), body);
+        if (slots > MAXIMUM_LOCAL_SLOTS) {
             var reason = "the snippet needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, reason);
             return false;
         }
-        if (!CodeSizeEstimate.of(body).fitsInOneMethod()) {
+        if (!CodeSizeEstimate.of(body, peakSlots(List.of(), body)).fitsInOneMethod()) {
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, "the snippet generates too much code");
             return false;
         }
@@ -166,10 +202,16 @@ public final class ModuleSizeCheck {
         if (localSlots(function.parameters(), body) > MAXIMUM_LOCAL_SLOTS) {
             return method + " needs more than " + MAXIMUM_LOCAL_SLOTS + " local slots";
         }
-        if (!CodeSizeEstimate.of(body).fitsInOneMethod()) {
+        if (!estimateOf(function).fitsInOneMethod()) {
             return method + " generates too much code";
         }
         return null;
+    }
+
+    /// Returns the estimate of the code of the method of `function`.
+    static CodeSizeEstimate estimateOf(BoundFunction function) {
+        var body = bodyOf(function);
+        return CodeSizeEstimate.of(body, peakSlots(function.parameters(), body));
     }
 
     /// Returns how a diagnostic names the method of `function`: `function 'f'`, or `this statement` for the initialiser
@@ -192,14 +234,37 @@ public final class ModuleSizeCheck {
         return slots[0];
     }
 
+    /// Returns the most local slots the method with `parameters` and the code `body` uses at once, as the code
+    /// generator allocates them: the parameters and the pool of counted locals (milestone 5 design 5.4 rule
+    /// 6) for the whole method, the locals each block declares until it ends, but a counted one, which takes
+    /// its pool slot, and the bindings of a lowered `match` and the hidden locals of a collection loop until
+    /// it ends.
+    private static long peakSlots(List<LocalVariable> parameters, BoundStatement body) {
+        var slots = new PeakSlots();
+        for (var parameter : parameters) {
+            slots.allocate(slotSize(parameter));
+        }
+        slots.allocate(CleanupHandlerEmitter.countedLocalsOf(body).size());
+        new BoundTreeWalker(slots::visit, expression -> {}, slots).walk(body);
+        return slots.peak;
+    }
+
     /// Returns the slots of the locals `statement` itself declares.
     private static long declaredSlots(BoundStatement statement) {
         return switch (statement) {
             case BoundStatement.VariableDeclaration declaration -> slotSize(declaration.variable());
             case BoundStatement.MaterialisedCall call -> targetSlots(call.targets());
             case BoundStatement.LoweredMatch match -> matchSlots(match);
+            case BoundStatement.CollectionLoop loop -> collectionLoopSlots(loop);
             default -> 0;
         };
+    }
+
+    /// Returns the slots of the locals a collection loop declares: its index, its length, the columns it hoists, and
+    /// a map's `removed` array (milestone 5 design 5.2).
+    private static long collectionLoopSlots(BoundStatement.CollectionLoop loop) {
+        var removed = loop.storage().type() instanceof MapType ? 1L : 0L;
+        return 2L + removed + CollectionLoopEmitter.hoistedColumns(loop).size();
     }
 
     /// Returns the slots of `targets`, the locals of a materialised call.
@@ -401,6 +466,9 @@ public final class ModuleSizeCheck {
         /// The members of the compiler runtime that the tests of lowered matches call.
         private final Set<CompilerRuntime.RuntimeMember> runtimeMembers = new HashSet<>();
 
+        /// The helpers of collection types the code calls, and those they call. Only counted, never iterated.
+        private final CollectionHelpers helpers = new CollectionHelpers(new Layouts());
+
         /// The exception mapping constants of the materialised calls (milestone 4 design 7.8).
         private final Set<MappingConstant> mappingConstants = new HashSet<>();
 
@@ -430,6 +498,7 @@ public final class ModuleSizeCheck {
                 case BoundStatement.RegisterWrite _ -> usesRegisters = true;
                 case BoundStatement.MaterialisedCall call -> collectMaterialised(call);
                 case BoundStatement.LoweredMatch match -> collectMatch(match);
+                case BoundStatement.CollectionLoop loop -> addLocal(loop.index());
                 default -> {
                     // Other statements add no entries of their own.
                 }
@@ -439,19 +508,15 @@ public final class ModuleSizeCheck {
         void collect(BoundExpression expression) {
             addValueClass(expression.type());
             switch (expression) {
-                case BoundExpression.ModuleVariableRead read -> {
-                    linkedVariables.add(read.variable());
-                    addClass(VariableEmitter.castClassOf(read.type()));
-                }
-                case BoundExpression.GlobalVariableRead read -> {
-                    linkedGlobals.add(read.path());
-                    addClass(VariableEmitter.castClassOf(read.type()));
-                }
+                case BoundExpression.ModuleVariableRead _,
+                        BoundExpression.GlobalVariableRead _,
+                        BoundExpression.HostArrayRead _ -> collectVariableRead(expression);
                 case BoundExpression.GlobalScalarRead read -> {
                     linkedGlobalScalars.add(read.scalar());
                     addClass(VariableEmitter.castClassOf(read.type()));
                 }
                 case BoundExpression.HostFunctionCall call -> calledHostFunctions.add(call.path());
+                case BoundExpression.HelperCall call -> collectHelper(call);
                 case BoundExpression.RegisterRead _ -> usesRegisters = true;
                 case BoundExpression.JavaNew construction -> addJavaMember(construction.constructor());
                 case BoundExpression.JavaCall call -> {
@@ -478,6 +543,26 @@ public final class ModuleSizeCheck {
             }
         }
 
+        /// Collects the linkage constant of the module variable, global variable or host array `read` reads, and the
+        /// class its value is cast to.
+        private void collectVariableRead(BoundExpression read) {
+            switch (read) {
+                case BoundExpression.ModuleVariableRead variable -> linkedVariables.add(variable.variable());
+                case BoundExpression.GlobalVariableRead variable -> linkedGlobals.add(variable.path());
+                case BoundExpression.HostArrayRead hostArray -> linkedGlobals.add(hostArray.path());
+                default -> throw new IllegalArgumentException("not a read of a variable: " + read);
+            }
+            addClass(VariableEmitter.castClassOf(read.type()));
+        }
+
+        /// Collects the helper `call` calls, a method with those it calls in turn (milestone 5 design 5.3), the runtime
+        /// members helpers may call, and the class of the `String` arrays of text helpers.
+        private void collectHelper(BoundExpression.HelperCall call) {
+            helpers.nameOf(call.helper(), call.collectionType());
+            runtimeMembers.addAll(HELPER_MEMBERS);
+            classes.add(ConstantDescs.CD_String.arrayType());
+        }
+
         /// Collects the hidden locals a materialised call stores, the linkage constant of its exception mapping,
         /// and the class its error is cast to.
         private void collectMaterialised(BoundStatement.MaterialisedCall call) {
@@ -489,13 +574,25 @@ public final class ModuleSizeCheck {
             }
         }
 
-        /// Collects the variables the arms of a lowered `match` bind, the bounds and literals its tests
-        /// load, which may be constants of the pool, the runtime methods its `f32` and `string` tests
-        /// call, the classes its type tests name and the enum constants its enum tests read.
+        /// Collects the retain and the release of `binding`, when one of its scalars is counted.
+        private void collectCountedBinding(BoundStatement.LoweredMatch.ArmBinding binding) {
+            for (var scalar : binding.scalars()) {
+                if (scalar.isCounted()) {
+                    runtimeMembers.add(CompilerRuntime.COLUMN_STORAGE_RETAIN);
+                    runtimeMembers.add(CompilerRuntime.COLUMN_STORAGE_RELEASE);
+                }
+            }
+        }
+
+        /// Collects the variables the arms of a lowered `match` bind, the retain and the release of its counted
+        /// bindings, the bounds and literals its tests load, which may be constants of the pool, the runtime
+        /// methods its `f32` and `string` tests call, the classes its type tests name and the enum constants
+        /// its enum tests read.
         private void collectMatch(BoundStatement.LoweredMatch match) {
             for (var arm : match.arms()) {
                 for (var binding : arm.bindings()) {
                     binding.scalars().forEach(this::addLocal);
+                    collectCountedBinding(binding);
                 }
             }
             Deque<DecisionTree> pending = new ArrayDeque<>();
@@ -619,6 +716,7 @@ public final class ModuleSizeCheck {
             return ENTRIES_PER_STRING * stringCount
                     + otherCount
                     + (long) ENTRIES_PER_FUNCTION * initializerMethodCount
+                    + (long) ENTRIES_PER_FUNCTION * helpers.count()
                     + (long) ENTRIES_PER_LINKAGE_CONSTANT
                             * (linkedVariables.size()
                                     + linkedGlobals.size()
@@ -631,6 +729,59 @@ public final class ModuleSizeCheck {
                     + (long) ENTRIES_PER_CLASS * framedClasses().size()
                     + (long) ENTRIES_PER_LOCAL * localCount
                     + (usesRegisters ? REGISTER_ENTRIES : 0);
+        }
+    }
+
+    /// Follows the local slots the code of a method allocates, scope by scope, and the most it holds at once.
+    private static final class PeakSlots implements BoundTreeWalker.Scopes {
+
+        /// The slots allocated when each enclosing scope started, the innermost first.
+        private final Deque<Long> starts = new ArrayDeque<>();
+
+        private long current;
+        private long peak;
+
+        void allocate(long slots) {
+            current += slots;
+            peak = Math.max(peak, current);
+        }
+
+        void visit(BoundStatement statement) {
+            switch (statement) {
+                case BoundStatement.VariableDeclaration declaration
+                when !declaration.variable().isCounted() -> allocate(slotSize(declaration.variable()));
+                case BoundStatement.MaterialisedCall call -> allocate(targetSlots(call.targets()));
+                case BoundStatement.LoweredMatch match -> {
+                    enterBlock();
+                    allocate(matchSlots(match));
+                }
+                case BoundStatement.CollectionLoop loop -> {
+                    enterBlock();
+                    allocate(collectionLoopSlots(loop));
+                }
+                default -> {
+                    // It declares no local, or one in the pool.
+                }
+            }
+        }
+
+        @Override
+        public void enterBlock() {
+            starts.push(current);
+        }
+
+        @Override
+        public void exitBlock() {
+            current = starts.pop();
+        }
+
+        /// Ends the scope of a lowered `match` or a collection loop, which [#visit] started.
+        @Override
+        public void exitStatement(BoundStatement statement) {
+            if (statement instanceof BoundStatement.LoweredMatch
+                    || statement instanceof BoundStatement.CollectionLoop) {
+                exitBlock();
+            }
         }
     }
 }

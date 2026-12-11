@@ -1,0 +1,20 @@
+// 'add' appends an element, growing the list past its capacity as needed; 'removeLast' takes the last one off and
+// gives it as 'Some', or 'None' on an empty list.
+// setup: function check as invariants.check
+var numbers: List<i32> = [];
+var index = 0;
+while index < 100 {
+    numbers.add(index);
+    index += 1;
+}
+invariants.check();
+print(numbers.length); // expect: 100
+print(numbers[99]); // expect: 99
+var sum = 0;
+while numbers.length > 0 {
+    if let Some(n) = numbers.removeLast() {
+        sum += n;
+    }
+}
+print(sum); // expect: 4950
+print(match numbers.removeLast() { Some(n) => n, None => -1 }); // expect: -1

@@ -1,0 +1,22 @@
+// A block holding only a value is that value: as an operand, it is protected from later operands that change its
+// source, as the value itself would be, so the callee sees the value it had when it was read.
+fn f(v: List<i32>, n: i32) -> i32 { return v.length * 10 + n; }
+
+struct Bag { items: List<i32> }
+fn g(b: Bag, n: i32) -> i32 { return b.items.length * 10 + n; }
+
+var xs = [1, 2];
+fn grow() -> i32 { xs.add(3); return 0; }
+var bag = Bag { items: [1] };
+fn fill() -> i32 { bag.items.add(2); return 0; }
+
+fn local() -> i32 {
+    var ys = [1];
+    return f({ ys }, { ys.add(2); 0 });
+}
+
+print(f({ xs }, grow())); // expect: 20
+print(f({ { xs } }, grow())); // expect: 30
+print(local()); // expect: 10
+print(g({ bag }, fill())); // expect: 10
+print(f({ bag.items }, fill())); // expect: 20

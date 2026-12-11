@@ -1,0 +1,19 @@
+// Maps are equal when they have the same keys with equal values, in any order; their text forms follow their
+// insertion orders, so two equal maps can print differently.
+let stock = ["sword": 10, "shield": 5];
+let other = ["shield": 5, "sword": 10];
+print(stock == other); // expect: true
+print(stock); // expect: ["sword": 10, "shield": 5]
+print(other); // expect: ["shield": 5, "sword": 10]
+print(stock == ["sword": 10, "shield": 6]); // expect: false
+print(stock == ["sword": 10, "bow": 5]); // expect: false
+print(stock == ["sword": 10]); // expect: false
+var changed = ["sword": 10, "bow": 1, "shield": 5];
+let removed = changed.remove("bow");
+print(changed == stock); // expect: true
+let nested = [1: [1.0], 2: []];
+print(nested == [2: [], 1: [1.0]]); // expect: true
+print(nested != [2: [], 1: [2.0]]); // expect: true
+let empty: Map<string, i32> = [:];
+print(empty == [:]); // expect: true
+print(stock == [:]); // expect: false

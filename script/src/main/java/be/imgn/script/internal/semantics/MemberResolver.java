@@ -59,6 +59,9 @@ final class MemberResolver {
         if (NeverOperands.isNever(receiver)) {
             return receiver;
         }
+        if (receiver.type() instanceof CollectionType type) {
+            return expressions.collections().bindProperty(receiver, type, access);
+        }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
                 : bindProperty(receiver, access);
@@ -127,13 +130,14 @@ final class MemberResolver {
                 : new BoundExpression.BuiltinCall(member, List.of(receiver), access.span());
     }
 
-    /// Binds `receiver.name(arguments)`: a call of a function of a namespace, built-in or global, of
-    /// `quat.fromAxisAngle` (milestone 4 design 6.1), or of a method of a value. Calling anything else is
-    /// reported as the call of a value that cannot be called.
-    BoundExpression bindCall(Expression.MemberAccess access, Expression.CallExpression call) {
+    /// Binds `receiver.name(arguments)` where a value of type `expected` is expected, if not `null`: a call of a
+    /// function of a namespace, built-in or global, of `quat.fromAxisAngle` (milestone 4 design 6.1), of
+    /// `Array.filled` or `List.filled` (milestone 5 design 1.2), or of a method of a value. Calling anything
+    /// else is reported as the call of a value that cannot be called.
+    BoundExpression bindCall(Expression.MemberAccess access, Expression.CallExpression call, @Nullable Type expected) {
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
-            return bindPredeclaredCall(predeclared, access, call);
+            return bindPredeclaredCall(predeclared, access, call, expected);
         }
         if (namesFromAxisAngle(access)) {
             var arguments = expressions.bindArgumentValues(
@@ -170,9 +174,16 @@ final class MemberResolver {
     }
 
     /// Binds `name.member(arguments)` where `name` is a predeclared name: a conversion form of `i32` or `f32`
-    /// (milestone 3 design 4.5), or a function of a namespace.
+    /// (milestone 3 design 4.5), `Array.filled` or `List.filled`, where a value of type `expected` is expected
+    /// if not `null`, or a function of a namespace.
     private BoundExpression bindPredeclaredCall(
-            PredeclaredName predeclared, Expression.MemberAccess access, Expression.CallExpression call) {
+            PredeclaredName predeclared,
+            Expression.MemberAccess access,
+            Expression.CallExpression call,
+            @Nullable Type expected) {
+        if (CollectionBinder.namesFilled(predeclared, access)) {
+            return expressions.collections().bindFilled(predeclared.name(), call, expected);
+        }
         var conversionForm =
                 predeclared.available() ? JavaConversionForm.lookup(predeclared.name(), access.name()) : null;
         if (conversionForm != null) {
@@ -192,6 +203,14 @@ final class MemberResolver {
             expressions.bindArgumentValues(call.arguments(), List.of());
             return receiver;
         }
+        return receiver.type() instanceof CollectionType type
+                ? expressions.collections().bindMethodCall(receiver, type, access, call)
+                : bindValueMethodCall(receiver, access, call);
+    }
+
+    /// Binds `receiver.name(arguments)` where the receiver is a value of a Java, declared or built-in type.
+    private BoundExpression bindValueMethodCall(
+            BoundExpression receiver, Expression.MemberAccess access, Expression.CallExpression call) {
         // The arguments of a Java method need not be script values (milestone 3 design 4.5).
         if (JavaMemberBinder.handles(receiver.type())) {
             return expressions.javaMembers().bindInstanceCall(receiver, access, call);
@@ -283,7 +302,9 @@ final class MemberResolver {
         if (receiver.type().isError()) {
             return;
         }
-        if (BuiltinTable.member(receiver.type(), access.name()) == null) {
+        if (BuiltinTable.member(receiver.type(), access.name()) == null
+                && !(receiver.type() instanceof CollectionType type
+                        && CollectionMember.lookup(type, access.name()) != null)) {
             context.report(
                     DiagnosticCode.MEMBER_NOT_FOUND,
                     access.nameSpan(),
@@ -360,7 +381,9 @@ final class MemberResolver {
         if (constant != null) {
             return ConstantFolder.literalOf(constant, access.span());
         }
-        if (!BuiltinTable.namespaceFunction(receiver.name(), access.name()).isEmpty()) {
+        if (CollectionBinder.namesFilled(receiver, access)
+                || !BuiltinTable.namespaceFunction(receiver.name(), access.name())
+                        .isEmpty()) {
             context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), qualifiedName(access));
         } else {
             context.report(DiagnosticCode.MEMBER_NOT_FOUND, access.nameSpan(), receiver.name(), access.name());

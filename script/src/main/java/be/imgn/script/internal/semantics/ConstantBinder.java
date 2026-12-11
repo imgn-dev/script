@@ -15,6 +15,9 @@ final class ConstantBinder {
     /// How E0226 names the initialiser of a constant: `the initialiser of constant 'c' is not a constant expression`.
     static final String CONSTANT_INITIALIZER = "initialiser of constant";
 
+    /// What E0226 adds for a collection literal with elements (milestone 5 design 1.2).
+    private static final String COLLECTION_LITERAL_SUFFIX = ": collection literals with elements are not constant";
+
     private final BindingContext context;
     private final ExpressionBinder expressions;
 
@@ -49,7 +52,8 @@ final class ConstantBinder {
                     DiagnosticCode.NOT_CONSTANT,
                     declaration.initializer().span(),
                     CONSTANT_INITIALIZER,
-                    declaration.name());
+                    declaration.name(),
+                    "");
             return;
         }
         if (type.isError() || initializer.type().isError()) {
@@ -91,7 +95,9 @@ final class ConstantBinder {
             String description,
             String name) {
         switch (failure.reason()) {
-            case NOT_CONSTANT -> context.report(DiagnosticCode.NOT_CONSTANT, valueSpan, description, name);
+            case NOT_CONSTANT -> context.report(DiagnosticCode.NOT_CONSTANT, valueSpan, description, name, "");
+            case COLLECTION_LITERAL ->
+                context.report(DiagnosticCode.NOT_CONSTANT, valueSpan, description, name, COLLECTION_LITERAL_SUFFIX);
             case DIVISION_BY_ZERO -> context.report(DiagnosticCode.CONSTANT_DIVISION_BY_ZERO, failure.span());
             case TOO_LONG ->
                 context.report(

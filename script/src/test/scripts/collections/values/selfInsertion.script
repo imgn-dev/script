@@ -1,0 +1,18 @@
+// A collection added to itself, or stored into one of its own elements, is retained before the place is resolved:
+// the change copies, and no storage reaches itself (design 3.3).
+// setup: function check as invariants.check
+var n = [[1]];
+n.add(n[0]);
+invariants.check();
+var m = [[[1]]];
+m[0].add(m[0][0]);
+m[0][0] = m[0][0];
+invariants.check();
+print(n.length); // expect: 2
+print(m[0].length); // expect: 2
+var lists: List<List<i32>> = [[1]];
+var wrapped = [lists];
+wrapped[0].add(wrapped[0][0]);
+wrapped.add(wrapped[0]);
+invariants.check();
+print(wrapped[1].length); // expect: 2

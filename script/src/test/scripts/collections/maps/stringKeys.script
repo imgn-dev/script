@@ -1,0 +1,22 @@
+// String keys compare by their text; a 'string?' key may be 'null', which is a key like any other.
+// setup: function check as invariants.check
+var stock = ["sword": 10, "shield": 5];
+stock["bow"] = 2;
+stock["sword"] -= 1;
+print(stock["sword"]); // expect: 9
+print(stock.contains("Sword")); // expect: false
+let name = "sh" + "ield";
+print(stock[name]); // expect: 5
+invariants.check();
+var labels: Map<string?, string> = [:];
+let missing: string? = null;
+labels[missing] = "none";
+labels["a"] = "first";
+labels[null] = "nothing";
+print(labels.length); // expect: 2
+print(labels[null]); // expect: nothing
+print(labels.contains(null)); // expect: true
+print(match labels.remove(null) { Some(text) => text, None => "absent" }); // expect: nothing
+print(labels.contains(missing)); // expect: false
+print(labels.length); // expect: 1
+invariants.check();

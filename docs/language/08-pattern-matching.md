@@ -122,10 +122,15 @@ Patterns nest: `Some(Hit { damage: 1..=10, .. })`.
   declares or maps as a struct is not a class to scripts (10.9), so no type pattern names it.
 - **Alternatives** bind the same names with the same types in every alternative, since the guard and body use them
   whichever matched; a name is bound at most once in a pattern.
-- **Bindings** are immutable locals, visible in the guard and the body. A binding of a struct or sum type holds a copy.
+- **Bindings** are immutable locals, visible in the guard and the body. A binding of a struct or sum type, *(M5)* or of a
+  collection, holds a copy.
   A binding may shadow an outer local or a parameter (a warning for a parameter, as for any local), but cannot be named
   like a type of the module. A value of type `()` cannot be bound: `Ok()` or `Ok(_)` matches it, and `Ok(x)` is a
   compile error there (`'Ok' holds no value here, so it cannot bind 'x'; write 'Ok(_)' or 'Ok()'`).
+- *(M5)* **Collections** are matched only by `_` and a name: there are no list or map patterns. Any other pattern on a
+  collection is a type error (`expected a value of type 'i32', found 'List<i32>'`), and `[` cannot start a pattern
+  (`expected a pattern, found '['`). A struct or variant pattern binds a collection field by name (`Squad { members,
+  .. }`).
 - **Errors.** A pattern with an error is reported once, at its first erroneous part, and its arm is left out of the
   checks of 8.3, so one mistake gives one diagnostic.
 
@@ -201,6 +206,7 @@ What covers every value of a type:
 | a declared Java enum                   | every constant, when all are visible (the host may hide some, 10.1) and written as names (a constant named with a keyword or a `$` cannot be) |
 | a declared Java class or interface     | the type patterns of the classes below, or one of the type itself or a supertype |
 | an opaque type, `f32`, `string`        | only `_` or a name: no list of literals or ranges covers them           |
+| *(M5)* `Array`, `List`, `Map`          | only `_` or a name, the only patterns of a collection                   |
 
 So `f32.infinity` and `-f32.infinity` are patterns, but a `match` on an `f32` still needs a wildcard or a name.
 

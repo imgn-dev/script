@@ -1,0 +1,22 @@
+// A block's value, a match arm's and an 'if's are retained into the result before the block's own locals are
+// released (design 3.3).
+// setup: function check as invariants.check
+fn make() -> List<i32> {
+    return [1, 2, 3];
+}
+
+fn choose(n: i32) -> List<i32> {
+    let y = match n {
+        0 => { let t = make(); t },
+        _ => { var u = make(); u.add(n); u },
+    };
+    invariants.check();
+    return y;
+}
+
+let y = { let t = make(); t };
+invariants.check();
+print(y.length); // expect: 3
+print(choose(0).length + choose(9).length); // expect: 7
+let z = if y.length > 2 { let w = make(); w } else { y };
+print(z[2]); // expect: 3

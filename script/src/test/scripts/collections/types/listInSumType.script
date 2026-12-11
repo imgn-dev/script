@@ -1,0 +1,15 @@
+// A sum type may hold a collection in a variant, in a reference pool slot; a value of another variant holds nothing
+// there. A name or '_' covers the collection in a pattern.
+enum Squad { Empty, Members(List<i32>), Ranks(Array<string>, i32) }
+fn describe(squad: Squad) -> string {
+    return match squad {
+        Squad.Empty => "empty",
+        Squad.Members(members) => "members",
+        Squad.Ranks(_, count) => "ranks: ${count}",
+    };
+}
+let squad = Squad.Empty;
+print(describe(squad)); // expect: empty
+print(describe(Squad.Members([1]))); // expect: members
+let ranks: Array<string> = ["a", "b"];
+print(describe(Squad.Ranks(ranks, ranks.length))); // expect: ranks: 2

@@ -1,0 +1,15 @@
+// Removing with a backward index loop and 'swapRemove' removes exactly the elements that match, and copies nothing.
+// setup: function check as invariants.check
+struct Enemy { hp: i32, name: string }
+
+var enemies = [Enemy { hp: 0, name: "a" }, Enemy { hp: 3, name: "b" }, Enemy { hp: 0, name: "c" },
+    Enemy { hp: 5, name: "d" }];
+var i = enemies.length;
+while i > 0 {
+    i -= 1;
+    if enemies[i].hp == 0 {
+        enemies.swapRemove(i);
+    }
+}
+invariants.check();
+print("${enemies.length} ${enemies[0].name} ${enemies[1].name}"); // expect: 2 d b

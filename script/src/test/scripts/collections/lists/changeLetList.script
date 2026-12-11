@@ -1,0 +1,6 @@
+// A 'let' list cannot be changed, in place or by assigning one of its elements.
+fn change() {
+    let values = [1, 2];
+    values.add(3); // expect error E0216: cannot change 'values' because it is a 'let' variable
+    values[0] = 3; // expect error E0216: cannot change 'values' because it is a 'let' variable
+}

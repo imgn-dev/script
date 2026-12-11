@@ -1,0 +1,8 @@
+// 'add' changes its list in place, so the list must be a place: a call's value is not one.
+fn make() -> List<i32> {
+    return [1];
+}
+
+fn change() {
+    make().add(2); // expect error E0284: 'add' changes its collection, so it needs a variable or field that can be assigned
+}

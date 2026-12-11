@@ -41,6 +41,18 @@ public final class ScriptStacks {
     /// The suffix of the name of an exported function's host bridge (milestone 4 design 8.3): `f$host` for `f`.
     public static final String HOST_BRIDGE_SUFFIX = "$host";
 
+    /// The prefix of the name of a map type's lookup helper (milestone 5 design 5.3), its number following it.
+    public static final String FIND_HELPER_PREFIX = "$find$";
+
+    /// The prefix of the name of a map type's insertion helper (milestone 5 design 5.3), its number following it.
+    public static final String SLOT_HELPER_PREFIX = "$slot$";
+
+    /// The prefix of the name of a collection type's equality helper (milestone 5 design 5.3), its number following it.
+    public static final String EQUALS_HELPER_PREFIX = "$equals$";
+
+    /// The prefix of the name of a collection type's text helper (milestone 5 design 5.3), its number following it.
+    public static final String TEXT_HELPER_PREFIX = "$text$";
+
     /// What joins a type's name and its method's in the name of the method's static method.
     private static final char TYPE_SEPARATOR = '$';
 
@@ -49,13 +61,13 @@ public final class ScriptStacks {
     /// Returns the script frames of `stackTrace`, innermost first. The frame of an exported function's host bridge
     /// `f$host` (milestone 4 design 8.3) is left out when it called `f`, whose own frame already shows the
     /// function; it shows as `f` when the bridge itself raised the trap, through a record's accessor or
-    /// constructor.
+    /// constructor. The frames of collection helpers are left out too (milestone 5 design 5.3).
     public static List<ScriptStackFrame> scriptFrames(StackTraceElement[] stackTrace) {
         var frames = new ArrayList<ScriptStackFrame>();
         for (var index = 0; index < stackTrace.length; index++) {
             var element = stackTrace[index];
             var callsItsFunction = index > 0 && isBridgeCalling(element, stackTrace[index - 1]);
-            if (isScriptFrame(element) && !callsItsFunction) {
+            if (isScriptFrame(element) && !callsItsFunction && !isHelperMethod(element.getMethodName())) {
                 frames.add(toScriptFrame(element));
             }
         }
@@ -75,6 +87,15 @@ public final class ScriptStacks {
     /// Returns the name of the function whose host bridge is the method `methodName`.
     private static String functionOfBridge(String methodName) {
         return methodName.substring(0, methodName.length() - HOST_BRIDGE_SUFFIX.length());
+    }
+
+    /// Returns whether `methodName` names a collection helper (milestone 5 design 5.3): it has no line numbers of
+    /// its own, so a trap inside it shows at the line of the expression that called it.
+    private static boolean isHelperMethod(String methodName) {
+        return methodName.startsWith(FIND_HELPER_PREFIX)
+                || methodName.startsWith(SLOT_HELPER_PREFIX)
+                || methodName.startsWith(EQUALS_HELPER_PREFIX)
+                || methodName.startsWith(TEXT_HELPER_PREFIX);
     }
 
     /// Returns whether `element` is the frame of a script's code. A global variable's bridge, which the host

@@ -1,0 +1,3 @@
+// Nor can a value holding a collection; a snippet declares no struct (11.2), so here it is an 'Option'.
+// snippet: any
+Some([1]) // expect error E0279: a value of type 'Option<List<i32>>' cannot be returned to the host

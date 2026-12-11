@@ -95,8 +95,9 @@ public final class ModuleClassEmitter {
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(module.source().name()));
         var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
-        var classContext =
-                new ClassContext(module.source(), moduleClass, linkage, new MethodDescriptors(new Layouts()));
+        var layouts = new Layouts();
+        var classContext = new ClassContext(
+                module.source(), moduleClass, linkage, new MethodDescriptors(layouts), new CollectionHelpers(layouts));
         for (var function : module.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
         }
@@ -105,6 +106,13 @@ public final class ModuleClassEmitter {
                 emitVariableInitializer(classBuilder, classContext, declaration);
             }
         }
+        emitInitializer(classBuilder, classContext, module);
+        // The helpers come last: the unit's methods number the map types they use.
+        classContext.collectionHelpers().emitAll(classBuilder, moduleClass, classContext.descriptors());
+    }
+
+    /// Emits the module initialiser `$initialize`.
+    private static void emitInitializer(ClassBuilder classBuilder, ClassContext classContext, BoundModule module) {
         var statementGroups = ModuleSizeCheck.splitIntoMethods(module.statements());
         if (statementGroups.size() == 1) {
             emitInitializerPart(
@@ -118,7 +126,7 @@ public final class ModuleClassEmitter {
         }
         classBuilder.withMethodBody(ScriptStacks.INITIALIZER_METHOD_NAME, INITIALIZER_TYPE, PUBLIC_STATIC, code -> {
             for (var partIndex = 0; partIndex < statementGroups.size(); partIndex++) {
-                code.invokestatic(moduleClass, partName(partIndex), INITIALIZER_TYPE);
+                code.invokestatic(classContext.moduleClass(), partName(partIndex), INITIALIZER_TYPE);
             }
             code.return_();
         });
@@ -137,20 +145,29 @@ public final class ModuleClassEmitter {
             var context = classContext.newMethodContext(code);
             var initializer = declaration.initializer();
             context.markLine(initializer.span());
-            new StatementEmitter(context).expressions().emit(initializer);
-            code.return_(JvmTypes.typeKindOf(variable.type()));
+            context.slots().enterBlock();
+            CleanupHandlerEmitter.emit(context, initializer, () -> {
+                new StatementEmitter(context).expressions().emit(initializer);
+                code.return_(JvmTypes.typeKindOf(variable.type()));
+            });
+            context.slots().exitBlock();
         });
     }
 
     private static void emitInitializerPart(
             ClassBuilder classBuilder, ClassContext classContext, String methodName, List<BoundStatement> statements) {
         classBuilder.withMethodBody(methodName, INITIALIZER_TYPE, PUBLIC_STATIC, code -> {
-            var statementEmitter = new StatementEmitter(classContext.newMethodContext(code));
-            statements.forEach(statementEmitter::emit);
-            // After a statement that cannot complete, such as `while true { }`, a return could never run.
-            if (statements.stream().allMatch(BoundStatement::completesNormally)) {
-                code.return_();
-            }
+            var context = classContext.newMethodContext(code);
+            var statementEmitter = new StatementEmitter(context);
+            context.slots().enterBlock();
+            CleanupHandlerEmitter.emit(context, statements, () -> {
+                statements.forEach(statementEmitter::emit);
+                // After a statement that cannot complete, such as `while true { }`, a return could never run.
+                if (statements.stream().allMatch(BoundStatement::completesNormally)) {
+                    code.return_();
+                }
+            });
+            context.slots().exitBlock();
         });
     }
 

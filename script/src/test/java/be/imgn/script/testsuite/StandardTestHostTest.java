@@ -20,10 +20,10 @@ class StandardTestHostTest {
                         "area/own.script", "// setup: class Hero hide tag\nprint(1); // expect: 1")
                 .classDirectives();
 
-        assertThat(TestEngines.forDirectives(List.of(), List.of())).isSameAs(TestEngines.standard());
-        assertThat(TestEngines.forDirectives(directive, List.of()))
+        assertThat(TestEngines.forDirectives(List.of(), List.of(), List.of())).isSameAs(TestEngines.standard());
+        assertThat(TestEngines.forDirectives(directive, List.of(), List.of()))
                 .isNotSameAs(TestEngines.standard())
-                .isNotSameAs(TestEngines.forDirectives(directive, List.of()));
+                .isNotSameAs(TestEngines.forDirectives(directive, List.of(), List.of()));
     }
 
     /// A struct directive gives the file an engine of its own, which declares the record it names after the others:
@@ -34,7 +34,7 @@ class StandardTestHostTest {
                         "area/own.script", "// setup: record Position as vec3\nprint(1); // expect: 1")
                 .structDirectives();
 
-        var engine = TestEngines.forDirectives(List.of(), directives);
+        var engine = TestEngines.forDirectives(List.of(), directives, List.of());
 
         assertThat(engine).isNotSameAs(TestEngines.standard());
         assertThat(primaryRecordOfVec3(TestEngines.standard())).isEqualTo(Position.class);

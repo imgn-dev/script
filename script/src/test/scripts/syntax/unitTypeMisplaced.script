@@ -1,2 +1,2 @@
 // The empty type '()' is written only as a type argument.
-let x: () = 1; // expect error E0280: '()' can only be a type argument
+let x: () = 1; // expect error E0280: '()' can only be a type argument of 'Option' or 'Result'

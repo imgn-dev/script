@@ -1,6 +1,7 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Vm;
+import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Entity;
 import be.imgn.script.testsuite.fixtures.Failing;
@@ -15,6 +16,7 @@ import java.lang.invoke.MethodType;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.IntBinaryOperator;
+import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
@@ -43,22 +45,32 @@ final class TestFixtures {
             Map.entry("nullPosition", MethodType.methodType(Position.class)),
             Map.entry("statsOf", MethodType.methodType(Stats.class, int.class)));
 
+    /// The prefix of the fixtures that change the host arrays a file binds.
+    private static final String HOST_ARRAYS_PREFIX = "hostArrays.";
+
     private TestFixtures() {}
 
     /// Returns whether `name` is the name of a fixture.
     static boolean exists(String name) {
         return switch (name) {
-            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn", "spawnText" -> true;
+            case "add", "isEven", "log", "rollDie", "fail", "callingBack", "resetSpawn", "spawnText", "check" -> true;
+            case "hostArrays.setLength", "hostArrays.rebind", "hostArrays.setX" -> true;
             default -> STATIC_FIXTURES.containsKey(name);
         };
     }
 
     /// Defines the fixture `name` in `vm` under `path`; `log` prints through `output`, `rollDie(sides)` draws from
     /// `vm`'s generator, as `random.range(1, sides)` does, `callingBack` calls back into `vm`, `resetSpawn`
-    /// sets one of `vm`'s global variables and `spawnText` reads one.
+    /// sets one of `vm`'s global variables, `spawnText` reads one, and `check` runs [VmInvariants#checkMidCall(Vm)]
+    /// on `vm` from inside the script calling it; `hostArrays.setLength(i32)`, `hostArrays.rebind()` and
+    /// `hostArrays.setX(i32, f32)` change the host arrays the file binds through `hostArrays` ([BoundHostArrays]).
     ///
     /// @throws IllegalArgumentException if `name` is not a fixture
-    static void define(Vm vm, String name, String path, Consumer<String> output) {
+    static void define(Vm vm, String name, String path, Consumer<String> output, BoundHostArrays hostArrays) {
+        if (name.startsWith(HOST_ARRAYS_PREFIX)) {
+            defineHostArrayFixture(vm, name, path, hostArrays);
+            return;
+        }
         switch (name) {
             case "add" -> vm.defineFunction(path, IntBinaryOperator.class, Integer::sum);
             case "isEven" -> vm.defineFunction(path, IntPredicate.class, value -> value % 2 == 0);
@@ -67,6 +79,7 @@ final class TestFixtures {
                         path, IntUnaryOperator.class, sides -> vm.random().rangeI32(1, sides));
             case "fail" -> vm.defineFunction(path, Runnable.class, TestFixtures::fail);
             case "resetSpawn" -> vm.defineFunction(path, Runnable.class, () -> resetSpawn(vm));
+            case "check" -> vm.defineFunction(path, Runnable.class, () -> VmInvariants.checkMidCall(vm));
             case "spawnText" ->
                 vm.defineFunction(
                         path,
@@ -89,6 +102,16 @@ final class TestFixtures {
                 }
                 vm.defineFunction(path, handle(name, type));
             }
+        }
+    }
+
+    /// Defines the fixture `name`, one of `hostArrays.setLength`, `hostArrays.rebind` and `hostArrays.setX`.
+    private static void defineHostArrayFixture(Vm vm, String name, String path, BoundHostArrays hostArrays) {
+        switch (name) {
+            case "hostArrays.setLength" -> vm.defineFunction(path, IntConsumer.class, hostArrays::setLength);
+            case "hostArrays.rebind" -> vm.defineFunction(path, Runnable.class, hostArrays::rebind);
+            case "hostArrays.setX" -> vm.defineFunction(path, setXHandle().bindTo(hostArrays));
+            default -> throw new IllegalArgumentException("no fixture named '" + name + "'");
         }
     }
 
@@ -197,6 +220,17 @@ final class TestFixtures {
     /// `fail()`: throws an exception, which the VM turns into a trap.
     private static void fail() {
         throw new IllegalStateException("the fixture 'fail' failed");
+    }
+
+    /// Returns the method handle of [BoundHostArrays#setX(int, float)], which no JDK functional interface fits.
+    private static MethodHandle setXHandle() {
+        try {
+            return MethodHandles.lookup()
+                    .findVirtual(
+                            BoundHostArrays.class, "setX", MethodType.methodType(void.class, int.class, float.class));
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("missing fixture method setX", exception);
+        }
     }
 
     private static MethodHandle handle(String name, MethodType type) {

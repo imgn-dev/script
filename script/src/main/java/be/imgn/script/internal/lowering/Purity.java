@@ -20,11 +20,13 @@ final class Purity {
     }
 
     /// Returns whether evaluating `expression` has no effect, so that leaving it out changes nothing: a literal, or a
-    /// read of any local variable, of a module variable's cell or of the cell of a global variable's scalar.
+    /// read of any local variable, of a module variable's cell, of the cell of a global variable's scalar or of a
+    /// host array's storage.
     static boolean hasNoEffect(BoundExpression expression) {
         return isLocalReadOrLiteral(expression)
                 || expression instanceof BoundExpression.ModuleVariableRead
-                || expression instanceof BoundExpression.GlobalScalarRead;
+                || expression instanceof BoundExpression.GlobalScalarRead
+                || expression instanceof BoundExpression.HostArrayRead;
     }
 
     /// Returns whether `expression` is a literal or a read of any local variable: its code is a constant or a local
@@ -34,6 +36,10 @@ final class Purity {
     }
 
     private static boolean isImmutable(LocalKind kind) {
-        return kind == LocalKind.LET || kind == LocalKind.PARAMETER || kind == LocalKind.HIDDEN;
+        return kind == LocalKind.LET
+                || kind == LocalKind.PARAMETER
+                || kind == LocalKind.HIDDEN
+                || kind == LocalKind.OWNED
+                || kind == LocalKind.PIN_DEPTH;
     }
 }

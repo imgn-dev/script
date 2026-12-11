@@ -129,6 +129,31 @@ public sealed interface Expression {
         }
     }
 
+    /// `[a, b, c]`, or `[]` (milestone 5 design 1.2): a list literal, whose type comes from its first element or from
+    /// the type expected where it stands. The elements are in written order, which is their evaluation order.
+    record ListLiteral(List<Expression> elements, SourceSpan span) implements Expression {
+
+        public ListLiteral {
+            elements = List.copyOf(elements);
+        }
+    }
+
+    /// `["sword": 10, "shield": 5]`, or `[:]` (milestone 5 design 1.2): a map literal, whose key and value types come
+    /// from its first entry or from the type expected where it stands. The entries are in written order, which is
+    /// their evaluation order, each key before its value.
+    record MapLiteral(List<MapEntry> entries, SourceSpan span) implements Expression {
+
+        public MapLiteral {
+            entries = List.copyOf(entries);
+        }
+    }
+
+    /// An entry `key: value` of a [MapLiteral].
+    record MapEntry(Expression key, Expression value) {}
+
+    /// `receiver[index]` (milestone 5 design 1.3): an element of an array or a list, or the value of a key of a map.
+    record IndexExpression(Expression receiver, Expression index, SourceSpan span) implements Expression {}
+
     /// `receiver.name`: a property, a method when called, or a member of a type or namespace (`i32.max`, design 6.3).
     record MemberAccess(Expression receiver, String name, SourceSpan nameSpan, SourceSpan span) implements Expression {}
 

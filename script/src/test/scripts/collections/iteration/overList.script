@@ -1,0 +1,11 @@
+// A loop over a list visits each element in order, each a copy made at the start of its iteration.
+let values = [3, 1, 4];
+var sum = 0;
+for value in values {
+    print(value);
+    sum += value;
+}
+// expect: 3
+// expect: 1
+// expect: 4
+print(sum); // expect: 8

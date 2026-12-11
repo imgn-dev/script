@@ -51,6 +51,16 @@ record TestScript(
                 .toList();
     }
 
+    /// Returns the `// setup: hostarray` steps of every section, in file order: the file's engine declares their host
+    /// arrays (milestone 5 design 6).
+    List<SetupStep.DefineHostArray> hostArrays() {
+        return sections.stream()
+                .flatMap(section -> section.setup().stream())
+                .filter(SetupStep.DefineHostArray.class::isInstance)
+                .map(SetupStep.DefineHostArray.class::cast)
+                .toList();
+    }
+
     Optional<ExpectedTrap> expectedTrap() {
         return expectations.stream()
                 .filter(ExpectedTrap.class::isInstance)

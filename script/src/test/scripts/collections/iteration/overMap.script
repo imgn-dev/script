@@ -1,0 +1,31 @@
+// 'for key, value in map' runs over the entries in insertion order, skipping removed ones; 'for key, var value in
+// map' makes the value an alias of each map value, which the body writes in place. The key is always a copy.
+// setup: function check as invariants.check
+struct Unit { name: string, hp: i32 }
+
+var units = [1: Unit { name: "a", hp: 10 }, 2: Unit { name: "b", hp: 20 }, 3: Unit { name: "c", hp: 30 }];
+units.remove(2);
+for id, unit in units {
+    print("${id} ${unit.name} ${unit.hp}");
+}
+// expect: 1 a 10
+// expect: 3 c 30
+for id, var unit in units {
+    unit.hp -= id;
+    invariants.check();
+}
+print(units[1].hp + units[3].hp); // expect: 36
+var lists: Map<string, List<i32>> = ["x": [1], "y": [2, 3]];
+for _, var list in lists {
+    list.add(list.length);
+}
+for name, _ in lists {
+    print("${name} ${lists[name].length}");
+}
+// expect: x 2
+// expect: y 3
+var empty: Map<string, i32> = [:];
+for key, var value in empty {
+    value += 1;
+}
+invariants.check();

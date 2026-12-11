@@ -1,0 +1,9 @@
+// The variables of a loop without 'var' cannot be assigned, nor can the lists they hold be changed.
+fn change(values: List<List<i32>>) {
+    for i, inner in values {
+        i = 1; // expect error E0216: cannot assign to 'i' because it is a loop variable
+        inner = values[0]; // expect error E0216: cannot assign to 'inner' because it is a loop variable
+        inner.add(1); // expect error E0216: cannot change 'inner' because it is a loop variable
+        inner[0] = 2; // expect error E0216: cannot change 'inner' because it is a loop variable
+    }
+}

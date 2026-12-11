@@ -1,0 +1,23 @@
+// 'Array.filled(n, v)' and 'List.filled(n, v)' make n copies of v: the expected type gives v its type, otherwise v's
+// own type is the element type. Copies of a list are values: changing one changes no other.
+// setup: function check as invariants.check
+let zeros = List.filled(3, 0);
+let flags = Array.filled(2, true);
+let none: List<Option<i32>> = List.filled(2, None);
+let empty = List.filled(0, "x");
+print("${zeros.length} ${zeros[2]} ${flags[1]} ${empty.length}"); // expect: 3 0 true 0
+print(match none[1] { Some(n) => n, None => -1 }); // expect: -1
+var grid = List.filled(3, [1, 2]);
+grid[1].add(3);
+invariants.check();
+print("${grid[0].length} ${grid[1].length} ${grid[2].length}"); // expect: 2 3 2
+struct Cell { value: f32, items: List<i32> }
+var cells: Array<Cell> = Array.filled(2, Cell { value: 1.5, items: [7] });
+cells[0].items[0] = 8;
+print("${cells[0].items[0]} ${cells[1].items[0]} ${cells[1].value}"); // expect: 8 7 1.5
+var row = [5];
+var rows = List.filled(2, row);
+row.add(6);
+rows[0].add(7);
+print("${row.length} ${rows[0].length} ${rows[1].length}"); // expect: 2 2 1
+invariants.check();

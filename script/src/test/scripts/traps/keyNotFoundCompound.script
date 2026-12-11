@@ -1,0 +1,4 @@
+// A compound assignment to the value of an absent key traps before it reads: only '=' inserts.
+var scores = ["a": 1];
+scores["a"] += 1;
+scores["b"] += 1; // expect trap: key not found

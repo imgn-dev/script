@@ -1,0 +1,4 @@
+// An index is an 'i32'.
+fn read(values: List<i32>) -> i32 {
+    return values[1.0]; // expect error E0210: expected a value of type 'i32', found 'f32'
+}

@@ -1,0 +1,29 @@
+// A `match` scrutinee is an operand whose later operands are the arms' guards: a guard that writes through an alias
+// after the scrutinee read a collection on the alias's whole path is E0289, as a value and as a statement, and for
+// a nested `for var` too. A guard that writes through the alias of a collection the scrutinee does not reach, and
+// an arm's body, are allowed.
+var xs = [1, 2];
+var ys = [3];
+var grid = [[1, 2]];
+for var e in xs {
+    match xs {
+        l if { e = 100; false } => { print(0); }, // expect error E0289: 'e' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first
+        l => { print(l[0]); },
+    }
+    let n = match xs {
+        l if { e += 1; true } => l.length, // expect error E0289: 'e' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first
+        _ => 0,
+    };
+    match ys {
+        l if { e = 100; false } => { print(0); },
+        l => { e = l[0]; },
+    }
+}
+for var row in grid {
+    for var c in row {
+        match grid {
+            g if { c = 7; false } => { print(0); }, // expect error E0289: 'c' is written in an operand after 'grid', which its loop iterates, was read: compute that operand in a 'let' first
+            g => { print(g[0][0]); },
+        }
+    }
+}

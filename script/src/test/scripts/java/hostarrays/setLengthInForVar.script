@@ -1,0 +1,7 @@
+// The host cannot set the length of a host array while a 'for var' loop iterates it: its IllegalStateException
+// reaches the script as a trap.
+// setup: hostarray weights: f32 = [1.0, 2.0]
+// setup: function hostArrays.setLength
+for var w in weights {
+    hostArrays.setLength(1); // expect trap: java exception
+}

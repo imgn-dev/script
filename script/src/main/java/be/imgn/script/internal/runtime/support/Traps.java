@@ -25,10 +25,32 @@ final class Traps {
         return ApiAccess.factory().newScriptTrap(TrapKind.CONVERSION_OUT_OF_RANGE);
     }
 
+    static ScriptTrap collectionModifiedDuringIteration() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.COLLECTION_MODIFIED_DURING_ITERATION);
+    }
+
+    static ScriptTrap collectionBorrowed() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.COLLECTION_BORROWED);
+    }
+
+    static ScriptTrap collectionTooLarge() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.COLLECTION_TOO_LARGE);
+    }
+
+    static ScriptTrap keyNotFound() {
+        return ApiAccess.factory().newScriptTrap(TrapKind.KEY_NOT_FOUND);
+    }
+
     /// Returns a `java exception` trap caused by `exception`, whose script frames are those of the stack where it is
     /// created.
     static ScriptTrap javaException(Exception exception) {
         return ApiAccess.factory().newScriptTrapAtCaller(TrapKind.JAVA_EXCEPTION, exception);
+    }
+
+    /// Returns a `call depth exceeded` trap caused by `overflow`, whose script frames are those of the stack
+    /// where it is created.
+    static ScriptTrap callDepthExceeded(StackOverflowError overflow) {
+        return ApiAccess.factory().newScriptTrapAtCaller(TrapKind.CALL_DEPTH_EXCEEDED, overflow);
     }
 
     static ScriptTrap javaReturnedNull() {

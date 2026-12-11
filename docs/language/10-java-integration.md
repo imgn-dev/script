@@ -53,9 +53,10 @@ declared supertype `D`, accepts a value of type `D` only if `D` itself is assign
 
 **Generics and arrays.** Java generics are seen after erasure: a type variable is its bound, and a generic type
 `List<Monster>` is the class `List`, declared or opaque. A Java array is never a script type: an array result or
-parameter is opaque, held and passed back but never indexed, and has no `length`. A variable-arity method is an
-ordinary method whose last parameter is an array, so a script can only pass it an array that came from Java. Hosts
-expose data through methods, or as host-owned arrays (9.6).
+parameter is opaque, held and passed back but never indexed (*(M5)* `cannot index a value of type '<opaque
+com.example.Hero[]>'`), and has no `length`. A variable-arity method is an ordinary method whose last parameter is an
+array, so a script can only pass it an array that came from Java. Hosts expose data through methods, or *(M5)* as host
+arrays (10.10).
 
 **Equality.** `==` and `!=` compare two declared class values by identity, when the type of one is assignable to the
 other's; `string?` values compare by content (6.3). Nothing else compares references, and no other operator applies
@@ -330,8 +331,61 @@ record: `settings.origin = vec3(1.0, settings.origin.y, settings.origin.z);` or 
 two records mapped to `vec3` are ambiguous for a `vec3` argument.
 
 **The host's side.** The host calls an exported function (`vm.function`, `vm.call`) whose parameters and result are
-scalar types, declared classes or structs with a primary record, passing and receiving the primary records. An
-exported function whose signature holds a sum type, an `Option`, a `Result`, a struct declared by a script, or a struct
-without a primary record (a vector type no record is mapped to) cannot be called by the host, which gets an
+scalar types, declared classes or structs with a primary record, passing and receiving the primary records. An exported
+function whose signature holds a sum type, an `Option`, a `Result`, *(M5)* a collection, a struct declared by a script,
+or a struct without a primary record (a vector type no record is mapped to) cannot be called by the host, which gets an
 `IllegalArgumentException` naming the type; scripts still call it. Host functions take and return records (11.1),
 snippets return them (11.2), and global variables may hold them (11.1).
+
+### 10.10 Host arrays *(M5)*
+
+A host can give scripts an `Array` whose elements live in its own primitive arrays, one array per value of the element
+type, so that scripts and the host work on the same data in place, with no copy and no object per element on either
+side:
+
+```java
+Engine engine = Engine.builder()
+    .mapRecord(Vector.class, "vec2")                // record Vector(float x, float y)
+    .declareStruct(Spark.class)                     // record Spark(Vector position, Vector velocity, boolean alive)
+    .declareHostArray("particles", ScriptType.of(Spark.class))
+    .build();
+Vm vm = engine.newVm(printSink);
+HostArray particles = vm.hostArray("particles");
+particles.columns();          // position.x float[], position.y float[], velocity.x ..., alive boolean[]
+particles.bind(count, xs, ys, vxs, vys, alive);    // the host's arrays, in column order
+particles.setLength(count + 1);                     // after the host filled one more entry of every array
+```
+
+```
+for var p in particles {
+    p.position += p.velocity * dt;
+}
+```
+
+- **Declaring.** `Engine.Builder.declareHostArray(name, elementType)` declares a host array, an engine definition
+  that every VM of the engine has, at the path `name` of the global scope (11.1). The element type is `ScriptType.I32`,
+  `F32`, `BOOL`, or `ScriptType.of(R)` for a record `R` declared or mapped as a struct (10.9) whose components are, at
+  any depth, `int`, `float`, `boolean` or records of the same kind, none nullable. A `String` or class component, a
+  nullable record component (an `Option` in scripts, whose tag no host array could validate) and a record without
+  components are refused with an `IllegalArgumentException` naming the component, when the engine is built. The
+  nullness rules of 10.6 apply to the components: outside a null-marked scope, a record component of a record type is
+  nullable, and refused, unless it is annotated `@NonNull`.
+- **Columns.** `HostArray.columns()` lists one `HostColumn(name, arrayClass)` per value of the element type, in the
+  order of the record's components, nested records flattened: the names are the paths of the values (`position.x`,
+  `alive`), or `value` for an `i32`, `f32` or `bool` element; the classes are `int[].class`, `float[].class` and
+  `boolean[].class`.
+- **Binding.** `vm.hostArray(name)` gives the VM's handle, the same at each call, of length 0 until the host binds
+  arrays. `bind(length, arrays...)` binds one array per column, in column order, and the length scripts see;
+  `setLength(length)` changes only the length. Both check everything before they change anything, and throw an
+  `IllegalArgumentException` naming the column for a missing, `null` or wrongly typed array, an array given twice or
+  bound to another host array of the VM, or a length that is negative or beyond an array's length. Nothing is copied,
+  and the contents need no check: every `int`, `float` and `boolean` is a valid script value.
+- **While scripts run.** The arrays stay the host's: the host reads and writes them whenever it runs on the VM's
+  thread, between calls or in a host function a script calls, and the script sees those writes. `bind` and
+  `setLength` called from a host function throw an `IllegalStateException` while a script loop iterates the host
+  array or a call or loop has borrowed it (9.6), since the loop and the borrower would see the columns or the length
+  change under them; the script then traps with `java exception`. A host that binds the same arrays in two VMs on two
+  threads makes its own data race.
+- **In scripts**, a host array is an `Array<T>` whose elements are places and whose name cannot be assigned (9.7).
+  Every module and snippet of the VM sees it. `vm.variable` refuses its name. Its contents are not saved with the VM
+  unless the host opts in (M7).

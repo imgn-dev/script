@@ -1,0 +1,7 @@
+// A loop without 'var' over a host array, whose body writes the host array, would read changed elements: the
+// compiler warns, and the write traps, since the loop holds the host array, which is never copied.
+// setup: hostarray particles: Particle = [((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), true)]
+for p in particles {
+    particles[0].position.x = 1.0; // expect trap: collection is borrowed
+}
+// expect warning W0007 at 5:5: the loop iterates the value 'particles' had when it began, and its body changes 'particles[0].position.x': write 'for var' to change elements in place

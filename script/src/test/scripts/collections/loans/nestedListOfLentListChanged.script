@@ -1,0 +1,15 @@
+// A change of a list inside a lent list traps: its place goes through the lent list, which cannot be copied.
+var lists = [[1], [2]];
+
+fn grow() -> i32 {
+    lists[1].add(3); // expect trap: collection is borrowed
+    return 0;
+}
+
+fn show(values: List<List<i32>>, n: i32) -> i32 {
+    return values.length + n;
+}
+
+for var row in lists[0] {
+    row += show(lists, grow());
+}

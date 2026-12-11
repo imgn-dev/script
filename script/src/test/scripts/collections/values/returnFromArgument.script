@@ -1,0 +1,21 @@
+// A 'return' inside an argument unwinds the protection of the arguments before it and releases the call's owned
+// values (design 3.3).
+// setup: function check as invariants.check
+var log = [1, 2];
+
+fn show(values: List<i32>, n: i32) -> i32 {
+    return values.length + n;
+}
+
+fn early(c: bool) -> i32 {
+    let fresh = [9];
+    let result = show(log, { if c { return fresh.length; } 1 });
+    invariants.check();
+    return result;
+}
+
+print(early(true)); // expect: 1
+invariants.check();
+print(early(false)); // expect: 3
+log.add(3);
+print(log.length); // expect: 3

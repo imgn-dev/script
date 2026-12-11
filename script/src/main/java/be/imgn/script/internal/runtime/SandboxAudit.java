@@ -47,17 +47,21 @@ import org.jspecify.annotations.Nullable;
 /// (`docs/design/05-04-compiler-runtime-allowlist.md` 5.4) of the engine it was compiled for (milestone 3 design
 /// 9.2).
 ///
-/// It walks the class's constant pool, its bootstrap methods, its own declarations and its code, and reports every
-/// reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor mentioning a type that
-/// is neither listed, nor declared on the engine (as a class or a struct record), nor one of its boundary types; a
-/// member reference that is neither listed, nor a visible member of a declared class, nor the canonical constructor or
-/// an accessor of a struct record (milestone 4 design 8.4); a Java member used the wrong way, a `new` of a class
-/// scripts cannot construct, or an exception handler of another type than `Exception` ([JavaMemberAudit]); a reference
-/// to an own field, or to an own method the class does not declare (either would reach an inherited member); a
-/// bootstrap method that is not a listed bootstrap; a listed member invoked the wrong way; a method handle, method type
-/// or class loaded as a value; a superclass other than `Object` and any interface (a generated class inherits nothing);
-/// fields, static initialisers or native methods (generated classes hold no state); and the instructions the compiler
-/// never emits that lock objects or reach into arrays, and arrays of another type than `String`.
+/// It walks the class's constant pool, its bootstrap methods, its own declarations and its code, and reports
+/// every reference that the [CompilerRuntime] allowlist does not permit: a class entry or a descriptor
+/// mentioning a type that is neither listed, nor declared on the engine (as a class or a struct record), nor
+/// one of its boundary types; a member reference that is neither listed, nor a visible member of a declared
+/// class, nor the canonical constructor or an accessor of a struct record (milestone 4 design 8.4); a Java
+/// member used the wrong way, a `new` of a class scripts cannot construct, or an exception handler of another
+/// type than `Exception` ([JavaMemberAudit]), but a `StackOverflowError` handler that throws the trap of
+/// `Overflows.trap` at once ([OverflowHandlerAudit]); a reference to an own field, or to an own method the
+/// class does not declare (either would reach an inherited member); a bootstrap method that is not a listed
+/// bootstrap; a listed member invoked the wrong way; a method handle, method type or class loaded as a value; a
+/// superclass other than `Object` and any interface (a generated class inherits nothing); fields, static
+/// initialisers or native methods (generated classes hold no state); and the instructions the compiler never
+/// emits that lock objects or reach into arrays, and arrays of another type than `String`; and the element
+/// loads and stores that [ArrayProvenance] does not admit: generated code reads and writes only the columns of
+/// storages, and writes the `String` arrays it creates (milestone 5 design 8.3).
 ///
 /// The compiler only emits allowed references; this audit is the independent check the script test suite runs on every
 /// class it compiles.
@@ -66,26 +70,20 @@ public final class SandboxAudit {
     private static final String STATIC_INITIALIZER_NAME = "<clinit>";
 
     /// Instructions the compiler never emits that would read or change host state, or allocate what it never
-    /// allocates: locking an object (a host's lock included), reading an array element or length (the host's
-    /// arrays are opaque values), storing into an array of primitives, and arrays of primitives or of several
-    /// dimensions. The compiler stores only into the `String` arrays it creates (`aastore`).
+    /// allocates: locking an object (a host's lock included), reading an array's length, reading or writing an
+    /// element of an array of a kind no column has (`long`, `double`, `char`, `short`), and arrays of primitives or
+    /// of several dimensions. The element loads and stores of columns and of `String` arrays are checked by
+    /// [ArrayProvenance] instead.
     private static final Set<Opcode> FORBIDDEN_OPCODES = EnumSet.of(
             Opcode.MONITORENTER,
             Opcode.MONITOREXIT,
             Opcode.ARRAYLENGTH,
-            Opcode.IALOAD,
             Opcode.LALOAD,
-            Opcode.FALOAD,
             Opcode.DALOAD,
-            Opcode.AALOAD,
-            Opcode.BALOAD,
             Opcode.CALOAD,
             Opcode.SALOAD,
-            Opcode.IASTORE,
             Opcode.LASTORE,
-            Opcode.FASTORE,
             Opcode.DASTORE,
-            Opcode.BASTORE,
             Opcode.CASTORE,
             Opcode.SASTORE,
             Opcode.NEWARRAY,
@@ -265,12 +263,14 @@ public final class SandboxAudit {
         }
     }
 
-    /// Checks the code: listed members must be invoked as their kind says (bootstrap methods never), and no method
+    /// Checks the code: listed members must be invoked as their kind says (bootstrap methods never), no method
     /// handle, method type or class may be loaded as a value (it would give script code a `java.lang.invoke` or
-    /// `Class` object).
+    /// `Class` object), and each element load and store must reach an array its provenance admits.
     private void auditCode() {
         for (MethodModel method : classModel.methods()) {
             method.code().ifPresent(this::auditInstructions);
+            method.code().ifPresent(code -> OverflowHandlerAudit.audit(code, violations));
+            method.findAttribute(Attributes.code()).ifPresent(code -> ArrayProvenance.audit(method, code, violations));
         }
     }
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
 import be.imgn.script.RecordMappingTest.Sixteen;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
@@ -456,14 +457,66 @@ class CompilerLimitsTest {
     /// matches on a sum type (their decision trees: a tag switch, sub-patterns, a guard and alternatives).
     static List<WeighedCode> weighedCode() {
         return List.of(
-                new WeighedCode("struct copies", "copy = other; other.a += #;", 140),
-                new WeighedCode("struct returns", "copy = made(#);", 55),
+                new WeighedCode("struct copies", "copy = other; other.a += #;", 1400),
+                new WeighedCode("struct returns", "copy = made(#);", 420),
                 new WeighedCode("record crossings", "crossed = host.same(crossed);", 34),
                 new WeighedCode(
                         "decision trees",
                         "total += match event { Event.Miss(# | 7) => 1, Event.Miss(2..=9) => 2, Event.Hit { at, .. }"
                                 + " if at > 1.0 => 3, Event.Push(1, n) | Event.Push(n, 1) => n, _ => # };",
-                        36));
+                        96));
+    }
+
+    /// The allowances of milestone 5 design 5.4 against real classes, as above: for each kind of collection code,
+    /// a function repeating it `count` times passes the check, verifies, and has more than a sixteenth of a
+    /// method's code limit, and one whose real code would be twice the limit gets the diagnostic. The engine
+    /// declares the host array `speeds`.
+    @ParameterizedTest
+    @MethodSource("weighedCollectionCode")
+    void theAllowancesOfCollectionCodeMatchTheRealSizeOfTheirCode(WeighedCollectionCode code) {
+        var runtime = ApiAccess.factory()
+                .runtimeOf(Engine.builder()
+                        .declareHostArray("speeds", ScriptType.F32)
+                        .build()
+                        .newVm(_ -> {}));
+        var globals = runtime.globals().scope();
+
+        var fits = Compiler.compile(Source.of("fits.script", code.function(code.count())), "fits", globals);
+        assertThat(fits.diagnostics()).isEmpty();
+        var bytes = fits.classes().getFirst().classBytes();
+        var length = codeLengthOf(bytes, "many");
+        var tooMany = code.count() * (2 * MAX_CODE_LENGTH / length + 1);
+        var tooLarge = Compiler.compile(Source.of("large.script", code.function(tooMany)), "large", globals);
+
+        assertThat(ModuleClassEmitter.classFileApi(globals.javaClasses()).verify(bytes))
+                .isEmpty();
+        assertThat(length).isGreaterThan(MAX_CODE_LENGTH / 16);
+        assertThat(tooLarge.diagnostics())
+                .extracting(Diagnostic::message)
+                .containsExactly("module is too large to compile: function 'many' generates too much code");
+    }
+
+    /// The kinds of collection code, each with nearly as many repetitions as a function can hold: element reads
+    /// and writes through places (their index checks and column accesses), `for var` loops (pins, hoisted columns
+    /// and unwinding), snapshot loops, assignments and changes of nested lists (ownership: retains, releases and
+    /// the pool of counted locals), map insertions and lookups (the helpers' calls), loops over a host array, and
+    /// `==` on nested lists.
+    static List<WeighedCollectionCode> weighedCollectionCode() {
+        return List.of(
+                new WeighedCollectionCode(
+                        "element places",
+                        "units[# % 2].hp += cells[# % 3]; units[1].alive = units[0].speed > #.5;",
+                        200),
+                new WeighedCollectionCode("for var loops", "for var unit in units { unit.hp += #; }", 265),
+                new WeighedCollectionCode("snapshot loops", "for i, row in rows { total += row.length + i + #; }", 600),
+                new WeighedCollectionCode("ownership", "rows = [[#], rows[0]]; rows[1].add(#);", 105),
+                new WeighedCollectionCode(
+                        "map operations",
+                        "scores[\"k#\"] = #; total += scores[\"a\"]"
+                                + " + match scores.get(\"x\") { Some(v) => v, None => 0 };",
+                        135),
+                new WeighedCollectionCode("host array loops", "for var speed in speeds { speed += #.0; }", 340),
+                new WeighedCollectionCode("equality", "if rows == [[#]] { total += 1; }", 310));
     }
 
     private static int codeLengthOf(byte[] bytes, String methodName) {
@@ -535,6 +588,38 @@ class CompilerLimitsTest {
                         .append('\n');
             }
             return text.append("    return total + copy.a + crossed.a;\n}\n").toString();
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /// A kind of collection code that `ModuleSizeCheck` weighs: a statement whose `#` is replaced by the index of
+    /// its repetition, of which a function of `count` repetitions fits in a method.
+    record WeighedCollectionCode(String name, String statement, int count) {
+
+        /// The collections the statements use: a list of structs, a nested list and a map in module variables,
+        /// besides the parameter `cells` and the engine's host array `speeds`.
+        private static final String DECLARATIONS = """
+                struct Unit { hp: i32, speed: f32, alive: bool }
+                var units = [Unit { hp: 1, speed: 1.0, alive: true }, Unit { hp: 2, speed: 0.5, alive: false }];
+                var rows = [[1], [2, 3]];
+                var scores = ["a": 1];
+                """;
+
+        /// Returns a module of the declarations and of the function `many`, which repeats the statement
+        /// `repetitions` times.
+        String function(int repetitions) {
+            var text = new StringBuilder(DECLARATIONS);
+            text.append("fn many(cells: List<i32>) -> i32 {\n    var total = 0;\n");
+            for (var index = 0; index < repetitions; index++) {
+                text.append("    ")
+                        .append(statement.replace("#", Integer.toString(index)))
+                        .append('\n');
+            }
+            return text.append("    return total;\n}\n").toString();
         }
 
         @Override

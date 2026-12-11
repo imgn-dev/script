@@ -38,8 +38,13 @@ public final class SnippetClassEmitter {
                 .withVersion(ClassFile.JAVA_25_VERSION, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
                 .with(SourceFileAttribute.of(snippet.source().name()));
+        var layouts = new Layouts();
         var classContext = new ClassContext(
-                snippet.source(), ClassDesc.of(CLASS_NAME), linkage, new MethodDescriptors(new Layouts()));
+                snippet.source(),
+                ClassDesc.of(CLASS_NAME),
+                linkage,
+                new MethodDescriptors(layouts),
+                new CollectionHelpers(layouts));
         var methodType = MethodTypeDesc.of(JvmTypes.descriptorOf(snippet.resultType()));
         var body = snippet.body();
         classBuilder.withMethodBody(
@@ -47,11 +52,16 @@ public final class SnippetClassEmitter {
                     var context = classContext.newMethodContext(code);
                     // The first instruction gets the snippet's first line, so that every frame of the method has one.
                     context.markLine(body.span());
-                    new StatementEmitter(context).controlFlow().emitBlock(body);
-                    // A body that cannot complete normally, such as `while true { }`, needs no return.
-                    if (body.completesNormally()) {
-                        code.return_(JvmTypes.typeKindOf(snippet.resultType()));
-                    }
+                    context.slots().enterBlock();
+                    CleanupHandlerEmitter.emit(context, body, () -> {
+                        new StatementEmitter(context).controlFlow().emitBlock(body);
+                        // A body that cannot complete normally, such as `while true { }`, needs no return.
+                        if (body.completesNormally()) {
+                            code.return_(JvmTypes.typeKindOf(snippet.resultType()));
+                        }
+                    });
+                    context.slots().exitBlock();
                 });
+        classContext.collectionHelpers().emitAll(classBuilder, classContext.moduleClass(), classContext.descriptors());
     }
 }

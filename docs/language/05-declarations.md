@@ -18,12 +18,14 @@ var name = "Ada";             // string
 With a type annotation, the initialiser must be assignable to that type (4.4). The types that can be written are
 `i32`, `f32`, `bool`, `string`, the Java classes the engine declares, by their script names, and `T?` for a declared
 class or `string` *(M3)*; *(M4)* the structs and sum types of the module and the engine's struct types (5.4, 5.5,
-10.9), `vec2`, `vec3`, `vec4` and `quat` (14.4), and `Option<T>` and `Result<T, E>` (5.6):
+10.9), `vec2`, `vec3`, `vec4` and `quat` (14.4), and `Option<T>` and `Result<T, E>` (5.6); *(M5)* and `Array<T>`,
+`List<T>` and `Map<K, V>` (9):
 
 ```
 let leader: Entity = new Hero("Aria");     // a Hero is an Entity
 var target: Monster? = null;
 let spawn: Option<vec3> = None;
+var enemies: List<Enemy> = [];
 ```
 
 An initialiser that produces no value (a call of a function without a return type) is a compile error. Only a `var`
@@ -64,6 +66,8 @@ A module variable follows the rules of a local variable, except for its scope:
 - A `var` module variable can be assigned by any code of the module; a `let` one only by its declaration.
 - The initialiser of a top-level variable runs once, as part of the module's initialiser (section 2), which the
   compiler checks never reaches a variable before its declaration has run.
+- *(M5)* It may hold a collection, or a struct holding one; its value is the VM's state like any other, so a
+  collection changed through it is changed in place and never copied while nothing else holds it (9.5).
 
 Module variables are private to their module: `export var` is a compile error until M6, which adds exported variables,
 read-only to importers (11.3).
@@ -88,6 +92,9 @@ functions and `random` included) are not constant. *(M4)* Constant expressions a
   a constant expression (`Ok()` included);
 - a field of a constant struct (`origin.x`) whose type is a struct, `i32`, `f32`, `bool` or `string`; a field of
   another type (`string?`, a Java class) is constant only as a value copied into a construction.
+- *(M5)* the empty literals `[]` and `[:]`, of the type expected where they stand (`const none: Map<string, i32> =
+  [:];`); a literal with elements and `filled` are not constant (`collection literals with elements are not
+  constant`). An empty literal never allocates (9.2).
 
 Operators and methods applied to structs call functions, and `==` between two structs is not folded: neither is a
 constant expression. Later milestones may add forms.
@@ -155,8 +162,9 @@ An **entry point** is an exported function the host calls, such as `export fn up
 any exported function of an installed module, and only those ([design 5.5](../design/05-05-calls.md)); a module's
 functions become callable once its initialiser has returned (section 2). *(M4)* An exported function whose parameters or
 result include a struct, sum type, `Option` or `Result` can be called by the host only when each of them is a struct
-with a primary record (10.9); otherwise only scripts call it. `export` before anything but `fn` is a compile error until
-M6, which exports variables and types.
+with a primary record (10.9); otherwise only scripts call it. *(M5)* Nor can the host call one whose parameters
+or result hold a collection, directly or in a struct (9.9). `export` before anything but `fn` is a compile error
+until M6, which exports variables and types.
 
 ### 5.4 Structs *(M4)*
 
@@ -190,9 +198,10 @@ error. It is visible in the whole module, before and after its declaration, like
 `export struct` is a compile error until modules can export types (M6).
 
 **Field types.** A field may have any type that can be written except `()`: `i32`, `f32`, `bool`, `string`,
-`string?`, a declared Java class or its nullable form, another struct, a sum type, `Option`, `Result`, or a vector
-type. A field of a reference type holds a reference, copied with the struct: the Java object or string itself is
-shared, as it is between two variables. A field that is not nullable never holds `null`.
+`string?`, a declared Java class or its nullable form, another struct, a sum type, `Option`, `Result`, a vector type,
+or *(M5)* a collection (`items: List<Item> = []`, 9). A field of a reference type holds a reference, copied with the
+struct: the Java object or string itself is shared, as it is between two variables. A collection field is a value,
+as the struct is (9.5). A field that is not nullable never holds `null`.
 
 **Names.** A struct's name follows the rules of the module's top-level names (5.3): functions, constants, module
 variables and types share one namespace, and a predeclared name (3.2) cannot name a type. No local, parameter or
@@ -227,11 +236,13 @@ default's expected type (5.6), so `target: Option<Hero> = None` is valid.
 **Value semantics.** A struct value is its fields. Assignment, argument passing, returning and storing in a field
 copy it; nothing can observe two places sharing one value. There is no `null` struct, and a struct type cannot be
 nullable (`Point?` is a compile error): use `Option<Point>` (5.6). `==` and `!=` compare two values of one struct
-field by field, each field with its own type's `==` (6.3); every struct has them.
+field by field, each field with its own type's `==` (6.3); every struct has them, except *(M5)* one holding a
+collection whose elements have no `==`.
 
 **Fields and mutation.** `p.x` reads a field, at any depth (`body.position.x`), of any value, a call's result
 included. A field is a place (7) when the struct is held in a `var` local, a module `var` or a global variable that
-is not read-only (11.1), through any depth of struct fields:
+is not read-only (11.1), *(M5)* or in an element of a collection held so (`units[i].hp -= 1;`, 9.3), through any
+depth of struct fields:
 
 ```
 var hero = Hero { position: vec3(0.0, 0.0, 0.0), hp: 10 };
@@ -277,11 +288,16 @@ formed by `Some(v)`:
 
 - A type cannot contain itself, through any chain of fields, variants and type arguments, since its values would have
   infinite size: `struct Node { value: i32, next: Option<Node> }` is a compile error that names the path
-  (`'Node' contains itself through 'next' (Option<Node>)`). Recursive data waits for lists (M5).
+  (`'Node' contains itself through 'next' (Option<Node>)`). *(M5)* A collection holds its elements in a storage of its
+  own and may be empty, so a type may contain itself through one: `struct Node { value: i32, children: List<Node> }`
+  is valid recursive data.
 - A value holds at most **127 scalar values**: each `i32`, `f32`, `bool` and reference field counts one, a field of a
   struct type counts the values of that struct, and a sum type counts one for its tag plus the values its variants
-  need, variants sharing the slots of one kind. A `vec3` field counts three.
-- Types nest at most **32 levels** deep, counted through structs, sum types, `Option` and `Result`.
+  need, variants sharing the slots of one kind. A `vec3` field counts three. *(M5)* A collection field counts one,
+  whatever its contents.
+- Types nest at most **32 levels** deep, counted through structs, sum types, `Option` and `Result`, and *(M5)* through
+  collections, each one level; a type met again through a collection, as recursive data, counts no level there, so
+  `Node` above is two levels deep.
 - A function's parameters take at most 255 slots, one per value they hold, `self` included (5.3).
 
 ### 5.5 Sum types *(M4)*
@@ -322,9 +338,9 @@ variant.
 form is a compile error that says which one to write (`variant 'Miss' has no fields; write 'Outcome.Miss'`).
 
 **Semantics.** A sum type value is one variant with its fields, copied like a struct. `==` and `!=` compare the
-variants, then the fields of the variant both have, as structs do; every sum type has them. A sum type has no field
-access (`outcome.damage` is a compile error): patterns read a variant's fields (8). Methods, operator definitions and
-`toString` work as for structs; a method usually `match`es `self`.
+variants, then the fields of the variant both have, as structs do; every sum type has them, with the structs'
+exception. A sum type has no field access (`outcome.damage` is a compile error): patterns read a variant's fields
+(8). Methods, operator definitions and `toString` work as for structs; a method usually `match`es `self`.
 
 ### 5.6 Option and Result *(M4)*
 
@@ -368,6 +384,9 @@ typed variable first`. A type is expected
   type of its first branch whose value needs no expected type and is not `never` (6.6);
 - inside those positions: by a block for its trailing expression, and by `Some`, `Ok` and `Err` for their argument,
   so `let r: Result<Option<i32>, string> = Ok(None);` is valid.
+- *(M5)* by a list or map literal for its elements, keys and values, by `filled` for its value, and by the methods of
+  collections for their arguments and the place of an element or map value assigned: `list.add(None)` on a
+  `List<Option<i32>>`, `map[key] = None` (9.2).
 
 An expected type of the wrong kind counts as none: one that is not an `Option` for `Some` and `None`, one that is not
 a `Result` for `Ok` and `Err`. So `let n: i32 = None;` cannot infer the type of `None`, and `let s: i32 = Some(1);`
@@ -382,10 +401,10 @@ print(missing == None);                         // true
 let r: Result<i32, string> = if ok { Ok(1) } else { Err("no") };
 ```
 
-Expected types apply to these constructions only; every other expression keeps its own type. Since type arguments are
-invariant (4.2), `if c { Some(hero) } else { Some(rock) }` without an expected type is a compile error: the first
-branch makes it an `Option<Hero>`, which `Some(rock)` is not. With one, `let o: Option<Entity> = if c { Some(hero) }
-else { Some(rock) };` is valid.
+Expected types apply to these constructions and, *(M5)* to collection literals and `filled` (9.2), only; every
+other expression keeps its own type. Since type arguments are invariant (4.2), `if c { Some(hero) } else {
+Some(rock) }` without an expected type is a compile error: the first branch makes it an `Option<Hero>`, which
+`Some(rock)` is not. With one, `let o: Option<Entity> = if c { Some(hero) } else { Some(rock) };` is valid.
 
 **The empty type `()`.** A `Result` whose success carries nothing is a `Result<(), E>`:
 

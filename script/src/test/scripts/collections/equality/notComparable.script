@@ -1,0 +1,19 @@
+// '==' applies to collections only when their element types have it, not on opaque Java values, at any depth of the
+// values holding them; and only between two collections of the same type.
+fn objects(escapes: Escapes) -> bool {
+    let a = [escapes.anything()];
+    return a == a; // expect error E0202: operator '==' cannot be applied to 'List<<opaque java.lang.Object>>' and 'List<<opaque java.lang.Object>>'
+}
+fn held(escapes: Escapes) -> bool {
+    let a = Some([[escapes.anything()]]);
+    return a != a; // expect error E0202: operator '!=' cannot be applied to 'Option<List<List<<opaque java.lang.Object>>>>' and 'Option<List<List<<opaque java.lang.Object>>>>'
+}
+fn kinds(a: List<i32>, b: Array<i32>) -> bool {
+    return a == b; // expect error E0202: operator '==' cannot be applied to 'List<i32>' and 'Array<i32>'
+}
+fn elements(a: List<i32>, b: List<f32>) -> bool {
+    return a != b; // expect error E0202: operator '!=' cannot be applied to 'List<i32>' and 'List<f32>'
+}
+fn ordered(a: List<i32>, b: List<i32>) -> bool {
+    return a < b; // expect error E0202: operator '<' cannot be applied to 'List<i32>' and 'List<i32>'
+}

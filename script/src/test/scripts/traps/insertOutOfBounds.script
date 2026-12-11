@@ -1,0 +1,5 @@
+// 'insert' accepts an index from 0 to the length included; any other traps at its line.
+var values = [1, 2];
+values.insert(2, 3);
+print(values.length); // expect: 3
+values.insert(4, 5); // expect trap: index out of bounds

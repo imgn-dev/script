@@ -1,0 +1,21 @@
+// A collection read from a module variable is protected while the later operands of a list or map literal, of an
+// interpolation and of a 'match' with a guard run: a change of the variable they make copies it first, so each holds
+// the value it read (design 3.3).
+// setup: function check as invariants.check
+var log = [1];
+
+fn push() -> i32 {
+    log.add(2);
+    invariants.check();
+    return 0;
+}
+
+let listed = [log, [push()]];
+print(listed[0].length); // expect: 1
+let mapped = ["old": log, "new": [push()]];
+print(mapped["old"].length); // expect: 2
+print("${log} ${push()}"); // expect: [1, 2, 2] 0
+print(log.length); // expect: 4
+print(match log { l if push() == 0 => l.length, _ => 0 }); // expect: 4
+print(log.length); // expect: 5
+invariants.check();

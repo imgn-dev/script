@@ -1,0 +1,5 @@
+// A literal is a list or a map: its first item decides, and an item of the other form is an error.
+fn make() {
+    let list = [1, "a": 2]; // expect error E0116: a literal cannot mix list elements and map entries
+    let map = ["a": 1, 2]; // expect error E0116: a literal cannot mix list elements and map entries
+}

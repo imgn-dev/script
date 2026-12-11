@@ -1,0 +1,12 @@
+// A change of a pinned list's length that no diagnostic can see traps at run time, in the function that makes it.
+// The runner checks that the counts and the pin stack are exact after the trap.
+var list = [1, 2];
+
+fn grow() {
+    list.add(3); // expect trap: collection modified during iteration
+}
+
+for var e in list {
+    e += 1;
+    grow();
+}

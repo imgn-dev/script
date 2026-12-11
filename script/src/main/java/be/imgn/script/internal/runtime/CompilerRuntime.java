@@ -16,6 +16,9 @@ import static java.lang.constant.ConstantDescs.CD_short;
 import static java.lang.constant.ConstantDescs.CD_void;
 
 import be.imgn.script.internal.runtime.support.BoolCell;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
@@ -26,7 +29,10 @@ import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
+import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.Overflows;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
@@ -68,6 +74,8 @@ public final class CompilerRuntime {
     public static final ClassDesc STRING_CELL = describe(StringCell.class);
     public static final ClassDesc REFERENCE_CELL = describe(ReferenceCell.class);
     public static final ClassDesc JAVA_BOUNDARY = describe(JavaBoundary.class);
+    public static final ClassDesc OVERFLOWS = describe(Overflows.class);
+    public static final ClassDesc STACK_OVERFLOW_ERROR = describe(StackOverflowError.class);
     public static final ClassDesc JAVA_CONVERSIONS = describe(JavaConversions.class);
     public static final ClassDesc EXCEPTION = describe(Exception.class);
     public static final ClassDesc EXCEPTION_MAPPING = describe(ExceptionMapping.class);
@@ -75,6 +83,11 @@ public final class CompilerRuntime {
     public static final ClassDesc FLOATS = describe(Floats.class);
     public static final ClassDesc VECTOR_MATH = describe(VectorMath.class);
     public static final ClassDesc NUMBERS = describe(Numbers.class);
+    public static final ClassDesc COLUMN_SHAPE = describe(ColumnShape.class);
+    public static final ClassDesc COLUMN_STORAGE = describe(ColumnStorage.class);
+    public static final ClassDesc MAP_STORAGE = describe(MapStorage.class);
+    public static final ClassDesc PIN_STACK = describe(PinStack.class);
+    public static final ClassDesc BORROW_CHECKS = describe(BorrowChecks.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -101,6 +114,21 @@ public final class CompilerRuntime {
 
     public static final RuntimeMember TEXT_FORM_OF_BOOL =
             new RuntimeMember(TEXT_FORMS, "of", MethodTypeDesc.of(CD_String, CD_boolean), MemberKind.STATIC_METHOD);
+
+    /// `TextForms.quoted(String)`: a `string` or `string?` element as a literal writes it (milestone 5 design 1.6).
+    public static final RuntimeMember TEXT_FORMS_QUOTED =
+            new RuntimeMember(TEXT_FORMS, "quoted", MethodTypeDesc.of(CD_String, CD_String), MemberKind.STATIC_METHOD);
+
+    /// `TextForms.list(String[])`: an array's or a list's text form from its elements' (milestone 5 design 1.6).
+    public static final RuntimeMember TEXT_FORMS_LIST = new RuntimeMember(
+            TEXT_FORMS, "list", MethodTypeDesc.of(CD_String, CD_String.arrayType()), MemberKind.STATIC_METHOD);
+
+    /// `TextForms.map(String[], String[])`: a map's text form from its entries' (milestone 5 design 1.6).
+    public static final RuntimeMember TEXT_FORMS_MAP = new RuntimeMember(
+            TEXT_FORMS,
+            "map",
+            MethodTypeDesc.of(CD_String, CD_String.arrayType(), CD_String.arrayType()),
+            MemberKind.STATIC_METHOD);
 
     public static final RuntimeMember INTEGER_DIVIDE = new RuntimeMember(
             INTEGER_ARITHMETIC, "divide", MethodTypeDesc.of(CD_int, CD_int, CD_int), MemberKind.STATIC_METHOD);
@@ -176,6 +204,13 @@ public final class CompilerRuntime {
     public static final RuntimeMember FLOATS_IDENTICAL = new RuntimeMember(
             FLOATS, "identical", MethodTypeDesc.of(CD_boolean, CD_float, CD_float), MemberKind.STATIC_METHOD);
 
+    /// The hashes of map keys (milestone 5 design 4.4): an `f32` key's bits, and a `string` or `string?` key's hash.
+    public static final RuntimeMember FLOATS_KEY_BITS =
+            new RuntimeMember(FLOATS, "keyBits", MethodTypeDesc.of(CD_int, CD_float), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember STRINGS_HASH_NULLABLE =
+            new RuntimeMember(STRINGS, "hashNullable", MethodTypeDesc.of(CD_int, CD_String), MemberKind.STATIC_METHOD);
+
     /// The accessors of the cells of module variables (design 2.3), one pair per cell class.
     public static final RuntimeMember I32_CELL_GET = cellGet(I32_CELL, CD_int);
 
@@ -202,6 +237,11 @@ public final class CompilerRuntime {
     /// The handler of every Java call (milestone 3 design 6.1): returns the trap the call's exception raises.
     public static final RuntimeMember JAVA_BOUNDARY_TRAP =
             new RuntimeMember(JAVA_BOUNDARY, "trap", MethodTypeDesc.of(EXCEPTION, EXCEPTION), MemberKind.STATIC_METHOD);
+
+    /// The handler of a comparison of collections whose equality helper overflowed the stack (milestone 5
+    /// design 5.3): returns the `call depth exceeded` trap it raises at the comparison's line.
+    public static final RuntimeMember OVERFLOWS_TRAP = new RuntimeMember(
+            OVERFLOWS, "trap", MethodTypeDesc.of(EXCEPTION, STACK_OVERFLOW_ERROR), MemberKind.STATIC_METHOD);
 
     /// Checks a result or field value declared non-null (milestone 3 design 7.4).
     public static final RuntimeMember JAVA_BOUNDARY_CHECK_RETURNED = new RuntimeMember(
@@ -296,6 +336,207 @@ public final class CompilerRuntime {
     public static final RuntimeMember NUMBERS_PARSE_F32 = new RuntimeMember(
             NUMBERS, "parseF32", MethodTypeDesc.of(CD_int, RETURN_REGISTERS, CD_String), MemberKind.STATIC_METHOD);
 
+    /// Creates the storage of a non-empty literal or of `filled` (milestone 5 design 2.5): its shape, a linkage
+    /// entry, and its length.
+    public static final RuntimeMember COLUMN_STORAGE_CREATE = new RuntimeMember(
+            COLUMN_STORAGE,
+            "create",
+            MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_SHAPE, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember COLUMN_STORAGE_LENGTH = storageMethod("length", CD_int);
+
+    /// The column accessors of a storage (milestone 5 design 5.1), each taking the column's number within its kind.
+    public static final RuntimeMember COLUMN_STORAGE_TAG_COLUMN =
+            storageMethod("tagColumn", CD_byte.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_BOOL_COLUMN =
+            storageMethod("boolColumn", CD_boolean.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_INT_COLUMN =
+            storageMethod("intColumn", CD_int.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_FLOAT_COLUMN =
+            storageMethod("floatColumn", CD_float.arrayType(), CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REFERENCE_COLUMN =
+            storageMethod("referenceColumn", CD_Object.arrayType(), CD_int);
+
+    /// The checks of an index from the script (milestone 5 design 5.1): each returns its argument or traps.
+    public static final RuntimeMember COLUMN_STORAGE_CHECK_INDEX = storageMethod("checkIndex", CD_int, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_CHECK_INSERT_INDEX =
+            storageMethod("checkInsertIndex", CD_int, CD_int);
+
+    /// The resolution of a place for a change (milestone 5 design 2.4).
+    public static final RuntimeMember COLUMN_STORAGE_IS_SHARED = storageMethod("isShared", CD_boolean);
+
+    public static final RuntimeMember COLUMN_STORAGE_DETACH = storageMethod("detach", COLUMN_STORAGE);
+
+    /// The resolution of a place through a host array, which is never shared, in place of a detach (milestone 5
+    /// design 6.3).
+    public static final RuntimeMember COLUMN_STORAGE_CHECK_NOT_LENT = storageMethod("checkNotLent", CD_void);
+
+    /// The list operations (milestone 5 design 4.3).
+    public static final RuntimeMember COLUMN_STORAGE_RESERVE_SLOT = storageMethod("reserveSlot", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_APPEND_SLOT = storageMethod("appendSlot", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_INSERT_SLOT = storageMethod("insertSlot", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_AT = storageMethod("removeAt", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_SWAP_REMOVE = storageMethod("swapRemove", CD_void, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_LAST = storageMethod("removeLast", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_CLEAR = storageMethod("clear", CD_void);
+
+    /// The copies of the first element of `filled` (milestone 5 design 1.2), counted once per element.
+    public static final RuntimeMember COLUMN_STORAGE_FILL = storageMethod("fill", CD_void);
+
+    /// The counting of value semantics (milestone 5 design 2.3): a retain returns what to store, a release `null`.
+    public static final RuntimeMember COLUMN_STORAGE_RETAIN = new RuntimeMember(
+            COLUMN_STORAGE, "retain", MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember COLUMN_STORAGE_RELEASE = new RuntimeMember(
+            COLUMN_STORAGE, "release", MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    /// The replacement check of a store over a collection (milestone 5 design 5.4 rule 3).
+    public static final RuntimeMember COLUMN_STORAGE_REQUIRE_REPLACEABLE = new RuntimeMember(
+            COLUMN_STORAGE, "requireReplaceable", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    /// Creates the storage of a non-empty map literal (milestone 5 design 2.5): its shape, a linkage entry, and the
+    /// number of entries it has room for.
+    public static final RuntimeMember MAP_STORAGE_CREATE = new RuntimeMember(
+            MAP_STORAGE, "create", MethodTypeDesc.of(MAP_STORAGE, COLUMN_SHAPE, CD_int), MemberKind.STATIC_METHOD);
+
+    /// The sizes of a map (milestone 5 design 4.4): its length, and its entries including the removed ones.
+    public static final RuntimeMember MAP_STORAGE_LENGTH = mapMethod("length", CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_ENTRY_COUNT = mapMethod("entryCount", CD_int);
+
+    /// The column accessors of a map's entries (milestone 5 design 4.4), the key's columns then the value's.
+    public static final RuntimeMember MAP_STORAGE_TAG_COLUMN = mapMethod("tagColumn", CD_byte.arrayType(), CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_BOOL_COLUMN = mapMethod("boolColumn", CD_boolean.arrayType(), CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_INT_COLUMN = mapMethod("intColumn", CD_int.arrayType(), CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_FLOAT_COLUMN = mapMethod("floatColumn", CD_float.arrayType(), CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_REFERENCE_COLUMN =
+            mapMethod("referenceColumn", CD_Object.arrayType(), CD_int);
+
+    /// The read-only arrays of a map (milestone 5 design 4.4, 8.3), whose elements generated code may load but
+    /// never store.
+    public static final RuntimeMember MAP_STORAGE_REMOVED_COLUMN = mapMethod("removedColumn", CD_boolean.arrayType());
+
+    public static final RuntimeMember MAP_STORAGE_HASH_COLUMN = mapMethod("hashColumn", CD_int.arrayType());
+
+    public static final RuntimeMember MAP_STORAGE_INDEX_COLUMN = mapMethod("indexColumn", CD_int.arrayType());
+
+    /// The probes of a lookup (milestone 5 design 4.4, 5.3): the first slot of a hash, and the next slot.
+    public static final RuntimeMember MAP_STORAGE_FIRST_SLOT = mapMethod("firstSlot", CD_int, CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_NEXT_SLOT = mapMethod("nextSlot", CD_int, CD_int);
+
+    /// The check of a lookup's result: the entry, or the `key not found` trap (milestone 5 design 8.5).
+    public static final RuntimeMember MAP_STORAGE_CHECK_FOUND = mapMethod("checkFound", CD_int, CD_int);
+
+    /// The map operations (milestone 5 design 4.4).
+    public static final RuntimeMember MAP_STORAGE_RESERVE_ENTRY = mapMethod("reserveEntry", CD_void, CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_APPEND_ENTRY = mapMethod("appendEntry", CD_void);
+
+    public static final RuntimeMember MAP_STORAGE_REMOVE_ENTRY = mapMethod("removeEntry", CD_void, CD_int);
+
+    public static final RuntimeMember MAP_STORAGE_CLEAR = mapMethod("clear", CD_void);
+
+    /// The resolution of a place for a change (milestone 5 design 2.4).
+    public static final RuntimeMember MAP_STORAGE_IS_SHARED = mapMethod("isShared", CD_boolean);
+
+    public static final RuntimeMember MAP_STORAGE_DETACH = mapMethod("detach", MAP_STORAGE);
+
+    /// The counting of value semantics (milestone 5 design 2.3) and the replacement check (5.4 rule 3) of maps.
+    public static final RuntimeMember MAP_STORAGE_RETAIN = new RuntimeMember(
+            MAP_STORAGE, "retain", MethodTypeDesc.of(MAP_STORAGE, MAP_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember MAP_STORAGE_RELEASE = new RuntimeMember(
+            MAP_STORAGE, "release", MethodTypeDesc.of(MAP_STORAGE, MAP_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember MAP_STORAGE_REQUIRE_REPLACEABLE = new RuntimeMember(
+            MAP_STORAGE, "requireReplaceable", MethodTypeDesc.of(CD_void, MAP_STORAGE), MemberKind.STATIC_METHOD);
+
+    /// The column accessors, whose results are the only arrays generated code may read and write elements of besides
+    /// the `String` arrays it creates (milestone 5 design 8.3).
+    public static final List<RuntimeMember> COLUMN_ACCESSORS = List.of(
+            COLUMN_STORAGE_TAG_COLUMN,
+            COLUMN_STORAGE_BOOL_COLUMN,
+            COLUMN_STORAGE_INT_COLUMN,
+            COLUMN_STORAGE_FLOAT_COLUMN,
+            COLUMN_STORAGE_REFERENCE_COLUMN,
+            MAP_STORAGE_TAG_COLUMN,
+            MAP_STORAGE_BOOL_COLUMN,
+            MAP_STORAGE_INT_COLUMN,
+            MAP_STORAGE_FLOAT_COLUMN,
+            MAP_STORAGE_REFERENCE_COLUMN);
+
+    /// The accessors of a map's read-only arrays, whose elements generated code may load but never store (milestone 5
+    /// design 8.3).
+    public static final List<RuntimeMember> READ_ONLY_COLUMN_ACCESSORS =
+            List.of(MAP_STORAGE_REMOVED_COLUMN, MAP_STORAGE_HASH_COLUMN, MAP_STORAGE_INDEX_COLUMN);
+
+    /// The methods of the VM's pin stack (milestone 5 design 3.2), called on the stack, a linkage entry.
+    public static final RuntimeMember PIN_STACK_DEPTH =
+            new RuntimeMember(PIN_STACK, "depth", MethodTypeDesc.of(CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_PIN =
+            new RuntimeMember(PIN_STACK, "pin", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_PROTECT = new RuntimeMember(
+            PIN_STACK, "protect", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_PIN_MAP =
+            new RuntimeMember(PIN_STACK, "pin", MethodTypeDesc.of(CD_void, MAP_STORAGE), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_PROTECT_MAP = new RuntimeMember(
+            PIN_STACK, "protect", MethodTypeDesc.of(CD_void, MAP_STORAGE), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember PIN_STACK_UNWIND_TO =
+            new RuntimeMember(PIN_STACK, "unwindTo", MethodTypeDesc.of(CD_void, CD_int), MemberKind.INSTANCE_METHOD);
+
+    /// The test-only borrow checker (milestone 5 design 13), which only code compiled with it calls.
+    public static final RuntimeMember BORROW_CHECKS_READ = new RuntimeMember(
+            BORROW_CHECKS, "read", MethodTypeDesc.of(CD_int, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHECK = new RuntimeMember(
+            BORROW_CHECKS,
+            "check",
+            MethodTypeDesc.of(CD_void, COLUMN_STORAGE, CD_int, CD_int, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_HELD = new RuntimeMember(
+            BORROW_CHECKS, "held", MethodTypeDesc.of(CD_void, COLUMN_STORAGE, CD_int), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHANGED = new RuntimeMember(
+            BORROW_CHECKS, "changed", MethodTypeDesc.of(CD_void, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_READ_MAP =
+            new RuntimeMember(BORROW_CHECKS, "read", MethodTypeDesc.of(CD_int, MAP_STORAGE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHECK_MAP = new RuntimeMember(
+            BORROW_CHECKS,
+            "check",
+            MethodTypeDesc.of(CD_void, MAP_STORAGE, CD_int, CD_int, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_HELD_MAP = new RuntimeMember(
+            BORROW_CHECKS, "held", MethodTypeDesc.of(CD_void, MAP_STORAGE, CD_int), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHANGED_MAP = new RuntimeMember(
+            BORROW_CHECKS, "changed", MethodTypeDesc.of(CD_void, MAP_STORAGE), MemberKind.STATIC_METHOD);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -335,6 +576,9 @@ public final class CompilerRuntime {
                             TEXT_FORM_OF_I32,
                             TEXT_FORM_OF_F32,
                             TEXT_FORM_OF_BOOL,
+                            TEXT_FORMS_QUOTED,
+                            TEXT_FORMS_LIST,
+                            TEXT_FORMS_MAP,
                             INTEGER_DIVIDE,
                             INTEGER_REMAINDER,
                             STRINGS_CONCAT,
@@ -354,6 +598,8 @@ public final class CompilerRuntime {
                             STRINGS_INTERPOLATE_ARRAY,
                             MATH_IS_FINITE,
                             FLOATS_IDENTICAL,
+                            FLOATS_KEY_BITS,
+                            STRINGS_HASH_NULLABLE,
                             I32_CELL_GET,
                             I32_CELL_SET,
                             F32_CELL_GET,
@@ -365,6 +611,7 @@ public final class CompilerRuntime {
                             REFERENCE_CELL_GET,
                             REFERENCE_CELL_SET,
                             JAVA_BOUNDARY_TRAP,
+                            OVERFLOWS_TRAP,
                             JAVA_BOUNDARY_CHECK_RETURNED,
                             JAVA_BOUNDARY_MESSAGE_OF,
                             EXCEPTION_MAPPING_MATCHES,
@@ -387,9 +634,110 @@ public final class CompilerRuntime {
                             VECTOR_MATH_NORMALIZED_4,
                             STRING_INDEX_OF,
                             NUMBERS_PARSE_I32,
-                            NUMBERS_PARSE_F32),
+                            NUMBERS_PARSE_F32,
+                            COLUMN_STORAGE_CREATE,
+                            COLUMN_STORAGE_LENGTH,
+                            COLUMN_STORAGE_TAG_COLUMN,
+                            COLUMN_STORAGE_BOOL_COLUMN,
+                            COLUMN_STORAGE_INT_COLUMN,
+                            COLUMN_STORAGE_FLOAT_COLUMN,
+                            COLUMN_STORAGE_REFERENCE_COLUMN,
+                            COLUMN_STORAGE_CHECK_INDEX,
+                            COLUMN_STORAGE_CHECK_INSERT_INDEX,
+                            COLUMN_STORAGE_IS_SHARED,
+                            COLUMN_STORAGE_DETACH,
+                            COLUMN_STORAGE_CHECK_NOT_LENT,
+                            COLUMN_STORAGE_RESERVE_SLOT,
+                            COLUMN_STORAGE_APPEND_SLOT,
+                            COLUMN_STORAGE_INSERT_SLOT,
+                            COLUMN_STORAGE_REMOVE_AT,
+                            COLUMN_STORAGE_SWAP_REMOVE,
+                            COLUMN_STORAGE_REMOVE_LAST,
+                            COLUMN_STORAGE_CLEAR,
+                            COLUMN_STORAGE_FILL,
+                            COLUMN_STORAGE_RETAIN,
+                            COLUMN_STORAGE_RELEASE,
+                            COLUMN_STORAGE_REQUIRE_REPLACEABLE,
+                            MAP_STORAGE_CREATE,
+                            MAP_STORAGE_LENGTH,
+                            MAP_STORAGE_ENTRY_COUNT,
+                            MAP_STORAGE_TAG_COLUMN,
+                            MAP_STORAGE_BOOL_COLUMN,
+                            MAP_STORAGE_INT_COLUMN,
+                            MAP_STORAGE_FLOAT_COLUMN,
+                            MAP_STORAGE_REFERENCE_COLUMN,
+                            MAP_STORAGE_REMOVED_COLUMN,
+                            MAP_STORAGE_HASH_COLUMN,
+                            MAP_STORAGE_INDEX_COLUMN,
+                            MAP_STORAGE_FIRST_SLOT,
+                            MAP_STORAGE_NEXT_SLOT,
+                            MAP_STORAGE_CHECK_FOUND,
+                            MAP_STORAGE_RESERVE_ENTRY,
+                            MAP_STORAGE_APPEND_ENTRY,
+                            MAP_STORAGE_REMOVE_ENTRY,
+                            MAP_STORAGE_CLEAR,
+                            MAP_STORAGE_IS_SHARED,
+                            MAP_STORAGE_DETACH,
+                            MAP_STORAGE_RETAIN,
+                            MAP_STORAGE_RELEASE,
+                            MAP_STORAGE_REQUIRE_REPLACEABLE,
+                            PIN_STACK_DEPTH,
+                            PIN_STACK_PIN,
+                            PIN_STACK_PROTECT,
+                            PIN_STACK_PIN_MAP,
+                            PIN_STACK_PROTECT_MAP,
+                            PIN_STACK_UNWIND_TO,
+                            BORROW_CHECKS_READ,
+                            BORROW_CHECKS_CHECK,
+                            BORROW_CHECKS_HELD,
+                            BORROW_CHECKS_CHANGED,
+                            BORROW_CHECKS_READ_MAP,
+                            BORROW_CHECKS_CHECK_MAP,
+                            BORROW_CHECKS_HELD_MAP,
+                            BORROW_CHECKS_CHANGED_MAP),
                     MATH_FUNCTIONS.stream())
             .toList();
+
+    /// Each member that has a counterpart for maps, followed by that counterpart ([#forStorage]).
+    private static final List<RuntimeMember> MAP_COUNTERPARTS = List.of(
+            COLUMN_STORAGE_CREATE,
+            MAP_STORAGE_CREATE,
+            COLUMN_STORAGE_LENGTH,
+            MAP_STORAGE_LENGTH,
+            COLUMN_STORAGE_TAG_COLUMN,
+            MAP_STORAGE_TAG_COLUMN,
+            COLUMN_STORAGE_BOOL_COLUMN,
+            MAP_STORAGE_BOOL_COLUMN,
+            COLUMN_STORAGE_INT_COLUMN,
+            MAP_STORAGE_INT_COLUMN,
+            COLUMN_STORAGE_FLOAT_COLUMN,
+            MAP_STORAGE_FLOAT_COLUMN,
+            COLUMN_STORAGE_REFERENCE_COLUMN,
+            MAP_STORAGE_REFERENCE_COLUMN,
+            COLUMN_STORAGE_IS_SHARED,
+            MAP_STORAGE_IS_SHARED,
+            COLUMN_STORAGE_DETACH,
+            MAP_STORAGE_DETACH,
+            COLUMN_STORAGE_CLEAR,
+            MAP_STORAGE_CLEAR,
+            COLUMN_STORAGE_RETAIN,
+            MAP_STORAGE_RETAIN,
+            COLUMN_STORAGE_RELEASE,
+            MAP_STORAGE_RELEASE,
+            COLUMN_STORAGE_REQUIRE_REPLACEABLE,
+            MAP_STORAGE_REQUIRE_REPLACEABLE,
+            PIN_STACK_PIN,
+            PIN_STACK_PIN_MAP,
+            PIN_STACK_PROTECT,
+            PIN_STACK_PROTECT_MAP,
+            BORROW_CHECKS_READ,
+            BORROW_CHECKS_READ_MAP,
+            BORROW_CHECKS_CHECK,
+            BORROW_CHECKS_CHECK_MAP,
+            BORROW_CHECKS_HELD,
+            BORROW_CHECKS_HELD_MAP,
+            BORROW_CHECKS_CHANGED,
+            BORROW_CHECKS_CHANGED_MAP);
 
     /// Classes generated code may use as types: in class entries and in any descriptor.
     private static final List<Class<?>> OPERAND_CLASSES = List.of(
@@ -410,11 +758,18 @@ public final class CompilerRuntime {
             StringCell.class,
             ReferenceCell.class,
             JavaBoundary.class,
+            Overflows.class,
+            StackOverflowError.class,
             JavaConversions.class,
             ExceptionMapping.class,
             ReturnRegisters.class,
             VectorMath.class,
-            Numbers.class);
+            Numbers.class,
+            ColumnShape.class,
+            ColumnStorage.class,
+            MapStorage.class,
+            PinStack.class,
+            BorrowChecks.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
@@ -445,6 +800,17 @@ public final class CompilerRuntime {
         return new RuntimeMember(VECTOR_MATH, name, MethodTypeDesc.of(CD_float, parameters), MemberKind.STATIC_METHOD);
     }
 
+    /// Returns the `ColumnStorage` instance method `name`, of this result and these parameter types.
+    private static RuntimeMember storageMethod(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(
+                COLUMN_STORAGE, name, MethodTypeDesc.of(result, parameters), MemberKind.INSTANCE_METHOD);
+    }
+
+    /// Returns the `MapStorage` instance method `name`, of this result and these parameter types.
+    private static RuntimeMember mapMethod(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(MAP_STORAGE, name, MethodTypeDesc.of(result, parameters), MemberKind.INSTANCE_METHOD);
+    }
+
     /// Returns the `JavaConversions` method `name`, of this result and parameter type.
     private static RuntimeMember javaConversion(String name, ClassDesc result, ClassDesc parameter) {
         return new RuntimeMember(
@@ -459,6 +825,27 @@ public final class CompilerRuntime {
     /// Returns the `set` method of the cell class `cell`, whose value has the JVM type `valueType`.
     private static RuntimeMember cellSet(ClassDesc cell, ClassDesc valueType) {
         return new RuntimeMember(cell, "set", MethodTypeDesc.of(CD_void, valueType), MemberKind.INSTANCE_METHOD);
+    }
+
+    /// Returns the member that does for a storage of class `storageClass` what `member`, a member taking or returning
+    /// a `ColumnStorage`, does for arrays and lists: `member` itself for `ColumnStorage`, its counterpart for
+    /// `MapStorage` (the storage's creation, length, column accessors, detach, `clear`, counting, replacement
+    /// check, pin, protection and borrow checks).
+    ///
+    /// @throws IllegalArgumentException if `storageClass` is neither storage class, or `member` has no counterpart
+    public static RuntimeMember forStorage(RuntimeMember member, ClassDesc storageClass) {
+        if (storageClass.equals(COLUMN_STORAGE)) {
+            return member;
+        }
+        if (!storageClass.equals(MAP_STORAGE)) {
+            throw new IllegalArgumentException("not a storage class: " + storageClass.displayName());
+        }
+        for (var index = 0; index < MAP_COUNTERPARTS.size(); index += 2) {
+            if (MAP_COUNTERPARTS.get(index).equals(member)) {
+                return MAP_COUNTERPARTS.get(index + 1);
+            }
+        }
+        throw new IllegalArgumentException("no map counterpart of " + member.name());
     }
 
     /// Returns every listed member.

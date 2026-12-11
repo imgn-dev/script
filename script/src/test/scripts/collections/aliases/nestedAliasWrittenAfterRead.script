@@ -1,0 +1,65 @@
+// A `for var` nested in another, over a place rooted at the outer alias, writes into every collection on the
+// outer loop's path too: an operand that writes through the inner alias after an operand that read any of them
+// (by the outer loop's place, a prefix of it, an element of it at any index, or the outer alias) is E0289, at any
+// depth of nesting, through lists, fields and map values. Writes in earlier operands, and reads of other
+// collections, are allowed.
+struct P { a: i32, items: List<i32> }
+struct Q { ps: List<P> }
+
+fn f(g: List<List<i32>>, n: i32) -> i32 { return g[0][0] + n; }
+fn row0(r: List<i32>, n: i32) -> i32 { return r[0] + n; }
+fn fp(g: List<P>, n: i32) -> i32 { return g[0].items[0] + n; }
+fn fm(g: Map<string, List<i32>>, n: i32) -> i32 { return g["a"][0] + n; }
+fn f3(g: List<List<List<i32>>>, n: i32) -> i32 { return g[0][0][0] + n; }
+fn fq(q: Q, n: i32) -> i32 { return q.ps[0].items[0] + n; }
+
+var grid = [[1, 2], [3, 4]];
+var others = [[5]];
+var ps = [P { a: 1, items: [1, 2] }];
+var m: Map<string, List<i32>> = ["a": [1, 2]];
+var cube = [[[1]]];
+var qs = [Q { ps: [P { a: 1, items: [1] }] }];
+var mixed: Map<string, List<P>> = ["a": [P { a: 1, items: [1] }]];
+
+for var row in grid {
+    for var c in row {
+        print(f(grid, { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'grid', which its loop iterates, was read: compute that operand in a 'let' first
+        print(row0(grid[1], { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'grid[1]', which its loop iterates, was read: compute that operand in a 'let' first
+        print(row0(row, { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'row', which its loop iterates, was read: compute that operand in a 'let' first
+        print(f(others, { c = 100; 0 }));
+        print({ c = 100; 0 } + f(grid, 0));
+    }
+}
+for var p in ps {
+    for var c in p.items {
+        print(fp(ps, { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'ps', which its loop iterates, was read: compute that operand in a 'let' first
+    }
+}
+for k, var v in m {
+    for var c in v {
+        print(fm(m, { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'm', which its loop iterates, was read: compute that operand in a 'let' first
+    }
+}
+for var plane in cube {
+    for var line in plane {
+        for var c in line {
+            print(f3(cube, { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'cube', which its loop iterates, was read: compute that operand in a 'let' first
+            print(f(plane, { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'plane', which its loop iterates, was read: compute that operand in a 'let' first
+            print(row0(cube[0][0], { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'cube[0][0]', which its loop iterates, was read: compute that operand in a 'let' first
+        }
+    }
+}
+for var q in qs {
+    for var p in q.ps {
+        for var c in p.items {
+            print(fq(qs[0], { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'qs[0]', which its loop iterates, was read: compute that operand in a 'let' first
+            print(fp(q.ps, { c = 100; 0 })); // expect error E0289: 'c' is written in an operand after 'q.ps', which its loop iterates, was read: compute that operand in a 'let' first
+        }
+    }
+}
+for key, var list in mixed {
+    for var p in list {
+        print(fp(mixed["a"], { p.a = 100; 0 })); // expect error E0289: 'p' is written in an operand after 'mixed["a"]', which its loop iterates, was read: compute that operand in a 'let' first
+        print(fp(mixed["b"], { p.a = 100; 0 })); // expect error E0289: 'p' is written in an operand after 'mixed["b"]', which its loop iterates, was read: compute that operand in a 'let' first
+    }
+}

@@ -1,0 +1,18 @@
+// A trap in an arm releases the arm's bindings and the scrutinee it held through the cleanup handler: the counts
+// stay exact.
+struct Bag { items: List<i32>, n: i32 }
+
+fn make() -> Option<Bag> {
+    return Some(Bag { items: [1, 2], n: 2 });
+}
+
+fn pick(index: i32) -> i32 {
+    return match make() {
+        Some(bag) if bag.items[0] > 0 => bag.items[index], // expect trap: index out of bounds
+        Some(bag) => bag.n,
+        None => 0,
+    };
+}
+
+let first = pick(1);
+print(pick(5) + first);

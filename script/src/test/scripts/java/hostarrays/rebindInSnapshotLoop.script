@@ -1,0 +1,7 @@
+// A loop without 'var' whose body has effects holds the host array it iterates: the host cannot bind other arrays
+// to it meanwhile.
+// setup: hostarray weights: f32 = [1.0, 2.0]
+// setup: function hostArrays.rebind
+for w in weights {
+    hostArrays.rebind(); // expect trap: java exception
+}

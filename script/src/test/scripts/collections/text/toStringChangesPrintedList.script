@@ -1,0 +1,12 @@
+// A 'toString' that changes the printed list through a module variable holding it changes a copy: the text form
+// shows the list as it was when printing began.
+struct Item {
+    n: i32,
+    fn toString(self) -> string {
+        items.add(Item { n: 9 });
+        return "#${self.n}";
+    }
+}
+var items = [Item { n: 1 }, Item { n: 2 }];
+print(items); // expect: [#1, #2]
+print(items.length); // expect: 4

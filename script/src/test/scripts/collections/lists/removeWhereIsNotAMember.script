@@ -1,0 +1,5 @@
+// 'removeWhere' takes a function, which the language does not have yet: it is not a member of lists.
+fn change() {
+    var values = [1, 2];
+    values.removeWhere(0); // expect error E0230: 'List<i32>' has no member 'removeWhere'
+}

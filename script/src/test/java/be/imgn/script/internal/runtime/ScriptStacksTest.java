@@ -91,6 +91,71 @@ class ScriptStacksTest {
                         new ScriptStackFrame("split", "split.script", "<module initialiser>", 7));
     }
 
+    /// A map's insertion helper `$slot$n` (milestone 5 design 5.3) has no line of its own: a trap inside it, here
+    /// an insertion into a pinned map, shows at the line of the store that called it, and no frame of the helper.
+    @Test
+    void aTrapInsideAMapHelperShowsAtTheLineThatCalledIt() {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                var groups: Map<i32, List<i32>> = [1: [1]];
+                fn store(key: i32) {
+                    groups[key] = [key];
+                }
+                for key, var group in groups {
+                    store(2);
+                }
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("maps.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.COLLECTION_MODIFIED_DURING_ITERATION);
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("maps", "maps.script", "store", 3),
+                        new ScriptStackFrame("maps", "maps.script", "<module initialiser>", 6));
+    }
+
+    /// A collection's text helper `$text$n` (milestone 5 design 5.3) calls the `toString` of struct elements: a trap
+    /// in one shows the `toString` at its line, then the line of the expression whose text form called it, and no
+    /// frame of the helpers, of the outer list's or the inner one's.
+    @Test
+    void aTrapInAToStringCalledByATextFormShowsTheLineOfTheTextForm() {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                struct Share {
+                    n: i32,
+                    fn toString(self) -> string { return "${10 / self.n}"; }
+                }
+                fn show(shares: List<List<Share>>) {
+                    print("shares: ${shares}");
+                }
+                show([[Share { n: 2 }, Share { n: 0 }]]);
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("shares.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("shares", "shares.script", "Share.toString", 3),
+                        new ScriptStackFrame("shares", "shares.script", "show", 6),
+                        new ScriptStackFrame("shares", "shares.script", "<module initialiser>", 8));
+    }
+
+    @Test
+    void leavesOutTheFramesOfCollectionHelpers() {
+        var stackTrace = new StackTraceElement[] {
+            new StackTraceElement("script:maps", null, null, "script.maps", "$slot$1", "maps.script", -1),
+            new StackTraceElement("script:maps", null, null, "script.maps", "$find$2", "maps.script", -1),
+            new StackTraceElement("script:maps", null, null, "script.maps", "$equals$3", "maps.script", -1),
+            new StackTraceElement("script:maps", null, null, "script.maps", "$text$4", "maps.script", -1),
+            new StackTraceElement("script:maps", null, null, "script.maps", "store", "maps.script", 3)
+        };
+
+        assertThat(ScriptStacks.scriptFrames(stackTrace))
+                .containsExactly(new ScriptStackFrame("maps", "maps.script", "store", 3));
+    }
+
     /// The host calls a function taking a struct through its host bridge `spread$host` (milestone 4 design 8.3):
     /// a trap inside the function shows its frames, and no frame of the bridge, through a typed entry point and
     /// through a boxed call.

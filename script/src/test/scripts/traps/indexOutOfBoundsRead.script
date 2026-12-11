@@ -1,0 +1,4 @@
+// Reading past the end of a collection traps.
+let values = [1, 2];
+print(values[1]); // expect: 2
+print(values[2]); // expect trap: index out of bounds

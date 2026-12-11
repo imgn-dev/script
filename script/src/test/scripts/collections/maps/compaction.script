@@ -1,0 +1,36 @@
+// Many removals leave the map full of removed entries: the next insertions compact them, keeping the order of the
+// remaining ones, or grow the map.
+// setup: function check as invariants.check
+var numbers: Map<i32, i32> = [:];
+var i = 0;
+while i < 100 {
+    numbers[i] = i * 10;
+    i += 1;
+}
+i = 0;
+while i < 100 {
+    if i % 10 != 0 {
+        numbers.remove(i);
+    }
+    i += 1;
+}
+invariants.check();
+i = 100;
+while i < 200 {
+    numbers[i] = i;
+    i += 1;
+}
+print(numbers.length); // expect: 110
+var sum = 0;
+var first = -1;
+for key, value in numbers {
+    if first < 0 {
+        first = key;
+    }
+    sum += value;
+}
+print(first); // expect: 0
+print(sum); // expect: 19450
+print(numbers[90]); // expect: 900
+print(numbers.contains(91)); // expect: false
+invariants.check();

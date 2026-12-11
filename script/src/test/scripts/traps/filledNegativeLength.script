@@ -1,0 +1,6 @@
+// 'filled' with a negative length traps at its line.
+print(List.filled(1, 0).length); // expect: 1
+fn make(n: i32) -> List<i32> {
+    return List.filled(n, 0); // expect trap: invalid argument
+}
+make(-1);

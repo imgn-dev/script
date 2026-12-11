@@ -2,6 +2,7 @@ package be.imgn.script.internal.lowering;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.semantics.BoundBlock;
 import be.imgn.script.internal.semantics.BoundExpression;
@@ -235,7 +236,7 @@ class LoweringInvariantTest {
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         // Every case has unreachable code, a warning.
         assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
-        return Lowerer.lower(module, globals.javaClasses().structRecords());
+        return Lowerer.lower(module, globals.javaClasses().structRecords(), CompilerSettings.PRODUCTION);
     }
 
     /// Collects the places where a lowered tree breaks the invariant.
@@ -284,13 +285,15 @@ class LoweringInvariantTest {
                 case BoundStatement.Return returned -> optionalTop(returned.value());
                 case BoundStatement.BlockStatement block -> block(block.block());
                 case BoundStatement.If ifStatement -> arms(ifStatement.arms(), ifStatement.elseBlock());
-                case BoundStatement.Loop loop -> loop(loop);
+                case BoundStatement.Loop _, BoundStatement.CollectionLoop _ -> loop((BoundStatement.Looping) statement);
                 case BoundStatement.Break _, BoundStatement.Continue _ -> {
                     // No expression.
                 }
                 case BoundStatement.While _,
                         BoundStatement.For _,
+                        BoundStatement.CollectionFor _,
                         BoundStatement.FieldStore _,
+                        BoundStatement.ElementStore _,
                         BoundStatement.Discard _,
                         BoundStatement.MatchStatement _ -> violations.add("not lowered: " + statement);
             }
@@ -309,7 +312,12 @@ class LoweringInvariantTest {
             }
         }
 
-        private void loop(BoundStatement.Loop loop) {
+        private void loop(BoundStatement.Looping looping) {
+            if (looping instanceof BoundStatement.CollectionLoop collectionLoop) {
+                block(collectionLoop.body());
+                return;
+            }
+            var loop = (BoundStatement.Loop) looping;
             var condition = loop.condition();
             if (condition != null) {
                 operand(condition);
@@ -404,12 +412,15 @@ class LoweringInvariantTest {
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
                 case BoundExpression.Lowered lowered -> Operands.of(lowered).forEach(this::operand);
-                case BoundExpression.Interpolation _, BoundExpression.Compound _, BoundExpression.MatchValue _ ->
-                    violations.add("not lowered: " + expression);
+                case BoundExpression.Interpolation _,
+                        BoundExpression.Compound _,
+                        BoundExpression.MatchValue _,
+                        BoundExpression.CollectionExpression _ -> violations.add("not lowered: " + expression);
                 case BoundExpression.Literal _,
                         BoundExpression.LocalRead _,
                         BoundExpression.ModuleVariableRead _,
                         BoundExpression.GlobalVariableRead _,
+                        BoundExpression.HostArrayRead _,
                         BoundExpression.ErrorExpression _ -> {
                     // A leaf.
                 }

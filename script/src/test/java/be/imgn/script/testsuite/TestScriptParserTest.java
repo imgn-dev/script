@@ -16,6 +16,7 @@ import be.imgn.script.testsuite.fixtures.Counter;
 import be.imgn.script.testsuite.fixtures.Hero;
 import be.imgn.script.testsuite.fixtures.Named;
 import be.imgn.script.testsuite.fixtures.NotFoundException;
+import be.imgn.script.testsuite.fixtures.Particle;
 import be.imgn.script.testsuite.fixtures.Placement;
 import be.imgn.script.testsuite.fixtures.Position;
 import be.imgn.script.testsuite.fixtures.Probe;
@@ -255,6 +256,43 @@ class TestScriptParserTest {
         var aimed = (SetupStep.DefineVariable) setup.get(3);
         assertThat(aimed.type()).isEqualTo(ScriptType.of(Placement.class));
         assertThat(aimed.value()).isEqualTo(new Placement("tower", new Position(0, 0, 0), null, new Position(4, 5, 6)));
+    }
+
+    /// A host array directive lists literal elements of `i32`, `f32` or `bool`, or values of a fixture record, which
+    /// may hold commas inside their parentheses; `[]` is empty. The file's engine declares each one.
+    @Test
+    void readsHostArraySetupDirectives() {
+        var script = parse("""
+                // setup: hostarray scores: i32 = [1, -2, 3]
+                // setup: hostarray flags: bool = []
+                // setup: hostarray world.particles: Particle = [((1.0, 2.0, 3.0), (0.0, 0.0, -1.0), true), \
+                ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0), false)]
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(
+                        new SetupStep.DefineHostArray(1, "scores", ScriptType.I32, List.of(1, -2, 3)),
+                        new SetupStep.DefineHostArray(2, "flags", ScriptType.BOOL, List.of()),
+                        new SetupStep.DefineHostArray(
+                                3,
+                                "world.particles",
+                                ScriptType.of(Particle.class),
+                                List.of(
+                                        new Particle(new Position(1, 2, 3), new Position(0, 0, -1), true),
+                                        new Particle(new Position(0, 0, 0), new Position(1, 1, 1), false))));
+        assertThat(script.hostArrays()).hasSize(3);
+    }
+
+    @Test
+    void hostArraySetupDirectivesFailLoudly() {
+        assertFails("// setup: hostarray s: string = [\"a\"]\nprint(1); // expect: 1", "not 'string'");
+        assertFails("// setup: hostarray h: Hero = []\nprint(1); // expect: 1", "not 'Hero'");
+        assertFails("// setup: hostarray s: i32 = [1.0]\nprint(1); // expect: 1", "not a literal of type 'i32'");
+        assertFails("// setup: hostarray s: i32 = [1, ]\nprint(1); // expect: 1", "not a literal of type 'i32'");
+        assertFails(
+                "// setup: hostarray p: Position = [(1.0, 2.0)]\nprint(1); // expect: 1", "not a value of the record");
+        assertFails("// setup: hostarray s: i32 = [1))\nprint(1); // expect: 1", "malformed setup directive");
+        assertFails("// setup: hostarray s: i32 = [(1))]\nprint(1); // expect: 1", "unbalanced parentheses");
     }
 
     @Test

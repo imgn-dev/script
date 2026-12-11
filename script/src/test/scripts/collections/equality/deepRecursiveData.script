@@ -1,0 +1,11 @@
+// '==' on recursive data compares as deep as the data: past the call depth, it traps with 'call depth exceeded'
+// instead of failing in the JVM. The helpers that compare nested collections have no line of their own: the trap is
+// on the line of the comparison that called them.
+struct N { v: i32, kids: List<N> }
+var n = N { v: 0, kids: [] };
+var i = 0;
+while i < 200000 {
+    n = N { v: i, kids: [n] };
+    i += 1;
+}
+print(n == n); // expect trap: call depth exceeded

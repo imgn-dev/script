@@ -1,0 +1,3 @@
+// 'Array' and 'List' take exactly one type argument.
+fn f(items: Array<i32, f32>) { } // expect error E0277: 'Array' takes one type argument, found 2
+fn g(items: List<i32, i32>) { } // expect error E0277: 'List' takes one type argument, found 2

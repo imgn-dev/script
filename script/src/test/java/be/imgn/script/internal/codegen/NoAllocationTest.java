@@ -188,6 +188,97 @@ class NoAllocationTest {
             }
             """;
 
+    /// Collection code of every kind but text forms (milestone 5 design 2.5).
+    private static final String COLLECTION_MODULE = """
+            struct Unit { hp: i32, speed: f32, alive: bool }
+            enum Order { Hold, Move(f32), Attack { target: i32 } }
+            struct Cell { x: i32, y: i32 }
+            var units = [Unit { hp: 3, speed: 1.0, alive: true }, Unit { hp: 1, speed: 0.5, alive: false }];
+            var orders = [Order.Hold, Order.Move(1.5), Order.Attack { target: 2 }];
+            var grid = [[1, 2], [3]];
+            var byId = [1: 10, 2: 20];
+            var byName = ["a": [1], "b": []];
+            var byCell = [Cell { x: 1, y: 2 }: 0.5];
+            var pool = [1, 2, 3];
+            fn total(values: List<i32>) -> i32 {
+                var sum = 0;
+                for value in values { sum += value; }
+                return sum;
+            }
+            fn grown() -> i32 {
+                pool.add(1);
+                return 0;
+            }
+            fn collections(n: i32) -> i32 {
+                var sum = units[n % 2].hp + grid[1][0];
+                units[n % 2].hp += 1;
+                orders[n % 3] = Order.Move(f32(n));
+                sum += match orders[1] { Order.Attack { target } => target, Order.Move(x) => i32(x), Order.Hold => 0 };
+                for var unit in units { unit.hp -= 1; unit.alive = unit.hp > 0; sum += total(pool); }
+                for var a in units { for b in units { a.speed += b.speed; } }
+                for i, row in grid { sum += row.length + i; }
+                for cell in pool { sum += cell + grown(); }
+                for key, value in byId { sum += key + value; }
+                for name, var list in byName { list.add(name.length); }
+                sum += match units.get(n) { Some(unit) => unit.hp, None => 0 };
+                sum += byId[1] + match byId.get(n) { Some(v) => v, None => 0 };
+                byId[2] += 1;
+                byId[n] = 3;
+                byName["a"][0] = n;
+                byCell[Cell { x: 1, y: 2 }] = 1.5;
+                if byCell.contains(Cell { x: n, y: n }) && grid == [[1]] { sum += 1; }
+                let last = pool.swapRemove(0);
+                pool.add(last);
+                pool.insert(0, pool.removeAt(1));
+                sum += match pool.removeLast() { Some(v) => v, None => 0 };
+                sum += match byId.remove(n) { Some(v) => v, None => 0 };
+                let copied = List.filled(2, grid[0]).toArray().toList();
+                return sum + copied.length;
+            }
+            print(collections(1));
+            """;
+
+    /// Text forms of collections.
+    private static final String TEXT_MODULE = """
+            struct Unit {
+                hp: i32,
+                fn toString(self) -> string { return "#${self.hp}"; }
+            }
+            let units = [Unit { hp: 1 }];
+            let names = ["a": [true]];
+            print("${units} ${names} ${string([0.5])}");
+            """;
+
+    /// Collection code (milestone 5 design 2.5): element reads and writes on lists of structs and sum
+    /// types and on nested lists, loops of every form (snapshot, protected, `for var`, live, over a map),
+    /// loans of a pinned list, `get`, `contains`, map lookups by `i32`, `string` and struct keys, updates
+    /// of present keys, insertions, removals, `filled` and conversions: growth, copies and new storages
+    /// are the runtime's, so the generated methods, map helpers and `==` included, hold no allocation.
+    @Test
+    void collectionCodeAllocatesNothing() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(COLLECTION_MODULE, methods);
+
+        assertThat(methods)
+                .contains("collections", "total", "grown", "$init$units")
+                .anyMatch(name -> name.startsWith("$find$"))
+                .anyMatch(name -> name.startsWith("$equals$"));
+        assertThat(allocations).isEmpty();
+    }
+
+    /// A text form allocates its strings and one `String[]` of its elements' texts (design 2.5): its helper's only
+    /// allocation is an `anewarray` of `String`.
+    @Test
+    void textFormsAllocateOnlyTheArrayOfTheirElementsTexts() {
+        var methods = new ArrayList<String>();
+        var allocations = allocationsOf(TEXT_MODULE, methods);
+
+        assertThat(methods).anyMatch(name -> name.startsWith("$text$"));
+        assertThat(allocations)
+                .isNotEmpty()
+                .allMatch(allocation -> allocation.contains("ANEWARRAY") && allocation.contains("java/lang/String"));
+    }
+
     @Test
     void mappedCallCodeAllocatesNothing() {
         var methods = new ArrayList<String>();
@@ -258,8 +349,12 @@ class NoAllocationTest {
     /// Warmed-up script code allocates nothing at run time either, whether or not escape analysis removes what it
     /// could (plan refinement 9): 100,000 calls of a function of vector arithmetic, struct returns, sum type
     /// matches, `Option` returns and a mapped call on its `Ok` path allocate less than 1 KiB on the calling thread;
-    /// and 100,000 records passed to Java allocate what 100,000 records built by Java do, within 1 KiB. Measured
-    /// by [AllocationProbe] in a JVM of its own.
+    /// 100,000 calls of a function of collection code (element reads and writes on lists of structs and sum types,
+    /// `for var` over a list and a host array, live and snapshot loops, the loan of a pinned list, map lookups and
+    /// updates by `i32`, `string` and struct keys, `get` returning `Option`s, and a `swapRemove` then an `add` at a
+    /// steady capacity) allocate less than 1 KiB too (milestone 5 design 2.5); and 100,000 records passed to Java
+    /// allocate what 100,000 records built by Java do, within 1 KiB. Measured by [AllocationProbe] in a JVM of its
+    /// own.
     @ParameterizedTest
     @ValueSource(strings = {"-XX:+DoEscapeAnalysis", "-XX:-DoEscapeAnalysis"})
     void warmedUpCodeAllocatesOnlyTheRecordsItPassesToJava(String escapeAnalysis, @TempDir Path directory)
@@ -270,6 +365,7 @@ class NoAllocationTest {
         assertThat(bytesOf(measured, AllocationProbe.STEP)).isLessThan(ONE_KIB);
         assertThat(recordBytes).isGreaterThanOrEqualTo((long) AllocationProbe.MEASURED_CALLS * SMALLEST_OBJECT);
         assertThat(bytesOf(measured, AllocationProbe.CROSSING)).isBetween(recordBytes - ONE_KIB, recordBytes + ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.COLLECTIONS)).isLessThan(ONE_KIB);
     }
 
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.
@@ -329,12 +425,16 @@ class NoAllocationTest {
         for (var line : Files.readAllLines(file)) {
             var separator = line.indexOf('=');
             var name = separator < 0 ? line : line.substring(0, separator);
-            if (List.of(AllocationProbe.STEP, AllocationProbe.CROSSING, AllocationProbe.JAVA)
+            if (List.of(
+                            AllocationProbe.STEP,
+                            AllocationProbe.CROSSING,
+                            AllocationProbe.JAVA,
+                            AllocationProbe.COLLECTIONS)
                     .contains(name)) {
                 measured.put(name, Long.parseLong(line.substring(separator + 1)));
             }
         }
-        assertThat(measured).as(output).hasSize(3);
+        assertThat(measured).as(output).hasSize(4);
         return measured;
     }
 

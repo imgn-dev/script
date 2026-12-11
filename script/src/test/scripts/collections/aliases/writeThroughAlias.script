@@ -1,0 +1,31 @@
+// A 'for var' alias is the element itself: assignments, compound assignments and field stores change it in place,
+// a whole struct element included, from a function's result.
+// setup: function check as invariants.check
+struct Unit { name: string, hp: i32 }
+
+fn made(name: string, hp: i32) -> Unit {
+    return Unit { name: "${name}+", hp: hp * 2 };
+}
+
+var numbers = [1, 2, 3];
+for var n in numbers {
+    n *= 10;
+}
+print("${numbers[0]} ${numbers[1]} ${numbers[2]}"); // expect: 10 20 30
+var units = [Unit { name: "a", hp: 1 }, Unit { name: "b", hp: 2 }];
+for i, var unit in units {
+    unit.hp += i + 5;
+    unit.name = "${unit.name}!";
+    invariants.check();
+}
+print("${units[0].name} ${units[0].hp} ${units[1].name} ${units[1].hp}"); // expect: a! 6 b! 8
+for var unit in units {
+    unit = made(unit.name, unit.hp);
+}
+print("${units[0].name} ${units[0].hp} ${units[1].name} ${units[1].hp}"); // expect: a!+ 12 b!+ 16
+var nested = [[1], [2, 3]];
+for var inner in nested {
+    inner = [inner.length];
+}
+print("${nested[0][0]} ${nested[1][0]}"); // expect: 1 2
+invariants.check();

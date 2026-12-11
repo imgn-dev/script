@@ -10,10 +10,19 @@ public final class BoundTreeWalker {
 
     private final Consumer<BoundStatement> onStatement;
     private final Consumer<BoundExpression> onExpression;
+    private final Scopes scopes;
 
     public BoundTreeWalker(Consumer<BoundStatement> onStatement, Consumer<BoundExpression> onExpression) {
+        this(onStatement, onExpression, Scopes.NONE);
+    }
+
+    /// Creates a walker that also tells `scopes` where it enters and leaves each block, and where it leaves
+    /// each statement, after its parts.
+    public BoundTreeWalker(
+            Consumer<BoundStatement> onStatement, Consumer<BoundExpression> onExpression, Scopes scopes) {
         this.onStatement = onStatement;
         this.onExpression = onExpression;
+        this.scopes = scopes;
     }
 
     public void walk(BoundStatement statement) {
@@ -23,14 +32,15 @@ public final class BoundTreeWalker {
             case BoundStatement.Store store -> walk(store.value());
             case BoundStatement.ModuleVariableStore store -> walk(store.value());
             case BoundStatement.GlobalVariableStore store -> walk(store.value());
-            case BoundStatement.JavaFieldStore store -> walkAll(Operands.of(store));
-            case BoundStatement.FieldStore store -> walk(store.value());
+            case BoundStatement.JavaFieldStore _, BoundStatement.FieldStore _, BoundStatement.ElementStore _ ->
+                walkPlaceStore(statement);
             case BoundStatement.Lowered lowered -> walkLowered(lowered);
             case BoundStatement.Branching branching -> walkBranching(branching);
             case BoundStatement.BlockStatement block -> walk(block.block());
             case BoundStatement.Looping looping -> walkLooping(looping);
             case BoundStatement.Jump jump -> walkJump(jump);
         }
+        scopes.exitStatement(statement);
     }
 
     public void walk(BoundExpression expression) {
@@ -44,10 +54,12 @@ public final class BoundTreeWalker {
             case BoundExpression.MatchValue match -> walkMatch(match.scrutinee(), match.arms());
             case BoundExpression.Compound compound -> walkAll(Operands.of(compound));
             case BoundExpression.Lowered lowered -> walkAll(Operands.of(lowered));
+            case BoundExpression.CollectionExpression collection -> walkAll(Operands.of(collection));
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
+                    BoundExpression.HostArrayRead _,
                     BoundExpression.ErrorExpression _ -> {
                 // A leaf.
             }
@@ -55,6 +67,7 @@ public final class BoundTreeWalker {
     }
 
     private void walk(BoundBlock block) {
+        scopes.enterBlock();
         for (var statement : block.statements()) {
             walk(statement);
         }
@@ -62,6 +75,7 @@ public final class BoundTreeWalker {
         if (value != null) {
             walk(value);
         }
+        scopes.exitBlock();
     }
 
     /// Walks a statement only lowering creates: its operands, or the guards and blocks of a lowered `match`.
@@ -155,6 +169,11 @@ public final class BoundTreeWalker {
                     walk(step);
                 }
             }
+            case BoundStatement.CollectionFor forLoop -> {
+                walk(forLoop.collection());
+                walk(forLoop.body());
+            }
+            case BoundStatement.CollectionLoop loop -> walk(loop.body());
         }
     }
 
@@ -162,5 +181,32 @@ public final class BoundTreeWalker {
         for (var expression : expressions) {
             walk(expression);
         }
+    }
+
+    /// Walks the operands of `store`, a store into a field or an element.
+    private void walkPlaceStore(BoundStatement store) {
+        switch (store) {
+            case BoundStatement.JavaFieldStore javaStore -> walkAll(Operands.of(javaStore));
+            case BoundStatement.FieldStore fieldStore -> walk(fieldStore.value());
+            case BoundStatement.ElementStore elementStore ->
+                walkAll(Operands.placeOperands(elementStore.place(), List.of(elementStore.value())));
+            default -> throw new IllegalArgumentException("not a store into a place: " + store);
+        }
+    }
+
+    /// Follows the scopes of a walk, for the checks that need to know where blocks and statements end.
+    public interface Scopes {
+
+        /// Follows nothing.
+        Scopes NONE = new Scopes() {};
+
+        /// Called before the statements of a block.
+        default void enterBlock() {}
+
+        /// Called after the statements and the value of a block.
+        default void exitBlock() {}
+
+        /// Called after the parts of `statement`, which the walk reached before them.
+        default void exitStatement(BoundStatement statement) {}
     }
 }

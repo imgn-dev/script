@@ -1,0 +1,4 @@
+// '[]' is a constant; a literal with elements is not.
+// setup: function check as invariants.check
+const NONE: List<i32> = [];
+const SOME: List<i32> = [1]; // expect error E0226: the initialiser of constant 'SOME' is not a constant expression: collection literals with elements are not constant

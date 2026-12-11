@@ -36,19 +36,26 @@ public final class Compiler {
 
     private Compiler() {}
 
-    /// Compiles `source` as the module `moduleName`, resolving global names against `globals`: a VM's live definitions
-    /// on its own thread, or a snapshot of them on any thread (design 7).
+    /// Compiles `source` as the module `moduleName`, resolving global names against `globals`, with the production
+    /// settings, as [#compile(Source, String, GlobalScope, CompilerSettings)] does.
     public static CompilationResult compile(Source source, String moduleName, GlobalScope globals) {
+        return compile(source, moduleName, globals, CompilerSettings.PRODUCTION);
+    }
+
+    /// Compiles `source` as the module `moduleName` with the settings `settings`, resolving global names against
+    /// `globals`: a VM's live definitions on its own thread, or a snapshot of them on any thread (design 7).
+    public static CompilationResult compile(
+            Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
         var sourceText = new SourceText(source.name(), source.text());
         var diagnostics = new DiagnosticBag(sourceText);
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parse(sourceText, tokens, diagnostics);
-        var boundModule = Checker.check(syntax, moduleName, globals, diagnostics);
+        var boundModule = Checker.check(syntax, moduleName, globals, diagnostics, settings.aliasWriteCheck());
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
         var structRecords = globals.javaClasses().structRecords();
-        var loweredModule = Lowerer.lower(boundModule, structRecords);
+        var loweredModule = Lowerer.lower(boundModule, structRecords, settings);
         if (!ModuleSizeCheck.check(loweredModule, globals.javaClasses(), diagnostics)) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
@@ -64,20 +71,28 @@ public final class Compiler {
                 0);
     }
 
-    /// Compiles `source` as a snippet (milestone 2 design 6) that must produce `expected`, resolving global names
-    /// against `globals`, as [#compile(Source, String, GlobalScope)] does. The result's unit is named
-    /// [ScriptStacks#SNIPPET_NAME], and its one class is [SnippetClassEmitter#CLASS_NAME].
+    /// Compiles `source` as a snippet that must produce `expected`, with the production settings, as
+    /// [#compileSnippet(Source, ExpectedResult, GlobalScope, CompilerSettings)] does.
     public static CompilationResult compileSnippet(Source source, ExpectedResult expected, GlobalScope globals) {
+        return compileSnippet(source, expected, globals, CompilerSettings.PRODUCTION);
+    }
+
+    /// Compiles `source` as a snippet (milestone 2 design 6) that must produce `expected`, with the settings
+    /// `settings`, resolving global names against `globals`, as
+    /// [#compile(Source, String, GlobalScope, CompilerSettings)] does. The result's unit is named
+    /// [ScriptStacks#SNIPPET_NAME], and its one class is [SnippetClassEmitter#CLASS_NAME].
+    public static CompilationResult compileSnippet(
+            Source source, ExpectedResult expected, GlobalScope globals, CompilerSettings settings) {
         var unitName = ScriptStacks.SNIPPET_NAME;
         var sourceText = new SourceText(source.name(), source.text());
         var diagnostics = new DiagnosticBag(sourceText);
         var tokens = Lexer.tokenize(sourceText, diagnostics);
         var syntax = Parser.parseSnippet(sourceText, tokens, diagnostics);
-        var boundSnippet = Checker.checkSnippet(syntax, expected, globals, diagnostics);
+        var boundSnippet = Checker.checkSnippet(syntax, expected, globals, diagnostics, settings.aliasWriteCheck());
         if (diagnostics.hasErrors()) {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }
-        var loweredSnippet = Lowerer.lower(boundSnippet);
+        var loweredSnippet = Lowerer.lower(boundSnippet, settings);
         if (!ModuleSizeCheck.check(loweredSnippet, globals.javaClasses(), diagnostics)) {
             return CompilationResult.failed(unitName, source.name(), diagnostics.diagnostics());
         }

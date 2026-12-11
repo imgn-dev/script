@@ -232,6 +232,38 @@ public sealed interface BoundStatement {
         }
     }
 
+    /// `place = value;` where the place is reached through an element of a collection (milestone 5 design 1.4):
+    /// `c[i] = v`, `c[i].f = v`. A compound assignment stores the operation on the place's current value, read by a
+    /// [BoundExpression.PlaceValue] in `value`. The indices of the path are evaluated first, in order, then the
+    /// value, then the place is resolved for the change.
+    record ElementStore(ElementPlace place, BoundExpression value, SourceSpan span) implements BoundStatement {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value);
+        }
+    }
+
+    /// Writes `value` into element `index` of the column `column` of the storage `storage` (milestone 5 design 5.1),
+    /// which only lowering creates: a plain store, with no count changed, at an index checked already; a tag is
+    /// stored as its low byte.
+    ///
+    /// @param storage a read of the local holding the storage
+    /// @param index a literal or a read of a local
+    record ColumnWrite(
+            BoundExpression storage,
+            BoundExpression.ColumnAccess column,
+            BoundExpression index,
+            BoundExpression value,
+            SourceSpan span)
+            implements Lowered {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(value);
+        }
+    }
+
     /// The assignment of a whole compound value, scalar by scalar (milestone 4 design 7.5, rule 4), which only lowering
     /// creates: every source is evaluated, left to right, before any target is stored, so that `p = Point { x: p.y,
     /// y: p.x }` reads both fields before it writes either.
@@ -253,6 +285,18 @@ public sealed interface BoundStatement {
         @Override
         public boolean completesNormally() {
             return ExpressionCompletion.allCompleteNormally(sources);
+        }
+    }
+
+    /// Releases what a jump leaves (milestone 5 design 5.4 rule 4), which only lowering creates, right before the
+    /// jump, or before the register writes of a `return`: each counted local of the blocks left, innermost first,
+    /// then the pin stack unwound to the depth recorded by the outermost operation left. The code generator finds
+    /// them in its scopes: the blocks inside the loop `target`, or every block for a `return` (`target` `null`).
+    record ExitCleanup(@Nullable LoopTarget target, SourceSpan span) implements Lowered {
+
+        @Override
+        public boolean completesNormally() {
+            return true;
         }
     }
 
@@ -474,6 +518,52 @@ public sealed interface BoundStatement {
 
         public Loop {
             step = List.copyOf(step);
+        }
+    }
+
+    /// `for element in collection { body }` or `for index, element in collection { body }` over an array or a list, or
+    /// `for key, value in map { body }` (milestone 5 design 1.5), which lowering turns into a [CollectionLoop]. The
+    /// collection is evaluated once; a loop without `var` iterates the value it has then (design 3.1 rule 6), and a
+    /// `for var` loop the place it is, pinned, its element an alias of each element in turn (rule 2). It completes
+    /// normally when its collection does, since the collection may be empty.
+    ///
+    /// @param index the index variable, or `null` when the loop has none or names it `_`; a map loop's key variable
+    /// @param element the element variable, or `null` when the loop names it `_`; that of a `for var` loop is an
+    ///     [LocalVariable.LocalKind#ALIAS]
+    /// @param place the place a `for var` loop iterates, whose path holds the indices `collection` reads; `null`
+    ///     for a loop without `var`
+    record CollectionFor(
+            LoopTarget target,
+            @Nullable LocalVariable index,
+            @Nullable LocalVariable element,
+            BoundExpression collection,
+            @Nullable ElementPlace place,
+            BoundBlock body,
+            SourceSpan span)
+            implements Looping {
+
+        @Override
+        public boolean completesNormally() {
+            return ExpressionCompletion.completesNormally(collection);
+        }
+    }
+
+    /// The counted loop over the elements of a storage that a [CollectionFor] becomes (milestone 5 design 5.2), which
+    /// only lowering creates: `index` runs from 0 to the storage's length, read once, and the body reads the
+    /// element's scalars through the [BoundExpression.ColumnRead]s of `storage` at `index`, whose columns are
+    /// fetched once, before the first iteration. Nothing changes the storage while the loop runs: lowering holds it
+    /// in an immutable local, an owned value or a protection. `continue` goes to the increment of `index`.
+    ///
+    /// @param storage the local holding the storage, which the loop never assigns
+    /// @param index the index, the script's index variable or a hidden local, which only the loop assigns
+    record CollectionLoop(
+            LoopTarget target, LocalVariable storage, LocalVariable index, BoundBlock body, SourceSpan span)
+            implements Looping {
+
+        /// The loop ends when its index reaches the length, whatever its body does.
+        @Override
+        public boolean completesNormally() {
+            return true;
         }
     }
 

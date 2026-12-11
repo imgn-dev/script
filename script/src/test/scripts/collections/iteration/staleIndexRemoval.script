@@ -1,0 +1,9 @@
+// Removing by the indices of a loop that iterates the list is wrong: the loop goes on over the value the list had
+// when it began, so after the first removal its indices no longer name the same elements, and an even number stays.
+var list = [2, 2, 1];
+for i, e in list {
+    if e % 2 == 0 {
+        list.removeAt(i); // expect warning W0007: the loop iterates the value 'list' had when it began, and its body changes 'list': write 'for var' to change elements in place
+    }
+}
+print("${list.length} ${list[0]}"); // expect: 1 2

@@ -6,6 +6,7 @@ import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import be.imgn.script.internal.vm.Signature.StructSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.CallSite;
@@ -139,6 +140,7 @@ public final class GlobalState {
             case FunctionSignature _ -> "a function";
             case ClassSignature _ -> "a class";
             case StructSignature _ -> "a struct";
+            case HostArraySignature _ -> "a host array";
         };
         if (!kind.isEmpty()) {
             throw new IllegalArgumentException("'" + path + "' is not a global variable: it is " + kind);

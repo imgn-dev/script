@@ -1,0 +1,4 @@
+// 'Map' takes a key type and a value type.
+fn f(scores: Map<string, i32>, nested: Map<i32, Map<string, List<f32>>>) { }
+fn g(m: Map<string>) { } // expect error E0277: 'Map' takes two type arguments, found 1
+fn h(m: Map) { } // expect error E0277: 'Map' takes two type arguments, found 0

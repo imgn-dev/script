@@ -1,0 +1,12 @@
+// Removing from a pinned map of lists through a call traps at the removal, even for an absent key; the counts and the
+// pin stack are exact after the trap (the runner checks them).
+var groups: Map<i32, List<i32>> = [1: [1], 2: [2]];
+
+fn shrink() {
+    groups.remove(5); // expect trap: collection modified during iteration
+}
+
+for key, var group in groups {
+    group.add(1);
+    shrink();
+}

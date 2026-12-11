@@ -1,0 +1,35 @@
+// A map is a value: assigning it, passing it or storing it in a struct gives a copy that changes on its own, and a
+// map value read out of it is a copy too.
+// setup: function check as invariants.check
+struct Inventory { owner: string, items: Map<string, i32> }
+
+fn added(m: Map<string, i32>) -> Map<string, i32> {
+    var copy = m;
+    copy["new"] = 1;
+    return copy;
+}
+
+fn main() {
+    var a = ["x": 1];
+    var b = a;
+    b["x"] = 2;
+    b["y"] = 3;
+    invariants.check();
+    print("${a["x"]} ${a.length} ${b["x"]} ${b.length}"); // expect: 1 1 2 2
+    let c = added(a);
+    print("${a.length} ${c.length}"); // expect: 1 2
+    var inventory = Inventory { owner: "aria", items: a };
+    inventory.items["x"] += 10;
+    print("${a["x"]} ${inventory.items["x"]}"); // expect: 1 11
+    var nested = ["n": ["k": 1]];
+    var inner = nested["n"];
+    inner["k"] = 5;
+    print("${nested["n"]["k"]} ${inner["k"]}"); // expect: 1 5
+    if let Some(m) = nested.get("n") {
+        nested["n"]["k"] = 7;
+        print("${m["k"]} ${nested["n"]["k"]}"); // expect: 1 7
+    }
+    invariants.check();
+}
+
+main();

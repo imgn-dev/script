@@ -14,13 +14,16 @@ loader and the constant-pool test. Allowing whole JDK classes would be unsafe: `
 | `java.lang.invoke.MethodHandles$Lookup`, `java.lang.Class`, `java.lang.invoke.MethodType`, `java.lang.invoke.CallSite` | in bootstrap method descriptors only (dynamic constants, `invokedynamic`) |
 | `java.lang.invoke.MethodHandle`                 | function value calls (M6)                                    |
 | `java.lang.Exception`                           | the catch type of every exception handler at the Java boundary, and the operand of its handler (M3) |
+| `java.lang.StackOverflowError`                  | the catch type of the overflow handler of a call of `$equals$n`, and the operand of `Overflows.trap` (M5) |
 | the runtime support types                       | `be.imgn.script.internal.runtime.support`                    |
 | arrays of any of these, and of primitives       | collection columns (M5)                                      |
 
 `java.lang.Throwable` is **verifier-only** (M3): the unit loader resolves it, since the verifier loads it to check a
 handler's catch type and the operand of `athrow`, but it is not an operand type, so the audit rejects it in class
-entries and descriptors. `StackOverflowError` is not on the list: only the host entry's combinator catches it (5.6),
-never generated code.
+entries and descriptors. *(M5)* `StackOverflowError` is caught by generated code at one place only: around each call
+of a collection type's `$equals$n` helper, which recurses as deep as the data and has no line of its own; the handler
+turns the overflow into a `call depth exceeded` trap at once (`Overflows.trap`), so that the trap names the line of
+the comparison. Otherwise only the host entry's combinator catches it (5.6).
 
 **Boundary types (M3).** A declared class's visible members may mention Java types that are not declared (the brief
 asks for those to appear as their nearest declared supertype or as opaque values). The engine computes the set of
@@ -67,6 +70,15 @@ descriptor:
 | `Floats.identical(FF)Z`                         | the `f32` literal patterns `0.0` and `-0.0` (the identity rule, 4.4), kept in a helper so that `Float` stays off the list | M4 |
 | `VectorMath.normalized2`, `normalized3`, `normalized4` (the registers, then the components; returning the first) | `normalized()` of the built-in vectors and `quat`, which branches | M4 |
 | `Numbers.parseI32(ReturnRegisters, String)I`, `parseF32(ReturnRegisters, String)I` | `i32.parse` and `f32.parse`, returning the tag and the value in a register | M4 |
+| `ColumnStorage.create(ColumnShape, I)`, `length`, the column accessors `tagColumn`, `boolColumn`, `intColumn`, `floatColumn`, `referenceColumn` (each `(I)` to its array type), `checkIndex(I)I`, `checkInsertIndex(I)I` | element access (3.5, 4.2) | M5 |
+| `ColumnStorage.isShared()Z`, `detach()`, `checkNotLent()V`, `reserveSlot`, `appendSlot`, `insertSlot(I)`, `removeAt(I)`, `swapRemove(I)`, `removeLast`, `clear`, `fill` | copy-on-write and the list operations (4.2, 4.3); `checkNotLent` resolves a place through a host array, which is never shared; `fill` copies the element `filled` wrote at entry 0 into every entry and counts its collections once per entry | M5 |
+| `MapStorage.create(ColumnShape, I)`, `length`, `entryCount`, the five column accessors, the read-only `removedColumn`, `hashColumn` and `indexColumn`, `firstSlot(I)I`, `nextSlot(I)I`, `checkFound(I)I`, `reserveEntry(I)V`, `appendEntry`, `removeEntry(I)V`, `clear`, `isShared`, `detach` | maps (4.2); `nextSlot` because generated code may not use `arraylength`, `checkFound` the `key not found` trap of a lookup's `-1` | M5 |
+| the static `retain`, `release` and `requireReplaceable` of `ColumnStorage` and `MapStorage` | counting and replacement checks (4.3) | M5 |
+| `PinStack.depth()I`, `pin` and `protect` (one of each per storage class), `unwindTo(I)V` | pins, loans and protections (4.3) | M5 |
+| `Floats.keyBits(F)I`, `Strings.hashNullable(String)I` | key hashes (4.2), kept in helpers so that `Float` stays off the list | M5 |
+| `TextForms.quoted(String)String`, `list(String[])String`, `map(String[], String[])String` | text forms of collections ([language 6.10](../language/06-expressions.md)) | M5 |
+| `BorrowChecks.read`, `check`, `held` and `changed` (one of each per storage class) | called only by code compiled with the test-only borrow checker (3.4, 6) | M5 |
+| `Overflows.trap(StackOverflowError)Exception` | the overflow handler of a call of `$equals$n`: the `call depth exceeded` trap at the comparison's line (5.6) | M5 |
 | `MethodHandle.invokeExact` (any descriptor)     | calling a function value's VM-owned target (signature-polymorphic) | M6  |
 | `Object.<init>()V`                              | constructors of generated adapter classes (5.5), added by the milestone that first generates them | M6+ |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
@@ -82,8 +94,13 @@ the verifier-only `Throwable`, the support classes `ReferenceCell`, `JavaBoundar
 `ExceptionMapping` (the type of the exception-mapping linkage constants, 5.2), and the members of the M3 rows above; it
 generates no adapter class, so `Object.<init>` is not listed. Milestone 4 adds the support classes `ReturnRegisters`,
 `Floats`, `VectorMath` and `Numbers`, and the members of the M4 rows above (`String.hashCode` included);
-`DeterministicMath`'s `sqrt`, `sin`, `cos` and `acos`, already listed, also serve the vector operations. The other rows
-are added by the milestones that need them.
+`DeterministicMath`'s `sqrt`, `sin`, `cos` and `acos`, already listed, also serve the vector operations. Milestone 5
+adds the support classes `ColumnShape` (the type of a shape linkage constant and of `create`'s parameter),
+`ColumnStorage`, `MapStorage`, `PinStack`, `BorrowChecks` and `Overflows`, and the members of the M5 rows above.
+`Storage`, the sealed base of the two storage classes, is not listed: generated code names only the final classes, as
+owners and in descriptors. Nor are the runtime classes behind them (`Columns`, `RuntimeHooks`, `VmCounts`). The column
+arrays are admitted by the row "arrays of any of these, and of primitives". The other rows are added by the milestones
+that need them.
 Every addition to the list is a reviewed change to `CompilerRuntime` and to this table. Scripts can never obtain a
 `Class`, `Lookup` or `MethodHandle`, and can never name any class of this list unless the host also declared it.
 
@@ -107,21 +124,42 @@ interface, `invokevirtual` for one of a class, `invokespecial` only for a constr
 the verifier already ties it to an object of that class created by `new`), `get`/`put` of the right staticness, and
 `putfield`/`putstatic` only for a writable field. `new` may only name a declared class with a visible constructor, so no
 script code can trigger a boundary type's static initialiser, and every exception-table entry must catch
-`java/lang/Exception`, the only type generated code catches. *(M4)* Of a record declared or mapped as a struct (5.16),
-the audit accepts exactly `new`, the `invokespecial` of its canonical constructor and the `invokevirtual` of its
-accessors, nothing else of it: a struct record's other methods and fields are never visible to generated code. The audit
-also rejects the instructions the compiler never emits and that could reach state outside the class: `monitorenter` and
-`monitorexit` (a script could otherwise hold the lock of a host object), every array load and the array stores of
-primitives, `arraylength`, `newarray`, `multianewarray`, and `anewarray` of another type than `String` (the
-interpolation array). It cannot tell an `aastore` into the `String` array the class created from one into a host-owned
-reference array the script holds as an opaque value without a data-flow analysis, so `aastore` stays allowed.
+`java/lang/Exception`, or *(M5)* `java/lang/StackOverflowError` for a handler whose code is exactly the `invokestatic`
+of `Overflows.trap` followed by `athrow` (`OverflowHandlerAudit`), so that generated code never goes on after an
+overflow. *(M4)* Of a record declared or mapped as a struct (5.16), the audit accepts exactly `new`, the `invokespecial`
+of its canonical constructor and the `invokevirtual` of its accessors, nothing else of it: a struct record's other
+methods and fields are never visible to generated code. The audit also rejects the instructions the compiler never emits
+and that could reach state outside the class: `monitorenter` and `monitorexit` (a script could otherwise hold the lock
+of a host object), `arraylength`, `newarray`, `multianewarray`, `anewarray` of another type than `String` (the
+interpolation and text-form arrays), and the loads and stores of `char`, `short`, `long` and `double` arrays.
 
-The audit checks each handler's catch type, not what the handler does: a hand-built class could catch a `ScriptTrap`
-thrown by a nested call and go on, which compiled code never does (its handlers rethrow a trap, and a trap type cannot
-be mapped). **Milestone 8** closes this gap together with its budget and limit traps (5.7), which must not be
-swallowed either: it checks the shape of every handler (each one rethrows a trap it catches), and the data flow of
-`aastore` with it. Until then, the gap matters only for hand-built class files, which the engine never loads: it
-loads only the classes its own compiler emits.
+*(M5)* **Array provenance.** Collection code indexes arrays, so the audit admits array instructions only on arrays
+whose origin it can prove (`ArrayProvenance`), rather than relying on what the compiler emits. For each method it runs
+a forward dataflow analysis over the control flow, flow sensitive for both the operand stack and the locals, on the
+finite lattice {**column**, **read-only column**, **text array**, **other**}: a column accessor of `ColumnStorage` or
+`MapStorage` gives a column, `removedColumn`, `hashColumn` and `indexColumn` a read-only column, an `anewarray` of
+`String` in the same method a text array, and everything else (parameters, call results, fields, linkage constants,
+an array read from another array) other. A store into a local sets the local's value at that point; a load pushes it;
+at a join, equal values stay and different ones become other. The lattice is finite and the transfer functions
+monotone, so the analysis terminates, and it needs no assumption about how the emitter reuses slots. Then `iaload`,
+`faload`, `baload` (of `byte[]` and `boolean[]`) and `aaload` need a column or a read-only column, `iastore`, `fastore`
+and `bastore` a column, and `aastore` a column or a text array; every other array instruction, and every one on an
+array of other provenance (an opaque Java array a declared method returned, which no script can index, E0288, or a
+parameter), is a violation. So is every array instruction in code the analysis cannot follow (a stack that underflows
+or whose heights differ at a join, a local outside the method's, a path off the end of the code, `jsr`, `ret`) or that
+no path reaches; code without array instructions is left to the verifier. The emitter keeps a fetched column in a
+hidden local for as long as it uses it, so the analysis accepts all it emits. A column passed to a call is not an array
+instruction; the callee sees a parameter, which it cannot index. The cleanup handlers (3.5) catch
+`java/lang/Exception` and rethrow, so the rule on catch types covers them.
+
+
+The audit checks each handler's catch type, and what the handler does only for a `StackOverflowError`: a hand-built
+class could catch a `ScriptTrap` thrown by a nested call and go on, which compiled code never does (its handlers rethrow
+a trap, and a trap type cannot be mapped). **Milestone 8** closes this gap together with its budget and limit traps
+(5.7), which must not be swallowed either: it checks the shape of every handler (each one rethrows a trap it catches),
+cleanup handlers included. Until then, the gap matters only for hand-built class files, which the engine never loads: it
+loads only the classes its own
+compiler emits.
 
 The audit concerns the code scripts compile to, not what the Java code they call throws: an `Error` a Java method
 throws is not converted to a trap and reaches the host as it is (5.6). Milestone 8 revisits this with its fault hooks.

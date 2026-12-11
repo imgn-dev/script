@@ -1,0 +1,28 @@
+// Lists of maps and maps of lists are values: each level is changed on its own, and a copy keeps the old value.
+// setup: function check as invariants.check
+var groups: Map<string, List<i32>> = ["a": [1, 2], "b": []];
+let before = groups;
+groups["a"].add(3);
+groups["b"].add(4);
+groups["c"] = [5];
+invariants.check();
+print(groups["a"].length); // expect: 3
+print(before["a"].length); // expect: 2
+print(before.contains("c")); // expect: false
+var maps = [["x": 1], ["y": 2]];
+let saved = maps;
+maps[0]["x"] += 10;
+maps[1]["z"] = 3;
+maps.add([:]);
+invariants.check();
+print(maps[0]["x"]); // expect: 11
+print(saved[0]["x"]); // expect: 1
+print(maps[1].length); // expect: 2
+print(saved[1].length); // expect: 1
+let removed = groups.remove("a");
+if let Some(list) = removed {
+    print(list.length); // expect: 3
+}
+print(groups.length); // expect: 2
+groups.clear();
+invariants.check();

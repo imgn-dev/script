@@ -1,0 +1,19 @@
+// A loop over a 'var' local whose body changes it iterates the value it had when the loop began (design 3.1 rule
+// 6): assigning, adding and writing elements change the local, not the loop's value.
+// setup: function check as invariants.check
+var values = [1, 2, 3];
+var seen = 0;
+for i, value in values {
+    seen += value;
+    values[i] = 0; // expect warning W0007: the loop iterates the value 'values' had when it began, and its body changes 'values[i]': write 'for var' to change elements in place
+    values.add(value); // expect warning W0007: the loop iterates the value 'values' had when it began, and its body changes 'values': write 'for var' to change elements in place
+    invariants.check();
+}
+print(seen); // expect: 6
+print(values.length); // expect: 6
+print(values[0] + values[5]); // expect: 3
+for value in values {
+    values = [value]; // expect warning W0007: the loop iterates the value 'values' had when it began, and its body changes 'values': write 'for var' to change elements in place
+}
+print(values[0]); // expect: 3
+invariants.check();

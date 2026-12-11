@@ -1,0 +1,6 @@
+// Without an expected type, 'filled' takes its element type from its value, which must have one of its own.
+fn make() {
+    let none = List.filled(2, None); // expect error E0262: the type of 'List.filled(2, None)' cannot be inferred here; store it in a typed variable first
+    let empty = Array.filled(2, []); // expect error E0262: the type of 'Array.filled(2, [])' cannot be inferred here; store it in a typed variable first
+    let nothing = List.filled(2, null); // expect error E0262: the type of 'List.filled(2, null)' cannot be inferred here; store it in a typed variable first
+}

@@ -13,6 +13,9 @@ import org.jspecify.annotations.Nullable;
 /// (design 4).
 final class StatementBinder {
 
+    /// The name of the hidden counter of a range loop whose variable is `_`.
+    private static final String HIDDEN_COUNTER_NAME = "index";
+
     private final BindingContext context;
     private final ExpressionBinder expressions;
     private final AssignmentBinder assignments;
@@ -239,24 +242,136 @@ final class StatementBinder {
         }
     }
 
+    /// Binds a `for` loop over a range or over an array, a list or a map (milestone 5 design 1.5). A loop over any
+    /// other value is E0228, and an erroneous statement once its body is bound. A `for var` loop needs its
+    /// collection to be a place (E0284, E0216), and its element variable is an alias; `var` before the index is
+    /// E0287, and so is a loop over a map without its key variable. The index variable of a map loop is its key.
     private BoundStatement bindFor(Statement.ForStatement forStatement) {
-        var bounds = bindIterable(forStatement.iterable());
-        var name = forStatement.variableName();
-        var variable = new LocalVariable(name, BuiltinType.I32, LocalKind.LOOP_VARIABLE, forStatement.nameSpan());
+        var iterable = forStatement.iterable();
+        if (ExpressionBinder.withoutParentheses(iterable) instanceof Expression.RangeExpression range) {
+            return bindRangeFor(forStatement, range);
+        }
+        var indexName = forStatement.index();
+        rejectAliasIndex(indexName);
+        var collection = expressions.bindValue(iterable);
+        var collectionType = iteratedType(collection);
+        var aliasing = forStatement.element().alias();
+        var place = collectionType != null && aliasing
+                ? expressions.collections().placeOf(collection, iterable, CollectionBinder.Change.forVar())
+                : null;
+        var elementType = collectionType == null ? BuiltinType.ERROR : collectionType.elementType();
+        var mapWithoutKey = rejectMapWithoutKey(collectionType, forStatement);
+        var indexType = collectionType == null ? BuiltinType.I32 : CollectionBinder.indexTypeOf(collectionType);
+        var index = loopVariable(indexName, indexType, LocalKind.LOOP_VARIABLE);
+        var elementKind = aliasing ? LocalKind.ALIAS : LocalKind.LOOP_VARIABLE;
+        var element = loopVariable(forStatement.element(), elementType, elementKind);
+        bindAlias(element, place);
         var target = new LoopTarget();
+        var headCompletes = ExpressionCompletion.completesNormally(collection);
+        var body = bindLoopBody(forStatement, target, headCompletes, declared(index, element));
+        var span = forStatement.span();
+        if (collectionType == null || mapWithoutKey || (aliasing && place == null)) {
+            return new BoundStatement.ExpressionStatement(new BoundExpression.ErrorExpression(span), span);
+        }
+        if (place == null) {
+            LoopConflicts.report(collection, body, context);
+        } else {
+            LoopConflicts.reportForVar(place, element, body, context);
+        }
+        return new BoundStatement.CollectionFor(target, index, element, collection, place, body, span);
+    }
+
+    /// Records `element`, if it is the alias of a `for var` loop over `place`, so that the conflicts of the
+    /// bodies of the loops nested in that loop are checked against the whole path of their aliases (E0289).
+    private void bindAlias(@Nullable LocalVariable element, @Nullable ElementPlace place) {
+        if (element != null && place != null) {
+            context.bindAlias(element, place);
+        }
+    }
+
+    /// Reports E0287 if `forStatement` iterates a map, of type `collectionType`, without a key variable, and returns
+    /// whether it did.
+    private boolean rejectMapWithoutKey(@Nullable CollectionType collectionType, Statement.ForStatement forStatement) {
+        if (!(collectionType instanceof MapType) || forStatement.index() != null) {
+            return false;
+        }
+        context.report(
+                DiagnosticCode.WRONG_LOOP_VARIABLES,
+                forStatement.element().span(),
+                "a map is iterated with two variables: 'for key, value in map'");
+        return true;
+    }
+
+    /// Reports E0287 if `index`, the index variable of a loop over a collection, is written with `var`.
+    private void rejectAliasIndex(Statement.@Nullable LoopName index) {
+        if (index != null && index.alias()) {
+            context.report(
+                    DiagnosticCode.WRONG_LOOP_VARIABLES,
+                    index.span(),
+                    "'var' applies to the element: write 'for i, var e in c'");
+        }
+    }
+
+    /// Returns the type of `collection` if a loop can iterate it, an array, a list or a map; otherwise `null`, after
+    /// reporting E0228 unless its type is erroneous.
+    private @Nullable CollectionType iteratedType(BoundExpression collection) {
+        if (collection.type() instanceof CollectionType type) {
+            return type;
+        }
+        if (!collection.type().isError()) {
+            context.report(
+                    DiagnosticCode.NOT_ITERABLE,
+                    collection.span(),
+                    collection.type().displayName());
+        }
+        return null;
+    }
+
+    /// Binds `for i in a..b` or `a..=b`, whose bounds are `i32`s; a range has one loop variable (E0287), which `_`
+    /// leaves hidden.
+    private BoundStatement bindRangeFor(Statement.ForStatement forStatement, Expression.RangeExpression range) {
+        var start = context.requireType(expressions.bindValue(range.start()), BuiltinType.I32);
+        var end = context.requireType(expressions.bindValue(range.end()), BuiltinType.I32);
+        var element = forStatement.element();
+        var index = forStatement.index();
+        if (index != null) {
+            context.report(
+                    DiagnosticCode.WRONG_LOOP_VARIABLES,
+                    index.span().to(element.span()),
+                    "a range has one loop variable");
+        }
+        if (element.alias()) {
+            context.report(DiagnosticCode.WRONG_LOOP_VARIABLES, element.span(), "a range's variable cannot be 'var'");
+        }
+        var variable = loopVariable(element, BuiltinType.I32, LocalKind.LOOP_VARIABLE);
+        var counter = variable == null
+                ? new LocalVariable(HIDDEN_COUNTER_NAME, BuiltinType.I32, LocalKind.HIDDEN, element.span())
+                : variable;
+        var target = new LoopTarget();
+        var boundsComplete =
+                ExpressionCompletion.completesNormally(start) && ExpressionCompletion.completesNormally(end);
+        var body = bindLoopBody(forStatement, target, boundsComplete, declared(variable, null));
+        return new BoundStatement.For(target, counter, start, end, range.inclusive(), body, forStatement.span());
+    }
+
+    /// Binds the body of `forStatement`, a loop targeted by `target` that declares `variables`, reachable when the
+    /// loop is and its head completes normally.
+    private BoundBlock bindLoopBody(
+            Statement.ForStatement forStatement,
+            LoopTarget target,
+            boolean headCompletes,
+            List<LocalVariable> variables) {
         var reachable = context.reachable();
         context.enterScope();
         context.enterLoop(target);
-        context.setReachable(reachable
-                && ExpressionCompletion.completesNormally(bounds.start())
-                && ExpressionCompletion.completesNormally(bounds.end()));
+        context.setReachable(reachable && headCompletes);
         try {
-            if (context.checkDeclarable(name, forStatement.nameSpan())) {
-                context.scope().declare(variable);
+            for (var variable : variables) {
+                if (context.checkDeclarable(variable.name(), variable.declarationSpan())) {
+                    context.scope().declare(variable);
+                }
             }
-            var body = bindStatementBlock(forStatement.body());
-            return new BoundStatement.For(
-                    target, variable, bounds.start(), bounds.end(), bounds.inclusive(), body, forStatement.span());
+            return bindStatementBlock(forStatement.body());
         } finally {
             context.setReachable(reachable);
             context.exitLoop();
@@ -264,20 +379,25 @@ final class StatementBinder {
         }
     }
 
-    /// Binds the iterable of a `for`: a range of `i32` bounds, possibly in parentheses (design 5.3).
-    private RangeBounds bindIterable(Expression iterable) {
-        if (ExpressionBinder.withoutParentheses(iterable) instanceof Expression.RangeExpression range) {
-            var start = context.requireType(expressions.bindValue(range.start()), BuiltinType.I32);
-            var end = context.requireType(expressions.bindValue(range.end()), BuiltinType.I32);
-            return new RangeBounds(start, end, range.inclusive());
+    /// Returns the loop variable of `kind` that `name` declares, of type `type`, or `null` for `_` or no name.
+    private static @Nullable LocalVariable loopVariable(Statement.@Nullable LoopName name, Type type, LocalKind kind) {
+        if (name == null) {
+            return null;
         }
-        var value = expressions.bindValue(iterable);
-        if (!value.type().isError()) {
-            context.report(
-                    DiagnosticCode.NOT_ITERABLE, value.span(), value.type().displayName());
+        var text = name.name();
+        return text == null ? null : new LocalVariable(text, type, kind, name.span());
+    }
+
+    /// Returns those of `first` and `second` that are not `null`, in order.
+    private static List<LocalVariable> declared(@Nullable LocalVariable first, @Nullable LocalVariable second) {
+        var variables = new ArrayList<LocalVariable>();
+        if (first != null) {
+            variables.add(first);
         }
-        var error = new BoundExpression.ErrorExpression(iterable.span());
-        return new RangeBounds(error, error, false);
+        if (second != null) {
+            variables.add(second);
+        }
+        return variables;
     }
 
     /// Binds `return` ([#bindReturn(Statement.ReturnStatement)]), or `break` or `continue`: it targets the innermost
@@ -355,6 +475,4 @@ final class StatementBinder {
     /// The bound body of a function, and the breaches of the statement rule by the expressions ending it (see
     /// [#bindFunctionBody(Block, boolean)]).
     record FunctionBody(BoundBlock block, List<StatementRule.Violation> unusedAtEnd) {}
-
-    private record RangeBounds(BoundExpression start, BoundExpression end, boolean inclusive) {}
 }

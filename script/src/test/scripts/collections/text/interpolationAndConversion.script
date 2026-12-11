@@ -1,0 +1,7 @@
+// A collection's text form is what interpolation and 'string(...)' give, as 'print' does.
+let values = [1, 2];
+let names = ["a": 1];
+print("values ${values}, names ${names}"); // expect: values [1, 2], names ["a": 1]
+let text = string(values);
+print(text.length); // expect: 6
+print(string([[0.5]])); // expect: [[0.5]]

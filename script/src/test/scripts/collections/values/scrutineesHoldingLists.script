@@ -1,0 +1,76 @@
+// The scrutinee of a 'match' or an 'if let' that holds a list is held until an arm is chosen; once it is, the arm's
+// bindings hold their values, so a change of the scrutinee's source neither copies nor traps.
+// setup: function check as invariants.check
+var groups = [[1], [2]];
+var picked: Option<List<i32>> = None;
+
+fn make() -> Option<List<i32>> {
+    return Some([1, 2, 3]);
+}
+
+fn choose(id: i32) -> bool {
+    groups[id] = [];
+    return false;
+}
+
+if let Some(_) = groups.get(1) {
+    groups[1].add(3);
+}
+invariants.check();
+print(groups[1].length); // expect: 2
+picked = groups.get(0);
+print(match picked { Some(l) if choose(0) => 0, Some(l) => l.length, None => -1 }); // expect: 1
+invariants.check();
+print(groups[0].length); // expect: 0
+match make() {
+    Some(l) if l.length > 5 => { print(0); },
+    Some(l) => { print(l[2]); }, // expect: 3
+    None => {},
+}
+if let Some(l) = make() {
+    print(l.length); // expect: 3
+} else {
+    print(0);
+}
+invariants.check();
+var local: Option<List<i32>> = Some([4, 5]);
+print(match local { Some(l) if { local = None; false } => 0, Some(l) => l.length, None => -1 }); // expect: 2
+invariants.check();
+
+fn chain(n: i32) -> i32 {
+    return if n == 0 {
+        0
+    } else if let Some(l) = make() {
+        if n == 1 { l.length } else { -l.length }
+    } else if n == 2 {
+        2
+    } else if let Some(r) = groups.get(1) {
+        r[0]
+    } else {
+        -1
+    };
+}
+
+print(chain(0) + chain(1) + chain(3)); // expect: 0
+invariants.check();
+
+fn maybe(n: i32) -> Option<List<i32>> {
+    return if n % 2 == 0 { None } else { Some([n]) };
+}
+
+fn walk(n: i32) {
+    if let Some(l) = maybe(n) {
+        print(l[0]);
+    } else if n > 5 {
+        print(-n);
+    } else if let Some(r) = maybe(n + 1) {
+        print(r.length);
+    } else if let Some(s) = groups.get(0) {
+        print(s.length + 100);
+    }
+}
+
+walk(3); // expect: 3
+walk(8); // expect: -8
+walk(2); // expect: 1
+invariants.check();

@@ -1,0 +1,4 @@
+// 'removeAt' of an index that names no element traps at its line, before anything changes.
+var rows = [[1], [2]];
+print(rows.removeAt(1).length); // expect: 1
+rows.removeAt(1); // expect trap: index out of bounds

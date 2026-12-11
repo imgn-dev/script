@@ -4,12 +4,14 @@ import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.java.ClassDeclarations;
 import be.imgn.script.internal.java.DeclarableClasses;
 import be.imgn.script.internal.java.DeclarableClasses.ExportCheck;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructDeclaration;
+import be.imgn.script.internal.runtime.HostArrays;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetCompiler;
@@ -24,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/// The immutable configuration VMs are created from: settings, the global constants and host functions
+/// The immutable configuration VMs are created from: settings, the global constants, host functions and host arrays
 /// every VM of the engine starts with, the Java classes scripts may use, and the Java records that stand for
 /// structs ([Builder]). An engine is thread-safe and can be shared by many VMs.
 ///
@@ -53,7 +55,11 @@ public final class Engine {
 
     private Engine(Builder builder) {
         var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
-        this.state = new EngineState(builder.snippetCacheCapacity, builder.definitions.build(javaClasses), javaClasses);
+        this.state = new EngineState(
+                builder.snippetCacheCapacity,
+                builder.definitions.build(javaClasses),
+                javaClasses,
+                builder.compilerSettings);
     }
 
     /// Creates an engine with the default configuration; the same as `builder().build()`.
@@ -170,14 +176,14 @@ public final class Engine {
         if (definitions.engine() != this) {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
         }
-        return new CompiledSnippet(this, key, SnippetCompiler.compile(state.snippetCache(), key, definitions.scope()));
+        return new CompiledSnippet(this, key, SnippetCompiler.compile(state, key, definitions.scope()));
     }
 
     /// Compiles `source` as the module `moduleName`, already validated, against the global definitions `globals`.
     ///
     /// @throws CompilationException if the source has compile errors
     CompiledModule compileModule(Source source, String moduleName, GlobalScope globals) {
-        var result = Compiler.compile(source, moduleName, globals);
+        var result = Compiler.compile(source, moduleName, globals, state.compilerSettings());
         if (result.hasErrors()) {
             throw CompilationException.of(source.name(), result.diagnostics());
         }
@@ -212,6 +218,7 @@ public final class Engine {
         private final ClassDeclarations classes = new ClassDeclarations();
         private final List<StructDeclaration> structs = new ArrayList<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
+        private CompilerSettings compilerSettings = CompilerSettings.PRODUCTION;
 
         private Builder() {}
 
@@ -289,6 +296,40 @@ public final class Engine {
         public <F> Builder defineFunction(String name, Class<F> functionalInterface, F implementation) {
             var boundImplementation = DefinitionChecks.boundImplementation(name, functionalInterface, implementation);
             return defineFunction(name, boundImplementation);
+        }
+
+        /// Declares a host array that every VM of the engine has (see [HostArray]): an `Array<T>` global
+        /// named `name`, of the elements `elementType` gives, whose elements live in primitive arrays that the
+        /// host binds in each VM ([Vm#hostArray(String)]). Every module and snippet of the engine's VMs reads
+        /// and writes its elements in place (`particles[i].hp -= 1`, `for var p in particles { ... }`); none
+        /// can assign the host array itself, and no VM can define the path again.
+        ///
+        /// The element type is [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL], or the type of a record
+        /// this builder declares or maps as a struct already, whose components are, at any depth, `int`,
+        /// `float`, `boolean` or records of the same kind, none nullable: each scalar of the element is one
+        /// column, an `int[]`, a `float[]` or a `boolean[]` ([HostArray#columns()]). [#build()] checks the
+        /// record's components, and fails with an [IllegalArgumentException] that names the host array and the
+        /// component, unless each is of one of those types: a [String] or class component, a nullable record
+        /// component (an `Option`, whose tag no host array could validate) and a record without components are
+        /// refused.
+        ///
+        /// @param name the host array's path, such as `particles` or `world.particles`
+        /// @param elementType the type of its elements
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException if `name` is not a valid path, or `elementType` is not one of those
+        ///     types, such as [ScriptType#STRING], a nullable type, or the type of a class or of a record this
+        ///     builder does not declare or map as a struct yet
+        /// @throws IllegalStateException if this builder defines the path already, or the path is a namespace
+        ///     or extends a definition of this builder
+        /// @since 0.1.0
+        public Builder declareHostArray(String name, ScriptType elementType) {
+            requireNonNull(name, "name");
+            requireNonNull(elementType, "elementType");
+            GlobalPaths.validate(name);
+            HostArrays.checkDeclaredType(name, elementType, this::declaresStructRecord);
+            definitions.declareHostArray(name, javaClasses -> HostArrays.signatureOf(name, elementType, javaClasses));
+            return this;
         }
 
         /// Declares the Java class `type` with its default configuration: scripts name it by its simple
@@ -427,6 +468,18 @@ public final class Engine {
         /// warm-up (milestone 4 design 10.4).
         Builder declareRuntimeSupportStruct(Class<? extends Record> record) {
             return defineStruct(record, record.getSimpleName(), ExportCheck.EXCEPT_RUNTIME_SUPPORT);
+        }
+
+        /// Makes every compilation of the engines this builder builds call the test-only borrow checker (milestone 5
+        /// plan refinement 6): for the tests' engines.
+        void enableBorrowChecks() {
+            compilerSettings = compilerSettings.withBorrowChecks();
+        }
+
+        /// Makes the compilations of the engines this builder builds accept what E0289 rejects, so that a test can see
+        /// the borrow checker catch it (milestone 5 plan refinement 6).
+        void disableAliasWriteCheck() {
+            compilerSettings = compilerSettings.withoutAliasWriteCheck();
         }
 
         /// Checks the script name, then defines it and records the declaration of `record`, whose class `build()`

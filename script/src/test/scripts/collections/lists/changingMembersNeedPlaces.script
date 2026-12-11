@@ -1,0 +1,8 @@
+// 'insert', 'removeAt', 'swapRemove' and 'clear' change their list, so it must be a place that can be changed.
+fn make() -> List<i32> { return [1]; }
+fn change(values: List<i32>) {
+    values.insert(0, 1); // expect error E0216: cannot change 'values' because it is a parameter
+    make().removeAt(0); // expect error E0284: 'removeAt' changes its collection, so it needs a variable or field that can be assigned
+    make().swapRemove(0); // expect error E0284: 'swapRemove' changes its collection, so it needs a variable or field that can be assigned
+    make().clear(); // expect error E0284: 'clear' changes its collection, so it needs a variable or field that can be assigned
+}

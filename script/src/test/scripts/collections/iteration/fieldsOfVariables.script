@@ -1,0 +1,24 @@
+// A loop over a field of a variable takes its source from the variable: protected when the body changes the
+// variable, at any field. Only a change of the iterated field, or of a place on its path, is W0007.
+// setup: function check as invariants.check
+struct Bag { items: List<i32>, n: i32 }
+
+var bag = Bag { items: [1, 2], n: 0 };
+for item in bag.items {
+    bag.items.add(item); // expect warning W0007: the loop iterates the value 'bag.items' had when it began, and its body changes 'bag.items': write 'for var' to change elements in place
+    bag.n += 1;
+    invariants.check();
+}
+print(bag.items.length); // expect: 4
+print(bag.n); // expect: 2
+
+fn total(held: Bag) -> i32 {
+    var sum = 0;
+    for item in held.items {
+        sum += item;
+    }
+    return sum;
+}
+
+print(total(bag)); // expect: 6
+invariants.check();

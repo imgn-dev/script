@@ -1,11 +1,11 @@
 ### 3.3 Binder and checker *(M0, grows every milestone)*
 
-Resolves names against scopes (local, module, imports, global, built-ins), computes and checks every expression's
-type, and produces a bound tree whose nodes carry their `Type` and resolved `Symbol`. Types are a sealed interface,
+Resolves names against scopes (local, module, imports, global, built-ins), computes and checks every expression's type,
+and produces a bound tree whose nodes carry their `Type` and resolved `Symbol`. Types are a sealed interface,
 `internal.semantics.Type` (the public `ScriptType` is the host's token for one, section 2), implemented by the enum
-`BuiltinType` (`i32`, `f32`, `bool`, `string`, the empty type `()` and the error type), by the M3 and M4 types below,
-and later by list, map and function types. An expression whose type cannot be computed gets the error type,
-which is compatible with everything and suppresses follow-on diagnostics, so one mistake yields one error.
+`BuiltinType` (`i32`, `f32`, `bool`, `string`, the empty type `()` and the error type), by the M3, M4 and M5 types
+below, and later by function types. An expression whose type cannot be computed gets the error type, which is compatible
+with everything and suppresses follow-on diagnostics, so one mistake yields one error.
 
 *(M2)* The checker binds a module in a fixed order: it declares the types (M4, below), declares the functions, folds the
 top-level constants, declares every module variable, binds the top-level statements and variable declarations in source
@@ -131,3 +131,76 @@ operand of type `never` is bound as the evaluation of its operands up to that on
 in a nullable position (`JavaTypes`, from `JavaValueType.StructRecord`, 5.16). At a Java argument or field write of an
 `Option<S>`, a plain `S` is accepted and wrapped in `Some` (`JavaValueChecks`), and overload resolution compares two
 record parameters by their struct, so overloads that differ only by records of one struct are ambiguous (E0244).
+
+*(M5)* The collection types ([language 9.1](../language/09-collections.md)): `ArrayType(T)`, `ListType(T)` and
+`MapType(K, V)`. All three implement `CollectionType`, whose `elementType()` is a map's value type, so that the
+counting, ownership, protection and pin code that treats a collection as one storage reference covers maps; the places
+that differ dispatch on `MapType` (the index type, the columns, the storage members). Two collection types are equal
+when their arguments are: collections are invariant. `TypeResolver` resolves `Array` and `List` with one type argument
+and `Map` with two (E0277 otherwise), refuses `()` as an argument (E0280), and checks map key types with `MapKeys`
+(E0283) once the module's types are resolved, since a struct key's fields may be resolved later. `TypeContainment`
+splits the module's types into the strongly connected components of what they contain, through collections included
+(`TypeComponents`, Tarjan's algorithm on an explicit stack), and measures one component at a time, each after those
+its types contain: a collection is one level deeper than its element type, where a type of the component being
+measured counts no level, so recursion through a collection (`struct Node { children: List<Node> }`) is valid and
+every depth is finite and independent of declaration order. Cycles of values held by value (E0257) are still found
+by the walk that does not pass through collections.
+
+
+**Collection expressions** (`CollectionBinder`, members in `CollectionMember`). A list or map literal, `filled` and `[]`
+take their type from the expected type ([language 5.6](../language/05-declarations.md)), which a literal also gives its
+elements, keys and values, `filled` its value, and a collection method its arguments and an element store its value;
+without one, a literal takes it from its first element (or key and value) that needs none, and
+`VariantBinder.needsExpectedType` is true for `[]`, `[:]`, a `filled` whose value needs one and a literal whose elements
+all do, which are otherwise E0262. A list literal where a map is expected, or the reverse, is bound as if nothing were
+expected, so it is E0210. `Array.filled` and `List.filled` bind through
+`MemberResolver.bindPredeclaredCall` to a `FilledCollection`. `c[i]` is an `ElementRead` whose index has the
+collection's index type (`CollectionBinder.indexTypeOf`: `i32`, or a map's key type); indexing any other value, an
+opaque Java array included, is E0288. Members are `CollectionMember`s, each with the receivers it applies to (`toList`
+on arrays only, `toArray` and the length changes on lists only, `contains` and `remove` on maps only); any other member,
+`removeWhere` and sorting included, is E0230. A changing member binds to a `CollectionChange`, the others to a
+`CollectionCall`. Non-empty literals are not constant expressions (E0226); empty ones are, so a field default or a
+`const` may be `[]`.
+
+**Places.** A place through an element (`c[i] = v`, `c[i].f += v`, `c[i].add(v)`) is an `ElementPlace`: a root and a
+path of field and element steps, beside M4's `FieldPlace` for paths of fields only. `CollectionBinder.placeOf` checks
+that the target of a changing method or of a `for var` is a place that can be assigned: E0284 for a value that is not
+one (`make().add(1)`, `for var x in make()`), E0216 for a `let` local, a parameter or a loop variable. An element store
+on a value that is no place (`make()[0] = 5`) is E0107. A host array's name binds to a `HostArrayRead` and a place
+rooted at it to a `HostArrayRoot`; assigning it is E0286, reported by `GlobalPathResolver.resolveTarget`, the path of
+every assignment of a global name.
+
+**Loops.** A `for` over a collection binds to a `CollectionFor`: an optional index variable and an element variable
+(`_` for neither), E0287 for a map with one variable, a range with two or with `var`, and `var` before an index;
+E0228 for a value that is neither a range nor a collection. A map's key variable is a loop variable, a copy that
+cannot be assigned. A `for var` binds its element as a local of kind `ALIAS` and carries the loop's `ElementPlace`; a
+write through the alias binds as an `ElementStore` rooted at it (`LocalRoot(alias)`), so every assignment form goes
+through the same places as element stores.
+
+**Conflicts** (`LoopConflicts`). Paths are compared by root, fields and indices: two indices or keys are the same when
+they are the same integer or string literal or the same local that only its declaration assigns. In the body of a `for
+var` loop (its own statements, not the functions they call), an assignment or changing method whose target is the loop's
+place or a prefix of its path is E0285; storing under a map key is not, since replacing a present key's value is
+allowed. Any other target is left to the run-time checks of 4.3 (`grid[j]` with a `var` local `j`). In the body of a
+loop without `var`, a change (an assignment, a compound assignment, a field or element store, a changing method or a
+`for var`) whose target is the loop's place, on its path or inside it is W0007, reported once per place and change
+(`DiagnosticBag.reportOnce`) and naming the changed place by its root, fields and the source text of its indices; a
+change through a called function is not seen. E0289 reports an operand that writes through an alias (an assignment, a
+compound assignment, a changing method, or a nested `for var` over the alias) after an earlier operand of the same
+operation read a collection that may be on the alias's loop **whole path**, two indices being possibly equal unless they
+are different literals. The whole path of a loop whose place is rooted at the alias of an enclosing `for var`
+(`BindingContext.placeOfAlias`) is that place with the alias replaced by the enclosing loop's whole path and an element
+step at its counter; a `match`'s operands are its scrutinee, then each guard; and a block that only holds a value is the
+read of that value. E0289 is checked only when `CompilerSettings.aliasWriteCheck` is on, which every engine sets; only a
+test turns it off, to show the borrow checker catching what it would reject (6).
+
+**Equality and text forms** (`CollectionForms`). A collection type has `==` when no element, at any depth of
+collections held by value, is an opaque Java value (`hasEquality`; E0202 otherwise), and a text form when its elements
+have one (`hasTextForm`: `i32`, `f32`, `bool`, `string`, `string?`, the built-in structs, the structs and sum types
+declaring `toString`, and collections of those; E0205 for `print`, E0232 for `string(...)` and interpolation). A struct
+holding a collection has a text form only through its own `toString`. `==` on two collections binds in
+`ExpressionBinder.resolveBinary`, and on a struct or sum type holding collections in `StructBinder.bindOperation`, both
+as M4's `CompoundEquality`. A text form wraps the collection in a `CollectionText` (`withTextForm`), which `print`,
+`string(...)` and interpolation share. Patterns on a collection are `_` or a name (E0210 otherwise; `[` in a pattern is
+the parser's E0111). The statement rule counts collection method calls as calls (`list.add(x);`), while `c.length;`
+and `c[0];` stay E0206. A snippet whose value holds a collection is E0279.

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.runtime.CompilerRuntime;
@@ -923,6 +924,6 @@ class LowererTest {
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         // Unreachable code is a warning, which some cases have on purpose.
         assertThat(bag.hasErrors()).isFalse();
-        return Lowerer.lower(module, globals.javaClasses().structRecords());
+        return Lowerer.lower(module, globals.javaClasses().structRecords(), CompilerSettings.PRODUCTION);
     }
 }

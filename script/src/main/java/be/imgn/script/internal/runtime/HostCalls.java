@@ -3,7 +3,6 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.ExportedFunction;
 import be.imgn.script.internal.compiler.ModuleNames;
-import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.StructType;
@@ -96,9 +95,9 @@ public final class HostCalls {
 
     /// Returns `call` if the host can call it.
     ///
-    /// @throws IllegalArgumentException if its function has a compound type that is not a struct with a primary
-    ///     record, which the host cannot pass or receive: a struct without one, or a sum type, an `Option` or a
-    ///     `Result`, which no record stands for
+    /// @throws IllegalArgumentException if its function has a type the host cannot pass or receive: a struct
+    ///     without a primary record, or a sum type, an `Option`, a `Result` or a collection, which no record stands
+    ///     for
     static ExportedCall.Callable callable(ExportedCall call) {
         return switch (call) {
             case ExportedCall.Callable callable -> callable;
@@ -111,8 +110,8 @@ public final class HostCalls {
     }
 
     /// Returns an instance of the host interface `functionalInterface`, whose method is `method`, that calls the
-    /// exported function `call` of the module `moduleName` through a host entry into the VM whose return
-    /// registers are `registers` (design 5.1). Its reference arguments of a non-null type are checked for `null`
+    /// exported function `call` of the module `moduleName` through a host entry into the VM whose state
+    /// is `entryState` (design 5.1). Its reference arguments of a non-null type are checked for `null`
     /// before the call enters script code.
     ///
     /// @throws IllegalArgumentException if the method's parameter types are not exactly the function's, or its
@@ -123,7 +122,7 @@ public final class HostCalls {
             ExportedCall.Callable call,
             Class<F> functionalInterface,
             Method method,
-            ReturnRegisters registers) {
+            HostEntryState entryState) {
         var functionName = call.function().name();
         var functionType = call.callSite().type();
         var methodType = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
@@ -144,7 +143,7 @@ public final class HostCalls {
                     through + "its method " + method.getName() + " is " + methodType + ", and it must be " + accepted);
         }
         var entry =
-                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker(), registers));
+                withNullChecks(moduleName, call, HostEntry.wrap(call.callSite().dynamicInvoker(), entryState));
         if (discardsResult) {
             entry = MethodHandles.dropReturn(entry);
         }
@@ -184,7 +183,7 @@ public final class HostCalls {
     }
 
     /// Calls the exported function `call` of the module `moduleName` with `arguments`, boxed, through a host entry
-    /// into the VM whose return registers are `registers` (design 5.1); returns its result boxed, or `null` for a
+    /// into the VM whose state is `entryState` (design 5.1); returns its result boxed, or `null` for a
     /// function without a value.
     ///
     /// @throws NullPointerException if an argument is `null` and its parameter's type is not nullable
@@ -192,7 +191,7 @@ public final class HostCalls {
     ///     not a value of its parameter's type: of the exact boxed class of a built-in type, an instance of a
     ///     declared class, or of a struct's primary record (milestone 4 design 8.3)
     static @Nullable Object call(
-            String moduleName, ExportedCall.Callable call, @Nullable Object[] arguments, ReturnRegisters registers) {
+            String moduleName, ExportedCall.Callable call, @Nullable Object[] arguments, HostEntryState entryState) {
         var function = call.function();
         var arity = function.parameterTypes().size();
         if (arguments.length != arity) {
@@ -212,7 +211,7 @@ public final class HostCalls {
                     type, recordClass, arguments[index], argument, argument + " of function '" + function.name() + "'");
         }
         // asType boxes the result, and turns no value into null.
-        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker(), registers)
+        var boxedCall = HostEntry.wrap(call.callSite().dynamicInvoker(), entryState)
                 .asSpreader(Object[].class, arity)
                 .asType(BOXED_CALL_TYPE)
                 .bindTo(arguments);

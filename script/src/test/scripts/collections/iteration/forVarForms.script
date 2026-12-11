@@ -1,0 +1,38 @@
+// 'for var e in c' and 'for i, var e in c' over arrays and lists, empty or not, locals and module variables: the
+// alias is the element, and an empty collection runs the body no time.
+// setup: function check as invariants.check
+var empty: List<i32> = [];
+var none: Array<string> = [];
+for var value in empty {
+    value += 1;
+    print(value);
+}
+for i, var text in none {
+    text = "${i}";
+}
+var array: Array<i32> = [1, 2, 3];
+for i, var value in array {
+    value = value * 10 + i;
+}
+print("${array[0]} ${array[1]} ${array[2]}"); // expect: 10 21 32
+fn doubled() -> List<i32> {
+    var list = [5, 6];
+    for var value in list {
+        value *= 2;
+        invariants.check();
+    }
+    return list;
+}
+let result = doubled();
+print("${result[0]} ${result[1]}"); // expect: 10 12
+var words = ["a", "b"];
+for _, var word in words {
+    word = "${word}${word}";
+}
+print("${words[0]} ${words[1]}"); // expect: aa bb
+for var _ in words {
+    print("tick");
+}
+// expect: tick
+// expect: tick
+invariants.check();

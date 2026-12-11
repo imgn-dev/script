@@ -1,0 +1,6 @@
+// A collection cannot be a snippet's value, though the snippet can use values holding collections.
+// snippet: i32
+let maybe = Some([1, 2]);
+match maybe { Some(l) => l.length, None => 0 } // expect: 2
+// snippet: any
+[1, 2] // expect error E0279: a value of type 'List<i32>' cannot be returned to the host

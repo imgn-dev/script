@@ -67,16 +67,22 @@ final class StackDepthWalker {
             case BoundStatement.If ifStatement -> arms(ifStatement.arms(), ifStatement.elseBlock(), pending);
             case BoundStatement.BlockStatement block -> block(block.block(), pending);
             case BoundStatement.Loop loop -> loop(loop, pending);
+            case BoundStatement.CollectionLoop loop -> {
+                needy(pending, loop);
+                block(loop.body(), pending);
+            }
             case BoundStatement.Jump jump -> {
                 if (jump instanceof BoundStatement.Return returned) {
                     optional(returned.value(), pending);
                 }
             }
             case BoundStatement.FieldStore _,
+                    BoundStatement.ElementStore _,
                     BoundStatement.Discard _,
                     BoundStatement.MatchStatement _,
                     BoundStatement.While _,
-                    BoundStatement.For _ -> violations.add("not lowered: " + statement);
+                    BoundStatement.For _,
+                    BoundStatement.CollectionFor _ -> violations.add("not lowered: " + statement);
         }
     }
 
@@ -109,6 +115,11 @@ final class StackDepthWalker {
             }
             case BoundStatement.RegisterWrite write -> expression(write.value(), true);
             case BoundStatement.MaterialisedCall call -> expression(call.call(), pending);
+            case BoundStatement.ColumnWrite write ->
+                operands(List.of(write.storage(), write.index(), write.value()), pending, false);
+            case BoundStatement.ExitCleanup _ -> {
+                // No expression.
+            }
             case BoundStatement.LoweredMatch match -> {
                 for (var arm : match.arms()) {
                     optional(arm.guard(), pending);

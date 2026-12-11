@@ -3,6 +3,7 @@ package be.imgn.script.internal.lowering;
 import be.imgn.script.internal.java.StructRecord;
 import be.imgn.script.internal.java.StructRecords;
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
@@ -12,17 +13,20 @@ import org.jspecify.annotations.Nullable;
 
 /// Which exported functions the host calls through a host bridge (milestone 4 design 8.3): those whose compound
 /// types are all structs with a primary record, at least one. Any other compound type (a sum type, an `Option`, a
-/// `Result`, a struct the module declares, or a built-in struct no record is mapped to) makes a function impossible
-/// to call from the host.
+/// `Result`, a struct the module declares, or a built-in struct no record is mapped to), and any collection type
+/// (milestone 5 design 9), makes a function impossible to call from the host. A struct holding a collection is one
+/// the module declares, since an engine's structs hold only Java values.
 public final class HostBridges {
 
     private HostBridges() {}
 
-    /// Returns the first compound type of the signature of `function`, in parameter order, then its result, that is
-    /// not a struct with a primary record in `records`; `null` if it has none.
+    /// Returns the first type of the signature of `function`, in parameter order, then its result, that the host can
+    /// neither pass nor receive: a collection, or a compound type that is not a struct with a primary record in
+    /// `records`; `null` if it has none.
     public static @Nullable Type typeWithoutRecord(FunctionSymbol function, StructRecords records) {
         for (var type : signatureTypesOf(function)) {
-            if (Layouts.isCompound(type) && primaryRecordOf(type, records) == null) {
+            if (type instanceof CollectionType
+                    || (Layouts.isCompound(type) && primaryRecordOf(type, records) == null)) {
                 return type;
             }
         }

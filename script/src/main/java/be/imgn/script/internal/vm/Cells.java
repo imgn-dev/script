@@ -8,6 +8,7 @@ import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
 import be.imgn.script.internal.semantics.NeverType;
@@ -28,14 +29,15 @@ public final class Cells {
     private Cells() {}
 
     /// Returns a new cell for a variable of type `type`, holding the type's neutral value: `null` for the Java
-    /// reference types (milestone 3 design 7.3).
+    /// reference types (milestone 3 design 7.3), and for the collection types, whose cell holds a storage
+    /// (milestone 5 design 2.2).
     public static Object newCell(Type type) {
         return switch (type) {
             case BuiltinType.I32 -> new I32Cell();
             case BuiltinType.F32 -> new F32Cell();
             case BuiltinType.BOOL -> new BoolCell();
             case BuiltinType.STRING -> new StringCell();
-            case JavaClassType _, NullableType _, OpaqueType _ -> new ReferenceCell();
+            case JavaClassType _, NullableType _, OpaqueType _, CollectionType _ -> new ReferenceCell();
             case BuiltinType.UNIT, BuiltinType.ERROR, NeverType.NEVER -> throw noCellFor(type);
             case JavaPrimitiveType _, NullType _, ResultType _ -> throw noCellFor(type);
             // A variable of a compound type has one cell per scalar of its layout (milestone 4 design 7.6).

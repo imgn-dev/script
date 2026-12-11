@@ -1,0 +1,40 @@
+// A map keeps its entries in insertion order. Storing under a present key replaces its value in place, keeping its
+// position; storing under an absent key appends an entry; 'remove' takes an entry out, and storing its key again
+// appends it at the end.
+// setup: function check as invariants.check
+var scores = [3: 30, 1: 10, 2: 20];
+print(scores.length); // expect: 3
+print(scores[1] + scores[3]); // expect: 40
+print(scores.contains(2)); // expect: true
+print(scores.contains(4)); // expect: false
+print(match scores.get(2) { Some(v) => v, None => -1 }); // expect: 20
+print(match scores.get(5) { Some(v) => v, None => -1 }); // expect: -1
+scores[1] = 11;
+scores[4] = 40;
+scores[2] += 2;
+invariants.check();
+for key, value in scores {
+    print("${key}=${value}");
+}
+// expect: 3=30
+// expect: 1=11
+// expect: 2=22
+// expect: 4=40
+print(match scores.remove(3) { Some(v) => v, None => -1 }); // expect: 30
+print(match scores.remove(3) { Some(v) => v, None => -1 }); // expect: -1
+print(scores.length); // expect: 3
+scores[3] = 33;
+invariants.check();
+for key, value in scores {
+    print("${key}=${value}");
+}
+// expect: 1=11
+// expect: 2=22
+// expect: 4=40
+// expect: 3=33
+scores.clear();
+print(scores.length); // expect: 0
+print(scores.contains(1)); // expect: false
+scores[7] = 70;
+print(scores[7]); // expect: 70
+invariants.check();

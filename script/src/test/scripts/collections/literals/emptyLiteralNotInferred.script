@@ -1,0 +1,8 @@
+// An empty literal, or one of 'never' elements, has no element type to infer.
+fn make() {
+    let empty = []; // expect error E0262: the type of '[]' cannot be inferred here; store it in a typed variable first
+}
+
+fn jumps() {
+    let never = [{ return; }]; // expect error E0262: the type of '[{ return; }]' cannot be inferred here; store it in a typed variable first
+}

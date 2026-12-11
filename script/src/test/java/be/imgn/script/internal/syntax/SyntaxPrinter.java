@@ -9,8 +9,10 @@ import be.imgn.script.internal.syntax.Expression.ControlExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
 import be.imgn.script.internal.syntax.Expression.IfExpression;
+import be.imgn.script.internal.syntax.Expression.IndexExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
+import be.imgn.script.internal.syntax.Expression.ListLiteral;
 import be.imgn.script.internal.syntax.Expression.Literal;
 import be.imgn.script.internal.syntax.Expression.MatchArm;
 import be.imgn.script.internal.syntax.Expression.MatchExpression;
@@ -49,7 +51,7 @@ final class SyntaxPrinter {
             case ConstructionExpression construction -> printConstruction(construction);
             case MemberAccess access -> print(access.receiver()) + "." + access.name();
             case InterpolatedString interpolated -> printInterpolated(interpolated);
-            case ErrorExpression _ -> "<error>";
+            default -> printOther(expression);
         };
     }
 
@@ -80,7 +82,7 @@ final class SyntaxPrinter {
             case Statement.WhileStatement whileStatement ->
                 "while " + print(whileStatement.condition()) + " " + print(whileStatement.body());
             case Statement.ForStatement forStatement ->
-                "for " + forStatement.variableName() + " in " + print(forStatement.iterable()) + " "
+                "for " + printLoopNames(forStatement) + " in " + print(forStatement.iterable()) + " "
                         + print(forStatement.body());
             case Statement.BreakStatement _, Statement.ContinueStatement _, Statement.ReturnStatement _ ->
                 printJump(statement);
@@ -342,5 +344,41 @@ final class SyntaxPrinter {
     private static String printCall(CallExpression call) {
         var arguments = call.arguments().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", "));
         return print(call.callee()) + "(" + arguments + ")";
+    }
+
+    /// Prints a list literal as `#[a, b]`, a map literal as `#[k: v]` (`#[:]` when empty), and an index as `r#[i]`,
+    /// apart from the brackets of parentheses, and an
+    /// erroneous expression.
+    private static String printOther(Expression expression) {
+        return switch (expression) {
+            case ListLiteral literal ->
+                "#[" + literal.elements().stream().map(SyntaxPrinter::print).collect(Collectors.joining(", ")) + "]";
+            case Expression.MapLiteral literal -> printMapLiteral(literal);
+            case IndexExpression index -> print(index.receiver()) + "#[" + print(index.index()) + "]";
+            case ErrorExpression _ -> "<error>";
+            default -> throw new IllegalArgumentException("printed by print: " + expression);
+        };
+    }
+
+    private static String printMapLiteral(Expression.MapLiteral literal) {
+        if (literal.entries().isEmpty()) {
+            return "#[:]";
+        }
+        var entries = literal.entries().stream()
+                .map(entry -> print(entry.key()) + ": " + print(entry.value()))
+                .collect(Collectors.joining(", "));
+        return "#[" + entries + "]";
+    }
+
+    private static String printLoopNames(Statement.ForStatement forStatement) {
+        var element = printLoopName(forStatement.element());
+        var index = forStatement.index();
+        return index == null ? element : printLoopName(index) + ", " + element;
+    }
+
+    private static String printLoopName(Statement.LoopName name) {
+        var text = name.name();
+        var printed = text == null ? "_" : text;
+        return name.alias() ? "var " + printed : printed;
     }
 }

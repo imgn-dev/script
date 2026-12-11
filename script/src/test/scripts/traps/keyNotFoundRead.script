@@ -1,0 +1,4 @@
+// Reading the value of a key the map does not hold traps.
+let scores = ["a": 1];
+print(scores["a"]); // expect: 1
+print(scores["b"]); // expect trap: key not found

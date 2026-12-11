@@ -1,0 +1,11 @@
+// Nested collections compare element by element at every level.
+let grid = [[1, 2], [3]];
+print(grid == [[1, 2], [3]]); // expect: true
+print(grid == [[1, 2], [3, 4]]); // expect: false
+print(grid == [[1], [2, 3]]); // expect: false
+let rows: List<Array<i32>> = [[1], []];
+let empty: Array<i32> = [];
+print(rows == [[1], empty]); // expect: true
+let deep = [[[1.0]], [[f32.nan]]];
+print(deep == deep); // expect: false
+print(deep[0] == deep[0]); // expect: true

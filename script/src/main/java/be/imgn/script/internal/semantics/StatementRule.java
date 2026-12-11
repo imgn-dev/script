@@ -7,12 +7,13 @@ import org.jspecify.annotations.Nullable;
 
 /// The rule for a value that is thrown away (milestone 4 design 3.3): an expression statement, the trailing
 /// expression of a block used as a statement, and the body of an arm of a `match` or a branch of an `if` used as a
-/// statement. Only a call (`new` included), a block, an `if` or a `match` may stand there; blocks, `if`s and
-/// `match`es are bound as statements, whose own parts follow the rule. Anything else is unused (E0206),
-/// constructions included, and operations that call an operator definition (milestone 4 design 5), which are written
-/// as operations. A call whose value is a `Result` must not be discarded (E0248): a mapped exception, or a
-/// script function's error, is an expected failure that the script must handle. A call whose value only contains a
-/// `Result`, such as a struct with a `Result` field, is not reported: what it holds is the callee's data.
+/// statement. Only a call (`new` and a collection's methods included), a block, an `if` or a `match` may stand
+/// there; blocks, `if`s and `match`es are bound as statements, whose own parts follow the rule. Anything else is
+/// unused (E0206), constructions included, and operations that call an operator definition (milestone 4 design 5),
+/// which are written as operations. A call whose value is a `Result` must not be discarded (E0248): a mapped
+/// exception, or a script function's error, is an expected failure that the script must handle. A call whose
+/// value only contains a `Result`, such as a struct with a `Result` field, is not reported: what it holds is the
+/// callee's data.
 final class StatementRule {
 
     private StatementRule() {}
@@ -21,7 +22,7 @@ final class StatementRule {
     /// call, E0248 when it is a call of a `Result`, and nothing (`null`) otherwise, when it has an error, or when
     /// it has the type `never`, whose value never exists to be thrown away.
     static @Nullable Violation check(BoundExpression value) {
-        if (value.type().isError() || NeverOperands.isNever(value)) {
+        if (value.type().isError() || NeverOperands.isNever(value) || isCollectionMethodCall(value)) {
             return null;
         }
         if (!(value instanceof BoundExpression.Invocation call) || isOperatorCall(value)) {
@@ -31,6 +32,16 @@ final class StatementRule {
             return null;
         }
         return new Violation(DiagnosticCode.RESULT_DISCARDED, value.span(), discardedResultArguments(call, result));
+    }
+
+    /// Returns whether `value` is a call of a method of a collection (`list.add(x)`, `c.get(i)`), which is a call;
+    /// a property (`c.length`) is not.
+    private static boolean isCollectionMethodCall(BoundExpression value) {
+        return switch (value) {
+            case BoundExpression.CollectionChange _ -> true;
+            case BoundExpression.CollectionCall call -> !call.member().property();
+            default -> false;
+        };
     }
 
     /// Returns whether `value` is an operation that calls an operator definition (milestone 4 design 5): it is

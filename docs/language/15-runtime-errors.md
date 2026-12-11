@@ -5,15 +5,18 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 | Trap                                    | Cause                                                          | Milestone |
 |-----------------------------------------|----------------------------------------------------------------|-----------|
 | `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
-| `index out of bounds`                   | `substring` outside the string (M1); array or list index outside `0..length` (M5) | M1, M5    |
+| `index out of bounds`                   | `substring` outside the string (M1); an array or list index outside `0..length`, `insert` outside `0..=length`, `removeAt` or `swapRemove` outside `0..length` (M5, 9.3) | M1, M5    |
 | `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9) | M2, M3, M4 |
 | `java returned null`                    | `null` returned by a host function for a `string` (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a `null` record, or a `null` component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1) | M2, M3, M4 |
-| `invalid argument`                      | a function of `random` called outside its domain (14.5)        | M2        |
+| `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2) | M2, M5 |
 | `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5) | M3 |
-| `collection modified during iteration`  | length change of a list iterated with `for var` (9.5)          | M5        |
+| `key not found`                         | `map[key]` read, or updated with `op=` or through a field, for an absent key (9.3) | M5 |
+| `collection modified during iteration`  | a change of the length of a collection a `for var` loop pins, or its replacement (9.6) | M5 |
+| `collection is borrowed`                | a change to a lent collection, or a `for var` loop over it (9.6) | M5 |
+| `collection too large`                  | a collection beyond the maximum length, `2147483639`, or a map beyond 2^29 entries (M5, 9.8); a collection beyond the configured cap (M8) | M5, M8 |
 | `execution budget exceeded`             | the call ran too long                                          | M8        |
-| `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack | M1, M8 |
-| `allocation budget exceeded`, `collection too large`, `string too large`, `vm size exceeded` | resource limits | M8 |
+| `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack, *(M5)* or the equality or text form of data nested that deep | M1, M5, M8 |
+| `allocation budget exceeded`, `string too large`, `vm size exceeded` | resource limits | M8 |
 
 The host receives a trap as one exception type carrying the trap kind, a script stack trace (module, function, line),
 the module at fault (that of the innermost script frame), and the Java cause if any. A trap raised by a host function
@@ -27,9 +30,14 @@ host function or a Java method, or an `ExceptionInInitializerError` from a class
 host as it is, without a script stack trace or a module at fault. The one exception is a stack overflow, the
 `call depth exceeded` trap below.
 
-**State after a trap.** Apart from the all-or-nothing installation of a module (section 2), a trap undoes nothing:
-what the script wrote to its variables and to Java objects before the trap stays, and what a host function or a Java
-method did before it threw is the host's.
+**State after a trap.** Apart from the all-or-nothing installation of a module (section 2), a trap undoes nothing: what
+the script wrote to its variables and to Java objects before the trap stays, and what a host function or a Java method
+did before it threw is the host's. *(M5)* The changes made to collections stay too, those made through aliases and in
+partial loops included, and no collection stays pinned or lent after a trap: the next call may change any of them.
+
+*(M5)* **Collections too large for the heap.** Until M8 caps collection sizes, a collection so large that the JVM cannot
+allocate it (`List.filled(2000000000, "x")` on a small heap) reaches the host as an `OutOfMemoryError`, not a trap.
+The VM stays usable: its collections are consistent, and the next call puts its bookkeeping right first.
 
 **Call depth before M8.** Until M8 counts call depth, `call depth exceeded` is raised when script code overflows the
 JVM's thread stack, so runaway recursion still reaches the host as a trap. The depth at which it happens depends on

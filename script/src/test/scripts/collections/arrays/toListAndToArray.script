@@ -1,0 +1,20 @@
+// 'toList' gives a list of an array's elements and 'toArray' an array of a list's; each shares the storage until
+// one of them changes, which copies it.
+// setup: function check as invariants.check
+var fixed: Array<i32> = [1, 2, 3];
+var grown = fixed.toList();
+grown.add(4);
+invariants.check();
+print("${fixed.length} ${grown.length}"); // expect: 3 4
+var frozen = grown.toArray();
+grown[0] = 9;
+frozen[1] = 8;
+print("${grown[0]} ${grown[1]} ${frozen[0]} ${frozen[1]}"); // expect: 9 2 1 8
+let rows: Array<List<i32>> = [[1], [2, 3]];
+var listed = rows.toList();
+listed[1].add(4);
+print("${rows[1].length} ${listed[1].length}"); // expect: 2 3
+fn make() -> List<string> { return ["a", "b"]; }
+print(make().toArray()[1]); // expect: b
+print([1, 2].toArray().toList().length); // expect: 2
+invariants.check();

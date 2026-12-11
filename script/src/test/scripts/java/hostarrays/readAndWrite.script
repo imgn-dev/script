@@ -1,0 +1,28 @@
+// A module and a snippet read and write the elements of host arrays in place: scalars, and the fields of structs,
+// nested ones included. The host's arrays hold the writes, so a later section sees them.
+// setup: hostarray scores: i32 = [1, 2, 3]
+// setup: hostarray flags: bool = [true, false]
+// setup: hostarray particles: Particle = [((0.0, 0.0, 0.0), (1.0, 2.0, 0.0), true), ((5.0, 0.0, 0.0), (0.0, 0.0, 0.0), false)]
+print("${scores.length} ${flags.length} ${particles.length}"); // expect: 3 2 2
+scores[1] += 10;
+flags[1] = flags[0];
+particles[0].position.x += particles[0].velocity.x;
+particles[1].velocity = particles[0].velocity;
+particles[1].alive = flags[1];
+print("${scores[1]} ${flags[1]} ${particles[0].position.x}"); // expect: 12 true 1.0
+print(particles[1].velocity.y); // expect: 2.0
+print(scores); // expect: [1, 12, 3]
+// module: other
+fn moved(p: Particle) -> f32 {
+    return p.position.x + p.velocity.x;
+}
+print(moved(particles[0])); // expect: 2.0
+let p = particles[1];
+print(p.alive); // expect: true
+// snippet: f32
+particles[0].position.x += 1.0;
+particles[0].position.x
+// expect: 2.0
+// snippet: i32
+scores[0] + scores[1]
+// expect: 13

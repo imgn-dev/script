@@ -3,6 +3,7 @@ package be.imgn.script.internal.compiler;
 import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.constant.MethodTypeDesc;
 
@@ -55,4 +56,29 @@ public sealed interface LinkageRequest {
     /// @param descriptor the member's erased descriptor
     record ExceptionMapping(DeclaredClass seenThrough, String memberName, MethodTypeDesc descriptor)
             implements LinkageRequest {}
+
+    /// The VM's pin stack, through which loops and operations protect collections (milestone 5 design 3.2).
+    record PinStack() implements CollectionLinkage {}
+
+    /// The column shape of a collection's storages (milestone 5 design 8.4), which each installation of the unit
+    /// builds from the descriptor, for literals and `filled`.
+    ///
+    /// @param descriptor the shape descriptor of the element type (`ColumnLayout`)
+    record CollectionShape(String descriptor) implements CollectionLinkage {}
+
+    /// The immortal empty storage of a collection (milestone 5 design 2.4), which each installation of the unit
+    /// creates, for empty literals.
+    ///
+    /// @param descriptor the shape descriptor of the element type (`ColumnLayout`)
+    record EmptyCollection(String descriptor) implements CollectionLinkage {}
+
+    /// The VM's storage of a host array of its engine (milestone 5 design 6.4, 8.4), through which a unit reads and
+    /// writes the host's arrays in place.
+    ///
+    /// @param name the host array's path
+    /// @param signature its signature, an engine definition that never changes
+    record HostArray(String name, HostArraySignature signature) implements CollectionLinkage {}
+
+    /// The entries of the runtime of collections (milestone 5 design 8.4).
+    sealed interface CollectionLinkage extends LinkageRequest {}
 }

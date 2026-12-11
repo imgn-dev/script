@@ -1,0 +1,7 @@
+// Sorting comes with comparators, which take functions: 'sort' is not a member of lists or arrays.
+fn change() {
+    var values = [2, 1];
+    var fixed: Array<i32> = [2, 1];
+    values.sort(); // expect error E0230: 'List<i32>' has no member 'sort'
+    fixed.sort(); // expect error E0230: 'Array<i32>' has no member 'sort'
+}

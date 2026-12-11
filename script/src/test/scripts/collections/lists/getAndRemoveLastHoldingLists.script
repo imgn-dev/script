@@ -1,0 +1,27 @@
+// 'get' and 'removeLast' on a list whose elements hold lists give copies of them: the element of 'get' stays in the
+// list, the one 'removeLast' takes out is moved out of it.
+// setup: function check as invariants.check
+struct Group { members: List<i32>, id: i32 }
+
+var rows = [[1], [2, 3]];
+var groups = [Group { members: [1], id: 1 }, Group { members: [1, 2], id: 2 }];
+let first = rows.get(0);
+rows[0].add(5);
+invariants.check();
+print(match first { Some(row) => row.length, None => 0 }); // expect: 1
+print(match rows.get(5) { Some(row) => row.length, None => -1 }); // expect: -1
+let last = rows.removeLast();
+invariants.check();
+print(match last { Some(row) => row[1], None => 0 }); // expect: 3
+print(rows.length); // expect: 1
+let group = groups.get(1);
+groups[1].members.add(3);
+invariants.check();
+print(match group { Some(g) => g.members.length, None => 0 }); // expect: 2
+let removed = groups.removeLast();
+invariants.check();
+print(match removed { Some(g) => g.members.length + g.id, None => 0 }); // expect: 5
+print(groups.length); // expect: 1
+var empty: List<Group> = [];
+print(match empty.removeLast() { Some(g) => g.id, None => 0 }); // expect: 0
+invariants.check();

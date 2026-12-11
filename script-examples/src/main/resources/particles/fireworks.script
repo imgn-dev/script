@@ -1,0 +1,97 @@
+// Fireworks: sparks thrown by bursts fly, fall, bounce and land, leaving embers that fade.
+//
+// The host owns the sparks, as columns of its own arrays bound to the host array 'particles' of the struct 'Spark';
+// 'frame' changes them in place with 'for var', with no copy. The script keeps the rest as values: the sparks a
+// burst queued, a list of structs merged into the host's columns through the host function 'emitter.spawn'; the
+// embers landed sparks left; and a map of counters.
+
+struct Ember { position: Vector, heat: i32 }
+
+const GRAVITY = 9.8;
+const BOUNCE_SPEED = -3.0;
+const EMBER_HEAT = 3;
+
+var queued: List<Spark> = [];
+var embers: List<Ember> = [];
+var counters = ["spawned": 0, "lost": 0, "bounced": 0, "landed": 0, "burnt out": 0];
+
+// Queues the sparks of a burst at (x, y), spread left and right; the next frame adds them to the host's.
+export fn burst(x: f32, y: f32, sparks: i32) {
+    var i = 0;
+    while i < sparks {
+        let spread = f32(i) - f32(sparks - 1) / 2.0;
+        queued.add(Spark {
+            position: Vector { x: x, y: y },
+            velocity: Vector { x: spread, y: 4.0 + f32(i % 2) },
+            alive: true,
+        });
+        i += 1;
+    }
+}
+
+export fn frame(seconds: f32) {
+    fly(seconds);
+    merge();
+    fade();
+}
+
+// Moves every spark that flies, in the host's columns: a spark that hits the ground fast bounces, a slow one lands
+// and leaves an ember.
+fn fly(seconds: f32) {
+    for var spark in particles {
+        if !spark.alive {
+            continue;
+        }
+        spark.velocity.y -= GRAVITY * seconds;
+        spark.position.x += spark.velocity.x * seconds;
+        spark.position.y += spark.velocity.y * seconds;
+        if spark.position.y <= 0.0 {
+            spark.position.y = 0.0;
+            if spark.velocity.y < BOUNCE_SPEED {
+                spark.velocity.y = -spark.velocity.y / 2.0;
+                counters["bounced"] += 1;
+            } else {
+                spark.alive = false;
+                counters["landed"] += 1;
+                embers.add(Ember { position: spark.position, heat: EMBER_HEAT });
+            }
+        }
+    }
+}
+
+// Hands each queued spark to the host as its scalars. No loop iterates 'particles' here, so the host may change the
+// length of its host array.
+fn merge() {
+    for spark in queued {
+        if emitter.spawn(spark.position.x, spark.position.y, spark.velocity.x, spark.velocity.y) {
+            counters["spawned"] += 1;
+        } else {
+            counters["lost"] += 1;
+        }
+    }
+    queued.clear();
+}
+
+// Cools every ember, then removes the cold ones from the back of the list, so that 'swapRemove', which moves the
+// last ember into the place it empties, never moves one the loop has yet to look at.
+fn fade() {
+    for var ember in embers {
+        ember.heat -= 1;
+    }
+    var i = embers.length;
+    while i > 0 {
+        i -= 1;
+        if embers[i].heat == 0 {
+            embers.swapRemove(i);
+            counters["burnt out"] += 1;
+        }
+    }
+}
+
+export fn glowing() -> i32 {
+    return embers.length;
+}
+
+export fn report() {
+    print("Counters: ${counters}");
+}

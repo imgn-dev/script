@@ -1,0 +1,5 @@
+// A list literal is never a map, nor a map literal a list.
+fn make() {
+    let map: Map<string, i32> = [1, 2]; // expect error E0210: expected a value of type 'Map<string, i32>', found 'List<i32>'
+    let list: List<i32> = ["a": 1]; // expect error E0210: expected a value of type 'List<i32>', found 'Map<string, i32>'
+}

@@ -1,0 +1,33 @@
+// A loop over a list of structs copies the fields its body reads; over sum types, strings and bools as well.
+struct Unit { name: string, hp: i32, alive: bool, position: vec2 }
+
+enum Shape { Circle(f32), Square(i32), Point }
+
+let units = [
+    Unit { name: "a", hp: 3, alive: true, position: vec2(1.0, 2.0) },
+    Unit { name: "b", hp: 0, alive: false, position: vec2(3.0, 4.0) },
+];
+for unit in units {
+    if unit.alive {
+        print("${unit.name} ${unit.hp} ${unit.position.y}");
+    }
+}
+// expect: a 3 2.0
+let shapes: Array<Shape> = [Shape.Circle(0.5), Shape.Square(2), Shape.Point];
+for i, shape in shapes {
+    let area = match shape {
+        Shape.Circle(r) => r,
+        Shape.Square(s) => f32(s * s),
+        Shape.Point => 0.0,
+    };
+    print("${i} ${area}");
+}
+// expect: 0 0.5
+// expect: 1 4.0
+// expect: 2 0.0
+let maybe: List<Option<i32>> = [Some(1), None];
+for value in maybe {
+    print(if let Some(n) = value { n } else { -1 });
+}
+// expect: 1
+// expect: -1

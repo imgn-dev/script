@@ -5,7 +5,6 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
-import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
@@ -36,7 +35,7 @@ final class StatementScopes {
         var inner = new ArrayList<BoundStatement>(parts.size());
         for (var part : parts) {
             if (part instanceof BoundStatement.VariableDeclaration declaration
-                    && declaration.variable().kind() != LocalKind.HIDDEN) {
+                    && !declaration.variable().isHidden()) {
                 var variable = declaration.variable();
                 var declarationSpan = declaration.span();
                 scoped.add(new BoundStatement.VariableDeclaration(
@@ -54,7 +53,7 @@ final class StatementScopes {
     private static boolean declaresHiddenLocal(List<BoundStatement> parts) {
         for (var part : parts) {
             if (part instanceof BoundStatement.VariableDeclaration declaration
-                    && declaration.variable().kind() == LocalKind.HIDDEN) {
+                    && declaration.variable().isHidden()) {
                 return true;
             }
         }

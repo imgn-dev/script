@@ -12,10 +12,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import be.imgn.script.Source;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.LinkageRequest;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.semantics.ArrayType;
+import be.imgn.script.internal.semantics.BuiltinStructs;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.JavaPrimitiveKind;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
+import be.imgn.script.internal.semantics.ListType;
+import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.NullType;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OptionType;
@@ -42,6 +48,7 @@ class LayoutTest {
     private static final TypeOrigin ORIGIN = new TypeOrigin.ModuleOrigin("test");
     private static final ClassDesc HERO_CLASS = describe(TypeFixtures.Hero.class);
     private static final ClassDesc VILLAIN_CLASS = describe(TypeFixtures.Villain.class);
+    private static final ClassDesc COLUMN_STORAGE_CLASS = describe(ColumnStorage.class);
     private static final NullableType NULLABLE_HERO = new NullableType(HERO_TYPE);
     private static final NullableType NULLABLE_VILLAIN = new NullableType(VILLAIN_TYPE);
     private static final NullableType NULLABLE_STRING = new NullableType(BuiltinType.STRING);
@@ -364,6 +371,165 @@ class LayoutTest {
     void onlyDeclaredTypesAreRecorded() {
         assertThatThrownBy(() -> LayoutDescription.of(BuiltinType.I32, layouts))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /// A collection of a struct has a column per scalar, a `bool` in a `bool` column, numbered within its kind
+    /// (milestone 5 design 4.2); its descriptor names the fields' columns.
+    @Test
+    void aStructsColumnsAreItsScalarsNumberedByKind() {
+        var vec2 = struct("vec2", field("x", BuiltinType.F32), field("y", BuiltinType.F32));
+        var body = struct(
+                "Body",
+                field("name", BuiltinType.STRING),
+                field("position", vec2),
+                field("alive", BuiltinType.BOOL),
+                field("hp", BuiltinType.I32),
+                field("rider", NULLABLE_HERO));
+
+        var columns = ColumnLayout.of(body, layouts);
+
+        assertThat(columns.columns())
+                .containsExactly(
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null),
+                        new ColumnLayout.Column(ColumnKind.FLOAT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.FLOAT, 1, null),
+                        new ColumnLayout.Column(ColumnKind.BOOL, 0, null),
+                        new ColumnLayout.Column(ColumnKind.INT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 1, null));
+        assertThat(columns.count(ColumnKind.REFERENCE)).isEqualTo(2);
+        assertThat(columns.count(ColumnKind.TAG)).isZero();
+        assertThat(columns.descriptor()).isEqualTo("RFFZIR/{name:0;position:1,2;alive:3;hp:4;rider:5}/Body");
+    }
+
+    /// A sum type's tag has a tag column, and its pool slots a column of their kind: a `bool` in an `int` pool slot
+    /// stays an `int` column.
+    @Test
+    void aSumTypesColumnsAreItsTagThenItsPools() {
+        var columns = ColumnLayout.of(outcome(), layouts);
+
+        assertThat(columns.columns())
+                .extracting(ColumnLayout.Column::kind)
+                .containsExactly(ColumnKind.TAG, ColumnKind.INT, ColumnKind.INT, ColumnKind.REFERENCE);
+        assertThat(columns.descriptor())
+                .isEqualTo("TIIR/[Hit#0{damage:1;critical:2}|Heal#1{0:1}|Miss#2{}|Taunt#3{0:3}]/Outcome");
+        assertThat(ColumnLayout.of(new OptionType(BuiltinType.F32), layouts).descriptor())
+                .isEqualTo("TF/[Some#0{0:1}|None#1{}]/Option<f32>");
+    }
+
+    @Test
+    void aScalarOrVectorElementHasItsColumnsAndAnEmptyOrFlatLayout() {
+        assertThat(ColumnLayout.of(BuiltinType.I32, layouts).descriptor()).isEqualTo("I//i32");
+        assertThat(ColumnLayout.of(BuiltinType.BOOL, layouts).descriptor()).isEqualTo("Z//bool");
+        assertThat(ColumnLayout.of(BuiltinType.STRING, layouts).descriptor()).isEqualTo("R//string");
+        assertThat(ColumnLayout.of(new StructType(BuiltinStructs.VEC3), layouts).descriptor())
+                .isEqualTo("FFF/{x:0;y:1;z:2}/vec3");
+    }
+
+    /// A map's entries have the key's columns, then the value's, numbered within their kinds across both, and the
+    /// descriptor separates the two with a `:`.
+    @Test
+    void aMapsEntriesHaveTheKeysColumnsThenTheValues() {
+        var columns = ColumnLayout.ofMap(new MapType(BuiltinType.STRING, new ListType(BuiltinType.STRING)), layouts);
+
+        assertThat(columns.descriptor()).isEqualTo("R:C/=/string, List<string>");
+        assertThat(columns.keyLayout().columns())
+                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null));
+        assertThat(columns.valueLayout().columns())
+                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 1, CollectionStorage.COLUMN_STORAGE));
+        assertThat(ColumnLayout.ofMap(
+                                new MapType(BuiltinType.I32, new MapType(BuiltinType.I32, BuiltinType.F32)), layouts)
+                        .descriptor())
+                .isEqualTo("I:M/=/i32, Map<i32, f32>");
+    }
+
+    /// The descriptor reads back as the shape the runtime allocates; a column of collections is a reference column
+    /// whose code is the class of its storages.
+    @Test
+    void aDescriptorRoundTripsThroughTheRuntimesShape() {
+        var columns = new ColumnLayout(
+                List.of(
+                        new ColumnLayout.Column(ColumnKind.TAG, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE),
+                        new ColumnLayout.Column(ColumnKind.BOOL, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 1, null),
+                        new ColumnLayout.Column(ColumnKind.FLOAT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.INT, 0, null)),
+                ColumnLayout.NO_KEY,
+                "{a:0}",
+                "Mixed");
+
+        var shape = new ColumnShape(columns.descriptor());
+
+        assertThat(columns.descriptor()).isEqualTo("TCZRFI/{a:0}/Mixed");
+        assertThat(shape.tagColumns()).isOne();
+        assertThat(shape.boolColumns()).isOne();
+        assertThat(shape.intColumns()).isOne();
+        assertThat(shape.floatColumns()).isOne();
+        assertThat(shape.referenceColumns()).isEqualTo(2);
+        assertThat(shape.collectionColumnCount()).isOne();
+        assertThat(shape.collectionColumn(0)).isZero();
+        assertThat(shape.displayName()).isEqualTo("Mixed");
+    }
+
+    /// An array or a list is one reference scalar, a `ColumnStorage`, whatever it holds (milestone 5 design 2.2),
+    /// so a struct may hold a list of itself.
+    @Test
+    void aCollectionIsOneStorageScalarWhateverItHolds() {
+        var node = new StructSymbol("Node", ORIGIN, SPAN);
+        var nodeType = new StructType(node);
+        var children = new ListType(nodeType);
+        node.defineFields(List.of(field("value", BuiltinType.I32), field("children", children)));
+        var nested = new ArrayType(new ListType(new OptionType(BuiltinType.STRING)));
+
+        assertThat(layouts.layoutOf(children).scalars())
+                .containsExactly(new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, children));
+        assertThat(layouts.layoutOf(nested).scalars())
+                .containsExactly(new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, nested));
+        assertThat(layouts.layoutOf(nodeType).scalars())
+                .containsExactly(
+                        new Scalar("value", ScalarKind.INT, CD_int, BuiltinType.I32),
+                        new Scalar("children", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, children));
+    }
+
+    /// Collections in variants share one reference pool, of the storage class, whose slots keep the first
+    /// collection type met: a storage is never `null` but in the variants that do not use the slot.
+    @Test
+    void collectionsInVariantsShareThePoolOfTheStorageClass() {
+        var squad = sum(
+                "Squad",
+                variant("Empty"),
+                variant("Members", new ListType(BuiltinType.I32)),
+                variant("Ranks", new ArrayType(BuiltinType.STRING), new ListType(HERO_TYPE)));
+
+        var layout = layouts.layoutOf(squad);
+
+        assertThat(layout.scalars())
+                .containsExactly(
+                        tag(),
+                        new Scalar("ref0", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, new ListType(BuiltinType.I32)),
+                        new Scalar("ref1", ScalarKind.REFERENCE, COLUMN_STORAGE_CLASS, new ListType(BuiltinType.I32)));
+        assertThat(layout.variants())
+                .extracting(VariantLayout::slots)
+                .containsExactly(List.of(), List.of(1), List.of(1, 2));
+    }
+
+    /// A column whose values are collections, a field's or a pool slot's, is flagged with the class of its storages.
+    @Test
+    void aColumnOfCollectionsIsFlaggedWithItsStorageClass() {
+        var bag = struct("Bag", field("count", BuiltinType.I32), field("items", new ListType(BuiltinType.I32)));
+        var holder = new OptionType(new ArrayType(BuiltinType.F32));
+
+        assertThat(ColumnLayout.of(bag, layouts).columns())
+                .containsExactly(
+                        new ColumnLayout.Column(ColumnKind.INT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE));
+        assertThat(ColumnLayout.of(bag, layouts).descriptor()).isEqualTo("IC/{count:0;items:1}/Bag");
+        assertThat(ColumnLayout.of(holder, layouts).descriptor())
+                .isEqualTo("TC/[Some#0{0:1}|None#1{}]/Option<Array<f32>>");
+        assertThat(ColumnLayout.of(new ListType(BuiltinType.I32), layouts).descriptor())
+                .isEqualTo("C//List<i32>");
+        assertThat(ColumnLayout.of(BuiltinType.STRING, layouts).columns())
+                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null));
     }
 
     private static SumType outcome() {

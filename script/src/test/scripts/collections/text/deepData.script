@@ -1,0 +1,12 @@
+// The text form of recursive data goes as deep as the data: past the call depth, it traps with 'call depth
+// exceeded' instead of failing in the JVM. The innermost script frame is a 'toString' that the text helper called;
+// it is on one line, so that its line is the same whether the JVM interpreted or compiled it.
+struct Node {
+    children: List<Node>,
+    fn toString(self) -> string { return "${self.children}"; } // expect trap: call depth exceeded
+}
+var node = Node { children: [] };
+for i in 0..200000 {
+    node = Node { children: [node] };
+}
+print([node]);

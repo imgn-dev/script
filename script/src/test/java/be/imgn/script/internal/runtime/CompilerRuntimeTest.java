@@ -2,14 +2,22 @@ package be.imgn.script.internal.runtime;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.VectorMath;
+import java.lang.constant.ClassDesc;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class CompilerRuntimeTest {
@@ -92,5 +100,115 @@ class CompilerRuntimeTest {
         assertThat(registerMembers)
                 .containsExactlyInAnyOrder("setInt", "getInt", "setFloat", "getFloat", "setReference", "takeReference");
         assertThat(CompilerRuntime.operandClasses()).contains(ReturnRegisters.class);
+    }
+
+    /// Generated code reaches storages, the pin stack and the borrow checker through the members it calls (milestone
+    /// 5 design 8.7); what only the runtime does (recounting, immortality, the empty storage, the binding of host
+    /// arrays) is not listed.
+    @Test
+    void theStorageMembersAreListedButNotTheRuntimes() {
+        var storageMembers = namesOf(CompilerRuntime.COLUMN_STORAGE);
+
+        assertThat(storageMembers)
+                .containsExactlyInAnyOrder(
+                        "create",
+                        "length",
+                        "tagColumn",
+                        "boolColumn",
+                        "intColumn",
+                        "floatColumn",
+                        "referenceColumn",
+                        "checkIndex",
+                        "checkInsertIndex",
+                        "isShared",
+                        "detach",
+                        "checkNotLent",
+                        "reserveSlot",
+                        "appendSlot",
+                        "insertSlot",
+                        "removeAt",
+                        "swapRemove",
+                        "removeLast",
+                        "clear",
+                        "fill",
+                        "retain",
+                        "release",
+                        "requireReplaceable");
+        assertThat(namesOf(CompilerRuntime.MAP_STORAGE))
+                .containsExactlyInAnyOrder(
+                        "create",
+                        "length",
+                        "entryCount",
+                        "tagColumn",
+                        "boolColumn",
+                        "intColumn",
+                        "floatColumn",
+                        "referenceColumn",
+                        "removedColumn",
+                        "hashColumn",
+                        "indexColumn",
+                        "firstSlot",
+                        "nextSlot",
+                        "checkFound",
+                        "reserveEntry",
+                        "appendEntry",
+                        "removeEntry",
+                        "clear",
+                        "isShared",
+                        "detach",
+                        "retain",
+                        "release",
+                        "requireReplaceable");
+        assertThat(namesOf(CompilerRuntime.PIN_STACK))
+                .containsExactlyInAnyOrder("depth", "pin", "protect", "pin", "protect", "unwindTo");
+        assertThat(namesOf(CompilerRuntime.BORROW_CHECKS))
+                .containsExactlyInAnyOrder("read", "check", "held", "changed", "read", "check", "held", "changed");
+        assertThat(CompilerRuntime.operandClasses())
+                .contains(ColumnShape.class, ColumnStorage.class, MapStorage.class, PinStack.class, BorrowChecks.class);
+        assertThat(CompilerRuntime.READ_ONLY_COLUMN_ACCESSORS)
+                .extracting(CompilerRuntime.RuntimeMember::name)
+                .containsExactly("removedColumn", "hashColumn", "indexColumn");
+    }
+
+    /// Each member of arrays and lists that maps share has its map counterpart, of the same name, owned by
+    /// `MapStorage` or taking one; the others have none.
+    @Test
+    void eachSharedStorageMemberHasAMapCounterpart() {
+        for (var member : List.of(
+                CompilerRuntime.COLUMN_STORAGE_CREATE,
+                CompilerRuntime.COLUMN_STORAGE_LENGTH,
+                CompilerRuntime.COLUMN_STORAGE_INT_COLUMN,
+                CompilerRuntime.COLUMN_STORAGE_IS_SHARED,
+                CompilerRuntime.COLUMN_STORAGE_DETACH,
+                CompilerRuntime.COLUMN_STORAGE_CLEAR,
+                CompilerRuntime.COLUMN_STORAGE_RETAIN,
+                CompilerRuntime.COLUMN_STORAGE_RELEASE,
+                CompilerRuntime.COLUMN_STORAGE_REQUIRE_REPLACEABLE,
+                CompilerRuntime.PIN_STACK_PIN,
+                CompilerRuntime.PIN_STACK_PROTECT,
+                CompilerRuntime.BORROW_CHECKS_READ,
+                CompilerRuntime.BORROW_CHECKS_CHECK,
+                CompilerRuntime.BORROW_CHECKS_HELD,
+                CompilerRuntime.BORROW_CHECKS_CHANGED)) {
+            var counterpart = CompilerRuntime.forStorage(member, CompilerRuntime.MAP_STORAGE);
+
+            assertThat(CompilerRuntime.forStorage(member, CompilerRuntime.COLUMN_STORAGE))
+                    .isSameAs(member);
+            assertThat(counterpart.name()).isEqualTo(member.name());
+            assertThat(counterpart.owner().equals(CompilerRuntime.MAP_STORAGE)
+                            || counterpart.type().parameterList().contains(CompilerRuntime.MAP_STORAGE))
+                    .as(member.name())
+                    .isTrue();
+        }
+        assertThatThrownBy(() -> CompilerRuntime.forStorage(
+                        CompilerRuntime.COLUMN_STORAGE_CHECK_INDEX, CompilerRuntime.MAP_STORAGE))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static List<String> namesOf(ClassDesc owner) {
+        return CompilerRuntime.members().stream()
+                .filter(member -> member.owner().equals(owner))
+                .map(CompilerRuntime.RuntimeMember::name)
+                .toList();
     }
 }

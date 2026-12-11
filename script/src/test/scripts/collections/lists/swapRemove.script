@@ -1,0 +1,14 @@
+// 'swapRemove' takes element i out and moves the last element into its place; removing the last element moves
+// nothing.
+// setup: function check as invariants.check
+var letters = ["a", "b", "c", "d"];
+print(letters.swapRemove(1)); // expect: b
+print("${letters.length} ${letters[0]} ${letters[1]} ${letters[2]}"); // expect: 3 a d c
+print(letters.swapRemove(2)); // expect: c
+print("${letters.length} ${letters[0]} ${letters[1]}"); // expect: 2 a d
+print(letters.swapRemove(0)); // expect: a
+print(letters.swapRemove(0)); // expect: d
+print(letters.length); // expect: 0
+letters.add("e");
+print(letters[0]); // expect: e
+invariants.check();

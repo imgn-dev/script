@@ -12,4 +12,10 @@ public final class Floats {
     public static boolean identical(float a, float b) {
         return Float.floatToIntBits(a) == Float.floatToIntBits(b);
     }
+
+    /// Returns the bits an `f32` map key hashes as (milestone 5 design 4.4): one pattern for every NaN, and distinct
+    /// ones for `0.0` and `-0.0`, as the identity rule of [#identical(float, float)] compares keys.
+    public static int keyBits(float key) {
+        return Float.floatToIntBits(key);
+    }
 }

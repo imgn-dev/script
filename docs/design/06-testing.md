@@ -52,5 +52,50 @@
   KiB, and 100,000 records passed to Java allocate what Java building them does, within 1 KiB. `WarmUpCoverageTest`
   checks each warm-up path against its `// warm-up:` markers and runs the warm-up in a child JVM without JSpecify (5.6).
   Later milestones add the runtime properties scripts cannot express (serialization golden files and hostile inputs).
-- **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4) compares the turrets example's output with
-  its transcript.
+- *(M5)* **Collections.** The runner checks the VM after every host call of every file, traps included, with
+  `VmInvariants` (test code): it recounts from the roots with `VmCounts` (4.3) and checks that each reachable mortal
+  storage's `holders` equals the counted references found, that each immortal one has `Integer.MAX_VALUE` and each
+  empty storage the length 0, that `pins` is 0 but for host arrays' permanent pin, `lends` is 0, the pin stack is
+  empty, and no storage is reachable from itself; a failure names the file and the storage's path from a root. A file
+  whose ordinary trap left the counts dirty fails too (`VmInvariants.countsDirty`): only an `Error` or `call depth
+  exceeded` may. After such a call, `holders` is checked never to be below its recount, and the next host call
+  recounts. The fixture host function `invariants.check()`, which programs call between statements, runs the same
+  checks mid-call: `holders` at least the recount from the roots (counted locals are invisible to it), `pins` and
+  `lends` equal to what the pin stack holds. Every engine `TestEngines` builds compiles with the **borrow checker**
+  (3.4; `ApiAccess.Factory.enableBorrowChecks`), so the whole suite runs checked: a borrowed reference whose storage
+  changed or was released before its last use, or an owned one no longer held, throws an `AssertionError` naming both
+  lines. Production engines compile without it, and their code contains none of its calls. A `// setup: hostarray
+  NAME: TYPE = [(v1, v2, ...), ...]` directive declares a host array on the file's own engine (after its structs) and
+  binds it before the section that follows to new arrays holding the listed elements, each a parenthesised list of its
+  scalars in column order (bare values for a scalar element type); the fixture record `Particle(Position position,
+  Position velocity, boolean alive)` and the fixture functions `hostArrays.setLength(i32)`, `hostArrays.rebind()` and
+  `hostArrays.setX(i32, f32)` act on every host array the file binds (`BoundHostArrays`), the first two reporting the
+  host's `IllegalStateException` as a `java exception` trap under a pin or a loan.
+- *(M5)* **Java tests of collections.** `RuntimeHooks`, a main-code class off the allowlist whose static field is `null`
+  in production (one null test per hook point), holds per-thread test hooks: copy counts, injected `Error`s, and
+  test-only maxima for a list's length and a map's size, so that concurrent test classes never affect each other.
+  `ColumnStorageTest` and `MapStorageTest` cover growth, shifting and neutral values after every removal, detaches,
+  immortal storages, iterative release of a chain a million levels deep, the maximum length and map size, tombstones,
+  compaction and index rebuilds, hashes and key equality per scalar kind, and host storages; `PinStackTest` entries and
+  exits per loop form and protection, counting against lending, idempotent exits and nested host entries; `VmCountsTest`
+  and `VmInvariantsTest` the recount and the oracle; `OwnershipTest` the ownership nodes of every construct and exact
+  counts after each host call and mid-call in programs of every construct, `return` from inside an argument, traps in
+  nested frames and host entries, and the sections that run after a trap in a `for var` or a loan (the suite allows
+  nothing after `expect trap`); `BorrowChecksTest` the checker catching what E0289 would reject, compiled with
+  `CompilerSettings.aliasWriteCheck` off, through nested aliases and `match` guards included; `AliasWriteCoverageTest`,
+  for every construct of an operation, a read in an operand and an alias write in a later part, rejected by E0289 or
+  safe without it, and with E0289 off caught by the checker wherever it would be unsafe; `CountErrorTest` an injected
+  `Error` at each call and allocation of every runtime sequence, leaving storages consistent, counts never too low and
+  marked dirty, then recounted; `CleanupHandlerTest` the shape of the cleanup handler (3.5); `CopyCountTest` which
+  frames copy (a module-variable list read, passed, iterated and changed every frame never is); `CollectionBytecodeTest`
+  the loop shape of 3.5 and protections only where an operand has an effect; `TextFormsTest` quoting and escapes;
+  `CollectionFormsTest` which types have `==` and a text form; `HostArrayTest` the public API of 5.17. M4's tests extend
+  to collections: `NoAllocationTest` (bytecode of every collection operation but text forms, whose helper allocates only
+  its `String[]`, and 100,000 calls of collection code, a `for var` over a host array included, allocating 0 bytes),
+  `SandboxAuditTest` (provenance, the rejected array instructions and the overflow handler of a comparison, 5.4),
+  `ModuleSizeCheckTest` (the weights of 3.5: for each kind of collection code, the estimate of N and 2N repetitions
+  against the real code, at least it and at most 1.5 times it, and for every function of the script suite at least its
+  real code) and `CompilerLimitsTest` (each kind at the limit), `RegisterDisciplineTest` (no release or unwinding
+  between a register write and its reads), `LocalVariableTableTest` and `ScriptStacksTest` (helper frames left out).
+- **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4) and `ParticlesExampleTest` (M5) compare the
+  turrets and particles examples' output with their transcripts.

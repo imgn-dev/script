@@ -1,0 +1,16 @@
+// Removing at an index from a lent list of lists through a call traps at the removal; the counts and the pin stack
+// are exact after the trap (the runner checks them).
+var lists = [[1], [2]];
+
+fn shrink() -> i32 {
+    lists.removeAt(1); // expect trap: collection is borrowed
+    return 0;
+}
+
+fn show(values: List<List<i32>>, n: i32) -> i32 {
+    return values.length + n;
+}
+
+for var cell in lists[0] {
+    cell += show(lists, shrink());
+}

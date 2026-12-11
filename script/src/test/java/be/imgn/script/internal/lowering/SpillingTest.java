@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Engine;
 import be.imgn.script.Source;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.DeclaredClass;
@@ -333,7 +334,7 @@ class SpillingTest {
         var globals = internalScope();
         var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "spilling", globals, bag);
         assertThat(bag.hasErrors()).as(bag.diagnostics().toString()).isFalse();
-        return Lowerer.lower(module, globals.javaClasses().structRecords());
+        return Lowerer.lower(module, globals.javaClasses().structRecords(), CompilerSettings.PRODUCTION);
     }
 
     /// Returns the definitions of an engine that declares the classes [#engine()] declares, as the compiler sees

@@ -1,0 +1,6 @@
+// Writing a field of the value of an absent key traps: only '=' on the whole value inserts.
+struct Unit { hp: i32 }
+
+var units = [1: Unit { hp: 10 }];
+units[1].hp = 5;
+units[2].hp = 5; // expect trap: key not found

@@ -1,4 +1,4 @@
-### 3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4)*
+### 3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4, collections M5)*
 
 Translates the lowered tree with `java.lang.classfile`. The emitter is organised by script construct
 (`emitBinaryArithmetic`, `emitPrintCall`, `emitStringConcatenation`...), each method commenting the operand stack where
@@ -22,7 +22,7 @@ Mapping of the script types to the JVM:
 | `string`             | `java.lang.String` (never `null`)                                     |
 | `()`, `never`        | no value: `void` as a result, nothing on the stack                    |
 | struct, sum type, `Option`, `Result` | one JVM value per scalar of its layout (4.1), never an object |
-| `Array<T>`, `List<T>`, `Map<K,V>` | runtime library classes (M5); struct elements as columns (4.2) |
+| `Array<T>`, `List<T>`, `Map<K,V>` | a storage, `ColumnStorage` or `MapStorage`, its elements in columns (4.2) |
 | function value       | a VM-owned runtime object (`FunctionValue`), never a generated class (5.12) |
 | declared Java class  | that class (M3)                                                       |
 | `T?`                 | the JVM class of `T`; `string?` is a `String` that may be `null` (M3) |
@@ -128,6 +128,103 @@ The **host bridge** `f$host` of an exported function is a lowered function of th
 `FunctionEmitter` like any other. A struct global's **bridge unit** has no source: `GlobalBridgeEmitter` generates its
 class directly with the Class-File API (5.16), reusing the emitter's cell and record code.
 
+**Collections (M5).** A storage's column is fetched by an accessor the JIT inlines (`intColumn(I)[I`,
+`floatColumn(I)[F`, `boolColumn(I)[Z`, `tagColumn(I)[B`, `referenceColumn(I)[Ljava/lang/Object;`), then indexed with
+the JVM's array instructions (`CollectionEmitter`). An index from the script is checked against the **length**, not the
+capacity, by `checkIndex(I)I`, which returns its argument or traps with `index out of bounds`. A tag is read with
+`baload` and masked (`sipush 255; iand`) and stored with `bastore` of the `int`'s low byte; a reference with `aaload`
+and a `checkcast` to the scalar's class. Resolving a place (4.3) tests `isShared()` and detaches only when it is true:
+
+```
+let h = enemies[i].hp;                 // enemies: List<Enemy> module variable, hp: the 3rd int column
+    ldc #enemies; invokevirtual ReferenceCell.get()Object; checkcast ColumnStorage; astore $s
+    aload $s; iconst_2; invokevirtual ColumnStorage.intColumn(I)[I
+    aload $s; iload i; invokevirtual ColumnStorage.checkIndex(I)I
+    iaload; istore h
+
+enemies[i].hp -= 1;                    // resolve the place, then write
+    ...$s read from the cell...; aload $s; invokevirtual ColumnStorage.isShared()Z; ifeq L
+    aload $s; invokevirtual ColumnStorage.detach()ColumnStorage; astore $t        // the copy, holders 1
+    ldc #enemies; aload $t; invokevirtual ReferenceCell.set(Object)V             // published first
+    aload $s; invokestatic ColumnStorage.release(ColumnStorage)ColumnStorage; pop; aload $t; astore $s
+L:  aload $s; iconst_2; invokevirtual ColumnStorage.intColumn(I)[I; astore $c
+    aload $s; iload i; invokevirtual ColumnStorage.checkIndex(I)I; istore $k
+    aload $c; iload $k; aload $c; iload $k; iaload; iconst_1; isub; iastore
+```
+
+A collection loop (`CollectionLoopEmitter`) compiles to a plain counted loop over hoisted columns, so that C2
+recognises a counted loop, moves the range checks of the column accesses out of it by loop predication (the length is
+at most every column's length) and can vectorise a body without calls. The columns the body reads or writes, and the
+length, are read into hidden locals once after the loop's entry (`HoistedColumns`), and every `ColumnRead` and
+`ColumnWrite` of the loop's storage at its counter uses them. They stay valid for the whole loop: the storage cannot
+grow, shift or be detached while it is pinned, counted (any change copies first) or lent (any change traps), and a live
+storage changes only in its entries, which the loop reads afresh at each access.
+
+```
+for var p in particles { p.position += p.velocity * dt; }       // Particle { position: vec3, velocity: vec3 }
+
+    ...read 'particles' without resolving it; if its length is 0, jump to Lx...
+    ...resolve the place 'particles' into $s (4.3)...
+    ldc #pins; invokevirtual PinStack.depth()I; istore $d
+    ldc #pins; aload $s; invokevirtual PinStack.pin(ColumnStorage)V
+    aload $s; iconst_0; invokevirtual ColumnStorage.floatColumn(I)[F; astore $px       // the six float columns,
+    ...                                                                                // only those the body uses
+    aload $s; invokevirtual ColumnStorage.length()I; istore $n
+    iconst_0; istore $i
+Lt: iload $i; iload $n; if_icmpge Le
+    aload $px; iload $i; aload $px; iload $i; faload; aload $vx; iload $i; faload; fload dt; fmul; fadd; fastore
+    ...y, z...
+    iinc $i 1; goto Lt
+Le: ldc #pins; iload $d; invokevirtual PinStack.unwindTo(I)V
+Lx:
+```
+
+A loop that pushes nothing records no depth and emits no unwinding. A map loop also hoists the `removed` array and
+skips removed entries. The loop is a needy node (3.4), so C2 can compile it on-stack. `for i in 0..c.length` with
+`c[i]` stays a range loop: each access fetches its column and checks its index, which C2 may still hoist; `for var` is
+the form whose shape is guaranteed. `LocalVariableTable` lists a loop variable's scalars as 4.1 names them, and for an
+alias without an index variable one `int` entry `p$index` holding its index, so a debugger can find the element; with
+an index variable, that variable's entry stands for it. The hoisted columns, the length and the storage are hidden.
+
+**Generated helpers.** Operations whose code depends on the element layout and that loop over elements are compiled
+once per collection type per unit, as private static methods of the unit's class (`CollectionHelpers`, with
+`MapLookupEmitter`, `EqualityHelperEmitter` and `TextHelperEmitter`), numbered per collection type in the order of
+first use, so the same source gives the same bytes:
+
+| Helper      | Signature                        | For                                                              |
+|-------------|----------------------------------|------------------------------------------------------------------|
+| `$equals$n` | `(S, S)Z`                        | `==` and `!=` of a collection type (for maps, through `$find$n`) |
+| `$text$n`   | `(S)String`                      | the text form ([language 6.10](../language/06-expressions.md))   |
+| `$find$n`   | `(MapStorage, key scalars...)I`  | the entry of a key, or `-1` (4.2)                                |
+| `$slot$n`   | `(MapStorage, key scalars...)I`  | the entry of a key, or `-1 - entry` of one reserved for it       |
+
+`S` is the storage class. `$equals$n` accepts `null` for either storage (the neutral value of an unused variant slot)
+and compares elements by type: a struct field by field, a sum type, `Option` or `Result` by its tag, then the fields of
+its variant. `$text$n` builds the element texts into a `String[]` (the `anewarray` of `String` the audit admits), writes
+a built-in struct as `vec2(1.0, 2.0)` and a struct or sum type with `toString` by a call of it, quotes strings with
+`TextForms.quoted`, and joins them with `TextForms.list` or `TextForms.map`. `$slot$n` calls `$find$n`, and for an
+absent key reserves an entry and writes the key's columns; the caller writes the value's and publishes it with
+`appendEntry`, so values never pass through a helper. Helpers take at most 128 parameter slots (a storage and a key of
+at most 127 scalars) and never return through the registers. They have no line numbers: a trap inside one (a `toString`
+that traps) is reported at the line of the expression that called it, and `ScriptStacks` leaves frames of `$find$`,
+`$slot$`, `$equals$` and `$text$` methods out. `$equals$n` and `$text$n` call the helper of a nested collection type, so
+they recurse as deep as the data; such recursion ends, as any script recursion does, in a stack overflow that the host
+entry turns into `call depth exceeded` (5.6). The frames the JVM keeps of a deep `==` would all be helpers', without a
+line, so each call of `$equals$n` is covered by a handler of `StackOverflowError` whose code is `invokestatic
+Overflows.trap`, `athrow` (`CollectionEmitter.emitOverflowHandler`, the one shape of such a handler the audit admits,
+5.4): the trap is made in the comparison's frame, at its line. Runtime code never recurses over data.
+
+**The cleanup handler** (`CleanupHandlerEmitter`). Counted locals (named locals, bindings, live loop variables, owned
+hidden locals and result locals) take their slots from a method-wide **pool**: each has a slot of its own, never
+reused (`LocalSlots.reservePool`), so neither the handler nor the exits need liveness. The method's prologue sets
+every pool slot to `null`. A method with a non-empty pool gets one exception-table entry, last in the table, whose
+range covers the body after the prologue and excludes the handler, catching `java/lang/Exception` (the type every trap
+has, and the only catch type the audit admits, 5.4); the handler releases each pool slot and rethrows (`athrow`).
+Every release and every move sets its slot back to `null` (`release` returns `null`: `aload x; invokestatic release;
+astore x`; a move stores `aconst_null` into its source), so the handler releases exactly the references held at the
+trap, each once. Pins, loans and protections are the host entry's to undo (5.6). The handler costs nothing on the
+normal path. A method without counted locals has neither pool nor handler.
+
 **Class hierarchy for stack maps.** Generating stack map frames needs the superclass chain of every reference type
 that meets at a branch merge. Given the real hierarchy, the Class-File API would record the nearest common ancestor,
 which may be an undeclared class (`Hero` and `Villain` both extending an undeclared `BaseObject`), which the audit
@@ -214,6 +311,23 @@ parameter whose type has an error counts one). A struct global's bridge unit (5.
 and needs no check. HotSpot never compiles a method of more than 8,000 bytes of bytecode (`DontCompileHugeMethods`), so
 such a function always runs interpreted: about 150 `vec3` updates fill that, which no check enforces, since only the
 host can tell which functions are hot.
+
+*(M5)* `CodeSizeEstimate` weighs collection code by what it emits at most, measured on real classes: the runtime and
+helper calls, the column reads and writes (a hoisted column's load where the innermost loop over the storage hoists it,
+the storage unloaded), the empty and new storages, the expression statements, `if`s, loops and jumps; a collection loop
+by its own code (the length, the index, each hoisted column, and for a map its `removed` array and test); the pool's
+prologue and cleanup handler per slot; and each exit by the counted slots it really releases (its loop's for a `break`
+or `continue`, the whole pool for a `return`) and an unwinding of the pin stack. A local access is weighed narrow (two
+bytes) when every slot the method uses at once, as the emitter allocates them block by block, fits in a one-byte
+index, and `wide` (four) otherwise. `ModuleSizeCheck` counts the pool's slots among the locals, two slots per loop and
+one per hoisted column, and in the constant pool each helper as a method of the unit and the runtime members it calls;
+the linkage constants of shapes, empty storages, the pin stack and host arrays count as every linkage constant does.
+The estimate of each kind of collection code is at most about 1.4 times its real size (`ModuleSizeCheckTest` asserts
+1.5 for each, repeating it N and 2N times): a function holds 229 repetitions of `units[i % 2].hp += cells[i % 3];
+units[1].alive = units[0].speed > 0.5;` (46 KiB of real code), or 295 `for var` loops (40 KiB), before `E0209`
+([language 9.8](../language/09-collections.md)). `ModuleSizeCheckTest` checks the estimate against real classes of
+every kind of collection code and every function of the script suite, with and without the borrow checker, and
+`CompilerLimitsTest` checks seven kinds at the limit by the criterion above.
 
 A string literal or folded constant over the 65535-byte constant limit is error `E0010`; and a safety net turns any
 limit the Class-File API still rejects into `E0209`. Code is limited to 256 levels of nesting (`E0105`, [language

@@ -1,0 +1,22 @@
+// An operand of '==' read from a variable that a later operand changes keeps the value it had when it was read
+// (milestone 5 design 2.6): the change copies the list instead of changing it in place.
+var values = [1, 2];
+fn grown() -> List<i32> {
+    values.add(3);
+    return values;
+}
+print(values == grown()); // expect: false
+print(values == [1, 2, 3]); // expect: true
+fn local() -> bool {
+    var items = [1];
+    return items == { items.add(2); items };
+}
+print(local()); // expect: false
+struct Bag { items: List<i32> }
+var bag = Bag { items: [1] };
+fn emptied() -> Bag {
+    bag.items.clear();
+    return bag;
+}
+print(bag == emptied()); // expect: false
+print(bag.items.length); // expect: 0

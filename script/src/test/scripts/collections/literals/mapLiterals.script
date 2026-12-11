@@ -1,0 +1,31 @@
+// A map literal lists 'key: value' entries; '[:]' is the empty map. A key written twice keeps its first position and
+// takes its last value. A literal takes its key and value types from where it goes; without one, from its first key
+// and its first value.
+// setup: function check as invariants.check
+fn total(prices: Map<string, f32>) -> f32 {
+    var sum = 0.0;
+    for _, price in prices {
+        sum += price;
+    }
+    return sum;
+}
+
+let stock = ["sword": 1, "shield": 2, "sword": 3,];
+print(stock.length); // expect: 2
+for name, count in stock {
+    print("${name} ${count}");
+}
+// expect: sword 3
+// expect: shield 2
+var empty: Map<i32, Option<i32>> = [:];
+empty[1] = None;
+empty = [2: None, 3: Some(4)];
+print(empty.length); // expect: 2
+print(total(["a": 1.5, "b": 2.0])); // expect: 3.5
+print(total([:])); // expect: 0.0
+var nested: Map<string, List<f32>> = ["x": [], "y": [1.0]];
+nested["z"] = [];
+print(nested["y"][0] + f32(nested.length)); // expect: 4.0
+let inferred = [1: "one", 2: "two"];
+print(inferred[2]); // expect: two
+invariants.check();

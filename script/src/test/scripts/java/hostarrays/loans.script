@@ -1,0 +1,18 @@
+// A host array passed to a function is lent, not copied: the function reads the host's arrays, and sees what the
+// host writes during the call. A loop without 'var' whose body has effects lends it too.
+// setup: hostarray weights: f32 = [1.0, 2.0, 3.0]
+// setup: function hostArrays.setX
+fn total(values: Array<f32>) -> f32 {
+    hostArrays.setX(0, 10.0);
+    var sum = 0.0;
+    for v in values {
+        sum += v;
+    }
+    return sum;
+}
+print(total(weights)); // expect: 15.0
+var seen = 0.0;
+for w in weights {
+    seen += total(weights) + w;
+}
+print(seen); // expect: 60.0

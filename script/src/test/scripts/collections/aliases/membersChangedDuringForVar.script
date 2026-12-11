@@ -1,0 +1,20 @@
+// In the body of a 'for var', 'insert', 'removeAt', 'swapRemove' and 'clear' on the loop's place, or on a place on
+// its path, always trap: they are E0285.
+struct Squad { hp: i32, members: List<i32> }
+
+var list = [1, 2];
+var squads = [Squad { hp: 1, members: [1] }];
+for var e in list {
+    list.insert(0, e); // expect error E0285: cannot change the length of 'list' while a 'for var' loop iterates it
+    list.removeAt(0); // expect error E0285: cannot change the length of 'list' while a 'for var' loop iterates it
+    list.swapRemove(0); // expect error E0285: cannot change the length of 'list' while a 'for var' loop iterates it
+    list.clear(); // expect error E0285: cannot change the length of 'list' while a 'for var' loop iterates it
+}
+fn change(i: i32, j: i32) {
+    for var m in squads[i].members {
+        squads.removeAt(j); // expect error E0285: cannot change the length of 'squads' while a 'for var' loop iterates it
+        squads[i].members.clear(); // expect error E0285: cannot change the length of 'squads[i].members' while a 'for var' loop iterates it
+        squads[j].members.clear();
+        m += 1;
+    }
+}

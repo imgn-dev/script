@@ -1,0 +1,66 @@
+// A value holding a collection replaced by one holding none ('None', 'Err', a variant without payload, or a
+// variant holding another kind of collection) releases the old collection, wherever the value is stored.
+// setup: function check as invariants.check
+enum E { A(List<i32>), M(Map<string, i32>), B }
+struct S { a: i32, o: Option<List<i32>> }
+struct T { m: Option<Map<string, i32>> }
+
+var lo: List<Option<List<i32>>> = [Some([1, 2])];
+lo[0] = None;
+invariants.check();
+print(lo.length); // expect: 1
+
+var es = [E.A([1]), E.M(["a": 1])];
+es[0] = E.B;
+es[1] = E.A([2]);
+invariants.check();
+print(match es[1] { E.A(l) => l[0], E.M(_) => -1, E.B => -2 }); // expect: 2
+
+var xs: List<Result<List<i32>, i32>> = [Ok([1])];
+xs[0] = Err(2);
+print(match xs[0] { Ok(_) => -1, Err(e) => e }); // expect: 2
+
+var ss = [S { a: 1, o: Some([1]) }];
+ss[0].o = None;
+invariants.check();
+print(ss[0].o == None); // expect: true
+
+var am: Map<string, Option<List<i32>>> = ["a": Some([1])];
+am["a"] = None;
+var ar: Array<Option<List<i32>>> = [Some([1])];
+ar[0] = None;
+invariants.check();
+print(am.length + ar.length); // expect: 2
+
+var mu: Map<string, E> = ["a": E.A([1]), "b": E.M(["x": 1])];
+mu["b"] = E.B;
+mu["a"] = E.M(["y": 2]);
+invariants.check();
+print(match mu["a"] { E.A(_) => -1, E.M(m) => m["y"], E.B => -2 }); // expect: 2
+
+var p: Option<Map<string, i32>> = Some(["a": 1]);
+p = None;
+var q = T { m: Some(["b": 2]) };
+q.m = None;
+invariants.check();
+print(p == None && q.m == None); // expect: true
+
+fn local() -> i32 {
+    var p: Option<Map<string, i32>> = Some(["a": 1]);
+    p = None;
+    var r: Result<Map<string, i32>, string> = Ok(["a": 1]);
+    r = Err("x");
+    invariants.check();
+    return match r { Ok(_) => 0, Err(e) => e.length };
+}
+
+print(local()); // expect: 1
+
+// snippet: i32
+var sp: Option<Map<string, i32>> = Some(["c": 3]);
+sp = None;
+var sl: List<Result<i32, List<i32>>> = [Err([4])];
+sl[0] = Ok(5);
+invariants.check();
+sl.length
+// expect: 1

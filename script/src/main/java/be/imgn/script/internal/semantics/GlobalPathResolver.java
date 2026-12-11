@@ -8,6 +8,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import be.imgn.script.internal.vm.Signature.StructSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayDeque;
@@ -21,7 +22,9 @@ import org.jspecify.annotations.Nullable;
 /// a host function to a call through its call site; a host function must be called (E0207), a namespace is not a
 /// value (E0231), and an unknown member of a namespace is reported with the namespace's path (E0230). A declared
 /// Java class (milestone 3 design 1.4) is not a value either (E0231) and cannot be assigned (E0216); its static
-/// members are bound by [JavaMemberBinder]. Every definition resolved is recorded as a dependency of the module
+/// members are bound by [JavaMemberBinder]. A host array (milestone 5 design 6.3) binds to a read of the VM's
+/// storage of it, whose elements are places, and cannot be assigned as a whole (E0286). Every definition resolved is
+/// recorded as a dependency of the module
 /// (design 4.2), except the engine's, which cannot change.
 final class GlobalPathResolver {
 
@@ -93,6 +96,7 @@ final class GlobalPathResolver {
         }
         return switch (definition.signature()) {
             case VariableSignature variable -> new BoundExpression.GlobalVariableRead(path, variable, span);
+            case HostArraySignature hostArray -> new BoundExpression.HostArrayRead(path, hostArray, span);
             case ConstantSignature constant -> ConstantFolder.literalOf(constant.value(), span);
             case FunctionSignature _ -> {
                 context.report(DiagnosticCode.FUNCTION_NOT_CALLED, span, path);
@@ -153,6 +157,7 @@ final class GlobalPathResolver {
             case FunctionSignature _ -> context.reportNotAssignable(span, path, NameKind.FUNCTION.description());
             case ClassSignature _ -> context.reportNotAssignable(span, path, CLASS_DESCRIPTION);
             case StructSignature _ -> context.reportNotAssignable(span, path, STRUCT_DESCRIPTION);
+            case HostArraySignature _ -> context.report(DiagnosticCode.HOST_ARRAY_ASSIGNED, span, path);
         }
         return null;
     }

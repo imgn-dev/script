@@ -1,0 +1,7 @@
+// Elements of type `f32` compare as `==` does (IEEE 754): a list holding NaN is not equal to itself, and `-0.0`
+// equals `0.0`.
+let withNaN = [1.0, f32.nan];
+print(withNaN == withNaN); // expect: false
+print(withNaN != withNaN); // expect: true
+print([-0.0, 2.5] == [0.0, 2.5]); // expect: true
+print([1.0] == [1.5]); // expect: false

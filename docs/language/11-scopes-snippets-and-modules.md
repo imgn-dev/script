@@ -3,7 +3,7 @@
 ### 11.1 The global scope *(M2)*
 
 Each VM has one **global scope**: the definitions the host makes from Java, which every module and snippet of the VM
-sees. There are four kinds:
+sees. There are four kinds, and *(M5)* host arrays:
 
 | Definition            | Defined with                                  | Scripts can                                      |
 |-----------------------|-----------------------------------------------|--------------------------------------------------|
@@ -11,6 +11,7 @@ sees. There are four kinds:
 | read-only variable    | `vm.defineReadOnlyVariable`                   | read it (the host sets it, every frame if it likes) |
 | constant              | `vm.defineConstant`, `Engine.Builder`         | use its value, as a `const` of their own         |
 | host function         | `vm.defineFunction`, `Engine.Builder`         | call it                                          |
+| *(M5)* host array     | `Engine.Builder.declareHostArray`             | read and write its elements, not assign it (9.7) |
 
 Definitions made on the engine are shared by every VM of the engine, and a VM cannot redefine them. *(M3)* The Java
 classes the engine declares (10.1) are engine definitions too, each at the one-segment path of its script name, *(M4)*
@@ -18,10 +19,11 @@ and so are its struct types (10.9): no other definition can take that path or ex
 
 The types of constants are `i32`, `f32`, `bool` and `string`. Variables may also have a declared Java class type, its
 nullable form, or `string?` *(M3)*, or *(M4)* the type of a record declared or mapped as a struct (10.9), which scripts
-see as that struct; a variable of a nullable type may hold `null`, the others never do. The parameter and return types
-of host functions are `i32`, `f32`, `bool`, `string`, *(M3)* declared Java classes and *(M4)* records declared or mapped
-as structs, all non-null: a Java method type says nothing about `null`, so a host function never takes or returns a
-nullable value, and its records are plain structs, never `Option`s.
+see as that struct; a variable of a nullable type may hold `null`, the others never do. *(M5)* No global variable has a
+collection type: the host shares bulk data through host arrays (10.10), and module variables published into the global
+scope come with M6. The parameter and return types of host functions are `i32`, `f32`, `bool`, `string`, *(M3)* declared
+Java classes and *(M4)* records declared or mapped as structs, all non-null: a Java method type says nothing about
+`null`, so a host function never takes or returns a nullable value, and its records are plain structs, never `Option`s.
 
 **Paths and namespaces.** A definition's name is a **path**: one or more identifiers separated by `.`, such as `gold`,
 `character.current.MOD` or `dice.roll`. No segment may be a keyword or `_`, and the first may not be a predeclared name
@@ -62,6 +64,11 @@ world.spawn.y = 7.5;                    // world.spawn: vec3, through the record
 world.spawn += vec3(1.0, 0.0, 0.0);
 let copy = world.spawn;
 ```
+
+*(M5)* **Host arrays.** A host array declared on the engine (10.10) is an `Array<T>` of every VM of the engine, at its
+path, which no VM can define again. Scripts read and write its elements in place (`particles[i].alive = false;`, `for
+var p in particles { ... }`), with the host's own writes seen as they happen, but cannot assign it, and an `Array`
+has no method that changes its length (9.7).
 
 **Constants.** Each use of a global constant compiles to its value, as for a script's `const`, so it may appear in a
 constant expression (5.2) and costs nothing at run time. An `f32` constant is compared by its bits (every NaN is one
@@ -124,9 +131,13 @@ gold += 100     // error: expected ';', found end of file
   an `if` or *(M4)* a `match`, and its value is discarded (6.6, 7).
 - no stated type: a trailing expression with a value gives the result, whatever its type; otherwise, and for a trailing
   `if` without `else`, the snippet has no value. A value that is `null` alone has no type to give, and is E0254, as for
-  a variable without a type. *(M4)* A struct with a primary record (10.9) is returned as a new instance of that
-  record; any other struct or sum type, an `Option` or a `Result` is a compile error at the trailing expression (`a
-  value of type 'Option<i32>' cannot be returned to the host`). A console evaluates `gold += 100; gold` this way.
+  a variable without a type. *(M4)* A struct with a primary record (10.9) is returned as a new instance of that record;
+  any other struct or sum type, an `Option` or a `Result` is a compile error at the trailing expression (`a value of
+  type 'Option<i32>' cannot be returned to the host`). *(M5)* So is a collection, or a value holding one. A console
+  evaluates `gold += 100; gold` this way.
+
+*(M5)* A snippet uses collections as a function body does: literals, locals, members, loops, host arrays, whose
+elements it may write. Only its result cannot be one.
 
 A snippet is evaluated as often as the host likes; it is compiled against the VM's definitions as they are when it is
 first evaluated. After the host retires a definition it uses (11.1), its next evaluation compiles it again, so a

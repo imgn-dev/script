@@ -1,10 +1,15 @@
 package be.imgn.script.internal.lowering;
 
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.layout.VariantLayout;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BoundExpression.CollectionHelper;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.BuiltinVariants;
+import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.NullableType;
+import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayList;
@@ -30,15 +35,11 @@ final class ScalarPairs {
     /// Returns whether the two values are equal at every slot of `slots`: the comparisons of each pair, all
     /// evaluated, combined with an eager `&`; `true` without slots.
     BoundExpression allEqual(List<Integer> slots) {
-        BoundExpression result = new BoundExpression.BooleanLiteral(true, span);
-        for (var index = 0; index < slots.size(); index++) {
-            var comparison = comparisonAt(slots.get(index));
-            result = index == 0
-                    ? comparison
-                    : new BoundExpression.Binary(
-                            BoundBinaryOperator.BOOL_EAGER_AND, result, comparison, BuiltinType.BOOL, span, span);
+        var comparisons = new ArrayList<BoundExpression>();
+        for (var slot : slots) {
+            comparisons.add(comparisonAt(slot));
         }
-        return result;
+        return allTrue(comparisons);
     }
 
     /// Returns whether two values of a sum type whose variants are `variants`, in tag order, are equal (design
@@ -60,6 +61,88 @@ final class ScalarPairs {
                 : new BoundExpression.SwitchValue(scalars.getFirst(), cases, BuiltinType.BOOL, span);
         return new BoundExpression.Binary(
                 BoundBinaryOperator.BOOL_EAGER_AND, tagsEqual, fieldsEqual, BuiltinType.BOOL, span, span);
+    }
+
+    /// Returns whether two values of `type`, which holds collections, are equal (milestone 5 design 1.6): field by
+    /// field by their types, a collection by its type's `$equals$n`, and a sum type, an `Option` or a `Result` by
+    /// its tags, then, when they are equal, the fields of the variant, selected by a switch on its tag. Comparing
+    /// by type rather than by slot matters for collections: a pool slot of storages may hold collections of
+    /// different types in different variants. The other comparisons are all evaluated, combined with an eager `&`,
+    /// as milestone 4's `==` does; none has an effect.
+    BoundExpression typedEqual(Type type, Layouts layouts) {
+        var slots = new ArrayList<Integer>();
+        for (var slot = 0; slot < scalarTypes.size(); slot++) {
+            slots.add(slot);
+        }
+        return typedEqualAt(type, slots, layouts);
+    }
+
+    /// Returns whether the two values' parts of type `type`, whose scalars are at `slots` in the order of its
+    /// layout, are equal. The recursion is as deep as types nest, which the checker bounds.
+    private BoundExpression typedEqualAt(Type type, List<Integer> slots, Layouts layouts) {
+        if (type instanceof CollectionType collection) {
+            var slot = slots.getFirst();
+            var operands = List.of(scalars.get(slot), scalars.get(scalarTypes.size() + slot));
+            return new BoundExpression.HelperCall(CollectionHelper.EQUALS, collection, operands, span);
+        }
+        if (!layouts.holdsCollection(type)) {
+            // A part without collections compares all its slots, unused slots of variants holding neutral values.
+            return allEqual(slots);
+        }
+        if (type instanceof StructType struct) {
+            var comparisons = new ArrayList<BoundExpression>();
+            var offset = 0;
+            for (var field : struct.symbol().fields()) {
+                var count = layouts.layoutOf(field.type()).scalarCount();
+                comparisons.add(typedEqualAt(field.type(), slots.subList(offset, offset + count), layouts));
+                offset += count;
+            }
+            return allTrue(comparisons);
+        }
+        return typedSumEqual(type, slots, layouts);
+    }
+
+    /// Returns whether the two values' parts of `type`, a sum type, an `Option` or a `Result` holding collections,
+    /// whose scalars are at `slots`, are equal: their tags, then the fields of the left one's variant.
+    private BoundExpression typedSumEqual(Type type, List<Integer> slots, Layouts layouts) {
+        var cases = new ArrayList<BoundExpression>();
+        for (var tag = 0; tag < BuiltinVariants.variantCount(type); tag++) {
+            var fields = BuiltinVariants.fieldsOf(type, tag);
+            var comparisons = new ArrayList<BoundExpression>();
+            for (var field = 0; field < fields.size(); field++) {
+                var fieldSlots = new ArrayList<Integer>();
+                for (var slot : layouts.fieldSlots(type, tag, field)) {
+                    fieldSlots.add(slots.get(slot));
+                }
+                comparisons.add(typedEqualAt(fields.get(field).type(), fieldSlots, layouts));
+            }
+            cases.add(allTrue(comparisons));
+        }
+        var tag = slots.getFirst();
+        var fieldsEqual = cases.size() == 1
+                ? cases.getFirst()
+                : new BoundExpression.SwitchValue(scalars.get(tag), cases, BuiltinType.BOOL, span);
+        // The fields are compared only when the tags are equal: compared as the left variant's, a slot of the right
+        // value of another variant may hold a collection of another type.
+        return new BoundExpression.Binary(
+                BoundBinaryOperator.BOOL_AND, comparisonAt(tag), fieldsEqual, BuiltinType.BOOL, span, span);
+    }
+
+    /// Returns `comparisons` combined with an eager `&`, all evaluated; `true` without any.
+    private BoundExpression allTrue(List<BoundExpression> comparisons) {
+        BoundExpression result = new BoundExpression.BooleanLiteral(true, span);
+        for (var index = 0; index < comparisons.size(); index++) {
+            result = index == 0
+                    ? comparisons.get(index)
+                    : new BoundExpression.Binary(
+                            BoundBinaryOperator.BOOL_EAGER_AND,
+                            result,
+                            comparisons.get(index),
+                            BuiltinType.BOOL,
+                            span,
+                            span);
+        }
+        return result;
     }
 
     /// Returns the comparison of the two values' scalars at `slot`.

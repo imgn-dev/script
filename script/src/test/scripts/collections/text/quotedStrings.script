@@ -1,0 +1,6 @@
+// A string element is written as a string literal would be: quoted, with '\', '"', '$', newlines, carriage
+// returns, tabs and NUL escaped, and every other control character written as a code escape.
+print(["plain", ""]); // expect: ["plain", ""]
+print(["say \"hi\"", "back\\slash", "\$5"]); // expect: ["say \"hi\"", "back\\slash", "\$5"]
+print(["a\nb", "c\rd", "e\tf", "g\0h"]); // expect: ["a\nb", "c\rd", "e\tf", "g\0h"]
+print(["\u{1}", "\u{1B}", "\u{7F}", "\u{E9}"]); // expect: ["\u{1}", "\u{1B}", "\u{7F}", "é"]

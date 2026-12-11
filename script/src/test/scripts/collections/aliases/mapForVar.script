@@ -1,0 +1,20 @@
+// In the body of 'for key, var value in map', removing from or clearing the map always traps: E0285. Storing under a
+// present key is a write; under a new key, an insertion checked at run time.
+var scores = ["a": 1, "b": 2];
+var groups: Map<string, List<i32>> = ["a": [1]];
+fn change(k: string) {
+    for key, var value in scores {
+        scores.remove(key); // expect error E0285: cannot change the length of 'scores' while a 'for var' loop iterates it
+        scores.clear(); // expect error E0285: cannot change the length of 'scores' while a 'for var' loop iterates it
+        scores = [:]; // expect error E0285: cannot assign 'scores' while a 'for var' loop iterates it
+        scores[key] = 3;
+        value += 1;
+    }
+    for var item in groups["a"] {
+        groups["a"].clear(); // expect error E0285: cannot change the length of 'groups["a"]' while a 'for var' loop iterates it
+        groups.remove("a"); // expect error E0285: cannot change the length of 'groups' while a 'for var' loop iterates it
+        groups[k].clear();
+        groups["b"].clear();
+        item += 1;
+    }
+}

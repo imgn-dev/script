@@ -1,0 +1,31 @@
+// 'Some' of a list owns it; a binding of the list is a value of its own, retained when the arm is chosen.
+// setup: function check as invariants.check
+var lists = [[1], [2, 3]];
+
+fn make() -> Option<List<i32>> {
+    return Some([4, 5, 6, 7, 8, 9]);
+}
+
+let maybe = Some([1]);
+invariants.check();
+print(match maybe { Some(l) => l.length, None => 0 }); // expect: 1
+print(match make() { Some(l) if l.length > 10 => 0, Some(l) if l.length > 5 => l[5], Some(l) => l.length, None => -1 }); // expect: 9
+invariants.check();
+match make() {
+    Some(l) if l.length > 5 => {},
+    Some(l) => { print(l.length); },
+    None => {},
+}
+invariants.check();
+if let Some(first) = lists.get(0) {
+    lists[0].add(2);
+    print(first.length); // expect: 1
+}
+invariants.check();
+print(lists[0].length); // expect: 2
+let y = if let Some(l) = make() { l } else { [] };
+print(y.length); // expect: 6
+var last = lists.removeLast();
+invariants.check();
+print(match last { Some(l) => l[1], None => 0 }); // expect: 3
+print(lists.length); // expect: 1

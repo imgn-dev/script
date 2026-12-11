@@ -2,9 +2,12 @@ package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.java.JavaField;
 import be.imgn.script.internal.java.JavaMethod;
+import be.imgn.script.internal.layout.ColumnKind;
 import be.imgn.script.internal.layout.ScalarKind;
+import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
+import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -38,6 +41,11 @@ public sealed interface BoundExpression {
     /// A compound value (milestone 4 design 1) built, taken apart or compared; lowering expands each into scalars
     /// (design 7.5).
     sealed interface Compound extends BoundExpression {}
+
+    /// An expression on arrays and lists (milestone 5 design 1.2, 1.3): a literal, an element read, a member call, or
+    /// the current value of the element place an assignment changes. Lowering takes each apart into column accesses
+    /// and the calls of the runtime of collections (design 5.1, 5.4).
+    sealed interface CollectionExpression extends BoundExpression {}
 
     /// A node that only lowering creates, for the code generator (milestone 4 design 7.4); the binder never does.
     sealed interface Lowered extends BoundExpression {}
@@ -347,7 +355,8 @@ public sealed interface BoundExpression {
     }
 
     /// `left == right`, or `left != right` when `negated`, on two values of one compound type: field by field, each
-    /// with its own type's `==`, every comparison evaluated (milestone 4 design 1.3).
+    /// with its own type's `==`, every comparison evaluated (milestone 4 design 1.3); or on two collections of one
+    /// type, element by element (milestone 5 design 1.6).
     record CompoundEquality(BoundExpression left, BoundExpression right, boolean negated, SourceSpan span)
             implements Compound {
 
@@ -374,9 +383,10 @@ public sealed interface BoundExpression {
     }
 
     /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
-    /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, or `null` for a nullable field
-    /// holding `null` and for a reference slot a variant does not use. Each use of a struct or sum type constant is
-    /// one, which lowering turns into a literal per scalar.
+    /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, an [EmptyCollection] for a
+    /// collection field holding `[]` (milestone 5 design 1.2), or `null` for a nullable field holding `null` and
+    /// for a reference slot a variant does not use. Each use of a struct or sum type constant is one, which
+    /// lowering turns into a literal per scalar, and the empty storage for an empty collection.
     ///
     /// @param scalars the values, unmodifiable
     record CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span) implements Compound {
@@ -390,15 +400,244 @@ public sealed interface BoundExpression {
             return new CompoundConstant(type, scalars, useSpan);
         }
 
-        /// Returns the literal of each scalar, in layout order: a `null` literal for `null`.
-        public List<Literal> literals() {
-            var literals = new ArrayList<Literal>();
+        /// Returns the value of each scalar, in layout order: a literal, a `null` literal for `null`, or an
+        /// empty collection.
+        public List<BoundExpression> values() {
+            var values = new ArrayList<BoundExpression>();
             for (var scalar : scalars) {
-                literals.add(scalar == null ? new NullLiteral(span) : ConstantFolder.literalOf(scalar, span));
+                values.add(
+                        switch (scalar) {
+                            case null -> new NullLiteral(span);
+                            case EmptyCollection empty -> empty.at(span);
+                            default -> ConstantFolder.literalOf(scalar, span);
+                        });
             }
-            return literals;
+            return values;
         }
     }
+
+    /// `[a, b, c]` (milestone 5 design 1.2): a new array or list holding the values of `elements`, evaluated in
+    /// written order, at least one.
+    ///
+    /// @param type the literal's type: the expected `Array` or `List` type, or a `List` of the first element's type
+    record ListLiteral(CollectionType type, List<BoundExpression> elements, SourceSpan span)
+            implements CollectionExpression {
+
+        public ListLiteral {
+            elements = List.copyOf(elements);
+        }
+    }
+
+    /// `[k1: v1, k2: v2]` (milestone 5 design 1.2): a new map holding the entries of `keys` and `values`, evaluated
+    /// in written order, each key before its value, at least one entry. A key written twice keeps the position of
+    /// its first entry and the value of its last, as successive insertions do.
+    ///
+    /// @param type the literal's type: the expected `Map` type, or a `Map` of the first key's and value's types
+    /// @param keys the keys, as many as the values
+    /// @param values the values
+    record MapLiteral(MapType type, List<BoundExpression> keys, List<BoundExpression> values, SourceSpan span)
+            implements CollectionExpression {
+
+        public MapLiteral {
+            keys = List.copyOf(keys);
+            values = List.copyOf(values);
+        }
+
+        /// Returns the keys and values in evaluation order: each key, then its value.
+        public List<BoundExpression> operands() {
+            var operands = new ArrayList<BoundExpression>();
+            for (var index = 0; index < keys.size(); index++) {
+                operands.add(keys.get(index));
+                operands.add(values.get(index));
+            }
+            return operands;
+        }
+    }
+
+    /// `Array.filled(length, value)` or `List.filled(length, value)` (milestone 5 design 1.2): a new array or list of
+    /// `length` copies of `value`, evaluated in that order; an `invalid argument` trap for a negative length, a
+    /// `collection too large` trap for one above the maximum (design 4.3).
+    ///
+    /// @param type the result's type: an `Array` for `Array.filled`, a `List` for `List.filled`
+    record FilledCollection(CollectionType type, BoundExpression length, BoundExpression value, SourceSpan span)
+            implements CollectionExpression {}
+
+    /// The text form of `collection`, an array, a list or a map whose elements have one (milestone 5 design 1.6), as
+    /// `print`, `string(...)` and interpolation give it: a `string`. Its element texts come from the unit's helper
+    /// `$text$n`, which calls the `toString` of struct and sum-type elements, so it may run script code
+    /// (design 5.3).
+    record CollectionText(BoundExpression collection, SourceSpan span) implements CollectionExpression {
+
+        @Override
+        public Type type() {
+            return BuiltinType.STRING;
+        }
+
+        /// Returns the type of the collection whose text form this is.
+        public CollectionType collectionType() {
+            return (CollectionType) collection.type();
+        }
+    }
+
+    /// `[]` with an expected type (milestone 5 design 1.2): the installation's immortal empty storage of the element
+    /// type, which never allocates. It is a constant expression, and the folded value of a constant of a collection
+    /// type.
+    record EmptyCollection(CollectionType type, SourceSpan span) implements CollectionExpression {
+
+        /// Returns this value used at `useSpan`.
+        public EmptyCollection at(SourceSpan useSpan) {
+            return new EmptyCollection(type, useSpan);
+        }
+    }
+
+    /// `collection[index]` (milestone 5 design 1.3): element `index` of an array or a list, or an `index out of
+    /// bounds` trap; for a map, the value of the key `index`, or a `key not found` trap.
+    record ElementRead(BoundExpression collection, BoundExpression index, SourceSpan span)
+            implements CollectionExpression {
+
+        @Override
+        public Type type() {
+            return ((CollectionType) collection.type()).elementType();
+        }
+    }
+
+    /// A member of an array or a list that does not change it (milestone 5 design 1.3): `length`, `get(i)`, `toList()`
+    /// or `toArray()`.
+    ///
+    /// @param member the member
+    /// @param receiver the collection
+    /// @param arguments its arguments after the receiver, in written order
+    /// @param type the member's result type
+    record CollectionCall(
+            CollectionMember member,
+            BoundExpression receiver,
+            List<BoundExpression> arguments,
+            Type type,
+            SourceSpan span)
+            implements CollectionExpression {
+
+        public CollectionCall {
+            arguments = List.copyOf(arguments);
+        }
+    }
+
+    /// A method that changes a collection (milestone 5 design 1.3, 1.4): `add(v)`, `insert(i, v)`, `removeAt(i)`,
+    /// `swapRemove(i)`, `removeLast()` or `clear()`, on the collection at `place`, which is resolved for the change
+    /// after its indices and the arguments are evaluated.
+    ///
+    /// @param member the method
+    /// @param place the collection the method changes
+    /// @param arguments its arguments, in written order
+    /// @param type the method's result type
+    record CollectionChange(
+            CollectionMember member, ElementPlace place, List<BoundExpression> arguments, Type type, SourceSpan span)
+            implements CollectionExpression {
+
+        public CollectionChange {
+            arguments = List.copyOf(arguments);
+        }
+    }
+
+    /// The current value of the place that the enclosing [BoundStatement.ElementStore] stores into, as a compound
+    /// assignment reads it (milestone 5 design 1.4, step 2): read once, through the indices the place's path
+    /// evaluated, before the assigned value is evaluated. It stands only in the value of an element store.
+    record PlaceValue(Type type, SourceSpan span) implements CollectionExpression {}
+
+    /// A call of a member of the runtime of collections that generated code calls (milestone 5 design 8.2), which
+    /// only lowering creates: a storage's method, a counting operation, a method of the VM's pin stack, or the
+    /// test-only borrow checker. The operands are pushed in order, after the VM's pin stack when `onPinStack`; an
+    /// instance method's receiver is the first operand otherwise.
+    ///
+    /// @param member the member called
+    /// @param operands its operands, evaluated in order: literals, reads of locals, column reads, and runtime calls
+    ///     whose own operands are such, none of which runs script code
+    /// @param onPinStack whether the member is a method of the pin stack, its receiver
+    /// @param type the result's type: a collection type for a storage, `i32`, `bool`, or `()` for none
+    record RuntimeCall(
+            RuntimeMember member, List<BoundExpression> operands, boolean onPinStack, Type type, SourceSpan span)
+            implements Lowered {
+
+        public RuntimeCall {
+            operands = List.copyOf(operands);
+        }
+    }
+
+    /// A call of a helper of the collection type `collectionType` (milestone 5 design 5.3), a private static method of
+    /// the unit, which only lowering creates. Only `$text$n` may run script code: a `toString` of its elements.
+    ///
+    /// @param helper which helper
+    /// @param collectionType the collection type: a map type for `$find$n` and `$slot$n`
+    /// @param operands for `$find$n` and `$slot$n`, the map's storage, then the key's scalars in layout order,
+    ///     literals or reads of locals; for `$equals$n`, the two storages; for `$text$n`, the storage
+    record HelperCall(
+            CollectionHelper helper, CollectionType collectionType, List<BoundExpression> operands, SourceSpan span)
+            implements Lowered {
+
+        public HelperCall {
+            operands = List.copyOf(operands);
+        }
+
+        @Override
+        public Type type() {
+            return switch (helper) {
+                case FIND, SLOT -> BuiltinType.I32;
+                case EQUALS -> BuiltinType.BOOL;
+                case TEXT -> BuiltinType.STRING;
+            };
+        }
+    }
+
+    /// The helpers of a collection type (milestone 5 design 5.3).
+    enum CollectionHelper {
+        /// `$find$n` of a map type: the entry of a key, or `-1`.
+        FIND,
+        /// `$slot$n` of a map type: the entry of a key, or `-1 - entry` of an entry reserved for it.
+        SLOT,
+        /// `$equals$n`: whether two collections are equal (design 1.6).
+        EQUALS,
+        /// `$text$n`: the text form of a collection (design 1.6).
+        TEXT
+    }
+
+    /// The installation's immortal empty storage of the shape `descriptor` (milestone 5 design 2.4, 8.4), the value
+    /// of an empty literal, which only lowering creates.
+    ///
+    /// @param descriptor the shape descriptor of the element type (`ColumnLayout`)
+    /// @param type the collection type
+    record EmptyStorage(String descriptor, Type type, SourceSpan span) implements Lowered {}
+
+    /// A new storage of the shape `descriptor` with `length` neutral elements (milestone 5 design 2.5), held once:
+    /// the owned value of a literal or of `filled`, which only lowering creates.
+    ///
+    /// @param descriptor the shape descriptor of the element type (`ColumnLayout`)
+    /// @param length the number of elements, a literal or a read of a local
+    /// @param type the collection type
+    record NewStorage(String descriptor, BoundExpression length, Type type, SourceSpan span) implements Lowered {}
+
+    /// Reads one scalar of element `index` of the storage `storage` (milestone 5 design 5.1), which only lowering
+    /// creates: the column is fetched by its accessor, then indexed; a tag is read with its sign masked,
+    /// a reference cast to the class of `type`.
+    ///
+    /// @param storage a read of the local holding the storage
+    /// @param column the column of the scalar
+    /// @param index the index, a literal or a read of a local
+    /// @param checksIndex whether the index comes from the script, and is checked against the length first
+    ///     (`index out of bounds`); otherwise it was checked already
+    /// @param type the scalar's type
+    record ColumnRead(
+            BoundExpression storage,
+            ColumnAccess column,
+            BoundExpression index,
+            boolean checksIndex,
+            Type type,
+            SourceSpan span)
+            implements Lowered {}
+
+    /// A column of a storage: its kind and its number among the columns of that kind (milestone 5 design 4.1).
+    ///
+    /// @param kind the column's kind
+    /// @param number its number within its kind
+    record ColumnAccess(ColumnKind kind, int number) {}
 
     /// Reads return register `index` of kind `kind` (milestone 4 design 7.4), right after the call of a function
     /// whose result has more than one scalar: a reference register is taken, which clears it, and its value cast to
@@ -491,6 +730,19 @@ public sealed interface BoundExpression {
     /// @param path the variable's path, such as `character.current.MOD`
     /// @param signature its signature when the module was compiled, which gives its type
     record GlobalVariableRead(String path, VariableSignature signature, SourceSpan span) implements BoundExpression {
+
+        @Override
+        public Type type() {
+            return signature.type();
+        }
+    }
+
+    /// Reads the VM's storage of a host array (milestone 5 design 6.3): an `Array<T>` global that the VM holds,
+    /// always pinned, whose elements are places but which cannot be assigned.
+    ///
+    /// @param path the host array's path, such as `particles`
+    /// @param signature its signature, an engine definition, which gives its type
+    record HostArrayRead(String path, HostArraySignature signature, SourceSpan span) implements BoundExpression {
 
         @Override
         public Type type() {

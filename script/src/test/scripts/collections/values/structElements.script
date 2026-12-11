@@ -1,0 +1,18 @@
+// A list of structs stores each field in a column of its own; a field of an element is read and written in place.
+// setup: function check as invariants.check
+struct Point { x: i32, y: f32, visible: bool }
+
+var points = [Point { x: 1, y: 1.5, visible: true }, Point { x: 2, y: 2.5, visible: false }];
+points[1].x = 20;
+points[0].y += 1.0;
+points.add(Point { x: 3, y: 0.0, visible: true });
+invariants.check();
+let second = points[1];
+print(second.x); // expect: 20
+print(points[0].y); // expect: 2.5
+print(points[2].visible); // expect: true
+points[2] = Point { x: 30, y: 3.5, visible: false };
+print(points[2].x + points.length); // expect: 33
+print(match points.get(0) { Some(p) => p.x, None => 0 }); // expect: 1
+print(match points.removeLast() { Some(p) => p.y, None => 0.0 }); // expect: 3.5
+print(points.length); // expect: 2

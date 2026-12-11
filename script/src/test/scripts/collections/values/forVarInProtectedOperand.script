@@ -1,0 +1,30 @@
+// A 'for var' in a later operand changes its local, so the earlier read of it is protected: the call sees the old
+// element. A loop without 'var' whose body runs a 'for var' over its local iterates the old value too.
+// setup: function check as invariants.check
+fn show(values: List<i32>, n: i32) -> i32 {
+    print(values[0]);
+    return n;
+}
+
+fn run() {
+    var v: List<List<i32>> = [[1], [2]];
+    print(show(v[0], { for var x in v[0] { x = 5; } 0 }));
+    print(v[0][0]);
+    invariants.check();
+    for row in v {
+        for var x in v { // expect warning W0007: the loop iterates the value 'v' had when it began, and its body changes 'v': write 'for var' to change elements in place
+            x = [row[0] + 1];
+        }
+        print(row[0]);
+    }
+    print("${v[0][0]} ${v[1][0]}");
+    invariants.check();
+}
+
+run();
+// expect: 1
+// expect: 0
+// expect: 5
+// expect: 5
+// expect: 2
+// expect: 3 3

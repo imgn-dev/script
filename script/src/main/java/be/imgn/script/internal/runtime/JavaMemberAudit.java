@@ -119,9 +119,13 @@ final class JavaMemberAudit {
         }
     }
 
-    /// Checks that an exception handler catches `java/lang/Exception`.
+    /// Checks that an exception handler catches `java/lang/Exception`, or `java/lang/StackOverflowError`, whose
+    /// handler's code [OverflowHandlerAudit] checks.
     void auditCatch(ExceptionCatch handler) {
         var catchType = handler.catchType();
+        if (OverflowHandlerAudit.catchesOverflow(handler)) {
+            return;
+        }
         if (catchType.isEmpty() || !catchType.get().asSymbol().equals(CompilerRuntime.EXCEPTION)) {
             var caught = catchType.map(type -> type.asInternalName()).orElse("any");
             violations.add("exception handler not allowed: it catches " + caught);

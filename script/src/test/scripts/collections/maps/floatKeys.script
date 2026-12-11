@@ -1,0 +1,13 @@
+// 'f32' keys follow the identity rule: every NaN is the same key, and '0.0' and '-0.0' are different keys.
+// setup: function check as invariants.check
+var weights: Map<f32, string> = [:];
+weights[f32.nan] = "nan";
+weights[0.0] = "zero";
+weights[-0.0] = "negative zero";
+weights[0.0 / 0.0] = "another nan";
+print(weights.length); // expect: 3
+print(weights[f32.nan]); // expect: another nan
+print(weights[0.0]); // expect: zero
+print(weights[-0.0]); // expect: negative zero
+print(weights.contains(1.5)); // expect: false
+invariants.check();

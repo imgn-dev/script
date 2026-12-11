@@ -1,0 +1,48 @@
+// 'insert', 'removeAt', 'swapRemove', 'clear', 'toArray', 'toList' and 'filled' on every kind of element: scalars,
+// structs, sum types, options and lists, with the columns of each element moved together.
+// setup: function check as invariants.check
+struct Unit { name: string, hp: i32, alive: bool, items: List<i32> }
+enum Shape { Point, Circle(f32), Bag(List<string>) }
+
+var floats = [1.5, 2.5];
+floats.insert(1, 2.0);
+print("${floats.removeAt(0)} ${floats.swapRemove(0)} ${floats[0]}"); // expect: 1.5 2.0 2.5
+var flags = Array.filled(2, false).toList();
+flags.insert(0, true);
+print("${flags.removeAt(0)} ${flags.length}"); // expect: true 2
+var maybe: List<Option<string>> = List.filled(2, None);
+maybe.insert(1, Some("x"));
+maybe.insert(0, None);
+print(maybe.length); // expect: 4
+maybe.removeAt(0);
+print(match maybe.swapRemove(1) { Some(s) => s, None => "none" }); // expect: x
+print(match maybe.removeAt(1) { Some(s) => s, None => "none" }); // expect: none
+var units = [Unit { name: "a", hp: 1, alive: true, items: [1] }];
+units.insert(0, Unit { name: "b", hp: 2, alive: false, items: [2, 3] });
+units.insert(2, Unit { name: "c", hp: 3, alive: true, items: [] });
+invariants.check();
+let removed = units.removeAt(1);
+let swapped = units.swapRemove(0);
+invariants.check();
+print("${removed.name} ${removed.items.length} ${swapped.name} ${swapped.hp} ${swapped.alive}"); // expect: a 1 b 2 false
+print("${units.length} ${units[0].name} ${units[0].items.length}"); // expect: 1 c 0
+var shapes = [Shape.Point, Shape.Bag(["s"]), Shape.Circle(2.0)];
+shapes.insert(1, Shape.Bag(["t", "u"]));
+let taken = shapes.removeAt(2);
+invariants.check();
+print(match taken { Shape.Bag(words) => words[0], _ => "other" }); // expect: s
+print(match shapes.swapRemove(0) { Shape.Point => "point", _ => "other" }); // expect: point
+print(match shapes[0] { Shape.Circle(r) => r, _ => 0.0 }); // expect: 2.0
+var rows = [[1], [2, 3]];
+let row = rows.removeAt(0);
+rows.insert(0, row);
+rows.insert(0, row);
+rows[0].add(4);
+invariants.check();
+print("${rows[0].length} ${rows[1].length} ${rows.swapRemove(2).length}"); // expect: 2 1 2
+let frozen = rows.toArray();
+rows.clear();
+units.clear();
+shapes.clear();
+invariants.check();
+print("${frozen.length} ${frozen[0][1]} ${rows.length} ${units.length} ${shapes.length}"); // expect: 2 4 0 0 0

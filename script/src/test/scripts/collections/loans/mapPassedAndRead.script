@@ -1,0 +1,19 @@
+// A pinned map passed to a function is lent, not copied: the callee reads it and iterates it, and sees the writes
+// the alias made before the call.
+// setup: function check as invariants.check
+var scores = ["a": 1, "b": 2];
+
+fn total(values: Map<string, i32>) -> i32 {
+    var sum = 0;
+    for _, value in values {
+        sum += value;
+    }
+    invariants.check();
+    return sum + values["a"];
+}
+
+for key, var score in scores {
+    score += total(scores);
+}
+print("${scores["a"]} ${scores["b"]}"); // expect: 5 14
+invariants.check();

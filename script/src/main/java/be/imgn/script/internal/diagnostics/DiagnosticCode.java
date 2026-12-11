@@ -37,6 +37,7 @@ public enum DiagnosticCode {
     SELF_MISPLACED("E0113", "'self' can only be the first parameter of a method or a parameter of an operator"),
     TYPE_WITHOUT_MEMBERS("E0114", "'%s' needs at least one %s"),
     CONSTRUCTION_IN_HEAD("E0115", "a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses"),
+    LITERAL_FORMS_MIXED("E0116", "a literal cannot mix list elements and map entries"),
 
     // Semantic errors: E02xx.
     UNKNOWN_NAME("E0201", "unknown name '%s'"),
@@ -54,7 +55,7 @@ public enum DiagnosticCode {
     NO_VALUE("E0213", "this expression produces no value"),
     ALREADY_DEFINED("E0214", "'%s' is already defined in this scope"),
     BUILT_IN_NAME_REDEFINED("E0215", "'%s' is a built-in name and cannot be redefined"),
-    NOT_ASSIGNABLE("E0216", "cannot assign to '%s' because %s"),
+    NOT_ASSIGNABLE("E0216", "cannot %s '%s' because %s"),
     NOT_IN_LOOP("E0217", "'%s' can only be used inside a loop"),
     JUMP_LEAVES_VALUE("E0218", "'%s' cannot leave a block that is used as a value"),
     RETURN_OUTSIDE_FUNCTION("E0219", "'return' can only be used inside a function"),
@@ -63,7 +64,7 @@ public enum DiagnosticCode {
     MISSING_RETURN("E0222", "function '%s' must return a value of type '%s' on every path"),
     TRAILING_EXPRESSION_INSTEAD_OF_RETURN("E0223", "use 'return' to return a value from a function"),
     USED_BEFORE_DECLARATION("E0225", "'%s' is used before its declaration"),
-    NOT_CONSTANT("E0226", "the %s '%s' is not a constant expression"),
+    NOT_CONSTANT("E0226", "the %s '%s' is not a constant expression%s"),
     RANGE_OUTSIDE_FOR("E0227", "a range can only be used in a 'for' loop"),
     NOT_ITERABLE("E0228", "cannot iterate over a value of type '%s'"),
     UNKNOWN_TYPE("E0229", "unknown type '%s'"),
@@ -119,16 +120,33 @@ public enum DiagnosticCode {
     TYPE_ARGUMENT_COUNT("E0277", "'%s' takes %s, found %d"),
     WRONG_CONSTRUCTOR_FORM("E0278", "%s; write '%s'"),
     NOT_RETURNABLE_TO_HOST("E0279", "a value of type '%s' cannot be returned to the host"),
-    EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument"),
+    EMPTY_TYPE_MISPLACED("E0280", "'()' can only be a type argument of 'Option' or 'Result'"),
     CONSTANT_CYCLE("E0281", "'%s' depends on itself through %s"),
     NEVER_TYPE_NOT_INFERRED(
             "E0282", "the type of '%s' cannot be inferred: its initialiser never completes; write the variable's type"),
+    INVALID_MAP_KEY(
+            "E0283",
+            "'%s' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only"
+                    + " of those"),
+    CHANGE_NEEDS_PLACE("E0284", "%s, so it needs a variable or field that can be assigned"),
+    CHANGED_DURING_FOR_VAR("E0285", "cannot %s '%s' while a 'for var' loop iterates it"),
+    HOST_ARRAY_ASSIGNED("E0286", "'%s' is a host array: its elements can be changed, but not the array itself"),
+    WRONG_LOOP_VARIABLES("E0287", "%s"),
+    NOT_INDEXABLE("E0288", "cannot index a value of type '%s'"),
+    ALIAS_WRITTEN_AFTER_READ(
+            "E0289",
+            "'%s' is written in an operand after '%s', which its loop iterates, was read: compute that operand in a "
+                    + "'let' first"),
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),
     UNREACHABLE_PATTERN("W0004", "unreachable pattern"),
     BINDING_LOOKS_LIKE_CONSTANT("W0005", "'%s' binds a new name here; %s"),
-    UNREAD_RESULT("W0006", "'%s' holds a Result that is never read; its error is ignored");
+    UNREAD_RESULT("W0006", "'%s' holds a Result that is never read; its error is ignored"),
+    SNAPSHOT_LOOP_CHANGED(
+            "W0007",
+            "the loop iterates the value '%s' had when it began, and its body changes '%s': "
+                    + "write 'for var' to change elements in place");
 
     private final String code;
     private final String messageTemplate;

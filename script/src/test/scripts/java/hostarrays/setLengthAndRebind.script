@@ -1,0 +1,21 @@
+// Outside loops and loans, the host sets the length of a host array and binds other arrays to it, from a host
+// function a script calls: the script sees the new length at once, and after a rebind, which keeps the elements,
+// the host's writes go to the new arrays.
+// setup: hostarray particles: Particle = [((1.0, 0.0, 0.0), (0.0, 0.0, 0.0), true), ((2.0, 0.0, 0.0), (0.0, 0.0, 0.0), true)]
+// setup: function hostArrays.setLength
+// setup: function hostArrays.rebind
+// setup: function hostArrays.setX
+hostArrays.setLength(1);
+print(particles.length); // expect: 1
+var count = 0;
+for p in particles {
+    count += 1;
+}
+print(count); // expect: 1
+hostArrays.setLength(2);
+hostArrays.rebind();
+print("${particles.length} ${particles[1].position.x}"); // expect: 2 2.0
+hostArrays.setX(1, 4.0);
+print(particles[1].position.x); // expect: 4.0
+hostArrays.setLength(0);
+print(particles.length); // expect: 0

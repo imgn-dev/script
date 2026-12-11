@@ -1,0 +1,5 @@
+// A 'string?' element that is 'null' is written 'null', unquoted; the others are quoted.
+let names: List<string?> = ["a", null];
+print(names); // expect: ["a", null]
+let byName: Map<string?, i32> = [null: 1, "null": 2];
+print(byName); // expect: [null: 1, "null": 2]

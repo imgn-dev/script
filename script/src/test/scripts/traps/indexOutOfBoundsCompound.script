@@ -1,0 +1,3 @@
+// A compound assignment past the end traps before it reads.
+var values: List<f32> = [];
+values[0] += 1.0; // expect trap: index out of bounds

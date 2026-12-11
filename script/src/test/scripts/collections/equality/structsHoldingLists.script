@@ -1,0 +1,21 @@
+// Structs, sum types, `Option`s and `Result`s holding collections compare them as fields, element by element. A
+// variant's slot is compared with that variant's own collection type, even when variants of different collection
+// types share the slot.
+struct Bag { items: List<i32>, label: string }
+enum Holder { Ints(List<i32>), Words(List<string>), Empty }
+let bag = Bag { items: [1, 2], label: "b" };
+print(bag == Bag { items: [1, 2], label: "b" }); // expect: true
+print(bag != Bag { items: [1], label: "b" }); // expect: true
+print(Holder.Words(["a"]) == Holder.Words(["a"])); // expect: true
+print(Holder.Words(["a"]) == Holder.Words(["b"])); // expect: false
+print(Holder.Ints([1]) == Holder.Words(["a"])); // expect: false
+print(Holder.Empty == Holder.Empty); // expect: true
+let some: Option<List<i32>> = Some([1]);
+print(some == Some([1])); // expect: true
+print(some == None); // expect: false
+let result: Result<Array<i32>, string> = Err("no");
+print(result == Err("no")); // expect: true
+struct Shelf { bags: List<Bag>, kept: Option<Holder> }
+let shelf = Shelf { bags: [bag], kept: Some(Holder.Ints([3])) };
+print(shelf == Shelf { bags: [bag], kept: Some(Holder.Ints([3])) }); // expect: true
+print(shelf == Shelf { bags: [bag], kept: Some(Holder.Ints([4])) }); // expect: false

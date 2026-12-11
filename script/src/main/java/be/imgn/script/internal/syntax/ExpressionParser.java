@@ -10,8 +10,12 @@ import be.imgn.script.internal.syntax.Expression.CallExpression;
 import be.imgn.script.internal.syntax.Expression.ConstructionExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.FloatLiteral;
+import be.imgn.script.internal.syntax.Expression.IndexExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
+import be.imgn.script.internal.syntax.Expression.ListLiteral;
+import be.imgn.script.internal.syntax.Expression.MapEntry;
+import be.imgn.script.internal.syntax.Expression.MapLiteral;
 import be.imgn.script.internal.syntax.Expression.MemberAccess;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
 import be.imgn.script.internal.syntax.Expression.NewExpression;
@@ -180,10 +184,13 @@ final class ExpressionParser {
         return expression;
     }
 
-    /// Returns whether the current token continues `expression` with a postfix operator: a call, a member access, or
-    /// the `{` of a construction after a path.
+    /// Returns whether the current token continues `expression` with a postfix operator: a call, a member access, an
+    /// index (milestone 5 design 1.3), or the `{` of a construction after a path.
     private boolean atPostfixOperator(Expression expression) {
-        return tokens.at(TokenKind.LEFT_PARENTHESIS) || tokens.at(TokenKind.DOT) || startsConstruction(expression);
+        return tokens.at(TokenKind.LEFT_PARENTHESIS)
+                || tokens.at(TokenKind.DOT)
+                || tokens.at(TokenKind.LEFT_BRACKET)
+                || startsConstruction(expression);
     }
 
     /// Returns whether a `{` after `expression` starts a construction (milestone 4 design 1.2): it follows a path,
@@ -206,6 +213,9 @@ final class ExpressionParser {
     private Expression parsePostfix(Expression expression) {
         if (tokens.at(TokenKind.DOT)) {
             return parseMemberAccess(expression);
+        }
+        if (tokens.at(TokenKind.LEFT_BRACKET)) {
+            return parseIndex(expression);
         }
         if (tokens.at(TokenKind.LEFT_BRACE)) {
             return tokens.inCondition() ? parseConstructionInHead(expression) : parseConstruction(expression);
@@ -326,6 +336,78 @@ final class ExpressionParser {
                 receiver, name.text(), name.span(), receiver.span().to(name.span()));
     }
 
+    /// Parses `[index]` after `receiver`, from its `[`, where the parser stands. The index is a whole expression, so a
+    /// block or `if` inside it is not a condition's.
+    private Expression parseIndex(Expression receiver) {
+        tokens.advance();
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            var index = parseBinary(LOWEST_PRECEDENCE);
+            var closing = tokens.expect(TokenKind.RIGHT_BRACKET);
+            return new IndexExpression(receiver, index, receiver.span().to(closing.span()));
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
+    /// Parses a list or a map literal (milestone 5 design 1.2), from its `[`, where the parser stands: `[:]`, or items
+    /// separated by `,`, with an optional trailing comma, then `]`. An item is an element or an entry `key: value`;
+    /// a literal whose first item is an entry is a map literal, and an item of the other form is E0116, left out. A
+    /// literal is a primary expression: `[` cannot start a block, so it needs no parentheses in a head.
+    private Expression parseCollectionLiteral() {
+        var opening = tokens.advance();
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            if (tokens.at(TokenKind.COLON)) {
+                tokens.advance();
+                var closing = tokens.expect(TokenKind.RIGHT_BRACKET);
+                return new MapLiteral(List.of(), opening.span().to(closing.span()));
+            }
+            var elements = new ArrayList<Expression>();
+            var entries = new ArrayList<MapEntry>();
+            var isMap = false;
+            var first = true;
+            while (!tokens.at(TokenKind.RIGHT_BRACKET) && !tokens.statementHasError()) {
+                var entry = parseItem(elements, entries, first || !isMap, first || isMap);
+                isMap = first ? entry : isMap;
+                first = false;
+                if (!tokens.at(TokenKind.COMMA)) {
+                    break;
+                }
+                tokens.advance();
+            }
+            var closing = tokens.expect(TokenKind.RIGHT_BRACKET);
+            var span = opening.span().to(closing.span());
+            return isMap ? new MapLiteral(entries, span) : new ListLiteral(elements, span);
+        } finally {
+            tokens.setInCondition(wasInCondition);
+        }
+    }
+
+    /// Parses an item of a collection literal: an element, added to `elements` if `elementsAllowed`, or an
+    /// entry, added to `entries` if `entriesAllowed`; an item of a form not allowed is E0116. Returns whether
+    /// it is an entry.
+    private boolean parseItem(
+            List<Expression> elements, List<MapEntry> entries, boolean elementsAllowed, boolean entriesAllowed) {
+        var item = parseBinary(LOWEST_PRECEDENCE);
+        if (!tokens.at(TokenKind.COLON)) {
+            if (elementsAllowed) {
+                elements.add(item);
+            } else {
+                tokens.report(DiagnosticCode.LITERAL_FORMS_MIXED, item.span());
+            }
+            return false;
+        }
+        tokens.advance();
+        var value = parseBinary(LOWEST_PRECEDENCE);
+        if (entriesAllowed) {
+            entries.add(new MapEntry(item, value));
+        } else {
+            tokens.report(DiagnosticCode.LITERAL_FORMS_MIXED, item.span().to(value.span()));
+        }
+        return true;
+    }
+
     private Expression parseCallArguments(Expression callee) {
         tokens.advance();
         var arguments = new ArrayList<Expression>();
@@ -379,6 +461,7 @@ final class ExpressionParser {
             case IF_KEYWORD -> statements.parseIf();
             case MATCH_KEYWORD -> statements.parseMatch();
             case NEW_KEYWORD -> parseNew();
+            case LEFT_BRACKET -> parseCollectionLiteral();
             default -> parseLiteral();
         };
     }

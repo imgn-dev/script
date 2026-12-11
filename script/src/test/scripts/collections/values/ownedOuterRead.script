@@ -1,0 +1,50 @@
+// An element read from an owned collection is retained before the collection is released, and a later change of
+// the element's source copies (design 3.3's 'snapshot()[0]' and its variants, 'get' included).
+// setup: function check as invariants.check
+var xs = [[1]];
+var a = [[1, 2]];
+var b = [[3]];
+var g = [5];
+
+fn snapshot() -> List<List<i32>> {
+    return xs;
+}
+
+fn grow() -> i32 {
+    xs[0].add(2);
+    return 0;
+}
+
+fn show(values: List<i32>, n: i32) -> i32 {
+    invariants.check();
+    return values.length + n;
+}
+
+fn make() -> List<List<List<i32>>> {
+    return [[g, [1]]];
+}
+
+fn growG() -> i32 {
+    g.add(9);
+    return 0;
+}
+
+fn pick(c: bool) -> List<i32> {
+    return (if c { a } else { b })[0];
+}
+
+print(show(snapshot()[0], grow())); // expect: 1
+print(xs[0].length); // expect: 2
+print(show(pick(true), growG())); // expect: 2
+print(show({ let t = make(); t }[0][0], growG())); // expect: 2
+print(show(make()[0][0], growG())); // expect: 3
+let mid = make()[0];
+invariants.check();
+g.add(9);
+print(mid[0].length); // expect: 4
+print(g.length); // expect: 5
+invariants.check();
+print(match make()[0][1] { inner if growG() == 0 && inner.length > 5 => 0, inner => inner.length }); // expect: 1
+print(show(match snapshot().get(0) { Some(l) => l, None => [] }, grow())); // expect: 2
+print(xs[0].length); // expect: 3
+invariants.check();

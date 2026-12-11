@@ -4,8 +4,12 @@ import static java.lang.constant.ConstantDescs.CD_float;
 import static java.lang.constant.ConstantDescs.CD_int;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.Source;
+import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
+import be.imgn.script.internal.vm.GlobalScope;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
@@ -15,7 +19,7 @@ import org.junit.jupiter.api.Test;
 
 /// [RegisterDiscipline] on hand-made classes: a callee `make()I` that writes the `float` register 0 and returns, and a
 /// caller written for each case, which may also call `VectorMath`. The registers object is pushed as `null`: the
-/// classes are only checked, never run.
+/// classes are only checked, never run. Last, the classes the compiler emits for collection code.
 class RegisterDisciplineTest {
 
     private static final ClassDesc CLASS = ClassDesc.of("script.registers");
@@ -126,6 +130,83 @@ class RegisterDisciplineTest {
         assertThat(violations).contains("method make: INVOKESTATIC runs between a register write and the return");
     }
 
+    /// A release of a counted reference (milestone 5 design 5.4 rule 4) is a call like any other: placed between a
+    /// call and the reads of its registers, it breaks the discipline.
+    @Test
+    void aReleaseBetweenACallAndItsReadsBreaksTheDiscipline() {
+        var violations = RegisterDiscipline.violations(classWithCaller(code -> {
+            callMake(code);
+            code.istore(0);
+            code.aconst_null();
+            invokeStatic(code, CompilerRuntime.COLUMN_STORAGE_RELEASE);
+            code.astore(1);
+            readFloatRegister(code);
+            code.freturn();
+        }));
+
+        assertThat(violations)
+                .contains("method caller: the call of make is followed by INVOKESTATIC before the reads of all its"
+                        + " registers");
+    }
+
+    /// An exit unwinds the pin stack (milestone 5 design 3.2) before the return registers are written, never between
+    /// a register write and the return.
+    @Test
+    void anUnwindingBetweenAWriteAndTheReturnBreaksTheDiscipline() {
+        var violations = RegisterDiscipline.violations(ClassFile.of().build(CLASS, classBuilder -> {
+            classBuilder.withMethodBody("make", MAKE_TYPE, ClassFile.ACC_STATIC, code -> {
+                writeFloatRegister(code);
+                code.aconst_null();
+                code.iconst_0();
+                invoke(code, CompilerRuntime.PIN_STACK_UNWIND_TO);
+                code.iconst_1();
+                code.ireturn();
+            });
+        }));
+
+        assertThat(violations).contains("method make: INVOKEVIRTUAL runs between a register write and the return");
+    }
+
+    /// The code of collections keeps the discipline, with the borrow checker on: structs returned from inside a
+    /// `for var`, a protected loop and a nested loop, with counted locals released and the pin stack unwound before
+    /// the registers are written; struct results passed as arguments beside a protected collection; and a struct
+    /// holding a list returned, read from a list and matched.
+    @Test
+    void theCodeOfCollectionsKeepsTheDiscipline() {
+        var text = """
+                struct Hit { at: i32, by: f32 }
+                struct Bag { items: List<i32>, weight: f32 }
+                var cells = [1, 2, 3];
+                var bags = [Bag { items: [1], weight: 0.5 }];
+                fn grow() -> i32 { cells.add(1); return 0; }
+                fn first(limit: i32) -> Hit {
+                    let local = [Hit { at: 1, by: 0.5 }];
+                    for var cell in cells {
+                        for other in cells { if other > limit { return Hit { at: cell + other, by: 1.0 }; } }
+                        cell += 1;
+                    }
+                    for hit in local { if hit.at == limit { return hit; } }
+                    return Hit { at: cells.length + grow(), by: 0.0 };
+                }
+                fn both(a: Hit, items: List<i32>, b: Hit) -> f32 { return a.by + b.by + f32(items.length); }
+                fn bag(i: i32) -> Bag {
+                    let found = match bags.get(i) { Some(b) => b, None => Bag { items: [], weight: 0.0 } };
+                    return found;
+                }
+                print(both(first(1), cells, first(2)) + bag(0).weight + f32(bag(1).items.length));
+                """;
+        var result = Compiler.compile(
+                Source.of("registers.script", text),
+                "registers",
+                GlobalScope.EMPTY,
+                CompilerSettings.PRODUCTION.withBorrowChecks());
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+
+        for (var compiled : result.classes()) {
+            assertThat(RegisterDiscipline.violations(compiled.classBytes())).isEmpty();
+        }
+    }
+
     /// Returns a class with the callee `make` and a method `caller` whose code `callerCode` writes.
     private static byte[] classWithCaller(Consumer<CodeBuilder> callerCode) {
         return ClassFile.of().build(CLASS, classBuilder -> {
@@ -168,5 +249,9 @@ class RegisterDisciplineTest {
 
     private static void invoke(CodeBuilder code, RuntimeMember accessor) {
         code.invokevirtual(accessor.owner(), accessor.name(), accessor.type());
+    }
+
+    private static void invokeStatic(CodeBuilder code, RuntimeMember member) {
+        code.invokestatic(member.owner(), member.name(), member.type());
     }
 }

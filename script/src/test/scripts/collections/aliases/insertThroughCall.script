@@ -1,0 +1,12 @@
+// 'insert' on a pinned list that no diagnostic can see traps at run time, in the function that calls it. The runner
+// checks that the counts and the pin stack are exact after the trap.
+var list = [1, 2];
+
+fn change() {
+    list.insert(0, 3); // expect trap: collection modified during iteration
+}
+
+for var e in list {
+    e += 1;
+    change();
+}

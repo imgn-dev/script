@@ -57,6 +57,14 @@ public final class DiagnosticBag {
         }
     }
 
+    /// Reports as [#report] does, unless the same diagnostic was reported at the same place already: a warning that
+    /// several enclosing constructs find, such as W0007 for nested loops over the same collection.
+    public void reportOnce(DiagnosticCode code, SourceSpan span, Object... messageArguments) {
+        if (!reports.contains(new Report(code, span, List.of(messageArguments)))) {
+            report(code, span, messageArguments);
+        }
+    }
+
     public boolean hasErrors() {
         return errorCount > 0;
     }

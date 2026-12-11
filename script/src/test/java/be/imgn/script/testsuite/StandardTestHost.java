@@ -5,12 +5,14 @@ import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.SandboxAudit;
+import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.TextForms;
 import java.lang.reflect.RecordComponent;
@@ -29,8 +31,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the engine's
 /// Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before it is
-/// installed. Host functions come from [TestFixtures] and declared classes from [FixtureClasses], selected by
-/// `// setup:` directives.
+/// installed. After every call into the VM, a module's installation or a snippet's run, traps included, the VM's counts
+/// are checked by [VmInvariants] (milestone 5 design 13). Host functions come from [TestFixtures] and declared classes
+/// from [FixtureClasses], selected by `// setup:` directives.
 final class StandardTestHost {
 
     private final List<String> output = new ArrayList<>();
@@ -38,11 +41,13 @@ final class StandardTestHost {
     private final List<String> classProblems = new ArrayList<>();
     private final Vm vm;
     private final VmRuntime runtime;
+    private final BoundHostArrays hostArrays;
     private @Nullable ScriptTrap trap;
 
     private StandardTestHost(Engine engine) {
         vm = engine.newVm(this::capturePrintedText);
         runtime = ApiAccess.factory().runtimeOf(vm);
+        hostArrays = new BoundHostArrays(vm);
     }
 
     /// Runs `script` on its engine: the standard engine, or one of its own if it has class directives. The VM is
@@ -51,7 +56,8 @@ final class StandardTestHost {
     /// @throws TestScriptException if a setup step fails, or a snippet section produces a Java object it cannot
     ///     print
     static Outcome run(TestScript script) {
-        var host = new StandardTestHost(TestEngines.forDirectives(script.classDirectives(), script.structDirectives()));
+        var host = new StandardTestHost(
+                TestEngines.forDirectives(script.classDirectives(), script.structDirectives(), script.hostArrays()));
         for (var section : script.sections()) {
             section.setup().forEach(host::perform);
             var proceed = switch (section) {
@@ -78,8 +84,9 @@ final class StandardTestHost {
                 case SetupStep.DefineConstant constant ->
                     vm.defineConstant(constant.path(), constant.type(), constant.value());
                 case SetupStep.DefineFunction function ->
-                    TestFixtures.define(vm, function.fixture(), function.path(), this::capturePrintedText);
+                    TestFixtures.define(vm, function.fixture(), function.path(), this::capturePrintedText, hostArrays);
                 case SetupStep.Seed seed -> vm.random().seed(seed.seed());
+                case SetupStep.DefineHostArray hostArray -> hostArrays.bind(hostArray);
             }
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             var failure = new TestScriptException(
@@ -94,7 +101,8 @@ final class StandardTestHost {
         var compiled = Compiler.compile(
                 Source.of(sourceName, section.text()),
                 section.moduleName(),
-                runtime.globals().scope());
+                runtime.globals().scope(),
+                runtime.engineState().compilerSettings());
         diagnostics.addAll(compiled.diagnostics());
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
@@ -103,8 +111,10 @@ final class StandardTestHost {
             runtime.install(compiled);
             return true;
         } catch (ScriptTrap raised) {
-            trap = raised;
+            trapped(raised);
             return false;
+        } finally {
+            VmInvariants.check(vm);
         }
     }
 
@@ -115,7 +125,8 @@ final class StandardTestHost {
         var compiled = Compiler.compileSnippet(
                 Source.of(sourceName, section.text()),
                 section.expectedOn(runtime.engineState().javaClasses()),
-                runtime.globals().scope());
+                runtime.globals().scope(),
+                runtime.engineState().compilerSettings());
         diagnostics.addAll(compiled.diagnostics());
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
@@ -127,8 +138,20 @@ final class StandardTestHost {
             }
             return true;
         } catch (ScriptTrap raised) {
-            trap = raised;
+            trapped(raised);
             return false;
+        } finally {
+            VmInvariants.check(vm);
+        }
+    }
+
+    /// Records the trap that ended a section. An ordinary trap leaves the counts exact, since the cleanup handlers of
+    /// the script frames it crossed released their counted references (milestone 5 design 8.6): one that left them
+    /// dirty fails the file. Only `call depth exceeded`, from an error no handler catches, may leave them so.
+    private void trapped(ScriptTrap raised) {
+        trap = raised;
+        if (raised.kind() != TrapKind.CALL_DEPTH_EXCEEDED && VmInvariants.countsDirty(vm)) {
+            classProblems.add("the trap '" + raised.getMessage() + "' left the counts dirty");
         }
     }
 

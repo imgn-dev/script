@@ -1,0 +1,8 @@
+// The host cannot bind other arrays to a host array while a call has borrowed it.
+// setup: hostarray weights: f32 = [1.0, 2.0]
+// setup: function hostArrays.rebind
+fn total(values: Array<f32>) -> f32 {
+    hostArrays.rebind(); // expect trap: java exception
+    return values[0];
+}
+print(total(weights));

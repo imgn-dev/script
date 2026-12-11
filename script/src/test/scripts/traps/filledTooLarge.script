@@ -1,0 +1,2 @@
+// 'filled' with a length above the largest array the JVM allocates traps before allocating anything.
+let big = Array.filled(2147483640, 0); // expect trap: collection too large

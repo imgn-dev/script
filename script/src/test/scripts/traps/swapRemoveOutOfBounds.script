@@ -1,0 +1,3 @@
+// 'swapRemove' of an index that names no element traps at its line, before anything changes.
+var values = [1, 2];
+values.swapRemove(-1); // expect trap: index out of bounds

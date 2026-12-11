@@ -11,7 +11,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 2  | The VM                                     | complete    |        |              |
 | 3  | Java integration                           | complete    |        |              |
 | 4  | Data types                                 | complete    |        |              |
-| 5  | Collections and data layout                | not started |        |              |
+| 5  | Collections and data layout                | complete    |        |              |
 | 6  | Modules, functions as values, events       | not started |        |              |
 | 7  | Serialization and hot reload               | not started |        |              |
 | 8  | Limits and fault handling                  | not started |        |              |
@@ -69,3 +69,14 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 4: implementation review round 1 done (0 blockers, 4 should fix, 12 minor; all addressed); round 2 next.
 - Milestone 4: implementation review round 2 done (0 blockers, 4 should fix, 15 minor; all addressed, amendment 40).
 - Milestone 4 complete (3339 tests green, 2 skipped; 1316 script files).
+- Milestone 5: design phase started.
+- Milestone 5: design review round 1 done (2 blockers, 11 should fix, 10 minor; all addressed); round 2 next.
+- Milestone 5: design review round 2 done (1 blocker, 9 should fix, 11 minor); the blocker was found in round 2, so the phase waited for the owner.
+- Milestone 5: the owner asked for a third design review round (2026-12-10); round 2 findings all addressed.
+- Milestone 5: design review round 3 done (1 blocker, 5 should fix, 8 minor; all addressed).
+- Milestone 5: the owner accepted the design after the round-3 fixes, without a fourth round (2026-12-10). Design approved; plan phase started.
+- Milestone 5: plan review round 1 done (0 blockers, 9 should fix, 12 minor; all addressed). Plan approved (14 steps); implementation phase started.
+- Milestone 5: implementation complete (14 steps).
+- Milestone 5: implementation review round 1 done (2 blockers, 1 should fix, 1 minor; all addressed, amendments 80 to 85); round 2 next.
+- Milestone 5: implementation review round 2 done (1 blocker, 0 should fix, 0 minor; addressed, amendment 86). The fix was not reviewed again.
+- Milestone 5 complete (4884 tests green, 2 skipped; 1517 script files). Open for the owner: four benchmark thresholds are missed and host entry is slower than in milestone 4 (`docs/milestones/05-collections/benchmarks.md`).

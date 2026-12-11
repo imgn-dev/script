@@ -69,9 +69,14 @@ final class ConstantFolder {
         return operations;
     }
 
-    /// Returns the node of a folded value, for a use of a constant at `span`: a literal, or a struct value.
+    /// Returns the node of a folded value, for a use of a constant at `span`: a literal, a struct value, or an empty
+    /// collection.
     static BoundExpression expressionOf(Object value, SourceSpan span) {
-        return value instanceof BoundExpression.CompoundConstant compound ? compound.at(span) : literalOf(value, span);
+        return switch (value) {
+            case BoundExpression.CompoundConstant compound -> compound.at(span);
+            case BoundExpression.EmptyCollection empty -> empty.at(span);
+            default -> literalOf(value, span);
+        };
     }
 
     /// Returns the literal node of a folded scalar value, for a use of a constant at `span`.
@@ -97,6 +102,9 @@ final class ConstantFolder {
             case BoundExpression.Conversion conversion -> evaluateConversion(conversion);
             case BoundExpression.Interpolation interpolation -> evaluateInterpolation(interpolation);
             case BoundExpression.Compound compound -> evaluateCompound(compound);
+            case BoundExpression.EmptyCollection empty -> empty;
+            case BoundExpression.ListLiteral _, BoundExpression.MapLiteral _, BoundExpression.FilledCollection _ ->
+                throw new FoldingFailure(Reason.COLLECTION_LITERAL, expression.span(), 0);
             default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
         };
     }
@@ -120,6 +128,11 @@ final class ConstantFolder {
                 requireConstant(binary.right());
             }
             case BoundExpression.Compound compound -> requireConstantCompound(compound);
+            case BoundExpression.EmptyCollection _ -> {
+                // The empty literal is constant: it never allocates.
+            }
+            case BoundExpression.ListLiteral _, BoundExpression.MapLiteral _, BoundExpression.FilledCollection _ ->
+                throw new FoldingFailure(Reason.COLLECTION_LITERAL, expression.span(), 0);
             default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
         }
     }
@@ -516,6 +529,8 @@ final class ConstantFolder {
     enum Reason {
         /// It is not a constant expression.
         NOT_CONSTANT,
+        /// It holds a collection literal with elements, or `filled`, which allocate (milestone 5 design 1.2).
+        COLLECTION_LITERAL,
         /// It divides an `i32` by zero.
         DIVISION_BY_ZERO,
         /// It builds a string too long for a class-file constant.
@@ -527,7 +542,8 @@ final class ConstantFolder {
     /// The result of folding an expression.
     sealed interface Result permits Value, Failure {}
 
-    /// A folded value: an `Integer`, `Float`, `Boolean` or `String`, or a [BoundExpression.CompoundConstant].
+    /// A folded value: an `Integer`, `Float`, `Boolean` or `String`, a [BoundExpression.CompoundConstant], or a
+    /// [BoundExpression.EmptyCollection].
     record Value(Object value) implements Result {}
 
     /// A failed fold.

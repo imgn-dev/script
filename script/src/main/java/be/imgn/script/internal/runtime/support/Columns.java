@@ -1,0 +1,275 @@
+package be.imgn.script.internal.runtime.support;
+
+import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
+
+/// The columns of a storage (milestone 5 design 4.1, 4.2): one array of columns per kind, the column of kind *k* and
+/// number *n* at index *n* of its kind's array, every column at least as long as the storage's capacity: exactly as
+/// long in a script's storage, and as long as the host made them in a host array's ([#wrap(ColumnShape, Object[])]).
+/// The operations move
+/// and clear whole entries, an entry being the same index in every column.
+///
+/// A storage replaces its columns only by allocating new ones and copying, so that growth allocates everything before
+/// it changes anything (design 2.3, R8).
+final class Columns {
+
+    private final byte[][] tags;
+    private final boolean[][] bools;
+    private final int[][] ints;
+    private final float[][] floats;
+    private final @Nullable Object[][] references;
+
+    private Columns(byte[][] tags, boolean[][] bools, int[][] ints, float[][] floats, @Nullable Object[][] references) {
+        this.tags = tags;
+        this.bools = bools;
+        this.ints = ints;
+        this.floats = floats;
+        this.references = references;
+    }
+
+    /// Allocates the columns of `shape` with `capacity` entries, all neutral (`0`, `0.0f`, `false`, `null`).
+    static Columns allocate(ColumnShape shape, int capacity) {
+        RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+        var tags = new byte[shape.tagColumns()][];
+        for (var column = 0; column < tags.length; column++) {
+            tags[column] = new byte[capacity];
+        }
+        var bools = new boolean[shape.boolColumns()][];
+        for (var column = 0; column < bools.length; column++) {
+            bools[column] = new boolean[capacity];
+        }
+        var ints = new int[shape.intColumns()][];
+        for (var column = 0; column < ints.length; column++) {
+            ints[column] = new int[capacity];
+        }
+        var floats = new float[shape.floatColumns()][];
+        for (var column = 0; column < floats.length; column++) {
+            floats[column] = new float[capacity];
+        }
+        var references = new Object[shape.referenceColumns()][];
+        for (var column = 0; column < references.length; column++) {
+            references[column] = new Object[capacity];
+        }
+        return new Columns(tags, bools, ints, floats, references);
+    }
+
+    /// Returns columns made of `arrays`, a host array's arrays in layout order, each of the array class of its
+    /// column's code in `shape` (design 6.2): the arrays themselves, not copies. A host array's shape has no tag or
+    /// reference column.
+    static Columns wrap(ColumnShape shape, Object[] arrays) {
+        var bools = new boolean[shape.boolColumns()][];
+        var ints = new int[shape.intColumns()][];
+        var floats = new float[shape.floatColumns()][];
+        var boolCount = 0;
+        var intCount = 0;
+        var floatCount = 0;
+        for (var position = 0; position < arrays.length; position++) {
+            switch (shape.columnCode(position)) {
+                case ColumnShape.BOOL_CODE -> bools[boolCount++] = (boolean[]) arrays[position];
+                case ColumnShape.INT_CODE -> ints[intCount++] = (int[]) arrays[position];
+                case ColumnShape.FLOAT_CODE -> floats[floatCount++] = (float[]) arrays[position];
+                default ->
+                    throw new IllegalArgumentException("a host array has no column of the code "
+                            .concat(String.valueOf(shape.columnCode(position))));
+            }
+        }
+        return new Columns(new byte[0][], bools, ints, floats, new Object[0][]);
+    }
+
+    byte[] tag(int column) {
+        return tags[column];
+    }
+
+    boolean[] bool(int column) {
+        return bools[column];
+    }
+
+    int[] integer(int column) {
+        return ints[column];
+    }
+
+    float[] floating(int column) {
+        return floats[column];
+    }
+
+    @Nullable
+    Object[] reference(int column) {
+        return references[column];
+    }
+
+    /// Copies entries `0` to `count - 1` of every column into the same entries of `target`'s, which has the same
+    /// shape.
+    void copyInto(Columns target, int count) {
+        copyEach(tags, target.tags, count);
+        copyEach(bools, target.bools, count);
+        copyEach(ints, target.ints, count);
+        copyEach(floats, target.floats, count);
+        copyEach(references, target.references, count);
+    }
+
+    /// Copies the first `count` entries of each column of `sources` into the column of the same number of
+    /// `targets`: `System.arraycopy` takes any array, so one method serves every kind.
+    private static void copyEach(Object[] sources, Object[] targets, int count) {
+        for (var column = 0; column < sources.length; column++) {
+            System.arraycopy(sources[column], 0, targets[column], 0, count);
+        }
+    }
+
+    /// Moves entries `start + 1` to `end - 1` down by one, over entry `start`, then makes entry `end - 1` neutral.
+    void closeGap(int start, int end) {
+        var moved = end - start - 1;
+        shiftEach(tags, start + 1, start, moved);
+        shiftEach(bools, start + 1, start, moved);
+        shiftEach(ints, start + 1, start, moved);
+        shiftEach(floats, start + 1, start, moved);
+        shiftEach(references, start + 1, start, moved);
+        neutralise(end - 1);
+    }
+
+    /// Moves entry `from` into entry `to` of every column; entry `from` keeps its values. One entry is copied by
+    /// an assignment per column of its own type: `System.arraycopy` of one entry of an array typed `Object` costs
+    /// several times as much, which a map's compaction would pay for every entry it moves.
+    void moveEntry(int from, int to) {
+        for (var column : tags) {
+            column[to] = column[from];
+        }
+        for (var column : bools) {
+            column[to] = column[from];
+        }
+        for (var column : ints) {
+            column[to] = column[from];
+        }
+        for (var column : floats) {
+            column[to] = column[from];
+        }
+        for (var column : references) {
+            column[to] = column[from];
+        }
+    }
+
+    /// Moves entry `from` into entry `to` of every column, then makes entry `from` neutral: [#moveEntry(int, int)]
+    /// and [#neutralise(int)] in one pass over the columns, which is what a `swapRemove` of an entry other than the
+    /// last does.
+    void moveAndNeutralise(int from, int to) {
+        for (var column : tags) {
+            column[to] = column[from];
+            column[from] = 0;
+        }
+        for (var column : bools) {
+            column[to] = column[from];
+            column[from] = false;
+        }
+        for (var column : ints) {
+            column[to] = column[from];
+            column[from] = 0;
+        }
+        for (var column : floats) {
+            column[to] = column[from];
+            column[from] = 0;
+        }
+        for (var column : references) {
+            column[to] = column[from];
+            column[from] = null;
+        }
+    }
+
+    private static void shiftEach(Object[] columns, int from, int to, int count) {
+        for (var column : columns) {
+            System.arraycopy(column, from, column, to, count);
+        }
+    }
+
+    /// Moves the entry at `end` to `index`, and entries `index` to `end - 1` up by one: the new element a list
+    /// insertion wrote beyond its length takes its place.
+    void insertLastAt(int index, int end) {
+        var moved = end - index;
+        for (var column : tags) {
+            var inserted = column[end];
+            System.arraycopy(column, index, column, index + 1, moved);
+            column[index] = inserted;
+        }
+        for (var column : bools) {
+            var inserted = column[end];
+            System.arraycopy(column, index, column, index + 1, moved);
+            column[index] = inserted;
+        }
+        for (var column : ints) {
+            var inserted = column[end];
+            System.arraycopy(column, index, column, index + 1, moved);
+            column[index] = inserted;
+        }
+        for (var column : floats) {
+            var inserted = column[end];
+            System.arraycopy(column, index, column, index + 1, moved);
+            column[index] = inserted;
+        }
+        for (var column : references) {
+            var inserted = column[end];
+            System.arraycopy(column, index, column, index + 1, moved);
+            column[index] = inserted;
+        }
+    }
+
+    /// Copies entry 0 of every column into entries `1` to `end - 1`.
+    void fillFromFirst(int end) {
+        for (var column : tags) {
+            Arrays.fill(column, 1, end, column[0]);
+        }
+        for (var column : bools) {
+            Arrays.fill(column, 1, end, column[0]);
+        }
+        for (var column : ints) {
+            Arrays.fill(column, 1, end, column[0]);
+        }
+        for (var column : floats) {
+            Arrays.fill(column, 1, end, column[0]);
+        }
+        for (var column : references) {
+            Arrays.fill(column, 1, end, column[0]);
+        }
+    }
+
+    /// Makes entry `entry` of every column neutral, by an assignment per column rather than a fill of a range of
+    /// one, as [#moveEntry(int, int)] copies one.
+    void neutralise(int entry) {
+        for (var column : tags) {
+            column[entry] = 0;
+        }
+        for (var column : bools) {
+            column[entry] = false;
+        }
+        for (var column : ints) {
+            column[entry] = 0;
+        }
+        for (var column : floats) {
+            column[entry] = 0;
+        }
+        for (var column : references) {
+            column[entry] = null;
+        }
+    }
+
+    /// Makes entries `start` to `end - 1` of every column neutral.
+    void neutraliseRange(int start, int end) {
+        for (var column : tags) {
+            Arrays.fill(column, start, end, (byte) 0);
+        }
+        for (var column : bools) {
+            Arrays.fill(column, start, end, false);
+        }
+        for (var column : ints) {
+            Arrays.fill(column, start, end, 0);
+        }
+        for (var column : floats) {
+            Arrays.fill(column, start, end, 0);
+        }
+        neutraliseReferences(start, end);
+    }
+
+    /// Makes entries `start` to `end - 1` of every reference column `null`.
+    void neutraliseReferences(int start, int end) {
+        for (var column : references) {
+            Arrays.fill(column, start, end, null);
+        }
+    }
+}

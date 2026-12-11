@@ -1,0 +1,22 @@
+// A 'for var' changes the collection it iterates, so it needs a place that can be changed.
+fn make() -> List<i32> { return [1]; }
+
+let fixed = [1, 2];
+for var value in make() { // expect error E0284: 'for var' changes the elements it iterates, so it needs a variable or field that can be assigned
+    value += 1;
+}
+for var value in fixed { // expect error E0216: cannot change 'fixed' because it is a 'let' variable
+    value += 1;
+}
+fn total(values: List<i32>) -> i32 {
+    for var value in values { // expect error E0216: cannot change 'values' because it is a parameter
+        value += 1;
+    }
+    return 0;
+}
+for i, value in [1] {
+    for var x in i { // expect error E0228: cannot iterate over a value of type 'i32'
+    }
+}
+for var i, value in fixed { // expect error E0287: 'var' applies to the element: write 'for i, var e in c'
+}

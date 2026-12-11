@@ -1,0 +1,42 @@
+// A 'return', 'break' or 'continue' out of an arm releases the arm's bindings and the scrutinee it leaves, and a
+// returned binding is moved out as the function's value.
+// setup: function check as invariants.check
+struct Bag { items: List<i32>, n: i32 }
+
+fn make(n: i32) -> Option<Bag> {
+    return if n > 0 { Some(Bag { items: [n, n], n: n }) } else { None };
+}
+
+fn firstItems(n: i32) -> List<i32> {
+    match make(n) {
+        Some(bag) if bag.n > 5 => { return bag.items; },
+        Some(bag) => { return [bag.n]; },
+        None => {},
+    }
+    return [];
+}
+
+fn counted(limit: i32) -> i32 {
+    var total = 0;
+    var i = 0;
+    while i < limit {
+        i += 1;
+        if let Some(bag) = make(i) {
+            if bag.n == 2 {
+                continue;
+            }
+            if bag.n == 4 {
+                break;
+            }
+            total += bag.items.length;
+        }
+    }
+    return total;
+}
+
+print(firstItems(7).length); // expect: 2
+print(firstItems(3)[0]); // expect: 3
+print(firstItems(0).length); // expect: 0
+invariants.check();
+print(counted(10)); // expect: 4
+invariants.check();

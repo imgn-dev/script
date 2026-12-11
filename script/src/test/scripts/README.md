@@ -16,9 +16,12 @@ values, `results/` for script `Result` values (`java/results/` for mapped Java c
 `()`, `never/` for code whose end cannot be reached, `patterns/` for the patterns of `match` and `if let`
 (`java/patterns/` for type patterns and Java enum constants), `match/` for `match` itself, `iflet/` for `if let` on
 script values (`java/iflet/` for Java values), `vectors/` for `vec2`, `vec3`, `vec4` and `quat`, their operators and
-their methods from `dot` to `slerp`...), one behaviour per file. A file is named for its behaviour in lower camel case,
-such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword),
-because the file is loaded as a module of that name.
+their methods from `dot` to `slerp`, `collections/` for arrays, lists and maps, one directory per subject: `types/`,
+`literals/`, `arrays/`, `lists/`, `maps/`, `values/` for value semantics and holder counts, `iteration/`, `aliases/` for
+`for var` loops and what they pin, `loans/` for pinned collections passed to calls, `equality/` and `text/`;
+`java/hostarrays/` for host arrays...), one behaviour per file. A file is named for its behaviour in lower camel
+case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a
+keyword), because the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
 
 ## Directives
@@ -43,6 +46,7 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// setup: constant PATH: TYPE = VALUE`   | the host defines a global constant (`vm.defineConstant`)                   |
 | `// setup: function FIXTURE [as PATH]`    | the host defines a fixture host function (`vm.defineFunction`) under its name or `PATH` (see below) |
 | `// setup: seed N`                        | the host seeds the VM's random generator (`vm.random().seed(N)`), `N` a decimal `long` |
+| `// setup: hostarray PATH: TYPE = [...]` | the file's engine declares a host array, which the host binds to new arrays holding the elements (see below) |
 | `// setup: class CLASS OPTIONS`           | the file's engine declares the fixture class with these options (see below) |
 | `// setup: struct RECORD [as NAME]`       | the file's engine declares the fixture record as a struct, under its simple name or `NAME` (see below) |
 | `// setup: record RECORD as STRUCT`       | the file's engine maps the fixture record to the struct `STRUCT` (see below) |
@@ -98,6 +102,15 @@ section's code, or with no section after it, fails the test. Several directives 
 file order; a directive between two sections runs after the first one has run, so a later section can see a
 redefinition.
 
+**Host arrays.** `// setup: hostarray PATH: TYPE = [v1, v2, ...]` gives the file an engine of its own, which
+declares the host array `PATH` of `TYPE` (`Engine.Builder.declareHostArray`, milestone 5 design 6): `i32`, `f32` or
+`bool`, with literal elements (`// setup: hostarray scores: i32 = [1, 2, 3]`), or a fixture record of a struct, with
+elements written as a variable's value (`// setup: hostarray particles: Particle = [((0.0, 0.0, 0.0), (1.0, 0.0,
+0.0), true)]`); `[]` is empty. The engine declares the host array of every such directive of the file, after the
+structs; the directive itself is performed as the other setup directives are, binding the host array to new arrays,
+one per column, holding the elements (`vm.hostArray(PATH).bind`), its length their number. The fixture functions
+`hostArrays.*` change those arrays while scripts run.
+
 **Fixture functions.** `// setup: function FIXTURE` defines one of the test host's fixture functions, under
 its own name or, with `as PATH`, under `PATH` (`// setup: function add as dice.add`). An unknown fixture fails the
 test. The fixtures are:
@@ -125,8 +138,12 @@ test. The fixtures are:
 | `offset(vec3, f32) -> vec3`  | the record `Position` of each component of its first argument, received as a `Position`, plus the second |
 | `nullPosition() -> vec3`     | returns `null` for a `Position` (a `java returned null` trap) |
 | `statsOf(i32) -> Stats`      | the record `Stats(n, n * 2)`                      |
+| `hostArrays.setLength(i32)`  | sets the length of each host array the file binds (`HostArray.setLength`); the host's `IllegalStateException` during a loop or a loan is a `java exception` trap |
+| `hostArrays.rebind()`        | binds each host array the file binds to copies of its arrays, keeping its length (`HostArray.bind`); refused as `setLength` is |
+| `hostArrays.setX(i32, f32)`  | writes the `f32` at the index of the first `f32` column of each host array the file binds, as the host writes its own arrays |
 | `resetSpawn()`               | sets the global variable `world.spawn` to `Position(0, 0, 0)` through `vm.variable`'s handle, while the script runs |
 | `spawnText() -> string`      | the text form of the record the global variable `world.spawn` holds, read through `vm.variable`'s handle while the script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]` |
+| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each storage's holders at least what the VM's roots and the pin stack's protections hold, its pins and loans as the pin stack says, and no storage reaching itself; the scripts that change collections define it as `invariants.check` and call it between statements |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
 under their simple names, except those marked as declared only on request, which an engine declares only when a
@@ -177,8 +194,8 @@ declaration the engine rejects (an unknown member name, a name taken) fails the 
 `map member: ExceptionFixture, ...` maps one of the exception fixtures (`GameException`, `NotFoundException`,
 `RuleException`, `BadInputException`, `QuietException`, `GarbledException`) to results, for every method of a name
 (`new` for the constructors), or for one method or constructor named with the simple names of its parameter types,
-separated by a comma only: `map pick(String): BadInputException`. Files without class, struct or record directives
-share one standard engine, built once per test run.
+separated by a comma only: `map pick(String): BadInputException`. Files without class, struct, record or hostarray
+directives share one standard engine, built once per test run.
 
 **Fixture records.** Every test engine also declares or maps these records of the fixture package as structs
 (milestone 4 design 8.1), after the classes, in this order (`STRUCTS` in `FixtureClasses`); no record is declared as
@@ -194,6 +211,7 @@ a class, so scripts cannot name a record, call `new` on it or test for it in a p
 | `Strict`                     | `Strict(int value)`, declared as the struct `Strict`; its compact constructor throws an `IllegalArgumentException` for a negative value |
 | `Pin`                        | `Pin(int x, int y)`, a record implementing `Marker`, declared as the struct `Pin`: to scripts no class, so a `match` over a `Marker` needs a catch-all |
 | `Faulty`                     | `Faulty(int value)`, declared as the struct `Faulty`; its accessor `value()` throws an `IllegalStateException` |
+| `Particle`                   | `Particle(Position position, Position velocity, boolean alive)`, declared as the struct `Particle` with fields `position: vec3`, `velocity: vec3` and `alive: bool`: the element type of host arrays (columns `position.x`, `position.y`, `position.z`, `velocity.x`, `velocity.y`, `velocity.z`, `alive`) |
 
 **Struct directives.** `// setup: struct RECORD [as NAME]` and `// setup: record RECORD as STRUCT` give the file an
 engine of its own, in which the fixture record `RECORD` is declared as a struct of its simple name or `NAME`
@@ -227,6 +245,12 @@ writes registers is followed by the store of its result and the reads of all its
 and stores, constants, `checkcast` and read accessors in between; no register is read anywhere else; and only local
 loads, constants and write accessors lie between a register write and the return. A class that fails any of these
 fails the test.
+
+Every file also runs with the borrow checker on, and after each module's installation and each snippet's run, traps
+included, `VmInvariants` recounts the VM's storages from its roots and checks their counters, the empty pin stack,
+the empty storages and that no storage reaches itself (milestone 5 design 13). An ordinary trap leaves the counts
+exact, so a file whose trap other than `call depth exceeded` left them dirty fails too. A failure of any of these is a
+bug of the implementation, never of the file: fix the compiler or the runtime, not the expectations.
 
 ## Java tests
 

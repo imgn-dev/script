@@ -1,4 +1,4 @@
-### 3.4 Lowering *(M1, M4)*
+### 3.4 Lowering *(M1, M4, M5)*
 
 Rewrites the bound tree into a form the emitter can translate one node at a time: loops into one loop form, compound
 assignment into plain assignment, struct and sum-type values into their scalar components (4.1), `match` into decision
@@ -212,3 +212,96 @@ its type, and assigned in it. The last statement of a list needs no scope, since
 its slots. The top-level statements of a module are grouped the same way for the initialiser's split. A statement
 lowering wrote itself to declare a hidden local (a weight of `slerp`, in the block whose value reads it) is left as it
 is, since the statements after it read that local.
+
+**Collections** *(M5)*. The lowering takes collection operations apart in the same walk, after scalar expansion, with
+lowered-only nodes: `ColumnRead` and `ColumnWrite` (an element scalar at an index, through a fetched or hoisted column;
+a tag read is part of its column read), `NewStorage` and `EmptyStorage` (a storage of a shape descriptor, 4.2),
+`RuntimeCall` (a call of an allowlisted support member: every counting operation, `retain`, `release`, `protect`,
+`depth`, `unwindTo`, `detach`, `reserveSlot`, `appendSlot` and the others, and the borrow checks), `HelperCall` (a
+generated helper of 3.5: `FIND`, `SLOT`, `EQUALS`, `TEXT`), `CollectionLoop` (the counted loop of 3.5) and
+`ExitCleanup` (what a `return`, `break` or `continue` releases and unwinds). The classes: `CollectionLowering` (the
+ownership of each value, declarations, assignments, discards, module variables, `filled`, conversions, exits),
+`CompoundOwnership` (compound values holding collections), `ElementPlaces` (places through elements, their
+resolution, `add`, `insert` and the removals), `MapLowering` (keys, map places, literals and members),
+`CollectionLoops` and `Aliases` (loops and `for var` aliases), `CollectionHelperCalls` (`==` and text forms),
+`OwnershipFrames` (operation frames, protections, borrow-check reads and checks), `Protections` (each operand's source
+and the protection rule of 4.3) and `LastMentions` (release points). It applies 4.3's rules construct by construct:
+
+- **Ownership.** Each collection scalar of each value carries its classification, owned or borrowed (4.3). Owned
+  scalars live in counted hidden locals until a store moves them or their consumer releases them. Conservatively,
+  element reads used as whole values and the values of blocks, `if` and `match` are retained into owned locals; only
+  reads of locals, parameters, `self`, bindings, module and global variables, host arrays and aliases, and fields of
+  these, stay borrowed. An owned compound value taken apart has each collection scalar either a read of an owned
+  hidden local or the empty storage or `null`; a borrowed one is retained into owned locals (`retainBorrowed`), a
+  call's result moved into them (`adoptResult`).
+- **Operation frames.** A frame opens per statement, per `while` condition, per call with collection operands, per
+  block value, per list or map literal element, per `match` or `if let` scrutinee, per guard and per module-variable
+  initialiser; an operation that protects an operand records the pin-stack depth before its first protection and
+  unwinds to it when its frame ends, after the call's register reads. `Protections` decides each borrowed operand's
+  protection from its source: a `var` local when a later operand changes it (`ChangeFinder`), any other place when a
+  later operand has an effect (`EffectFinder`: a call of any kind, an interpolation, a compound `==`, a text form
+  running script code, a store, changing method or `for var` on a place that is not a local or is an alias). An
+  element read used as an operand is impure, so M4's rule 1 stores it into hidden locals when a later operand has an
+  effect; such a hidden local takes the protection of the place read. A field read of an element reads only that
+  field's columns; a field of a variable is borrowed from the variable at its root.
+- **Reads through `[]` and the non-changing members.** The collection is read first, then indices, keys and arguments
+  ([language 9.5](../language/09-collections.md)). Read from a place, it is protected until the read when a later
+  operand can change it; read from an owned temporary (`make()[i]`), it is released right after the read. Either way the
+  source is covered only for the read, so the read retains its result's collections, owned wherever they go.
+- **Places.** An element store, compound assignment or changing method (`ElementPlace`: a root and a path of field and
+  element steps) evaluates the path's indices and keys, the value and the arguments left to right, retains every
+  borrowed collection among them, and only then resolves the place (4.3: each collection on the path detached when
+  shared, or `checkNotLent` through a host array), so a change goes into the collection as it is when it is made and no
+  storage comes to hold itself. A place whose old value holds collection scalars gets a **replacement check**
+  (`requireReplaceable`) on each before the first store, then the stores, then a release of each old scalar: a trap
+  leaves the place unchanged. Each old scalar is typed by the place's layout (for a pool slot, the slot's type),
+  never by the new value, which may hold a `null` of no storage class there (`None`, `Err`, a variant without
+  payload). A local's replacement needs no run-time check: a pinned or lent storage has one holder, so a local holding
+  one is on the path of a `for var` of its own function, whose replacement E0285 rejects.
+- **Constructions and literals.** Each borrowed collection field, element, key or value is retained at its read, not
+  at the end, so later operands cannot change it, and a pinned one is copied by that retain. A list or map literal
+  creates its storage (`NewStorage`) and writes each element, or stores each entry as `m[k] = v` would, so a repeated
+  key keeps its first position and its last value. `filled(n, v)` evaluates `n`, then `v` owned, creates the storage,
+  writes `v` at entry 0 without moving it and calls `fill()`, which counts `v`'s collections once per element; the
+  frame then releases `v`. `toList` and `toArray` move an owned receiver or retain a borrowed one.
+- **Blocks, `if`, `match` and `if let` values.** Each branch that completes stores its value into the construct's
+  owned result locals (retained if borrowed) before the branch's own locals and bindings are released.
+- **Scrutinees, bindings and guards.** A scrutinee read from a `var` local or a module variable is protected when any
+  arm has a guard; once an arm is chosen (`OwnershipFrames.takeChoice`), the protection is undone and an owned
+  scrutinee released, at the start of the arm's body or of the failed path, after the bindings are made. Bindings are
+  counted locals: `MatchEmitter` retains each counted binding scalar at its leaf and releases them when the guard is
+  `false`, and the body releases them at their last mention. So `if let Some(_) = groups.get(id) { groups[id].add(x); }`
+  neither copies nor traps.
+- **Loops** (`CollectionLoops`). A `for var` evaluates its path's indices once, reads the collection without resolving
+  it and ends on length 0, then resolves the whole path and only then pins each collection on it, root first, so that
+  no pin is pushed before the last detach. Its alias has no JVM local (`Aliases`): its reads and writes are
+  `ColumnRead`s and `ColumnWrite`s at the loop's counter without an index check, and every assignment through it goes
+  through `ElementPlaces`. A loop without `var` lexically inside `for var` loops of the same function first tests its
+  storage against the storages they pinned of its element type (an `||` of reference equality tests into a hidden
+  `bool`): a live loop takes nothing and retains its variable's collections per iteration. Otherwise it iterates an
+  owned value through its owner local, a local that only its declaration assigns through that local, and any other
+  borrowed value through an uncounted hidden local, protected when the protection rule says so. A loop variable's
+  scalars are copied at the start of each iteration, only those the body reads; an index variable is the counter
+  itself, immutable to the body; a map loop's counter runs over `entryCount()` and skips removed entries.
+- **Releases and exits.** A named local or binding is released right after the last statement of its declaring block
+  that mentions it (`LastMentions`), and one the body never mentions before its first statement. A `return`, `break`
+  or `continue` lowers to an `ExitCleanup` before the jump: the emitter releases the counted slots it leaves (the whole
+  pool for a `return`, the slots declared or owned-assigned inside the loop for a loop jump), setting each to `null`,
+  then unwinds the pin stack to the outermost depth the jump leaves. A returned value is first evaluated into counted
+  hidden locals, and all of this comes before the return registers are written, so the register rule (4.1) holds.
+- **Module variables.** A collection module variable's initialiser runs in its own `$init$name` method with its own
+  pool and frame, and its owned value is moved into the cell.
+- **The borrow checker** (test builds only, 6). With `CompilerSettings.borrowChecks` on, each borrowed source records
+  its storage's `version` at its read (`BorrowChecks.read`) and checks it at the end of its frame (`check`), every
+  borrowed operand of every operation and a protected scrutinee when an arm is chosen; every owned value checks at its
+  last use that its storage is still held (`held`); and every in-place change advances the version (`changed`) of every
+  storage on its resolved path, and an alias write of every storage on its loop's whole path (E0289's, 3.3): each of
+  those is unique or pinned, so a reference to any collection holding the changed one sees the change. Exempt: a `for
+  var` loop's own path references, which alias writes change by design, and the iteration reads of a live loop, whose
+  version local is `BorrowChecks.LIVE_VERSION`.
+
+`==` on collections and text forms (`CollectionText`) lower to helper calls in a frame of their own, the text's under
+the protection rule when an element type has a script `toString`. On a struct or sum type holding collections, the
+equality compares field by field following the types, and a sum type's fields only when the tags are equal (`&&`
+rather than M4's eager `&`), since a pool slot of storages may hold collections of different types in different
+variants.

@@ -1,0 +1,185 @@
+package be.imgn.script.internal.runtime.support;
+
+/// The description of a storage's columns (milestone 5 design 4.2): how many columns of each kind it has, which
+/// reference columns hold collections, and the element type's logical layout and display name, for saving (M7) and
+/// inspecting (M9) a VM. Immutable.
+///
+/// It is built from a **shape descriptor** (design 8.4), the string the compiler writes into a linkage request: the
+/// column codes in layout order, a `/`, the logical layout, a `/`, and the element type's display name. Each column
+/// code names one column: [#TAG_CODE], [#BOOL_CODE], [#INT_CODE], [#FLOAT_CODE], [#REFERENCE_CODE], or
+/// [#COLUMN_STORAGE_CODE] and [#MAP_STORAGE_CODE] for a reference column whose values are array or list storages,
+/// or map storages. The codes of a map's shape are its key's codes, a [#KEY_SEPARATOR], then its value's: the
+/// entries of a map hold the key's columns, then the value's (design 4.4). Only the codes are read here; the rest
+/// is kept as written. The column of kind *k* and number *n* is the *n*-th column of that kind in layout order.
+///
+/// Each installation of a unit builds its own shapes; generated code never reads one, it only passes it to
+/// [ColumnStorage#create(ColumnShape, int)] or [MapStorage#create(ColumnShape, int)].
+public final class ColumnShape {
+
+    /// The code of a sum type's tag column, a `byte[]`.
+    public static final char TAG_CODE = 'T';
+
+    /// The code of a `bool` field's column, a `boolean[]`.
+    public static final char BOOL_CODE = 'Z';
+
+    /// The code of any other `int` scalar's column, an `int[]`.
+    public static final char INT_CODE = 'I';
+
+    /// The code of a `float` scalar's column, a `float[]`.
+    public static final char FLOAT_CODE = 'F';
+
+    /// The code of a reference column, an `Object[]`, whose values are not collections.
+    public static final char REFERENCE_CODE = 'R';
+
+    /// The code of a reference column, an `Object[]`, whose values are [ColumnStorage]s.
+    public static final char COLUMN_STORAGE_CODE = 'C';
+
+    /// The code of a reference column, an `Object[]`, whose values are [MapStorage]s.
+    public static final char MAP_STORAGE_CODE = 'M';
+
+    /// The character between a map's key codes and its value codes.
+    public static final char KEY_SEPARATOR = ':';
+
+    /// The character that ends the column codes, and then the logical layout.
+    public static final char SECTION_SEPARATOR = '/';
+
+    private final String descriptor;
+
+    /// The column codes, without the key separator.
+    private final String codes;
+
+    /// The number of codes before the key separator, or -1 for the shape of an array or a list.
+    private final int keyCodeCount;
+
+    private final int tagColumns;
+    private final int boolColumns;
+    private final int intColumns;
+    private final int floatColumns;
+    private final int referenceColumns;
+
+    /// The numbers, among the reference columns, of those whose values are collections, in increasing order.
+    private final int[] collectionColumns;
+
+    /// Builds the shape the descriptor `descriptor` describes.
+    ///
+    /// @throws IllegalArgumentException if it has no separator after its codes, an unknown code, or more than one
+    ///     key separator
+    public ColumnShape(String descriptor) {
+        var end = descriptor.indexOf(SECTION_SEPARATOR);
+        if (end < 0) {
+            throw new IllegalArgumentException("a shape descriptor without a separator: ".concat(descriptor));
+        }
+        var written = descriptor.substring(0, end);
+        var keyEnd = written.indexOf(KEY_SEPARATOR);
+        if (keyEnd != written.lastIndexOf(KEY_SEPARATOR)) {
+            throw new IllegalArgumentException("a shape descriptor with two key separators: ".concat(descriptor));
+        }
+        this.descriptor = descriptor;
+        this.keyCodeCount = keyEnd;
+        this.codes = keyEnd < 0 ? written : written.substring(0, keyEnd).concat(written.substring(keyEnd + 1));
+        this.tagColumns = countCodes(codes, TAG_CODE);
+        this.boolColumns = countCodes(codes, BOOL_CODE);
+        this.intColumns = countCodes(codes, INT_CODE);
+        this.floatColumns = countCodes(codes, FLOAT_CODE);
+        var collections = countCodes(codes, COLUMN_STORAGE_CODE) + countCodes(codes, MAP_STORAGE_CODE);
+        this.referenceColumns = countCodes(codes, REFERENCE_CODE) + collections;
+        var known = tagColumns + boolColumns + intColumns + floatColumns + referenceColumns;
+        if (known != codes.length()) {
+            throw new IllegalArgumentException("a shape descriptor with an unknown column code: ".concat(descriptor));
+        }
+        this.collectionColumns = collectionColumnNumbers(codes, collections);
+    }
+
+    private static int countCodes(String codes, char code) {
+        var count = 0;
+        for (var index = 0; index < codes.length(); index++) {
+            if (codes.charAt(index) == code) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int[] collectionColumnNumbers(String codes, int collections) {
+        var numbers = new int[collections];
+        var referenceNumber = 0;
+        var found = 0;
+        for (var index = 0; index < codes.length(); index++) {
+            var code = codes.charAt(index);
+            if (isCollectionCode(code)) {
+                numbers[found] = referenceNumber;
+                found++;
+            }
+            if (isCollectionCode(code) || code == REFERENCE_CODE) {
+                referenceNumber++;
+            }
+        }
+        return numbers;
+    }
+
+    private static boolean isCollectionCode(char code) {
+        return code == COLUMN_STORAGE_CODE || code == MAP_STORAGE_CODE;
+    }
+
+    /// Returns the descriptor this shape was built from.
+    public String descriptor() {
+        return descriptor;
+    }
+
+    /// Returns the element type's display name: the descriptor's last section.
+    public String displayName() {
+        return descriptor.substring(descriptor.lastIndexOf(SECTION_SEPARATOR) + 1);
+    }
+
+    /// Returns whether this is the shape of a map's entries.
+    public boolean isMap() {
+        return keyCodeCount >= 0;
+    }
+
+    /// Returns the codes of the columns of a map's key, in layout order: the first ones of the entries' columns.
+    /// Empty for the shape of an array or a list.
+    public String keyCodes() {
+        return keyCodeCount < 0 ? "" : codes.substring(0, keyCodeCount);
+    }
+
+    /// Returns the number of columns, of every kind.
+    public int columnCount() {
+        return codes.length();
+    }
+
+    /// Returns the code of column `position`, in layout order (for a map's shape, the key's columns first).
+    public char columnCode(int position) {
+        return codes.charAt(position);
+    }
+
+    public int tagColumns() {
+        return tagColumns;
+    }
+
+    public int boolColumns() {
+        return boolColumns;
+    }
+
+    public int intColumns() {
+        return intColumns;
+    }
+
+    public int floatColumns() {
+        return floatColumns;
+    }
+
+    /// Returns the number of reference columns, those holding collections included.
+    public int referenceColumns() {
+        return referenceColumns;
+    }
+
+    /// Returns the number of reference columns whose values are collections.
+    public int collectionColumnCount() {
+        return collectionColumns.length;
+    }
+
+    /// Returns the number, among the reference columns, of the `index`-th column whose values are collections.
+    public int collectionColumn(int index) {
+        return collectionColumns[index];
+    }
+}

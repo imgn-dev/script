@@ -1,4 +1,4 @@
-## 2. Public API *(M0 subset, M2, M3, M4; shape for all milestones)*
+## 2. Public API *(M0 subset, M2, M3, M4, M5; shape for all milestones)*
 
 The embedding API is small and lives in the exported package `be.imgn.script`. Everything else is in
 `be.imgn.script.internal.*`, which `module-info.java` does not export. Planned shape:
@@ -6,19 +6,20 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
 | `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes. Compiles off the VM's thread. Thread-safe. | M0 (minimal), M2, M3 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); codecs, events, limits (M5+) | M2, M3, M4, M5+ |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); codecs, events, limits (M6+) | M2, M3, M4, M5, M6+ |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator | M0 (minimal), M2 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5) | M0 (minimal), M2, M5 |
 | `Source`             | A named piece of script text                                                           | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
 | `DefinitionsChangedException` | Thrown by an installation whose definitions changed since its snapshot        | M2        |
-| `ScriptType`         | The script types as the host names them (`I32`, `F32`, `BOOL`, `STRING`, `VOID`; `of(Class)` and `nullable()` for Java class and nullable types, `of(Class)` of a record for its struct (M4); factories for later types) | M2, M3, M4, M5+ |
+| `ScriptType`         | The script types as the host names them (`I32`, `F32`, `BOOL`, `STRING`, `VOID`; `of(Class)` and `nullable()` for Java class and nullable types, `of(Class)` of a record for its struct (M4); factories for later types) | M2, M3, M4, later |
 | `GlobalVariable`     | The host's handle on a global variable: unboxed reads and writes without a lookup; records for a struct variable | M2, M3, M4 |
 | `VmRandom`           | The host's face of the VM's random generator                                           | M2        |
+| `HostArray`, `HostColumn` | The host's handle on a host array of a VM: its columns, binding and length (5.17)          | M5        |
 | `Diagnostic`, `SourceLocation` | A compile error or warning with source position                           | M0        |
 | `CompilationException` | Thrown when compilation reports errors; carries all diagnostics                      | M0        |
-| `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause) | M0 (minimal), M2, M3 |
+| `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause) | M0 (minimal), M2, M3, M5 |
 | `PrintSink`          | Host-provided destination of `print`                                                   | M0        |
 | `VmSnapshot` / save and load API | The binary format                                                          | M7        |
 | inspection, timing, watch, tooling API | Debug views, change notifications, editor support                    | M9        |
@@ -71,6 +72,20 @@ Milestone 4 adds (milestone 4 design 8, 12):
   component of a record of exactly the variable's record class before any field changes;
 - the `java exception` and `java returned null` traps cover record crossings: an exception of a record's constructor or
   accessor, and a `null` component declared non-null.
+
+Milestone 5 adds (milestone 5 design 6, 9, 11):
+
+- `Engine.Builder.declareHostArray(String, ScriptType)`, which declares a **host array** among the engine's
+  definitions, an `Array<T>` of `I32`, `F32`, `BOOL` or a record declared or mapped as a struct whose components are,
+  at any depth, `int`, `float`, `boolean` or such records, all non-null; `Vm.hostArray(String)`, the VM's `HostArray`
+  for it; and the types `HostArray` (`name`, `elementType`, `columns`, `length`, `bind(int, Object...)`, `setLength`)
+  and `HostColumn` (a record of a column's `name` and `arrayClass`) (5.17);
+- the `TrapKind`s `KEY_NOT_FOUND`, `COLLECTION_MODIFIED_DURING_ITERATION`, `COLLECTION_BORROWED` and
+  `COLLECTION_TOO_LARGE`, with `INDEX_OUT_OF_BOUNDS`, `INVALID_ARGUMENT` and `CALL_DEPTH_EXCEEDED` documented for
+  their causes in collection code (5.6);
+- `vm.function` and `vm.call` refusing an exported function whose signature holds a collection, and `vm.variable` a
+  host array's name, with `IllegalArgumentException`. No collection crosses to Java as an object, and no
+  `ScriptType` names a collection: host arrays are the host's way to share bulk data with scripts.
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

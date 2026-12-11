@@ -42,7 +42,9 @@ expression-statement = expression , ";" ;
 if-statement       = "if" , condition , block , [ "else" , ( if-statement | block ) ] ;
 condition          = head-expression | "let" , pattern , "=" , head-expression ;
 while-statement    = "while" , head-expression , block ;
-for-statement      = "for" , [ "var" ] , identifier , [ "," , identifier ] , "in" , head-expression , block ;
+for-statement      = "for" , for-variables , "in" , head-expression , block ;
+for-variables      = [ "var" ] , loop-name | loop-name , "," , [ "var" ] , loop-name ;
+loop-name          = identifier | "_" ;
 wait-statement     = "wait" , ( expression | "until" , expression | "next" ) , ";" ;
 
 expression         = or-expression ;
@@ -99,7 +101,7 @@ parentheses, a call's argument list, an interpolation or another block: write `i
 
 ### 16.1 Implemented subset
 
-Milestones 0 to 4 implement this subset:
+Milestones 0 to 5 implement this subset:
 
 ```
 module-body          = { top-level-item } ;
@@ -122,7 +124,7 @@ operator-definition  = "operator" , ( "+" | "-" | "*" | "/" | "%" | "<" ) , "(" 
                        [ "," , operator-parameter ] , ")" , "->" , type , block ;
 operator-parameter   = "self" | parameter ;
 type                 = identifier , [ "<" , type , { "," , type } , ">" ] , [ "?" ] | "(" , ")" ;
-                                                   ("?" M3; type arguments and "()" M4)
+                                                   ("?" M3; type arguments and "()" M4; Array, List, Map M5)
 
 statement            = constant-declaration | variable-declaration | discard-statement | assignment
                      | if-statement | match-expression | while-statement | for-statement
@@ -131,13 +133,16 @@ statement            = constant-declaration | variable-declaration | discard-sta
 constant-declaration = "const" , identifier , [ ":" , type ] , "=" , expression , ";" ;
 variable-declaration = ( "let" | "var" ) , identifier , [ ":" , type ] , "=" , expression , ";" ;
 discard-statement    = "let" , "_" , "=" , expression , ";" ;                                         (M4)
-assignment           = path , assignment-operator , expression , ";" ;
-path                 = identifier , { "." , identifier } ;
+assignment           = place , assignment-operator , expression , ";" ;
+place                = identifier , { "." , identifier | "[" , expression , "]" } ;          ("[ ]": M5)
 assignment-operator  = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=" ;
 if-statement         = "if" , condition , block , [ "else" , ( if-statement | block ) ] ;
 condition            = head-expression | "let" , pattern , "=" , head-expression ;          ("let": M3)
 while-statement      = "while" , head-expression , block ;
-for-statement        = "for" , identifier , "in" , head-expression , block ;     (its head-expression is a range)
+for-statement        = "for" , for-variables , "in" , head-expression , block ;
+                                                   (a range: one variable, without "var"; collections: M5)
+for-variables        = [ "var" ] , loop-name | loop-name , "," , [ "var" ] , loop-name ;
+loop-name            = identifier | "_" ;
 block                = "{" , { statement } , [ expression ] , "}" ;
 
 expression           = or-expression ;
@@ -155,14 +160,18 @@ shift                = additive , { ( "<<" | ">>" | ">>>" ) , additive } ;
 additive             = multiplicative , { ( "+" | "-" ) , multiplicative } ;
 multiplicative       = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary                = ( "-" | "!" | "~" ) , unary | postfix ;
-postfix              = primary , { "." , identifier | "(" , [ arguments ] , ")" | "{" , [ field-initialisers ] , "}" } ;
-                                                   (the braces of a construction, after a path: M4)
+postfix              = primary , { "." , identifier | "(" , [ arguments ] , ")" | "{" , [ field-initialisers ] , "}"
+                     | "[" , expression , "]" } ;
+                                                   (the braces of a construction, after a path: M4; "[ ]": M5)
 field-initialisers   = field-initialiser , { "," , field-initialiser } , [ "," ] ;
 field-initialiser    = identifier , [ ":" , expression ] ;
 primary              = integer-literal | float-literal | bool-literal | string-literal
                      | "null" | identifier | "(" , expression , ")" | block | if-expression
-                     | match-expression | "new" , identifier , "(" , [ arguments ] , ")" ;
-                                                   ("null", "new": M3; match-expression: M4)
+                     | match-expression | "new" , identifier , "(" , [ arguments ] , ")" | list-literal | map-literal ;
+                                                   ("null", "new": M3; match-expression: M4; literals: M5)
+list-literal         = "[" , [ expression , { "," , expression } , [ "," ] ] , "]" ;
+map-literal          = "[" , ":" , "]" | "[" , expression , ":" , expression ,
+                       { "," , expression , ":" , expression } , [ "," ] , "]" ;
 if-expression        = "if" , condition , block , "else" , ( if-expression | block ) ;
 arguments            = expression , { "," , expression } , [ "," ] ;
 
@@ -186,6 +195,6 @@ A statement that starts with `{`, `if` or `match` is a block, `if` or `match` st
 expression statement; when it ends its enclosing block without a `;`, it is that block's trailing expression (6.6),
 as is an expression before the closing `}` without a `;`. `fn` inside a block or a snippet, `struct` and `enum`
 anywhere but at the top level of a module, and `export` before anything but `fn` are errors. A string literal may
-contain interpolations (3.3). Comments, all literal forms, every operator of 6.1 except `[]`, and the statements of
-section 7 work as described above, with the restrictions stated there. The path of an assignment may end with fields
-of structs and of Java objects (7).
+contain interpolations (3.3). Comments, all literal forms, every operator of 6.1, and the statements of section 7 work
+as described above, with the restrictions stated there. The place of an assignment is a name followed by fields of
+structs and of Java objects and by elements of collections (7).

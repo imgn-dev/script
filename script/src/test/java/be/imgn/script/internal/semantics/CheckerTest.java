@@ -83,6 +83,88 @@ class CheckerTest {
     }
 
     @Test
+    void aListLiteralTakesItsTypeFromWhereItGoes() {
+        check("""
+                fn f(xs: List<f32>) -> List<List<f32>> { return [xs, []]; }
+                var a: Array<i32> = [];
+                var b: List<Option<i32>> = [None];
+                b.add(None);
+                b[0] = Some(1);
+                let c = [1, 2];
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void anEmptyLiteralWithoutAnExpectedTypeIsNotInferred() {
+        check("let a = [];\nlet b = [{ while true {} }];");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0262", "E0262");
+    }
+
+    @Test
+    void indexingNeedsACollectionAndAnI32() {
+        check("let s = \"abc\";\nprint(s[0]);\nlet xs = [1];\nprint(xs[1.0]);");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0288", "cannot index a value of type 'string'"),
+                        tuple("E0210", "expected a value of type 'i32', found 'f32'"));
+    }
+
+    @Test
+    void changingAnElementNeedsAPlace() {
+        check("""
+                fn make() -> List<i32> { return [1]; }
+                fn f(xs: List<i32>) {
+                    let ys = [1];
+                    ys[0] = 2;
+                    xs.add(1);
+                    make()[0] = 1;
+                    make().add(1);
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactlyInAnyOrder(
+                        tuple("E0216", "cannot change 'ys' because it is a 'let' variable"),
+                        tuple("E0216", "cannot change 'xs' because it is a parameter"),
+                        tuple("E0107", "only a variable can be assigned"),
+                        tuple(
+                                "E0284",
+                                "'add' changes its collection, so it needs a variable or field that can be assigned"));
+    }
+
+    @Test
+    void compoundValuesHoldingCollectionsAreConstructed() {
+        check("""
+                struct Bag { items: List<f32>, tags: List<string> = [] }
+                enum Shape { Points(List<f32>), Empty }
+                let b = Bag { items: [] };
+                let s = Some([1]);
+                let p = Shape.Points([2.0]);
+                let r: Result<List<i32>, string> = Ok([]);
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void literalsInFieldsTakeTheFieldTypes() {
+        check("""
+                struct Bag { items: List<f32> }
+                let b = Bag { items: ["a"] };
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple("E0210", "expected a value of type 'f32', found 'string'"));
+    }
+
+    @Test
     void unaryOperatorsResolveForTheirOperandTypes() {
         assertThat(((BoundExpression.Unary) printedExpression("-(1)")).operator())
                 .isEqualTo(BoundUnaryOperator.I32_NEGATE);
@@ -185,7 +267,8 @@ class CheckerTest {
             value = {
                 "{ let x: i32 = 1.0; } ~ expected a value of type 'i32', found 'f32'",
                 "{ let x: vec = 1; } ~ unknown type 'vec'",
-                "{ let x: List = 1; } ~ 'List' is a built-in name that is not supported yet",
+                "{ let x: Subscription = 1; } ~ 'Subscription' is a built-in name that is not supported yet",
+                "{ let x: Map = 1; } ~ 'Map' takes two type arguments, found 0",
                 "{ let x = print(1); } ~ this expression produces no value",
                 "{ let x = 1; let x = 2; } ~ 'x' is already defined in this scope",
                 "{ let math = 1; } ~ 'math' is a built-in name and cannot be redefined",
@@ -1361,6 +1444,75 @@ class CheckerTest {
         assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102", "E0102", "E0213");
     }
 
+    /// `Array<T>` and `List<T>` are written wherever a type is (milestone 5 design 1.1), of any element type a local
+    /// can hold, collections and the types that hold them included.
+    @Test
+    void collectionTypesResolveWithTheirElementTypes() {
+        var module = check("""
+                fn spawn(enemies: List<Enemy>, grid: Array<Array<i32>>, maybe: Option<Array<string?>>) -> List<f32> {
+                    let none: Option<List<Enemy>> = None;
+                    return spawn(enemies, grid, maybe);
+                }
+                struct Enemy { name: string, path: List<vec2>, squad: Squad }
+                enum Squad { Alone, Members(List<Enemy>) }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        var spawn = module.functions().getFirst().symbol();
+        assertThat(spawn.parameterTypes())
+                .extracting(Type::displayName)
+                .containsExactly("List<Enemy>", "Array<Array<i32>>", "Option<Array<string?>>");
+        assertThat(spawn.returnType()).isEqualTo(new ListType(BuiltinType.F32));
+        var enemies = (ListType) spawn.parameterTypes().getFirst();
+        var enemy = (StructType) enemies.elementType();
+        assertThat(requireNonNull(enemy.symbol().field("path")).type())
+                .isEqualTo(new ListType(new StructType(BuiltinStructs.VEC2)));
+    }
+
+    /// `Array` and `List` take exactly one type argument, never `()`; `Map` is not supported yet.
+    @Test
+    void collectionTypesTakeOneTypeArgumentThatALocalCanHold() {
+        check("""
+                fn a(x: List) {}
+                fn b(x: Array<i32, i32>) {}
+                fn c(x: List<()>) {}
+                fn d(x: Map<string>) {}
+                fn e(x: List<i32>?) {}
+                fn f(x: Option<()>, y: Result<(), List<()>>) {}
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0277", "'List' takes one type argument, found 0"),
+                        tuple("E0277", "'Array' takes one type argument, found 2"),
+                        tuple("E0280", "'()' can only be a type argument of 'Option' or 'Result'"),
+                        tuple("E0277", "'Map' takes two type arguments, found 1"),
+                        tuple("E0253", "only Java class types and 'string' can be nullable"),
+                        tuple("E0280", "'()' can only be a type argument of 'Option' or 'Result'"));
+    }
+
+    /// A cycle through a collection is recursive data, not an error (milestone 5 design 1.1); a cycle of values held
+    /// by value next to it still is, and a type holding such a type through a collection is erroneous silently.
+    @Test
+    void onlyCyclesOfValuesHeldByValueAreErrors() {
+        check("""
+                struct Node { value: i32, children: List<Node> }
+                struct Forest { trees: Array<Tree> }
+                struct Tree { root: Node, forest: Option<Forest> }
+                struct Loop { other: Other, all: List<Loop> }
+                struct Other { back: Loop }
+                struct Holder { loops: List<Loop> }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple(
+                        "E0257",
+                        "'Loop' contains itself through 'other' (Other), then 'back' (Loop); a struct or sum type"
+                                + " cannot contain itself"));
+    }
+
     /// A `let` or `var` local of a `Result` type that nothing reads is W0006; assigning it is not reading it, a read
     /// in unreachable code is, and a module variable, a parameter or a pattern binding is not such a local.
     @Test
@@ -1390,6 +1542,240 @@ class CheckerTest {
                         tuple("W0002", "unreachable code"),
                         tuple("W0006", "'unread' holds a Result that is never read; its error is ignored"),
                         tuple("W0006", "'assigned' holds a Result that is never read; its error is ignored"));
+    }
+
+    @Test
+    void aLoopOverACollectionBindsItsIndexAndElement() {
+        var module = check("fn f(xs: Array<f32>) { for i, x in xs { print(f32(i) + x); } for _, x in xs { } }");
+
+        assertThat(diagnostics).isEmpty();
+        var loop = (BoundStatement.CollectionFor)
+                module.functions().getFirst().body().statements().getFirst();
+        assertThat(requireNonNull(loop.index()).type()).isEqualTo(BuiltinType.I32);
+        assertThat(requireNonNull(loop.element()).type()).isEqualTo(BuiltinType.F32);
+        var second = (BoundStatement.CollectionFor)
+                module.functions().getFirst().body().statements().get(1);
+        assertThat(second.index()).isNull();
+    }
+
+    @Test
+    void aRangeHasOneLoopVariable() {
+        check("for i, j in 0..3 { print(j); }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple("E0287", "a range has one loop variable"));
+    }
+
+    /// W0007's path comparison (milestone 5 design 3.1 rule 7): a change of the loop's place, of a place on its path
+    /// or inside it is reported; another field, an index that may differ, or another variable is not.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for e in xs { xs.add(e); }                     | xs",
+                "for e in xs { xs = [e]; }                      | xs",
+                "for e in xs { xs[0] = e; }                     | xs[0]",
+                "for e in xs { xs[0] += e; }                    | xs[0]",
+                "for e in xs { ys.add(e); }                     | ''",
+                "for e in grid[0] { grid[0].add(e); }           | grid[0]",
+                "for e in grid[0] { grid[1].add(e); }           | ''",
+                "for e in grid[0] { grid = []; }                | grid",
+                "for e in grid[0] { grid[0][1] = e; }           | grid[0][1]",
+                "for e in grid[k] { grid[k].add(e); }           | grid[k]",
+                "for e in grid[j] { grid[j].add(e); }           | ''",
+                "for e in grid[j] { grid[0].add(e); }           | ''",
+                "for e in bag.items { bag.items.add(e); }       | bag.items",
+                "for e in bag.items { bag.n = e; }              | ''",
+                "for e in bag.items { bag = Bag { items: [], n: 0 }; } | bag",
+                "for e in bags[0].items { bags[0].n = e; }      | ''",
+                "for e in bags[0].items { bags.removeLast(); }  | bags",
+                "for e in shared { shared.add(e); }             | shared",
+                "for e in shared { if e > 0 { shared[0] = e; } } | shared[0]",
+                "for e in xs { for f in xs { xs.add(f); } }     | xs",
+                "for e in xs { for var f in xs { f += e; } }    | xs",
+                "for e in grid[0] { for var f in grid { f = []; } } | grid",
+                "for e in xs { for var f in ys { f += e; } }    | ''",
+            })
+    void aChangeOfTheIteratedPlaceIsW0007(String loop, String changed) {
+        check("""
+                struct Bag { items: List<i32>, n: i32 }
+                var shared = [1];
+                fn f(k: i32) {
+                    var xs = [1];
+                    var ys = [1];
+                    var grid = [[1], [2]];
+                    var bag = Bag { items: [1], n: 0 };
+                    var bags = [bag];
+                    var j = 0;
+                    %s
+                }
+                """.formatted(loop));
+
+        var warnings = diagnostics.stream()
+                .filter(diagnostic -> diagnostic.code().equals("W0007"))
+                .map(Diagnostic::message)
+                .toList();
+        if (changed.isEmpty()) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            var iterated = loop.substring("for e in ".length(), loop.indexOf(" {"));
+            assertThat(warnings)
+                    .containsExactly("the loop iterates the value '" + iterated + "' had when it began, and its body "
+                            + "changes '" + changed + "': write 'for var' to change elements in place");
+        }
+    }
+
+    @Test
+    void varGoesBeforeTheElementOfALoopOverACollectionOnly() {
+        check("""
+                fn f() {
+                    var xs = [1];
+                    for var i in 0..3 { }
+                    for var i, e in xs { }
+                    for i, var e in xs { e += i; }
+                }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple("E0287", "a range's variable cannot be 'var'"),
+                        tuple("E0287", "'var' applies to the element: write 'for i, var e in c'"));
+    }
+
+    @Test
+    void aForVarOverACallsValueIsE0284() {
+        check("fn make() -> List<i32> { return [1]; }\nfn f() { for var e in make() { e += 1; } }");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple(
+                        "E0284",
+                        "'for var' changes the elements it iterates, so it needs a variable or field that can be "
+                                + "assigned"));
+    }
+
+    /// A `for var` needs a place that can be changed (milestone 5 design 1.5): not a `let`, a parameter or a loop
+    /// variable (E0216); an alias is one, as a `var` is.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for var e in fixed { }             | E0216 | cannot change 'fixed' because it is a 'let' variable",
+                "for var e in rows { }              | E0216 | cannot change 'rows' because it is a parameter",
+                "for row in grid { for var e in row { } } | E0216 | cannot change 'row' because it is a loop variable",
+                "for var row in grid { for var e in row { e += 1; } } | '' | ''",
+            })
+    void aForVarNeedsAChangeablePlace(String loop, String code, String message) {
+        check("""
+                fn make() -> List<i32> { return [1]; }
+                fn f(rows: List<i32>) {
+                    let fixed = [1];
+                    var grid = [[1]];
+                    %s
+                }
+                """.formatted(loop));
+
+        if (code.isEmpty()) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            assertThat(diagnostics)
+                    .extracting(Diagnostic::code, Diagnostic::message)
+                    .containsExactly(tuple(code, message));
+        }
+    }
+
+    /// E0285's path comparison (milestone 5 design 3.1 rule 7): in the body of a `for var`, a changing method or an
+    /// assignment whose target is the loop's place or on its path is reported; a write of an element, a target
+    /// inside the place, an index that may differ, or another variable is not.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for var e in xs { xs.add(e); }                 | change the length of | xs",
+                "for var e in xs { xs = [e]; }                  | assign               | xs",
+                "for var e in xs { xs[0] = e; }                 | ''                   | ''",
+                "for var e in xs { ys.add(e); }                 | ''                   | ''",
+                "for var e in grid[0] { grid[0].add(e); }       | change the length of | grid[0]",
+                "for var e in grid[0] { grid[1].add(e); }       | ''                   | ''",
+                "for var e in grid[0] { grid.removeLast(); }    | change the length of | grid",
+                "for var e in grid[0] { grid[0] = [e]; }        | assign               | grid[0]",
+                "for var e in grid[k] { grid[k] = [e]; }        | assign               | grid[k]",
+                "for var e in grid[j] { grid[j] = [e]; }        | ''                   | ''",
+                "for var e in grid { grid[0].add(e[0]); }       | ''                   | ''",
+                "for var e in bag.items { bag = Bag { items: [], n: 0 }; } | assign      | bag",
+                "for var e in bag.items { bag.items = []; }     | assign               | bag.items",
+                "for var e in bag.items { bag.n = e; }          | ''                   | ''",
+                "for var e in bags[0].items { bags[0].n = e; }  | ''                   | ''",
+                "for var b in bags { b.items.add(1); }          | ''                   | ''",
+                "for var e in shared { shared.add(e); }         | change the length of | shared",
+            })
+    void aChangeOnTheForVarPathIsE0285(String loop, String verb, String changed) {
+        check("""
+                struct Bag { items: List<i32>, n: i32 }
+                var shared = [1];
+                fn f(k: i32) {
+                    var xs = [1];
+                    var ys = [1];
+                    var grid = [[1], [2]];
+                    var bag = Bag { items: [1], n: 0 };
+                    var bags = [bag];
+                    var j = 0;
+                    %s
+                }
+                """.formatted(loop));
+
+        if (changed.isEmpty()) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            assertThat(diagnostics)
+                    .extracting(Diagnostic::code, Diagnostic::message)
+                    .containsExactly(
+                            tuple("E0285", "cannot " + verb + " '" + changed + "' while a 'for var' loop iterates it"));
+        }
+    }
+
+    /// E0289 (milestone 5 design 2.6): an operand that writes through the alias after one that read a collection
+    /// on the loop's path; indices are compared as possibly equal unless they are two different literals.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for var x in xs { n = show(xs, { x += 1; 0 }); }          | x | xs",
+                "for var x in xs { n = show(ys, { x += 1; 0 }); }          | '' | ''",
+                "for var x in xs { n = { x += 1; 0 } + show(xs, 0); }      | '' | ''",
+                "for var x in grid[0] { n = rows(grid, { x = 1; 0 }); }    | x | grid",
+                "for var x in grid[0] { n = show(grid[k], { x = 1; 0 }); } | x | grid[k]",
+                "for var x in grid[0] { n = show(grid[1], { x = 1; 0 }); } | '' | ''",
+                "for var x in grid[k] { n = show(grid[1], { x = 1; 0 }); } | x | grid[1]",
+                "for var r in grid { n = show(xs, { for var y in r { y = 1; } 0 }); } | '' | ''",
+                "for var r in grid { n = rows(grid, { for var y in r { y = 1; } 0 }); } | r | grid",
+                "for var r in grid { n = rows(grid, { r.add(1); 0 }); }    | r | grid",
+            })
+    void anAliasWriteAfterAReadOfItsPathIsE0289(String loop, String alias, String read) {
+        check("""
+                fn show(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+                fn rows(values: List<List<i32>>, n: i32) -> i32 { return values.length + n; }
+                fn f(k: i32) {
+                    var n = 0;
+                    var xs = [1];
+                    var ys = [1];
+                    var grid = [[1], [2]];
+                    %s
+                }
+                """.formatted(loop));
+
+        if (alias.isEmpty()) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            assertThat(diagnostics)
+                    .extracting(Diagnostic::code, Diagnostic::message)
+                    .containsExactly(tuple(
+                            "E0289",
+                            "'" + alias + "' is written in an operand after '" + read
+                                    + "', which its loop iterates, was read: compute that operand in a 'let' first"));
+        }
     }
 
     private BoundModule check(String text) {

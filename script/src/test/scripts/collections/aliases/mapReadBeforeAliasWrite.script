@@ -1,0 +1,14 @@
+// An operand that writes through the alias after an operand that read a map on the loop's path is E0289; a read of
+// another key's value, written as a different literal, is not on the path.
+fn show(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+fn size(m: Map<string, i32>, n: i32) -> i32 { return m.length + n; }
+
+var groups: Map<string, List<i32>> = ["a": [1], "b": [2]];
+var scores = ["a": 1];
+for var x in groups["a"] {
+    print(show(groups["a"], { x += 1; 0 })); // expect error E0289: 'x' is written in an operand after 'groups["a"]', which its loop iterates, was read: compute that operand in a 'let' first
+    print(show(groups["b"], { x += 1; 0 }));
+}
+for key, var score in scores {
+    print(size(scores, { score += 1; 0 })); // expect error E0289: 'score' is written in an operand after 'scores', which its loop iterates, was read: compute that operand in a 'let' first
+}

@@ -1,0 +1,9 @@
+// Elements of declared Java classes compare by identity, as `==` compares them.
+// setup: object aria = Hero("Aria")
+// setup: object twin = Hero("Aria")
+let heroes = [aria, twin];
+print(heroes == [aria, twin]); // expect: true
+print(heroes == [aria, aria]); // expect: false
+let maybe: List<Hero?> = [aria, null];
+let same: List<Hero?> = [aria, null];
+print(maybe == same); // expect: true

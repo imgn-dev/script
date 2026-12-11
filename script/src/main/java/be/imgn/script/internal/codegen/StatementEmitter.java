@@ -14,12 +14,14 @@ final class StatementEmitter {
     private final ExpressionEmitter expressions;
     private final ControlFlowEmitter controlFlow;
     private final MatchEmitter matches;
+    private final CollectionLoopEmitter collectionLoops;
 
     StatementEmitter(EmissionContext context) {
         this.context = context;
         this.expressions = new ExpressionEmitter(context, this);
         this.controlFlow = new ControlFlowEmitter(context, this, expressions);
         this.matches = new MatchEmitter(context, expressions, controlFlow);
+        this.collectionLoops = new CollectionLoopEmitter(context, controlFlow);
     }
 
     ExpressionEmitter expressions() {
@@ -43,7 +45,8 @@ final class StatementEmitter {
             case BoundStatement.GlobalVariableStore store ->
                 expressions.variables().emitStore(store);
             case BoundStatement.JavaFieldStore store -> expressions.java().emitFieldStore(store);
-            case BoundStatement.FieldStore _, BoundStatement.Discard _ -> throw notLowered(statement);
+            case BoundStatement.FieldStore _, BoundStatement.Discard _, BoundStatement.ElementStore _ ->
+                throw notLowered(statement);
             case BoundStatement.Lowered lowered -> emitLowered(lowered);
             case BoundStatement.Branching branching -> emitBranching(branching);
             case BoundStatement.BlockStatement block -> controlFlow.emitBlock(block.block());
@@ -86,6 +89,8 @@ final class StatementEmitter {
             case BoundStatement.RegisterWrite write -> expressions.registers().emitWrite(write);
             case BoundStatement.LoweredMatch match -> matches.emit(match);
             case BoundStatement.MaterialisedCall call -> expressions.java().emitMaterialised(call);
+            case BoundStatement.ColumnWrite write -> expressions.collections().emitColumnWrite(write);
+            case BoundStatement.ExitCleanup cleanup -> expressions.collections().emitExitCleanup(cleanup);
         }
     }
 
@@ -134,7 +139,9 @@ final class StatementEmitter {
         switch (looping) {
             case BoundStatement.Loop loop -> controlFlow.emitLoop(loop);
             case BoundStatement.While whileLoop -> throw notLowered(whileLoop);
+            case BoundStatement.CollectionLoop loop -> collectionLoops.emit(loop);
             case BoundStatement.For forLoop -> throw notLowered(forLoop);
+            case BoundStatement.CollectionFor forLoop -> throw notLowered(forLoop);
         }
     }
 

@@ -7,6 +7,7 @@ import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
@@ -27,6 +28,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A variable of a Java class, nullable or opaque type lives in a `ReferenceCell`, whose `get` returns an `Object`:
 /// the read casts it to the variable's class, unless that is `Object` (milestone 3 design 7.3).
+///
+/// A host array (milestone 5 design 6.4) has no cell: its linkage entry is the VM's storage of it, which never
+/// changes.
 final class VariableEmitter {
 
     private static final Map<Type, CellClass> CELL_CLASSES = Map.of(
@@ -79,6 +83,16 @@ final class VariableEmitter {
         return constantNameOf(path) + SCALAR_PATH_SEPARATOR + scalarPath;
     }
 
+    /// Pushes the value of the module variable, global variable or host array `read` reads.
+    void emitVariableRead(BoundExpression read) {
+        switch (read) {
+            case BoundExpression.ModuleVariableRead variable -> emitRead(variable);
+            case BoundExpression.GlobalVariableRead variable -> emitRead(variable);
+            case BoundExpression.HostArrayRead hostArray -> emitRead(hostArray);
+            default -> throw new IllegalArgumentException("not a read of a variable: " + read);
+        }
+    }
+
     void emitRead(BoundExpression.ModuleVariableRead read) {
         var variable = read.variable();
         emitCellRead(moduleVariableRequest(variable), variable.name(), variable.type());
@@ -87,6 +101,13 @@ final class VariableEmitter {
     void emitRead(BoundExpression.GlobalVariableRead read) {
         var request = new LinkageRequest.GlobalVariable(read.path(), read.signature());
         emitCellRead(request, constantNameOf(read.path()), read.type());
+    }
+
+    /// Pushes the VM's storage of a host array (milestone 5 design 6.4): the linkage entry itself, with no cell,
+    /// since the storage of a host array is never replaced.
+    void emitRead(BoundExpression.HostArrayRead read) {
+        var request = new LinkageRequest.HostArray(read.path(), read.signature());
+        RuntimeReferences.loadHostArray(context, request, constantNameOf(read.path()));
     }
 
     /// Pushes the value of the cell of one scalar of a global variable of a struct type.
@@ -198,9 +219,13 @@ final class VariableEmitter {
         return valueClass.equals(ConstantDescs.CD_Object) ? null : valueClass;
     }
 
-    /// Returns whether a variable of `type` lives in a `ReferenceCell`.
+    /// Returns whether a variable of `type` lives in a `ReferenceCell`: a Java reference, or a collection's storage
+    /// (milestone 5 design 2.2).
     private static boolean isReference(Type type) {
-        return type instanceof JavaClassType || type instanceof NullableType || type instanceof OpaqueType;
+        return type instanceof JavaClassType
+                || type instanceof NullableType
+                || type instanceof OpaqueType
+                || type instanceof CollectionType;
     }
 
     private static IllegalStateException notLowered(BoundStatement statement) {

@@ -1,0 +1,10 @@
+// An 'Array' is written with a list literal where the expected type is an array; its elements can be changed in
+// place, but it has no 'add'.
+let flags: Array<bool> = [true, false, true];
+var counts: Array<i32> = [0, 0];
+counts[1] = 5;
+counts[1] += 2;
+counts[0] -= 1;
+print(flags[1]); // expect: false
+print(counts[0] + counts[1]); // expect: 6
+print(flags.length); // expect: 3

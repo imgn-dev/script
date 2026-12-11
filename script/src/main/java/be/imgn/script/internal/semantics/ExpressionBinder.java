@@ -52,12 +52,14 @@ final class ExpressionBinder {
     private final MatchBinder matches;
     private final ConstantResolution constantResolution;
     private final OperatorResolver operators;
+    private final CollectionBinder collections;
 
     ExpressionBinder(BindingContext context) {
         this.context = context;
         this.globalPaths = new GlobalPathResolver(context, this);
         this.statements = new StatementBinder(context, this);
         this.members = new MemberResolver(context, this);
+        this.collections = new CollectionBinder(context, this);
         this.javaMembers = new JavaMemberBinder(context, this);
         this.javaValues = new JavaValueChecks(context);
         this.structs = new StructBinder(context, this);
@@ -99,6 +101,10 @@ final class ExpressionBinder {
         return matches;
     }
 
+    CollectionBinder collections() {
+        return collections;
+    }
+
     /// Returns the resolution that folds the top-level constants and the fields' defaults on demand.
     ConstantResolution constantResolution() {
         return constantResolution;
@@ -137,9 +143,18 @@ final class ExpressionBinder {
             case Expression.NewExpression newExpression -> javaMembers.bindNew(newExpression);
             case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
             case Expression.ConstructionExpression construction -> structs.bindConstruction(construction);
+            default -> bindCollectionOrError(expression, expected);
+        };
+    }
+
+    /// Binds a list or map literal, an index, or an erroneous expression.
+    private BoundExpression bindCollectionOrError(Expression expression, @Nullable Type expected) {
+        return switch (expression) {
+            case Expression.ListLiteral literal -> collections.bindLiteral(literal, expected);
+            case Expression.MapLiteral literal -> collections.bindMapLiteral(literal, expected);
+            case Expression.IndexExpression index -> collections.bindIndex(index);
             case Expression.ErrorExpression error -> new BoundExpression.ErrorExpression(error.span());
-            case ControlExpression _, Expression.ParenthesizedExpression _ ->
-                throw new IllegalStateException("bound where it stands: " + expression);
+            default -> throw new IllegalStateException("bound where it stands: " + expression);
         };
     }
 
@@ -172,8 +187,12 @@ final class ExpressionBinder {
     }
 
     /// Returns `value`, or the call of its `toString` when it is a value of a struct or a sum type that has one
-    /// (milestone 4 design 1.5), so that `print`, `string(...)` and interpolation give its text form.
+    /// (milestone 4 design 1.5), or its text form when it is a collection whose elements have one (milestone 5
+    /// design 1.6), so that `print`, `string(...)` and interpolation give its text form.
     private BoundExpression withTextForm(BoundExpression value) {
+        if (value.type() instanceof CollectionType && CollectionForms.hasTextForm(value.type())) {
+            return new BoundExpression.CollectionText(value, value.span());
+        }
         var type = TypeSymbol.of(value.type());
         if (type != null) {
             var textForm = structs.textFormOf(value, type);
@@ -548,16 +567,34 @@ final class ExpressionBinder {
         }
         var resolution = OperatorTable.resolveBinary(binary.operator(), left.type(), rightType);
         if (resolution == null) {
-            context.report(
-                    DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
-                    binary.span(),
-                    binary.operator().text(),
-                    left.type().displayName(),
-                    rightType.displayName());
-            return new BoundExpression.ErrorExpression(binary.span());
+            return unresolvedBinary(binary, left, right, rightType);
         }
         return new BoundExpression.Binary(
                 resolution.operator(), left, right, resolution.resultType(), binary.operatorSpan(), binary.span());
+    }
+
+    /// Binds `binary`, which the operator table does not resolve: `==` or `!=` on two collections whose element
+    /// types have `==` (milestone 5 design 1.6), or else reported (E0202).
+    private BoundExpression unresolvedBinary(
+            Expression.BinaryExpression binary, BoundExpression left, BoundExpression right, Type rightType) {
+        if (isCollectionEquality(binary.operator(), left.type(), rightType)) {
+            var negated = binary.operator() == BinaryOperator.NOT_EQUAL;
+            return new BoundExpression.CompoundEquality(left, right, negated, binary.span());
+        }
+        context.report(
+                DiagnosticCode.BINARY_OPERATOR_TYPE_MISMATCH,
+                binary.span(),
+                binary.operator().text(),
+                left.type().displayName(),
+                rightType.displayName());
+        return new BoundExpression.ErrorExpression(binary.span());
+    }
+
+    /// Returns whether `operator` is `==` or `!=` on two collections of one type whose element types have `==`
+    /// (milestone 5 design 1.6).
+    private static boolean isCollectionEquality(BinaryOperator operator, Type left, Type right) {
+        var isEquality = operator == BinaryOperator.EQUAL || operator == BinaryOperator.NOT_EQUAL;
+        return isEquality && left instanceof CollectionType && left.equals(right) && CollectionForms.hasEquality(left);
     }
 
     /// Returns what `binary` binds to when it is not checked, or `null`: an erroneous expression when an operand has
@@ -577,7 +614,7 @@ final class ExpressionBinder {
     private BoundExpression bindCall(Expression.CallExpression call, @Nullable Type expected) {
         var callee = withoutParentheses(call.callee());
         return switch (callee) {
-            case Expression.MemberAccess access -> members.bindCall(access, call);
+            case Expression.MemberAccess access -> members.bindCall(access, call, expected);
             case Expression.NameExpression name -> bindCallOfName(name, call, expected);
             default -> bindCallOfValue(callee, call);
         };

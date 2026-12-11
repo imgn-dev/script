@@ -1,0 +1,9 @@
+// Without an expected type, a literal takes its element type from its first element that needs none: a 'None' or an
+// empty literal before it takes that type too.
+let maybes = [None, Some(2)];
+print(maybes.length); // expect: 2
+print(match maybes[1] { Some(n) => n, None => 0 }); // expect: 2
+let rows = [[], [1.5]];
+print(rows[1][0] + f32(rows[0].length)); // expect: 1.5
+let scores = ["a": [], "b": [3]];
+print(scores["b"][0] + scores["a"].length); // expect: 3

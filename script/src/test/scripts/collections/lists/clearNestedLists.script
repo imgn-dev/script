@@ -1,0 +1,20 @@
+// 'clear' removes every element: the lists the elements held are released, and a copy taken before keeps them.
+// setup: function check as invariants.check
+var rows = [[1, 2], [3], []];
+let kept = rows;
+rows.clear();
+invariants.check();
+print(rows.length); // expect: 0
+print(kept.length); // expect: 3
+print(kept[0][1]); // expect: 2
+rows.add([4]);
+rows[0].add(5);
+print("${rows.length} ${rows[0].length}"); // expect: 1 2
+var inner = [[[1]], [[2], [3]]];
+let deep = inner[1];
+inner.clear();
+invariants.check();
+print(deep[1][0]); // expect: 3
+inner.clear();
+print(inner.length); // expect: 0
+invariants.check();

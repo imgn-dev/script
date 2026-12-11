@@ -114,8 +114,10 @@ is skipped.
 ### E0107
 
 `only a variable can be assigned`: the target of `=` or of a compound assignment is not a place: a name, or names
-separated by `.` (a global variable such as `character.current.gold`). The checker reports it too for a member of a
-value, such as a string's `length`.
+separated by `.` (a global variable such as `character.current.gold`), with elements of arrays and lists
+(`grid[y][x]`, `units[i].hp`) along the way. The checker reports it too for a member of a value, such as a string's
+or a list's `length`, and for an element or a field of a value that is not held in a variable, such as
+`make()[0] = 1` or `make()[0].x += 1`: a call's value is a temporary that nothing keeps.
 
 ```
 f() = 2;
@@ -203,6 +205,16 @@ if position == Point { x: 0.0, y: 0.0 } { print("origin"); }
 
 Write `if (position == Point { x: 0.0, y: 0.0 }) { ... }`.
 
+### E0116
+
+`a literal cannot mix list elements and map entries`: a literal in `[...]` is a list literal, whose items are values,
+or a map literal, whose items are entries `key: value`; its first item decides which. An item of the other form is
+reported and left out.
+
+```
+let stock = ["sword": 1, 2];
+```
+
 ## Semantic errors
 
 ### E0201
@@ -218,7 +230,10 @@ which one is assignable to the other (identity), between `string?` and `string` 
 a nullable value and `null`. So `hero == counter`, `aria == "Aria"`, `==` on opaque values and `name == null` for a
 `name` that cannot be null are this error ([language 6.3](language/06-expressions.md)). On a struct or an enum, `==`
 and `!=` compare two values of one type, and the other operators apply only as the operands' types define them
-(operator definitions): `money * money` without a definition of `*` for two `Money` values is this error. A compound
+(operator definitions): `money * money` without a definition of `*` for two `Money` values is this error. Two
+collections of one type compare with `==` and `!=` element by element, as do structs and sum types holding them, but
+only when every element type has `==`: `[a] == [b]` on opaque Java values, `[1] == [1.0]`, a `List<i32>` compared
+with an `Array<i32>`, and `list < other` are this error. A compound
 assignment `a op= b` is also this error when the operator's result does not have `a`'s type. So is a range pattern
 whose bounds have different types, or are not `i32`, `f32` or `string`: `operator '..' cannot be applied to 'i32' and
 'f32'` (`'..='` for an inclusive range).
@@ -239,7 +254,10 @@ with positional fields (`'Shape.Rectangle' expects 2 arguments but got 1`).
 `cannot print a value of type '()'`: `print` takes an `i32`, `f32`, `bool` or `string`; `()` is the type of no value,
 such as the result of a call of `print` or of a function without a result. A Java object, a `string?` and `null` have
 no text form either (`cannot print a value of type 'Hero?'`), nor have `Option` and `Result` values. A struct or a sum
-type has a text form only when it declares `fn toString(self) -> string`, which `print` calls.
+type has a text form only when it declares `fn toString(self) -> string`, which `print` calls. A collection has a
+text form when each of its element types has one, `string?` included (a `null` element is written `null`): a
+`List<Option<i32>>`, a map whose keys are a struct without `toString`, and an `Array<Hero>` are this error, and so is
+a struct holding a collection that declares no `toString`.
 
 ```
 print(print(1));
@@ -276,14 +294,17 @@ print(1)(2);
 
 ### E0209
 
-`module is too large to compile: this statement generates too much code`: a statement or a function whose code
-cannot fit in one JVM method (64 KiB; the reason then names the function), a function whose locals need more than
-65,535 JVM local slots (`module is too large to compile: function 'f' needs more than 65535 local slots`: each
-scalar of a struct local takes a slot of its own), a module with too many distinct constants for one class file, or
-one whose distinct string constants take more than 8 MiB. Large modules are otherwise split across several methods.
-A snippet compiles to one method, estimated like a function's: one too large for it gets
-`module is too large to compile: the snippet generates too much code` at its start, and one whose locals need more
-than 65,535 slots `module is too large to compile: the snippet needs more than 65535 local slots`. Tested from Java
+`module is too large to compile: this statement generates too much code`: a statement or a function whose code cannot
+fit in one JVM method (64 KiB; the reason then names the function), a function whose locals need more than 65,535 JVM
+local slots (`module is too large to compile: function 'f' needs more than 65535 local slots`: each scalar of a struct
+local takes a slot of its own), a module with too many distinct constants for one class file, or one whose distinct
+string constants take more than 8 MiB. Large modules are otherwise split across several methods. A snippet compiles to
+one method, estimated like a function's: one too large for it gets `module is too large to compile: the snippet
+generates too much code` at its start, and one whose locals need more than 65,535 slots `module is too large to compile:
+the snippet needs more than 65535 local slots`. The estimate is an upper bound, close to the real code: for
+collection code at most about 1.4 times it, so a function holds about 30 to 50 KiB of real code, such as 295 `for var`
+loops, or 229 repetitions of a pair of statements that index several collections each
+([language 9.8](language/09-collections.md)); split such a function into smaller ones. Tested from Java
 (`CompilerLimitsTest`), since its script would be megabytes.
 
 ### E0210
@@ -353,6 +374,11 @@ message names the whole place and its variable: `cannot assign to 'p.x' because 
 because 'body' is a parameter`; `self`, in a method, is a parameter. A struct constant is a value, not a variable:
 `cannot assign to 'origin.x' because it is not a variable`.
 
+An element of an array or a list, or a value of a map, at any depth, follows the same rule, and so do a method that
+changes its collection in place and a `for var` loop: all change the collection, and the message says so, naming the
+variable at the root of the place: `cannot change 'values' because it is a 'let' variable`, for `values[0] = 3`, for
+`values.add(3)` and for `for var v in values`.
+
 ```
 struct Point { x: i32, y: i32 }
 let p = Point { x: 0, y: 0 };
@@ -411,6 +437,10 @@ field of a struct constant is a constant expression on its own when its type is 
 The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
 'Spawn.count' is not a constant expression`. It may use every constant of the module, wherever it is declared.
 
+The empty collection literal `[]` is a constant expression; a list literal with elements is not, nor is
+`List.filled(n, v)` or `Array.filled(n, v)`, and the message says so: `the initialiser of constant 'SOME' is not a
+constant expression: collection literals with elements are not constant`.
+
 ```
 fn initialCount() -> i32 { return 3; }
 struct Spawn { count: i32 = initialCount() }
@@ -427,7 +457,8 @@ let r = 0..10;
 
 ### E0228
 
-`cannot iterate over a value of type 'string'`: in this milestone a `for` loop iterates an `i32` range only.
+`cannot iterate over a value of type 'string'`: a `for` loop iterates an `i32` range, an array, a list or a map; a
+string, a struct or any other value has nothing to iterate.
 
 ### E0229
 
@@ -460,6 +491,12 @@ Milestone 4 adds the fields of structs, read with `p.x` and named in constructio
 The members of a sum type are its variants, named through it (`'Outcome' has no member 'Crit'`), and its methods; a
 value of a sum type has no fields to read: `outcome.damage` is `'Outcome' has no member 'damage'`.
 
+Milestone 5 adds the members of collections ([language 9.3](language/09-collections.md)): `length` and `get` on all
+three, `toList` on arrays, `toArray`, `add`, `insert`, `removeAt`, `swapRemove`, `removeLast` and `clear` on lists, and
+`contains`, `remove` and `clear` on maps; an array has none of the methods that change a length (`'Array<i32>' has no
+member 'add'`), and a map has no `add` (`m[k] = v` inserts). `removeWhere` and `sort`, which take functions, are not
+members of M5: `'List<i32>' has no member 'sort'`.
+
 ### E0231
 
 `'i32' is a type, not a value`: a type or a namespace used where a value is expected, or assigned. A global namespace
@@ -471,7 +508,8 @@ value` (a method is called on a value: `money.dollars()`).
 ### E0232
 
 `cannot convert 'bool' to 'i32'`: `i32(...)` and `f32(...)` convert between numbers, and `string(...)` converts an
-`i32`, `f32` or `bool` to its text form, and a struct with a `toString` method to the text it returns; converting a
+`i32`, `f32` or `bool` to its text form, a struct with a `toString` method to the text it returns, and a collection
+whose element types have a text form to its text form (`[1, 2]`, `["a": 1]`, see E0205); converting a
 value to its own type does nothing. No other conversion exists: parsing a number from text arrives with `Option`.
 An interpolated part is converted the same way, so `"${name}"` with a `name` of type `string?` reports
 `cannot convert 'string?' to 'string'` at the part.
@@ -504,8 +542,8 @@ this error appears where its place sorts. Fix the errors shown and compile again
 
 ### E0237
 
-`'List' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
-(`Array`, `List`, `Map`, `Subscription`, `Coroutine`, `events`).
+`'events' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
+(`Subscription`, `Coroutine`, `events`).
 
 ### E0238
 
@@ -727,7 +765,9 @@ not reported again. An `Option` or a `Result` holds its value by value too: `'No
 (Option<Node>)`.
 A sum type holds the fields of its variants by value too, and its steps name the variant: `'Tree' contains itself
 through 'Node.1' (Tree)` for a positional field, `'Shape' contains itself through 'Group.inner' (Shape)` for a named
-one.
+one. An array or a list holds its elements in a storage, not by value, and may be empty, so a cycle through one is
+not an error: `struct Node { value: i32, children: List<Node> }` is valid, while a struct holding an `Option` of
+itself next to such a list still contains itself.
 
 ```
 struct Node { value: i32, next: Node }
@@ -747,7 +787,9 @@ the same way, as a sum type of its two variants: `'Option<Wide>' has too many va
 `'Level1' nests types too deeply: 33 levels, the limit is 32`: a struct of scalar fields is one level deep, and a
 struct holding another struct is one level deeper than it, and so is an `Option` or a `Result` around a type, wherever
 it is written: `'Option<Level32>' nests types too deeply: 33 levels, the limit is 32`. Types nest at most 32 levels
-deep.
+deep. An array or a list is one level deeper than its element type (`List<Level32>` is 33 levels deep), except
+that a struct or sum type that holds the collection's holder in turn, met again through the collection as recursive
+data, counts no level there: in `struct Node { value: i32, children: List<Node> }`, `Node` is two levels deep.
 
 ### E0260
 
@@ -779,6 +821,14 @@ enclosing `Some`, `Ok` or `Err`. Where no type is expected, or the type expected
 `Result` (for `Ok` and `Err`), their type cannot be inferred; the operands of other operators, such as `+`, and the
 argument of `print` expect none. `Some(v)` takes its type from `v` when no `Option` is expected, except `Some(null)`,
 since `null` says nothing of its type either.
+
+A list or map literal takes its type from the same positions, and from the argument of `add` and `insert`, the element
+or map value assigned, and the elements, keys and values of an enclosing literal; where no collection type is expected,
+a list literal takes its element type from its first element that needs no expected type and is neither `never` nor
+`null`, and a map literal its key type and its value type from its first such key and its first such value. The empty
+literals `[]` and `[:]`, and a literal with no such element, key or value, have no type to take: `the type of '[]'
+cannot be inferred here`. `List.filled(n, v)` and `Array.filled(n, v)` take their type from the same positions, and
+otherwise from `v`, so `List.filled(3, None)` and `List.filled(3, null)` are this error too.
 
 ```
 let nothing = None;
@@ -959,9 +1009,10 @@ match flags { Flags { a: Some(true) | Some(false) | None, b: Some(true) | Some(f
 
 ### E0277
 
-`'Point' takes no type arguments, found 1`: only `Option` and `Result` take type arguments, between `<` and `>`:
-one for `Option<T>` (`'Option' takes one type argument, found 0` for a bare `Option`) and two for `Result<T, E>`
-(`'Result' takes two type arguments, found 1`).
+`'Point' takes no type arguments, found 1`: only `Option`, `Result`, `Array`, `List` and `Map` take type arguments,
+between `<` and `>`: one for `Option<T>` (`'Option' takes one type argument, found 0` for a bare `Option`), `Array<T>`
+and `List<T>` (`'List' takes one type argument, found 0`), and two for `Result<T, E>` (`'Result' takes two type
+arguments, found 1`) and `Map<K, V>` (`'Map' takes two type arguments, found 1`).
 
 ```
 fn f(p: Point<i32>) { }
@@ -987,10 +1038,11 @@ let o = Outcome.Hit(12);
 
 ### E0279
 
-`a value of type 'Option<i32>' cannot be returned to the host`: a snippet gives its value to the host as one Java
-value. A struct with a primary record (the record the engine declares as that struct, or for a built-in vector type
-or `quat` the first record mapped to it) is returned as a new instance of that record; a sum type, an `Option`, a
-`Result`, or a struct without a primary record (such as `vec2` when no record is mapped to it) cannot be returned.
+`a value of type 'Option<i32>' cannot be returned to the host`: a snippet gives its value to the host as one Java value.
+A struct with a primary record (the record the engine declares as that struct, or for a built-in vector type or `quat`
+the first record mapped to it) is returned as a new instance of that record; a sum type, an `Option`, a `Result`, or a
+struct without a primary record (such as `vec2` when no record is mapped to it) cannot be returned, nor an array, a list
+or a map, nor a value holding one.
 
 ```
 Some(1)
@@ -998,8 +1050,9 @@ Some(1)
 
 ### E0280
 
-`'()' can only be a type argument`: the empty type `()` is written only as a type argument, as in `Result<(), string>`.
-A function without a value has no return type.
+`'()' can only be a type argument of 'Option' or 'Result'`: the empty type `()` is written only as a type argument
+of `Option` or `Result`, as in `Result<(), string>`. A function without a value has no return type, and an array or a
+list holds values a local can hold, so `List<()>` is an error too.
 
 ```
 fn f() -> () { }
@@ -1028,6 +1081,120 @@ after its declaration are unreachable.
 
 ```
 var spin = { while true {} };
+```
+
+### E0283
+
+`'List<i32>' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of
+those`: a map finds a key by its value, so a key type is one whose values compare by their contents: `i32`, `f32`,
+`bool`, `string`, `string?`, and structs, sum types, `Option`s and `Result`s whose fields are all such types. The
+built-in vectors and `quat` are structs of `f32` and can be keys. A collection, a Java class type, an opaque value or
+`()` is not one. The error is reported at the key type of `Map<K, V>`, or at the first key of a map literal whose key
+type is inferred.
+
+```
+fn f(byItems: Map<List<i32>, i32>) { }
+```
+
+### E0284
+
+`'add' changes its collection, so it needs a variable or field that can be assigned`: a method that changes an array, a
+list or a map in place changes the place that holds it, so its receiver is a variable, a field or an element, as for an
+assignment; a call's value, or any other temporary, is not one, and changing it would be lost at once.
+
+```
+fn make() -> List<i32> { return [1]; }
+make().add(2);
+```
+
+The same holds for a `for var` loop, which changes the elements it iterates: `'for var' changes the elements it
+iterates, so it needs a variable or field that can be assigned`.
+
+```
+for var e in make() { e += 1; }
+```
+
+### E0285
+
+`cannot change the length of 'enemies' while a 'for var' loop iterates it`, or `cannot assign 'enemies' while a 'for
+var' loop iterates it`: a `for var` loop pins its collection and every collection on the path of its place
+(`squads[i].members` pins both `squads` and that `members`), so a change of the length of one of them, or an
+assignment that would replace it, always traps (`collection modified during iteration`). The error is reported in the
+loop's body, for each changing method or assignment whose target is the loop's place or a place on its path: the same
+variable, the same fields, and the same indices (the same integer literal, or the same local that cannot be
+assigned). Other places, and changes made by called functions, are checked when they run. Writing elements, through
+the alias or any other place, is allowed.
+
+For a map, `remove` and `clear` change its length; a map key on the path is compared as an index is, and two equal
+string literals are the same key. Storing under a key (`scores[key] = 1`) is not reported: it replaces the value of a
+present key, which is allowed, and traps only when it inserts a new key into a pinned map.
+
+```
+var enemies = [1, 2];
+for var e in enemies { enemies.add(e); }
+```
+
+### E0286
+
+`'particles' is a host array: its elements can be changed, but not the array itself`: a host array ([language
+9.7](language/09-collections.md)) holds the arrays the host bound to it, so a script reads and writes its elements in
+place, but cannot assign it, with `=` or a compound assignment, since that would replace the host's arrays. Its length
+is the host's to set, and `Array` has no method that changes it.
+
+```
+particles = [];
+weights += [1.0];
+```
+
+Copy it into a variable to work on a value of one's own: `var mine = particles;` copies the elements, at the host
+array's length.
+
+### E0287
+
+`a range has one loop variable`: a loop over a range has its counter as its one variable; only arrays and lists also
+have an index variable, as in `for i, e in list`, and maps a key variable.
+
+A map is iterated with both: `a map is iterated with two variables: 'for key, value in map'`, reported for a loop
+over a map with one variable. Write `_` for the one the body does not need.
+
+Two forms concern `var`: `a range's variable cannot be 'var'`, since a range's counter is a value, not an element;
+and `'var' applies to the element: write 'for i, var e in c'`, since the index of an element is not changed in place.
+
+```
+for var i in 0..3 { }
+for var i, e in list { }
+```
+
+```
+for i, j in 0..3 { }
+```
+
+### E0288
+
+`cannot index a value of type 'string'`: `[...]` after a value reads one of its elements, and only arrays and lists
+have elements, and maps values. An array a Java method returns is an opaque value in scripts.
+
+```
+let s = "abc";
+print(s[0]);
+```
+
+### E0289
+
+`'x' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first`:
+in the body of a `for var` loop, an operation (a call, a construction, a collection literal, an operator, an
+interpolation, or a `match`, whose scrutinee comes before its guards) whose operand reads a collection on the path of
+the loop's place lends it, or holds it, until the operation runs, and a later operand that writes through the loop's
+alias would change it under that operand. Alias writes are not checked at run time, so this order is rejected. The
+path of a loop over a place rooted at the alias of an enclosing `for var` goes on through that loop's place, so the
+alias of `for var x in row`, inside `for var row in grid`, writes into `grid` too. The read, or a block that only
+holds it (`{ xs }`), is compared with the loop's path as for E0285, except that two indices or map keys are taken as
+possibly the same unless they are different integer literals or different string literals.
+
+```
+fn show(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+var xs = [1, 2];
+for var x in xs { print(show(xs, { x += 1; 0 })); }
 ```
 
 ## Warnings
@@ -1079,6 +1246,24 @@ ignore the error on purpose.
 
 ```
 let place = quests.find("dragon");
+```
+
+### W0007
+
+`the loop iterates the value 'items' had when it began, and its body changes 'items': write 'for var' to change
+elements in place`: a loop without `var` iterates a snapshot of its collection, the value it had when the loop began,
+so a change its body makes to the collection is not seen by the loop, and the change copies the collection once per
+loop. A `for var` loop in the body changes the place it iterates. The warning is reported at each change, in the
+body, of the loop's place, of a place on its path or of a place inside it: the same variable and, where both name
+them, the same fields and the same indices or map keys (the same integer or string literal, or the same local that
+cannot be assigned); storing under a map key (`counts[key] = 0`) is a change inside the map. Changes through a called
+function are not seen. The second name is the changed place. An index variable that stands
+for the old value is a mistake too: removing an element by it removes the wrong one once an earlier element was
+removed.
+
+```
+var items = [1, 2];
+for item in items { items.add(item); }
 ```
 
 ## Retired codes

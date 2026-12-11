@@ -5,16 +5,21 @@ import static java.util.Objects.requireNonNullElse;
 
 import be.imgn.script.Engine;
 import be.imgn.script.GlobalVariable;
+import be.imgn.script.HostArray;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Numbers;
+import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -49,23 +54,26 @@ public final class ClassInitialisationProbe {
     /// check. Other modes and paths run generated code.
     ///
     /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
-    /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked when
-    /// they were defined), host functions that call back into the module (through the typed entry points and boxed
-    /// calls of a function of scalars and of a function taking and returning a struct, called through its host
-    /// bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a field and the
-    /// whole value written, then read), and a function and a method returning a struct of every register kind,
-    /// an operator definition returning one, and a struct module variable updated field by field (milestone 4
-    /// design 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and ranges
-    /// with a shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string`
-    /// values (design 7.7), and runs the operations of the built-in structs and prints their text form (design
-    /// 7.9), and matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6); paths 2 to 5 end with
-    /// the traps of host functions, from the warm-up's shapes and from the new ones. Path 6 calls the declared
-    /// class [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok`
-    /// and the `Err` of mapped calls with a `string` error and an error of a declared class, and matches of its
-    /// nested types by type and by enum constant, design 7.7, records it returns, a nullable one as an `Option` on
-    /// both paths, and records passed to it and to and from an engine's host functions, design 8.2); paths 7 to 10
-    /// end with its traps: an exception no mapping covers, a `null` result, a conversion out of range, and an
-    /// exception a mapped call does not match.
+    /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked
+    /// when they were defined), host functions that call back into the module (through the typed entry points and
+    /// boxed calls of a function of scalars and of a function taking and returning a struct, called through its
+    /// host bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a field and the
+    /// whole value written, then read), and a function and a method returning a struct of every register kind, an
+    /// operator definition returning one, and a struct module variable updated field by field (milestone 4 design
+    /// 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and ranges with a
+    /// shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string` values
+    /// (design 7.7), and runs the operations of the built-in structs and prints their text form (design 7.9), and
+    /// matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6), then makes, reads, changes,
+    /// copies, passes and iterates collections of each kind, with `for var` loops, a live loop, a loan and the
+    /// store of a pinned list, and compares and prints them (milestone 5 design 8.7); paths 2 to 5 end with the
+    /// traps of host functions (path 2 in a function holding counted locals and a protection), from the warm-up's
+    /// shapes and from the new ones. Path 6 calls the declared class [ProbeGadget] (construction, methods, fields,
+    /// conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of mapped calls with a `string` error
+    /// and an error of a declared class, and matches of its nested types by type and by enum constant, design
+    /// 7.7, records it returns, a nullable one as an `Option` on both paths, and records passed to it and to and
+    /// from an engine's host functions, design 8.2); paths 7 to 10 end with its traps: an exception no mapping
+    /// covers, a `null` result, a conversion out of range, and an exception a mapped call does not match. Path 11
+    /// traps inside a `for var` loop, whose cleanup handler and host entry unwind its pin.
     private static final String MODULE = """
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
@@ -85,6 +93,96 @@ public final class ClassInitialisationProbe {
             var label = "x";
             var maybe: string? = null;
             var held: ProbeGadget? = null;
+            // warm-up: collection-module-variable
+            var cells = [1, 2, 3];
+            var words = ["probe", "x"];
+            var samples = [sample];
+            var shapes = [Shape.Point, Shape.Circle(1.0)];
+            var grid = [[1], [2, 3]];
+            var fixed: Array<i32> = [4, 5];
+            fn grown() -> i32 {
+                cells.add(4);
+                return 0;
+            }
+            fn counted(values: List<i32>, n: i32) -> i32 { return values.length + n; }
+            fn nested() -> List<List<i32>> { return [[1], [2]]; }
+            struct Bag { items: List<i32>, n: i32 }
+            var bags = [Bag { items: cells, n: 1 }];
+            struct Key { x: i32, name: string }
+            var counts = [1: 10, 2: 20];
+            var names = ["a": [1], "b": []];
+            var keyed = [Key { x: 1, name: "k" }: 0.5];
+            var weights: Map<f32, string?> = [0.5: null];
+            var nestedMaps = [["x": [1]], [:]];
+            // warm-up: map-iteration
+            fn mapped() -> i32 {
+                var sum = 0;
+                for key, value in counts { sum += key + value; }
+                for name, var list in names { list.add(name.length); sum += list.length; }
+                for key, var value in keyed { value += f32(key.x); }
+                return sum;
+            }
+            // warm-up: host-array
+            fn hostArrayPaths() -> i32 {
+                var sum = 0;
+                for var spot in probe.spots { spot.x += spot.y; sum += i32(spot.x); host.respot(); }
+                for spot in probe.spots { sum += i32(spot.y) + i32(shared.spotSum(spot)); }
+                probe.spots[0].y = 1.0;
+                let kept = probe.spots;
+                sum += kept.length;
+                host.respot();
+                return sum;
+            }
+            fn mapPaths() -> i32 {
+                // warm-up: map-lookup
+                // warm-up: map-insertion
+                counts[3] = counts[1] + match counts.get(2) { Some(n) => n, None => 0 };
+                counts[1] += 1;
+                names["c"] = [3];
+                keyed[Key { x: 2, name: "j" }] = 1.5;
+                weights[-0.0] = "zero";
+                print(counts.contains(3) && names.contains("a") && keyed.contains(Key { x: 1, name: "k" }));
+                print(weights.contains(f32.nan) || weights.length > 1);
+                // warm-up: map-removal
+                let removedCount = match counts.remove(2) { Some(n) => n, None => 0 };
+                print(removedCount + match names.remove("b") { Some(list) => list.length, None => 0 });
+                weights.clear();
+                print(mapped());
+                // warm-up: map-nesting
+                var copiedMaps = nestedMaps;
+                copiedMaps[0]["x"].add(2);
+                copiedMaps[1]["y"] = [];
+                print(copiedMaps[0]["x"].length + nestedMaps[0]["x"].length);
+                return copiedMaps.length;
+            }
+            struct Shelf { bags: List<Bag>, label: string }
+            enum Held { Ints(List<i32>), Words(List<string?>), Empty }
+            struct Shown {
+                n: i32,
+                fn toString(self) -> string { return "#${self.n}"; }
+            }
+            fn collectionForms() -> i32 {
+                // warm-up: collection-equality
+                print(counts == [1: 11, 3: 21] && [[0.5], []] != [[f32.nan]] && names != [:] && grid == [[1], [2, 3]]);
+                let shelf = Shelf { bags: bags, label: "s" };
+                print(shelf == Shelf { bags: [], label: "s" } || [Key { x: 1, name: "k" }] == []);
+                print(Held.Words(["a", null]) == Held.Words(["a", null]) || Held.Ints([1]) != Held.Empty);
+                // warm-up: collection-text
+                let texts: List<string?> = ["a\\\"\\n", null, "\\u{1}"];
+                print(texts);
+                print("${[Shown { n: 1 }]} ${counts} ${[1: [true]]} ${string([vec2(1.0, 2.0)])} ${fixed} ${words}");
+                return texts.length;
+            }
+            fn failed() -> i32 {
+                host.fail();
+                return 0;
+            }
+            // warm-up: trap-with-counted-locals
+            fn holding(rows: List<List<i32>>) -> i32 {
+                var local = rows;
+                local[0].add(1);
+                return counted(cells, failed());
+            }
             fn twice(n: i32) -> i32 { return n * 2; }
             // warm-up: struct-return
             fn sampled(n: i32) -> Sample { return Sample { count: n, ratio: 0.25, name: "n", ready: true }; }
@@ -157,6 +255,19 @@ public final class ClassInitialisationProbe {
             }
             export fn identity(n: i32) -> i32 { return n; }
             export fn flipped(spot: ProbeSpot) -> ProbeSpot { return ProbeSpot { x: spot.y, y: spot.x }; }
+            // warm-up: list-removal
+            fn removals() -> i32 {
+                cells.insert(0, 7);
+                cells.insert(cells.length, 8);
+                let removed = cells.removeAt(0) + cells.swapRemove(cells.length - 1);
+                var refilled = List.filled(2, [removed]);
+                let moved = refilled.removeAt(1);
+                refilled.insert(0, moved);
+                let refilledLength = refilled.toArray().length;
+                print(refilled.swapRemove(0).length + Array.filled(1, 0.5).toList().length + refilledLength);
+                refilled.clear();
+                return refilled.length;
+            }
             export fn deep(depth: i32, path: i32) -> i32 {
                 if depth > 0 { return deep(depth - 1, path) + 1; }
                 if path == 1 {
@@ -214,8 +325,59 @@ public final class ClassInitialisationProbe {
                     let real = match f32.parse("1.5e1") { Some(x) => x, None => 0.0 };
                     let notReal = match f32.parse("1.") { Some(x) => x, None => -1.0 };
                     print("${at} ${missing} ${number} ${notNumber} ${real} ${notReal}");
+                    // warm-up: collection-literal
+                    var none: List<i32> = [];
+                    let listed = [made.count, 2];
+                    // warm-up: element-access
+                    cells[0] += fixed[1];
+                    words[1] = words[0];
+                    samples[0].ready = !samples[0].ready;
+                    shapes[0] = Shape.Square(2);
+                    print("${cells[0]} ${words[1]} ${samples[0].ready} ${area(shapes[0])} ${grid[1][1]} ${listed[0]}");
+                    // warm-up: collection-change
+                    words.add("ed");
+                    none.add(1);
+                    let last = match cells.removeLast() { Some(n) => n, None => 0 };
+                    let gotten = match cells.get(9) { Some(n) => n, None => -1 };
+                    print(last + gotten + match none.get(0) { Some(n) => n, None => 0 });
+                    print(removals());
+                    // warm-up: copy-on-write
+                    var copied = grid;
+                    copied[0].add(4);
+                    print(copied[0].length + grid[0].length);
+                    // warm-up: protected-argument
+                    print(counted(cells, grown()));
+                    // warm-up: nested-release
+                    print(nested()[1][0] + { let t = nested(); t }[0].length);
+                    // warm-up: collection-in-compound
+                    print(bags[0].items.length + Bag { items: [1], n: 2 }.items[0]);
+                    // warm-up: collection-option
+                    print(match grid.get(0) { Some(row) if row.length > 5 => 0, Some(row) => row.length, None => 0 });
+                    print(if let Some(bag) = bags.removeLast() { bag.n } else { 0 });
+                    // warm-up: snapshot-loop
+                    var looped = 0;
+                    for i, row in copied { looped += row.length + i; }
+                    for cell in cells { looped += cell + grown(); }
+                    for value in nested()[1] { looped += value; }
+                    print(looped);
+                    // warm-up: for-var
+                    for var cell in cells { cell += 1; looped += cell; }
+                    for i, var bag in bags { bag.n += i; }
+                    for var value in grid[1] { value *= 2; }
+                    for var word in words { word = "${word}!"; }
+                    // warm-up: live-loop
+                    for var row in grid { for other in grid { row.add(other.length); looped += other.length; } }
+                    // warm-up: loan
+                    // warm-up: pinned-store-copy
+                    for var cell in cells { looped += counted(cells, cell); let kept = cells; looped += kept.length; }
+                    looped += hostArrayPaths();
+                    print(looped > 0);
+                    print(mapPaths());
+                    print(collectionForms());
                 }
-                if path == 2 { host.fail(); }
+                if path == 2 { print(holding(grid)); }
+                // warm-up: trap-in-for-var
+                if path == 11 { for var cell in cells { cell += 10 / (cell - cell); } }
                 if path == 3 { print(host.nothing()); }
                 if path == 4 { print(host.describe(0.5, 2.0, "", false)); }
                 if path == 5 { print(shared.scale("", -1.0, 0.0, false)); }
@@ -267,7 +429,11 @@ public final class ClassInitialisationProbe {
 
     private static final int LAST_MODE = 5;
 
-    private static final int LAST_PATH = 10;
+    private static final int LAST_PATH = 11;
+
+    /// The refusal of `host.respot` while a `for var` loop iterates `probe.spots`.
+    private static final String SPOTS_REFUSAL =
+            "host array 'probe.spots' cannot be bound or resized while a script loop iterates it";
 
     /// How deep `deep` recurses before it runs a path.
     private static final int DEPTH = 256;
@@ -391,6 +557,7 @@ public final class ClassInitialisationProbe {
                 .declareClass(ProbeGadget.Flat.class)
                 .declareClass(ProbeGadget.Mode.class)
                 .declareStruct(ProbeSpot.class)
+                .declareHostArray("probe.spots", ScriptType.of(ProbeSpot.class))
                 .defineFunction("shared.spot", SpotSource.class, ClassInitialisationProbe::spot)
                 .defineFunction("shared.spotSum", SpotSum.class, ClassInitialisationProbe::spotSum)
                 .declareClass(
@@ -427,6 +594,9 @@ public final class ClassInitialisationProbe {
         var random = new DeterministicRandom(0);
         var registers = new ReturnRegisters();
         var _ = Start.mark();
+        // Mode 4 overflows the stack, whose `call depth exceeded` trap marks the counts dirty: the next call
+        // recounts them first.
+        // warm-up: recount
         for (var mode = 1; mode <= LAST_MODE; mode++) {
             generatedCode(results, module, mode);
         }
@@ -448,13 +618,14 @@ public final class ClassInitialisationProbe {
             }
         }
         numbers(results, registers);
+        storages(results);
         for (var s : STRINGS) {
             for (var t : STRINGS) {
                 strings(results, s, t);
             }
         }
         var _ = End.mark(results.size() + printed.size());
-        checkPaths(printed, outcomes, callbacks.snippetResults);
+        checkPaths(printed, outcomes, callbacks.snippetResults, callbacks.refusals);
     }
 
     private static void defineGlobals(Vm vm, Callbacks callbacks) {
@@ -475,6 +646,10 @@ public final class ClassInitialisationProbe {
         vm.defineFunction("host.same", Same.class, ClassInitialisationProbe::same);
         vm.defineReadOnlyVariable("host.token", ScriptType.of(Token.class), new Token());
         callbacks.spotGlobal = vm.defineVariable("probe.spot", ScriptType.of(ProbeSpot.class), new ProbeSpot(1, 2));
+        // warm-up: host-array
+        callbacks.spots = vm.hostArray("probe.spots");
+        callbacks.spots.bind(2, callbacks.spotXs, callbacks.spotYs);
+        vm.defineFunction("host.respot", Runnable.class, callbacks::respot);
     }
 
     /// Runs the path `path` of `deep` at the bottom of the recursion; adds its result or its trap's kind to
@@ -490,7 +665,8 @@ public final class ClassInitialisationProbe {
     }
 
     /// Checks, once [End] is initialised, that each path of `deep` ended as it should.
-    private static void checkPaths(List<String> printed, List<Object> outcomes, List<Object> snippetResults) {
+    private static void checkPaths(
+            List<String> printed, List<Object> outcomes, List<Object> snippetResults, List<String> refusals) {
         var expectedOutcomes = new ArrayList<Object>();
         // Path 1 returns, and each level of the recursion adds one.
         expectedOutcomes.add(DEPTH);
@@ -498,6 +674,8 @@ public final class ClassInitialisationProbe {
         // So does path 6.
         expectedOutcomes.add(DEPTH);
         expectedOutcomes.addAll(JAVA_PATH_TRAPS);
+        // Path 11 traps inside a `for var` loop.
+        expectedOutcomes.add(TrapKind.INTEGER_DIVISION_BY_ZERO);
         if (!outcomes.equals(expectedOutcomes)) {
             throw new IllegalStateException("the paths ended with " + outcomes + ", not " + expectedOutcomes);
         }
@@ -512,6 +690,10 @@ public final class ClassInitialisationProbe {
         }
         if (snippetResults.size() != SNIPPET_RESULTS) {
             throw new IllegalStateException("the snippets returned " + snippetResults);
+        }
+        // `host.respot` is refused in the `for var` loop over `probe.spots`, and only there.
+        if (refusals.isEmpty() || !refusals.stream().allMatch(SPOTS_REFUSAL::equals)) {
+            throw new IllegalStateException("the host array refused " + refusals);
         }
     }
 
@@ -668,6 +850,78 @@ public final class ClassInitialisationProbe {
         }
     }
 
+    /// Runs the storages' methods (milestone 5 design 8.7): index checks with the extreme `i32` values, a list of
+    /// lists grown, detached, changed by each removal, cleared and released, protections on the pin stack, and the
+    /// borrow checker's passing checks.
+    private static void storages(List<Object> results) {
+        var shape = new ColumnShape("TZIFRC/{}/Probe");
+        var elementShape = new ColumnShape("I//i32");
+        var storage = ColumnStorage.create(shape, 0);
+        for (var i : INTEGERS) {
+            try {
+                results.add(storage.checkIndex(i) + storage.checkInsertIndex(i));
+            } catch (ScriptTrap trap) {
+                results.add(trap.kind());
+            }
+        }
+        for (var index = 0; index < INTEGERS.length; index++) {
+            storage.reserveSlot();
+            storage.referenceColumn(1)[storage.length()] = ColumnStorage.create(elementShape, 1);
+            storage.appendSlot();
+        }
+        ColumnStorage.retain(storage);
+        var copy = storage.detach();
+        ColumnStorage.release(storage);
+        copy.reserveSlot();
+        copy.insertSlot(0);
+        copy.removeAt(1);
+        copy.swapRemove(0);
+        copy.removeLast();
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        pinStack.protect(copy);
+        var version = BorrowChecks.read(copy);
+        BorrowChecks.check(copy, version, 1, 2);
+        BorrowChecks.held(copy, 2);
+        BorrowChecks.changed(copy);
+        pinStack.unwindTo(depth);
+        pins(copy, results);
+        results.add(copy.tagColumn(0).length + copy.boolColumn(0).length + copy.intColumn(0).length);
+        results.add(copy.floatColumn(0).length + copy.length());
+        copy.clear();
+        ColumnStorage.release(copy);
+        ColumnStorage.release(storage);
+    }
+
+    /// Pins `storage` and lends it, then runs each check that traps, a retain that copies, and replacement checks.
+    private static void pins(ColumnStorage storage, List<Object> results) {
+        var pinStack = new PinStack();
+        var depth = pinStack.depth();
+        ColumnStorage.requireReplaceable(storage);
+        pinStack.pin(storage);
+        results.add(ColumnStorage.release(ColumnStorage.retain(storage)) == null);
+        for (var lent = 0; lent < 2; lent++) {
+            try {
+                storage.removeLast();
+            } catch (ScriptTrap trap) {
+                results.add(trap.kind());
+            }
+            try {
+                ColumnStorage.requireReplaceable(storage);
+            } catch (ScriptTrap trap) {
+                results.add(trap.kind());
+            }
+            pinStack.protect(storage);
+        }
+        try {
+            pinStack.pin(storage);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        BorrowChecks.check(storage, BorrowChecks.LIVE_VERSION, 1, 2);
+        pinStack.unwindTo(depth);
+    }
+
     private static void strings(List<Object> results, String s, String t) {
         results.add(s.length());
         results.add(s.hashCode());
@@ -777,13 +1031,29 @@ public final class ClassInitialisationProbe {
         private final Vm vm;
         private final IntUnaryOperator negated = ClassInitialisationProbe::negated;
         private final List<Object> snippetResults = new ArrayList<>();
+        private final List<String> refusals = new ArrayList<>();
         private @Nullable IntUnaryOperator identity;
         private @Nullable SpotFlip flipped;
         private @Nullable GlobalVariable spotGlobal;
         private @Nullable SnippetHandles handles;
+        private final float[] spotXs = {1, 2};
+        private final float[] spotYs = {3, 4};
+        private @Nullable HostArray spots;
 
         Callbacks(Vm vm) {
             this.vm = vm;
+        }
+
+        /// The host function `host.respot`: binds the host array `probe.spots` to its arrays again, and sets its
+        /// length, which a loop or a loan over it refuses (milestone 5 design 6.2).
+        void respot() {
+            var hostArray = requireNonNull(spots);
+            try {
+                hostArray.bind(2, spotXs, spotYs);
+                hostArray.setLength(2);
+            } catch (IllegalStateException refused) {
+                refusals.add(refused.getMessage());
+            }
         }
 
         /// The host function `host.retarget`: redefines `host.twice` with the same signature, which retargets its

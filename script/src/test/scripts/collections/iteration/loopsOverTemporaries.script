@@ -1,0 +1,33 @@
+// A loop over a temporary holds it until the loop ends: an element read through a call's result is retained
+// before the result is released, so a later change of its source copies (design 3.3, 'for e in make()[0]').
+// setup: function check as invariants.check
+var source = [1, 2, 3];
+
+fn make() -> List<List<i32>> {
+    return [source, [4]];
+}
+
+fn grow() {
+    source.add(10);
+}
+
+for value in make()[0] {
+    grow();
+    print(value);
+    invariants.check();
+}
+// expect: 1
+// expect: 2
+// expect: 3
+print(source.length); // expect: 6
+for value in [5, 6] {
+    print(value);
+}
+// expect: 5
+// expect: 6
+var sum = 0;
+for value in make()[1] {
+    sum += value;
+}
+print(sum); // expect: 4
+invariants.check();

@@ -1,0 +1,22 @@
+// 'get' on a map of lists, then a change of the same entry through the map: the scrutinee is not held into the arm,
+// so the change neither copies nor traps, also in the body of a 'for var' over the map.
+// setup: function check as invariants.check
+var groups: Map<i32, List<i32>> = [1: [1], 2: []];
+
+fn join(id: i32, x: i32) {
+    if let Some(_) = groups.get(id) {
+        groups[id].add(x);
+    }
+}
+
+join(1, 5);
+join(3, 5);
+for id, var group in groups {
+    if let Some(_) = groups.get(id) {
+        groups[id].add(id);
+    }
+    group.add(0);
+    invariants.check();
+}
+print("${groups[1].length} ${groups[2].length} ${groups.length}"); // expect: 4 2 2
+invariants.check();

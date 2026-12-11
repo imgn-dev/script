@@ -1,0 +1,11 @@
+// Strings compare by content, and a `null` element of a `string?` list equals only `null`.
+var built = "wo";
+built = "${built}rd";
+let words = ["a", built];
+print(words == ["a", "word"]); // expect: true
+print(words == ["a", "Word"]); // expect: false
+let maybe: List<string?> = ["x", null];
+let other: List<string?> = ["x", null];
+print(maybe == other); // expect: true
+let different: List<string?> = [null, "x"];
+print(maybe == different); // expect: false

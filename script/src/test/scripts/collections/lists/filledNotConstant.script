@@ -1,0 +1,2 @@
+// 'filled' allocates, so it is not a constant expression.
+const ZEROS: List<i32> = List.filled(2, 0); // expect error E0226: the initialiser of constant 'ZEROS' is not a constant expression: collection literals with elements are not constant

@@ -1,0 +1,9 @@
+// A map is iterated with a key and a value: a loop with one variable is an error.
+fn walk(m: Map<string, i32>) {
+    for value in m { // expect error E0287: a map is iterated with two variables: 'for key, value in map'
+        print(value);
+    }
+    for var k, v in m { // expect error E0287: 'var' applies to the element: write 'for i, var e in c'
+        print(v);
+    }
+}

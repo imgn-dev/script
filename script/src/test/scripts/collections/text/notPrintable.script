@@ -1,0 +1,21 @@
+// A collection has a text form only when its element types have one: not 'Option', not a struct without
+// 'toString', not a Java object, at any depth. Such a collection cannot be printed, interpolated or converted.
+struct Plain { n: i32 }
+fn options(values: List<Option<i32>>) {
+    print(values); // expect error E0205: cannot print a value of type 'List<Option<i32>>'
+    print("${values}"); // expect error E0232: cannot convert 'List<Option<i32>>' to 'string'
+    let text = string(values); // expect error E0232: cannot convert 'List<Option<i32>>' to 'string'
+}
+fn plain(values: Map<i32, List<Plain>>) {
+    print(values); // expect error E0205: cannot print a value of type 'Map<i32, List<Plain>>'
+}
+fn keys(values: Map<Plain, i32>) {
+    print(values); // expect error E0205: cannot print a value of type 'Map<Plain, i32>'
+}
+fn heroes(values: Array<Hero>) {
+    print(values); // expect error E0205: cannot print a value of type 'Array<Hero>'
+}
+fn bag(bag: Bag) {
+    print(bag); // expect error E0205: cannot print a value of type 'Bag'
+}
+struct Bag { items: List<i32> }

@@ -1,0 +1,12 @@
+// An array or a list prints as its elements' text forms in brackets, separated by commas; an empty one as '[]'.
+print([1, 2, 3]); // expect: [1, 2, 3]
+let empty: List<i32> = [];
+print(empty); // expect: []
+print([0.1, -0.0, f32.nan, 1.0E10]); // expect: [0.1, -0.0, NaN, 1.0E10]
+print([true, false]); // expect: [true, false]
+let array: Array<i32> = [-4, 5];
+print(array); // expect: [-4, 5]
+var grown = [1];
+grown.add(2);
+let removed = grown.removeAt(0);
+print(grown); // expect: [2]

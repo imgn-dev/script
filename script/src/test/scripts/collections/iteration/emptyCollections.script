@@ -1,0 +1,16 @@
+// A loop over an empty array or list runs its body no time.
+let none: List<i32> = [];
+let nothing: Array<string> = [];
+for value in none {
+    print(value);
+}
+for i, text in nothing {
+    print("${i} ${text}");
+}
+var grown: List<i32> = [];
+grown.add(1);
+grown.removeLast();
+for value in grown {
+    print(value);
+}
+print("done"); // expect: done

@@ -1,0 +1,11 @@
+// An array keeps its length: the methods that change a list's length, and 'toArray', are not members of arrays;
+// 'toList' is not a member of lists.
+fn change(values: List<i32>) {
+    var fixed: Array<i32> = [1, 2];
+    fixed.insert(0, 1); // expect error E0230: 'Array<i32>' has no member 'insert'
+    fixed.removeAt(0); // expect error E0230: 'Array<i32>' has no member 'removeAt'
+    fixed.swapRemove(0); // expect error E0230: 'Array<i32>' has no member 'swapRemove'
+    fixed.clear(); // expect error E0230: 'Array<i32>' has no member 'clear'
+    let again = fixed.toArray(); // expect error E0230: 'Array<i32>' has no member 'toArray'
+    let same = values.toList(); // expect error E0230: 'List<i32>' has no member 'toList'
+}

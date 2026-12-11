@@ -1,0 +1,16 @@
+// Removing from a lent map of lists through a call traps at the removal; the counts and the pin stack are exact after
+// the trap (the runner checks them).
+var groups: Map<i32, List<i32>> = [1: [1], 2: [2]];
+
+fn shrink() -> i32 {
+    groups.remove(2); // expect trap: collection is borrowed
+    return 0;
+}
+
+fn show(values: Map<i32, List<i32>>, n: i32) -> i32 {
+    return values.length + n;
+}
+
+for var cell in groups[1] {
+    cell += show(groups, shrink());
+}

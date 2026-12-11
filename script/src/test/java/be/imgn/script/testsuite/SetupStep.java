@@ -50,6 +50,18 @@ sealed interface SetupStep {
     /// @param path the path it is defined under
     record DefineFunction(int line, String fixture, String path) implements SetupStep {}
 
+    /// `// setup: hostarray PATH: TYPE = [v1, v2, ...]` (milestone 5 design 6): the file's engine declares the host
+    /// array `PATH` of `TYPE` (`i32`, `f32`, `bool` or a fixture record of a struct), and the step binds it to new
+    /// arrays holding `elements` (`vm.hostArray(PATH).bind`).
+    ///
+    /// @param elements the boxed elements, or the records, in order
+    record DefineHostArray(int line, String path, ScriptType type, List<Object> elements) implements SetupStep {
+
+        public DefineHostArray {
+            elements = List.copyOf(elements);
+        }
+    }
+
     /// `// setup: seed N` (`vm.random().seed(N)`).
     ///
     /// @param seed the seed, any `long`

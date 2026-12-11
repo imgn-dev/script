@@ -1,0 +1,15 @@
+// A map prints its entries in insertion order, each key and value with their text forms; an empty one as '[:]'.
+var stock = ["sword": 10, "shield": 5];
+print(stock); // expect: ["sword": 10, "shield": 5]
+stock["sword"] = 11;
+stock["bow"] = 2;
+print(stock); // expect: ["sword": 11, "shield": 5, "bow": 2]
+let removed = stock.remove("sword");
+print(stock); // expect: ["shield": 5, "bow": 2]
+stock["sword"] = 1;
+print(stock); // expect: ["shield": 5, "bow": 2, "sword": 1]
+let empty: Map<i32, f32> = [:];
+print(empty); // expect: [:]
+print([1.5: false, -0.0: true]); // expect: [1.5: false, -0.0: true]
+stock.clear();
+print(stock); // expect: [:]
