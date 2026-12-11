@@ -309,8 +309,8 @@ public final class Vm {
     /// argument, then runs the function, then builds a new record of its result. The components are read inside
     /// the call: an accessor of a record argument that throws makes the call trap
     /// ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared, before any of its statements runs.
-    /// A function whose signature has a sum type, an `Option`, a `Result`, a struct the module declares, or a
-    /// struct without a record cannot be called from the host.
+    /// A function whose signature has a sum type, an `Option`, a `Result`, a collection, a function type, a struct
+    /// the module declares, or a struct without a record cannot be called from the host.
     ///
     /// An argument passed as `null` for a parameter of a type that is not nullable, such as `string`, throws a
     /// [NullPointerException] naming the parameter, before the call enters script code.
@@ -330,9 +330,9 @@ public final class Vm {
     /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a host
     ///     interface, no module of that name is installed (a module whose top-level statements are running is not
     ///     installed yet), the module exports no function of that name, the function's signature has a type
-    ///     the host cannot pass or receive (a sum type, an `Option`, a `Result`, or a struct without a primary
-    ///     record), or the interface's method does not match the function's signature, such as a record that is
-    ///     not the primary record of its struct; the message then shows both
+    ///     the host cannot pass or receive (a sum type, an `Option`, a `Result`, a collection, a function type,
+    ///     or a struct without a primary record), or the interface's method does not match the function's
+    ///     signature, such as a record that is not the primary record of its struct; the message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         requireNonNull(moduleName, "moduleName");
@@ -368,9 +368,10 @@ public final class Vm {
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
     ///     no function of that name, the function's signature has a type the host cannot pass or receive (a sum
-    ///     type, an `Option`, a `Result`, or a struct without a primary record), `arguments` has not one element
-    ///     per parameter, or an argument is not of its parameter's type: of the exact class of a built-in type,
-    ///     an instance of a Java class, or of exactly the primary record of a struct
+    ///     type, an `Option`, a `Result`, a collection, a function type, or a struct without a primary record),
+    ///     `arguments` has not one element per parameter, or an argument is not of its parameter's type: of the
+    ///     exact class of a built-in type, an instance of a Java class, or of exactly the primary record of a
+    ///     struct
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {

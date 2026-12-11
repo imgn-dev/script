@@ -170,6 +170,37 @@ class HostCallsTest {
         }
     }
 
+    /// An exported function whose signature holds a function type, as a parameter, as its result or in a struct,
+    /// is rejected by `vm.function` and `vm.call` (milestone 6 design 10.1): no Java type stands for it.
+    @Test
+    void aFunctionWhoseSignatureHoldsAFunctionTypeCannotBeCalledFromTheHost() {
+        load("""
+                struct Rule { scale: i32, apply: fn(i32) -> i32 }
+                fn twice(x: i32) -> i32 { return x * 2; }
+                export fn apply(scale: i32, f: fn(i32) -> i32) -> i32 { return f(scale); }
+                export fn pick(scale: i32, other: i32) -> fn(i32) -> i32 { return twice; }
+                export fn run(scale: i32, rule: Rule) -> i32 { return rule.apply(scale); }
+                print(apply(2, twice));
+                """);
+
+        assertThat(printed).containsExactly("4");
+        var refusals = List.of(
+                List.of("apply", "fn(i32) -> i32", "cannot cross to the host"),
+                List.of("pick", "fn(i32) -> i32", "cannot cross to the host"),
+                List.of("run", "Rule", "has no record"));
+        for (var refusal : refusals) {
+            var function = refusal.getFirst();
+            var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
+                    + "' " + refusal.get(2);
+            assertThatThrownBy(() -> vm.function("game", function, IntBinaryOperator.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> vm.call("game", function, 1, 2))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+        }
+    }
+
     /// The module class's generated methods (the initialiser, its parts and the variables' initialisers) have names
     /// that are not identifiers: they are rejected before any lookup, so even for a module that does not exist.
     @Test

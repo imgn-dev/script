@@ -1,0 +1,7 @@
+// A function value is not yet converted to a declared functional interface: `meet` takes a `Named` or an `Entity`,
+// and no form accepts a function.
+fn name() -> string {
+    return "Aria";
+}
+let overloads = new Overloads();
+overloads.meet(name); // expect error E0238: no form of 'meet' accepts ('fn() -> string')

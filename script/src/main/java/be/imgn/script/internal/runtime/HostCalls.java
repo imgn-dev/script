@@ -96,8 +96,8 @@ public final class HostCalls {
     /// Returns `call` if the host can call it.
     ///
     /// @throws IllegalArgumentException if its function has a type the host cannot pass or receive: a struct
-    ///     without a primary record, or a sum type, an `Option`, a `Result` or a collection, which no record stands
-    ///     for
+    ///     without a primary record, or a sum type, an `Option`, a `Result`, a collection or a function type,
+    ///     which no record stands for
     static ExportedCall.Callable callable(ExportedCall call) {
         return switch (call) {
             case ExportedCall.Callable callable -> callable;
