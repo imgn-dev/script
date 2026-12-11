@@ -97,7 +97,13 @@ public sealed interface BoundExpression {
     ///
     /// @param function the function, of the module, not a method
     /// @param type its type, the function type of its signature
-    record FunctionConstant(FunctionSymbol function, FunctionType type, SourceSpan span) implements Literal {}
+    record FunctionConstant(FunctionSymbol function, FunctionType type, SourceSpan span) implements Literal {
+
+        /// Returns this value used at `useSpan`, the use of a constant whose value it is.
+        public FunctionConstant at(SourceSpan useSpan) {
+            return new FunctionConstant(function, type, useSpan);
+        }
+    }
 
     /// A prefix operator applied to its operand.
     ///
@@ -416,7 +422,8 @@ public sealed interface BoundExpression {
 
     /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
     /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, an [EmptyCollection] for a
-    /// collection field holding `[]` (milestone 5 design 1.2), or `null` for a nullable field holding `null` and
+    /// collection field holding `[]` (milestone 5 design 1.2), a [FunctionConstant] for a function field (milestone
+    /// 6 design 1.2 rule 5), or `null` for a nullable field holding `null` and
     /// for a reference slot a variant does not use. Each use of a struct or sum type constant is one, which
     /// lowering turns into a literal per scalar, and the empty storage for an empty collection.
     ///
@@ -432,8 +439,8 @@ public sealed interface BoundExpression {
             return new CompoundConstant(type, scalars, useSpan);
         }
 
-        /// Returns the value of each scalar, in layout order: a literal, a `null` literal for `null`, or an
-        /// empty collection.
+        /// Returns the value of each scalar, in layout order: a literal, a `null` literal for `null`, an empty
+        /// collection, or a function constant.
         public List<BoundExpression> values() {
             var values = new ArrayList<BoundExpression>();
             for (var scalar : scalars) {
@@ -441,6 +448,7 @@ public sealed interface BoundExpression {
                         switch (scalar) {
                             case null -> new NullLiteral(span);
                             case EmptyCollection empty -> empty.at(span);
+                            case FunctionConstant function -> function.at(span);
                             default -> ConstantFolder.literalOf(scalar, span);
                         });
             }

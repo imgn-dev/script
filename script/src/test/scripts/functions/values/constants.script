@@ -1,0 +1,22 @@
+// Constants of function type (milestone 6 design 1.2 rule 5): a named function, another constant of function type,
+// and a struct constant with a function field, at the top level and in a block, each called.
+fn square(x: i32) -> i32 {
+    return x * x;
+}
+struct Rule {
+    name: string,
+    apply: fn(i32) -> i32,
+}
+const pick: fn(i32) -> i32 = square;
+const again = pick;
+const rule = Rule { name: "square", apply: pick };
+const applied = rule.apply;
+{
+    print(pick(3)); // expect: 9
+    print(again(4)); // expect: 16
+    print(rule.apply(5)); // expect: 25
+    print(rule.name); // expect: square
+    print(applied(6)); // expect: 36
+    const local: fn(i32) -> i32 = square;
+    print(local(7)); // expect: 49
+}

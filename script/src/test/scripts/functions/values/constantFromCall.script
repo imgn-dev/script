@@ -1,0 +1,10 @@
+// A constant of function type is initialised with a named function or another constant, never with a call (E0226).
+fn square(x: i32) -> i32 {
+    return x * x;
+}
+fn choose() -> fn(i32) -> i32 {
+    return square;
+}
+var current: fn(i32) -> i32 = square;
+const picked = choose(); // expect error E0226: the initialiser of constant 'picked' is not a constant expression
+const copied = current; // expect error E0226: the initialiser of constant 'copied' is not a constant expression

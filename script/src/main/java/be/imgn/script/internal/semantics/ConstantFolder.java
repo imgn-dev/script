@@ -19,8 +19,10 @@ import org.jspecify.annotations.Nullable;
 /// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and
 /// operators; from milestone 4 (design 1.8), also of constructions of structs whose values are constant expressions
 /// or `null` (for a nullable field), of variants of sum types whose values are constant expressions, and of field
-/// reads of constant structs. A struct or sum type value folds into a [BoundExpression.CompoundConstant], one value
-/// per scalar. Operators, methods and `==` on structs and sum types are not constant.
+/// reads of constant structs; from milestone 6 (design 1.2 rule 5), also of named functions of the module, whose
+/// value is their [BoundExpression.FunctionConstant]. A struct or sum type value folds into a
+/// [BoundExpression.CompoundConstant], one value per scalar. Operators, methods and `==` on structs and sum types
+/// are not constant.
 ///
 /// All string work, and every scalar of a struct value it builds or copies, is charged to one [FoldingBudget] per
 /// compilation, shared by every fold.
@@ -69,12 +71,13 @@ final class ConstantFolder {
         return operations;
     }
 
-    /// Returns the node of a folded value, for a use of a constant at `span`: a literal, a struct value, or an empty
-    /// collection.
+    /// Returns the node of a folded value, for a use of a constant at `span`: a literal, a struct value, an empty
+    /// collection, or a named function.
     static BoundExpression expressionOf(Object value, SourceSpan span) {
         return switch (value) {
             case BoundExpression.CompoundConstant compound -> compound.at(span);
             case BoundExpression.EmptyCollection empty -> empty.at(span);
+            case BoundExpression.FunctionConstant function -> function.at(span);
             default -> literalOf(value, span);
         };
     }
@@ -102,7 +105,7 @@ final class ConstantFolder {
             case BoundExpression.Conversion conversion -> evaluateConversion(conversion);
             case BoundExpression.Interpolation interpolation -> evaluateInterpolation(interpolation);
             case BoundExpression.Compound compound -> evaluateCompound(compound);
-            case BoundExpression.EmptyCollection empty -> empty;
+            case BoundExpression.EmptyCollection _, BoundExpression.FunctionConstant _ -> expression;
             case BoundExpression.ListLiteral _, BoundExpression.MapLiteral _, BoundExpression.FilledCollection _ ->
                 throw new FoldingFailure(Reason.COLLECTION_LITERAL, expression.span(), 0);
             default -> throw new FoldingFailure(Reason.NOT_CONSTANT, expression.span(), 0);
@@ -156,7 +159,7 @@ final class ConstantFolder {
             }
             case BoundExpression.FieldRead read -> {
                 requireConstant(read.target());
-                if (!Layouts.isCompound(read.type()) && !SCALAR_CONSTANT_TYPES.contains(read.type())) {
+                if (!Layouts.isCompound(read.type()) && !isScalarConstantType(read.type())) {
                     throw new FoldingFailure(Reason.NOT_CONSTANT, read.span(), 0);
                 }
             }
@@ -273,10 +276,16 @@ final class ConstantFolder {
             return new BoundExpression.CompoundConstant(read.type(), scalars, read.span());
         }
         var value = scalars.getFirst();
-        if (value == null || !SCALAR_CONSTANT_TYPES.contains(read.type())) {
+        if (value == null || !isScalarConstantType(read.type())) {
             throw new FoldingFailure(Reason.NOT_CONSTANT, read.span(), 0);
         }
         return value;
+    }
+
+    /// Returns whether a constant can have the scalar type `type`: `i32`, `f32`, `bool`, `string`, or a function
+    /// type (milestone 6 design 1.2 rule 5), whose value is a named function of the module.
+    private static boolean isScalarConstantType(Type type) {
+        return SCALAR_CONSTANT_TYPES.contains(type) || type instanceof FunctionType;
     }
 
     /// Returns the scalars of the field `read` reads from a constant struct, charged to the budget one unit each.
