@@ -1,0 +1,9 @@
+// A snippet cannot give the host a function value (E0279). A snippet sees no function of a module, so the value
+// comes out of an `Option` here.
+// snippet: any
+let none: Option<fn() -> i32> = None;
+// expect error E0279 at 6:1: a value of type 'fn() -> i32' cannot be returned to the host
+match none {
+    Some(f) => f,
+    None => { while true {} },
+}

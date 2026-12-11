@@ -1,0 +1,8 @@
+// A call through a function value without a result is a statement only: it has no value.
+fn hello() {
+    print("hello");
+}
+{
+    let f = hello;
+    let x = f(); // expect error E0213: this expression produces no value
+}

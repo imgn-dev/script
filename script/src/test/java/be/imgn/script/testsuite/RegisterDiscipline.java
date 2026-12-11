@@ -30,7 +30,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// 1. each `invokestatic` of a compound-returning callee is followed by the store of its result, then by the reads of
 ///    all its registers, with only local loads and stores, constants, `checkcast` and read accessors in between;
-/// 2. every read accessor is reached only that way;
+/// 2. every read accessor is reached only that way, or after a call through a function value (milestone 6 design
+///    2.3), `invokeExact` with a `FunctionValue` first, whose callee is not known statically: it is followed by the
+///    store of its result, then by the reads of the registers its function type's layout needs, which rule 1's
+///    instructions may separate;
 /// 3. after a register write, only local loads, constants and write accessors come before the next return.
 final class RegisterDiscipline {
 
@@ -166,6 +169,10 @@ final class RegisterDiscipline {
                     if (writes != null) {
                         checkReadsAfterCall(index, invoke.name().stringValue(), writes);
                     }
+                } else if (instructions.get(index) instanceof InvokeInstruction invoke
+                        && CompilerRuntime.isFunctionValueCall(
+                                invoke.owner().asSymbol(), invoke.name().stringValue(), invoke.typeSymbol())) {
+                    markReadsAfterValueCall(index);
                 }
             }
             checkEveryReadFollowsACall();
@@ -197,6 +204,23 @@ final class RegisterDiscipline {
             }
             if (!reads.equals(writes)) {
                 problems.add("the call of " + callee + " reads the registers " + reads + " instead of " + writes);
+            }
+        }
+
+        /// Marks as expected the register reads that follow the call through a function value at `callIndex` once
+        /// its result is stored, separated only by what rule 1 allows.
+        private void markReadsAfterValueCall(int callIndex) {
+            var index = callIndex + 1;
+            if (index >= instructions.size() || !(instructions.get(index) instanceof StoreInstruction)) {
+                return;
+            }
+            for (index++; index < instructions.size(); index++) {
+                var accessor = accessorAt(instructions, index);
+                if (accessor != null && !accessor.writes()) {
+                    expectedReads.add(index);
+                } else if (!isAllowedAmongReads(instructions.get(index))) {
+                    return;
+                }
             }
         }
 

@@ -1,0 +1,13 @@
+// A struct may hold a function returning the struct: a function value is a reference, so the struct does not contain
+// itself (no E0257), and a function type counts as one level of nesting.
+struct Node {
+    value: i32,
+    next: fn() -> Node,
+}
+fn leaf() -> Node {
+    return Node { value: 7, next: leaf };
+}
+{
+    let n = leaf();
+    print(n.next().next().value); // expect: 7
+}

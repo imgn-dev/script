@@ -1,0 +1,21 @@
+// A function value whose function returns a struct: its other scalars come back through the return registers.
+struct Pair {
+    a: i32,
+    b: string,
+    c: f32,
+}
+fn make(n: i32) -> Pair {
+    return Pair { a: n, b: "n" + string(n), c: 1.5 };
+}
+fn takePair(p: Pair) -> string {
+    return p.b + "/" + string(p.a);
+}
+{
+    let f = make;
+    let p = f(3);
+    print(p.a); // expect: 3
+    print(p.b); // expect: n3
+    print(p.c); // expect: 1.5
+    let g: fn(Pair) -> string = takePair;
+    print(g(f(7))); // expect: n7/7
+}

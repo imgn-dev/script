@@ -1,0 +1,2 @@
+// A function type nests as one level (E0259).
+fn f(deep: fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(i32)))))))))))))))))))))))))))))))))) { } // expect error E0259: 'fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(i32)))))))))))))))))))))))))))))))))' nests types too deeply: 33 levels, the limit is 32
