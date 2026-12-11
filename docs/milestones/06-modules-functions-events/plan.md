@@ -2,19 +2,28 @@
 
 This plan implements [design.md](design.md) (cited as "design N.N"; milestone 5's design as "M5 N.N"). It has 15
 steps. Each step is delegated to one implementation agent, which reads the sections of this plan before "Steps", its
-own step, and the amendments recorded under its step's number; step 12 also reads every step's warm-up paths and test
+own step, and the amendments recorded under its step's number; step 13 also reads every step's warm-up paths and test
 lists, and step 15 the traceability table and every amendment. It works in the worktree
 `.claude/worktrees/milestone-6` on the branch `milestone-6`, and ends with `./mvnw -B clean verify` and
 `./mvnw -B -Pfast javadoc:javadoc` green and **one commit** whose subject says what now works (Conventional Commits,
-subject only, at most 50 characters, no body, no attribution lines). Steps run one at a time, in order; each builds on
-the commits before it (`git log --oneline 650544d..HEAD` lists them).
+subject only, at most 50 characters, no body, no attribution lines); step 15 may make two, one for the language
+reference and one for the design chapters with the final check. Steps run one at a time, in order; each builds on the
+commits before it (`git log --oneline 650544d..HEAD` lists them).
+
+**A step that runs out of time** stops at a green, coherent point of its own list and commits it, reporting exactly
+what remains. The orchestrator then resumes **the same agent** (`SendMessage`) for a second commit of the same step,
+recorded as an amendment under that step. A step is never split into a new step number: the milestone keeps its 15
+steps.
+
+**Per-module time** stays in milestone 9, as design 8 and 18 decide; the orchestrator raises this with the owner
+before step 1, since it changes the milestone cut the brief describes, rather than only in the final report.
 
 **What every agent reads before its step:** the standing brief it is given; `docs/PROJECT_BRIEF.md` ("Code
 readability", and "Testing" when it adds script tests); the sections of this plan before "Steps" and its own step; the
 design sections its step lists under **Design**; the chapters and classes its step lists under **Read** (each
 directory of `docs/design/` and `docs/language/` has a `README.md` index); and `script/src/test/scripts/README.md`.
 The chapters of `docs/design/` and `docs/language/` are drafts of record for M6: where they disagree with `design.md`,
-`design.md` wins (steps 14 and 15 rewrite them). Milestone 5's counting rules (R1 to R8, the coverage rule, rules 1 to
+`design.md` wins (step 15 rewrites them). Milestone 5's counting rules (R1 to R8, the coverage rule, rules 1 to
 7 of M5 3.1) are in `docs/milestones/05-collections/design.md` 2.3, 2.6, 3.1, 3.2 and 5.4, which the counting steps
 name.
 
@@ -36,7 +45,7 @@ is changed to say what was built; never made silently. A bug found in earlier co
 - **No weakened checks.** No `@SuppressWarnings` in main code; in test code only `@SuppressWarnings("NullAway")` on a
   local variable or a method. No Checkstyle, Error Prone or NullAway exclusion, no skipped or loosened test, no test
   edited only to make it pass. **`VmInvariants` and the borrow checker stay on for every file of the script suite,
-  and every extension a step makes to them (step 1 for function values and the arena, step 11 for registries) is on
+  and every extension a step makes to them (step 1 for function values and the arena, step 12 for registries) is on
   from that step; a failure of either is a bug of the step, never a reason to exempt a file.** If a check seems wrong,
   stop and record the question as an amendment.
 - **Existing tests changed on purpose.** A test is changed only when the rule it pins changes, in the step that
@@ -76,9 +85,11 @@ is changed to say what was built; never made silently. A bug found in earlier co
   `SyntaxPrinter`. A node that lowering removes is rejected by the emitter with the existing `notLowered`.
 - **Counting discipline** (M5 2.3, 2.6; design 3).
   - **Counted scalars** (F1): from step 2, every rule, predicate and emitted call that M5 wrote for "a collection
-    scalar" applies to every counted scalar, a collection or a function value. `Layouts.holdsCollection` and its
-    callers become a test for counted scalars (step 2 renames it, refinement 6), and every retain, release, protection
-    and borrow check is emitted for the scalar's own class (`ColumnStorage`, `MapStorage` or `FunctionValue`).
+    scalar" applies to every counted scalar, a collection or a function value. The single test is a sealed
+    `CountedType` implemented by `CollectionType` and `FunctionType` (refinement 6): `Layouts.holdsCollection` becomes
+    `holdsCounted`, and every `instanceof CollectionType` that means "counted" becomes `instanceof CountedType`; every
+    retain, release, protection and borrow check is emitted for the scalar's own class (`ColumnStorage`, `MapStorage`
+    or `FunctionValue`).
   - Every runtime method and emitted sequence follows R8's order (allocate before changing, retain or copy before
     storing, publish before releasing, record a pin-stack entry before the increment it undoes, pop before undoing).
     A scoped value follows F11 rule 2's order: grow, push the `SCOPED` entry, take the object.
@@ -93,12 +104,13 @@ is changed to say what was built; never made silently. A bug found in earlier co
   `CompoundReplacementCoverageTest` (package `be.imgn.script.internal.runtime`). Their classes (proposed names) and
   the steps that add their rows:
   1. `FunctionHolderCoverageTest`: function scalars in every holder of 2.4 × the replacement forms of
-     `CompoundReplacementCoverageTest`. Step 2 (named, immortal values in every holder but captures and registries),
-     step 3 (mortal values and captures), step 11 (registry entries).
+     `CompoundReplacementCoverageTest`. Step 2 (named, immortal values, and the injected mortal value of refinement 16,
+     in every holder but captures and registries), step 3 (lambdas and captures), step 12 (registry entries).
   2. `CalleeCoverageTest`: the callee position of F6 × place kinds × effects. Step 2 (`let` and `var` locals,
      parameters, a field of `self`, module variables, elements, map values, `Option` bindings, aliases; effects: a
-     later argument, the callee's own body), step 3 (mortal values), step 4 (a scoped parameter), step 6 (a callback
-     from Java), step 7 (an imported variable), step 10 (a nested raise).
+     later argument, the callee's own body; each row with a named value and with the injected mortal value), step 3
+     (lambdas), step 4 (a scoped parameter), step 6 (a callback from Java), step 8 (an imported variable), step 11 (a
+     nested raise).
   3. `CaptureCoverageTest`: capture sources × changes after the capture × the lambda's form. Step 3 (allocating),
      step 4 (direct, scoped, and the E0289 row of design 13), step 5 (inlined).
   4. `FunctionMemberCoverageTest`: the actions of design 4.2's table × receiver forms × inlined or called, for
@@ -107,7 +119,9 @@ is changed to say what was built; never made silently. A bug found in earlier co
      outlives a reuse of the arena object by a different lambda with more captures of each kind, run with the borrow
      checker on and off and the outputs compared (F11 rule 8). Step 4 (locals, returns, cells, fields and payloads,
      elements and map values, captures of allocating, direct and scoped lambdas, arguments of further script calls),
-     step 5 (an inlined lambda's capture, an argument of a member of 4.1), step 6 (Java), step 11 (registry entries).
+     step 5 (an inlined lambda's capture, an argument of a member of 4.1), step 6 (Java), step 12 (registry entries). It
+     also runs both ways every file of `functions/scoped/`, which holds every scoped case of design 3.3 from whichever
+     step adds it (4, 6, 8, 11, 12; refinement 13).
 - **Diagnostics.** A new code gets its `DiagnosticCode` constant (the name and template of the table below), an entry
   `### Exxxx` in `docs/DIAGNOSTICS.md` (message, explanation, a short example) and at least one script test, all in
   the commit that adds it (`ScriptSuiteCoverageTest`). A changed message updates its constant, its entry and every
@@ -125,7 +139,7 @@ is changed to say what was built; never made silently. A bug found in earlier co
   of a scoped value and a release reaching 0 holders, which are out of line.
 - **Sandbox.** Every generated class of the suite is verified (`ClassFile.verify`), audited (`SandboxAudit`) and
   checked by `RegisterDiscipline` by the runner; a step adds adversarial `SandboxAuditTest` cases for each kind of
-  reference it admits, and the engine-owned units it adds (adapter units, step 6; the event bridge unit, step 10) are
+  reference it admits, and the engine-owned units it adds (adapter units, step 6; the event bridge unit, step 11) are
   audited like the global bridges.
 - **Warm-up.** A step that adds a generated-code path adds it to `RuntimeWarmUp`'s module text and to
   `ClassInitialisationProbe` (run deep in its recursion), each marked with a comment `// warm-up: <path>`, and adds the
@@ -152,7 +166,7 @@ is changed to say what was built; never made silently. A bug found in earlier co
   suite README (fixture classes, records, host functions and events get a table row: `ScriptSuiteCoverageTest` checks
   the classes) and tested in `TestScriptParserTest`.
 - **Documents.** Each step updates `docs/DIAGNOSTICS.md` and the suite README for what it adds, and the Javadoc of the
-  public API it adds or changes. The chapters of `docs/language/` and `docs/design/` are rewritten in steps 14 and 15;
+  public API it adds or changes. The chapters of `docs/language/` and `docs/design/` are rewritten in step 15;
   `docs/design/05-04-compiler-runtime-allowlist.md` follows design 12 and the amendments in step 15.
 
 ## Order of the steps
@@ -161,21 +175,26 @@ The order puts the counting risk first, so that every later step exercises it, a
 end of every step:
 
 1. **Counted objects** (step 1): `Counted`, `FunctionValue`, `FunctionSlot`, the arena, R1–R8 over both kinds, the
-   recount and both checkers, driven from Java before any language change.
-2. **Function values that cannot be mortal** (step 2): function types and named functions as values. Every holder of
-   2.4 learns to hold a function scalar and every counting rule is generalised to counted scalars while the only
-   values are immortal, so a wrong generalisation fails verification or `VmInvariants` before any count matters.
-3. **Mortal values** (step 3): lambdas that capture, allocating, under F4 to F6; the counts of function values become
-   real here, in every holder step 2 prepared.
+   recount and both checkers, driven from Java before any language change. This step is a runtime layer, not a
+   vertical feature, against the root `CLAUDE.md`'s rule; design 14 puts it first on purpose ("riskiest first": the
+   plan extends the checkers before any rule is implemented), as M5's step 1 did, so that every later step's counting
+   is checked from its first line.
+2. **Counted scalars before lambdas** (step 2): function types and named functions as values. Every holder of 2.4
+   learns to hold a function scalar and every counting rule is generalised to counted scalars, through one sealed
+   `CountedType` (refinement 6). Named values are immortal, so they alone would hide a missing retain or release (F3
+   makes both no-ops); step 2's tables therefore also move a **mortal** function value built from Java and injected
+   into a module variable (refinement 16) through every holder, so that a missing retain, release or protection fails
+   `VmInvariants` or the borrow checker in step 2, not in step 3.
+3. **Mortal values from scripts** (step 3): lambdas that capture, allocating, under F4 to F6.
 4. **The riskiest rules** (step 4): direct lambdas and scoped values on the arena (F11), with the poisoning checker,
    then (step 5) the members that pin and call script code per element, with inlining.
-5. **The boundaries** (steps 6 to 11): Java callbacks and freezing (6); modules, in three steps: exports and imports
-   (7), interface fingerprints and batches (8), the global scope (9); events (10) and subscriptions (11). Each boundary
-   is also a way for a value to escape a failed installation, so the parts of design 2.5 come with the boundary that
-   needs them (refinement 2). Every one of these steps runs the counting rules of steps 1 to 5 through its own
-   holders and calls (the systematic tables gain their rows).
-6. **Proof and documents** (steps 12 to 15): allocation tests, coverage audit and the example (12), benchmarks (13),
-   the language reference (14), the design chapters and the final check (15).
+5. **The boundaries** (steps 6 to 12): Java callbacks and freezing (6); modules, in four steps: exports (7), imports
+   (8), interface fingerprints and batches (9), the global scope (10); events (11) and subscriptions (12). Each
+   boundary is also a way for a value to escape a failed installation, so the parts of design 2.5 come with the
+   boundary that needs them (refinement 2). Every one of these steps runs the counting rules of steps 1 to 5 through
+   its own holders and calls (the systematic tables gain their rows).
+6. **Proof and documents** (steps 13 to 15): allocation tests, coverage audit and the example (13), benchmarks (14),
+   the language reference, the design chapters and the final check (15).
 
 A construct whose rules come in a later step is rejected until then by a diagnostic (E0101, E0108, E0207, E0230,
 E0237, E0294, or the binder's mismatch diagnostic), never compiled half-way; "Interim rules" lists each with the files
@@ -186,9 +205,9 @@ that pin it.
 The header of `docs/DIAGNOSTICS.md` gains a fourth range, `E03xx` for errors about modules, the global scope and
 events (design 11), in step 7, which adds the first such code. New codes, each with its constant, template and step:
 
-- **E0117** `IMPORT_AFTER_OTHER_ITEMS`, step 7: `imports must come before every other item of a module` (also an
+- **E0117** `IMPORT_AFTER_OTHER_ITEMS`, step 8: `imports must come before every other item of a module` (also an
   import in a snippet).
-- **E0118** `HANDLER_NOT_AT_TOP_LEVEL`, step 10: `event handlers can only be declared at the top level of a module`.
+- **E0118** `HANDLER_NOT_AT_TOP_LEVEL`, step 11: `event handlers can only be declared at the top level of a module`.
 - **E0290** `LAMBDA_PARAMETERS_NOT_INFERRED`, steps 3 and 6: `the parameter types of this lambda cannot be inferred;
   write them, as in 'fn(x: i32) => ...'` (step 6: also with several candidate overloads, design 5.1).
 - **E0291** `LAMBDA_PARAMETER_COUNT`, step 3: `this lambda takes %s, but '%s' takes %d` (`1 parameter`, `2
@@ -200,68 +219,68 @@ events (design 11), in step 7, which adds the first such code. New codes, each w
   string; use 'sortBy'` and `a sort key must be of type i32, f32 or string, found '%s'`.
 - **E0294** `LAMBDA_IN_SNIPPET`, steps 3 to 5: `a lambda written in a snippet must be called or passed to a collection
   member where it is written` (see "Interim rules").
-- **E0301** `MODULE_NOT_INSTALLED`, step 7: `no module named '%s' is installed`.
-- **E0302** `NOT_EXPORTED`, step 7: `module '%s' exports no '%s'`.
-- **E0303** `IMPORT_CONFLICT`, step 7: `'%s' is imported from module '%s' and already defined in this module%s`, the
+- **E0301** `MODULE_NOT_INSTALLED`, step 8: `no module named '%s' is installed`.
+- **E0302** `NOT_EXPORTED`, step 8: `module '%s' exports no '%s'`.
+- **E0303** `IMPORT_CONFLICT`, step 8: `'%s' is imported from module '%s' and already defined in this module%s`, the
   last part empty for the module's own name, or ` by the import from module '%s'`.
-- **E0304** `IMPORT_CYCLE`, steps 7 and 8: `%s`, one of `module '%s' imports itself` (step 7) and `modules %s import
-  each other: %s; move what both need into another module` (step 8; `'a' and 'b'`, `'a', 'b' and 'c'`; `a imports b,
+- **E0304** `IMPORT_CYCLE`, steps 8 and 9: `%s`, one of `module '%s' imports itself` (step 8) and `modules %s import
+  each other: %s; move what both need into another module` (step 9; `'a' and 'b'`, `'a', 'b' and 'c'`; `a imports b,
   b imports a`).
 - **E0305** `PRIVATE_TYPE_EXPORTED`, step 7: `exported %s '%s' uses '%s', which is private to this module; export '%s'
   or keep '%s' private` (`function`, `variable`, `struct`, `enum`, `method`, `operator`).
-- **E0306** `GLOBAL_PATH_TAKEN`, step 9: `%s`, one of `'%s' is already defined in the global scope by %s; a module
+- **E0306** `GLOBAL_PATH_TAKEN`, step 10: `%s`, one of `'%s' is already defined in the global scope by %s; a module
   cannot replace another's definition unless the host permits it` (`module 'waves'`, `the host`, `the engine`), `'%s'
   is a namespace in the global scope`, `'%s' is inside '%s', which is a definition of the global scope`, and `'%s' can
   be replaced only by a function of type '%s'`.
-- **E0307** `UNKNOWN_EVENT`, step 10: `no event named '%s' is declared`.
-- **E0308** `HANDLER_PARAMETER_COUNT`, step 10: `event '%s' has %s, but this handler takes %d`.
-- **E0309** `SUBSCRIBE_OUTSIDE_MODULE`, step 11: `'subscribe' can only be called in a module's code`.
-- **E0310** `PUBLISHED_IN_BATCH`, step 9: `'%s' is published by module '%s' of this batch; import '%s' to use it`.
+- **E0307** `UNKNOWN_EVENT`, step 11: `no event named '%s' is declared`.
+- **E0308** `HANDLER_PARAMETER_COUNT`, step 11: `event '%s' has %s, but this handler takes %d`.
+- **E0309** `SUBSCRIBE_OUTSIDE_MODULE`, step 12: `'subscribe' can only be called in a module's code`.
+- **E0310** `PUBLISHED_IN_BATCH`, step 10: `'%s' is published by module '%s' of this batch; import '%s' to use it`.
 - **W0008** `CAPTURED_THEN_CHANGED`, step 3: `'%s' is captured by value here and changed afterwards; the lambda keeps
   the value it had when it was created`.
 
 Changed codes, each in the step named, with the scripts that pin it:
 
-- **E0108** (step 7): template `only declarations of functions, types, constants and variables can be exported`;
-  `functions/exportNonFunction` moves the error to an exported statement, `modulevariables/exportVar` becomes a test
-  of an exported variable.
+- **E0108** (step 7; its scripts before `import` and `on` in steps 8 and 11, once those parse): template `only
+  declarations of functions, types, constants and variables can be exported`; `functions/exportNonFunction` moves the
+  error to an exported statement, `modulevariables/exportVar` becomes a test of an exported variable.
 - **E0207** (steps 2, 3): step 2 stops reporting it for the module's own functions (`functions/functionUsedAsValue`
   becomes a test of design 1.4); step 3 gives the template the hint `'%s' is a function and must be called; to use it
-  as a value, wrap it in a lambda`, with the 15 other scripts that pin it (refinement 7). Steps 7 and 9 stop
+  as a value, wrap it in a lambda`, with the 15 other scripts that pin it (refinement 7). Steps 8 and 10 stop
   reporting it for imported and published functions.
 - **E0216** (steps 3, 5): the reason `it is captured by value` (step 3); `removeWhere` and the sorts on a `let`, a
   parameter or a capture (step 5).
-- **E0230** (steps 5, 10, 11): no longer for `sort`, `sortDescending`, `sortBy`, `sortByDescending`, `indexWhere`,
+- **E0230** (steps 5, 11, 12): no longer for `sort`, `sortDescending`, `sortBy`, `sortByDescending`, `indexWhere`,
   `find`, `any`, nor `removeWhere` on a list (step 5); still for `removeWhere` on an array and these members on maps.
-  An event's members other than `raise` and `subscribe` (step 10; `subscribe` from step 11).
-- **E0231** (steps 7, 10): `'combat' is a module, not a value` (step 7); `'events.entityHit' is an event, not a value`
-  (step 10).
-- **E0237** (steps 10, 11): no longer for `events` (step 10) and `Subscription` (step 11); `Coroutine` keeps it, and
-  step 10 makes sure a script still pins it.
+  An event's members other than `raise` and `subscribe` (step 11; `subscribe` from step 12).
+- **E0231** (steps 8, 11): `'combat' is a module, not a value` (step 8); `'events.entityHit' is an event, not a value`
+  (step 11).
+- **E0237** (steps 11, 12): no longer for `events` (step 11) and `Subscription` (step 12); `Coroutine` keeps it, and
+  step 11 makes sure a script still pins it.
 - **E0239** (steps 2, 3): the call graph gains the named functions a function takes as values (step 2) and the lambdas
   written in it (step 3).
-- **E0240** (steps 7, 9): template `cannot assign to '%s' because %s`, with `it is read-only` (every existing
-  message), `it belongs to module '%s'` (step 7, for exported variables; step 9, published ones).
+- **E0240** (steps 8, 10): template `cannot assign to '%s' because %s`, with `it is read-only` (every existing
+  message), `it belongs to module '%s'` (step 8, for exported variables; step 10, published ones).
 - **E0285** (step 5): the verb `reorder`.
 - **E0289** (step 4): also for a later operand writing through a `for var` alias whose collection a scoped lambda's
   capture holds (F11 rule 3).
 
 Reused as they are: E0202, E0205 and E0232 for function values and the compound values and collections holding them
-(step 2) and for `Subscription` (step 11); E0210 (lambda parameter types, step 3; struct types of different modules,
-step 7; handler parameter types, step 10); E0215 (an import binding a predeclared name, step 7); E0206, E0217, E0222,
-E0226 (lambdas, step 3); E0253, E0279, E0283 (function types, step 2; `Subscription`, step 11); E0284, E0286 (members,
-step 5).
+(step 2) and for `Subscription` (step 12); E0210 (lambda parameter types, step 3; struct types of different modules,
+step 8; handler parameter types, step 11); E0215 (an import binding a predeclared name, step 8); E0206, E0217, E0222
+(lambdas, step 3); E0226 (constants of function type: named functions in step 2, lambdas in step 3; its entry gains
+them); E0253, E0279, E0283 (function types, step 2; `Subscription`, step 12); E0284, E0286 (members, step 5).
 
 ## Trap kinds
 
 - `FUNCTION_UNAVAILABLE` (new, `function unavailable`), step 6: a call through a function value of an installation
   that failed, from a script or from Java through a proxy (design 2.5, 5.3). Script: `traps/functionUnavailable`,
-  through the directive of refinement 3.
+  through the directive of refinement 3; the trap names the failed installation's module (step 6's explicit module).
 - `CALL_DEPTH_EXCEEDED` (extended): recursion through function values (step 2, named values; step 3, lambdas), a
-  handler raising its own event (step 10).
+  handler raising its own event (step 11).
 - `COLLECTION_MODIFIED_DURING_ITERATION` and `COLLECTION_BORROWED` (extended): lambda bodies (step 3), `removeWhere`,
-  the sorts and the searches (step 5), handlers (step 10).
-- `JAVA_EXCEPTION` (extended), step 10: a listener that throws an exception other than a `ScriptTrap` during a raise
+  the sorts and the searches (step 5), handlers (step 11).
+- `JAVA_EXCEPTION` (extended), step 11: a listener that throws an exception other than a `ScriptTrap` during a raise
   from a script.
 
 ## Interim rules
@@ -289,60 +308,74 @@ changes or deletes them, in the same commit as the tests of the working behaviou
 - **Exports.** Steps 1–6: `export` before anything but a function is E0108 with its current message
   (`functions/exportNonFunction`, `modulevariables/exportVar`); step 7 changes both.
 - **`import`, `from`, `export global`, `on`.** Rejected by the parser as today (the keywords are reserved) until the
-  steps that add them (7, 7, 9, 10). Step 7 adds `globalscope/publishing/exportGlobalNotYet`, pinning the diagnostic
-  `export global` gets once `export` accepts every declaration; step 9 deletes it.
-- **Installing an importer.** Step 7: `install` of a module that imports refuses, with `DefinitionsChangedException`,
+  steps that add them (8, 8, 10, 11). Step 7 adds `globalscope/publishing/exportGlobalNotYet`, pinning the diagnostic
+  `export global` gets once `export` accepts every declaration; step 10 deletes it.
+- **Installing an importer.** Step 8: `install` of a module that imports refuses, with `DefinitionsChangedException`,
   unless each imported module is installed in this VM as the very installation it was compiled against (refinement
-  4); `ModulesTest.anImporterInstallsOnlyAgainstTheInstallationItWasCompiledAgainst` pins it. Step 8 replaces it by
+  4); `ModulesTest.anImporterInstallsOnlyAgainstTheInstallationItWasCompiledAgainst` pins it. Step 9 replaces it by
   the interface fingerprints of design 6.5 and replaces that test by `InterfaceFingerprintTest`.
 - **Failed installations.** Before step 6 no function value can leave a failed installation; step 6 retires slots.
-  Before step 7 no counted object a failed installation's cells hold can be held elsewhere (collections and mortal
-  function values never reach Java: Java gets frozen copies); step 7 releases the cells. Step 9 frees reserved global
-  paths, step 11 cancels subscriptions and registry entries (refinement 2).
-- **Events.** Steps 1–9: `events` is E0237 (`names/laterNamespace`, `names/laterNamespaceAsValue`); step 10 rewrites
+  Before step 8 no counted object a failed installation's cells hold can be held elsewhere (collections and mortal
+  function values never reach Java: Java gets frozen copies); step 8 releases the cells. Step 10 frees reserved global
+  paths, step 12 cancels subscriptions and registry entries (refinement 2).
+- **Events.** Steps 1–9: `events` is E0237 (`names/laterNamespace`, `names/laterNamespaceAsValue`); step 11 rewrites
   them as event tests (E0307, E0231, E0230) and makes sure `Coroutine` still pins E0237.
-- **Subscriptions.** Steps 1–10: `Subscription` is E0237; step 10: `events.e.subscribe(...)` is E0230
-  (`events/subscriptions/subscribeNotYet`, added in step 10, deleted in step 11).
+- **Subscriptions.** Steps 1–10: `Subscription` is E0237; step 11: `events.e.subscribe(...)` is E0230
+  (`events/subscriptions/subscribeNotYet`, added in step 11, deleted in step 12).
 
 ## Where the plan refines the design
 
-Each refinement is decided in the step named; steps 14 and 15 carry them into the chapters.
+Each refinement is decided in the step named; step 15 carries them into the chapters.
 
-1. **Fifteen steps, not fourteen** (design 14). Events are two steps: declarations, handlers, raising and dispatch
-   (10), then subscriptions, the only counted registry entries (11). Modules are three: exports and imports with every
-   kind of exported declaration (7), interface fingerprints and batches (8), the global scope (9). Design 14's step 12
-   (failed installations and attribution) is spread by refinements 2 and 8, and its step 13 (sandbox, warm-up, example,
-   documents) by the conventions (sandbox and warm-up in every step), step 12 (example) and steps 14 and 15
-   (documents). The searches stay with inlining (design review m13), in step 5 with the members that pin, since
-   inlining serves all of them; direct lambdas and scoped values are step 4.
+1. **Fifteen steps, not fourteen** (design 14). Modules are four steps: exports, with every kind of exported
+   declaration and the interfaces in the snapshot (7), imports (8), interface fingerprints and batches (9), the global
+   scope (10). Events are two: declarations, handlers, raising and dispatch (11), then subscriptions, the only counted
+   registry entries (12). Design 14's step 13 (failed installations and attribution) is spread by refinements 2 and 8,
+   and its step 14 (sandbox, warm-up, example, documents) by the conventions (sandbox and warm-up in every step), step
+   13 (example) and step 15 (documents). The searches stay with inlining (design review m13), in step 5 with the
+   members that pin, since inlining serves all of them; direct lambdas and scoped values are step 4.
 2. **Failed installations by escape route** (design 2.5, F10). Each part of 2.5 comes with the first step through
    which what it cleans up can be held outside the installation: retiring slots and `function unavailable` in step 6
-   (Java proxies); releasing cells in step 7 (another module's cells and columns); freeing reserved paths in step 9;
-   cancelling subscriptions and every entry holding one of the installation's values in step 11.
-3. **The `// expect install trap: DESCRIPTION` directive** (new, step 6). Design 13 needs scripts for `function
-   unavailable` and for state after a failed installation, which the suite's rule "nothing after an expected trap"
-   forbids. The directive, on a line of a module section's top-level code, says that the section's installation traps
-   with this description, with its innermost script frame on that line; the runner records the trap, runs
-   `VmInvariants`, and goes on with the next section, which the VM must accept (the brief's "the VM stays valid and
-   usable"). A file may hold several; `// expect trap` keeps its rule (at most one, nothing after it).
-   `TestScriptParserTest` and `StandardTestHostTest` cover it; the README documents it.
-4. **An interim install rule** (design 6.5): step 7 records, for each imported module, the installation it was
-   compiled against, and `install` refuses any other ("Interim rules"); step 8 implements the fingerprints, which
+   (Java proxies); releasing cells in step 8 (another module's cells and columns); freeing reserved paths in step 10;
+   cancelling subscriptions and every entry holding one of the installation's values in step 12.
+3. **The `// expect install trap: DESCRIPTION` directive** (new, step 6; batches in step 9). Design 13 needs scripts
+   for `function unavailable` and for state after a failed installation, which the suite's rule "nothing after an
+   expected trap" forbids. The directive says that the installation of the module section it is in traps with this
+   description; the runner records the trap, runs `VmInvariants`, and goes on with the next section, which the VM must
+   accept (the brief's "the VM stays valid and usable"). Its rules:
+   - it goes on the line of the trap's innermost script frame, wherever that line is in the section (top-level code,
+     or the body of a function or lambda the initialiser calls), and names its section by position;
+   - `expect:` lines may follow an install trap, in later sections;
+   - a file may hold several install traps, and at most one `expect trap`, which comes after every install trap and
+     keeps its rule (nothing after it);
+   - the trap's kind is checked through its description only, as `expect trap` does;
+   - under `// setup: load together` (step 9), an install trap ends the batch: the trapping section and the later
+     module sections are not installed, and the runner goes on with the next snippet section only.
+   `TestScriptParserTest` and `StandardTestHostTest` cover each rule (step 9 the batch rule); the README documents it.
+4. **An interim install rule** (design 6.5): step 8 records, for each imported module, the installation it was
+   compiled against, and `install` refuses any other ("Interim rules"); step 9 implements the fingerprints, which
    accept a module compiled against another installation with the same interface.
-5. **E0310 is step 9's** (design 14 puts it with batches): it concerns publications, which step 9 adds; step 8's
+5. **E0310 is step 10's** (design 14 puts it with batches): it concerns publications, which step 10 adds; step 9's
    batches have none to reject.
-6. **`Layouts.holdsCollection` becomes `holdsCounted`** (step 2) and the predicates and pool slots of M5's ownership
-   classes (`CompoundOwnership`, `ElementPlaces`, `CollectionLowering`, `LastMentions`, `OwnershipFrames`,
-   `Protections`, `ScalarExpansion`, `ResultLocals`, `CleanupHandlerEmitter`) follow: a pool slot holds one counted
-   class, so function values get pool slots of their own (M5 amendment 86's rule).
+6. **A sealed `CountedType`** (step 2), implemented by `CollectionType` and `FunctionType`, is the single test of "a
+   counted scalar": `Layouts.holdsCollection` becomes `holdsCounted` over it, its private copies
+   (`CompoundOwnership`, `SnippetBinder`) go, and every direct `instanceof CollectionType` that means "counted"
+   (`LocalVariable.isCounted()`, `Lowerer.lowerBlockValue`, `MatchLowering`, `ScalarPairs`, `ResultLocals`,
+   `ScalarExpansion`, `VariableEmitter.isReference`, `HostBridges`, and any other step 2 finds) becomes a test of it.
+   The predicates and pool slots of M5's ownership classes (`CompoundOwnership`, `ElementPlaces`,
+   `CollectionLowering`, `LastMentions`, `OwnershipFrames`, `Protections`, `ScalarExpansion`, `ResultLocals`,
+   `CleanupHandlerEmitter`) follow: a pool slot holds one counted class, so function values get pool slots of their
+   own (M5 amendment 86's rule).
 7. **E0207's hint comes with lambdas** (step 3), since the hint tells the author to write one; step 2 only stops
    reporting it for the module's own functions.
-8. **Attribution by step** (design 8): lambda frames and their module in step 3; adapter methods without a module in
-   step 6; a trap in another module's function in step 7; `definingModule` in step 9; handler frames and listener
-   attribution in step 10.
+8. **Attribution by step** (design 8): lambda frames and their module in step 3; adapter methods without a module, and
+   the explicit module of `function unavailable`, in step 6; a trap in another module's function in step 8;
+   `definingModule` and replacements in step 10; handler frames and listener attribution in step 11.
 9. **The arena's checking mode** (F11 rule 8): each VM's `PinStack` is created in checking mode when its engine was
-   built with the borrow checker (`ApiAccess.Factory.enableBorrowChecks`, kept in `EngineState`), so the arena takes a
-   fresh object per push and poisons popped ones in tests and reuses objects in production.
+   built with the borrow checker. Today that flag is only a compiler setting (`Engine.Builder.enableBorrowChecks` into
+   the compiler settings), so step 1 adds a field to `EngineState` that `VmRuntime` reads (set through
+   `ApiAccess.Factory.enableBorrowChecks`); the arena then takes a fresh object per push and poisons popped ones in
+   tests, and reuses objects in production.
 10. **The capture-version check** (design 3, "the borrow checker"): generated code compiled with the borrow checker
     calls two added members, `BorrowChecks.recordCaptures(FunctionValue)` after a lambda's value is created (it
     records the version of each storage the value captures) and `BorrowChecks.checkCapture(FunctionValue, int, int)`
@@ -350,22 +383,30 @@ Each refinement is decided in the step named; steps 14 and 15 carry them into th
     naming the lambda, the capture and the line if the version advanced. Production code calls neither.
 11. **The sort's scratch** (design 4.2): the permutation and merge scratch arrays "VM-owned" are kept by the storage's
     `ColumnShape`, which each VM resolves per installation (`VmRuntime`), so `sortByKeys(Z)` and `sortElements(Z)`
-    take no extra operand; the key scratch records the kind of key last written (`int`, `float` or `string`). If the
+    take no extra operand; the key scratch records the kind of key last written (`int`, `float` or `string`). This
+    makes `ColumnShape`, documented as immutable, hold mutable scratch, and multiplies the scratch per installation
+    and per shape instead of once per VM; it is sound because a VM is single-threaded and a sort never re-enters
+    another on the same shape before it finishes. Step 5 updates `ColumnShape`'s Javadoc and records the cost. If the
     agent needs another place, it records the member's changed signature as an amendment.
 12. **Test fixtures** (design 13). `Callbacks` keeps a stored callback per instance, not in a static field (test
     classes run concurrently, and a static store would keep a VM alive across files): scripts reach one through
     `// setup: object callbacks = Callbacks()`; its methods that call a callback at once or once per element of a
-    Java array are static. The event `entityHit` takes a new fixture class `Monster` (`Monster(string name)`, a
-    `@ScriptField` `hp`), declared on every test engine with the four events of design 13.
-13. **A directory `functions/scoped/`** (design 13 lists none for them): the scoped-value cases of design 3.3, which
-    `ScopedValueCoverageTest` also runs with the borrow checker off and compares (F11 rule 8), so it finds them by
-    directory.
+    Java array are static. A new fixture class `Monster` (`Monster(string name)`, a `@ScriptField` `hp`) comes in
+    step 6, where `Predicate<Monster>` gives E0292's third reason, and is declared on every test engine; step 11's
+    event `entityHit` takes it, with the four events of design 13.
+13. **A directory `functions/scoped/`** (design 13 lists none for them): every scoped-value case of design 3.3, from
+    whichever step adds it (4, 6, 8, 11, 12), lives there, because `ScopedValueCoverageTest` finds by directory the
+    files it also runs with the borrow checker off and compares (F11 rule 8), the only run with real arena reuse.
 14. **Published variables in `ImportedVariable`** (design 6.6, 7.2): the request is `(module, name, type)` for both;
     for a published variable, the compiler fills the module and name from the path's owner in the snapshot, and the
     published definition's fingerprint (6.5) checks at install that the path still has that owner.
-15. **`ColumnStorage.markForRemoval(IZ)`** (corrects design 12's `markForRemoval(I)`): 4.2 step 4 writes every index's
-    mark, set or cleared, so that no mark of an abandoned `removeWhere` survives; a member that only sets marks cannot
-    do that. `design.md` section 12 is corrected.
+15. **`ColumnStorage.markForRemoval(IZ)`** (design 12): 4.2 step 4 writes every index's mark, set or cleared, so that
+    no mark of an abandoned `removeWhere` survives; a member that only sets marks could not do that.
+16. **The injected mortal value** (step 2; design 13's tables): until step 3 scripts can only make immortal function
+    values, whose retains and releases are no-ops (F3), so the tables would not see a missing count. Tables 1 and 2
+    therefore also run each row of step 2 with a mortal value built from Java with step 1's API (a slot whose layout
+    counts a captured list) and stored into a module variable's cell through a test-only hook, so that a missing
+    retain, release or protection is a wrong count in step 2.
 
 ## Steps
 
@@ -427,7 +468,7 @@ test classes `VmInvariants`, `PinStackTest`, `ColumnStorageTest`, `CountErrorTes
 - `support.BorrowChecks`: the `FunctionValue` overloads of `read`, `check` and `held` (a function value's version
   never advances), and `recordCaptures` and `checkCapture` (refinement 10).
 - `internal.runtime.VmCounts`: descends into the counted captures of mortal function values as into counted columns;
-  immortal values are neither counted nor descended into (F3); a root kind for registries, unused until step 11.
+  immortal values are neither counted nor descended into (F3); a root kind for registries, unused until step 12.
 - `VmRuntime`: the `PinStack` in checking mode per refinement 9.
 - `CompilerRuntime`: the new members and operand classes; `RuntimeWarmUp` calls each directly on every path,
   including a push, a pop, a heap copy and the poisoned paths in checking mode.
@@ -465,49 +506,69 @@ test classes `VmInvariants`, `PinStackTest`, `ColumnStorageTest`, `CountErrorTes
 **Documents.** The suite README's paragraph on `VmInvariants` and the borrow checker mentions function values and the
 arena.
 
-**Done when** every runtime member steps 2 to 5 emit exists, is listed, warmed up and tested from Java, and the whole
+**Done when** every runtime member steps 2 to 4 emit exists, is listed, warmed up and tested from Java, and the whole
 suite passes under the extended checkers.
 
-### Step 2 — Function types and named function values (about 3,600 lines)
+### Step 2 — Function types and named function values (about 3,900 lines)
 
-**Goal.** Function types everywhere a type can be written, the module's own named functions as values, and calls
-through values; every holder of design 2.4 (but captures, Java and registries) holds function scalars, and every
-counting rule is generalised from collection scalars to counted scalars while every value is still immortal.
+**Goal.** Function types everywhere a type can be written, the module's own named functions as values, constants of
+function type, and calls through values; every holder of design 2.4 (but captures, Java and registries) holds
+function scalars, and every counting rule is generalised from collection scalars to counted scalars through one sealed
+`CountedType`. Scripts can only make immortal values yet, so the tables also move a mortal value built from Java
+(refinement 16) through every holder, which makes a missing retain, release or protection fail here.
 
 **For scripts and hosts.** `fn(i32) -> i32` as a type; `let f = square;`, `handlers.add(onDeath)`, `f(3)`,
 `handlers[i](x)`, `self.onDone()`, `make()(x)`; function types in fields, variants, `Option`, `Result`, collections,
-map values and module variables; `vm.function` and `vm.call` refuse signatures holding a function type.
+map values and module variables; `const pick: fn(i32) -> i32 = square;` (design 1.2 rule 5); `vm.function` and
+`vm.call` refuse signatures holding a function type.
 
-**Design:** 1.1, 1.4 (the module's own functions; the E0239 edge for named values), 1.5, 1.6 (named functions), 2.1
-(slots of named functions, `dropArguments`, the JVM type `FunctionValue`), 2.2 (first row), 2.3, 2.4, F1, F2, F3
-(installation constants of named functions), F6, 3.2 (rows: named value, call through a value, store, collections),
-10.1 (changed `function` and `call`), 10.3 (`FunctionConstant`), 11 (E0207's first change, E0239; reused E0202,
-E0205, E0232, E0253, E0257, E0259, E0279, E0283), 12 (`FunctionValue.target()`, `invokeExact` admitted only with a
-descriptor whose first parameter is `FunctionValue`), 13 (tables 1 and 2, first rows). **Read:**
-`docs/language/04-types.md`, `06-expressions.md` (6.11 draft); `docs/design/03-04-lowering.md`, `03-05-emitter.md`,
-`05-05-calls.md`; M5 2.6 and 5.4; the classes `TypeSyntax`, `Parser`, `TypeResolver`, `Type`, `Assignability`,
-`TypeContainment`, `CollectionForms`, `ExpressionBinder`, `MemberResolver`, `CallGraph`, `InitialisationOrder`,
-`Layouts`, `ColumnLayout`, `JvmTypes`, `Protections`, `CompoundOwnership`, `ElementPlaces`, `CollectionLowering`,
-`LastMentions`, `OwnershipFrames`, `CleanupHandlerEmitter`, `RuntimeCalls`, `ExpressionEmitter`, `LinkageRequest`,
-`VmRuntime`, `HostCallShapes`, `HostCalls`, `CompoundReplacementCoverageTest`.
+**Design:** 1.1, 1.2 rule 5 (constants holding a named function), 1.4 (the module's own functions; the E0239 edge for
+named values), 1.5, 1.6 (named functions), 2.1 (slots of named functions, `dropArguments`, the JVM type
+`FunctionValue`), 2.2 (first row), 2.3, 2.4, F1, F2, F3 (installation constants of named functions), F6, 3.2 (rows:
+named value, call through a value, store, collections), 10.1 (changed `function` and `call`), 10.3 (`FunctionConstant`),
+11 (E0207's first change, E0239; reused E0202, E0205, E0226, E0232, E0253, E0257, E0259, E0279, E0283), 12
+(`FunctionValue.target()`, `invokeExact` admitted only with a descriptor whose first parameter is `FunctionValue`), 13
+(tables 1 and 2, first rows). **Read:** `docs/language/04-types.md`, `05-declarations.md` (constants),
+`06-expressions.md` (6.11 draft); `docs/design/03-04-lowering.md`, `03-05-emitter.md`, `05-05-calls.md`; M5 2.6 and 5.4;
+the classes `TypeSyntax`, `Parser`, `TypeResolver`, `Type`, `CollectionType`, `Assignability`, `TypeContainment`,
+`CollectionForms`, `ExpressionBinder`, `MemberResolver`, `ConstantFolder`, `ConstantBinder`, `ConstantResolution`,
+`CallGraph`, `InitialisationOrder`, `Layouts`, `ColumnLayout`, `JvmTypes`, `Protections`, `CompoundOwnership`,
+`ElementPlaces`, `CollectionLowering`, `LastMentions`, `OwnershipFrames`, `CleanupHandlerEmitter`, `RuntimeCalls`,
+`ExpressionEmitter`, `LinkageRequest`, `VmRuntime`, `RuntimeHooks`, `HostCallShapes`, `HostCalls`,
+`CompoundReplacementCoverageTest`; every class of refinement 6's list.
 
 **Classes.**
 
 - `internal.syntax`: `TypeSyntax.Function` *(proposal)*: `fn(T, ...) -> R`, `->` binding to the right; `Parser` and
   `SyntaxPrinter`.
 - `internal.semantics`: `FunctionType` *(proposal)*, a new `Type` (parameter types, optional result; structural
-  equality, invariant); `TypeResolver` (E0253 for `fn()?`), `Assignability`, `TypeContainment` (a reference: one level
-  for E0259, never E0257), `CollectionForms` (no `==`, no text form; E0283 as a map key), snippet results (E0279).
+  equality, invariant); `CountedType` (new, sealed, `permits CollectionType, FunctionType`; refinement 6);
+  `TypeResolver` (E0253 for `fn()?`), `Assignability`, `TypeContainment` (a reference: one level for E0259, never
+  E0257), `CollectionForms` (no `==`, no text form; E0283 as a map key), snippet results (E0279).
   `BoundExpression.FunctionConstant` *(proposal)*: a module function used as a value instead of E0207;
   `BoundExpression.ValueCall` *(proposal)*: a call whose callee is an expression of a function type, including a field
   of a function type called with the member syntax (`MemberResolver`); `CallGraph` and `InitialisationOrder`: a
   function uses the module variables of the named functions it takes as values (top-level code included).
+- **Constants of function type** (design 1.2 rule 5): a named function of the module, another constant of function
+  type, and a construction, variant or field of a constant whose function-typed parts are these, are constant
+  expressions; each use of such a constant compiles to the `FunctionConstant` linkage constant of its value, so the
+  constant has no storage. Any other initialiser of function type is E0226, as today.
+- **Counted scalars** (refinement 6): `Layouts.holdsCollection` becomes `holdsCounted`, a test of `CountedType`; the
+  private copies (`CompoundOwnership.holdsCollection`, `SnippetBinder.holdsCollection`) are deleted in favour of it;
+  and every direct `instanceof CollectionType` that means "a counted scalar" becomes `instanceof CountedType`: at
+  least `LocalVariable.isCounted()` (pool slot and cleanup-handler release), `Lowerer.lowerBlockValue` (moving a
+  block's value out), `MatchLowering`, `ScalarPairs`, `ResultLocals`, `ScalarExpansion`, `VariableEmitter.isReference`
+  and `HostBridges`. The agent classifies every `instanceof CollectionType` of main code (today in `Layouts`,
+  `LocalVariable`, `LoopConflicts`, `ExpressionBinder`, `CollectionBinder`, `MemberResolver`, `StatementBinder`,
+  `HostBridges`, `CompoundOwnership`, `MatchLowering`, `ResultLocals`, `CollectionLoops`, `ScalarExpansion`,
+  `ScalarPairs`, `Lowerer`, `CollectionHelpers`, `CollectionLowering`, `VariableEmitter`, `TextHelperEmitter`) as
+  "counted" or "a collection" (members, loops, text forms) and lists the classification in its report.
 - `internal.layout`: a function type is one counted reference scalar of class `FunctionValue` (`Layouts`,
   `ColumnLayout`, the function column code of step 1).
-- `internal.lowering`: refinement 6 (counted scalars); F6's callee as the first operand (`Protections`: protected when
-  read from a place the call could change; held in an owned hidden local when owned; nothing from a `let` local, a
-  parameter or `self`); stores of function scalars under R1 and R2 without the replacement check (F2); function
-  entries in collections, cells and fields through the existing paths.
+- `internal.lowering`: F6's callee as the first operand (`Protections`: protected when read from a place the call
+  could change; held in an owned hidden local when owned; nothing from a `let` local, a parameter or `self`); stores
+  of function scalars under R1 and R2 without the replacement check (F2); function entries in collections, cells and
+  fields through the existing paths.
 - `internal.codegen`: `JvmTypes` (`FunctionValue`), the value call (`target()`, then `invokeExact` with the scalarised
   descriptor `(FunctionValue, P...)R`, compound results through the return registers), the `FunctionConstant`
   linkage constant through `RuntimeReferences`.
@@ -521,17 +582,28 @@ descriptor whose first parameter is `FunctionValue`), 13 (tables 1 and 2, first 
 - Public API: `vm.function` and `vm.call` throw `IllegalArgumentException` for a function whose signature holds a
   function type (`HostCalls`, `ExportedFunction`); Javadoc says so.
 - `SandboxAudit`: `MethodHandle.invokeExact` only with a `FunctionValue`-first descriptor; `FunctionValue.target()`.
+- **The injected mortal value** (refinement 16), test code with one narrow main hook: a test builds, with step 1's
+  API, a `FunctionSlot` whose layout holds one counted reference capture (a list storage) and whose target is a test
+  method of the scalarised type the row needs, and a mortal value of it with one holder; it stores the value into a
+  module variable's cell of a freshly installed module through a test-only hook (a `RuntimeHooks` point or a
+  package-private `VmRuntime` accessor reached through `ApiAccess`; the agent picks the narrowest and records it), so
+  that the script moves a value with real counts. Generated code never reaches the hook (`SandboxAudit`).
 
 **Tests.**
 
 - `ParserTest` (function types, right association, `fn()?`), `CheckerTest` (equality, invariance, E0253, E0283,
-  E0279, E0202, E0205, E0232, E0207 for host functions and built-ins), `AssignabilityTest`, `LayoutTest`,
-  `OwnershipTest` (a function value through each construct of 3.2's rows), `VmTest` (the refusals), `SandboxAuditTest`
-  (`invokeExact` with another descriptor rejected; a hand-built class obtaining a method handle any other way
-  rejected), `ReturnRegistersTest` or `RegisterDisciplineTest` (a call through a value returning a struct).
+  E0279, E0202, E0205, E0232, E0207 for host functions and built-ins; constants of function type: a named function,
+  another constant, a struct constant with a function field accepted, a call or a variable of function type E0226),
+  `AssignabilityTest`, `LayoutTest`, `OwnershipTest` (a function value through each construct of 3.2's rows),
+  `VmTest` (the refusals), `SandboxAuditTest` (`invokeExact` with another descriptor rejected; a hand-built class
+  obtaining a method handle any other way rejected), `ReturnRegistersTest` or `RegisterDisciplineTest` (a call
+  through a value returning a struct).
 - `internal.codegen.FunctionValueBytecodeTest` *(proposal)*: the call's shape (`target`, `invokeExact`), a named
-  function's value as one linkage constant, no `invokedynamic` of `LambdaMetafactory`.
-- `FunctionHolderCoverageTest` and `CalleeCoverageTest` (new, first rows; see the conventions).
+  function's value as one linkage constant, a constant of function type compiled to the same linkage constant, no
+  `invokedynamic` of `LambdaMetafactory`.
+- `FunctionHolderCoverageTest` and `CalleeCoverageTest` (new, first rows; see the conventions): every row runs twice,
+  with a named (immortal) value and with the injected mortal value; `VmInvariants` after each, so a missing retain,
+  release or protection is a wrong count, and the borrow checker on.
 - `ModuleSizeCheckTest.theEstimateOfEachKindOfFunctionCodeIsCloseToItsRealCode` (new): value calls, function
   constants, function stores.
 - Scripts, `functions/values/`: a named function in each holder of 2.4 (local, parameter, return, field, variant,
@@ -539,21 +611,26 @@ descriptor whose first parameter is `FunctionValue`), 13 (tables 1 and 2, first 
   `make()(x)`; a field called with the member syntax; a call of a function without a result as a statement only; a
   value of a function returning a struct (registers); recursion through a value until `call depth exceeded`; E0253,
   E0283, E0202, E0205, E0232, E0279 (a snippet's result), E0259 and no E0257 for a struct holding a function
-  returning it; E0239 through a named function taken as a value in top-level code; `java/callbacks/
-  valueNotYetConverted` (interim).
+  returning it; E0239 through a named function taken as a value in top-level code; a constant of function type, top
+  level and in a block, and a struct constant with a function field, each called; E0226 for a constant initialised
+  with a call returning a function; `java/callbacks/valueNotYetConverted` (interim: the existing fixture `Named`, a
+  declared functional interface with one abstract method, taken by `Overloads.meet(Named)`, is the parameter; step
+  6's `Engine.Builder.build()` will create a warm-up proxy for it on every test engine).
 
 **Existing tests that change.** `functions/functionUsedAsValue` becomes a test of design 1.4 (it prints).
 
-**Diagnostics:** E0207's first change; E0239's edge. **Traps:** `call depth exceeded` through values.
+**Diagnostics:** E0207's first change; E0239's edge; E0226's entry in `docs/DIAGNOSTICS.md` gains constants of
+function type. **Traps:** `call depth exceeded` through values.
 **Still rejected:** lambdas (no syntax yet: `fn(` in an expression stays the parser's error); values to Java (interim
 rule); imported and published functions (no imports yet).
 **Warm-up paths:** `function-value-call` (a first call of a new erased shape, made deep in the probe's recursion),
 `function-constant`, `function-value-store` (a store into a counted column and a cell). `MILESTONE_6_PATHS` is
 created with them. **Size weights:** the value call, the constant, the stores.
-**Documents.** `docs/DIAGNOSTICS.md` (E0207, E0239); suite README (the directory).
+**Documents.** `docs/DIAGNOSTICS.md` (E0207, E0226, E0239); suite README (the directory).
 
 **Done when** a named function can be held by every holder of 2.4 but captures, Java and registries, and called from
-every place kind, with tables 1 and 2's first rows green.
+every place kind; every `instanceof CollectionType` of main code is classified; and tables 1 and 2's first rows are
+green with both the named and the injected mortal value.
 
 ### Step 3 — Lambdas and captures (about 4,200 lines)
 
@@ -583,11 +660,13 @@ returning a capture), 3.3 (the cases listed below), 6.8 (E0294, interim), 8 (lam
   or block body; `ExpressionParser` (a primary expression; the expression body extends as far right as possible; the
   head-expression rule; `fn name(` at the start of a statement stays E0106, `fn(` starts a lambda).
 - `internal.semantics`: lambda binding with the expected function type (`ExpectedResult` in every position 1.2 lists),
-  E0290, E0291, E0210 for a written type, E0222 (`lambda`), E0217, E0226, E0206; captures computed per lambda in order
-  of first mention (`LambdaCaptures` *(proposal)*), captured names immutable in the body (E0216, `it is captured by
-  value`); W0008 from M5 R3's changes of a captured `var` local after the lambda, lexically or around a loop
-  (`CaptureChanges` *(proposal)*); E0239's edges for lambdas, at any depth; E0207's hint (refinement 7); E0294 for
-  every lambda in a snippet (interim).
+  E0290, E0291, E0210 for a written type, E0222 (`lambda`), E0217, E0206; a capture-free lambda as a constant expression
+  (design 1.2 rule 5, the `FunctionConstant` of its installation constant), and E0226 for a lambda that captures in a
+  constant's initialiser (a constant in a block); captures computed per lambda in order of first mention
+  (`LambdaCaptures` *(proposal)*), captured names immutable in the body (E0216, `it is captured by value`); W0008 from
+  M5 R3's changes of a captured `var` local after the lambda, lexically or around a loop (`CaptureChanges`
+  *(proposal)*); E0239's edges for lambdas, at any depth; E0207's hint (refinement 7); E0294 for every lambda in a
+  snippet (interim).
 - `internal.compiler`: identities (`FunctionIdentity` of step 1): ordinals counted per enclosing body over every lambda
   literal; fingerprints from a canonical text of the syntax tree (node kinds, names, literals and types; no positions
   or comments) *(class: `CanonicalSyntax`, proposal)*, the first 64 bits of its UTF-8 SHA-256 (`MessageDigest`).
@@ -607,29 +686,32 @@ returning a capture), 3.3 (the cases listed below), 6.8 (E0294, interim), 8 (lam
 
 **Tests.**
 
-- `ParserTest`, `CheckerTest` (inference in each position, E0290, E0291, E0216, W0008 lexically after and around a
-  loop and not before, E0239 through the `make` example), `ScriptStacksTest`, `LocalVariableTableTest` (captures by
-  their source names), `OwnershipTest` (F4 and the capture reads), `CountErrorTest` (an `Error` between the retains of
-  the captures and the allocation).
+- `ParserTest`, `CheckerTest` (inference in each position, E0290, E0291, E0216, W0008 lexically after and around a loop
+  and not before, E0239 through the `make` example; a capture-free lambda accepted as a constant, top level and in a
+  block, and a capturing one in a block E0226), `ScriptStacksTest`, `LocalVariableTableTest` (captures by their source
+  names), `OwnershipTest` (F4 and the capture reads), `CountErrorTest` (an `Error` between the retains of the captures
+  and the allocation).
 - `internal.compiler.FunctionIdentityTest` *(proposal)*: the same source compiled twice gives the same identities; a
   changed body changes only its lambda's fingerprint; a lambda inserted before another shifts the latter's ordinal; a
   golden fingerprint of a fixed source.
 - `FunctionHolderCoverageTest` and `CalleeCoverageTest` gain mortal values; `CaptureCoverageTest` (new, allocating
   form); `FunctionValueRandomTest` *(proposal)*: lambdas capturing nested collections, stored in collections and module
-  variables, called and released, with `VmInvariants` and the recount after each step (subscriptions join in step 11).
+  variables, called and released, with `VmInvariants` and the recount after each step (subscriptions join in step 12).
 - `ModuleSizeCheckTest`: lambda creation, capture prologue, lambda methods.
 - Scripts:
-  - `functions/lambdas/`: each form of 1.2 (expression and block bodies, written and inferred types, `-> R`, no
-    result, a lambda called where written, as an argument, a field value, an element of a typed literal, a returned
-    value), the expression body's extent, E0290, E0291, E0222, E0217, E0206, E0226, E0106 vs `fn(`; recursion through
-    lambdas until `call depth exceeded`; a trap in a lambda inside a lambda with its frames.
+  - `functions/lambdas/`: each form of 1.2 (expression and block bodies, written and inferred types, `-> R`, no result,
+    a lambda called where written, as an argument, a field value, an element of a typed literal, a returned value), the
+    expression body's extent, E0290, E0291, E0222, E0217, E0206, E0106 vs `fn(`; a constant holding a capture-free
+    lambda, called; E0226 for a lambda capturing a local in a block constant; recursion through lambdas until `call
+    depth exceeded`; a trap in a lambda inside a lambda with its frames.
   - `functions/captures/`: each capture source of 1.3, values seen at creation, loop variables fresh per iteration,
     E0216, W0008 (and its absence), module and global variables read live, constants folded, design 3.3's cases: the
     local `xs` captured then added to; the module variable `handler` that reassigns itself; `log.add(fn() =>
     log.length)` on a local (0) and on a module variable (1); a struct holding a list pinned by an enclosing `for var`;
     a `for var` alias; `apply(fn() => enemies.add(spawn()))` in a `for var` (`collection modified during iteration`);
     `visit(enemies, logger)` (`collection is borrowed`); `fns[i](x)` clearing `fns`; a value captured by another.
-  - `snippets/lambdaCalledWhereWritten` (E0294, interim); `collections/lists/searchIsNotAMember` (E0230, interim);
+  - `snippets/lambdaCalledWhereWritten` (E0294, interim); `collections/lists/searchIsNotAMember` (E0230, interim; its
+    lambdas written with typed parameters, so that the unknown member yields E0230 alone and no E0290);
     `java/callbacks/lambdaNotYetConverted` (interim).
 
 **Existing tests that change.** The 15 scripts that pin E0207 for host functions, built-ins, methods and Java methods
@@ -667,7 +749,7 @@ arena), `AliasWriteCoverageTest`.
   `let` local whose every mention, in its own function outside every non-inlined lambda body, is a callee, or when
   called where written; scoped when it captures, is written directly as an argument of a script call (a module
   function, a method or operator, a call through a value, a direct lambda; imported and published functions join in
-  steps 7 and 9) and is not in a snippet; otherwise allocating. The form never changes an identity (1.6).
+  steps 8 and 10) and is not in a snippet; otherwise allocating. The form never changes an identity (1.6).
 - Direct lambdas: a method taking its captures as leading parameters, called with `invokestatic`; the captures
   evaluated at the `let` into hidden locals (counted ones owned and released at the local's last mention, R5; a
   scoped parameter captured held borrowed); more than 255 parameter slots makes it allocate.
@@ -701,6 +783,9 @@ arena), `AliasWriteCoverageTest`.
   (`apply(fn() => print(xs[0].hp), { x.hp = 99; 0 })`, and through a struct local `team`).
 - `ModuleSizeCheckTest`: direct calls and methods, scoped pushes.
 
+**Existing tests that change.** `snippets/lambdaCalledWhereWritten` (added in step 3 expecting E0294) now runs and
+prints its results.
+
 **Diagnostics:** E0289's new reach; E0294 narrowed. **Still rejected:** other lambdas in snippets (E0294); members
 taking a function (E0230); Java (interim).
 **Warm-up paths:** `direct-lambda`, `scoped-call`, `scoped-copy` (a callee storing its scoped parameter),
@@ -718,7 +803,7 @@ literal passed to any of them.
 **For scripts and hosts.** `enemies.removeWhere(fn(e) => e.hp <= 0)`, `xs.sort()`, `xs.sortDescending()`,
 `drops.sortBy(fn(d) => d.value)`, `sortByDescending`, `indexWhere`, `find`, `any`.
 
-**Design:** 4.1, 4.2, 4.3 (all but the 100,000-frame test, step 12), F11 rule 6 (an inlined lambda's capture; an
+**Design:** 4.1, 4.2, 4.3 (all but the 100,000-frame test, step 13), F11 rule 6 (an inlined lambda's capture; an
 argument of a member of 4.1), 3.2 (row: members of 4.1), 6.8 (E0294 relaxed to inlined lambdas), 11 (E0293, E0285's
 `reorder`, E0230's change, E0216, E0284, E0286, W0007), 12 (the `ColumnStorage` members, with refinement 15), 13
 (table 4; table 3's inlined form; table 5's two rows). **Read:** `docs/language/09-collections.md` (9.3, 9.9); M5 2.4,
@@ -743,7 +828,9 @@ argument of a member of 4.1), 3.2 (row: members of 4.1), 6.8 (E0294 relaxed to i
   scratch and `setIntKey(II)`, `setFloatKey(IF)`, `setReferenceKey(ILjava/lang/Object;)`; `sortByKeys(Z)` and
   `sortElements(Z)`: one stable merge sort of a permutation, written in the runtime (never `Arrays.sort`), with
   `Float.compare` order for `f32` and `compareTo` for strings, then every column permuted in place by its cycles; the
-  string key scratch cleared after; the scratch per refinement 11.
+  string key scratch cleared after; the scratch per refinement 11, with `ColumnShape`'s Javadoc (which calls the class
+  immutable) updated to say what it holds and why, and the cost (the scratch arrays per installation and shape)
+  recorded in the step's report.
 
 **Tests.**
 
@@ -753,8 +840,9 @@ argument of a member of 4.1), 3.2 (row: members of 4.1), 6.8 (E0294 relaxed to i
 - `FunctionMemberCoverageTest` (new, table 4); `CaptureCoverageTest` (inlined form); `ScopedValueCoverageTest` (the
   inlined-capture and member-argument rows); `CheckerTest` (E0293, E0285 with `reorder`, W0007, E0230 on arrays and
   maps, inlined bodies as other code); `OwnershipTest` (a predicate that traps leaves nothing removed and `VmInvariants`
-  exact; the next `removeWhere` with an always-false predicate removes nothing); `CollectionBytecodeTest` (an inlined
-  search is one loop with no call through a value).
+  exact; the next `removeWhere` with an always-false predicate removes nothing; after `collection modified during
+  iteration` from a predicate, the next statement's `add` on the same list works, design 4.3); `CollectionBytecodeTest`
+  (an inlined search is one loop with no call through a value).
 - Scripts:
   - `collections/searching/`: `indexWhere`, `find`, `any` over each element kind, inlined and called, empty
     collections, the first match only; a search over a list pinned by an enclosing `for var` whose predicate writes the
@@ -766,10 +854,11 @@ argument of a member of 4.1), 3.2 (row: members of 4.1), 6.8 (E0294 relaxed to i
     body returning from inside a `for var` over another list; a list shared with a `let` local; E0285 in a `for var`
     over the same list and the trap at step 2 through a call; a predicate calling `removeWhere` on the same list and on
     another).
-  - `collections/sorting/`: `sort()` on `Array<i32>`, `List<f32>`, `List<string>`; descending; `sortBy` with `f32`
-    keys holding NaN, `-0.0` and `0.0`, equal keys, ascending and descending; a trapping key function (no element
-    moved); a key function that sorts another list; E0293 for `List<vec3>` and for a `vec3` key; E0286 on a host array;
-    E0284 on a call's result; the `squads` case for `sortBy`.
+  - `collections/sorting/`: `sort()` on `Array<i32>`, `List<f32>`, `List<string>`; descending; `sortBy` with `f32` keys
+    holding NaN, `-0.0` and `0.0`, equal keys, ascending and descending; a trapping key function (no element moved); a
+    key function that sorts another list; E0293 for `List<vec3>` and for a `vec3` key; E0286 on a host array; E0284 on a
+    call's result; E0216 for sorting a `let` local; E0285 with `reorder` for a sort in a `for var` over the same list;
+    the `squads` case for `sortBy`.
   - `snippets/`: a lambda inlined into a member in a snippet; another lambda in a snippet stays E0294.
 
 **Existing tests that change.** `collections/lists/sortIsNotAMember` and `searchIsNotAMember` are deleted (E0293 and
@@ -795,7 +884,8 @@ Java are nested host entries.
 **Design:** 5.1, 5.2, 5.3, F8, F11 rule 6 (the Java row), 2.3 (`function unavailable`), 2.5 rule 1 (retiring slots;
 refinement 2), 8 (adapter methods carry no module), 10.1 (`TrapKind.FUNCTION_UNAVAILABLE`; the Javadoc warnings),
 10.2 (`JavaAdapter`, adapter units), 10.3 (`JavaAdapter`), 11 (E0292; E0290 with several candidates), 12
-(`JavaAdapter.toJava`, the `checkcast`, adapter units audited, the `Object.<init>` row removed), 13 (Java callbacks
+(`JavaAdapter.toJava`, the `checkcast`, adapter units audited; the allowlist chapter's `Object.<init>` row is step
+15's), 13 (Java callbacks
 tests; fixtures; table 2's callback row; table 5's Java row; the sandbox's adversarial scripts). **Read:**
 `docs/language/10-java-integration.md`; `docs/design/05-03-class-loading.md`, `05-05-calls.md`,
 `05-15-declared-java-classes.md`, `05-16-struct-records.md`, `02-public-api.md`; the classes `HostInterfaces`,
@@ -825,41 +915,62 @@ tests; fixtures; table 2's callback row; table 5's Java row; the sandbox's adver
 - Failed installations (2.5 rule 1): the installer retires every slot of the installation (`FunctionSlot.retire`)
   before freeing its name: the target becomes a handle of the same type that traps with `function unavailable` inside
   the target. `TrapKind.FUNCTION_UNAVAILABLE`, `Traps`.
+- **Attribution of `function unavailable`** (design 2.5, 8): `ScriptTrap` takes its module from its innermost script
+  frame, which for a retired target is the caller's (a script line, or nothing behind a Java proxy). The retired
+  handle therefore throws a trap created with an explicit module, the failed installation's: a new
+  `ApiAccess.Factory.newScriptTrap(TrapKind, String moduleName)` over a new package-private `ScriptTrap` constructor.
+  The trap's script frames are unchanged, so its innermost frame stays the line of the call through the value, which
+  the `expect trap` directive checks; `ScriptTrap.moduleName()`'s Javadoc gains the exception (a trap of a function of
+  a failed installation names that installation's module).
 - Public API: Javadoc warnings on `Vm` and `Engine.Builder.declareClass` (functional interfaces) about threads, in
   `vm.function`'s words.
 - Test support: the directive `// expect install trap: DESCRIPTION` (refinement 3) in `TestScriptParser`,
-  `Expectation`, `Outcome` and `StandardTestHost`; fixtures in `testsuite.fixtures` (refinement 12): `IntCheck`
-  (`boolean test(int)`), `Callback` (`void run()`), `PositionVisitor` (`void visit(Position)`), `Producer` (`String
-  get()`), `Callbacks` (static `runNow(Callback)`, `check(IntCheck, int)`, `visitAll(PositionVisitor, Position[])`;
-  instance `store(Callback)`, `runStored()`, `produce(Producer)`), each with its README row.
+  `Expectation`, `Outcome` and `StandardTestHost`; fixtures in `testsuite.fixtures` (refinement 12), each with its
+  README row:
+  - interfaces `IntCheck` (`boolean test(int)`), `Callback` (`void run()`), `PositionVisitor` (`void
+    visit(Position)`), `Producer` (`String get()`), and `TwoMethods` *(proposal)* (two abstract methods), declared on
+    every test engine; `java.util.function.LongUnaryOperator` declared too, for E0292's `long` reason;
+  - `Callbacks`: static `runNow(Callback)`, `check(IntCheck, int)`, `visitAll(PositionVisitor, Position[])`,
+    `runCatching(Callback) -> boolean` (calls the callback, catches a `ScriptTrap`, returns whether it trapped), and
+    `refuse(LongUnaryOperator)`, `refuse(TwoMethods)`, `refuse(Predicate<Monster>)` *(names: proposal)*, one parameter
+    for each reason of E0292; instance `store(Callback)`, `runStored()`, `produce(Producer)`;
+  - `Monster` (`Monster(string name)`, a `@ScriptField` `hp`), declared on every test engine: `Predicate<Monster>`
+    erases to `test(Object)`, E0292's third reason; step 11's `entityHit` takes it too;
+  - a host function of the test engines taking a `Callback` (`callTwice` *(proposal)*), for "a host function taking
+    an interface".
 
 **Tests.**
 
 - `be.imgn.script.JavaCallbacksTest` *(proposal)*: the same named function converted twice gives the same proxy; a
   capturing lambda gives a frozen copy unaffected by later changes of what it captured; a capture of the 40-level
   shared list of 5.2 freezes 41 storages (counted through `RuntimeHooks`); a proxy of a failed installation traps
-  with `function unavailable`, attributed to that module; a proxy called while a script runs is a nested entry; an
-  exception of a record accessor in an adapter reaches the Java caller unchanged, with no module. (The snippet that
-  passes a published function to Java and is collected after eviction is step 9's: no snippet can pass a function to
-  Java before publications exist.)
+  with `function unavailable`, whose `moduleName()` is the failed module's and whose innermost frame is the caller's;
+  a proxy called while a script runs is a nested entry; an exception of a record accessor in an adapter reaches the
+  Java caller unchanged, with no module. (The snippet that passes a published function to Java and is collected after
+  eviction is step 10's: no snippet can pass a function to Java before publications exist.)
 - `PinStackTest` or `JavaCallbacksTest`: freezing a popped scoped value fails with the poison error (step 1's list
   completed). `ScopedValueCoverageTest` (the Java row: `fn outer(f: fn()) { inner(fn() => f()); }` with
   `inner` storing for Java); `CalleeCoverageTest` (a callback from Java as the effect); `VmInvariants` walks the frozen
   values behind proxies cached in installation constants.
 - `SandboxAuditTest`: adapter units; a conversion to `java.util.function.Function` (E0292: `Object` is not declared);
-  to an interface of an undeclared class; `TestScriptParserTest`, `StandardTestHostTest` (the install-trap directive).
+  to an interface of an undeclared class; `TestScriptParserTest`, `StandardTestHostTest` (the install-trap directive,
+  with every rule of refinement 3 but batches, which are step 9's).
 - `WarmUpCoverageTest`: a first conversion to an interface and a first proxy call, deep in the recursion.
-- Scripts, `java/callbacks/`: each fixture interface with a lambda and a named function; record parameters and
-  results; E0292 for each reason; overloads with function arguments and E0290 with two candidates; a host function
-  taking an interface; a Java field of an interface type assigned; design 3.3's scoped cases through Java (a helper
-  passing its argument to `callbacks.store`; Java calling a script callback that passes its own scoped lambda and
-  traps, Java catching the trap, the helper calling the first lambda again). `traps/functionUnavailable`: a module
-  whose initialiser stores a lambda with `callbacks.store` and then traps (`expect install trap`), then a section
-  calling `callbacks.runStored()` (`expect trap: function unavailable`).
+- Scripts:
+  - `java/callbacks/`: each fixture interface with a lambda and a named function; record parameters and results;
+    E0292 for each reason (`refuse(LongUnaryOperator)`, `refuse(TwoMethods)`, `refuse(Predicate<Monster>)`);
+    overloads with function arguments and E0290 with two candidates; `callTwice`, a host function taking an
+    interface; a Java field of an interface type assigned; `Callbacks.runCatching` over a callback that traps, then
+    the script going on.
+  - `functions/scoped/` (refinement 13), design 3.3's scoped cases through Java: a helper passing its argument to
+    `callbacks.store`, then `callbacks.runStored()` after another scoped call has reused the arena object; Java
+    calling a script callback that passes its own scoped lambda and traps, Java catching the trap
+    (`Callbacks.runCatching`), the helper calling the first lambda again.
+  - `traps/functionUnavailable`: a module whose initialiser stores a lambda with `callbacks.store` and then traps
+    (`expect install trap`), then a section calling `callbacks.runStored()` (`expect trap: function unavailable`).
 
 **Existing tests that change.** `java/callbacks/valueNotYetConverted` and `lambdaNotYetConverted` are deleted; the
-working conversions replace them. `CompilerRuntimeTest` and `SandboxAuditTest` drop the unused `Object.<init>` row of
-adapter classes.
+working conversions replace them.
 
 **Diagnostics:** E0292; E0290's second case. **Traps:** `FUNCTION_UNAVAILABLE`.
 **Warm-up paths:** `java-conversion`, `proxy-call`, `function-unavailable`. **Size weights:** the conversion.
@@ -868,56 +979,112 @@ adapter classes.
 **Done when** every Java-callback test of design 13 passes, a frozen copy shares nothing mortal with the VM, and
 `function unavailable` has its script.
 
-### Step 7 — Exports and imports (about 4,500 lines)
+### Step 7 — Exports (about 1,300 lines)
 
-**Goal.** Modules that share selected definitions: `export` on every kind of declaration, `import` and `from ...
-import`, qualified names and types, cross-module calls, values and variable reads through linkage, isolation, and the
-release of a failed installation's cells.
+**Goal.** `export` on every kind of declaration, with the rule that an export uses no private type, and each
+installed module's interface in the snapshot, ready for importers. Nothing is imported yet: `import` and `from` stay
+rejected by the parser until step 8.
 
-**For scripts and hosts.** `import combat;`, `import inventory as inv;`, `from combat import applyDamage, Damage;`,
-`combat.log("tick")`, `let slot: inv.Slot = inv.first();`, `export struct`, `export enum`, `export const`, `export
-let`, `export var`; another module's exported functions as values; exported variables read-only outside their module.
+**For scripts and hosts.** `export struct`, `export enum`, `export const`, `export let`, `export var` beside `export
+fn`; each behaves in its own module as without `export`; `vm.function` and `vm.call` over exported functions whose
+signatures hold exported structs and enums.
 
-**Design:** 6.1, 6.2, 6.3, 6.4 (first paragraph: imports name installed modules; E0301; a module importing itself,
-E0304), 6.6, 6.7, 1.4 (values through a module name, an import or a `from` import; slots of exported functions targeting
-the call site's dynamic invoker), 2.5 rule 2 (refinement 2), 8 (a trap inside another module's function), 10.3
-(`ImportedFunction`, `ImportedVariable`; `ModuleInterface` in the snapshot), 11 (E0117, E0301, E0302, E0303, E0304's
-first form, E0305, E0108, E0215, E0231, E0240, E0210 across modules), 12 (the audit: no other module's class), 13
-(`modules/exports/`, `modules/imports/`; table 2's imported-variable row; the adversarial script reaching another
-module's private function). 6.5 comes in step 8; until then refinement 4. **Read:**
-`docs/language/02-source-files-and-modules.md`, `05-declarations.md`, `11-scopes-snippets-and-modules.md` (11.3);
-`docs/design/05-01-engine-and-vm.md`, `05-02-generated-code-and-vm-state.md`, `05-05-calls.md`,
-`05-08-modules-and-global-scope.md`, `05-09-redefinition.md`; the classes `Parser`, `TopLevelItem`, `ModuleSyntax`,
-`FunctionDeclaration`, `TypeDeclaration`, `TypeSyntax`, `TypeResolver`, `BindingContext`, `Scope`, `PredeclaredNames`,
-`StructSymbol`, `SumTypeSymbol`, `ModuleVariableSymbol`, `AssignmentBinder`, `Checker`, `GlobalScope`,
-`DefinitionTable`, `Dependency`, `Signature`, `VmDefinitions`, `Compiler`, `ExportedFunction`, `ModuleInstaller`,
-`InstalledModule`, `VmRuntime`, `Linkage`, `HostCalls`, `SandboxAudit`.
+**Design:** 6.1 (the `export` forms, what an export makes visible, types export their members, E0305), 6.7 (private
+names), 10.3 (`ModuleInterface` in the snapshot), 11 (E0305; E0108's template; the `E03xx` range), 13
+(`modules/exports/`, the part without importers). **Read:** `docs/language/02-source-files-and-modules.md`,
+`05-declarations.md`, `11-scopes-snippets-and-modules.md` (11.3); `docs/design/05-01-engine-and-vm.md`,
+`05-08-modules-and-global-scope.md`; the classes `Parser`, `TopLevelItem`, `ModuleSyntax`, `FunctionDeclaration`,
+`TypeDeclaration`, `StructSymbol`, `SumTypeSymbol`, `ModuleVariableSymbol`, `ConstantSymbol`, `Checker`, `Signature`,
+`VmDefinitions`, `Compiler`, `ExportedFunction`, `ModuleInstaller`, `InstalledModule`, `HostCalls`, and the tests
+`HostCallsTest`, `RecordMappingTest`.
 
 **Classes.**
 
 - `internal.syntax`: `export` before `struct`, `enum`, `const`, `let` and `var` (an `exported` flag on their
-  declarations, or a wrapper item *(proposal)*); `TopLevelItem` gains the imports (`ImportDeclaration`,
-  `FromImportDeclaration` *(proposals)*); E0117 for an import after any other item, and in a snippet; `TypeSyntax.Named`
-  with a module qualifier (`inv.Slot`); E0108's template for `export` before a statement, `on` or `import`.
+  declarations, or a wrapper item *(proposal)*); E0108's new template for `export` before a statement (before `import`
+  and `on` too once they parse: steps 8 and 11 add those scripts).
+- `internal.semantics`: E0305 over every exported declaration's signature at any depth (a function's parameters and
+  result, a variable's or constant's type, a struct's fields, a variant's fields, a method's or operator's signature,
+  through `Option`, `Result`, collections and function types), naming the declaration's kind.
+- `internal.vm` and `VmDefinitions`: `ModuleInterface` *(signature, proposal name from design 10.3)*: an installed
+  module's exports with their signatures, layouts and constant values, added to the snapshot when its initialiser
+  returns, never for a failed installation. A constant of function type records its type only: importers link its value
+  rather than fold it (design 1.2 rule 5, step 8).
+- Public API: `vm.function` resolves exported types in signatures as before; nothing new in its contract.
+
+**Tests.**
+
+- `ParserTest` (each export form; E0108 before a statement), `CheckerTest` (E0305 for each declaration kind and through
+  `Option<List<Hit>>` and a function type), `GlobalDefinitionsTest` (a module's interface in the snapshot after install,
+  with its signatures, layouts and constant values; absent after a failed installation), `VmTest` (`vm.function` over a
+  function of exported types of every kind).
+- Scripts, `modules/exports/`: each declaration kind exported and used in its own module as before; E0305 for each
+  declaration kind and through `Option<List<Hit>>`; E0108 before a statement; `globalscope/publishing/
+  exportGlobalNotYet` (interim).
+
+**Existing tests that change.** `HostCallsTest` (its `Point`, `Outcome` and `Bag`, the last in
+`aFunctionWhoseSignatureHoldsACollectionCannotBeCalledFromTheHost`) and `RecordMappingTest` (its `Outcome` and
+`Local`) export functions over private types, which E0305 now rejects: their types become `export`ed, the assertions
+unchanged (the review found no other exported function over a private type in the suite, the examples or the
+benchmarks). `functions/exportNonFunction` moves E0108 to an exported statement with the new message;
+`modulevariables/exportVar` becomes a test of an exported variable used in its own module (step 8 adds the read from
+another module).
+
+**Diagnostics:** E0305; E0108 changed; the `E03xx` range in `docs/DIAGNOSTICS.md`'s header. **Still rejected:**
+`import`, `from` (parser, until step 8); `export global` (interim file).
+**Warm-up paths:** none new. **Size weights:** none.
+**Documents.** `docs/DIAGNOSTICS.md`; suite README (`modules/exports/`).
+
+**Done when** every export form compiles and runs in its module, E0305 covers every declaration kind, and every
+installed module's interface is in the snapshot.
+
+### Step 8 — Imports (about 3,300 lines)
+
+**Goal.** Modules that use what others export: `import` and `from ... import`, qualified names and types,
+cross-module calls, values and variable reads through linkage, isolation, and the release of a failed installation's
+cells.
+
+**For scripts and hosts.** `import combat;`, `import inventory as inv;`, `from combat import applyDamage, Damage;`,
+`combat.log("tick")`, `let slot: inv.Slot = inv.first();`; another module's exported functions and constants of
+function type as values; exported variables read-only outside their module.
+
+**Design:** 6.1 (use by importers), 6.2, 6.3, 6.4 (first paragraph: imports name installed modules; E0301; a module
+importing itself, E0304), 6.6, 6.7, 1.2 rule 5 (an exported constant of function type linked, not folded), 1.4 (values
+through a module name, an import or a `from` import; slots of exported functions targeting the call site's dynamic
+invoker), 2.5 rule 2 (refinement 2), 3.2 (row: another module's variable read), 8 (a trap inside another module's
+function), 10.3 (`ImportedFunction`, `ImportedVariable`, `FunctionConstant` of another module), 11 (E0117, E0301, E0302,
+E0303, E0304's first form, E0215, E0231, E0240, E0210 across modules), 12 (the audit: no other module's class), 13
+(`modules/exports/` with importers, `modules/imports/`; table 2's imported-variable row; the adversarial script reaching
+another module's private function). 6.5 comes in step 9; until then refinement 4. **Read:** the documents of step 7, and
+`docs/design/05-02-generated-code-and-vm-state.md`, `05-05-calls.md`, `05-09-redefinition.md`; the classes `TypeSyntax`,
+`TypeResolver`, `BindingContext`, `Scope`, `PredeclaredNames`, `AssignmentBinder`, `GlobalScope`, `DefinitionTable`,
+`Dependency`, `VmRuntime`, `Linkage`, `HostCallShapes`, `SandboxAudit`.
+
+**Classes.**
+
+- `internal.syntax`: `TopLevelItem` gains the imports (`ImportDeclaration`, `FromImportDeclaration` *(proposals)*);
+  `import` and `from` parse; E0117 for an import after any other item, and in a snippet; `TypeSyntax.Named` with a
+  module qualifier (`inv.Slot`).
 - `internal.semantics`: the module's imported names (`import m`, `import m as n`, `from m import a, b`) between its own
   names and the global scope (6.3); E0301 against the snapshot's installed modules; E0302 (one message for private and
   missing names); E0303; E0215 for an import binding a predeclared name; E0304 for an import of itself; members through
   a module name (`m.f(...)`, `m.T { ... }`, `m.E.V`, `m.x`, `m.T` in types); E0231 for a module used as a value;
   types of other modules (their symbols come from the snapshot's interface, displayed `combat.Damage`; same-named
-  structs of two modules differ, E0210); calls of methods and operators of imported types; E0305 over every exported
-  declaration's signature at any depth; E0240 (`it belongs to module '%s'`) for assignments, changing methods, field
-  and element writes rooted at an imported variable, and `for var` over one; a read of another module's variable as a
-  read from a place (R3) of that module.
-- `internal.vm` and `VmDefinitions`: `ModuleInterface` *(signature, proposal name from design 10.3)*: an installed
-  module's exports with their signatures, layouts and constant values, added to the snapshot when its initialiser
-  returns, with the identity of the installation (refinement 4).
+  structs of two modules differ, E0210); calls of methods and operators of imported types; E0240 (`it belongs to
+  module '%s'`) for assignments, changing methods, field and element writes rooted at an imported variable, and `for
+  var` over one; a read of another module's variable as a read from a place (R3) of that module.
+- `internal.vm`: `ModuleInterface` gains the identity of the installation (refinement 4).
 - `internal.compiler`: `LinkageRequest.ImportedFunction(module, name, signature)` and `ImportedVariable(module, name,
-  type)`; a compiled module records each imported installation (refinement 4).
+  type)`; `FunctionConstant` gains the module, so that an imported named function and an exported constant of
+  function type resolve to the exporting installation's immortal value; a compiled module records each imported
+  installation (refinement 4).
 - `internal.runtime`: a VM-owned **script call site** (a `MutableCallSite` of the scalarised type, targeting the
   method itself, never wrapped) per exported function, method and operator per installation, reached through
-  `Linkage.callSite` by `ImportedFunction`; `ImportedVariable` resolves to the owner's cell; the slots of exported
-  functions target their call site's dynamic invoker (so that M7 retargets one place); `install` checks refinement 4's
-  rule; a failed installation releases each counted reference its cells hold (2.5 rule 2) before freeing its name.
+  `Linkage.callSite` by `ImportedFunction`; each new script call site's erased shape pre-linked at install through
+  `HostCallShapes` (as step 2 does for value calls), so that no first cross-module call initialises a class;
+  `ImportedVariable` resolves to the owner's cell; the slots of exported functions target their call site's dynamic
+  invoker (so that M7 retargets one place); `install` checks refinement 4's rule; a failed installation releases each
+  counted reference its cells hold (2.5 rule 2) before freeing its name.
 - Column shapes built for another module's type record the declaring module's type (`a.Damage`, 6.6 note (a)).
 - `SandboxAudit`: a module's class references no other module's class nor any snippet's.
 
@@ -926,35 +1093,35 @@ module's private function). 6.5 comes in step 8; until then refinement 4. **Read
 - `be.imgn.script.ModulesTest` *(proposal)*: imports through the API (`vm.load` in order), the interim install rule
   (`anImporterInstallsOnlyAgainstTheInstallationItWasCompiledAgainst`), a failed initialiser that passed a list to an
   installed module's exported function leaving that list with exactly one holder, `vm.function` on an exported
-  function of every kind of export.
-- `ParserTest` (exports, imports, E0117, qualified types), `CheckerTest` (lookup order, every code above),
+  function of every kind of export; `b` calling `a.f`, which traps: the trap's `moduleName()` is `a` and `b`'s frame
+  is below `a`'s; a function value of a module whose initialiser trapped, stored into another module's variable, then
+  called: `function unavailable` whose `moduleName()` is the failed module's (step 6's mechanism).
+- `ParserTest` (imports, E0117, qualified types), `CheckerTest` (lookup order, every code above),
   `SandboxAuditTest` (a module class naming another module's class is rejected; a script that tries to reach another
   module's private function gets only what that module handed out), `CalleeCoverageTest` (an imported variable as
   callee), `OwnershipTest` (a cross-module read protected while a call of the owner changes it),
-  `ModuleSizeCheckTest` (cross-module calls and reads).
+  `ModuleSizeCheckTest` (cross-module calls and reads), `WarmUpCoverageTest` (a first cross-module call, deep in the
+  recursion).
 - Scripts, in `// module:` sections:
   - `modules/exports/`: `a` exports a `fn`, `struct`, `enum`, `const`, `let` and `var`; `b` imports `a` both ways and
     uses each (calls, construction, matching, field reads and writes of values, methods and operators, constants
-    folded, variables read as they are now); E0305 for each declaration kind and through `Option<List<Hit>>`; E0108
-    before a statement, `on` and `import`; E0240 for each change from another module (assign, `add`, `a.items[0].hp =`,
-    `for var`).
+    folded, a constant of function type called, variables read as they are now); E0108 before `import`; E0240 for
+    each change from another module (assign, `add`, `a.items[0].hp =`, `for var`).
   - `modules/imports/`: `import m`, `as`, `from`; E0117; E0301; E0302 for a private and a missing name (same
     message); E0303 for each conflict of 6.3; E0215; E0304 for `import self;`; E0231; an imported name hiding a global
     one silently, a local hiding an imported one; same-named private structs passed across (E0210); two modules with
-    a private `var count`; `b` calling `a.f`, which traps (the trap names `a`, `b`'s frame below `a`'s); a read of
-    `a.items` while calling `a.addItem()` in the same expression (the old value); imported functions as values (by
-    module name and by `from`); a scoped lambda passed to an imported function (allocates nothing).
-  - `modules/imports/`: design 3.3's case of a function value of a module whose initialiser trapped, stored into
-    another module's variable, then called (`expect install trap`, then `expect trap: function unavailable`).
-  - `globalscope/publishing/exportGlobalNotYet` (interim).
+    a private `var count`; `b` calling `a.f`, which traps (the file checks the trap's line; its module and frames are
+    `ModulesTest`'s); a read of `a.items` while calling `a.addItem()` in the same expression (the old value); imported
+    functions as values (by module name and by `from`); design 3.3's case of a function value of a module whose
+    initialiser trapped, stored into another module's variable, then called (`expect install trap`, then `expect
+    trap: function unavailable`).
+  - `functions/scoped/` (refinement 13): a scoped lambda passed to an imported function (allocates nothing), and one
+    the imported function stores, called after another scoped call has reused the arena object.
 
-**Existing tests that change.** `HostCallsTest` (its `Point` and `Outcome`) and `RecordMappingTest` (its `Outcome`
-and `Local`) export functions over private types, which E0305 now rejects: their types become `export`ed, the
-assertions unchanged. `functions/exportNonFunction` moves E0108 to an exported statement with the new message;
-`modulevariables/exportVar` becomes a test of an exported variable read by another module.
+**Existing tests that change.** `modulevariables/exportVar` gains a second module that reads the exported variable.
 
-**Diagnostics:** E0117, E0301, E0302, E0303, E0304 (first form), E0305; E0108, E0231, E0240 changed; the `E03xx` range
-in `docs/DIAGNOSTICS.md`'s header. **Still rejected:** `export global` (interim file); batches (no API yet).
+**Diagnostics:** E0117, E0301, E0302, E0303, E0304 (first form); E0231, E0240 changed. **Still rejected:** `export
+global` (interim file); batches (no API yet).
 **Warm-up paths:** `cross-module-call` (a script call site linked and called deep in the recursion),
 `imported-variable`, `imported-function-value`. **Size weights:** the `invokedynamic` of a script call site, the
 imported cell read.
@@ -963,7 +1130,7 @@ imported cell read.
 **Done when** every case of design 6.9 but the batches and the fingerprints has a script or a Java test, and no
 module's class references another module's class.
 
-### Step 8 — Interface fingerprints and batches (about 2,600 lines)
+### Step 9 — Interface fingerprints and batches (about 2,600 lines)
 
 **Goal.** A compiled module installs wherever the interfaces it was compiled against are unchanged, and nowhere
 else; several sources load together in dependency order.
@@ -976,16 +1143,16 @@ cases), 10.1 (`compileAll`, `loadAll`), 10.3 (`ModuleInterface`'s fingerprints),
 `// setup: load together` directive, `modules/loadOrder/`). **Read:** `docs/design/02-public-api.md`,
 `05-08-modules-and-global-scope.md`, `05-11-threading-and-snapshots.md`; the classes `Engine`, `Vm`, `Compiler`,
 `CompilationException`, `DiagnosticOrder`, `DefinitionsChangedException`, `Dependency`, `ModuleInstaller`,
-`StandardTestHost`, `SetupDirectiveParser`, step 7's `ModuleInterface` and install check.
+`StandardTestHost`, `SetupDirectiveParser`, step 7's `ModuleInterface` and step 8's install check.
 
 **Classes.**
 
 - `internal.vm` or `internal.compiler`: interface fingerprints *(class: `InterfaceFingerprints`, proposal)*: per
-  recorded definition (a function, method or operator the importer uses: its parameter and result types; a variable:
-  its type; a constant: its type and value) plus the layout of every struct and sum type reached at any depth,
-  through fields, variants, `Option`, `Result`, collections and function types, each by module and name, memoised per
-  type per installation; methods are recorded one by one, so adding or changing a method an importer does not call
-  changes nothing it depends on.
+  recorded definition (a function, method or operator the importer uses: its parameter and result types; a variable: its
+  type; a constant: its type and value, or its type alone for a constant of function type, design 1.2 rule 5) plus the
+  layout of every struct and sum type reached at any depth, through fields, variants, `Option`, `Result`, collections
+  and function types, each by module and name, memoised per type per installation; methods are recorded one by one, so
+  adding or changing a method an importer does not call changes nothing it depends on.
 - `install`: checks before linking that each used module is installed in this VM and every recorded fingerprint, the
   types reached included, equals the installed one, in the order the module first uses them; otherwise
   `DefinitionsChangedException` naming the first difference. Refinement 4's rule and its test are removed.
@@ -996,7 +1163,9 @@ cases), 10.1 (`compileAll`, `loadAll`), 10.3 (`ModuleInterface`'s fingerprints),
   a module installed in the snapshot) and `Vm.loadAll(List<Source>)` (`compileAll` against `definitions()`, then
   `install` in order, stopping at the first trap, which is thrown; the modules before it stay installed). Javadoc
   with `@since 0.1.0`.
-- Test support: `// setup: load together` (the file's `// module:` sections load with `loadAll`).
+- Test support: `// setup: load together` (the file's `// module:` sections load with `loadAll`), with refinement
+  3's rule for an install trap in a batch: it ends the batch, the trapping section and the later module sections are
+  not installed, and the runner goes on with the next snippet section only.
 
 **Tests.**
 
@@ -1010,7 +1179,9 @@ cases), 10.1 (`compileAll`, `loadAll`), 10.3 (`ModuleInterface`'s fingerprints),
   `DefinitionsChangedException` naming `a.Damage`, never a `WrongMethodTypeException`, through `compileAll([a, b])`,
   `load(a')` in another VM and `install(b)` there; a method added to `a.Damage`, or one `b` does not call changed:
   installs; a called method's signature changed: refused naming it; a compatible install in another VM works.
-- `TestScriptParserTest` (the directive); scripts `modules/loadOrder/`: sections listed out of order load in
+- `TestScriptParserTest` and `StandardTestHostTest` (the directive; with `expect install trap` in the second of three
+  sections: the third is not installed, a later snippet section runs, an `expect:` after the install trap is checked);
+  scripts `modules/loadOrder/`: sections listed out of order load in
   dependency order; a cycle (E0304 on each import); a self-import inside a batch.
 
 **Existing tests that change.** `ModulesTest.anImporterInstallsOnlyAgainstTheInstallationItWasCompiledAgainst` is
@@ -1021,7 +1192,7 @@ none. **Documents.** `docs/DIAGNOSTICS.md` (E0304); suite README (the directive,
 
 **Done when** every batch and fingerprint case of 6.9 passes and refinement 4's interim rule is gone.
 
-### Step 9 — The global scope: publishing and replacement (about 3,400 lines)
+### Step 10 — The global scope: publishing and replacement (about 3,400 lines)
 
 **Goal.** Modules publish definitions into the global scope under one owner per path, values taken through a path
 follow it, the host permits a module to replace a function, and the host learns which module defined a path.
@@ -1047,11 +1218,12 @@ classes `GlobalScope`, `GlobalState`, `GlobalEntry`, `GlobalPaths`, `DefinitionT
 - `internal.syntax`: `export global` before every declaration kind; `globalscope/publishing/exportGlobalNotYet`
   deleted.
 - `internal.semantics`: published paths checked at compile time (E0306: defined by the engine, the host or a module, a
-  namespace, a prefix that is a definition; a permitted replacement with another signature or, for a host function,
-  with types outside the host's); the module's own code reaches its published definitions by their names; other
-  modules and snippets by path (functions called and taken as values, constants folded, variables read, E0240 for
-  changes, types named, constructed and matched); E0310 when a source of a batch uses a path another source publishes
-  without importing it.
+  namespace, a prefix that is a definition; a permitted replacement with another signature or, for a host function, with
+  types outside the host's); the module's own code reaches its published definitions by their names; other modules and
+  snippets by path (functions called and taken as values, constants folded, a constant of function type linked like an
+  imported one (design 1.2 rule 5, the owner from the snapshot as in refinement 14), variables read, E0240 for changes,
+  types named, constructed and matched; a host-defined path stays no value, E0207, even after a module replaced it);
+  E0310 when a source of a batch uses a path another source publishes without importing it.
 - `internal.vm`: global entries owned by a module (`GlobalEntry`, `DefinitionTable`); `ScriptFunctionSignature`
   *(proposal from design 7.2)* beside `FunctionSignature`; permissions in the snapshot; a module's paths reserved when
   its installation starts (`DefinitionsChangedException` if one was defined since), defined when its initialiser
@@ -1076,18 +1248,20 @@ classes `GlobalScope`, `GlobalState`, `GlobalEntry`, `GlobalPaths`, `DefinitionT
   paths; `permitReplacement`'s refusals (an engine definition, a non-function); a permission given to `mod3` between
   `mod2`'s compilation and installation; the host redefining a replaced path; a snippet passing a published function
   to Java, unreachable once the snippet cache evicts it (`WeakReference` on its loader), the proxy still working
-  (design 13).
+  (design 13); converting the same published path to the same interface twice returns the same proxy (design 5.2); a
+  trap in a replacement function: its `moduleName()` is the replacing module's, its frames the replacement's (design
+  7.4); a host function `roll` replaced by a module: `roll` still not a value (E0207, design 7.3).
 - `ModuleBatchesTest`: E0310 and its fix by an import; `InterfaceFingerprintTest`: a published function's changed
   signature or reached layout refused at install.
 - `CheckerTest`, `TestScriptParserTest` (the directive), `ModuleSizeCheckTest` (path values).
 - Scripts:
   - `globalscope/publishing/`: each kind published and used by another module and by a snippet; E0306 for each
     conflict; E0240 (`it belongs to module 'waves'`); a published function's value in a snippet; inside the
-    publishing module, its own names.
+    publishing module, its own names; a published constant of function type called by another module and a snippet.
   - `globalscope/replacement/`: design 7.4's cases (`spawnWave(3)`, `f(3)` and `handlers[0](3)` all run `mod2`'s
     function after replacement, while `waves` runs its own; a host function `roll` replaced by a module function on
-    `i32` and one on a record-mapped struct, called by scripts compiled before and after; a trap in the replacement
-    attributed to its module; E0306 without permission and with another signature).
+    `i32` and one on a record-mapped struct, called by scripts compiled before and after; a trap in the replacement (the
+    line; its module is `GlobalPublishingTest`'s); E0306 without permission and with another signature).
 
 **Diagnostics:** E0306, E0310; E0240's published form; E0207 no longer for published functions.
 **Warm-up paths:** `path-value-call`, `replaced-host-function`. **Size weights:** the path value.
@@ -1095,7 +1269,7 @@ classes `GlobalScope`, `GlobalState`, `GlobalEntry`, `GlobalPaths`, `DefinitionT
 
 **Done when** every case of 7.4 passes and `definingModule` names each module-owned path.
 
-### Step 10 — Events: declarations, handlers, raising and dispatch (about 3,800 lines)
+### Step 11 — Events: declarations, handlers, raising and dispatch (about 3,800 lines)
 
 **Goal.** Events the host declares on the engine, handlers declared with `on`, raises from the host and from
 scripts, dispatch in order with the trap policy and its listener, through the engine's event bridge unit.
@@ -1104,46 +1278,50 @@ scripts, dispatch in order with the trap policy and its listener, through the en
 ... }`, `events.entityHit.raise(m, 3);`, `vm.event("entityHit", EntityHit.class)`, `vm.raise(...)`,
 `vm.setEventTrapListener(...)`.
 
-**Design:** 9.1, 9.2, 9.4, 9.5, 9.6 (registries holding declared handlers; subscriptions are step 11), 1.6 (handler
-identities), 8 (handler frames and the listener's attribution), 10.1 (`declareEvent`, `event`, `raise`,
-`setEventTrapListener`, `EventTrapListener`), 10.2 (`EventRegistry`, the event bridge unit), 10.3 (`Event`,
-`EventSubscriber`, `EventSignature`), 11 (E0118, E0307, E0308, E0210 for handlers, E0231, E0230, E0237's change), 12
-(the event bridge unit's audit, its `ScriptTrap` handler), 13 (`events/handlers/`, `events/dispatch/`, the fixtures,
-`// setup: event traps continue` and `stop`; table 2's nested-raise row), 9.7 (the cases listed below). **Read:**
-`docs/language/12-events.md`; `docs/design/05-12-function-values-events-coroutines.md`, `05-06-traps.md`,
-`02-public-api.md`; the classes `Engine`, `EngineDefinitions`, `PredeclaredNames`, `GlobalPathResolver`,
-`HostEntry`, `HostInterfaces`, `GlobalBridgeCompiler`, `GlobalBridgeEmitter`, `SandboxAudit`, `ScriptStacks`,
-`TestEngines`, `StandardTestHost`.
+**Design:** 9.1, 9.2, 9.4, 9.5, 9.6 (registries holding declared handlers; subscriptions are step 12), F9 (registry
+entries: here only installation constants), 3.2 (rows: raising, dispatch), 3.3 (a trap inside a scoped lambda's body
+through the dispatcher), 1.6 (handler identities), 8 (handler frames and the listener's attribution), 10.1
+(`declareEvent`, `event`, `raise`, `setEventTrapListener`, `EventTrapListener`), 10.2 (`EventRegistry`, the event bridge
+unit), 10.3 (`Event`, `EventSubscriber`, `EventSignature`), 11 (E0118, E0307, E0308, E0210 for handlers, E0231, E0230,
+E0237's change), 12 (the event bridge unit's audit, its `ScriptTrap` handler), 13 (`events/handlers/`,
+`events/dispatch/`, the fixtures, `// setup: event traps continue` and `stop`; table 2's nested-raise row), 9.7 (the
+cases listed below). **Read:** `docs/language/12-events.md`; `docs/design/05-12-function-values-events-coroutines.md`,
+`05-06-traps.md`, `02-public-api.md`; the classes `Engine`, `EngineDefinitions`, `PredeclaredNames`,
+`GlobalPathResolver`, `HostEntry`, `HostInterfaces`, `GlobalBridgeCompiler`, `GlobalBridgeEmitter`, `SandboxAudit`,
+`ScriptStacks`, `TestEngines`, `StandardTestHost`.
 
 **Classes.**
 
 - `internal.syntax`: `EventHandler` *(proposal)*, a `TopLevelItem`: `on path(parameters) block`; E0118 elsewhere
   (in a function, a block, a snippet).
 - `internal.semantics`: `events` as the namespace of the engine's events (no longer E0237); `events.e` not a value
-  (E0231); its members `raise` and, from step 11, `subscribe` (others E0230); handler binding (E0307, E0308, E0210 for
+  (E0231); its members `raise` and, from step 12, `subscribe` (others E0230); handler binding (E0307, E0308, E0210 for
   a written type differing from the event's; parameters as immutable bindings; a body without a result; not top-level
   code for E0239); `raise` as a statement that runs script code (R3, W0007, E0289), in snippets and handlers too.
 - `internal.vm`: `EventSignature` on the engine (paths in their own namespace, an event or a namespace of events,
   parameter types of a host function's parameters, at most 255 slots).
 - `internal.runtime`: `EventRegistry` (support; one per event per VM, an array of entries replaced on change,
-  copy-on-write); the declared handlers of a module registered when its initialiser returns, in declaration order;
+  copy-on-write); its entries are `support.Subscription` objects (design 9.6), created here as the entry class with the
+  value, the owner installation, the order key and the cancelled flag, without `cancel()` and without a script type,
+  which step 12 adds; the declared handlers of a module registered when its initialiser returns, in declaration order;
   each handler a method `on$entityHit$1` of its module class and an installation constant; the **event bridge unit**
   *(class `EventBridgeCompiler`, proposal)*, compiled once per engine, with one dispatch method per event (a loop over
   the snapshot: skip cancelled entries, record the pin-stack depth, protect the value, `invokeExact`, on a `ScriptTrap`
-  unwind and clear the reference return registers and apply the policy, then `unwindTo`) and one host-facing method
-  per event with record parameters; the `Event` linkage (an `invokedynamic` to a per-VM constant call site bound to the
-  registry, wrapped with the host functions' exception mapping) and `EventSubscriber`; the trap policy (with a
-  listener: report each handler trap after its frames are unwound, continue on return, stop on a throw, a non-trap
-  exception becoming `java exception` at the raise's line for a script raise and unchanged for a host raise; without
-  one: run every handler, then throw the first trap with the later ones suppressed); order by module installation,
-  then declaration.
+  unwind and clear the reference return registers and apply the policy, then `unwindTo`) and one host-facing method per
+  event with record parameters; the `Event` linkage (an `invokedynamic` to a per-VM constant call site bound to the
+  registry, wrapped with the host functions' exception mapping) and `EventSubscriber`; the trap policy (with a listener:
+  report each handler trap after its frames are unwound, continue on return, stop on a throw, a non-trap exception
+  becoming `java exception` at the raise's line for a script raise and unchanged for a host raise; without one: run
+  every handler, then throw the first trap with the later ones suppressed); order by module installation, then
+  declaration; each event's call shapes (the `Event` call site and the dispatch `invokeExact`) pre-linked at
+  `Engine.Builder.build()` through `HostCallShapes`, so that no first raise initialises a class.
 - `ScriptStacks`: handler frames `on entityHit`, `on entityHit.<lambda>`.
 - Public API: `Engine.Builder.declareEvent(String, ScriptType...)`, `Vm.event(String, Class<F>)` (the interface's
   method takes exactly the event's Java types and returns `void`; no allocation when no record parameter; a
   `NullPointerException` naming the parameter), `Vm.raise(String, Object...)`, `Vm.setEventTrapListener`,
   `EventTrapListener` (new public interface), each with Javadoc and `@since 0.1.0`.
 - `SandboxAudit`: the event bridge unit like the global bridges, its one handler catching `ScriptTrap`.
-- Test support: `Monster` (refinement 12) and the events `entityHit(Monster, i32)`, `tick(f32)`, `named(string)` and
+- Test support: the events `entityHit(Monster, i32)`, `tick(f32)`, `named(string)` and
   `moved(Position)` on every test engine (`TestEngines`), with README rows; `// setup: event traps continue` and `//
   setup: event traps stop`, installing a listener that prints each trap it receives as `event EVENT: DESCRIPTION
   (module MODULE, line LINE)` and returns or rethrows.
@@ -1152,8 +1330,14 @@ identities), 8 (handler frames and the listener's attribution), 10.1 (`declareEv
 
 - `be.imgn.script.EventsTest` *(proposal)*: `declareEvent` refusals (a path that is also a namespace, bad types, too
   many slots); `vm.event` with an interface of the wrong types, a `null` argument, a call from a script's Java callback
-  (nested); `vm.raise`; listeners that return and that throw; a record parameter whose accessor throws (reaches the
-  host unchanged, no handler ran); the state after a handler trap (`VmInvariants`, the next raise works).
+  (nested); `vm.raise`; listeners that return and that throw; a record parameter whose accessor throws (reaches the host
+  unchanged, no handler ran); the state after a handler trap (`VmInvariants`, the next raise works); a handler whose
+  scoped call traps, then the next handler's scoped call works, with the arena and the pin stack at depth 0 after the
+  raise and `VmInvariants` holding (design 3.3); a handler that raises a JVM `Error` (design 9.5: the dispatch and the
+  host's call end, as anywhere else; the later handlers do not run, counts are never too low, M5's rule for an `Error`);
+  without a listener, two handlers trapping: the first trap thrown with the second in `getSuppressed()` (design 9.7);
+  events at namespaced paths (`player.enteredArea`) declared, raised and handled, with handler frames `on
+  player.enteredArea`.
 - `EngineTest`, `CheckerTest`, `ParserTest`, `SandboxAuditTest` (the bridge unit; a handler catching anything else
   rejected), `ScriptStacksTest`, `CalleeCoverageTest` (a nested raise as the effect), `TestScriptParserTest`,
   `WarmUpCoverageTest` (a first raise deep in the recursion), `ModuleSizeCheckTest` (raises, handler methods).
@@ -1166,21 +1350,23 @@ identities), 8 (handler frames and the listener's attribution), 10.1 (`declareEv
     printed, all ran) and `stop` (the remaining handlers did not run); a handler trapping while it pins a list and
     holds a protected value (the state after it in `EventsTest`); a raise inside a `for var` over a module variable a
     handler writes (`collection modified during iteration` or `collection is borrowed`, reported by the policy); E0231,
-    E0230 on events; `events/subscriptions/subscribeNotYet` (interim).
+    E0230 on events; E0108 before `on`; `events/subscriptions/subscribeNotYet` (interim).
+  - `functions/scoped/` (refinement 13): a handler whose scoped call traps through the dispatcher, the file ending at
+    the trap (its state after the trap is `EventsTest`'s).
 
 **Existing tests that change.** `names/laterNamespace` and `laterNamespaceAsValue` become event tests (E0307 for
 `events.anything`, E0231 for `events.e` as a value); E0237 keeps a script on `Coroutine` (`names/laterTypeName` gains
 it, or a new file).
 
 **Diagnostics:** E0118, E0307, E0308; E0230, E0231, E0237 changed. **Traps:** `java exception` from a listener.
-**Still rejected:** `subscribe` (E0230) and `Subscription` (E0237) until step 11.
+**Still rejected:** `subscribe` (E0230) and `Subscription` (E0237) until step 12.
 **Warm-up paths:** `raise` (a first raise deep in the recursion), `handler-trap`, `host-raise`. **Size weights:** the
 raise's `invokedynamic`, handler methods.
 **Documents.** `docs/DIAGNOSTICS.md`; suite README (fixtures, events, directives, directories).
 
 **Done when** the 9.7 cases of declared handlers and raising pass and the event bridge unit is audited.
 
-### Step 11 — Subscriptions (about 2,400 lines)
+### Step 12 — Subscriptions (about 2,400 lines)
 
 **Goal.** Handlers subscribed and cancelled at run time, held by the registry as counted references, with the
 changes during dispatch of 9.5 and the cancellation of a failed installation's entries.
@@ -1191,11 +1377,13 @@ changes during dispatch of 9.5 and the cancellation of a failed installation's e
 **Design:** 9.3, 9.5 (rows: a handler subscribes, a handler cancels), 9.6 (subscription entries, copy-on-write on
 `subscribe` and `cancel`, the registry as roots of the recount), F9, F10 (refinement 2), 2.5 rule 3, 3.2 (rows:
 `subscribe`, `cancel`), 3.3 (a subscription whose handler cancels itself), 1.1 (`Subscription`: no `==`, no text form,
-no map key, not returned to the host), 6.8 (E0309), 10.2 (`Subscription`), 11 (E0309; E0237 for `Subscription` gone;
-E0202, E0205, E0232, E0279, E0283 for it), 12 (`EventRegistry.subscribe(FunctionValue)`, `Subscription.cancel()`), 13
-(`events/subscriptions/`; table 1's and table 5's registry rows; the randomised test's subscriptions), 9.7 (the cases
-listed below). **Read:** `docs/language/12-events.md`; `docs/design/05-12-function-values-events-coroutines.md`;
-step 10's `EventRegistry`, dispatch and bridge unit; `VmCounts`, `VmInvariants`, `ModuleInstaller`.
+no map key, not returned to the host), 6.8 (E0309), 10.1 (changed behaviour: `function` and `call` refuse a signature
+holding a `Subscription`), 10.2 (`Subscription`), 11 (E0309; E0237 for `Subscription` gone; E0202, E0205, E0232, E0279,
+E0283 for it), 12 (`EventRegistry.subscribe(FunctionValue)`, `Subscription.cancel()`), 13 (`events/subscriptions/`;
+table 1's and table 5's registry rows; the randomised test's subscriptions), 9.7 (the cases listed below). **Read:**
+`docs/language/12-events.md`; `docs/design/05-12-function-values-events-coroutines.md`; step 11's `EventRegistry`,
+`Subscription` entries, dispatch and bridge unit; `VmCounts`, `VmInvariants`, `ModuleInstaller`, `HostCalls`,
+`ExportedFunction`.
 
 **Classes.**
 
@@ -1204,19 +1392,23 @@ step 10's `EventRegistry`, dispatch and bridge unit; `VmCounts`, `VmInvariants`,
   `cancel()` its one member; E0309 in snippets.
 - `internal.lowering`: `subscribe`'s argument moved if owned, retained if borrowed (a scoped value copied), after the
   new array is allocated (F9, R8).
-- `support.EventRegistry.subscribe(FunctionValue)` and `support.Subscription` (the entry and the scripts' handle: its
-  value, owner installation, order key, cancelled flag; `cancel()` unpublishes, marks, releases and clears the value);
+- `support.EventRegistry.subscribe(FunctionValue)`; step 11's `support.Subscription` becomes the scripts' handle too:
+  `cancel()` unpublishes, marks, releases and clears the value;
   entries in dispatch order (a module's declared handlers, then its subscriptions).
 - `VmCounts` and `VmInvariants`: active entries as roots; each active entry's value held.
 - Failed installations: cancel and release the installation's subscriptions and every entry whose value's slot is the
   installation's, whoever owns it (2.5 rule 3); an entry that only wraps such a value stays and traps at each raise.
+- Public API: `vm.function` and `vm.call` throw `IllegalArgumentException` for a function whose signature holds a
+  `Subscription` (a parameter, a result, a field at any depth), as step 2 made them do for function types (`HostCalls`,
+  `ExportedFunction`); the Javadoc says so.
 
 **Tests.**
 
 - `EventsTest` or `SubscriptionsTest` *(proposal)*: subscribe and cancel through the API's raises; copies of a handle
   share the subscription; a cancelled handle keeps no value alive; the registry in the recount.
 - `FunctionHolderCoverageTest` and `ScopedValueCoverageTest` (registry rows); `FunctionValueRandomTest` (subscribe and
-  cancel); `OwnershipTest`.
+  cancel); `OwnershipTest`; `VmTest` (`vm.function` and `vm.call` refusing a parameter, a result and a struct field of
+  type `Subscription`).
 - Scripts, `events/subscriptions/`: subscription and cancel; cancelling twice; handles in variables, fields and
   elements; E0309 in a snippet; E0202, E0205, E0279, E0283 for `Subscription`; two modules with declared handlers and
   subscriptions (`b`'s first, declared before subscribed); a handler that cancels a later handler, an earlier one,
@@ -1225,8 +1417,9 @@ step 10's `EventRegistry`, dispatch and bridge unit; `VmCounts`, `VmInvariants`,
   (`expect install trap`; the next raise does not run it); `a`'s initialiser calling `b.register(fn(m, d) => ...)`,
   where `b` subscribes what it is given, then trapping (`b`'s entry cancelled; later raises run `b`'s other handlers);
   the wrapped case (`b` subscribes `fn(m, d) => f(m, d)`: its entry stays and traps with `function unavailable` at each
-  raise, reported by `event traps continue`, or thrown after the other handlers with no listener); a scoped lambda's
-  helper that subscribes its argument (a heap copy).
+  raise, reported by `event traps continue`, or thrown after the other handlers with no listener).
+- Scripts, `functions/scoped/` (refinement 13): a helper that subscribes its scoped argument (a heap copy), then a
+  raise after another scoped call has reused the arena object.
 
 **Existing tests that change.** `events/subscriptions/subscribeNotYet` is deleted; a script pinning E0237 for
 `Subscription`, if any, moves to `Coroutine`.
@@ -1236,7 +1429,7 @@ step 10's `EventRegistry`, dispatch and bridge unit; `VmCounts`, `VmInvariants`,
 
 **Done when** every case of 9.7 but the allocation test passes and the registry rows of tables 1 and 5 are green.
 
-### Step 12 — Allocation tests, coverage audit and the example (about 1,800 lines)
+### Step 13 — Allocation tests, coverage audit and the example (about 1,800 lines)
 
 **Goal.** Prove the allocation claims of design 2.2, 4.2, 9.6 and 13; check the size weights; audit that the tests of
 design 13 and the checked cases are complete; write the events example. This step reads every step's warm-up paths
@@ -1256,11 +1449,12 @@ checked cases of 3.3, 4.3, 6.9, 7.4 and 9.7, the five tables), 13's example. **R
   calls through named and capture-free values, `removeWhere`, `sortBy` and each search at a steady capacity, a
   cross-module call, and 1,000 host raises of a 10-handler event allocate less than 1 KiB in total; a capturing
   lambda that is stored allocates exactly its value and its capture arrays.
-- `ModuleSizeCheckTest` and `CompilerLimitsTest`: every kind of function code of steps 2 to 11 at N and 2N, with the
+- `ModuleSizeCheckTest` and `CompilerLimitsTest`: every kind of function code of steps 2 to 12 at N and 2N, with the
   borrow checker on and off, and at the limits by M4's criterion.
 - `WarmUpCoverageTest`: every path of the steps has its markers.
 - A pass over design 13's directories, the checked cases and the tables: each named case exists where its step or an
-  amendment put it; a missing one is an earlier step's gap, added here and recorded as an amendment.
+  amendment put it, and every scoped case of design 3.3 is in `functions/scoped/` (refinement 13); a missing one is an
+  earlier step's gap, added here and recorded as an amendment.
 - The example `script-examples/src/main/java/be/imgn/script/examples/events/`: a host whose monsters raise `entityHit`
   and `entityDied`; a `combat` module exporting damage rules; `achievements` and `loot` modules importing it, handling
   the events with declared handlers and subscriptions; `loot` sorting drops with `sortBy` and removing expired ones
@@ -1272,7 +1466,7 @@ checked cases of 3.3, 4.3, 6.9, 7.4 and 9.7, the five tables), 13's example. **R
 **Done when** the measured allocation is below the bound, no case of design 13 is missing, and the example's
 transcript test passes.
 
-### Step 13 — Benchmarks (about 1,400 lines)
+### Step 14 — Benchmarks (about 1,400 lines)
 
 **Goal.** The benchmarks of design 15 with their Java baselines, under M4's noise rule, recorded in
 `docs/milestones/06-modules-functions-events/benchmarks.md`; and reruns of earlier benchmarks against their last
@@ -1301,45 +1495,43 @@ threshold, verdict), a section per benchmark, and the reruns against their earli
 slower rerun is recorded with its numbers and, where found, its cause, for the implementation review; the step does
 not tune code to pass and does not change a threshold.
 
-### Step 14 — Language reference (about 1,800 lines of documentation)
+### Step 15 — Documents and final check (about 3,300 lines of documentation)
 
-**Goal.** Bring `docs/language/` up to date with M6, as design 19 lists, with this plan's refinements and amendments.
+**Goal.** Bring `docs/language/` and `docs/design/` up to date with M6, as design 19 lists, with this plan's
+refinements and amendments, and verify the milestone as a whole before the implementation review. This step reads
+the traceability table and every amendment. It may end in two commits, the language reference first, then the design
+chapters with the final check.
 
-**Design:** 19 (language part), 17, 18. **Read:** each chapter named there; the amendments.
+**Design:** 19, 16 (alternatives worth keeping in the chapters), 17, 18. **Read:** each chapter named there; the
+amendments.
 
-**Documents.** `02-source-files-and-modules.md` (imports, batches, failed installations); `04-types.md` (function types,
-`Subscription`); `05-declarations.md` (5.1, 5.3, 5.4, 5.5 exports; 5.8 points to 12); `06-expressions.md` (6.11:
-lambdas, captures, W0008, calls through values, identities, and the performance note on what allocates, including a
-callee that stores a scoped parameter several times); `09-collections.md` (9.3 the new members, 9.9 trimmed);
-`10-java-integration.md` (functions as Java callbacks, freezing, threads); `11-scopes-snippets-and-modules.md` (11.1
-publishing and replacement, 11.2 snippets, 11.3 modules); `12-events.md` (rewritten: declarations, handlers,
-subscriptions, raising, order, changes during dispatch, traps and listeners, the wrapped function of a failed
-installation); `16-grammar-summary.md` (function types, lambdas, imports, `export global`, handlers, type paths); the
-index `docs/language/README.md`. Every example is checked against the implementation through a scratch script test, not
-committed.
+**Language reference.** `02-source-files-and-modules.md` (imports, batches, failed installations); `04-types.md`
+(function types, `Subscription`); `05-declarations.md` (5.1, 5.3, 5.4, 5.5 exports; constants of function type; 5.8
+points to 12); `06-expressions.md` (6.11: lambdas, captures, W0008, calls through values, identities, and the
+performance note on what allocates, including a callee that stores a scoped parameter several times);
+`09-collections.md` (9.3 the new members, 9.9 trimmed); `10-java-integration.md` (functions as Java callbacks,
+freezing, threads); `11-scopes-snippets-and-modules.md` (11.1 publishing and replacement, 11.2 snippets, 11.3
+modules); `12-events.md` (rewritten: declarations, handlers, subscriptions, raising, order, changes during dispatch,
+traps and listeners, the wrapped function of a failed installation); `16-grammar-summary.md` (function types,
+lambdas, imports, `export global`, handlers, type paths); the index `docs/language/README.md`. Every example is
+checked against the implementation through a scratch script test, not committed.
 
-### Step 15 — Design documents and final check (about 1,500 lines of documentation)
-
-**Goal.** Bring `docs/design/` up to date with M6, as design 19 lists, and verify the milestone as a whole before the
-implementation review. This step reads the traceability table and every amendment.
-
-**Design:** 19 (design part), 16 (alternatives worth keeping in the chapters), 17. **Read:** each chapter named there.
-
-**Documents.** `02-public-api.md`; `04-data-layout.md` (function-type scalars, counted columns);
+**Design chapters.** `02-public-api.md`; `04-data-layout.md` (function-type scalars, counted columns);
 `05-01-engine-and-vm.md` (no negative dependencies); `05-02-generated-code-and-vm-state.md` (linkage kinds, counted
 objects, the arena); `05-03-class-loading.md` (adapter units, the event bridge unit);
-`05-04-compiler-runtime-allowlist.md` (design 12's rows under their final names, refinements 10 and 15 and every
-amendment); `05-05-calls.md` (script call sites, calls through values, pre-linking, proxy warm-up); `05-06-traps.md`
-(`function unavailable`, handler traps, listeners); `05-08-modules-and-global-scope.md` (interfaces and fingerprints,
-ownership of paths, path values, replacement); `05-12-function-values-events-coroutines.md` (slots, scoped values,
-freezing, dispatch); `06-testing.md` (the new directives, fixtures, the five tables, the arena's checking mode); the
-index `docs/design/README.md`; `docs/DIAGNOSTICS.md` (checked whole); `script-examples/README.md`.
+`05-04-compiler-runtime-allowlist.md` (design 12's rows under their final names, refinements 10 and 15, every
+amendment, and the unused `Object.<init>` row of adapter classes removed, design 12); `05-05-calls.md` (script call
+sites, calls through values, pre-linking, proxy warm-up); `05-06-traps.md` (`function unavailable` and its explicit
+module, handler traps, listeners); `05-08-modules-and-global-scope.md` (interfaces and fingerprints, ownership of
+paths, path values, replacement); `05-12-function-values-events-coroutines.md` (slots, scoped values, freezing,
+dispatch); `06-testing.md` (the new directives, fixtures, the five tables, the injected mortal value, the arena's
+checking mode); the index `docs/design/README.md`; `docs/DIAGNOSTICS.md` (checked whole); `script-examples/README.md`.
 
 **Final check.**
 
 - `./mvnw -B clean verify` and `./mvnw -B -Pfast javadoc:javadoc` from a clean tree; the examples' transcripts.
 - The traceability table below: each design section's step is done; each refinement and amendment is in the
-  documents of steps 14 and 15.
+  documents of this step.
 - `docs/DIAGNOSTICS.md`: every code of the tables above has its entry and its script; the `E03xx` range in the
   header; the suite README matches the tree (directories, directives, fixtures, events).
 - No interim file is left (`NotYet` in a file name), no interim rule in code; a sweep for stale comments and Javadoc
@@ -1353,47 +1545,51 @@ index `docs/design/README.md`; `docs/DIAGNOSTICS.md` (checked whole); `script-ex
 
 - **Counts wrong, or a borrowed function value released or changed under its reader** (M5 needed three design rounds
   for its rules; F11 is new). Both checkers are extended before any rule (step 1); step 2 generalises every counting
-  path while every value is immortal; tables 1 to 5 are generated over every combination and grow with each step that
-  adds a holder or a place; the capture-version check (refinement 10) and the arena's poisoning (refinement 9) catch a
-  missed retain at its first use; `FunctionValueRandomTest` checks the recount after each random step. Steps 1–5 and
-  11.
+  path through one sealed `CountedType` and runs tables 1 and 2 with a mortal value injected from Java as well as
+  named values; tables 1 to 5 are generated over every combination and grow with each step that adds a holder or a
+  place; the capture-version check (refinement 10) and the arena's poisoning (refinement 9) catch a missed retain at
+  its first use; `FunctionValueRandomTest` checks the recount after each random step. Steps 1–5 and 12.
 - **A scoped value outliving its arena entry** (a missed retain site of F11 rule 6). Rule 6's list is table 5, one row
   per site, each run with the checker on (fresh objects, poisoned on pop) and off (real reuse by a lambda with more
-  captures), outputs compared; `VmInvariants` checks that no root reaches a scoped value and that the arena matches the
-  pin stack after every host entry. Steps 1, 4, 5, 6, 11.
-- **Steps 3, 5 and 7 are the largest** (about 4,000 to 4,500 lines: lambdas with inference, captures and identities;
-  the members with inlining; exports with imports). Each has a cut an interim rule closes (E0294 in snippets and the
-  allocating forms after step 3; E0230 for the members before step 5; refinement 4's install rule after step 7), so a
-  step that runs out of time stops at a green point of its own list, commits it and reports what remains (the
-  standing brief allows it), and the orchestrator splits the rest into an amendment step.
+  captures), outputs compared, and every scoped script of design 3.3 lives in `functions/scoped/`, which the table
+  also runs both ways (refinement 13); `VmInvariants` checks that no root reaches a scoped value and that the arena
+  matches the pin stack after every host entry. Steps 1, 4, 5, 6, 8, 11, 12.
+- **Steps 3, 2 and 5 are the largest** (about 4,200, 3,900 and 3,800 lines: lambdas with inference, captures and
+  identities; counted scalars, function types and constants; the members with inlining), and steps 8 and 11 are close.
+  Each has a cut an interim rule closes (lambdas absent before step 3; E0294 in snippets and the allocating forms after
+  step 3; E0230 for the members before step 5; `import` rejected by the parser between steps 7 and 8). A step that runs
+  out of time follows the rule at the top of this plan: it commits a green point of its own list, and the same agent
+  finishes the step in a second commit, recorded as an amendment; no step is added.
 - **The generalisation to counted scalars** (refinement 6) missing a site of M5's lowering, which would let a function
-  scalar through without its retain or release. The exhaustive switches and `holdsCounted`'s single definition make
-  the sites visible; table 1 covers every holder with immortal values (step 2) and mortal ones (step 3); a missing site
-  fails `VmInvariants` or verification. Step 2, 3.
+  scalar through without its retain or release. Several M5 sites test `instanceof CollectionType` directly rather than
+  through `Layouts.holdsCollection`, and none is a switch, so a new type would silently take the "not counted" branch.
+  Step 2 therefore introduces the sealed `CountedType`, replaces every such test that means "counted", classifies the
+  others in its report, and runs tables 1 and 2 with a mortal value injected from Java (refinement 16): a missed site
+  is a wrong count in `VmInvariants` or a borrow-checker failure in step 2, not in step 3. Steps 2, 3.
 - **Calls through values and the return registers**: a value call returning a compound value must read the registers
   right after `invokeExact`. `RegisterDiscipline` checks every class of the suite; `FunctionValueBytecodeTest` pins the
   shape. Step 2.
 - **Pre-linking and proxy warm-up** missing a shape, so a first call deep in a recursion spins `LambdaForm`s or
   defines a class under a script's stack. `WarmUpCoverageTest` makes each first use deep in `ClassInitialisationProbe`
-  and checks that nothing is initialised after the warm-up. Steps 2, 6, 7, 10.
+  and checks that nothing is initialised after the warm-up. Steps 2, 6, 8, 11.
 - **Freezing**: sharing a mortal or scoped object with Java, or exponential copies. The identity-memoised work list;
   the 40-level test; the frozen-copy row of table 5; `VmInvariants` walks the cached proxies' values. Step 6.
 - **Layout changes passing install silently** (the round-1 blocker). Refinement 4 refuses any other installation until
-  step 8's fingerprints exist; `InterfaceFingerprintTest` covers the swaps, retypes, defaults and variants of 6.9,
-  through every path that compiles and installs separately. Steps 7, 8.
+  step 9's fingerprints exist; `InterfaceFingerprintTest` covers the swaps, retypes, defaults and variants of 6.9,
+  through every path that compiles and installs separately. Steps 8, 9.
 - **A cross-module class reference** breaking isolation or M7's unloading. `SandboxAudit` rejects any reference from a
-  module's class to another module's or snippet's class, on every class of the suite. Step 7.
+  module's class to another module's or snippet's class, on every class of the suite. Step 8.
 - **Dispatch under changes and traps**: a handler cancelling, subscribing or trapping mid-dispatch. The snapshot array,
-  per-handler protection and `unwindTo`, the 9.7 cases in nested raises, the listener directives. Steps 10, 11.
+  per-handler protection and `unwindTo`, the 9.7 cases in nested raises, the listener directives. Steps 11, 12.
 - **A failed installation leaving a value, a cell, a path or an entry behind.** Refinement 2 places each part of 2.5
   with the boundary that can hold it, each with its script through the install-trap directive (refinement 3) and its
-  `VmInvariants` check after the failed host entry. Steps 6, 7, 9, 11.
+  `VmInvariants` check after the failed host entry. Steps 6, 8, 10, 12.
 - **Code size** of lambda methods, handlers and inlined bodies underestimated, so that a module the size check admits
-  fails at class definition. The N/2N test from step 2, extended by every step, and step 12's limits. Steps 2–12.
+  fails at class definition. The N/2N test from step 2, extended by every step, and step 13's limits. Steps 2–12.
 - **Missed thresholds**: `callMegamorphic` (an `invokeExact` of a non-constant handle against Java's megamorphic
   interface call) and `EventBenchmark.dispatch` (a host entry plus ten such calls) are at risk, as design 15 says, and
   the counted-object refactor may slow M5's retains. Recorded with their numbers for the implementation review, which
-  decides between a fix and a documented exception; the step does not tune code to pass. Step 13.
+  decides between a fix and a documented exception; the step does not tune code to pass. Step 14.
 - **Misnamed classes in this plan.** Names marked *(proposal)* are proposals; an agent that finds an existing class
   serving the purpose, or a better name, uses it and records an amendment. Every step.
 
@@ -1401,19 +1597,20 @@ index `docs/design/README.md`; `docs/DIAGNOSTICS.md` (checked whole); `script-ex
 
 | Design section | Steps |
 |----------------|-------|
-| Introduction, scope | 1–11 (features), 14, 15 (documents) |
-| 1.1 Function types | 2 (types, holders, refusals), 11 (`Subscription` beside them) |
-| 1.2 Lambdas | 3 (syntax, inference), 6 (expected types from Java interfaces), 11 (from `subscribe`) |
+| Introduction, scope | 1–12 (features), 15 (documents) |
+| 1.1 Function types | 2 (types, holders, refusals), 12 (`Subscription` beside them) |
+| 1.2 Lambdas | 3 (syntax, inference), 6 (expected types from Java interfaces), 12 (from `subscribe`) |
+| 1.2 rule 5 Constants of function type | 2 (named functions), 3 (capture-free lambdas), 7 (exported: type only), 8 (linked by importers), 9 (fingerprint), 10 (published) |
 | 1.3 Captures | 3 (allocating), 4 (direct, scoped), 5 (inlined) |
-| 1.4 Named functions as values | 2 (own functions, E0239), 3 (E0207's hint), 7 (imported), 9 (published, path values) |
+| 1.4 Named functions as values | 2 (own functions, E0239), 3 (E0207's hint), 8 (imported), 10 (published, path values) |
 | 1.5 Calls through function values | 2 |
-| 1.6 Identity | 2 (named), 3 (lambdas, fingerprints, golden test), 4 (forms shift nothing), 9 (`global`), 10 (handlers) |
-| 2.1 Representation | 1 (runtime), 2 (slots of named functions), 3 (lambda methods), 7 (exported: call-site invokers), 9 (path slots) |
-| 2.2 Creation and allocation | 2 (named), 3 (capture-free, allocating), 4 (direct, scoped), 5 (inlined), 12 (measured) |
+| 1.6 Identity | 2 (named), 3 (lambdas, fingerprints, golden test), 4 (forms shift nothing), 10 (`global`), 11 (handlers) |
+| 2.1 Representation | 1 (runtime), 2 (slots of named functions), 3 (lambda methods), 8 (exported: call-site invokers), 10 (path slots) |
+| 2.2 Creation and allocation | 2 (named), 3 (capture-free, allocating), 4 (direct, scoped), 5 (inlined), 13 (measured) |
 | 2.3 Calls | 2 (shape, cost, pre-linking, call depth), 3 (frames), 6 (`function unavailable`) |
-| 2.4 Where function values are held | 1 (counted columns), 2 (every holder), 3 (captures), 6 (Java), 11 (registries) |
-| 2.5 Failed installations | 6 (rule 1), 7 (rule 2), 11 (rule 3), 9 (rule 4); refinement 2 |
-| 3 F1 counted scalars | 1 (runtime), 2 (lowering), 3, 4 |
+| 2.4 Where function values are held | 1 (counted columns), 2 (every holder), 3 (captures), 6 (Java), 12 (registries) |
+| 2.5 Failed installations | 6 (rule 1, the trap's explicit module), 8 (rule 2), 12 (rule 3), 10 (rule 4); refinement 2 |
+| 3 F1 counted scalars | 1 (runtime), 2 (lowering, `CountedType`, the injected mortal value), 3, 4 |
 | 3 F2 immutability | 1, 2 |
 | 3 F3 immortal values | 1 (saturation copy), 2 (installation constants), 3 (run-time values), 6 (frozen copies) |
 | 3 F4 creation | 3 |
@@ -1421,101 +1618,95 @@ index `docs/design/README.md`; `docs/DIAGNOSTICS.md` (checked whole); `script-ex
 | 3 F6 calls | 2 (callee), 3 (captures as borrowed bindings) |
 | 3 F7 acyclicity | 1 (invariant), 3 (3.1's cases) |
 | 3 F8 freezing | 6 |
-| 3 F9 subscriptions and dispatch | 10 (dispatch protection), 11 (subscribe, cancel) |
-| 3 F10 failed installations | 6, 7, 9, 11 (refinement 2) |
-| 3 F11 scoped values | 1 (rules 2, 4, 5, 7, 8, 9 at run time), 4 (rules 1, 3, 6), 5, 6, 11 (rule 6's other rows) |
-| 3 The recount, `VmInvariants`, the borrow checker | 1, 11 (registry roots); refinements 9, 10 |
+| 3 F9 subscriptions and dispatch | 11 (registry entries, dispatch protection), 12 (subscribe, cancel) |
+| 3 F10 failed installations | 6, 8, 10, 12 (refinement 2) |
+| 3 F11 scoped values | 1 (rules 2, 4, 5, 7, 8, 9 at run time), 4 (rules 1, 3, 6), 5, 6, 8, 11, 12 (rule 6's other rows and scripts) |
+| 3 The recount, `VmInvariants`, the borrow checker | 1, 2 (the injected mortal value), 12 (registry roots); refinements 9, 10 |
 | 3.1 Acyclicity | 1, 3 |
-| 3.2 Each construct | 2, 3, 4, 5, 6, 7, 10, 11 (each row with its construct) |
-| 3.3 Checked cases | 2, 3, 4 (scoped, direct), 6 (Java), 7 (failed module's value), 10 (dispatcher), 11 (subscription) |
+| 3.2 Each construct | 2, 3, 4, 5, 6, 8, 11, 12 (each row with its construct) |
+| 3.3 Checked cases | 2, 3, 4 (scoped, direct), 6 (Java), 8 (failed module's value; imported function), 11 (dispatcher), 12 (subscription); every scoped case in `functions/scoped/` (refinement 13), audited in 13 |
 | 4.1 Members | 5 |
-| 4.2 How they run | 5 |
-| 4.3 Checked cases | 5, 12 (allocation) |
+| 4.2 How they run | 5 (refinements 11, 15) |
+| 4.3 Checked cases | 5, 13 (allocation) |
 | 5.1 Where a function crosses | 6 |
-| 5.2 The conversion | 6 |
-| 5.3 Lifetime, leaks and threads | 6, 9 (snippet eviction with a published function) |
-| 6.1 Exports | 7 |
-| 6.2 Imports | 7 |
-| 6.3 Name lookup and conflicts | 7 |
-| 6.4 Resolution, load order and cycles | 7 (installed modules, self-import), 8 (batches, cycles), 9 (E0310) |
-| 6.5 Installation checks | 7 (refinement 4), 8 (fingerprints), 9 (published definitions) |
-| 6.6 Cross-module linkage | 7 |
-| 6.7 Isolation | 7 |
-| 6.8 Snippets | 3, 4, 5 (E0294), 9 (publications in snippets), 10 (raises), 11 (E0309) |
-| 6.9 Checked cases | 7, 8, 9 (E0310) |
-| 7.1–7.4 The global scope | 9 |
-| 8 Attribution | 3 (lambdas), 6 (adapters, failed installations), 7 (cross-module traps), 9 (`definingModule`), 10 (handlers) |
-| 9.1 Declaring events | 10 |
-| 9.2 Declared handlers | 10 |
-| 9.3 Subscriptions | 11 |
-| 9.4 Raising | 10 |
-| 9.5 Dispatch | 10, 11 (subscribing and cancelling during dispatch) |
-| 9.6 Registries | 10 (declared handlers), 11 (subscriptions, recount roots) |
-| 9.7 Checked cases | 10, 11, 12 (allocation) |
-| 10.1 Public API | 6 (`TrapKind`), 8 (`compileAll`, `loadAll`), 9 (`permitReplacement`, `definingModule`), 10 (events) |
-| 10.1 Changed behaviour | 2 (`function`, `call`), 9 (`variable`, `define*`), 11 (`Subscription` in signatures) |
-| 10.2 Support classes | 1 (`Counted`, `FunctionValue`, `FunctionSlot`, arena), 5 (`ColumnStorage`), 6 (`JavaAdapter`, adapter units), 10 (`EventRegistry`, bridge unit), 11 (`Subscription`) |
-| 10.3 Linkage and signatures | 2 (`FunctionConstant`), 3 (`FunctionSlotEntry`), 6 (`JavaAdapter`), 7 (`ImportedFunction`, `ImportedVariable`, `ModuleInterface`), 9 (`GlobalFunctionValue`, `ScriptFunctionSignature`, permissions), 10 (`Event`, `EventSubscriber`, `EventSignature`) |
+| 5.2 The conversion | 6, 10 (the same proxy for a published path) |
+| 5.3 Lifetime, leaks and threads | 6, 10 (snippet eviction with a published function) |
+| 6.1 Exports | 7 (export forms, E0305), 8 (use by importers) |
+| 6.2 Imports | 8 |
+| 6.3 Name lookup and conflicts | 8 |
+| 6.4 Resolution, load order and cycles | 8 (installed modules, self-import), 9 (batches, cycles), 10 (E0310) |
+| 6.5 Installation checks | 8 (refinement 4), 9 (fingerprints), 10 (published definitions) |
+| 6.6 Cross-module linkage | 8 |
+| 6.7 Isolation | 7 (private names in the interface), 8 (imports, audit) |
+| 6.8 Snippets | 3, 4, 5 (E0294), 10 (publications in snippets), 11 (raises), 12 (E0309) |
+| 6.9 Checked cases | 7, 8, 9, 10 (E0310) |
+| 7.1–7.4 The global scope | 10 |
+| 8 Attribution | 3 (lambdas), 6 (adapters, failed installations), 8 (cross-module traps), 10 (`definingModule`, replacements), 11 (handlers) |
+| 9.1 Declaring events | 11 |
+| 9.2 Declared handlers | 11 |
+| 9.3 Subscriptions | 12 |
+| 9.4 Raising | 11 |
+| 9.5 Dispatch | 11, 12 (subscribing and cancelling during dispatch) |
+| 9.6 Registries | 11 (declared handlers, the entry class), 12 (subscriptions, recount roots) |
+| 9.7 Checked cases | 11, 12, 13 (allocation) |
+| 10.1 Public API | 6 (`TrapKind`), 9 (`compileAll`, `loadAll`), 10 (`permitReplacement`, `definingModule`), 11 (events) |
+| 10.1 Changed behaviour | 2 (`function`, `call`), 10 (`variable`, `define*`), 12 (`Subscription` in signatures) |
+| 10.2 Support classes | 1 (`Counted`, `FunctionValue`, `FunctionSlot`, arena), 5 (`ColumnStorage`), 6 (`JavaAdapter`, adapter units), 11 (`EventRegistry`, `Subscription` entries, bridge unit), 12 (`Subscription.cancel`) |
+| 10.3 Linkage and signatures | 2 (`FunctionConstant`), 3 (`FunctionSlotEntry`), 6 (`JavaAdapter`), 7 (`ModuleInterface`), 8 (`ImportedFunction`, `ImportedVariable`, `FunctionConstant` of another module), 10 (`GlobalFunctionValue`, `ScriptFunctionSignature`, permissions), 11 (`Event`, `EventSubscriber`, `EventSignature`) |
 | 11 Diagnostics and traps | the step of each code ("Diagnostic codes", "Trap kinds"), 15 (checked whole) |
-| 12 Sandbox | 1, 2, 3, 5, 6, 7, 10, 11 (each member and audit rule with its step), 15 (allowlist chapter) |
-| 13 Testing: script directories | 2 (`functions/values`), 3 (`functions/lambdas`, `functions/captures`), 4 (`functions/scoped`), 5 (`collections/searching`, `removeWhere`, `sorting`), 6 (`java/callbacks`), 7 (`modules/exports`, `imports`), 8 (`modules/loadOrder`), 9 (`globalscope/publishing`, `replacement`), 10 (`events/handlers`, `dispatch`), 11 (`events/subscriptions`), 12 (audit) |
-| 13 Fixtures and directives | 6 (interfaces, `Callbacks`, install traps), 8 (`load together`), 9 (`permit replacement`), 10 (events, `Monster`, `event traps`) |
-| 13 Existing scripts and Java tests that change | 2, 3 (E0207), 5 (sort, removeWhere), 7 (exports, `HostCallsTest`, `RecordMappingTest`), 10 (`laterNamespace*`) |
-| 13 Java tests: API | 2, 6, 7, 8, 9, 10, 11 |
+| 12 Sandbox | 1, 2, 3, 5, 6, 8, 11, 12 (each member and audit rule with its step), 15 (allowlist chapter) |
+| 13 Testing: script directories | 2 (`functions/values`), 3 (`functions/lambdas`, `functions/captures`), 4 (`functions/scoped`), 5 (`collections/searching`, `removeWhere`, `sorting`), 6 (`java/callbacks`), 7 (`modules/exports`), 8 (`modules/exports` with importers, `modules/imports`), 9 (`modules/loadOrder`), 10 (`globalscope/publishing`, `replacement`), 11 (`events/handlers`, `dispatch`), 12 (`events/subscriptions`), 13 (audit) |
+| 13 Fixtures and directives | 6 (interfaces, `Callbacks`, `Monster`, install traps), 9 (`load together`, install traps in batches), 10 (`permit replacement`), 11 (events, `event traps`) |
+| 13 Existing scripts and Java tests that change | 2, 3 (E0207), 4 (`lambdaCalledWhereWritten`), 5 (sort, removeWhere), 7 (exports, `HostCallsTest`, `RecordMappingTest`), 8 (`exportVar`), 11 (`laterNamespace*`) |
+| 13 Java tests: API | 2, 6, 7, 8, 9, 10, 11, 12 |
 | 13 Java tests: identity | 3, 4 |
-| 13 Java tests: callbacks | 6, 9 (eviction) |
-| 13 Java tests: allocation | 4 (bytecode), 12 (measured) |
-| 13 Java tests: ownership, randomised test | 1, 3, 11 |
-| 13 Systematic tables 1–5 | 1: 2, 3, 11; 2: 2, 3, 4, 6, 7, 10; 3: 3, 4, 5; 4: 5; 5: 4, 5, 6, 11 |
+| 13 Java tests: callbacks | 6, 10 (eviction, proxy identity of a path) |
+| 13 Java tests: allocation | 4 (bytecode), 13 (measured) |
+| 13 Java tests: ownership, randomised test | 1, 3, 5, 12 |
+| 13 Systematic tables 1–5 | table 1: steps 2, 3, 12; table 2: 2, 3, 4, 6, 8, 11; table 3: 3, 4, 5; table 4: 5; table 5: 4, 5, 6, 12 |
 | 13 Initialisation check | 2, 3 |
-| 13 Sandbox adversarial scripts | 2 (`invokeExact`), 6 (`Function`, undeclared interface), 7 (private functions, class references), 10 (bridge unit) |
-| 13 `WarmUpCoverageTest` | 2, 3, 4, 5, 6, 7, 9, 10, 11 (paths), 12 (audit) |
-| 13 Example | 12 |
+| 13 Sandbox adversarial scripts | 2 (`invokeExact`), 6 (`Function`, undeclared interface), 8 (private functions, class references), 11 (bridge unit) |
+| 13 `WarmUpCoverageTest` | 2, 3, 4, 5, 6, 8, 10, 11, 12 (paths), 13 (audit) |
+| 13 Example | 13 |
 | 14 Plan and cost | this plan (refinement 1) |
-| 15 Benchmarks | 13 |
+| 15 Benchmarks | 14 |
 | 16 Alternatives | 15 (kept where a chapter explains a choice) |
-| 17 Later milestones | 14, 15 |
-| 18 Promises and departures | 14, 15; the owner's line on per-module timing goes into the milestone report |
-| 19 Documents | 14, 15; `docs/DIAGNOSTICS.md` and the suite README in each step |
+| 17 Later milestones | 15 |
+| 18 Promises and departures | 15; per-module time stays M9's, which the orchestrator raises with the owner before step 1 |
+| 19 Documents | 15; `docs/DIAGNOSTICS.md` and the suite README in each step |
 
-| Diagnostic, trap or API member | Step |
-|--------------------------------|------|
-| E0117, E0301, E0302, E0303, E0305; E0108, E0231 (module), E0240 (module) | 7 |
-| E0118, E0307, E0308; E0230, E0231 (event), E0237 (`events`) | 10 |
-| E0207 (own functions), E0239 (named values), E0202/E0205/E0232/E0253/E0279/E0283 for function types | 2 |
-| E0290, E0291, W0008, E0294 (interim); E0207 (hint), E0216 (captures), E0239 (lambdas) | 3 |
-| E0289 (scoped captures), E0294 (direct) | 4 |
-| E0293, E0285 (`reorder`), E0230 (members), E0294 (inlined) | 5 |
-| E0292, E0290 (overloads); `TrapKind.FUNCTION_UNAVAILABLE` | 6 |
-| E0304 (self-import) | 7 |
-| E0304 (cycles) | 8 |
-| E0306, E0310, E0240 (published) | 9 |
-| E0309, E0237 (`Subscription`) | 11 |
-| `Engine.Builder.declareEvent`, `Vm.event`, `Vm.raise`, `Vm.setEventTrapListener`, `EventTrapListener` | 10 |
-| `Engine.compileAll`, `Vm.loadAll` | 8 |
-| `Vm.permitReplacement`, `Vm.definingModule`, changed `Vm.variable` and `define*` | 9 |
-| changed `Vm.function`, `Vm.call` | 2 (function types), 11 (`Subscription`) |
+| Diagnostic, trap or API member | Step | |--------------------------------|------| | E0305; E0108 | 7 | | E0117, E0301,
+E0302, E0303; E0231 (module), E0240 (module) | 8 | | E0118, E0307, E0308; E0230, E0231 (event), E0237 (`events`); E0108
+before `on` | 11 | | E0207 (own functions), E0239 (named values), E0226 (constants of function type),
+E0202/E0205/E0232/E0253/E0279/E0283 for function types | 2 | | E0290, E0291, W0008, E0294 (interim); E0207 (hint), E0216
+(captures), E0239 (lambdas), E0226 (capturing lambdas) | 3 | | E0289 (scoped captures), E0294 (direct) | 4 | | E0293,
+E0285 (`reorder`), E0230 (members), E0294 (inlined) | 5 | | E0292, E0290 (overloads); `TrapKind.FUNCTION_UNAVAILABLE`;
+`ApiAccess.Factory.newScriptTrap(kind, moduleName)` | 6 | | E0304 (self-import) | 8 | | E0304 (cycles) | 9 | | E0306,
+E0310, E0240 (published) | 10 | | E0309, E0237 (`Subscription`) | 12 | | `Engine.Builder.declareEvent`, `Vm.event`,
+`Vm.raise`, `Vm.setEventTrapListener`, `EventTrapListener` | 11 | | `Engine.compileAll`, `Vm.loadAll` | 9 | |
+`Vm.permitReplacement`, `Vm.definingModule`, changed `Vm.variable` and `define*` | 10 | | changed `Vm.function`,
+`Vm.call` | 2 (function types), 12 (`Subscription`) |
 
 | Adversarial case list | Steps |
 |-----------------------|-------|
-| 3.3 (ownership) | 2, 3, 4, 6, 7, 10, 11 |
-| 4.3 (members) | 5, 12 |
-| 6.9 (modules) | 7, 8, 9 |
-| 7.4 (global scope) | 9 |
-| 9.7 (events) | 10, 11, 12 |
-| 12 and 13 (sandbox) | 2, 6, 7, 10 |
+| 3.3 (ownership) | 2, 3, 4, 6, 8, 11, 12 |
+| 4.3 (members) | 5, 13 |
+| 6.9 (modules) | 7, 8, 9, 10 |
+| 7.4 (global scope) | 10 |
+| 9.7 (events) | 11, 12, 13 |
+| 12 and 13 (sandbox) | 2, 6, 8, 11 |
 
 | Benchmark (design 15) | Step |
 |-----------------------|------|
-| `FunctionValueBenchmark`, `RemoveWhereBenchmark`, `SortBenchmark`, `EventBenchmark`, `ModuleBenchmark`, `LambdaBenchmark`, `JavaCallbackBenchmark`; reruns of M2, M4 and M5 benchmarks | 13 |
+| `FunctionValueBenchmark`, `RemoveWhereBenchmark`, `SortBenchmark`, `EventBenchmark`, `ModuleBenchmark`, `LambdaBenchmark`, `JavaCallbackBenchmark`; reruns of M2, M4 and M5 benchmarks | 14 |
 
 | The brief's milestone 6 item | Steps |
 |------------------------------|-------|
-| Module isolation with imports and exports | 7 (exports, imports, isolation), 8 (load order, cycles, install checks) |
-| The global scope rules | 9 (publishing, ownership, replacement with the host's permission) |
-| Per-module attribution | 3, 6, 7, 9, 10 (definitions, traps, handlers); time per module is M9's (design 8, 18; flagged for the owner) |
+| Module isolation with imports and exports | 7 (exports), 8 (imports, isolation), 9 (load order, cycles, install checks) |
+| The global scope rules | 10 (publishing, ownership, replacement with the host's permission) |
+| Per-module attribution | 3, 6, 8, 10, 11 (definitions, traps, handlers); time per module is M9's (design 8, 18), raised with the owner before step 1 |
 | Function values and anonymous functions | 1 (runtime), 2 (types, named values), 3 (lambdas, capture by value), 4 and 5 (no allocation for values that never leave their scope) |
-| Event registration and dispatch | 10 (declaration, handlers, raising, ordering, traps), 11 (subscription, removal, changes during dispatch) |
+| Event registration and dispatch | 11 (declaration, handlers, raising, ordering, traps), 12 (subscription, removal, changes during dispatch) |
 | Script functions as Java functional interfaces | 6 |
-| Stable identity for saved functions (brief, "Functions as values") | 2, 3, 10 (computed; saving is M7's) |
-| A trap in one handler does not stop the others (brief, "Event dispatch") | 10 |
+| Stable identity for saved functions (brief, "Functions as values") | 2, 3, 11 (computed; saving is M7's) |
+| A trap in one handler does not stop the others (brief, "Event dispatch") | 11 |

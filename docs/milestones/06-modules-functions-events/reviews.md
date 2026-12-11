@@ -65,3 +65,40 @@ design passes. The orchestrator took the reviewer's fix or stated decision for e
 | m10 | Underspecified points. | 6.4: earlier batch sources' publications are in later ones' snapshots, and a use not ordered after its publisher is a new code, **E0310** (11, 6.9, step 9). 7.2: `ImportedVariable` on the owner's cell, by path. 2.2: calling a direct lambda is a script call. 4.1: `sortBy`'s lambda takes its parameters from `T` and its result from its body, then E0293. 11: E0206 among the reused codes (and E0289 with its new reach). |
 | m11 | Exceptions after the script returns had no attribution. | 5.2 and 8: they carry no module and are no module's fault for M8. |
 | m12 | The time-per-module deferral needed to reach the owner. | 18: a line for the owner, to be flagged in the milestone report, that per-module timing is delivered in milestone 9. |
+
+## Plan review, round 1
+
+Reviewer: one fresh-context agent, given the brief, `design.md` and `plan.md` at `3f38866`; it checked the interim
+rules for reachable half-features, sampled 32 names against the code (29 correct, 3 wrong or incomplete, 2 imprecise)
+and traced each design section to a step. Verdict: **0 blockers**, 7 should fix, 16 minor; the plan passes once they
+are addressed. The orchestrator took the reviewer's fix for each finding, decided S7's re-cut (merge the two document
+steps, split exports from imports) and the overrun policy, asked for S1's single predicate and injected mortal value,
+and decided m14 in the design; per-module time stays in milestone 9 and the orchestrator flags it to the owner. All
+findings are addressed.
+
+| #   | Finding | Resolution |
+|-----|---------|------------|
+| S1  | Step 2's immortal values hide counting bugs (F3 makes their retains no-ops), and several M5 sites test `instanceof CollectionType` directly, so a function type silently takes the "not counted" branch. | Refinement 6 and step 2: a sealed `CountedType` (`CollectionType`, `FunctionType`) replaces every `instanceof CollectionType` meaning "counted" (the sites named) and the private copies of `holdsCollection`; step 2 classifies the others. Refinement 16: tables 1 and 2 also run every step-2 row with a mortal value built from Java and injected into a module variable. "Order of the steps" and Risks corrected. |
+| S2  | `function unavailable` would be attributed to the caller's module, since `ScriptTrap` takes its module from the innermost frame. | Step 6: the retired handle throws a trap created with an explicit module (`ApiAccess.Factory.newScriptTrap(kind, moduleName)`, a package-private `ScriptTrap` constructor); frames unchanged; `moduleName()`'s Javadoc gains the exception; `JavaCallbacksTest` and `ModulesTest` (step 8) assert it. Design 2.5 states the mechanism. |
+| S3  | Scoped cases outside `functions/scoped/` never ran with the checker off. | Refinement 13 and table 5: every scoped case of design 3.3 lives in `functions/scoped/`, from whichever step adds it; steps 6, 8, 11 and 12 place theirs there; step 13's audit checks it. |
+| S4  | Step 11 (was 10) lacked design 3.3's trap in a scoped lambda through the dispatcher. | `EventsTest`: a handler whose scoped call traps, the next handler's scoped call works, arena and pin stack at depth 0, `VmInvariants`; a `functions/scoped/` script ending at the trap. |
+| S5  | Step 12 (was 11) lacked the `Subscription` refusal of `vm.function` and `vm.call`. | Step 12: design 10.1 (changed behaviour), `HostCalls` and `ExportedFunction` with Javadoc, `VmTest` for a parameter, a result and a struct field. |
+| S6  | The install-trap directive was under-specified. | Refinement 3: `expect:` lines may follow; the directive goes on the line of the innermost frame, wherever it is; several install traps, at most one `expect trap` after them; kind by description; under `load together` an install trap ends the batch and the runner goes on with the next snippet section. Step 9 tests the batch combination. |
+| S7  | The 15-step cap and the overrun policy contradicted each other; steps 3 and 7 were oversized. | Steps 14 and 15 merged into step 15, "Documents and final check" (two commits allowed); step 7 split into 7 "Exports" and 8 "Imports", `import` rejected by the parser in between; old steps 8–13 renumbered 9–14. Overrun policy at the top of the plan and in Risks: the same agent finishes an oversized step in a second commit, recorded as an amendment; no new step. |
+| m1  | E0108 before `on` could not be written cleanly in the exports step. | Moved to step 11's scripts; E0108 before `import` likewise moved to step 8. |
+| m2  | `CompilerRuntimeTest` and `SandboxAuditTest` have no `Object.<init>` row. | Sentence removed from step 6; the allowlist chapter's row is removed in step 15. |
+| m3  | `HostCallsTest` also exports a function over a private `Bag`. | Step 7 names `Point`, `Outcome` and `Bag`. |
+| m4  | Step 6's fixtures did not cover its tests; `Named` is already a declared functional interface. | Step 6 lists `Callbacks.runCatching`, the three `refuse` parameters (`LongUnaryOperator`, a two-method interface, `Predicate<Monster>`), `Monster` (moved from the events step, refinement 12) and a host function `callTwice`. Step 2 notes `Named` and `Overloads.meet(Named)` for `valueNotYetConverted`. |
+| m5  | The interim search file could also get E0290. | Step 3: its lambdas are written with typed parameters. |
+| m6  | The events step named no class for registry entries. | Step 11 creates `support.Subscription` as the entry class (value, owner, order key, cancelled flag); step 12 adds `cancel()` and the script type. |
+| m7  | The pre-linking of cross-module and event call shapes was left to `WarmUpCoverageTest`. | Step 8 pre-links each script call site's erased shape at install, step 11 each event's shapes at `Engine.Builder.build()`, both through `HostCallShapes`. |
+| m8  | Some script tests could not check what they claimed. | Moved to Java: the cross-module trap's module and frames (`ModulesTest`, step 8), a trap in a replacement (`GlobalPublishingTest`, step 10), `add` after `collection modified during iteration` (`OwnershipTest`, step 5). |
+| m9  | Rows of design 3.2, 5.2, 7.3, 9.5 and 9.7 had no test. | `EventsTest` (step 11): a JVM `Error` in a handler, the suppressed second trap, namespaced event paths and their frames. `GlobalPublishingTest` (step 10): a host path still no value after replacement (E0207), the same proxy for the same published path. |
+| m10 | Step 1 is a layer, not a feature. | "Order of the steps" states design 14's "riskiest first" justification. |
+| m11 | Step 1's "Done when" overclaimed. | "Steps 2 to 4". |
+| m12 | Refinement 15 corrected a design text already correct. | The correction clause is gone. |
+| m13 | Refinement 11 makes the immutable `ColumnShape` hold scratch, per installation and shape. | Refinement 11 states the cost and why it is sound; step 5 updates `ColumnShape`'s Javadoc and records the cost. |
+| m14 | Constants of function type were unspecified. | Design 1.2 rule 5: a named function (own, imported, published), another such constant or a capture-free lambda is a constant expression, all immortal; anything else E0226. Exported and published ones are linked, not folded, with a type-only fingerprint (6.2, 6.5, 6.6, 10.3, 11). Planned in steps 2, 3, 7, 8, 9 and 10. |
+| m15 | Small gaps in step texts. | Step 11: F9 and 3.2's raising and dispatch rows; step 8: 3.2's cross-module read row; step 4: `lambdaCalledWhereWritten` under existing tests; step 5: E0216 on a `let` and E0285 with `reorder`. |
+| m16 | The per-module-time deferral was left to the final report. | The plan's front matter: the orchestrator raises it with the owner before step 1; traceability rows 18 and the brief's attribution item say so. |
+| —   | Refinement 9's `EngineState` field is new; refinement 6 omitted the direct `instanceof` sites. | Refinement 9 says step 1 adds the field; refinement 6 names the sites (S1). |

@@ -104,7 +104,15 @@ Typing rules:
    of head expressions (language 16: a block body in the head of `if`, `while`, `for` or `match` needs parentheses or an
    argument list around it). At the start of a statement, `fn name(` stays E0106 (`functions can only be declared at
    the top level of a module`), while `fn(` starts a lambda; a statement made of a lambda alone is E0206.
-5. A lambda is not a constant expression (E0226).
+5. **Constants of function type.** A lambda that captures nothing is a constant expression, and so is a name that
+   denotes a named function (of the module, of an imported module, or a published path) or another constant of
+   function type; so is a construction, a variant or a field of a constant whose function-typed parts are such
+   expressions. Each of these values is immortal (F3), so a constant of function type has no storage, like every
+   constant: each use compiles to the value's linkage constant (`FunctionConstant`, or `GlobalFunctionValue` for a
+   published path). Anything else of a function type is E0226, as for any constant: a lambda that captures (in a
+   constant declared in a block), a call, a variable. An exported or published constant of function type is not folded
+   into other modules, which cannot name a private function or another installation's lambda: they link the exporting
+   installation's value (`FunctionConstant` with the module, 6.6), and its interface fingerprint is its type (6.5).
 
 ### 1.3 Captures
 
@@ -345,7 +353,9 @@ before it frees the module's name:
 
 1. **retires each function slot of the installation**: its target becomes a handle of the same type that traps with
    `function unavailable` (`TrapKind.FUNCTION_UNAVAILABLE`, new), raised inside the target, so the trap's innermost
-   frame is the line of the call through the value;
+   frame is the line of the call through the value. A trap otherwise takes its module from that frame, which is the
+   caller's; this one is created with the failed installation's module explicitly, so that it is attributed to that
+   module (8), through Java proxies too;
 2. **releases the installation's cells**, each counted reference they hold (M5 16 asked for this once collections cross
    modules: a list the initialiser passed to another module is otherwise counted twice forever);
 3. **cancels and releases the installation's subscriptions** (9.3), and also **every registry entry whose function
@@ -881,13 +891,13 @@ top-level-item  = [ export-modifier ] , ( function-declaration | struct-declarat
 
 A module's top-level names are private unless marked `export`. Every kind of declaration can be exported:
 
-| Declaration                    | What importers can do                                                 |
-|--------------------------------|-----------------------------------------------------------------------|
-| `export fn f`                  | call it, take it as a value (1.4); the host calls it too (M2)         |
-| `export struct S`              | name it, construct it, read and write fields of its values, match it  |
-| `export enum E`                | name it, construct and match its variants                             |
-| `export const c`               | use its value, folded into their code as their own constants are      |
-| `export let x`, `export var x` | read its current value; never assign it or change it in place (E0240) |
+| Declaration                    | What importers can do                                                     |
+|--------------------------------|---------------------------------------------------------------------------|
+| `export fn f`                  | call it, take it as a value (1.4); the host calls it too (M2)             |
+| `export struct S`              | name it, construct it, read and write fields of its values, match it      |
+| `export enum E`                | name it, construct and match its variants                                 |
+| `export const c`               | use its value, folded into their code (one of function type: linked, 1.2) |
+| `export let x`, `export var x` | read its current value; never assign it or change it in place (E0240)     |
 
 Importers call the methods and operators of exported types as the owning module does.
 
@@ -1004,7 +1014,7 @@ types it mentions:
 - a function, method or operator the importer uses: its parameter and result types. Every method and operator of a
   type that the importer calls is recorded as a definition of its own, so the importer depends on the signature of
   each member it calls, and on no other;
-- a variable: its type; a constant: its type and value;
+- a variable: its type; a constant: its type and value (a constant of function type: its type only, 1.2);
 - a struct or sum type: its **layout** only: a struct's fields in order, with their types and their defaults (which
   importers fold into their constructions); a sum type's variants in order, with their fields and types. Adding a
   method to a type, or changing one the importer does not call, changes nothing the importer depends on, which matters
@@ -1033,13 +1043,13 @@ Generated code reaches another module only through linkage entries resolved at i
 its class: an importing module's class does not reference the exporting module's class, so the exporting class can be
 replaced by M7 without recompiling its importers.
 
-| Use                                              | Linkage                                                       |
-|--------------------------------------------------|---------------------------------------------------------------|
-| a call of an exported function, method, operator | `invokedynamic` to its **script call site** (below)           |
-| a named function as a value                      | its immortal value (F3); its slot targets the call site       |
-| a read of an exported variable                   | the owner's cell, through an `ImportedVariable` entry         |
-| an exported type                                 | nothing: values are scalars; column shapes are structural (a) |
-| an exported constant                             | folded at compile time                                        |
+| Use                                              | Linkage                                                            |
+|--------------------------------------------------|--------------------------------------------------------------------|
+| a call of an exported function, method, operator | `invokedynamic` to its **script call site** (below)                |
+| a named function as a value                      | its immortal value (F3); its slot targets the call site            |
+| a read of an exported variable                   | the owner's cell, through an `ImportedVariable` entry              |
+| an exported type                                 | nothing: values are scalars; column shapes are structural (a)      |
+| an exported constant                             | folded at compile time; of function type, `FunctionConstant` (1.2) |
 
 (a) Shapes compare by their column codes, as in M5 4.1, but the logical layout and display name a shape records (M5
 16, for M7's per-type migration and M9's inspection) name the declaring module's type: a shape built for `a.Damage`
@@ -1475,16 +1485,16 @@ In `be.imgn.script.internal.runtime` and its `support` package, which generated 
 
 ### 10.3 Linkage entries and signatures
 
-| New linkage request   | Resolves at install to                                                                 |
-|-----------------------|----------------------------------------------------------------------------------------|
-| `FunctionConstant`    | the installation's immortal value of a named function or capture-free lambda (F3)      |
-| `FunctionSlotEntry`   | the installation's slot of an allocating or scoped lambda, to create its values        |
-| `GlobalFunctionValue` | the installation constant of a published path's slot (7.2)                             |
-| `ImportedFunction`    | another module's script call site (6.6)                                                |
-| `ImportedVariable`    | another module's cell (6.6)                                                            |
-| `JavaAdapter`         | the VM's converter over the engine's adapter for one function type and interface (5.2) |
-| `Event`               | the VM's event call site (9.5)                                                         |
-| `EventSubscriber`     | the event's registry, with the owner installation (9.5)                                |
+| New linkage request   | Resolves at install to                                                                     |
+|-----------------------|--------------------------------------------------------------------------------------------|
+| `FunctionConstant`    | an installation's immortal value of a named function, capture-free lambda or constant (F3) |
+| `FunctionSlotEntry`   | the installation's slot of an allocating or scoped lambda, to create its values            |
+| `GlobalFunctionValue` | the installation constant of a published path's slot (7.2)                                 |
+| `ImportedFunction`    | another module's script call site (6.6)                                                    |
+| `ImportedVariable`    | another module's cell (6.6)                                                                |
+| `JavaAdapter`         | the VM's converter over the engine's adapter for one function type and interface (5.2)     |
+| `Event`               | the VM's event call site (9.5)                                                             |
+| `EventSubscriber`     | the event's registry, with the owner installation (9.5)                                    |
 
 New signatures in the snapshot: `ScriptFunctionSignature` (7.2), `ModuleInterface` (an installed module's exports and
 their fingerprints over the types they reach, 6.5), the replacement permissions (7.3), and `EventSignature`, on the
@@ -1537,8 +1547,9 @@ Codes whose use or message changes:
 - **E0285**: gains the verb `reorder` (4.1).
 - Reused as they are: E0202 and E0205 (no `==` or text form of function values and subscriptions), E0210 (types of
   lambda parameters and handlers, struct types of different modules), E0215 (an import binding a predeclared name),
-  E0206 (a lambda alone as a statement), E0217 (`break` in a lambda), E0222 (a block-bodied lambda's result), E0226,
-  E0253, E0279, E0283, E0284, E0286, E0289 (also for a scoped lambda's captures, F11 rule 3).
+  E0206 (a lambda alone as a statement), E0217 (`break` in a lambda), E0222 (a block-bodied lambda's result), E0226 (a
+  constant of function type, 1.2 rule 5), E0253, E0279, E0283, E0284, E0286, E0289 (also for a scoped lambda's captures,
+  F11 rule 3).
 
 **Traps.** One new kind, `FUNCTION_UNAVAILABLE` (`function unavailable`), raised by a call through a function value of
 an installation that failed, including from Java through a proxy (2.5, 5.3). The members of section 4 reuse `collection
