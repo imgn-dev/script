@@ -1,0 +1,6 @@
+// A snippet's scope is the global scope: an import in a snippet is E0117.
+// module: combat
+export fn hit() -> i32 { return 1; }
+
+// snippet: void
+import combat; // expect error E0117: imports must come before every other item of a module

@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.runtime.HostCalls;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetInterfaces;
@@ -10,7 +11,9 @@ import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.invoke.MethodHandle;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /// A VM: the long-lived state scripts run against. A VM is confined to one thread at a time and is not thread-safe.
@@ -38,6 +41,21 @@ import org.jspecify.annotations.Nullable;
 /// that is installed or being installed uses the path, in which case the redefinition is rejected, so that
 /// installed code never sees a definition change type. A redefinition that fails, such as one whose record's
 /// accessor throws, leaves the old definition as it was.
+///
+/// **Definitions of modules.** A module publishes a definition into the global scope with `export global` (a
+/// function, a variable, a constant, a struct or an enum), at the one-segment path of its name, where the code
+/// compiled after it finds it by name. A path has one owner: the engine, the host, or the module that published
+/// it ([#definingModule(String)]). The host cannot define a path a module owns, nor a path a module being
+/// installed publishes, and it reads a published variable of a host type ([#variable(String)]) but cannot set it.
+/// A module may replace a function another owner defined only with the host's permission
+/// ([#permitReplacement(String, String)]); every call through the path then runs the module's function.
+///
+/// **Functions passed to Java.** A script passes a function to Java as an object of a declared functional
+/// interface ([Engine.Builder#declareClass(Class)]). Each call of that object enters this VM, as a call of
+/// an entry point of [#function(String, String, Class)] does: it must be made on the thread the VM is confined to,
+/// never concurrently with another call into the VM, which does not check. A Java API that runs its callbacks on
+/// another thread, such as an executor or a UI toolkit, must be given a function that hands the work back to the
+/// VM's thread through the host's own means.
 ///
 /// @since 0.1.0
 public final class Vm {
@@ -81,6 +99,35 @@ public final class Vm {
         return module;
     }
 
+    /// Compiles several sources as modules against this VM's current definitions, then installs them one by one
+    /// in dependency order, running each one's top-level statements: the same as
+    /// `engine.compileAll(sources, definitions())` followed by [#install(CompiledModule)] of each module it
+    /// returns, in order.
+    ///
+    /// The sources may import each other in any order of the list (see
+    /// [Engine#compileAll(List, VmDefinitions)]). If compilation fails, nothing is installed. If a module's
+    /// top-level statements trap, the installation stops there: the modules installed before it stay
+    /// installed, it and the modules after it are not, and the trap, which names its module, is thrown. Those
+    /// modules can be loaded again later.
+    ///
+    /// @param sources the modules' sources
+    /// @return the compiled modules, with their warnings, in the order they were installed
+    /// @throws NullPointerException if `sources` or one of its elements is `null`
+    /// @throws IllegalArgumentException if a module name derived from a source name is not an identifier or is
+    ///     a keyword, two sources are of the same module, or a source's module is installed in this VM
+    /// @throws IllegalStateException if a module of the batch is being installed in this VM
+    /// @throws CompilationException if a source has compile errors, or sources import each other; it carries
+    ///     the diagnostics of every source compiled, in dependency order
+    /// @throws ScriptTrap if the top-level statements of a module trap; the modules before it stay installed
+    /// @since 0.1.0
+    public List<CompiledModule> loadAll(List<Source> sources) {
+        var modules = engine.compileAll(sources, definitions());
+        for (var module : modules) {
+            runtime.install(module.compilationResult());
+        }
+        return modules;
+    }
+
     /// Returns a snapshot of this VM's definitions, against which [Engine#compile(Source, VmDefinitions)] compiles
     /// modules on any thread. The snapshot is immutable: later definitions do not change it.
     ///
@@ -93,15 +140,22 @@ public final class Vm {
     /// Installs a module compiled by this VM's engine, and runs its top-level statements.
     ///
     /// The global definitions the module uses must still have the signatures they had in the snapshot it was
-    /// compiled against; definitions added since do not matter. Installation is all or nothing: if the top-level
-    /// statements trap, the module is not installed, and a module of the same name can be installed later.
+    /// compiled against; definitions added since do not matter. Each module it imports must be installed, and
+    /// each definition of another module it uses must be unchanged: the signature of each function, method and
+    /// operator it calls, the type of each variable it reads, the type and value of each constant, and the
+    /// layout (fields, variants and defaults) of every struct and enum these reach, whether or not the module
+    /// names them. A module compiled against another VM installs wherever those are the same; methods it does
+    /// not call may differ. Installation is all or nothing: if the top-level statements trap, the module is not
+    /// installed, and a module of the same name can be installed later.
     ///
     /// @param module the compiled module
     /// @throws NullPointerException if `module` is `null`
     /// @throws IllegalArgumentException if `module` was compiled by another engine
     /// @throws IllegalStateException if a module of that name is installed or being installed in this VM
     /// @throws DefinitionsChangedException if a global definition the module uses changed, or is not defined in
-    ///     this VM; it names the first such definition, in the order the module first uses them
+    ///     this VM, if a module it imports is not installed, or if a definition of another module it uses
+    ///     changed; it names the first such module or definition, in the order the module first uses them, or
+    ///     the changed type the definition reaches (`combat.Damage`)
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
     public void install(CompiledModule module) {
@@ -127,9 +181,10 @@ public final class Vm {
     ///     nullable
     /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
     ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
-    /// @throws IllegalStateException if the path is a namespace or extends a definition, if the redefinition
-    ///     changes the definition while an installed module uses it, or if the code of the record defines the path
-    ///     while the initial value is written; this definition then changes nothing
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, if a module owns it or
+    ///     publishes it while it is installed, if the redefinition changes the definition while an installed module
+    ///     uses it, or if the code of the record defines the path while the initial value is written; this
+    ///     definition then changes nothing
     /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
     ///     declares non-null is `null`, with no script frame and no module at fault; no definition changes
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
@@ -153,9 +208,10 @@ public final class Vm {
     ///     nullable
     /// @throws IllegalArgumentException if `name` is not a valid path, `type` is [ScriptType#VOID], the type of a
     ///     class the engine does not declare, or the nullable type of a record, or `initialValue` is not of `type`
-    /// @throws IllegalStateException if the path is a namespace or extends a definition, if the redefinition
-    ///     changes the definition while an installed module uses it, or if the code of the record defines the path
-    ///     while the initial value is written; this definition then changes nothing
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, if a module owns it or
+    ///     publishes it while it is installed, if the redefinition changes the definition while an installed module
+    ///     uses it, or if the code of the record defines the path while the initial value is written; this
+    ///     definition then changes nothing
     /// @throws ScriptTrap of kind [TrapKind#JAVA_RETURNED_NULL] if a component of the record that its struct
     ///     declares non-null is `null`, with no script frame and no module at fault; no definition changes
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
@@ -178,8 +234,9 @@ public final class Vm {
     /// @throws NullPointerException if an argument is `null`
     /// @throws IllegalArgumentException if `name` is not a valid path, `type` is not one of those four, `value` is
     ///     not of the exact class of `type`, or a string longer than 65535 bytes in the class file's modified UTF-8
-    /// @throws IllegalStateException if the path is a namespace or extends a definition, or if the redefinition
-    ///     changes the definition while an installed module uses it
+    /// @throws IllegalStateException if the path is a namespace or extends a definition, if a module owns it or
+    ///     publishes it while it is installed, or if the redefinition changes the definition while an installed
+    ///     module uses it
     /// @since 0.1.0
     public void defineConstant(String name, ScriptType type, Object value) {
         DefinitionChecks.checkConstant(name, type, value);
@@ -218,7 +275,8 @@ public final class Vm {
     /// @throws IllegalArgumentException if `name` is not a valid path, or a parameter or the return type of
     ///     `implementation` has no script type, such as a class the engine does not declare
     /// @throws IllegalStateException if the path is a namespace, extends a definition, or is defined by the engine,
-    ///     or if the redefinition changes the definition while an installed module uses it
+    ///     if a module owns it or publishes it while it is installed, or if the redefinition changes the definition
+    ///     while an installed module uses it
     /// @since 0.1.0
     public void defineFunction(String name, MethodHandle implementation) {
         var signature = DefinitionChecks.functionSignature(
@@ -249,19 +307,73 @@ public final class Vm {
     ///     interface, `implementation` does not implement it, or a parameter or the return type of its method has
     ///     no script type
     /// @throws IllegalStateException if the path is a namespace, extends a definition, or is defined by the engine,
-    ///     or if the redefinition changes the definition while an installed module uses it
+    ///     if a module owns it or publishes it while it is installed, or if the redefinition changes the definition
+    ///     while an installed module uses it
     /// @since 0.1.0
     public <F> void defineFunction(String name, Class<F> functionalInterface, F implementation) {
         defineFunction(name, DefinitionChecks.boundImplementation(name, functionalInterface, implementation));
     }
 
-    /// Returns a handle on the global variable `name`.
+    /// Permits the module `moduleName` to replace the function at `path`, which the host defined in this VM or a
+    /// module published, with a function it publishes there with `export global fn` (see the class description).
+    ///
+    /// The permission names one module, in place of any permitted before, and is part of the definitions
+    /// snapshot, so it applies to the modules compiled after it: a module compiled before it gets an error at the
+    /// path. It lasts until that module's installation succeeds; meanwhile the host may still redefine the
+    /// function. The module's function must have the same signature, and for a host function take and return
+    /// only `i32`, `f32`, `bool`, `string`, declared classes and structs whose primary record is the record the
+    /// host function takes. Once its installation succeeds, every call through the path, from code compiled
+    /// before or after, and every function value taken through the path, runs the module's function, and the
+    /// module owns the path: the host can no longer define it.
+    ///
+    /// ```java
+    /// vm.permitReplacement("roll", "loadedDice");
+    /// vm.load(Source.of("loadedDice.script", "export global fn roll(sides: i32) -> i32 { return sides; }"));
+    /// ```
+    ///
+    /// @param path the function's path, such as `roll` or `spawnWave`
+    /// @param moduleName the name of the module that may replace it
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if `path` is not a valid path, or names no function of this VM: it is not
+    ///     defined, is a namespace, is a definition of the engine, which every VM of the engine shares, or is not a
+    ///     function; or if `moduleName` is not a valid module name
+    /// @since 0.1.0
+    public void permitReplacement(String path, String moduleName) {
+        requireNonNull(path, "path");
+        requireNonNull(moduleName, "moduleName");
+        GlobalPaths.validate(path);
+        if (!ModuleNames.isValid(moduleName)) {
+            throw new IllegalArgumentException(
+                    "'" + moduleName + "' is not a valid module name: it must be an identifier and not a keyword");
+        }
+        runtime.globals().permitReplacement(path, moduleName);
+    }
+
+    /// Returns the name of the module that defined the global definition `path`: the module that published it with
+    /// `export global`, or that replaced it with the host's permission ([#permitReplacement(String, String)]).
+    ///
+    /// @param path the definition's path, such as `spawnWave`
+    /// @return the name of its module; empty for a definition of the host or of the engine, and for a namespace
+    /// @throws NullPointerException if `path` is `null`
+    /// @throws IllegalArgumentException if `path` is not a valid path, or is neither defined nor a namespace
+    /// @since 0.1.0
+    public Optional<String> definingModule(String path) {
+        requireNonNull(path, "path");
+        GlobalPaths.validate(path);
+        return Optional.ofNullable(runtime.globals().definingModule(path));
+    }
+
+    /// Returns a handle on the global variable `name`: a variable the host defined, or one a module published
+    /// with `export global var`, which only that module changes: its handle's setters throw
+    /// [IllegalStateException].
     ///
     /// @param name the variable's path
     /// @return a handle of the variable
     /// @throws NullPointerException if `name` is `null`
     /// @throws IllegalArgumentException if `name` is not a valid path, is not defined, or names a namespace, a
-    ///     constant, a function, a class, a struct or a host array ([#hostArray(String)])
+    ///     constant, a function, a class, a struct or a host array ([#hostArray(String)]); or if it names a
+    ///     variable a module published whose type a host variable cannot have: a type other than `i32`, `f32`,
+    ///     `bool`, `string` and the declared classes, nullable or not
     /// @since 0.1.0
     public GlobalVariable variable(String name) {
         requireNonNull(name, "name");
@@ -287,8 +399,8 @@ public final class Vm {
         return hostArray;
     }
 
-    /// Returns an entry point into an exported function of an installed module: an instance of a host functional
-    /// interface whose method calls the function. Arguments and results are passed unboxed.
+    /// Returns an entry point into an exported function of an installed module: an instance of a host
+    /// functional interface whose method calls the function. Arguments and results are passed unboxed.
     ///
     /// ```java
     /// public interface Update { void update(float dt); }
@@ -296,30 +408,30 @@ public final class Vm {
     /// update.update(0.016f); // calls `export fn update(dt: f32)` of the module `game`
     /// ```
     ///
-    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
-    /// the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
-    /// `string` and `string?`, the class for the type of a Java class, nullable or not, the primary record for a
-    /// struct), and return the function's type, or `void` to discard the result. JDK interfaces fit where their
-    /// types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its own, since
-    /// the JDK has no `float` functional interfaces.
+    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take
+    /// exactly the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`,
+    /// `String` for `string` and `string?`, the class for the type of a Java class, nullable or not, the
+    /// primary record for a struct), and return the function's type, or `void` to discard the result. JDK
+    /// interfaces fit where their types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an
+    /// interface of its own, since the JDK has no `float` functional interfaces.
     ///
     /// A struct crosses as a record: its **primary record**, the record of
     /// [Engine.Builder#declareStruct(Class)], or for a built-in vector type or `quat` the first record
     /// [Engine.Builder#mapRecord(Class, String)] maps to it. The call reads every component of each record
     /// argument, then runs the function, then builds a new record of its result. The components are read inside
-    /// the call: an accessor of a record argument that throws makes the call trap
-    /// ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared, before any of its statements runs.
-    /// A function whose signature has a sum type, an `Option`, a `Result`, a struct the module declares, or a
-    /// struct without a record cannot be called from the host.
+    /// the call: an accessor of a record argument that throws makes the call trap ([TrapKind#JAVA_EXCEPTION])
+    /// at the line where the function is declared, before any of its statements runs. A function whose
+    /// signature has a sum type, an `Option`, a `Result`, a collection, a function type, a `Subscription`, a struct
+    /// the module declares, or a struct without a record cannot be called from the host.
     ///
     /// An argument passed as `null` for a parameter of a type that is not nullable, such as `string`, throws a
     /// [NullPointerException] naming the parameter, before the call enters script code.
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
-    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. Its first call may
-    /// make the JVM generate classes for its method type at the depth of that call; so, as for loading a module, a
-    /// host function should not create an entry point, nor call a new one for the first time, deep in a script's
-    /// recursion.
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. Its first call
+    /// may make the JVM generate classes for its method type at the depth of that call; so, as for loading a
+    /// module, a host function should not create an entry point, nor call a new one for the first time, deep in
+    /// a script's recursion.
     ///
     /// @param <F> the interface's type
     /// @param moduleName the name of the installed module
@@ -327,12 +439,13 @@ public final class Vm {
     /// @param functionalInterface the host interface
     /// @return an implementation of `functionalInterface` that calls the function
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a host
-    ///     interface, no module of that name is installed (a module whose top-level statements are running is not
-    ///     installed yet), the module exports no function of that name, the function's signature has a type
-    ///     the host cannot pass or receive (a sum type, an `Option`, a `Result`, or a struct without a primary
-    ///     record), or the interface's method does not match the function's signature, such as a record that is
-    ///     not the primary record of its struct; the message then shows both
+    /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a
+    ///     host interface, no module of that name is installed (a module whose top-level statements are running
+    ///     is not installed yet), the module exports no function of that name, the function's signature has a
+    ///     type the host cannot pass or receive (a sum type, an `Option`, a `Result`, a collection, a function
+    ///     type, a `Subscription`, or a struct without a primary record), or the interface's method does not
+    ///     match the function's signature, such as a record that is not the primary record of its struct; the
+    ///     message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         requireNonNull(moduleName, "moduleName");
@@ -350,17 +463,16 @@ public final class Vm {
     /// ```
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
-    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for
-    /// [#function(String, String, Class)]: the components of a record argument are read inside the call, so an
-    /// accessor that throws makes the call trap ([TrapKind#JAVA_EXCEPTION]) at the line where the function is
-    /// declared.
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for [#function(String,
+    /// String, Class)]: the components of a record argument are read inside the call, so an accessor that
+    /// throws makes the call trap ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared.
     ///
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function
     /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java class,
-    ///     an instance of the primary record for a struct; `null` only for a parameter of a nullable type, such
-    ///     as `string?`
+    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java
+    ///     class, an instance of the primary record for a struct; `null` only for a parameter of a nullable
+    ///     type, such as `string?`
     /// @return the result, boxed the same way (an object as it is, a new record for a struct), or `null` for a
     ///     function without a return type or a `null` result of a nullable type
     /// @throws NullPointerException if `moduleName`, `functionName` or `arguments` is `null`, or an element of
@@ -368,9 +480,10 @@ public final class Vm {
     /// @throws IllegalArgumentException if `functionName` is not an identifier, no module of that name is
     ///     installed (a module whose top-level statements are running is not installed yet), the module exports
     ///     no function of that name, the function's signature has a type the host cannot pass or receive (a sum
-    ///     type, an `Option`, a `Result`, or a struct without a primary record), `arguments` has not one element
-    ///     per parameter, or an argument is not of its parameter's type: of the exact class of a built-in type,
-    ///     an instance of a Java class, or of exactly the primary record of a struct
+    ///     type, an `Option`, a `Result`, a collection, a function type, a `Subscription`, or a struct without a
+    ///     primary record), `arguments` has not one element per parameter, or an argument is not of its
+    ///     parameter's type: of the exact class of a built-in type, an instance of a Java class, or of exactly the
+    ///     primary record of a struct
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
@@ -379,6 +492,76 @@ public final class Vm {
         requireNonNull(arguments, "arguments");
         HostCalls.validateFunctionName(functionName);
         return runtime.call(moduleName, functionName, arguments);
+    }
+
+    /// Returns an instance of a host functional interface whose method raises an event the engine declares
+    /// ([Engine.Builder#declareEvent(String, ScriptType...)]): each call runs the event's handlers, then
+    /// returns.
+    ///
+    /// ```java
+    /// public interface EntityHit { void hit(Monster target, int damage); }
+    /// EntityHit entityHit = vm.event("entityHit", EntityHit.class);
+    /// entityHit.hit(monster, 3);
+    /// ```
+    ///
+    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take
+    /// exactly the event's Java types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
+    /// `string`, the class for the type of a Java class, the record the event was declared with for a struct)
+    /// and return `void`. A call allocates nothing when the event takes no record. The components of each
+    /// record argument are read before any handler runs: an accessor that throws reaches the caller unchanged,
+    /// and no handler runs. An argument passed as `null` throws a [NullPointerException] naming the parameter
+    /// before anything runs.
+    ///
+    /// The handlers run in order: the modules in the order their installations began, and each module's
+    /// handlers in declaration order. A handler that traps ends; what happens next is the listener's choice
+    /// ([#setEventTrapListener(EventTrapListener)]): without one, the other handlers run, then the first trap
+    /// is thrown with the later ones suppressed. A stack overflow becomes a [TrapKind#CALL_DEPTH_EXCEEDED]
+    /// trap. A call from Java code a script called raises the event in the middle of that script, as a nested
+    /// raise.
+    ///
+    /// @param <F> the interface's type
+    /// @param path the event's path, such as `entityHit` or `player.enteredArea`
+    /// @param functionalInterface the host interface
+    /// @return an implementation of `functionalInterface` that raises the event
+    /// @throws NullPointerException if an argument is `null`
+    /// @throws IllegalArgumentException if the engine declares no event `path`, `functionalInterface` is not a
+    ///     host interface, or its method does not take exactly the event's Java types or does not return
+    ///     `void`; the message then shows both
+    /// @since 0.1.0
+    public <F> F event(String path, Class<F> functionalInterface) {
+        requireNonNull(path, "path");
+        requireNonNull(functionalInterface, "functionalInterface");
+        return runtime.events().event(path, functionalInterface);
+    }
+
+    /// Raises an event the engine declares with boxed arguments: the convenient form of
+    /// [#event(String, Class)] for tools and tests.
+    ///
+    /// @param path the event's path, such as `entityHit` or `player.enteredArea`
+    /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
+    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java
+    ///     class, an instance of the record the event was declared with for a struct
+    /// @throws NullPointerException if `path` or `arguments` is `null`, or an element of `arguments` is `null`
+    /// @throws IllegalArgumentException if the engine declares no event `path`, `arguments` has not one element
+    ///     per parameter, or an argument is not of its parameter's type
+    /// @throws ScriptTrap if a handler traps and there is no listener, or the listener throws it
+    /// @since 0.1.0
+    public void raise(String path, @Nullable Object... arguments) {
+        requireNonNull(path, "path");
+        requireNonNull(arguments, "arguments");
+        runtime.events().raise(path, arguments);
+    }
+
+    /// Sets the listener that receives each trap of an event handler, or removes it. With a listener, each
+    /// handler that traps is reported to it once its frames are unwound; returning continues the dispatch with
+    /// the next handler, and throwing stops it ([EventTrapListener]). Without one, the default, every handler
+    /// runs, then the first trap is thrown with the later ones as suppressed exceptions
+    /// ([Throwable#getSuppressed()]).
+    ///
+    /// @param listener the listener, or `null` for none
+    /// @since 0.1.0
+    public void setEventTrapListener(@Nullable EventTrapListener listener) {
+        runtime.events().setListener(listener);
     }
 
     /// Returns a handle on the snippet `text`: an instance of a host functional interface whose method evaluates the

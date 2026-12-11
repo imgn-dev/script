@@ -15,9 +15,10 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// Resolves the types written in a module (milestone 4 design 1.1): of fields, parameters, returns, `let` and `const`
-/// annotations and module variables. A name is looked up as a built-in type, then a type of the module, then a Java
+/// annotations and module variables. A name is looked up as a built-in type, then a type of the module, then one its
+/// imports bind, then a type another module published into the global scope (milestone 6 design 7.2), then a Java
 /// class (milestone 3 design 1.4) or a struct type (milestone 4 design 8.1) the engine declares, so that a module's
-/// type hides an engine definition of the same name. Local names never hide a type.
+/// type hides a global definition of the same name. Local names never hide a type.
 ///
 /// Type arguments are written only on `Option`, `Result`, `Array` and `List`: one for `Option<T>`, `Array<T>`
 /// and `List<T>`, two for `Result<T, E>` (design 3.1, 3.2; milestone 5 design 1.1); any other count, and any type
@@ -42,7 +43,9 @@ final class TypeResolver {
             "vec4",
             BuiltinStructs.VEC4.type(),
             "quat",
-            BuiltinStructs.QUAT.type());
+            BuiltinStructs.QUAT.type(),
+            SubscriptionType.NAME,
+            SubscriptionType.SUBSCRIPTION);
 
     /// The name of `Option<T>`.
     private static final String OPTION = "Option";
@@ -62,6 +65,12 @@ final class TypeResolver {
     private final DiagnosticBag diagnostics;
     private final GlobalScope globals;
 
+    /// The names the module's imports bind, among which types (milestone 6 design 6.2).
+    private final ModuleImports imports;
+
+    /// The definitions modules published into the global scope, among which types (milestone 6 design 7.2).
+    private final PublishedNames publishedNames;
+
     /// The types the module declares, by name; the error type for a type that is erroneous (see
     /// [TypeDeclarationBinder]). Only looked up, never iterated, so its order does not matter.
     private final Map<String, Type> moduleTypes = new HashMap<>();
@@ -74,9 +83,11 @@ final class TypeResolver {
     /// checked (E0283) once those types are, since a key's struct may not have its fields yet.
     private final List<PendingKey> pendingKeys = new ArrayList<>();
 
-    TypeResolver(DiagnosticBag diagnostics, GlobalScope globals) {
+    TypeResolver(DiagnosticBag diagnostics, GlobalScope globals, ModuleImports imports, PublishedNames publishedNames) {
         this.diagnostics = diagnostics;
         this.globals = globals;
+        this.imports = imports;
+        this.publishedNames = publishedNames;
     }
 
     /// Makes `name` name `type` in the module, replacing what it named before.
@@ -103,6 +114,7 @@ final class TypeResolver {
     Type resolve(TypeSyntax type) {
         return switch (type) {
             case TypeSyntax.Named named -> resolveNamed(named);
+            case TypeSyntax.Function function -> resolveFunction(function);
             case TypeSyntax.Empty empty -> {
                 diagnostics.report(DiagnosticCode.EMPTY_TYPE_MISPLACED, empty.span());
                 yield BuiltinType.ERROR;
@@ -110,17 +122,47 @@ final class TypeResolver {
         };
     }
 
+    /// Resolves a function type (milestone 6 design 1.1): its parameter types and its result type, each as a
+    /// parameter's or a result's type is resolved. No function type can be nullable (E0253): `Option<fn()>` is
+    /// written instead.
+    private Type resolveFunction(TypeSyntax.Function type) {
+        var parameterTypes = new ArrayList<Type>();
+        var valid = true;
+        for (var parameter : type.parameters()) {
+            var parameterType = resolve(parameter);
+            valid &= !parameterType.isError();
+            parameterTypes.add(parameterType);
+        }
+        var resultSyntax = type.result();
+        var resultType = resultSyntax == null ? BuiltinType.UNIT : resolve(resultSyntax);
+        if (!valid || resultType.isError()) {
+            return BuiltinType.ERROR;
+        }
+        if (type.nullable()) {
+            diagnostics.report(DiagnosticCode.NOT_NULLABLE_TYPE, type.span());
+            return BuiltinType.ERROR;
+        }
+        var formed = new FunctionType(parameterTypes, resultType);
+        return fitsLimits(formed, type.span()) ? formed : BuiltinType.ERROR;
+    }
+
     /// Resolves a named type: `Option`, `Result`, `Array`, `List` or `Map` with their type arguments, or another name
     /// without any, then `?` after a type that can be nullable (milestone 3 design 3.1).
     private Type resolveNamed(TypeSyntax.Named type) {
-        var named = switch (type.name()) {
-            case OPTION, RESULT, ARRAY, LIST, MAP -> resolveGeneric(type);
-            default -> resolveWithoutArguments(type);
-        };
+        var named = isGeneric(type) ? resolveGeneric(type) : resolveWithoutArguments(type);
         if (named.isError()) {
             return named;
         }
         return type.nullable() ? nullableFormOf(named, type) : named;
+    }
+
+    /// Returns whether `type` names `Option`, `Result`, `Array`, `List` or `Map`, which take type arguments.
+    private static boolean isGeneric(TypeSyntax.Named type) {
+        return type.module() == null
+                && switch (type.name()) {
+                    case OPTION, RESULT, ARRAY, LIST, MAP -> true;
+                    default -> false;
+                };
     }
 
     /// Resolves `Option<T>`, `Result<T, E>`, `Array<T>`, `List<T>` or `Map<K, V>`. A wrong count of type arguments is
@@ -213,27 +255,64 @@ final class TypeResolver {
         return new NullableType(named);
     }
 
-    /// Resolves the name of a type. A predeclared type of a later milestone is reported without looking at its type
-    /// arguments.
+    /// Resolves the name of a type, alone or through an imported module. A predeclared type of a later milestone is
+    /// reported without looking at its type arguments.
     private Type resolveName(TypeSyntax.Named type) {
-        var builtin = BUILTIN_TYPES_BY_NAME.get(type.name());
-        if (builtin != null) {
-            return builtin;
+        var module = type.module();
+        if (module != null) {
+            return resolveQualified(module, type);
         }
-        var moduleType = moduleTypes.get(type.name());
-        if (moduleType != null) {
-            return moduleType;
-        }
-        var engineType = engineType(type.name());
-        if (engineType != null) {
-            return engineType;
+        var known = knownType(type.name());
+        if (known != null) {
+            return known;
         }
         var predeclared = PredeclaredNames.lookup(type.name());
         if (predeclared != null && !predeclared.available() && predeclared.kind() == NameKind.TYPE) {
             diagnostics.report(DiagnosticCode.NOT_SUPPORTED_YET, type.span(), type.name());
         } else {
-            diagnostics.report(DiagnosticCode.UNKNOWN_TYPE, type.span(), type.name());
+            reportUnknown(type);
         }
+        return BuiltinType.ERROR;
+    }
+
+    /// Returns the type `name` names among the built-in types, the module's, those its imports bind and the
+    /// engine's, looked up in that order (milestone 6 design 6.3); `null` if none.
+    private @Nullable Type knownType(String name) {
+        var builtin = BUILTIN_TYPES_BY_NAME.get(name);
+        if (builtin != null) {
+            return builtin;
+        }
+        var moduleType = moduleTypes.get(name);
+        if (moduleType != null) {
+            return moduleType;
+        }
+        var importedType = imports.importedType(name);
+        if (importedType != null) {
+            return importedType;
+        }
+        var publishedType = publishedNames.type(name);
+        return publishedType != null ? publishedType : engineType(name);
+    }
+
+    /// Reports the unknown type `type` (E0229), or, when a module of the batch being compiled publishes it but
+    /// this module does not import that module, E0310 (milestone 6 design 6.4).
+    private void reportUnknown(TypeSyntax.Named type) {
+        var publisher = globals.unorderedPublisher(type.name());
+        if (publisher == null) {
+            diagnostics.report(DiagnosticCode.UNKNOWN_TYPE, type.span(), type.name());
+        } else {
+            diagnostics.report(DiagnosticCode.PUBLISHED_IN_BATCH, type.span(), type.name(), publisher, publisher);
+        }
+    }
+
+    /// Resolves `module.name`, the type `type` names through the imported module bound as `module` (milestone 6
+    /// design 6.2); anything else is an unknown type.
+    private Type resolveQualified(String module, TypeSyntax.Named type) {
+        var resolved = imports.qualifiedType(module, type.name(), type.span());
+        if (resolved != null) {
+            return resolved;
+        }
+        diagnostics.report(DiagnosticCode.UNKNOWN_TYPE, type.span(), type.writtenName());
         return BuiltinType.ERROR;
     }
 

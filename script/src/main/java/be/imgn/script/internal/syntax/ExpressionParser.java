@@ -13,6 +13,8 @@ import be.imgn.script.internal.syntax.Expression.FloatLiteral;
 import be.imgn.script.internal.syntax.Expression.IndexExpression;
 import be.imgn.script.internal.syntax.Expression.IntegerLiteral;
 import be.imgn.script.internal.syntax.Expression.InterpolatedString;
+import be.imgn.script.internal.syntax.Expression.Lambda;
+import be.imgn.script.internal.syntax.Expression.LambdaParameter;
 import be.imgn.script.internal.syntax.Expression.ListLiteral;
 import be.imgn.script.internal.syntax.Expression.MapEntry;
 import be.imgn.script.internal.syntax.Expression.MapLiteral;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /// Parses expressions: precedence climbing for binary operators (`docs/language/16-grammar-summary.md` 16.1), then
 /// prefix operators, postfix calls and primaries.
@@ -461,6 +464,7 @@ final class ExpressionParser {
             case IF_KEYWORD -> statements.parseIf();
             case MATCH_KEYWORD -> statements.parseMatch();
             case NEW_KEYWORD -> parseNew();
+            case FN_KEYWORD -> statements.startsLambda() ? parseLambda() : reportExpectedExpression();
             case LEFT_BRACKET -> parseCollectionLiteral();
             default -> parseLiteral();
         };
@@ -529,6 +533,90 @@ final class ExpressionParser {
             } else if (kind == TokenKind.STRING_END) {
                 openStrings--;
             }
+        }
+    }
+
+    /// Parses a lambda (milestone 6 design 1.2), from its `fn`, which `(` follows: its parameters, an optional
+    /// `-> type`, then `=> expression`, whose expression extends as far to the right as possible, or a block. In
+    /// the head of an `if`, `while`, `for` or `match`, a `{` opens the statement's body, so a block body there
+    /// needs parentheses around the lambda (rule 4). The lambda is one level of nesting.
+    private Expression parseLambda() {
+        if (!tokens.enterNesting()) {
+            return reportNestedTooDeeply();
+        }
+        try {
+            var keyword = tokens.advance();
+            tokens.advance();
+            var parameters = parseLambdaParameters();
+            if (parameters == null) {
+                return new ErrorExpression(keyword.span().to(tokens.previous().span()));
+            }
+            TypeSyntax resultType = null;
+            if (tokens.at(TokenKind.ARROW)) {
+                tokens.advance();
+                resultType = statements.parseType();
+                if (resultType == null) {
+                    return new ErrorExpression(
+                            keyword.span().to(tokens.previous().span()));
+                }
+            }
+            return parseLambdaBody(keyword, parameters, resultType);
+        } finally {
+            tokens.exitNesting();
+        }
+    }
+
+    /// Parses the body of the lambda whose `fn` is `keyword`, after its header: `=> expression` or a block.
+    private Expression parseLambdaBody(
+            Token keyword, List<LambdaParameter> parameters, @Nullable TypeSyntax resultType) {
+        if (tokens.at(TokenKind.FAT_ARROW)) {
+            tokens.advance();
+            var body = parseBinary(LOWEST_PRECEDENCE);
+            return new Lambda(
+                    parameters, resultType, body, false, keyword.span().to(body.span()));
+        }
+        if (tokens.at(TokenKind.LEFT_BRACE) && !tokens.inCondition()) {
+            var body = parseBlockExpression();
+            return new Lambda(parameters, resultType, body, true, keyword.span().to(body.span()));
+        }
+        tokens.report(
+                DiagnosticCode.EXPECTED_TOKEN,
+                tokens.current().span(),
+                tokens.inCondition() ? "'=>'" : "'=>' or '{'",
+                tokens.current().describe());
+        return new ErrorExpression(keyword.span().to(tokens.previous().span()));
+    }
+
+    /// Parses the parameters of a lambda, after its `(`, and its `)`: names, each with an optional `: type`,
+    /// separated by `,`, with an optional trailing comma. Returns `null` after a syntax error.
+    @Nullable
+    List<LambdaParameter> parseLambdaParameters() {
+        var parameters = new ArrayList<LambdaParameter>();
+        var wasInCondition = tokens.setInCondition(false);
+        try {
+            while (!tokens.at(TokenKind.RIGHT_PARENTHESIS)) {
+                var name = tokens.expect(TokenKind.IDENTIFIER);
+                if (name.kind() != TokenKind.IDENTIFIER) {
+                    return null;
+                }
+                TypeSyntax type = null;
+                if (tokens.at(TokenKind.COLON)) {
+                    tokens.advance();
+                    type = statements.parseType();
+                    if (type == null) {
+                        return null;
+                    }
+                }
+                parameters.add(new LambdaParameter(name.text(), name.span(), type));
+                if (!tokens.at(TokenKind.COMMA)) {
+                    break;
+                }
+                tokens.advance();
+            }
+            var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
+            return closing.kind() == TokenKind.RIGHT_PARENTHESIS ? parameters : null;
+        } finally {
+            tokens.setInCondition(wasInCondition);
         }
     }
 

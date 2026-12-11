@@ -1,0 +1,4 @@
+// A lambda called where it is written in a snippet is direct: a method of the snippet's class, which runs.
+// snippet: i32
+let k = 3;
+(fn(x: i32) => x + k)(1) // expect: 4

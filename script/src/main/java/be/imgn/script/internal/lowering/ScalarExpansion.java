@@ -16,12 +16,14 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.FieldPlace;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.JavaTypes;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.Operands;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.StructType;
@@ -218,6 +220,20 @@ final class ScalarExpansion {
                 new BoundExpression.Call(call.function(), arguments.scalars(), call.span()), call.span());
     }
 
+    /// Lowers a call through a function value (milestone 6 design 2.3) whose result is a scalar: its callee,
+    /// then its arguments, each compound one as its scalars, after rule 1. The operation frame that [Lowerer]
+    /// opens for every invocation with a counted operand protects the callee as F6 says.
+    BoundExpression lowerValueCall(BoundExpression.ValueCall call) {
+        if (Layouts.isCompound(call.type())) {
+            throw notScalar(call);
+        }
+        var operands = valueCallOperands(call);
+        if (!operands.completes()) {
+            return operands.neverValue(call.type(), call.span());
+        }
+        return operands.around(valueCallOf(call, operands.scalars()), call.span());
+    }
+
     /// Lowers `call`, an operation that calls an operator definition (milestone 4 design 5) and gives a scalar: the
     /// call of the operator's function, its value negated when `negated`. When `swapped`, the call takes the
     /// operands as `(right, left)`: their scalars are first gathered in source order, each that is not pure stored
@@ -289,7 +305,7 @@ final class ScalarExpansion {
             case BoundExpression.VariantConstruction construction -> expandVariantConstruction(construction);
             case BoundExpression.CompoundConstant constant -> Expansion.of(constantScalars(constant));
             case BoundExpression.FieldRead read -> expandFieldRead(read);
-            case BoundExpression.Call call -> expandFramedCall(call);
+            case BoundExpression.Call _, BoundExpression.ValueCall _ -> expandScriptCall(compound);
             case BoundExpression.CollectionExpression collection ->
                 lowerer.collections().expand(collection);
             case BoundExpression.BlockValue block -> resultLocals.expandBlock(block);
@@ -321,7 +337,7 @@ final class ScalarExpansion {
         return switch (read) {
             case BoundExpression.LocalRead local
             when Aliases.isAliasRead(local) -> lowerer.collections().aliases().readsOf(local);
-            case BoundExpression.LocalRead local -> readsOf(scalarsOf(local.variable()), local.span());
+            case BoundExpression.LocalRead local -> checkedReadsOf(scalarsOf(local.variable()), local.span());
             case BoundExpression.ModuleVariableRead variable ->
                 moduleVariables.readsOf(variable.variable(), variable.span());
             case BoundExpression.GlobalVariableRead global ->
@@ -492,7 +508,7 @@ final class ScalarExpansion {
     /// assignment, which reads every scalar before it writes any. A value holding collections is owned, and the
     /// collections the places held are released after the store (milestone 5 design 2.6, R2).
     List<BoundStatement> assignWhole(List<ScalarPlace> targets, BoundExpression value, SourceSpan span) {
-        if (lowerer.ownership().holdsCollection(value.type())) {
+        if (layouts.holdsCounted(value.type())) {
             return lowerer.ownership().replace(targets, value, span);
         }
         var expansion = expand(value);
@@ -506,7 +522,7 @@ final class ScalarExpansion {
     /// Stores the compound `value` in the scalar places `targets`, which hold no counted reference yet: as
     /// [#assignWhole], but with nothing to release.
     List<BoundStatement> initialiseWhole(List<ScalarPlace> targets, BoundExpression value, SourceSpan span) {
-        if (lowerer.ownership().holdsCollection(value.type())) {
+        if (layouts.holdsCounted(value.type())) {
             return lowerer.ownership().initialise(targets, value, span);
         }
         return assignWhole(targets, value, span);
@@ -527,7 +543,7 @@ final class ScalarExpansion {
     private List<BoundStatement> lowerDeclaration(BoundStatement.VariableDeclaration declaration) {
         var initializer = declaration.initializer();
         var ownership = lowerer.ownership();
-        var counted = ownership.holdsCollection(initializer.type());
+        var counted = layouts.holdsCounted(initializer.type());
         var value = counted ? ownership.owned(initializer) : expand(initializer);
         var statements = new ArrayList<>(value.prelude());
         if (value.completes()) {
@@ -597,7 +613,7 @@ final class ScalarExpansion {
     /// its counted locals, which the return's exit releases (milestone 5 design 2.6).
     private Expansion returnedValue(BoundExpression value) {
         var ownership = lowerer.ownership();
-        if (!ownership.holdsCollection(value.type())) {
+        if (!layouts.holdsCounted(value.type())) {
             return expand(value);
         }
         return CompoundOwnership.movedOut(ownership.owned(value), value.span());
@@ -619,7 +635,7 @@ final class ScalarExpansion {
             type = field.type();
         }
         var targets = rootPlacesOf(place.root()).subList(offset, offset + scalarCount(type));
-        if (Layouts.isCompound(type) || type instanceof CollectionType) {
+        if (Layouts.isCompound(type) || type instanceof CountedType) {
             return assignWhole(targets, store.value(), store.span());
         }
         var value = lowerer.lowerExpression(store.value());
@@ -692,6 +708,60 @@ final class ScalarExpansion {
     /// assignment is E0286, and a change of its elements resolves it with a loan check (milestone 5 design 6.3).
     private static IllegalStateException neverReplaced(FieldPlace.PlaceRoot.HostArrayRoot root) {
         return new IllegalStateException("a host array is never replaced: " + root.path());
+    }
+
+    /// A call of a function of the module, or through a function value, returning a compound value.
+    private Expansion expandScriptCall(BoundExpression call) {
+        return switch (call) {
+            case BoundExpression.Call direct -> expandFramedCall(direct);
+            case BoundExpression.ValueCall throughValue -> expandValueCallOrDirect(throughValue);
+            default -> throw new IllegalArgumentException("not a call of a script function: " + call);
+        };
+    }
+
+    /// A call through a function value returning a compound value, or the call of a direct lambda
+    /// (milestone 6 design 2.2).
+    private Expansion expandValueCallOrDirect(BoundExpression.ValueCall call) {
+        var direct = lowerer.lambdas().directCall(call);
+        return direct != null ? expand(direct) : expandFramedValueCall(call);
+    }
+
+    /// A call through a function value returning a compound value, in an operation frame of its own, since its
+    /// callee is counted (milestone 6 design F6).
+    private Expansion expandFramedValueCall(BoundExpression.ValueCall call) {
+        var frames = lowerer.collections().frames();
+        var frame = frames.openOperation(Operands.of(call), true, call.span());
+        return frames.closeExpansion(frame, expandValueCall(call));
+    }
+
+    /// A call through a function value returning a compound value: its callee and arguments after rule 1, then
+    /// the call, whose scalars come back through the return registers (rule 6), its counted ones owned.
+    private Expansion expandValueCall(BoundExpression.ValueCall call) {
+        var operands = valueCallOperands(call);
+        if (!operands.completes()) {
+            return operands;
+        }
+        var lowered = valueCallOf(call, operands.scalars());
+        var result = RegisterTransfers.callResult(operands.prelude(), lowered, layouts.layoutOf(call.type()));
+        return lowerer.ownership().adoptResult(result, call.type());
+    }
+
+    /// Returns the callee of `call`, then its arguments, taken apart: each compound argument as its scalars,
+    /// after rule 1.
+    private Expansion valueCallOperands(BoundExpression.ValueCall call) {
+        var operands = new ScalarOperands();
+        addOperand(operands, call.callee(), call.functionType());
+        var parameterTypes = call.functionType().parameterTypes();
+        for (var index = 0; index < parameterTypes.size(); index++) {
+            addOperand(operands, call.arguments().get(index), parameterTypes.get(index));
+        }
+        return operands.toExpansion();
+    }
+
+    /// Returns the call `call` makes with `scalars`, its lowered callee then the scalars of its arguments.
+    private static BoundExpression.ValueCall valueCallOf(
+            BoundExpression.ValueCall call, List<BoundExpression> scalars) {
+        return new BoundExpression.ValueCall(scalars.getFirst(), scalars.subList(1, scalars.size()), call.span());
     }
 
     /// A call of a function returning a compound value, in an operation frame of its own when it takes collections
@@ -859,7 +929,7 @@ final class ScalarExpansion {
         if (equality.left().type() instanceof CollectionType) {
             return lowerer.collections().helperCalls().equality(equality);
         }
-        if (!lowerer.ownership().holdsCollection(equality.left().type())) {
+        if (!layouts.holdsCounted(equality.left().type())) {
             return lowerScalarEquality(equality);
         }
         var frames = lowerer.collections().frames();
@@ -885,7 +955,7 @@ final class ScalarExpansion {
         var pairs = new ScalarPairs(scalarTypes, expansion.scalars(), span);
         var variants = layouts.layoutOf(type).variants();
         BoundExpression result;
-        if (lowerer.ownership().holdsCollection(type)) {
+        if (layouts.holdsCounted(type)) {
             result = pairs.typedEqual(type, layouts);
         } else {
             result = variants.isEmpty() ? pairs.allEqual(allSlots(scalarTypes.size())) : pairs.sumEqual(variants);
@@ -918,7 +988,7 @@ final class ScalarExpansion {
     /// collections owned, each borrowed collection retained at its read, so that later initialisers cannot change
     /// it (milestone 5 design 2.6, constructions).
     private void addFieldValue(ScalarOperands operands, BoundExpression value, Type type) {
-        if (lowerer.ownership().holdsCollection(type)) {
+        if (layouts.holdsCounted(type)) {
             operands.add(lowerer.ownership().owned(value), scalarTypesOf(type));
         } else {
             addOperand(operands, value, type);
@@ -939,6 +1009,16 @@ final class ScalarExpansion {
         var made = List.copyOf(scalars);
         scalarLocals.put(compound, made);
         return made;
+    }
+
+    /// Returns the reads of `locals`, the scalar locals of a compound local, each read of a counted capture scalar
+    /// of the lambda being lowered preceded by the borrow checker's check (plan refinement 10).
+    private List<BoundExpression> checkedReadsOf(List<LocalVariable> locals, SourceSpan span) {
+        var reads = new ArrayList<BoundExpression>();
+        for (var read : readsOf(locals, span)) {
+            reads.add(lowerer.lambdas().checked(read));
+        }
+        return reads;
     }
 
     private static List<BoundExpression> readsOf(List<LocalVariable> locals, SourceSpan span) {

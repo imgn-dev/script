@@ -1,0 +1,12 @@
+// A predicate that writes the searched list through its module variable, or changes its length: the list is
+// copied first, and the search goes on over the value it had when it began.
+// setup: function check as invariants.check
+var list = [1, 2, 3];
+print(match list.indexWhere(fn(x) => {
+    list[2] = 0;
+    list.add(x);
+    x == 3
+}) { Some(i) => i, None => -1 }); // expect: 2
+print(list.length); // expect: 6
+print(list[2]); // expect: 0
+invariants.check();

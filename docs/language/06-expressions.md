@@ -82,8 +82,8 @@ bits, so `1 << 33` is `2`. `>>` is arithmetic, `>>>` logical.
   that contain them.
 
 For the places where a total order or an equivalence relation is needed, NaN is handled differently, as the
-**identity rule**: map keys (M5, 9.1), `match` literal patterns (8.2) and sorting (M6) treat all NaN values as one
-value equal to itself, and distinguish `-0.0` from `0.0`; sorting will put `-0.0` before `0.0` and NaN after positive
+**identity rule**: map keys (M5, 9.1), `match` literal patterns (8.2) and *(M6)* sorting (9.3) treat all NaN values as
+one value equal to itself, and distinguish `-0.0` from `0.0`; sorting puts `-0.0` before `0.0` and NaN after positive
 infinity, the order of Java's `Float.compare`.
 
 ### 6.4 Logic *(M0)*
@@ -181,7 +181,9 @@ evaluation order of every expression is left to right.
 and numbers (14.2), those of the namespaces `math`, `random` and the global scope's, and the visible members of the
 declared Java classes (10.3). *(M4)* So are the fields and methods of structs (5.4), the methods of sum types (5.5), the
 members of the vector types (14.4), and `i32.parse` and `f32.parse` (6.8). *(M5)* So are the members of arrays, lists
-and maps (9.3), and `Array.filled` and `List.filled` (9.2). A struct is built with `Point { x: 1, y: 2 }`, a vector also
+and maps (9.3), and `Array.filled` and `List.filled` (9.2). *(M6)* So are the exports of imported modules (11.3), the
+functions modules publish into the global scope (11.1), and any expression of a function type (6.11): `f(x)`,
+`handlers[i](x)`, `self.onDone()`, `make()(x)`. A struct is built with `Point { x: 1, y: 2 }`, a vector also
 with `vec3(x, y, z)`, and a variant with `Outcome.Hit { ... }`, `Outcome.Heal(5)` or `Outcome.Miss` (5.5). *(M5)* Reads
 of collections follow the same order: `ys[f()]`, `m.get(k())` and `c.contains(x)` read the collection first, then the
 index, key or argument, so `ys[f()]` reads the value `ys` had before `f` ran, even when `f` changes it. Only the places
@@ -252,25 +254,133 @@ lies on one line (3.3).
   has a text form when every element type (keys and values for maps) has one, so a `List<Option<i32>>` has none.
 
 *(M4)* Other structs and sum types, `Option`, `Result` and `()` have no text form: `print(Some(1))` is a compile
-error. A struct or sum type holding a collection has a text form only through its own `toString`.
+error. A struct or sum type holding a collection has a text form only through its own `toString`. *(M6)* Function values
+and subscriptions have no text form, and neither has a collection holding one.
 *(M3)* Java references have no text form, nullable or not, and neither has a `string?`: they cannot be printed,
 interpolated or converted with `string(...)`. A Java object's `toString()` is not visible unless its class redeclares
 it, and its result could depend on identity hash codes. A host that wants a text form exposes a method that returns a
 `String`.
 
-### 6.11 Lambdas *(M6)*
+### 6.11 Lambdas and function values *(M6)*
 
 ```
-lambda = "fn" , "(" , [ lambda-parameters ] , ")" , [ "->" , type ] , ( "=>" , expression | block ) ;
+lambda           = "fn" , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
+                   [ "->" , type ] , ( "=>" , expression | block ) ;
+lambda-parameter = identifier , [ ":" , type ] ;
 ```
 
-`fn(x: i32) -> i32 { return x * 2; }`, or with an expression body, `fn(x: i32) => x * 2`. Parameter types may be omitted
-when the expected function type gives them: `particles.removeWhere(fn(p) => p.life <= 0.0)`, which M6 brings with
-sorting and searching (9.9): each of these collection operations will be compiled as a loop over the element layout,
-with the lambda inlined, so it neither boxes elements nor allocates a closure. A lambda captures the variables it uses
-**by value** at the moment it is created; it cannot assign to them. A lambda that does not outlive the expression that
-creates it (an argument to a built-in collection operation, or to a function that
-only calls it) does not allocate: the compiler inlines it or passes its captures as arguments ([design 5.12](../design/05-12-function-values-events-coroutines.md)).
+A **lambda** is an anonymous function, a value of a function type (4.1):
+
+```
+let double = fn(x: i32) => x * 2;                     // fn(i32) -> i32
+let isBig: fn(i32) -> bool = fn(x) => x > 10;         // the parameter type from the expected type
+let report = fn(name: string, hp: i32) {
+    print("${name}: ${hp}");
+};                                                     // fn(string, i32)
+enemies.removeWhere(fn(e) => e.hp <= 0);
+```
+
+**Parameter types** are written, or taken from the **expected function type**: the type expected where the lambda
+stands, in the positions of 5.6 and 9.2 (a variable with a written type, an argument of a script function, method or
+operator, of a collection member (9.3), of `subscribe` (12) or of a Java parameter whose type is a functional interface
+(10.11), a returned value, a field's value, an element of a collection literal with an expected type, an assigned
+value), and the right operand of an operator the left operand's type defines with a function parameter. A written type
+must equal the expected one. A lambda without written types and without an expected type is a compile error (`the
+parameter types of this lambda cannot be inferred; write them, as in 'fn(x: i32) => ...'`), and so is one whose
+parameter count differs from the expected type's (`this lambda takes 1 parameter, but 'fn(i32, i32) -> bool' takes
+2`).
+
+**Result.** With `-> R`, an expression body must be assignable to `R`, and a block body must return an `R` on every
+path (5.3). Without it, the result is the expected function type's when there is one; otherwise an expression body's
+type, or none when the expression has no value (`fn(e: Enemy) => log(e)`), and a block body has none.
+
+**Body.** A block body is a function body: `return` returns from the lambda, and `break` and `continue` cannot leave
+it. An expression body extends as far to the right as it can, like a `match` arm's: `fn(x: i32) => x == 1 || x == 2` is
+one lambda, and `fn(x: i32) => fn(y: i32) => x + y` returns a lambda. To call a lambda where it is written,
+parenthesise it: `(fn(x: i32) => x * 3)(3)`. A lambda is a primary expression, so it follows the head-expression rule
+of 16 (a block body in the head of `if`, `while`, `for` or `match` needs parentheses or an argument list around it). A
+statement that starts with `fn(` is an expression statement, and a lambda alone is unused (`expression result is
+unused`); `fn name(` in a block is still a function declaration, which only the top level allows.
+
+**Captures.** A lambda **captures** the locals its body names that are declared outside it: local variables,
+parameters, `self`, loop variables, pattern bindings, `for var` variables, and the parameters and captures of the
+lambdas around it. It captures **by value**: when the lambda expression is evaluated, the current value of each
+captured local is copied into the function value. What is done to the local afterwards does not reach the function,
+and the function cannot change the local:
+
+```
+fn example() {
+    var count = 3;
+    let show = fn() => print(count);    // warning: 'count' is captured by value here and changed afterwards; ...
+    count = 4;
+    show();                              // 3
+}
+```
+
+- A captured name is immutable in the body: assigning it, calling a changing method on it or iterating it with `for
+  var` is a compile error (`cannot assign to 'count' because it is captured by value`). A captured `for var` variable
+  is a copy of its element at that moment.
+- Module variables, the exported variables of imported modules, global variables and host arrays are not captured: a
+  lambda reads and writes them as they are when it runs, as a function of the module does. Constants are folded.
+- Loop variables are fresh in each iteration, so `for i in 0..3 { actions.add(fn() => print(i)); }` captures 0, 1 and
+  2.
+- **Warning W0008** marks a captured `var` local changed where the change can run after the lambda is created:
+  lexically after it, or anywhere in a loop that encloses both and lies in the local's scope. A change is an
+  assignment, a changing method, a write of a field or element of it, or a `for var` over it.
+- A captured collection is a value like any other: the lambda holds it as it was, sharing its storage until one side
+  changes it (9.5).
+
+**Named functions as values.** The functions a module declares are values of their type: `let f = square;`,
+`enemies.removeWhere(isDead)`, `handlers.add(onDeath)`. So are the exported functions of imported modules
+(`combat.applyDamage`, or the name `from` imports) and the functions modules publish into the global scope (11.1).
+Taken through a module's own name or an import, the value runs that module's function. Taken through a global path,
+it runs whatever the path names when it is called, so after the host lets another module replace the function
+(11.1), `spawnWave(3)` and a value `f` taken as `let f = spawnWave;` both run the replacement. Methods and operators
+of structs and sum types, host functions, the built-in functions (`print`, `math.*`, `random.*`, the conversions,
+`i32.parse`, `f32.parse`) and the methods of Java classes are not values (`'dice.roll' is a function and must be
+called; to use it as a value, wrap it in a lambda`); a lambda that wraps one costs nothing when it captures nothing.
+
+**Calls through function values.** Any expression of a function type can be called: `f(x)`, `handlers[i](x)`,
+`self.onDone()` for a field of a function type, `make()(x)`. The callee is evaluated first, then the arguments left to
+right, each assignable to its parameter's type (4.4), then the call is made. The call of a function value without a
+result is a statement only. A call through a value can run any script code, so every rule about calls applies to it, as
+to the call of a function by name (9.6).
+
+**Frames and identity.** A trap inside a lambda shows a frame named after the function the lambda is written in,
+followed by `.<lambda>`, at the lambda's line: `update.<lambda>`, `update.<lambda>.<lambda>`, `<module
+initialiser>.<lambda>`, `Money.dollars.<lambda>`, `on entityHit.<lambda>`. Every function value has a stable
+**identity**, which saving (M7) binds by: a named function's module and name; a lambda's module, its enclosing
+function, its position among the lambdas written in that function, and a fingerprint of its parameter types,
+captures and body ([design 5.12](../design/05-12-function-values-events-coroutines.md)).
+
+**Snippets.** A lambda written in a snippet must be called where it is written, bound to a `let` that is only called,
+or passed to a collection member (9.3); any other is a compile error (`a lambda written in a snippet must be called
+or passed to a collection member where it is written`), since a snippet's code is not kept for the life of the values
+it would make (11.2).
+
+**What allocates.** A function value that never leaves the code that creates it is not allocated:
+
+| Form                                                      | At run time                                  | Allocates |
+|-----------------------------------------------------------|----------------------------------------------|-----------|
+| a named function, a lambda that captures nothing          | one value per installed module, made once    | no        |
+| a lambda passed directly to a collection member (9.3)     | inlined into the member's loop: no value     | no        |
+| a lambda called where it is written, or bound to a `let`  | a method call, its captures as arguments     | no        |
+| that is only called                                       |                                              |           |
+| a capturing lambda passed directly to a script function   | a value lent to the call, reused afterwards  | no        |
+| any other lambda that captures                            | a new value                                  | yes       |
+
+A lambda passed to a script function stays unallocated while the callee only calls it or passes it on to further
+calls; a callee that keeps it (stores it, returns it, captures it in a lambda that allocates, subscribes it or gives it
+to Java) copies it at that point, so a callee that stores it in a loop (`for i in 0..n { list.add(f); }`) makes one
+copy per store, where a lambda allocated by the caller would have cost one. A lambda passed to a host function or a
+Java method is converted (10.11).
+
+**Speed.** A call through a function value is a call the JVM does not inline into its caller: the milestone 6
+benchmarks measure 4 to 5 ns per call, about a Java interface call with several targets, against a fraction of a
+nanosecond for a Java lambda the JVM inlines. So a helper that calls a lambda for each of 1,000 list elements took 6.5
+times as long as the same Java code ([benchmarks](../milestones/06-modules-functions-events/benchmarks.md)). A lambda
+passed directly to a collection member is inlined into its loop and pays no such call; a function called by its name
+is an ordinary call.
 
 ### 6.12 Java objects *(M3)*
 

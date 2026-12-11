@@ -11,9 +11,10 @@ import java.util.Optional;
 /// `Engine.compileSnippet`. Thread-safe.
 ///
 /// It holds only what compilation produced (class bytes, linkage list, dependencies and warnings), never a VM's
-/// objects, so an entry is valid for a VM when each of its dependencies has the same signature there. Different VMs
-/// may give a name different types, so a key keeps up to [#MAXIMUM_VARIANTS] variants, the oldest replaced first.
-/// Beyond its capacity, the least recently used keys are dropped.
+/// objects, so an entry is valid for a VM when each of its dependencies has the same signature there, or, for a
+/// module's publication, the same fingerprint (milestone 6 design 6.8). Different VMs may give a name different
+/// types, so a key keeps up to [#MAXIMUM_VARIANTS] variants, the oldest replaced first. Beyond its capacity,
+/// the least recently used keys are dropped.
 public final class EngineSnippetCache {
 
     /// The most variants a key keeps.
@@ -70,9 +71,17 @@ public final class EngineSnippetCache {
         return List.copyOf(variantsByKey.keySet());
     }
 
-    /// Returns whether each of `dependencies` has a definition with its signature in `definitions` (design 7.3).
+    /// Returns whether each of `dependencies` has a definition with its signature in `definitions` (design
+    /// 7.3), or, for a module's publication, a publication with its fingerprint (milestone 6 design 6.8).
     public static boolean isCurrent(List<Dependency> dependencies, GlobalScope definitions) {
         for (var dependency : dependencies) {
+            var publication = dependency.publication();
+            if (publication != null) {
+                if (PublicationUses.differenceFrom(publication, definitions, "snippet") != null) {
+                    return false;
+                }
+                continue;
+            }
             var current = definitions.lookup(dependency.path());
             if (current == null || !current.signature().equals(dependency.signature())) {
                 return false;

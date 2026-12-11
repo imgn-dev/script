@@ -1,0 +1,6 @@
+// The permission names one module: another module that publishes the path gets E0306.
+// setup: function rollDie as roll
+// setup: permit replacement roll by loadedDice
+export global fn roll(sides: i32) -> i32 { // expect error E0306: 'roll' is already defined in the global scope by the host; a module cannot replace another's definition unless the host permits it
+    return sides;
+}

@@ -2,9 +2,9 @@
 
 Every compile error and warning the compiler reports. Codes are stable: a code is never reused for another problem.
 Messages are meant for people and may be reworded. Errors are `E` followed by four digits, warnings `W`: `E00xx` for
-lexical errors, `E01xx` for syntax errors, `E02xx` for semantic errors. Each code has at least one test in the script
-test suite (`script/src/test/scripts/`), and `ScriptSuiteCoverageTest` checks that this page and the suite list every
-code.
+lexical errors, `E01xx` for syntax errors, `E02xx` for semantic errors, `E03xx` for errors about modules, the global
+scope and events. Each code has at least one test in the script test suite (`script/src/test/scripts/`), and
+`ScriptSuiteCoverageTest` checks that this page and the suite list every code.
 
 A diagnostic is shown on one line as `source:line:column: error CODE: message` (`Diagnostic.toString()`), or in a
 terminal with the source line and carets under the problem (`Diagnostic.render()`, [design 3.6](design/03-06-diagnostics.md)). The diagnostics of a
@@ -125,7 +125,16 @@ f() = 2;
 
 ### E0108
 
-`only functions can be exported`: `export` before anything but `fn`.
+`only declarations of functions, types, constants and variables can be exported`: `export` at the top level of a
+module before anything but `fn`, `struct`, `enum`, `const`, `let` or `var` (`let _` declares nothing), such as an
+`import`, an `on` handler or a statement, or `export` inside a block or a snippet, where nothing is exported. Only the
+`export` is wrong: what follows it is checked as without it. `export global` before such an item is reported and
+skipped as a whole.
+
+```
+var speed = 1;
+export speed = 2;
+```
 
 ### E0109
 
@@ -215,6 +224,30 @@ reported and left out.
 let stock = ["sword": 1, 2];
 ```
 
+### E0117
+
+`imports must come before every other item of a module`: every `import` and `from ... import` comes before the
+module's declarations and statements, and an import never stands in a block or a snippet, whose scope is the global
+scope. A misplaced import at the top level still binds its names, so that their uses report nothing more.
+
+```
+let x = 1;
+import combat;
+```
+
+### E0118
+
+`event handlers can only be declared at the top level of a module`: a declared handler `on path(...) { ... }` stands
+at the top level of a module, where installation registers it
+([design 9.2 of milestone 6](milestones/06-modules-functions-events/design.md)), never in a block, a function's body
+or a snippet. The misplaced handler is skipped up to its closing brace.
+
+```
+fn setup() {
+    on tick(dt) { }
+}
+```
+
 ## Semantic errors
 
 ### E0201
@@ -233,10 +266,11 @@ and `!=` compare two values of one type, and the other operators apply only as t
 (operator definitions): `money * money` without a definition of `*` for two `Money` values is this error. Two
 collections of one type compare with `==` and `!=` element by element, as do structs and sum types holding them, but
 only when every element type has `==`: `[a] == [b]` on opaque Java values, `[1] == [1.0]`, a `List<i32>` compared
-with an `Array<i32>`, and `list < other` are this error. A compound
-assignment `a op= b` is also this error when the operator's result does not have `a`'s type. So is a range pattern
-whose bounds have different types, or are not `i32`, `f32` or `string`: `operator '..' cannot be applied to 'i32' and
-'f32'` (`'..='` for an inclusive range).
+with an `Array<i32>`, and `list < other` are this error. A function value and a `Subscription` have no `==`, so
+neither have the collections, structs and sum types holding one (`[s] == [s]`). A compound assignment `a op= b` is
+also this error when the operator's result does not have `a`'s type. So is a range pattern whose bounds have different
+types, or are not `i32`, `f32` or `string`: `operator '..' cannot be applied to 'i32' and 'f32'` (`'..='` for an
+inclusive range).
 
 ### E0203
 
@@ -257,7 +291,7 @@ no text form either (`cannot print a value of type 'Hero?'`), nor have `Option` 
 type has a text form only when it declares `fn toString(self) -> string`, which `print` calls. A collection has a
 text form when each of its element types has one, `string?` included (a `null` element is written `null`): a
 `List<Option<i32>>`, a map whose keys are a struct without `toString`, and an `Array<Hero>` are this error, and so is
-a struct holding a collection that declares no `toString`.
+a struct holding a collection that declares no `toString`. A function value and a `Subscription` have no text form.
 
 ```
 print(print(1));
@@ -278,10 +312,14 @@ match ready { true => 1 + 2, false => 0 }
 
 ### E0207
 
-`'tick' is a function and must be called`: a function used as a value: a module's, a host function (named by its
-path, `'dice.roll' is a function and must be called`), a built-in one such as `print`, or a method of a declared
-Java class (`'Counter.startingAt'` for a static one) or of a struct (`money.dollars`). Function values come in a
-later milestone.
+`'print' is a function and must be called`: a function that is not a value used as one: a built-in one such as
+`print`, a host function (named by its path, `'dice.roll' is a function and must be called`), or a method of a
+declared Java class (`'Counter.startingAt'` for a static one) or of a struct (`money.dollars`). A function the module
+declares is a value of its function type (`let f = tick;`, `handlers.add(onDeath)`), and so are a constant of
+function type and a function another module published (`let f = spawnWave;`). A host function stays no value even
+after a module replaced it with the host's permission. A `Subscription`'s `cancel` is a method, called as
+`s.cancel()`: `let stop = s.cancel;` is this error. The message ends with a hint, `; to use it as a value, wrap it in a
+lambda`: `fn(x: f32) => math.sqrt(x)` is a value that calls the function.
 
 ### E0208
 
@@ -367,7 +405,9 @@ read-only, writable fields of declared Java classes and the fields of a struct h
 message says what the name is: a `let` variable, a parameter, a loop variable, a constant (a script's, a global one,
 or a built-in one such as `math.pi`), a function, a struct, a declared Java class, or a method of one; for a `final`
 Java field, it says so, naming the field with the type of its receiver: `cannot assign to 'Counter.LIMIT' because it
-is final`. The variable an `if let` pattern binds is immutable, and is named as a `let` variable.
+is final`. The variable an `if let` pattern binds is immutable, and is named as a `let` variable. In a lambda's body,
+a local the lambda captures is immutable too: `cannot assign to 'count' because it is captured by value`, and so
+for a changing method (`cannot change 'xs' ...`) or a `for var` over it.
 
 A field of a struct, at any depth, is assigned only when the struct is held in a `var` local or a module `var`; the
 message names the whole place and its variable: `cannot assign to 'p.x' because 'p' is a 'let' variable`, or `...
@@ -437,6 +477,10 @@ field of a struct constant is a constant expression on its own when its type is 
 The default of a struct's field is a constant expression too, or `null` for a nullable field: `the default of field
 'Spawn.count' is not a constant expression`. It may use every constant of the module, wherever it is declared.
 
+A constant of function type holds a function the module declares (`const pick: fn(i32) -> i32 = square;`), another
+constant of function type, or a struct constant whose function fields are such; any other initialiser of function
+type is not constant, such as a call returning a function or a variable of function type.
+
 The empty collection literal `[]` is a constant expression; a list literal with elements is not, nor is
 `List.filled(n, v)` or `Array.filled(n, v)`, and the message says so: `the initialiser of constant 'SOME' is not a
 constant expression: collection literals with elements are not constant`.
@@ -494,8 +538,12 @@ value of a sum type has no fields to read: `outcome.damage` is `'Outcome' has no
 Milestone 5 adds the members of collections ([language 9.3](language/09-collections.md)): `length` and `get` on all
 three, `toList` on arrays, `toArray`, `add`, `insert`, `removeAt`, `swapRemove`, `removeLast` and `clear` on lists, and
 `contains`, `remove` and `clear` on maps; an array has none of the methods that change a length (`'Array<i32>' has no
-member 'add'`), and a map has no `add` (`m[k] = v` inserts). `removeWhere` and `sort`, which take functions, are not
-members of M5: `'List<i32>' has no member 'sort'`.
+member 'add'`), and a map has no `add` (`m[k] = v` inserts). Milestone 6 adds the members that take a function
+([language 9.9](language/09-collections.md)): `indexWhere`, `find`, `any`, `sort`, `sortDescending`, `sortBy` and
+`sortByDescending` on arrays and lists, and `removeWhere` on lists only, since it changes the length: `'Array<i32>' has
+no member 'removeWhere'`. Maps have none of them. An event's members are `raise` and `subscribe` ([design 9.3 and 9.4
+of milestone 6](milestones/06-modules-functions-events/design.md)): `'events.tick' has no member 'fire'`. A
+`Subscription`'s one member is `cancel()`: `'Subscription' has no member 'pause'`.
 
 ### E0231
 
@@ -503,7 +551,10 @@ members of M5: `'List<i32>' has no member 'sort'`.
 is named by its path: `'character.current' is a namespace, not a value`. A declared Java class is not a value either:
 `'Monster' is a class, not a value`. Nor is a struct of the module: `'Point' is a struct, not a value`, a sum type:
 `'Outcome' is an enum, not a value`, nor one of their methods named through them: `'Money.dollars' is a method, not a
-value` (a method is called on a value: `money.dollars()`).
+value` (a method is called on a value: `money.dollars()`). Nor is a module an import binds: `'combat' is a module, not a
+value` (its exports are reached through it: `combat.lastHit`). Nor is anything under `events`: `'events' is a
+namespace, not a value`, `'events.tick' is an event, not a value` (an event is raised: `events.tick.raise(0.5)`),
+and `'events.tick.raise' is a method, not a value` (`subscribe` too).
 
 ### E0232
 
@@ -525,6 +576,13 @@ may divide by zero.
 `function 'wide' needs 256 parameter slots, the limit is 255`: the JVM's limit on a method's parameters. A parameter
 takes one slot per value of its type: one for `i32` or a Java class, and one per value a struct holds.
 
+What another module or the host calls has a lower limit, which the message names:
+`function 'wide' needs 252 parameter slots, the limit is 251 for an exported function`, since the host calls an
+exported function, a published one included, through a host entry whose handlers take four slots of a call with a
+result; and `function 'Pair.wide' needs 254 parameter slots, the limit is 253 for a method of an exported type`, since
+an importer calls a method through a call site that passes the method handle too. A function value is limited the
+same way, by E0258.
+
 ### E0235
 
 `constant expressions are too large in total; the limit is 1048576 bytes`: folding constants may build and compare at
@@ -542,8 +600,8 @@ this error appears where its place sorts. Fix the errors shown and compile again
 
 ### E0237
 
-`'events' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later milestone
-(`Subscription`, `Coroutine`, `events`).
+`'Coroutine' is a built-in name that is not supported yet`: a predeclared name whose feature comes in a later
+milestone (`Coroutine`).
 
 ### E0238
 
@@ -568,12 +626,18 @@ overloads.pick(1);
 uses (reads or assigns) a module variable, directly or through the functions it calls, before the variable's
 declaration has run. A variable's own initialiser runs before its declaration. The check is conservative: a call on a
 path that never runs still counts. Declare the variable before the call. Each call is reported once per variable, in
-declaration order.
+declaration order. Taking a function as a value counts as calling it, since the value may be called at any time:
+`let f = total;` in top-level code before `var score = 3;` is reported `(through the call of 'total')` too.
 
 ### E0240
 
 `cannot assign to 'character.current.level' because it is read-only`: the host defined this global variable as
 read-only (`Vm.defineReadOnlyVariable`), so scripts can read it but not assign it; the host sets it.
+A variable another module exports is read-only in the modules that import it, which can read it but never assign it,
+change its collection or its fields, or iterate it with `for var`: `cannot assign to 'combat.lastHit' because it
+belongs to module 'combat'`; only its own module changes it, which its exported functions may do. The same holds for
+a variable another module published with `export global var`, in modules and snippets: `cannot assign to 'waveNumber'
+because it belongs to module 'waves'`.
 The fields of a read-only global variable of a struct type are read-only too, at any depth (`cannot assign to
 'character.position.x' because it is read-only`): the variable can only change as a whole, through the host.
 A field of a declared Java class is read-only too when writing it could break the host's types: its generic type
@@ -781,6 +845,14 @@ variants share ([design 7.1 of milestone 4](milestones/04-data-types/design.md))
 `'Big' has too many variants: 257, the limit is 256`. An `Option` or a `Result` written or inferred in code is measured
 the same way, as a sum type of its two variants: `'Option<Wide>' has too many values: 128, the limit is 127` for a
 `Wide` of 127 values, written `Option<Wide>` or formed by `Some(wide)`.
+
+A function type takes at most 253 parameter slots, one per value of its parameters, since a call through a function
+value passes the method handle and the value too: `'fn(Block, Block, Block, Quad, Quad, Quad, vec4, vec4, vec4, i32,
+i32)' has too many parameter slots: 254, the limit is 253`, for a function type written so, a lambda, or a function
+used as a value; a function that needs more can still be called by its name. A struct or enum whose fields hold
+such a function type, at any depth, is reported at its name, the values of a recursive type counted in full: `struct
+Node { ..., combine: Option<fn(Node, Node)> }` with `Node` of 127 values gives `'Node' has too many parameter slots: 254,
+the limit is 253`.
 
 ### E0259
 
@@ -1042,7 +1114,8 @@ let o = Outcome.Hit(12);
 A struct with a primary record (the record the engine declares as that struct, or for a built-in vector type or `quat`
 the first record mapped to it) is returned as a new instance of that record; a sum type, an `Option`, a `Result`, or a
 struct without a primary record (such as `vec2` when no record is mapped to it) cannot be returned, nor an array, a list
-or a map, nor a value holding one.
+or a map, nor a value holding one, nor a `Subscription` (a handle the module's code keeps, [design 9.3 of milestone
+6](milestones/06-modules-functions-events/design.md)).
 
 ```
 Some(1)
@@ -1088,9 +1161,10 @@ var spin = { while true {} };
 `'List<i32>' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of
 those`: a map finds a key by its value, so a key type is one whose values compare by their contents: `i32`, `f32`,
 `bool`, `string`, `string?`, and structs, sum types, `Option`s and `Result`s whose fields are all such types. The
-built-in vectors and `quat` are structs of `f32` and can be keys. A collection, a Java class type, an opaque value or
-`()` is not one. The error is reported at the key type of `Map<K, V>`, or at the first key of a map literal whose key
-type is inferred.
+built-in vectors and `quat` are structs of `f32` and can be keys. A collection, a Java class type, an opaque value, a
+function type, a `Subscription` or `()` is not one. The error is reported at the key type of `Map<K, V>`, and at the
+first key of a map literal whose key type is inferred or expected: a map literal stored into a variable declared
+`Map<List<i32>, i32>` gets it twice, once at the type and once at the literal.
 
 ```
 fn f(byItems: Map<List<i32>, i32>) { }
@@ -1116,13 +1190,15 @@ for var e in make() { e += 1; }
 
 ### E0285
 
-`cannot change the length of 'enemies' while a 'for var' loop iterates it`, or `cannot assign 'enemies' while a 'for
-var' loop iterates it`: a `for var` loop pins its collection and every collection on the path of its place
-(`squads[i].members` pins both `squads` and that `members`), so a change of the length of one of them, or an
-assignment that would replace it, always traps (`collection modified during iteration`). The error is reported in the
-loop's body, for each changing method or assignment whose target is the loop's place or a place on its path: the same
+`cannot change the length of 'enemies' while a 'for var' loop iterates it`, `cannot reorder 'enemies' while a 'for
+var' loop iterates it`, or `cannot assign 'enemies' while a 'for var' loop iterates it`: a `for var` loop pins its collection and every collection on the path of its place
+(`squads[i].members` pins both `squads` and that `members`), so a change of the length of one of them
+(`removeWhere` included), a sort, which reorders it, or an assignment that would replace it, always traps
+(`collection modified during iteration`). The error is reported in the loop's body, for each changing method, sort or
+assignment whose target is the loop's place or a place on its path: the same
 variable, the same fields, and the same indices (the same integer literal, or the same local that cannot be
-assigned). Other places, and changes made by called functions, are checked when they run. Writing elements, through
+assigned). Other places, changes made by called functions, and changes made in the body of a lambda passed to
+a member that takes a function (which is other code, even when inlined), are checked when they run. Writing elements, through
 the alias or any other place, is allowed.
 
 For a map, `remove` and `clear` change its length; a map key on the path is compared as an index is, and two equal
@@ -1138,12 +1214,14 @@ for var e in enemies { enemies.add(e); }
 
 `'particles' is a host array: its elements can be changed, but not the array itself`: a host array ([language
 9.7](language/09-collections.md)) holds the arrays the host bound to it, so a script reads and writes its elements in
-place, but cannot assign it, with `=` or a compound assignment, since that would replace the host's arrays. Its length
-is the host's to set, and `Array` has no method that changes it.
+place, but cannot assign it, with `=` or a compound assignment, since that would replace the host's arrays, nor sort
+it, which would move its elements between the host's slots. Its length is the host's to set, and `Array` has no method
+that changes it.
 
 ```
 particles = [];
 weights += [1.0];
+scores.sort();
 ```
 
 Copy it into a variable to work on a value of one's own: `var mine = particles;` copies the elements, at the host
@@ -1190,11 +1268,236 @@ path of a loop over a place rooted at the alias of an enclosing `for var` goes o
 alias of `for var x in row`, inside `for var row in grid`, writes into `grid` too. The read, or a block that only
 holds it (`{ xs }`), is compared with the loop's path as for E0285, except that two indices or map keys are taken as
 possibly the same unless they are different integer literals or different string literals.
+The captures of a lambda written as an argument of a script call, a scoped value, or of a member that takes a function,
+an inlined lambda, are operands of that call at the lambda's position, so a capture whose value holds a collection on
+the loop's path is such a read too.
 
 ```
 fn show(values: List<i32>, n: i32) -> i32 { return values.length + n; }
 var xs = [1, 2];
 for var x in xs { print(show(xs, { x += 1; 0 })); }
+```
+
+```
+fn apply(f: fn(), n: i32) { f(); }
+var xs = [1, 2];
+for var x in xs { apply(fn() => print(xs[0]), { x += 1; 0 }); }
+```
+
+### E0290
+
+`the parameter types of this lambda cannot be inferred; write them, as in 'fn(x: i32) => ...'`: a lambda with a
+parameter whose type is not written stands where no function type is expected, such as the initialiser of a `let`
+without a type. Its parameter types come from the expected type only: a variable's written type, a parameter's, a
+field's, a typed collection's element or value, a function's result. Reported once per lambda, at its `fn`.
+
+A lambda passed to an overloaded Java method takes its parameter types from the parameter that every candidate of the
+call's arity has at its position (a host functional interface's mapped function type, for instance); when the
+candidates' parameters differ there, its types cannot be inferred either:
+`print(Callbacks.choose(fn(x) => x > 0));`, where `choose` takes an `IntCheck` or a `Callback`.
+
+```
+let twice = fn(x) => x * 2;
+```
+
+### E0291
+
+`this lambda takes 1 parameter, but 'fn(i32, i32) -> bool' takes 2`: a lambda stands where a function type is
+expected, and has another number of parameters. Reported at its `fn`.
+
+```
+let less: fn(i32, i32) -> bool = fn(a) => a < 0;
+```
+
+### E0292
+
+`a function of type 'fn(i32) -> i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'`: a function
+value or a lambda stands where a declared Java interface is expected, and the interface is not a host functional
+interface the function maps to. The reason ends the message:
+
+- `its method takes 'long'` or `its method returns 'X'`: its single abstract method has a parameter or a result of a
+  type no script type maps to exactly (`int`, `float`, `boolean`, `String`, a declared class, a declared struct's
+  record and `void` map).
+- `its method takes 'Object', which the engine does not declare`: the same, for a class the engine does not declare;
+  a generic interface is seen after erasure, so `Predicate<Monster>` takes an `Object`.
+- `it is not a functional interface the host can implement`: it has more or fewer than one abstract method, or it is
+  not public in a package exported to every module, which `MethodHandleProxies` needs.
+- `its method takes 244 parameters, the limit is 243`: Java calls the function through a chain of method handles
+  that the JVM's limit of 255 slots bounds.
+
+A function whose type is not the mapped type of an interface that maps is E0210, naming the mapped type. Reported at
+the argument, the assigned value or the initialiser.
+
+```
+fn twice(n: i32) -> i32 { return n * 2; }
+Callbacks.refuseLong(twice);
+```
+
+### E0293
+
+`'List<vec3>' cannot be sorted: 'sort' needs elements of type i32, f32 or string; use 'sortBy'`: `sort` and
+`sortDescending` order elements of type `i32` (by value), `f32` (`-0.0` before `0.0`, every NaN after positive
+infinity) or `string` (by UTF-16 code units) only; `string?` has no order. Other elements are sorted by a key:
+`points.sortBy(fn(p) => p.x)`.
+
+The key of `sortBy` and `sortByDescending` has one of those types too: `a sort key must be of type i32, f32 or string,
+found 'vec3'`, reported at the key function. Its result type comes from its body, not from an expected type.
+
+```
+var points = [vec3(1.0, 2.0, 3.0)];
+points.sort();
+points.sortBy(fn(p) => p);
+```
+
+### E0294
+
+`a lambda written in a snippet must be called or passed to a collection member where it is written`: a snippet has
+no module to hold a function value's code, so a lambda in a snippet cannot be created as a value yet. A lambda called
+where it is written, bound to a `let` local that is only called, or passed where it is written to a collection member
+that takes a function (`scores.removeWhere(fn(s) => s < 5)`, which inlines it), needs no value and runs. Reported at the lambda's
+`fn`. Write the lambda in a module.
+
+```
+let f = fn(x: i32) => x + 1;
+let g = f;
+```
+
+## Errors about modules, the global scope and events
+
+### E0301
+
+`no module named 'combat' is installed`: an import names a module that is not installed in the definitions the module
+is compiled against (`Vm.definitions()`). Modules loaded one at a time are loaded in dependency order: load the
+imported module first. The names the import binds report nothing more.
+
+```
+import combat;
+```
+
+### E0302
+
+`module 'combat' exports no 'roll'`: an import (`from combat import roll;`), a member (`combat.roll()`) or a type
+(`combat.Roll`) names something the module does not export. The message is the same whether the module has no such
+name or keeps it private, so that a module's private names cannot be probed from another.
+
+```
+from combat import roll;
+```
+
+### E0303
+
+`'x' is imported from module 'b' and already defined in this module`: a name an import binds is also one of the
+module's own top-level names, or another import binds it already, from another module or from the same one, which the
+message then names (`... and already defined in this module by the import from module 'a'`). Import the module under
+another name with `as`, or reach the export through its module (`b.x`).
+
+```
+from a import x;
+from b import x;
+```
+
+### E0304
+
+`module 'game' imports itself`: a module cannot import itself; a module's own names are already in scope.
+
+```
+import game;
+```
+
+`modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module`: among
+modules compiled together (`Engine.compileAll`, `Vm.loadAll`), modules that import each other, directly or through
+others, have no order to load in, and the language has no forward declarations across modules to break the cycle.
+Each import that is part of a cycle is reported, the cycle named from its module earliest in the list (`modules 'a',
+'b' and 'c' import each other: a imports b, b imports c, c imports a; ...`), and nothing of the batch is compiled.
+Move what the modules share into a module that imports neither.
+
+```
+// a.script
+import b;
+// b.script
+import a;
+```
+
+### E0305
+
+`exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep 'apply' private`: an
+exported declaration names a type the module does not export, at any depth (inside `Option`, `Result`, a collection or
+a function type), so that a module importing it could hold values of a type it cannot name. The declaration is a
+`function` (its parameters and result), a `variable` or a `constant` (its type), a `struct` (its fields), an `enum`
+(its variants' fields), or a `method` or an `operator` of an exported type, which is exported with it: then the
+message names the type to keep private (`exported method 'Report.first' uses 'Hit', ...; export 'Hit' or keep
+'Report' private`). Each private type is reported once per declaration, at its name.
+
+```
+struct Hit { damage: i32 }
+export fn apply(hit: Hit) { }
+export fn all() -> Option<List<Hit>> { return None; }
+```
+
+### E0306
+
+`'spawnWave' is already defined in the global scope by module 'waves'; a module cannot replace another's definition
+unless the host permits it`: `export global` publishes a declaration at the one-segment path of its name, and every
+global path has one owner. The path is already defined by another module (`by module 'waves'`), by the host (`by the
+host`, `vm.defineVariable` and its kinds) or by the engine (`by the engine`, an engine definition or a declared class or
+struct); or another source of the same batch publishes it too, and each names the other. `'character' is a namespace
+in the global scope`: the path is a prefix of defined paths, such as `character` when `character.level` is defined.
+The host may permit one module to replace a function it defined or another module published
+(`vm.permitReplacement("roll", "dice")`, before the module is compiled); the module's function must then have the same
+signature, and replacing a host function, it must take and return only host types, each struct with the record the
+host function takes as its primary record, since the host's callers pass that record: `'roll' can be replaced only by a
+function of type 'fn(i32) -> i32'`. Only a function replaces a function. Reported at the declaration's name.
+
+```
+export global fn spawnWave(size: i32) -> i32 { return size; }   // already published by module 'waves'
+export global var character = 2;                                // 'character.level' is defined
+export global fn roll(sides: i32) -> f32 { return 1.0; }       // permitted, but roll is 'fn(i32) -> i32'
+```
+
+### E0307
+
+`no event named 'enteredArea' is declared`: the path after `events`, in a raise (`events.enteredArea.raise(...)`) or
+in a declared handler (`on enteredArea(...)`), names no event the engine declares (`Engine.Builder.declareEvent`).
+Events have their own namespace: a global function or variable of the same path is no event. A raise of what is not
+an event reports its receiver: `events.anything.raise(1)` is `no event named 'anything' is declared`.
+
+```
+on enteredArea(area) { }
+events.enteredArea.raise("gate");
+```
+
+### E0308
+
+`event 'entityHit' has 2 parameters, but this handler takes 1`: a declared handler takes exactly its event's
+parameters, in order; each parameter's type, when written, must be the event's (E0210), and is the event's when left
+out. Reported at the handler's event path.
+
+```
+on entityHit(target) { }
+```
+
+### E0309
+
+`'subscribe' can only be called in a module's code`: a subscription is owned by the module whose code subscribes, and
+is cancelled with that module's failed installation ([design 9.3 and 6.8 of
+milestone 6](milestones/06-modules-functions-events/design.md)); a snippet is no module, so it cannot subscribe,
+whatever function it passes. Subscribe from a module, in its initialiser or in a function a snippet calls.
+
+```
+events.tick.subscribe(log);
+```
+
+### E0310
+
+`'spawnWave' is published by module 'waves' of this batch; import 'waves' to use it`: in a batch of sources compiled
+together (`Engine.compileAll`, `Vm.loadAll`), a source uses a name that another source of the batch publishes with
+`export global`, without importing that source, directly or through another import. Each source is compiled after the
+sources it imports, and sees only their publications; the import orders it after the publishing source, and the name
+resolves. Reported where the name is used: a value, a call, an assignment or a type.
+
+```
+// ui.script, compiled together with waves.script, which publishes spawnWave
+print(spawnWave(3));
 ```
 
 ## Warnings
@@ -1256,14 +1559,30 @@ so a change its body makes to the collection is not seen by the loop, and the ch
 loop. A `for var` loop in the body changes the place it iterates. The warning is reported at each change, in the
 body, of the loop's place, of a place on its path or of a place inside it: the same variable and, where both name
 them, the same fields and the same indices or map keys (the same integer or string literal, or the same local that
-cannot be assigned); storing under a map key (`counts[key] = 0`) is a change inside the map. Changes through a called
-function are not seen. The second name is the changed place. An index variable that stands
+cannot be assigned); storing under a map key (`counts[key] = 0`) is a change inside the map, and a sort or a
+`removeWhere` is a change of the collection. Changes through a called function, or in the body of a lambda, are not
+seen. The second name is the changed place. An index variable that stands
 for the old value is a mistake too: removing an element by it removes the wrong one once an earlier element was
 removed.
 
 ```
 var items = [1, 2];
 for item in items { items.add(item); }
+```
+
+### W0008
+
+`'count' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created`:
+a lambda copies each local it captures when it is created, so a later change of a `var` local does not reach it. The
+warning is reported when a captured `var` local is changed (an assignment, a compound assignment, a changing method,
+an element or field write rooted at it, or a `for var` over it) after the lambda in the local's scope, or anywhere in
+a loop that encloses the lambda and lies in the local's scope; once per lambda and local, at the lambda's first
+mention of it. Module variables and global variables are not captured: a lambda reads them as they are when it runs.
+
+```
+var count = 3;
+let show = fn() => print(count);
+count = 4;
 ```
 
 ## Retired codes

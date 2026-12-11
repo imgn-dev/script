@@ -1,0 +1,18 @@
+// A search written in the body of a 'for var' over the same list is other code: a loop in its predicate over that
+// list takes a loan instead of iterating live, and sees every element as the alias writes left them.
+// setup: function check as invariants.check
+var list = [1, 2, 3];
+for var e in list {
+    e *= 10;
+    print(list.any(fn(x) => {
+        var sum = 0;
+        for y in list {
+            sum += y;
+        }
+        sum == x
+    }));
+    invariants.check();
+} // expect: false
+// expect: false
+// expect: false
+print(list[2]); // expect: 30

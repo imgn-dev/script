@@ -3,6 +3,11 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.Vm;
+import be.imgn.script.internal.runtime.FunctionIdentity;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.testsuite.fixtures.Position;
 import java.io.IOException;
 import java.lang.invoke.MethodHandleProxies;
@@ -11,30 +16,152 @@ import java.lang.invoke.MethodType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.IntConsumer;
 import java.util.function.IntUnaryOperator;
 import java.util.function.LongUnaryOperator;
+import org.jspecify.annotations.Nullable;
 
 /// Runs in a JVM of its own, started by [NoAllocationTest], and writes what warmed-up script code allocates on the
 /// calling thread, measured with `com.sun.management.ThreadMXBean.getThreadAllocatedBytes` (milestone 4 design 14):
 /// a JVM of its own because the module of the tests does not read `jdk.management`, which the class path of the
 /// child does, and so that the test can choose the child's options (plan refinement 9).
 ///
-/// It writes to the file its argument names four lines of the form `name=bytes`, each the minimum of [#RUNS]
-/// measured runs after [#WARM_UP_CALLS] calls of the same code: [#STEP] for [#MEASURED_CALLS] calls of the
+/// It writes to the file its argument names a line of the form `name=bytes` per workload, each the minimum of
+/// [#RUNS] measured runs after [#WARM_UP_CALLS] calls of the same code: [#STEP] for [#MEASURED_CALLS] calls of the
 /// exported function `step`, whose struct, sum type, `Option` and `Result` values live in locals and registers;
 /// [#CROSSING] for one call of the exported function `keepAll`, which passes [#MEASURED_CALLS] new `vec3`s to
 /// [AllocationSink] as [Position]s; [#JAVA] for a Java loop passing as many new [Position]s to the same sink, the
-/// reference for the size of a record; and [#COLLECTIONS] for [#MEASURED_CALLS] calls of the exported function
+/// reference for the size of a record; [#COLLECTIONS] for [#MEASURED_CALLS] calls of the exported function
 /// `collections`, whose collection code allocates nothing once its lists and maps have their capacity
-/// (milestone 5 design 2.5).
+/// (milestone 5 design 2.5); [#EVENTS] for [#MEASURED_CALLS] raises from Java of the event `ticked`, which the
+/// module handles ten times, then as many raises from the module (milestone 6 design 9.6); [#LAMBDAS],
+/// [#MEMBERS] and [#MODULES] for as many calls of the functions of [#FUNCTIONS_MODULE] that bear those names
+/// (milestone 6 design 2.2, 4.3 and 6.6); [#SUBSCRIPTIONS] for as many raises from Java of the event `struck`,
+/// which has ten subscriptions (design 9.7); [#STORED] for as many calls of `store`, which stores a capturing
+/// lambda; and [#STORED_IN_JAVA] for as many function values of the same layout made by Java, the reference for
+/// what `store` must allocate.
 public final class AllocationProbe {
 
     static final String STEP = "step";
     static final String CROSSING = "crossing";
     static final String JAVA = "java";
     static final String COLLECTIONS = "collections";
+    static final String EVENTS = "events";
+    static final String LAMBDAS = "lambdas";
+    static final String MEMBERS = "members";
+    static final String MODULES = "modules";
+    static final String SUBSCRIPTIONS = "subscriptions";
+    static final String STORED = "stored";
+    static final String STORED_IN_JAVA = "storedInJava";
+
+    /// The names of the lines, in order.
+    static final List<String> NAMES = List.of(
+            STEP,
+            CROSSING,
+            JAVA,
+            COLLECTIONS,
+            EVENTS,
+            LAMBDAS,
+            MEMBERS,
+            MODULES,
+            SUBSCRIPTIONS,
+            STORED,
+            STORED_IN_JAVA);
+
+    /// The module `rules`, which `functions` imports: a call of an exported function and one returning a struct
+    /// go through script call sites (milestone 6 design 6.6).
+    static final String RULES_MODULE = """
+            export struct Hit { amount: i32, critical: bool }
+            export fn damage(base: i32, bonus: i32) -> i32 { return base * 2 + bonus; }
+            export fn strike(n: i32) -> Hit { return Hit { amount: n, critical: n % 7 == 0 }; }
+            """;
+
+    /// The functions of milestone 6 design 2.2, 4.3 and 9.7 whose steady state allocates nothing, and `store`,
+    /// which stores a capturing lambda and so allocates its value and capture arrays. `lambdas` passes capturing
+    /// lambdas to a helper that calls them (scoped values, one with a counted capture), calls direct lambdas and a
+    /// lambda where it is written, and calls through a named value, a capture-free lambda's value, a module
+    /// variable and list elements; `members` sorts with `sortBy`, `sortByDescending`, `sort` and
+    /// `sortDescending`, searches with `indexWhere`, `find` and `any`, inlined and called by name, and removes
+    /// one element with `removeWhere` before adding it back, so the lists keep their capacity; `modules` calls
+    /// `rules`; the event `struck` has ten subscriptions: six capturing lambdas with a counted capture, two named
+    /// functions and two capture-free lambdas.
+    static final String FUNCTIONS_MODULE = """
+            import rules;
+            struct Drop { value: i32, ttl: i32 }
+            var table = [1, 2, 3];
+            var drops = [
+                Drop { value: 3, ttl: 2 }, Drop { value: 1, ttl: 5 }, Drop { value: 4, ttl: 1 },
+                Drop { value: 1, ttl: 3 }, Drop { value: 5, ttl: 9 }, Drop { value: 9, ttl: 2 },
+            ];
+            var numbers = [5, 3, 8, 1, 9, 2, 7, 4];
+            fn twice(x: i32) -> i32 { return x * 2; }
+            fn applyTo(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+            var stored: fn(i32) -> i32 = twice;
+            var operations = [twice, fn(x: i32) => x - 1];
+            var kept: fn() -> i32 = fn() => 0;
+            export fn lambdas(n: i32) -> i32 {
+                let bonus = table;
+                let k = n % 5;
+                var sum = applyTo(fn(x) => x + bonus[x % 3], n);
+                sum += applyTo(fn(x) => x * k, n);
+                sum += applyTo(fn(x) => x + 1, n) + applyTo(twice, n);
+                let direct = fn(x: i32) => x + k + bonus.length;
+                sum += direct(n) + direct(n + 1);
+                sum += (fn(x: i32) => x - k)(n);
+                let named = twice;
+                sum += named(n) + stored(n) + operations[n % 2](n);
+                return sum;
+            }
+            fn expired(drop: Drop) -> bool { return drop.ttl <= 0; }
+            fn valueOf(drop: Drop) -> i32 { return drop.value; }
+            fn isLarge(x: i32) -> bool { return x > 6; }
+            export fn members(n: i32) -> i32 {
+                let limit = n % 4;
+                drops.sortBy(fn(d) => d.value);
+                drops.sortByDescending(valueOf);
+                numbers.sort();
+                numbers.sortDescending();
+                var sum = match drops.indexWhere(fn(d) => d.ttl == limit) { Some(i) => i, None => 0 };
+                sum += match numbers.indexWhere(isLarge) { Some(i) => i, None => 0 };
+                sum += match drops.find(fn(d) => d.value > limit) { Some(d) => d.value, None => 0 };
+                if drops.any(fn(d) => d.ttl > limit) && numbers.any(isLarge) { sum += 1; }
+                numbers.removeWhere(fn(x) => x == 5);
+                numbers.add(5);
+                drops[n % 6].ttl = 0;
+                drops.removeWhere(expired);
+                drops.add(Drop { value: n % 10, ttl: 2 });
+                return sum;
+            }
+            export fn modules(n: i32) -> i32 {
+                return rules.damage(n, 1) + rules.strike(n).amount;
+            }
+            var hits = 0;
+            fn countHit(n: i32) { hits += 1; }
+            fn uncountHit(n: i32) { hits -= 1; }
+            fn subscribeAll() {
+                let weights = table;
+                var index = 0;
+                while index < 6 {
+                    let step = index;
+                    events.struck.subscribe(fn(n) => { hits += n % 2 + weights[step % 3] - weights[step % 3]; });
+                    index += 1;
+                }
+                events.struck.subscribe(countHit);
+                events.struck.subscribe(uncountHit);
+                events.struck.subscribe(fn(n) => { hits += n; });
+                events.struck.subscribe(fn(n) => { hits -= n; });
+            }
+            subscribeAll();
+            export fn store(n: i32) -> i32 {
+                let weights = table;
+                kept = fn() => n + weights.length;
+                return kept();
+            }
+            """;
 
     /// How many calls of the code each measured run makes.
     static final int MEASURED_CALLS = 100_000;
@@ -45,6 +172,12 @@ public final class AllocationProbe {
 
     /// The length of the host array `speeds`, which `collections` iterates.
     private static final int SPEEDS = 4;
+
+    /// The sum of the results of the measured calls, which gives them a use.
+    private static float results;
+
+    /// The value [#newValuesInJava(int)] made last, kept so that it escapes.
+    private static @Nullable FunctionValue keptValue;
 
     /// `step` runs vector arithmetic (`normalized` through `VectorMath` and its registers), returns a struct, builds
     /// and matches a sum type, returns an `Option` and matches it, and matches a mapped call on its `Ok` path; its
@@ -117,6 +250,25 @@ public final class AllocationProbe {
                     index += 1;
                 }
             }
+            var ticks = 0;
+            on ticked(n) { ticks += n; }
+            on ticked(n) { ticks -= n; }
+            on ticked(n) { ticks += 1; }
+            on ticked(n) { ticks -= 1; }
+            on ticked(n) { ticks += n % 3; }
+            on ticked(n) { ticks -= n % 3; }
+            on ticked(n) { ticks += 2; }
+            on ticked(n) { ticks -= 2; }
+            on ticked(n) { ticks += n; }
+            on ticked(n) { ticks -= n; }
+            export fn raiseTicks(count: i32) -> i32 {
+                var index = 0;
+                while index < count {
+                    events.ticked.raise(index);
+                    index += 1;
+                }
+                return ticks;
+            }
             """;
 
     private AllocationProbe() {}
@@ -127,54 +279,86 @@ public final class AllocationProbe {
                 .declareClass(AllocationSink.class)
                 .declareClass(Gauge.class, gauge -> gauge.mapException("level", NumberFormatException.class))
                 .declareHostArray("speeds", ScriptType.F32)
+                .declareEvent("ticked", ScriptType.I32)
+                .declareEvent("struck", ScriptType.I32)
                 .build()
                 .newVm(_ -> {});
         vm.hostArray("speeds").bind(SPEEDS, new float[SPEEDS]);
         vm.load(Source.of("allocation.script", MODULE));
+        vm.load(Source.of("rules.script", RULES_MODULE));
+        vm.load(Source.of("functions.script", FUNCTIONS_MODULE));
+        var lines = new ArrayList<String>();
+        for (var workload : workloadsOf(vm).entrySet()) {
+            lines.add(line(workload.getKey(), measure(workload.getValue())));
+        }
+        // Written so that the results of the calls have a use.
+        lines.add(String.format(
+                Locale.ROOT, "sum=%s kept=%s value=%s", results, AllocationSink.kept(), keptValue != null));
+        Files.write(Path.of(arguments[0]), lines);
+    }
+
+    /// Returns the code each line measures, by name, in the order of the lines: each runs its calls `count`
+    /// times.
+    private static Map<String, IntConsumer> workloadsOf(Vm vm) {
         var step = vm.function("allocation", "step", Step.class);
         var keepAll = vm.function("allocation", "keepAll", IntConsumer.class);
         var collections = vm.function("allocation", "collections", IntUnaryOperator.class);
+        var ticked = vm.event("ticked", IntConsumer.class);
+        var raiseTicks = vm.function("allocation", "raiseTicks", IntUnaryOperator.class);
+        var lambdas = vm.function("functions", "lambdas", IntUnaryOperator.class);
+        var members = vm.function("functions", "members", IntUnaryOperator.class);
+        var modules = vm.function("functions", "modules", IntUnaryOperator.class);
+        var struck = vm.event("struck", IntConsumer.class);
+        var store = vm.function("functions", "store", IntUnaryOperator.class);
+        var workloads = new LinkedHashMap<String, IntConsumer>();
+        workloads.put(STEP, count -> repeat(count, call -> results += step.apply(call)));
+        workloads.put(CROSSING, keepAll);
+        workloads.put(JAVA, AllocationProbe::keepInJava);
+        workloads.put(COLLECTIONS, count -> repeat(count, call -> results += collections.applyAsInt(call)));
+        workloads.put(EVENTS, count -> {
+            repeat(count, ticked);
+            results += raiseTicks.applyAsInt(count);
+        });
+        workloads.put(LAMBDAS, count -> repeat(count, call -> results += lambdas.applyAsInt(call)));
+        workloads.put(MEMBERS, count -> repeat(count, call -> results += members.applyAsInt(call)));
+        workloads.put(MODULES, count -> repeat(count, call -> results += modules.applyAsInt(call)));
+        workloads.put(SUBSCRIPTIONS, count -> repeat(count, struck));
+        workloads.put(STORED, count -> repeat(count, call -> results += store.applyAsInt(call)));
+        workloads.put(STORED_IN_JAVA, AllocationProbe::newValuesInJava);
+        return workloads;
+    }
+
+    /// Returns the fewest bytes the current thread allocates in [#RUNS] runs of [#MEASURED_CALLS] calls of
+    /// `workload`, after [#WARM_UP_CALLS] calls.
+    private static long measure(IntConsumer workload) {
         var allocated = allocatedBytesCounter();
         var thread = Thread.currentThread().threadId();
-
-        var sum = 0f;
-        for (var call = 0; call < WARM_UP_CALLS; call++) {
-            sum += step.apply(call);
-            keepAll.accept(1);
-            sum += collections.applyAsInt(call);
-            keepInJava(1);
-        }
-        var stepBytes = Long.MAX_VALUE;
-        var crossingBytes = Long.MAX_VALUE;
-        var javaBytes = Long.MAX_VALUE;
-        var collectionBytes = Long.MAX_VALUE;
+        workload.accept(WARM_UP_CALLS);
+        var fewest = Long.MAX_VALUE;
         for (var run = 0; run < RUNS; run++) {
             var before = allocated.applyAsLong(thread);
-            for (var call = 0; call < MEASURED_CALLS; call++) {
-                sum += step.apply(call);
-            }
-            var afterSteps = allocated.applyAsLong(thread);
-            keepAll.accept(MEASURED_CALLS);
-            var afterCrossings = allocated.applyAsLong(thread);
-            keepInJava(MEASURED_CALLS);
-            var afterJava = allocated.applyAsLong(thread);
-            stepBytes = Math.min(stepBytes, afterSteps - before);
-            crossingBytes = Math.min(crossingBytes, afterCrossings - afterSteps);
-            javaBytes = Math.min(javaBytes, afterJava - afterCrossings);
-            var beforeCollections = allocated.applyAsLong(thread);
-            for (var call = 0; call < MEASURED_CALLS; call++) {
-                sum += collections.applyAsInt(call);
-            }
-            collectionBytes = Math.min(collectionBytes, allocated.applyAsLong(thread) - beforeCollections);
+            workload.accept(MEASURED_CALLS);
+            fewest = Math.min(fewest, allocated.applyAsLong(thread) - before);
         }
-        var lines = new ArrayList<String>();
-        lines.add(line(STEP, stepBytes));
-        lines.add(line(CROSSING, crossingBytes));
-        lines.add(line(JAVA, javaBytes));
-        lines.add(line(COLLECTIONS, collectionBytes));
-        // Written so that the results of the calls have a use.
-        lines.add(String.format(Locale.ROOT, "sum=%s kept=%s", sum, AllocationSink.kept()));
-        Files.write(Path.of(arguments[0]), lines);
+        return fewest;
+    }
+
+    /// Calls `call` with each number from 0 to `count`, excluded.
+    private static void repeat(int count, IntConsumer call) {
+        for (var index = 0; index < count; index++) {
+            call.accept(index);
+        }
+    }
+
+    /// Makes `count` function values of the layout of the lambda `store` stores, an `i32` and a counted list
+    /// captured, each kept until the next: what each of its calls must allocate, and no more (design 2.2).
+    private static void newValuesInJava(int count) {
+        var slot = FunctionSlot.unlinked(
+                FunctionIdentity.function("probe", "kept"),
+                new CaptureLayout(List.of("n"), List.of(), List.of("weights"), 0));
+        for (var index = 0; index < count; index++) {
+            keptValue = slot.newValue();
+        }
     }
 
     /// Passes `count` new records to the sink, as `keepAll` does.

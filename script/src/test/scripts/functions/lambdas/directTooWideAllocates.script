@@ -1,0 +1,16 @@
+// A lambda bound to a `let` local that is only called, whose captures and parameters need more than 255
+// parameter slots, cannot be a direct method: it allocates (milestone 6 design 2.2), and still runs.
+struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+{
+    let v = vec4(1.0, 2.0, 3.0, 4.0);
+    let q = Quad { a: v, b: v, c: v, d: v };
+    let b1 = Block { a: q, b: q, c: q, d: q };
+    let b2 = b1;
+    let b3 = b1;
+    let b4 = b1;
+    let wide = fn(x: f32) => b1.a.a.x + b2.b.b.y + b3.c.c.z + b4.d.d.w + x;
+    print(wide(1.0)); // expect: 11.0
+    let narrow = fn(x: f32) => b1.d.d.w + b2.a.a.x + b3.b.b.y + x;
+    print(narrow(2.0)); // expect: 9.0
+}

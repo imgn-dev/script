@@ -67,6 +67,35 @@ class EngineTest {
         assertThat(printed).containsExactly("installed", "installed");
     }
 
+    /// The engine declares events once for all its VMs, and each VM has registries of its own (milestone 6
+    /// design 9.1, 9.6): a module compiled once handles an event in each VM it is installed in, and a raise in
+    /// one VM runs the handlers installed there only.
+    @Test
+    void eachVmOfAnEngineHasItsOwnHandlersOfTheEnginesEvents() {
+        var engine = Engine.builder().declareEvent("tick", ScriptType.F32).build();
+        var first = engine.newVm(printed::add);
+        var second = engine.newVm(text -> printed.add("second " + text));
+        var module =
+                engine.compile(Source.of("ticker.script", "on tick(dt) { print(\"${dt}\"); }"), first.definitions());
+
+        first.install(module);
+        first.raise("tick", 1f);
+        second.raise("tick", 2f);
+        second.install(module);
+        second.raise("tick", 3f);
+
+        assertThat(printed).containsExactly("1.0", "second 3.0");
+    }
+
+    @Test
+    void anEngineWithoutEventsRaisesNone() {
+        var vm = Engine.create().newVm(printed::add);
+
+        assertThatThrownBy(() -> vm.raise("tick", 1f))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no event named 'tick' is declared");
+    }
+
     @Test
     void aCompiledModuleIsRejectedByAVmOfAnotherEngine() {
         var engine = Engine.create();

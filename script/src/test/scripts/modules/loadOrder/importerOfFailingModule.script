@@ -1,0 +1,10 @@
+// A module of a batch that imports a module with errors, directly or not, is not compiled, since what it imports
+// may be wrong: its own error is not reported. A module that does not import it is compiled.
+// setup: load together
+// module: importer
+import failing;
+let wrong: i32 = "not reported";
+// module: failing
+export fn f() -> i32 { return true; } // expect error E0210: expected a value of type 'i32', found 'bool'
+// module: independent
+let y: bool = 1; // expect error E0210: expected a value of type 'bool', found 'i32'

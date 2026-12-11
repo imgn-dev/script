@@ -1,0 +1,42 @@
+// The loot that dead monsters leave behind, which crumbles to dust after a few turns.
+import combat;
+
+// How many turns a drop lasts.
+const LIFETIME = 5;
+
+var drops: List<combat.Drop> = [];
+var turn = 0;
+
+on entityDied(monster: Monster) {
+    let drop = combat.Drop {
+        name: "${monster.name()} trophy",
+        value: monster.armor() * 10 + 5,
+        expires: turn + LIFETIME
+    };
+    drops.add(drop);
+    print("  Loot: the ${monster.name()} drops a ${drop.name} worth ${drop.value} gold.");
+    // The host's timer keeps a frozen copy of this lambda, with the drop it captured.
+    timer.after(1, fn() => print("  Loot: the ${drop.name} glitters on the floor."));
+}
+
+// Runs at each turn of the host's clock, and sets the alarm for the next one: the host calls the named function.
+fn decay() {
+    turn += 1;
+    let before = drops.length;
+    drops.removeWhere(fn(drop) => drop.expires <= turn);
+    let crumbled = before - drops.length;
+    if crumbled > 0 {
+        print("  Loot: ${crumbled} drop(s) crumbled to dust.");
+    }
+    timer.after(1, decay);
+}
+
+timer.after(1, decay);
+
+export fn report() {
+    drops.sortBy(fn(drop) => drop.value);
+    print("Loot left, cheapest first:");
+    for drop in drops {
+        print("  ${drop.name}: ${drop.value} gold, until turn ${drop.expires}");
+    }
+}

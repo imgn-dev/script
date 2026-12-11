@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.Engine;
 import be.imgn.script.ScriptTrap;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.runtime.VmInvariants;
@@ -25,7 +27,10 @@ import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 
 /// The ownership pass of lowering (milestone 5 design 2.3, 2.6, 5.4): the runtime calls each row of 2.6 that a
@@ -34,6 +39,8 @@ import org.junit.jupiter.api.Test;
 class OwnershipTest {
 
     private static final String MAKE = "fn make() -> List<i32> { return [1, 2]; }\n";
+
+    private static final String TWICE = "fn twice(x: i32) -> i32 { return x * 2; }\n";
 
     private static final String BAG = "struct Bag { items: List<i32>, n: i32 }\n";
 
@@ -77,6 +84,38 @@ class OwnershipTest {
                 """);
 
         assertThat(calls).containsSubsequence("depth", "protect", "unwindTo");
+    }
+
+    /// A read of another module's variable is a read of that module's place (milestone 6 design 3.2, R3): an
+    /// argument read from it is protected while a later argument calls the owner, which changes it, and the call
+    /// sees the value it read.
+    @Test
+    void anArgumentReadFromAnotherModulesVariableIsProtectedWhileLaterArgumentsCallTheOwner() {
+        var vm = vmWith("""
+                export var log = [1];
+                export fn push() -> i32 { log.add(2); return 0; }
+                """);
+        var text = """
+                import ownership;
+                fn show(xs: List<i32>, n: i32) -> i32 { return xs.length + n; }
+                export fn f() -> i32 { return show(ownership.log, ownership.push()); }
+                """;
+        var globals = ApiAccess.factory().runtimeOf(vm).globals().scope();
+        var calls = new ArrayList<String>();
+        var walker = new BoundTreeWalker(_ -> {}, expression -> {
+            if (expression instanceof BoundExpression.RuntimeCall call) {
+                calls.add(call.member().name());
+            }
+        });
+        var functions = lower(text, globals).functions().stream()
+                .filter(function -> function.symbol().name().equals("f"))
+                .toList();
+        functions.getFirst().body().statements().forEach(walker::walk);
+
+        assertThat(calls).containsSubsequence("depth", "protect", "unwindTo");
+        vm.load(Source.of("reader.script", text));
+        assertThat(vm.function("reader", "f", IntSupplier.class).getAsInt()).isEqualTo(1);
+        VmInvariants.check(vm);
     }
 
     @Test
@@ -457,6 +496,212 @@ class OwnershipTest {
         assertThat(calls).doesNotContain("protect", "retain");
     }
 
+    /// `removeWhere` and `sortBy` run in milestone 6 design 4.2's steps: the path resolved, the list checked, each
+    /// collection on the path pinned, pass 1, the pins undone, then pass 2; a sort resolves its place and sorts.
+    @Test
+    void removeWhereAndSortByPinThePathForPassOneAndUnwindBeforePassTwo() {
+        var removal = runtimeCallsOf("""
+                struct Squad { members: List<i32> }
+                var squads = [Squad { members: [1] }];
+                fn f(i: i32) -> i32 { return squads[i].members.removeWhere(fn(m) => m > 1); }
+                """);
+        var sortBy = runtimeCallsOf("fn f() { var xs = [[2], [1]]; xs.sortBy(fn(x) => x.length); }");
+        var sort = runtimeCallsOf("fn f() { var xs = [2, 1]; xs.sortDescending(); }");
+
+        assertThat(removal)
+                .containsSubsequence(
+                        "isShared",
+                        "isShared",
+                        "checkUnpinned",
+                        "depth",
+                        "pin",
+                        "pin",
+                        "markForRemoval",
+                        "unwindTo",
+                        "removeMarked");
+        assertThat(removal).doesNotContain("retain", "protect");
+        assertThat(sortBy)
+                .containsSubsequence(
+                        "checkUnpinned", "pin", "retain", "setIntKey", "release", "unwindTo", "sortByKeys");
+        assertThat(sort).containsSubsequence("isShared", "sortElements").doesNotContain("pin", "checkUnpinned");
+    }
+
+    /// A predicate that traps on the third element leaves nothing removed and the counts and pins exact; the next
+    /// `removeWhere`, whose predicate is always false, finds no stale mark (design 4.3). A predicate that changes
+    /// the list's length traps with `collection modified during iteration`, and the next statement's `add` on the
+    /// same list works: nothing stays pinned. A key function that traps moves no element.
+    @Test
+    void aTrapInPassOneChangesNothingAndLeavesNothingPinned() {
+        var builder = Engine.builder();
+        ApiAccess.factory().enableBorrowChecks(builder);
+        var vm = builder.build().newVm(_ -> {});
+        vm.load(Source.of("ownership.script", """
+                var rows = [[1], [2], [3], [4]];
+                var values = [3, 0, 1];
+                export fn prune(n: i32) -> i32 { return rows.removeWhere(fn(r) => 10 / (r[0] - n) < 100); }
+                export fn keepAll(n: i32) -> i32 { return rows.removeWhere(fn(r) => r.length == n); }
+                export fn grow(n: i32) -> i32 {
+                    if n > 0 { return rows.removeWhere(fn(r) => { rows.add([n]); false }); }
+                    rows.add([n]);
+                    return rows.length;
+                }
+                export fn order(n: i32) {
+                    values.sortBy(fn(v) => n / v);
+                }
+                export fn show() -> i32 { return values[0] * 100 + values[1] * 10 + values[2]; }
+                """));
+        var prune = vm.function("ownership", "prune", IntUnaryOperator.class);
+        var keepAll = vm.function("ownership", "keepAll", IntUnaryOperator.class);
+        var grow = vm.function("ownership", "grow", IntUnaryOperator.class);
+        var order = vm.function("ownership", "order", IntConsumer.class);
+
+        assertTrapKind(() -> prune.applyAsInt(3), TrapKind.INTEGER_DIVISION_BY_ZERO);
+        VmInvariants.check(vm);
+        assertThat(VmInvariants.countsDirty(vm)).isFalse();
+        assertThat(keepAll.applyAsInt(0)).isZero();
+        VmInvariants.check(vm);
+        assertTrapKind(() -> grow.applyAsInt(7), TrapKind.COLLECTION_MODIFIED_DURING_ITERATION);
+        VmInvariants.check(vm);
+        assertThat(grow.applyAsInt(0)).isEqualTo(5);
+        VmInvariants.check(vm);
+        assertTrapKind(() -> order.accept(6), TrapKind.INTEGER_DIVISION_BY_ZERO);
+        VmInvariants.check(vm);
+        assertThat(prune.applyAsInt(100)).isEqualTo(5);
+        assertThat(vm.call("ownership", "show")).isEqualTo(301);
+        VmInvariants.check(vm);
+    }
+
+    /// `removeWhere` releases the collections its removed elements held (R6), and a sort moves them without a
+    /// count: with each removed list also held by another variable, a missing release would leave its count above
+    /// its holders, which `VmInvariants` reports.
+    @Test
+    void removedElementsReleaseTheirCollectionsAndSortsMoveThemWithoutACount() {
+        var vm = vmWith("""
+                struct Squad { members: List<i32>, n: i32 }
+                var rows = [[1], [2, 2], [3, 3, 3]];
+                var squads = [Squad { members: [1], n: 1 }, Squad { members: [2, 2], n: 2 }];
+                var held: List<List<i32>> = [];
+                export fn run(n: i32) -> i32 {
+                    held = [rows[0], rows[2], squads[1].members];
+                    rows.sortByDescending(fn(r) => r.length);
+                    let removed = rows.removeWhere(fn(r) => r.length != n) + squads.removeWhere(fn(s) => s.n != n);
+                    return removed * 10 + rows.length + squads.length;
+                }
+                """);
+        var run = vm.function("ownership", "run", IntUnaryOperator.class);
+
+        assertThat(run.applyAsInt(2)).isEqualTo(32);
+        VmInvariants.check(vm);
+        assertThat(VmInvariants.countsDirty(vm)).isFalse();
+    }
+
+    /// `subscribe` borrows its handler, which the registry retains (milestone 6 design 9.3, F9): a handler read from
+    /// a module variable is neither retained, released nor protected by the caller, since the call runs no script
+    /// code, and a new lambda, owned, is released once the call returns. The counts are exact either way.
+    @Test
+    void subscribeBorrowsItsHandlerAndAnOwnedOneIsReleasedAfterTheCall() {
+        var vm = Engine.builder().declareEvent("tick", ScriptType.F32).build().newVm(_ -> {});
+        var globals = ApiAccess.factory().runtimeOf(vm).globals().scope();
+        var text = """
+                fn report(dt: f32) {}
+                var g: fn(f32) = report;
+                var first: Option<Subscription> = None;
+                var second: Option<Subscription> = None;
+                export fn stored() { first = Some(events.tick.subscribe(g)); }
+                export fn fresh(n: i32) {
+                    let items = [n];
+                    second = Some(events.tick.subscribe(fn(dt) => print(items.length)));
+                }
+                export fn stop() {
+                    if let Some(s) = first { s.cancel(); }
+                    if let Some(s) = second { s.cancel(); }
+                }
+                """;
+        var calls = new ArrayList<List<String>>();
+        for (var name : List.of("stored", "fresh")) {
+            var names = new ArrayList<String>();
+            var walker = new BoundTreeWalker(_ -> {}, expression -> {
+                if (expression instanceof BoundExpression.RuntimeCall call) {
+                    names.add(call.member().name());
+                }
+            });
+            lower(text, globals).functions().stream()
+                    .filter(function -> function.symbol().name().equals(name))
+                    .findFirst()
+                    .orElseThrow()
+                    .body()
+                    .statements()
+                    .forEach(walker::walk);
+            calls.add(names);
+        }
+
+        assertThat(calls.getFirst()).doesNotContain("retain", "release", "protect");
+        assertThat(calls.getLast()).doesNotContain("protect").containsSubsequence("initReference", "release");
+        vm.load(Source.of("game.script", text));
+        vm.function("game", "stored", Runnable.class).run();
+        vm.call("game", "fresh", 2);
+        VmInvariants.check(vm);
+        vm.function("game", "stop", Runnable.class).run();
+        VmInvariants.check(vm);
+    }
+
+    private static void assertTrapKind(ThrowingCallable call, TrapKind kind) {
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(
+                        ScriptTrap.class, trap -> assertThat(trap.kind()).isEqualTo(kind));
+    }
+
+    /// A `return` of an inlined lambda's body ends that element's call: it stores its value, releases what the
+    /// body holds and unwinds the pins the body made. Each body retains an element of `grid` into a `let`, so a
+    /// missed release leaves a count above its holders, and changes `grid`'s length first, which traps if a pin
+    /// of an earlier element's `for var` survived its `return`.
+    @Test
+    void aReturnFromAnInlinedBodyReleasesWhatTheBodyHoldsAndUnwindsItsPins() {
+        var vm = vmWith("""
+                var grid = [[1, 2], [3, 4]];
+                var list = [1, 2, 3, 4, 5];
+                export fn run(target: i32) -> i32 {
+                    let removed = list.removeWhere(fn(x) => {
+                        grid.add([x]);
+                        grid.removeLast();
+                        let held = grid[0];
+                        for var row in grid {
+                            for var cell in row {
+                                if cell == x + target { return true; }
+                                if cell > 100 { return false; }
+                            }
+                        }
+                        held.length == 3
+                    });
+                    let found = match list.find(fn(x) => {
+                        for var row in grid { if row[0] == x { return true; } }
+                        false
+                    }) { Some(x) => x, None => 0 };
+                    grid.add([9]);
+                    list.add(target);
+                    return removed * 10 + found;
+                }
+                export fn held(n: i32) -> i32 {
+                    return list.removeWhere(fn(x) => {
+                        let first = grid[0];
+                        grid.add([x]);
+                        grid.removeLast();
+                        if x == n { return first.length == 7; }
+                        false
+                    });
+                }
+                """);
+        var run = vm.function("ownership", "run", IntUnaryOperator.class);
+
+        var held = vm.function("ownership", "held", IntUnaryOperator.class);
+        assertThat(held.applyAsInt(3)).isZero();
+        VmInvariants.check(vm);
+        assertThat(run.applyAsInt(1)).isEqualTo(30);
+        VmInvariants.check(vm);
+        assertThat(run.applyAsInt(0)).isEqualTo(20);
+        VmInvariants.check(vm);
+    }
+
     /// A loop without `var` over the list an enclosing `for var` pins is live: it takes nothing, and retains the
     /// lists its element holds only when it is live (design 3.1 rule 4, R5).
     @Test
@@ -828,14 +1073,153 @@ class OwnershipTest {
         VmInvariants.check(vm);
     }
 
+    /// A trap inside the body of a scoped lambda, two arena entries deep (milestone 6 design F11 rule 7): the
+    /// unwind pops both, so after the host entry the arena and the pin stack are empty and the counts exact,
+    /// with the borrow checker off (real reuse) and on; the next scoped call works.
+    @Test
+    void aTrapInsideAScopedLambdaLeavesTheArenaEmptyAndTheNextScopedCallWorks() {
+        for (var checked : List.of(false, true)) {
+            var builder = Engine.builder();
+            if (checked) {
+                ApiAccess.factory().enableBorrowChecks(builder);
+            }
+            var vm = builder.build().newVm(_ -> {});
+            vm.load(Source.of("ownership.script", """
+                    fn apply(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+                    fn nested(f: fn(i32) -> i32, x: i32) -> i32 { return apply(fn(y) => f(y) + 1, x); }
+                    export fn run(n: i32) -> i32 {
+                        let items = [10, 20];
+                        return nested(fn(i) => items[i], n);
+                    }
+                    """));
+            var run = vm.function("ownership", "run", IntUnaryOperator.class);
+
+            assertThatThrownBy(() -> run.applyAsInt(5)).isInstanceOf(ScriptTrap.class);
+            VmInvariants.check(vm);
+            assertThat(run.applyAsInt(1)).isEqualTo(21);
+            VmInvariants.check(vm);
+        }
+    }
+
     private static Vm vmWith(String text) {
         var vm = Engine.create().newVm(_ -> {});
         vm.load(Source.of("ownership.script", text));
         return vm;
     }
 
-    /// Returns the names of the runtime calls in the lowered body of the last function of `text`, in tree order;
-    /// the initialisers of module variables, which lowering adds as functions, are not functions of the text.
+    /// Returns the names of the runtime calls in the lowered body of the last function of `text`, in tree
+    /// order; the initialisers of module variables, which lowering adds as functions, are not functions of the
+    /// text. A function value follows the rules of a counted scalar (milestone 6 design 3.2): a named function
+    /// is an installation constant, borrowed like a stable read; a copy into a `let` retains, its last mention
+    /// releases.
+    @Test
+    void aNamedFunctionCopiedIntoALetIsRetainedAndReleased() {
+        var calls = runtimeCallsOf(TWICE + "fn f() -> i32 { let g = twice; return g(1); }");
+
+        assertThat(calls).containsSubsequence("retain", "release").doesNotContain("protect");
+    }
+
+    @Test
+    void aCallThroughAValuesOwnedResultIsMovedWithoutARetain() {
+        var calls = runtimeCallsOf(TWICE
+                + "fn pick() -> fn(i32) -> i32 { return twice; }\nfn f() -> i32 { let g = pick(); return g(2); }");
+
+        assertThat(calls).doesNotContain("retain").contains("release");
+    }
+
+    @Test
+    void aDiscardedFunctionValueIsReleased() {
+        assertThat(runtimeCallsOf(TWICE + "fn pick() -> fn(i32) -> i32 { return twice; }\nfn f() { pick(); }"))
+                .containsExactly("release");
+    }
+
+    @Test
+    void aStoreOfAFunctionValueReleasesTheOldOneAfterRetainingTheNewOne() {
+        var calls = runtimeCallsOf(
+                TWICE + "var current: fn(i32) -> i32 = twice;\nfn f(g: fn(i32) -> i32) { current = g; }");
+
+        assertThat(calls).containsSubsequence("retain", "release");
+    }
+
+    /// The callee is the call's first operand (design F6): read from a module variable, it is protected while
+    /// the arguments run script code; read from a parameter, it needs nothing.
+    @Test
+    void aCalleeReadFromAModuleVariableIsProtectedWhileTheArgumentsRunScriptCode() {
+        var calls = runtimeCallsOf(TWICE + """
+                var current: fn(i32) -> i32 = twice;
+                fn change() -> i32 { current = twice; return 1; }
+                fn f() -> i32 { return current(change()); }
+                """);
+
+        assertThat(calls).containsSubsequence("depth", "protect", "unwindTo");
+    }
+
+    @Test
+    void aCalleeReadFromAParameterNeedsNoProtection() {
+        var calls = runtimeCallsOf("fn f(g: fn(i32) -> i32, n: i32) -> i32 { return g(n + 1); }");
+
+        assertThat(calls).doesNotContain("protect", "retain", "release");
+    }
+
+    /// A lambda's creation is a construction (milestone 6 design F4): a borrowed counted capture is retained
+    /// into an owner of the creation's frame, written into the new value, and moved there: the owner is
+    /// cleared, so the frame's end, which would release it after a trap (R4), releases nothing.
+    @Test
+    void aLambdaRetainsABorrowedCaptureAndMovesItIntoTheValue() {
+        var calls = runtimeCallsOf("fn f(xs: List<i32>) -> fn() -> i32 { return fn() => xs.length; }", "f", false);
+
+        assertThat(calls).containsExactly("retain", "initReference", "release");
+    }
+
+    /// A lambda capturing only scalars retains nothing; each capture is written with the `init` of its kind, in
+    /// the order of first mention.
+    @Test
+    void aLambdaCapturingScalarsRetainsNothing() {
+        var calls = runtimeCallsOf("fn f(n: i32, x: f32) -> fn() -> f32 { return fn() => x * f32(n); }", "f", false);
+
+        assertThat(calls).containsExactly("initFloat", "initInt");
+    }
+
+    /// A capture read in the body is a borrowed binding (design F6): read in place without a count, but
+    /// retained when the body returns or stores it (R1).
+    @Test
+    void aCaptureIsBorrowedInTheBodyAndRetainedWhenReturned() {
+        var read =
+                runtimeCallsOf("fn f(xs: List<i32>) -> fn() -> i32 { return fn() => xs.length; }", "f$lambda$1", false);
+        var returned =
+                runtimeCallsOf("fn f(xs: List<i32>) -> fn() -> List<i32> { return fn() => xs; }", "f$lambda$1", false);
+
+        assertThat(read).doesNotContain("retain", "release");
+        assertThat(returned).containsExactly("retain");
+    }
+
+    /// Under the borrow checker, a lambda's creation records the versions of what it captures, and each read
+    /// of a counted capture in its body checks it (plan refinement 10).
+    @Test
+    void theBorrowCheckerRecordsAndChecksCountedCaptures() {
+        var text = "fn f(xs: List<i32>, n: i32) -> fn() -> i32 { return fn() => xs.length + n; }";
+
+        assertThat(runtimeCallsOf(text, "f", true)).containsSubsequence("initInt", "recordCaptures");
+        assertThat(runtimeCallsOf(text, "f$lambda$1", true)).containsOnlyOnce("checkCapture");
+    }
+
+    /// Returns the runtime calls of the lowered function `name` of `text`, in tree order.
+    private static List<String> runtimeCallsOf(String text, String name, boolean borrowChecks) {
+        var settings = borrowChecks ? CompilerSettings.PRODUCTION.withBorrowChecks() : CompilerSettings.PRODUCTION;
+        var names = new ArrayList<String>();
+        var walker = new BoundTreeWalker(_ -> {}, expression -> {
+            if (expression instanceof BoundExpression.RuntimeCall call) {
+                names.add(call.member().name());
+            }
+        });
+        var function = lower(text, settings).functions().stream()
+                .filter(candidate -> candidate.symbol().name().equals(name))
+                .findFirst()
+                .orElseThrow();
+        function.body().statements().forEach(walker::walk);
+        return names;
+    }
+
     private static List<String> runtimeCallsOf(String text) {
         var names = new ArrayList<String>();
         walkLastFunction(text, _ -> {}, expression -> {
@@ -865,11 +1249,22 @@ class OwnershipTest {
     }
 
     private static BoundModule lower(String text) {
+        return lower(text, CompilerSettings.PRODUCTION);
+    }
+
+    private static BoundModule lower(String text, CompilerSettings settings) {
+        return lower(text, settings, GlobalScope.EMPTY);
+    }
+
+    private static BoundModule lower(String text, GlobalScope globals) {
+        return lower(text, CompilerSettings.PRODUCTION, globals);
+    }
+
+    private static BoundModule lower(String text, CompilerSettings settings, GlobalScope globals) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
-        var module =
-                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         assertThat(bag.hasErrors()).as("%s", bag).isFalse();
-        return Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), CompilerSettings.PRODUCTION);
+        return Lowerer.lower(module, globals.javaClasses().structRecords(), settings);
     }
 }

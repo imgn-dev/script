@@ -12,10 +12,11 @@ loader and the constant-pool test. Allowing whole JDK classes would be unsafe: `
 | `java.lang.Object`                              | superclass of every generated class                          |
 | `java.lang.String`                              | the `string` type                                            |
 | `java.lang.invoke.MethodHandles$Lookup`, `java.lang.Class`, `java.lang.invoke.MethodType`, `java.lang.invoke.CallSite` | in bootstrap method descriptors only (dynamic constants, `invokedynamic`) |
-| `java.lang.invoke.MethodHandle`                 | function value calls (M6)                                    |
+| `java.lang.invoke.MethodHandle`                 | the target of a function value, which only `invokeExact` with a `FunctionValue` first may call (M6) |
 | `java.lang.Exception`                           | the catch type of every exception handler at the Java boundary, and the operand of its handler (M3) |
 | `java.lang.StackOverflowError`                  | the catch type of the overflow handler of a call of `$equals$n`, and the operand of `Overflows.trap` (M5) |
 | the runtime support types                       | `be.imgn.script.internal.runtime.support`                    |
+| `be.imgn.script.ScriptTrap`                     | in the event bridge unit only: the catch type of its handlers and the operand of its dispatch members (M6) |
 | arrays of any of these, and of primitives       | collection columns (M5)                                      |
 
 `java.lang.Throwable` is **verifier-only** (M3): the unit loader resolves it, since the verifier loads it to check a
@@ -79,8 +80,16 @@ descriptor:
 | `TextForms.quoted(String)String`, `list(String[])String`, `map(String[], String[])String` | text forms of collections ([language 6.10](../language/06-expressions.md)) | M5 |
 | `BorrowChecks.read`, `check`, `held` and `changed` (one of each per storage class) | called only by code compiled with the test-only borrow checker (3.4, 6) | M5 |
 | `Overflows.trap(StackOverflowError)Exception` | the overflow handler of a call of `$equals$n`: the `call depth exceeded` trap at the comparison's line (5.6) | M5 |
-| `MethodHandle.invokeExact` (any descriptor)     | calling a function value's VM-owned target (signature-polymorphic) | M6  |
-| `Object.<init>()V`                              | constructors of generated adapter classes (5.5), added by the milestone that first generates them | M6+ |
+| `MethodHandle.invokeExact`, only with a descriptor whose first parameter is `FunctionValue` | a call through a function value (5.12); the handle comes from `FunctionValue.target()`, the one way generated code obtains one, and a slot's target always takes its value first, so no other handle can be invoked (`CompilerRuntime.isFunctionValueCall`) | M6 |
+| `FunctionSlot.newValue()FunctionValue`          | a lambda's value, on its slot, a linkage entry (5.12)        | M6        |
+| `FunctionValue.target()MethodHandle`, `intCapture(I)I`, `floatCapture(I)F`, `referenceCapture(I)Object`, `initInt(II)V`, `initFloat(IF)V`, `initReference(ILObject;)V` | calls through a value, a lambda's reads of its captures, and the writes of a value being created; generated code never touches the capture arrays, so `ArrayProvenance` is unchanged | M6 |
+| the static `retain` and `release` of `FunctionValue`, `PinStack.protect(FunctionValue)V` | counting and protection of function values (4.3, 5.12); a function value is never changed, pinned or replaced, so it has no other counterpart of the storage members | M6 |
+| `PinStack.pushScoped(FunctionSlot)FunctionValue` | a scoped value on the VM's arena (5.12), popped by the existing `unwindTo` | M6 |
+| `BorrowChecks.read`, `check` and `held` of `FunctionValue`, `recordCaptures(FunctionValue)V`, `checkCapture(FunctionValue, I, I)V` | called only by code compiled with the test-only borrow checker; the last two check that no storage a value captured changed while the value held it (6) | M6 |
+| `ColumnStorage.checkUnpinned()V`, `markForRemoval(IZ)V`, `removeMarked()I`, `setIntKey(II)V`, `setFloatKey(IF)V`, `setReferenceKey(ILObject;)V`, `sortByKeys(Z)V`, `sortElements(Z)V` | `removeWhere`, `sortBy`, `sort()` and `sortDescending()` (4.3): the check of a resolved list before any script code runs, `removeWhere`'s marks, written set or cleared for every index so that no mark of an abandoned pass survives, and its compaction, `sortBy`'s keys, and the sorts | M6 |
+| `JavaAdapter.toJava(FunctionValue)Object`       | a function value passed to Java as a host functional interface, on the interface's converter, a linkage entry (5.12); the `checkcast` that follows names a declared class | M6 |
+| `EventSubscriber.subscribe(FunctionValue)Subscription`, `Subscription.cancel()V` | `events.e.subscribe(f)` on the subscriber of the event for the unit's installation, a linkage entry, and `s.cancel()` (5.12) | M6 |
+| `EventRegistry.snapshot()`, `size`, `activeValue`, `enter`, `trapped`, `leave`, `finish` (`CompilerRuntime.eventBridgeMembers()`) | the dispatch of the event bridge unit (5.12), **which only that unit may call**: a module's class that references one is rejected | M6 |
 | each public method of the runtime support library that generated code calls (`Linkage.entry`, `VmServices.print`, `IntegerArithmetic.divide`, `TextForms.of`, `Strings.concat`, …) | the language's own semantics | M0+ |
 
 In milestone 0 the list holds exactly what M0's code uses: the types `Object`, `String`, `MethodHandles$Lookup` and
@@ -97,12 +106,17 @@ generates no adapter class, so `Object.<init>` is not listed. Milestone 4 adds t
 `DeterministicMath`'s `sqrt`, `sin`, `cos` and `acos`, already listed, also serve the vector operations. Milestone 5
 adds the support classes `ColumnShape` (the type of a shape linkage constant and of `create`'s parameter),
 `ColumnStorage`, `MapStorage`, `PinStack`, `BorrowChecks` and `Overflows`, and the members of the M5 rows above.
-`Storage`, the sealed base of the two storage classes, is not listed: generated code names only the final classes, as
-owners and in descriptors. Nor are the runtime classes behind them (`Columns`, `RuntimeHooks`, `VmCounts`). The column
-arrays are admitted by the row "arrays of any of these, and of primitives". The other rows are added by the milestones
-that need them.
-Every addition to the list is a reviewed change to `CompilerRuntime` and to this table. Scripts can never obtain a
-`Class`, `Lookup` or `MethodHandle`, and can never name any class of this list unless the host also declared it.
+Milestone 6 adds the operand types `MethodHandle` (for `invokeExact` only), `FunctionValue`, `FunctionSlot`,
+`JavaAdapter`, `EventRegistry`, `EventSubscriber` and `Subscription`, the bridge-only `ScriptTrap`, and the members of
+the M6 rows above; the `Linkage.callSite` bootstrap also links the calls of another module's functions, through
+`invokedynamic`s named `$script$<module>$<method>` (5.5), and `Counted`, the abstract sealed base of `Storage` and
+`FunctionValue`, is not listed. No unit generates a constructor, so `Object.<init>` is not listed either: an adapter
+unit holds one static method (5.12). `Storage`, the sealed base of the two storage classes, is not listed: generated
+code names only the final classes, as owners and in descriptors. Nor are the runtime classes behind them (`Columns`,
+`RuntimeHooks`, `VmCounts`). The column arrays are admitted by the row "arrays of any of these, and of primitives". The
+other rows are added by the milestones that need them. Every addition to the list is a reviewed change to
+`CompilerRuntime` and to this table. Scripts can never obtain a `Class`, `Lookup` or `MethodHandle`, and can never name
+any class of this list unless the host also declared it.
 
 **Enforcement test:** the script test runner audits every class it compiles (`SandboxAudit.violations(classBytes,
 JavaClasses)`, against the engine the class was compiled for), walking its constant pool, bootstrap methods, own
@@ -164,8 +178,15 @@ compiler emits.
 The audit concerns the code scripts compile to, not what the Java code they call throws: an `Error` a Java method
 throws is not converted to a trap and reaches the host as it is (5.6). Milestone 8 revisits this with its fault hooks.
 
-A generated adapter implementing a host functional interface (5.5) will require that interface to be declared on the
-engine, so it is checked like any declared class. The adversarial scripts of `java/sandbox/` (M3) try to escape
+*(M6)* The engine's **adapter units**, through which Java calls a script function passed to it, are audited like a
+global variable's bridge: each holds one static method, references only the interface's declared types, records and
+the runtime members above, and only interfaces the engine declares get one. The **event bridge unit** (5.12) is
+audited in a mode of its own (`SandboxAudit.eventBridgeViolations`, which only `EventBridgeCompiler` calls): it may
+name `ScriptTrap` and call the bridge-only members, and each of its exception handlers must catch `ScriptTrap` and
+nothing else. A module's class references no other module's class and no snippet's: another module's functions are
+reached through script call sites and its variables through linkage entries, so the audit's rule that a class entry
+names the class itself, a declared class or a listed type is the isolation rule ([language
+11.3](../language/11-scopes-snippets-and-modules.md)). The adversarial scripts of `java/sandbox/` (M3) try to escape
 through every hole of milestone 3 design 9.3 and expect a compile error each, and `SandboxAuditTest` rejects
 hand-built class files with each kind of forbidden reference. The unit class loader's filter (5.3) is a second,
 class-level line of defence.

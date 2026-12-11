@@ -1,0 +1,6 @@
+// Only the events the engine declares can be named after 'events'.
+{
+    events.anything.raise(1); // expect error E0307: no event named 'anything' is declared
+    events.player.enteredArea.raise("gate"); // expect error E0307: no event named 'player.enteredArea' is declared
+    let x = events.anything; // expect error E0307: no event named 'anything' is declared
+}

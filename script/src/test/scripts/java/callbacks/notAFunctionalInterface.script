@@ -1,0 +1,2 @@
+// `TwoMethods` has two abstract methods: no function implements it.
+Callbacks.refuseTwoMethods(fn() => print("never")); // expect error E0292: a function of type 'fn()' cannot be passed as 'TwoMethods': it is not a functional interface the host can implement

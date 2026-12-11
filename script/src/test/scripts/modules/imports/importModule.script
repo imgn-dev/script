@@ -1,0 +1,30 @@
+// An imported module's exports are reached through its name.
+// module: combat
+export struct Hit { damage: i32 }
+export enum Outcome { Struck(i32), Missed }
+export const limit = 10;
+export let label = "combat";
+export var hits = 0;
+export fn strike(h: Hit) -> Outcome {
+    hits += 1;
+    if h.damage > limit {
+        return Outcome.Missed;
+    }
+    return Outcome.Struck(h.damage);
+}
+
+// module: game
+import combat;
+
+let outcome = combat.strike(combat.Hit { damage: 3 });
+match outcome {
+    combat.Outcome.Struck(d) => print("struck ${d}"), // expect: struck 3
+    combat.Outcome.Missed => print("missed"),
+}
+let second: combat.Outcome = combat.strike(combat.Hit { damage: 30 });
+if let combat.Outcome.Missed = second {
+    print("missed"); // expect: missed
+}
+print(combat.hits); // expect: 2
+print(combat.limit); // expect: 10
+print(combat.label); // expect: combat

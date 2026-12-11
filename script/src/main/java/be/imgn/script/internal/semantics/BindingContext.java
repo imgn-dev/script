@@ -7,16 +7,21 @@ import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.patterns.PatternAnalysis;
 import be.imgn.script.internal.patterns.PatternResults;
+import be.imgn.script.internal.runtime.ScriptStacks;
+import be.imgn.script.internal.syntax.Expression;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
+import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.DefinitionRecord;
 import be.imgn.script.internal.vm.Dependency;
+import be.imgn.script.internal.vm.EngineEvents;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
@@ -42,17 +47,33 @@ final class BindingContext {
 
     private final TypeResolver types;
 
+    /// The names the module's imports bind (milestone 6 design 6.2).
+    private final ModuleImports imports;
+
+    /// The definitions modules published into the global scope that the module or snippet uses (milestone 6
+    /// design 7.2).
+    private final PublishedNames publishedNames;
+
     /// The layouts of the types of this compilation (milestone 4 design 7.1).
     private final Layouts layouts = new Layouts();
 
     private final ConstantFolder folder = new ConstantFolder(layouts);
-    private final Deque<EnclosingLoop> loops = new ArrayDeque<>();
+    private Deque<EnclosingLoop> loops = new ArrayDeque<>();
     /// The scope of the module's own top-level names, inside the scope of the engine's struct types.
     private final Scope moduleScope;
 
     private Scope scope;
     private boolean reachable = true;
     private @Nullable FunctionSymbol currentFunction;
+
+    /// The captures of the lambdas whose bodies are being bound, innermost first (milestone 6 design 1.3).
+    private Deque<LambdaCaptures> lambdas = new ArrayDeque<>();
+
+    /// Every lambda of the module, in the order their bodies were completed.
+    private final List<LambdaSymbol> boundLambdas = new ArrayList<>();
+
+    /// The syntax of every lambda in [#boundLambdas], by identity: looked up only, never iterated.
+    private final Set<Expression.Lambda> boundSyntax = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /// While top-level constants are folded: the names of the module variables, which are declared afterwards.
     private Set<String> undeclaredModuleVariables = Set.of();
@@ -71,26 +92,37 @@ final class BindingContext {
     /// Whether E0289 is reported (milestone 5 plan refinement 6).
     private final boolean aliasWriteCheck;
 
+    /// Whether the code being bound is a snippet's (milestone 6 design 6.8).
+    private boolean inSnippet;
+
     /// The place each `for var` alias of the code being bound is the element of. Only looked up, never
     /// iterated.
     private final IdentityHashMap<LocalVariable, ElementPlace> aliasPlaces = new IdentityHashMap<>();
 
     BindingContext(DiagnosticBag diagnostics, GlobalScope globals) {
-        this(diagnostics, globals, true);
+        this(diagnostics, globals, ScriptStacks.SNIPPET_NAME, true);
     }
 
-    BindingContext(DiagnosticBag diagnostics, GlobalScope globals, boolean aliasWriteCheck) {
+    /// Creates the context of binding the module or snippet `moduleName` ([ScriptStacks#SNIPPET_NAME] for a
+    /// snippet) against `globals`.
+    BindingContext(DiagnosticBag diagnostics, GlobalScope globals, String moduleName, boolean aliasWriteCheck) {
         this.diagnostics = diagnostics;
         this.aliasWriteCheck = aliasWriteCheck;
         this.globals = globals;
-        this.types = new TypeResolver(diagnostics, globals);
         // The engine struct types are types of every module and snippet (milestone 4 design 8.1), in a scope around
         // the module's, so that a type of the module hides one of the same name.
-        var engineScope = new Scope(null);
+        // Around them, the definitions modules published into the global scope (milestone 6 design 7.2), which
+        // every name of the module or snippet hides.
+        this.publishedNames = new PublishedNames(globals);
+        var engineScope = Scope.over(publishedNames);
         for (var struct : globals.javaClasses().structRecords().engineStructs()) {
             engineScope.declare(struct);
         }
-        this.moduleScope = new Scope(engineScope);
+        // The imported names are found after the module's own and before the global scope (milestone 6 design
+        // 6.3); they hide the engine's struct types too.
+        this.imports = new ModuleImports(diagnostics, globals, moduleName, engineScope);
+        this.types = new TypeResolver(diagnostics, globals, imports, publishedNames);
+        this.moduleScope = new Scope(imports.scope());
         this.scope = moduleScope;
         // The built-in structs are types of every module and snippet, found where a module's own types are
         // (milestone 4 design 6.1).
@@ -99,9 +131,85 @@ final class BindingContext {
         }
     }
 
+    /// Returns the fingerprint of each publication of another module the code bound uses, in the order of first
+    /// use (milestone 6 design 6.5, 7.2).
+    List<DefinitionFingerprint> publicationUses() {
+        return publishedNames.uses(this::resolvesTo);
+    }
+
+    /// Returns whether the path of `use` still names its symbol at the top level of the module bound: a name the
+    /// module or an import declares hides it.
+    private boolean resolvesTo(PublishedNames.Use use) {
+        return moduleScope.lookup(use.fingerprint().key()) == use.symbol();
+    }
+
+    /// Reports `name`, written at `span`, as unknown with `code` (E0201 or E0229), or, when a module of the batch
+    /// being compiled publishes its first segment but this module does not import it, with E0310 (milestone 6
+    /// design 6.4), whose fix is that import.
+    void reportUnknown(DiagnosticCode code, SourceSpan span, String name) {
+        var dot = name.indexOf('.');
+        var first = dot < 0 ? name : name.substring(0, dot);
+        var publisher = globals.unorderedPublisher(first);
+        if (publisher == null) {
+            report(code, span, name);
+        } else {
+            report(DiagnosticCode.PUBLISHED_IN_BATCH, span, first, publisher, publisher);
+        }
+    }
+
+    /// Returns the names the module's imports bind.
+    ModuleImports imports() {
+        return imports;
+    }
+
+    /// Returns the export that `expression` names through an imported module (milestone 6 design 6.2): `m.x`,
+    /// where `m` is a module an import binds and no local hides; an erroneous symbol after reporting that `m`
+    /// exports no `x` (E0302); `null` if `expression` is not such a member.
+    @Nullable
+    Symbol exportNamedBy(Expression expression) {
+        if (ExpressionBinder.withoutParentheses(expression) instanceof Expression.MemberAccess access
+                && ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name
+                && scope.lookup(name.name()) instanceof ModuleSymbol module) {
+            return imports.export(module, access.name(), access.nameSpan());
+        }
+        return null;
+    }
+
+    /// Returns the struct or sum type `expression` names: a type of the module, or one imported by name or
+    /// through its module; `null` if it names none.
+    @Nullable
+    TypeSymbol typeNamedBy(Expression expression) {
+        var unwrapped = ExpressionBinder.withoutParentheses(expression);
+        if (unwrapped instanceof Expression.NameExpression name) {
+            return scope.lookup(name.name()) instanceof TypeSymbol type ? type : null;
+        }
+        return exportNamedBy(unwrapped) instanceof TypeSymbol type ? type : null;
+    }
+
+    /// Returns whether `type` is declared by another module than the one being bound.
+    boolean isForeign(TypeSymbol type) {
+        return imports.isForeign(type);
+    }
+
+    /// Returns the name of the module being bound, or [ScriptStacks#SNIPPET_NAME] for a snippet.
+    String moduleName() {
+        return imports.moduleName();
+    }
+
     /// Returns whether E0289 is reported: always, except in a test of the borrow checker.
     boolean aliasWriteCheck() {
         return aliasWriteCheck;
+    }
+
+    /// Records that the code being bound is a snippet's, where a lambda is never scoped (milestone 6 design
+    /// 6.8).
+    void enterSnippet() {
+        inSnippet = true;
+    }
+
+    /// Returns whether the code being bound is a snippet's.
+    boolean inSnippet() {
+        return inSnippet;
     }
 
     /// Records that `alias` is the element of the `for var` loop over `place`, for the body of that loop.
@@ -133,6 +241,26 @@ final class BindingContext {
         return globals.lookup(path) != null || globals.isNamespace(path);
     }
 
+    /// Returns the global definition of `path` without recording a dependency, or `null` if there is none: what a
+    /// publication of the module at that path would conflict with (milestone 6 design 7.2).
+    @Nullable
+    DefinitionRecord globalDefinitionAt(String path) {
+        return globals.lookup(path);
+    }
+
+    /// Returns the name of the module the host permits to replace the function at `path` (milestone 6 design 7.3),
+    /// or `null` if it permits none.
+    @Nullable
+    String replacementPermission(String path) {
+        return globals.replacementPermission(path);
+    }
+
+    /// Returns the name of another module of the batch being compiled that publishes `path` too, or `null`.
+    @Nullable
+    String otherPublisherInBatch(String path) {
+        return globals.otherPublisherInBatch(path, moduleName());
+    }
+
     /// Returns whether `path` is a namespace of the global scope.
     boolean isGlobalNamespace(String path) {
         return globals.isNamespace(path);
@@ -158,6 +286,11 @@ final class BindingContext {
         return definition != null && definition.signature() instanceof ConstantSignature;
     }
 
+    /// Returns the events of the engine (milestone 6 design 9.1), reached through `events`.
+    EngineEvents events() {
+        return globals.events();
+    }
+
     /// Returns the Java classes of the engine, with the members scripts can use (milestone 3 design 2).
     JavaClasses javaClasses() {
         return globals.javaClasses();
@@ -171,10 +304,19 @@ final class BindingContext {
 
     /// Returns the global definitions resolved so far, in the order of their first use in the source.
     List<Dependency> dependencies() {
-        return dependencies.values().stream()
+        var resolved = dependencies.values().stream()
                 .sorted(Comparator.comparingInt(FirstUse::start))
                 .map(FirstUse::dependency)
                 .toList();
+        if (!moduleName().equals(ScriptStacks.SNIPPET_NAME)) {
+            return resolved;
+        }
+        // A snippet, which records no fingerprints of its own, depends on each publication it uses as on a host
+        // definition, but by the publication's fingerprint: a compiled snippet runs only where the path has the
+        // definition it was compiled against, the layouts its signature reaches included, in any VM.
+        var all = new ArrayList<>(resolved);
+        all.addAll(publishedNames.dependencies(this::resolvesTo));
+        return all;
     }
 
     /// Returns whether `constant` is a constant of `enumClass`, a declared Java enum, that scripts can see: an enum
@@ -240,6 +382,17 @@ final class BindingContext {
         report(DiagnosticCode.NOT_ASSIGNABLE, span, "assign to", place, "it is " + description);
     }
 
+    /// Reports that `place`, written at `span`, is read-only and cannot be assigned or changed (E0240).
+    void reportReadOnly(SourceSpan span, String place) {
+        report(DiagnosticCode.READ_ONLY_ASSIGNED, span, place, "it is read-only");
+    }
+
+    /// Reports that `place`, written at `span`, is rooted at a variable of the module `moduleName`, which only
+    /// that module assigns or changes (E0240, milestone 6 design 6.1).
+    void reportOtherModules(SourceSpan span, String place, String moduleName) {
+        report(DiagnosticCode.READ_ONLY_ASSIGNED, span, place, "it belongs to module '" + moduleName + "'");
+    }
+
     ConstantFolder folder() {
         return folder;
     }
@@ -290,6 +443,85 @@ final class BindingContext {
     void exitFunction(boolean topLevelReachable) {
         currentFunction = null;
         reachable = topLevelReachable;
+    }
+
+    /// Returns the function, method, operator or lambda whose body contains the code being bound directly, or
+    /// `null` in the module initialiser's code: top-level code, constants and the fields' defaults (milestone 6
+    /// design 1.6).
+    @Nullable
+    ValueFunction enclosingFunction() {
+        var lambda = lambdas.peek();
+        return lambda != null ? lambda.lambda() : currentFunction;
+    }
+
+    /// Returns the function a `return` of the code being bound returns from: the innermost lambda's, or the
+    /// function's; `null` in top-level code.
+    @Nullable
+    FunctionSymbol returnTarget() {
+        var lambda = lambdas.peek();
+        return lambda != null ? lambda.lambda().signature() : currentFunction;
+    }
+
+    /// Starts binding the body of the lambda whose captures `captures` collects (milestone 6 design 1.2 rule
+    /// 3): a new scope, which captures what is found beyond it, holding its parameters; its code reachable, in
+    /// no loop and no value, so that `break` and `continue` cannot leave it. Returns what [#exitLambda] restores.
+    EnclosingState enterLambda(LambdaCaptures captures) {
+        var enclosing = new EnclosingState(scope, loops, valueDepth, reachable);
+        lambdas.push(captures);
+        scope = new Scope(scope, captures);
+        loops = new ArrayDeque<>();
+        valueDepth = 0;
+        reachable = true;
+        return enclosing;
+    }
+
+    /// Ends binding a lambda's body, which [#enterLambda] started, recording the lambda once complete: `null`
+    /// after a failure.
+    void exitLambda(EnclosingState enclosing, @Nullable LambdaSymbol lambda) {
+        lambdas.pop();
+        restore(enclosing);
+        if (lambda != null) {
+            if (!boundSyntax.add(lambda.syntax())) {
+                throw new IllegalStateException("a lambda is bound twice: " + lambda);
+            }
+            boundLambdas.add(lambda);
+        }
+    }
+
+    /// Returns what `binder` binds at the top level of the module, outside every function, block and lambda, whatever
+    /// is
+    /// being bound: a top-level constant or a field's default, which [ConstantResolution] may bind while it binds
+    /// another's lambda.
+    <T> T atModuleLevel(Supplier<T> binder) {
+        var enclosing = new EnclosingState(scope, loops, valueDepth, reachable);
+        var enclosingLambdas = lambdas;
+        var enclosingFunction = currentFunction;
+        currentFunction = null;
+        scope = moduleScope;
+        loops = new ArrayDeque<>();
+        lambdas = new ArrayDeque<>();
+        valueDepth = 0;
+        try {
+            return binder.get();
+        } finally {
+            lambdas = enclosingLambdas;
+            currentFunction = enclosingFunction;
+            restore(enclosing);
+        }
+    }
+
+    private void restore(EnclosingState enclosing) {
+        scope = enclosing.scope();
+        loops = enclosing.loops();
+        valueDepth = enclosing.valueDepth();
+        reachable = enclosing.reachable();
+    }
+
+    /// Returns every lambda of the module bound so far, in source order.
+    List<LambdaSymbol> lambdas() {
+        var lambdas = new ArrayList<>(boundLambdas);
+        lambdas.sort(Comparator.comparingInt(lambda -> lambda.span().start()));
+        return lambdas;
     }
 
     /// Starts folding the top-level constants of a module whose variables have these names. The variables are
@@ -467,6 +699,9 @@ final class BindingContext {
     /// @param target the loop's target
     /// @param valueDepth the value depth at the loop
     record EnclosingLoop(LoopTarget target, int valueDepth) {}
+
+    /// What a lambda's body, or a top-level declaration bound inside one, sets aside of the code around it.
+    record EnclosingState(Scope scope, Deque<EnclosingLoop> loops, int valueDepth, boolean reachable) {}
 
     private record FirstUse(Dependency dependency, int start) {}
 }

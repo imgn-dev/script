@@ -1,0 +1,33 @@
+// A raise inside a 'for var' loop over a module variable that a handler changes: the change traps in the handler,
+// which the policy reports, and the loop goes on. So does a write to a list a call borrows.
+// setup: event traps continue
+var items = [1, 2];
+on named(name) {
+    items.add(name.length);
+}
+on tick(dt) {
+    items[0] = i32(dt);
+}
+fn lend(values: List<i32>) -> i32 {
+    events.tick.raise(5.0);
+    return values.length;
+}
+export global fn iterate() {
+    for var item in items {
+        item += 1;
+        if item == 2 {
+            events.named.raise("abc");
+        }
+    }
+    // expect: event named: collection modified during iteration (module raiseInForVar, line 6)
+    print("${items}"); // expect: [2, 3]
+    for var item in items {
+        item += lend(items);
+    }
+    // expect: event tick: collection is borrowed (module raiseInForVar, line 9)
+    // expect: event tick: collection is borrowed (module raiseInForVar, line 9)
+    events.tick.raise(7.0);
+    print("${items}"); // expect: [7, 5]
+}
+// snippet: void
+iterate();

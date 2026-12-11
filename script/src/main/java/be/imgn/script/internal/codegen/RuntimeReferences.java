@@ -3,8 +3,10 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
+import be.imgn.script.internal.runtime.FunctionIdentity;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
@@ -124,14 +126,91 @@ final class RuntimeReferences {
         code.ldc(DynamicConstantDesc.ofNamed(LINKAGE_ENTRY_BOOTSTRAP, constantName, type, index));
     }
 
-    /// Calls the host function `request` with the arguments on the stack, through an `invokedynamic` named
-    /// `callName`, which must be a valid name in a class file, whose call site is the function's linkage entry
-    /// (design 3.3). The bootstrap runs once per instruction; afterwards the call goes straight to the call site's
-    /// target.
+    /// Calls the host function, or raises the event, `request` names with the arguments on the stack, through
+    /// an `invokedynamic` named `callName`, which must be a valid name in a class file, whose call site is the
+    /// function's linkage entry (design 3.3). The bootstrap runs once per instruction; afterwards the call goes
+    /// straight to the call site's target.
     static void invokeHostFunction(
-            EmissionContext context, LinkageRequest.GlobalFunction request, String callName, MethodTypeDesc type) {
+            EmissionContext context, LinkageRequest request, String callName, MethodTypeDesc type) {
         var index = context.linkage().indexOf(request);
         context.code().invokedynamic(DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
+    }
+
+    /// Calls the function of another module `request` names through its script call site (milestone 6 design
+    /// 6.6), with the arguments on the stack: an `invokedynamic` named [CompilerRuntime#SCRIPT_CALL_PREFIX], the
+    /// module and the method.
+    static void invokeScriptFunction(EmissionContext context, LinkageRequest.ImportedFunction request) {
+        var index = context.linkage().indexOf(request);
+        var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + request.module() + "$" + request.methodName();
+        context.code()
+                .invokedynamic(
+                        DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, request.descriptor(), index));
+    }
+
+    /// Calls the function another module published at the path of `request` (milestone 6 design 7.2), with the
+    /// arguments on the stack, through the path's call site, whose target is the script call site of the module
+    /// that owns the path: an `invokedynamic` of type `type`, the function's method type, named
+    /// [CompilerRuntime#SCRIPT_CALL_PREFIX], `global` and the path, a script call, which writes the return
+    /// registers. No module is named `global`, a keyword.
+    static void invokePublishedFunction(
+            EmissionContext context, LinkageRequest.GlobalFunction request, MethodTypeDesc type) {
+        var index = context.linkage().indexOf(request);
+        var callName = CompilerRuntime.SCRIPT_CALL_PREFIX + FunctionIdentity.GLOBAL_MODULE + "$" + request.path();
+        context.code().invokedynamic(DynamicCallSiteDesc.of(LINKAGE_CALL_SITE_BOOTSTRAP, callName, type, index));
+    }
+
+    /// Pushes the VM's immortal value of the path of a function another module published, `request` (milestone 6
+    /// design 1.4, 2.1), through a linkage constant named `global` and the path.
+    static void loadPathValue(EmissionContext context, LinkageRequest.GlobalFunctionValue request) {
+        var name = FunctionIdentity.GLOBAL_MODULE + "$" + request.path();
+        loadLinkageEntry(context, request, name, CompilerRuntime.FUNCTION_VALUE);
+    }
+
+    /// Pushes this installation's immortal value of the lambda `request`, which captures nothing (milestone 6
+    /// design 1.2 rule 5), through a linkage constant named after the lambda's method.
+    static void loadLambdaConstant(EmissionContext context, LinkageRequest.LambdaConstant request) {
+        loadLinkageEntry(context, request, request.methodName(), CompilerRuntime.FUNCTION_VALUE);
+    }
+
+    /// Pushes this installation's slot of the lambda `request` (milestone 6 design 2.1), through a linkage
+    /// constant named after the lambda's method.
+    static void loadFunctionSlot(EmissionContext context, LinkageRequest.FunctionSlotEntry request) {
+        loadLinkageEntry(context, request, request.methodName(), CompilerRuntime.FUNCTION_SLOT);
+    }
+
+    /// Pushes the installation's subscriber of the event of `request` (milestone 6 design 9.3), through a linkage
+    /// constant named `events$` and the event's path, each `.` replaced by `$`.
+    static void loadEventSubscriber(EmissionContext context, LinkageRequest.EventSubscriber request) {
+        var name = "events$" + request.path().replace('.', '$');
+        loadLinkageEntry(context, request, name, CompilerRuntime.EVENT_SUBSCRIBER);
+    }
+
+    /// Pushes the VM's converter of function values to the host functional interface of `request` (milestone 6
+    /// design 5.2), through a linkage constant named after the interface.
+    static void loadJavaAdapter(EmissionContext context, LinkageRequest.JavaAdapter request) {
+        loadLinkageEntry(
+                context,
+                request,
+                request.functionalInterface().javaClass().getSimpleName(),
+                CompilerRuntime.JAVA_ADAPTER);
+    }
+
+    /// Pushes the immortal value of the named function `request` (milestone 6 design 2.2), through a linkage
+    /// constant named after the function, and after its module for a function of another module.
+    static void loadFunctionConstant(EmissionContext context, LinkageRequest.FunctionConstant request) {
+        var name = request.module().equals(context.moduleName())
+                ? request.functionName()
+                : request.module() + "$" + request.functionName();
+        loadLinkageEntry(context, request, name, CompilerRuntime.FUNCTION_VALUE);
+    }
+
+    /// Calls the target of the function value under the arguments on the stack, `invokeExact` of the method
+    /// handle under it, with the descriptor `type`, `(FunctionValue, P...)R` (milestone 6 design 2.3).
+    static void invokeFunctionValue(CodeBuilder code, MethodTypeDesc type) {
+        if (!CompilerRuntime.isFunctionValueCall(ConstantDescs.CD_MethodHandle, CompilerRuntime.INVOKE_EXACT, type)) {
+            throw new IllegalArgumentException("not the type of a call through a function value: " + type);
+        }
+        code.invokevirtual(ConstantDescs.CD_MethodHandle, CompilerRuntime.INVOKE_EXACT, type);
     }
 
     static void invokeStatic(CodeBuilder code, RuntimeMember member) {

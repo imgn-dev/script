@@ -1,0 +1,18 @@
+// A trap in a nested dispatch is that dispatch's: the policy applies there, and the outer handler goes on.
+// setup: event traps continue
+on tick(dt) {
+    print("tick before");
+    events.named.raise("inner");
+    print("tick after");
+}
+on named(name) {
+    let zero = name.length - 5;
+    print(1 / zero);
+}
+on named(name) { print("named ${name}"); }
+// snippet: void
+events.tick.raise(1.0);
+// expect: tick before
+// expect: event named: integer division by zero (module nestedTrap, line 10)
+// expect: named inner
+// expect: tick after

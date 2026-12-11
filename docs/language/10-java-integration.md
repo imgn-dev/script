@@ -125,6 +125,9 @@ There is no boxing, so Java's boxing phase does not exist. **One difference from
 `real(double)`, where Java would call `real(float)`; an `f32` argument still calls `real(float)`. With `wide(long)`
 and `wide(double)`, an `i32` calls `wide(long)`, as in Java.
 
+*(M6)* A function argument is applicable to a parameter whose type is a functional interface of the function's type,
+and a lambda without parameter types takes them from the parameter every candidate of the arity shares (10.11).
+
 ### 10.5 Java primitives
 
 Java `int`, `float`, `boolean` and `String` are `i32`, `f32`, `bool` and `string`. Java `long`, `double`, `short`,
@@ -389,3 +392,58 @@ for var p in particles {
 - **In scripts**, a host array is an `Array<T>` whose elements are places and whose name cannot be assigned (9.7).
   Every module and snippet of the VM sees it. `vm.variable` refuses its name. Its contents are not saved with the VM
   unless the host opts in (M7).
+
+### 10.11 Functions as Java callbacks *(M6)*
+
+A script function crosses to Java wherever a declared class `I` is expected and `I` is a **functional interface the
+host can implement**: an argument of a Java method or constructor, an argument of a host function (11.1), and the value
+assigned to a Java field of type `I`. `I` is a public interface that is not sealed, has exactly one abstract method
+(methods matching a public method of `Object` do not count), and is in a package its module exports, the rule
+`vm.function` follows. Java receives an object implementing `I` whose method calls the function:
+
+```
+fn bury(name: string) -> fn() {
+    return fn() => print("${name} is buried");
+}
+
+let goblin = new Creature("goblin");
+goblin.onDeath = bury(goblin.name());     // onDeath: a field of the interface Callback, 'void run()'
+Callbacks.runNow(fn() => print("now"));   // runNow(Callback)
+print(Callbacks.check(fn(x) => x > 3, 5));  // check(IntCheck, int), 'boolean test(int)': true
+```
+
+**Types.** The method's types must map **exactly** to the function's: `int` to `i32`, `float` to `f32`, `boolean` to
+`bool`, `String` to `string`, a declared class to itself, a record declared or mapped as a struct (10.9) to that struct,
+and `void` to no result. So `IntCheck` is `fn(i32) -> bool`, and a value of that type, a named function or a lambda,
+passes; a value of another type is a type mismatch (`expected a value of type 'fn(i32) -> bool', found 'fn(i32) ->
+i32'`). An interface whose method has another type, or that the host cannot implement, takes no function: `a function
+of type 'fn(i32) -> i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'`, `... returns 'long'`, `...
+as 'TwoMethods': it is not a functional interface the host can implement`, and a method of more than 243 parameters.
+A generic interface is seen after erasure (10.2): the method of `Predicate<Creature>` is `test(Object)`, which maps
+only if the engine declares `Object` (`... its method takes 'Object', which the engine does not declare`). A host
+offers callbacks through interfaces of its own, with exact types, as it offers host functions.
+
+A lambda without parameter types takes them from the method. Overload resolution (10.4) applies a candidate whose
+parameter is an interface of the function's type; a lambda without parameter types takes them from the parameter that
+every candidate of the call's arity has at its position, and is a compile error when they differ (`the parameter types
+of this lambda cannot be inferred; ...`).
+
+**What Java holds.** Java never holds the script's function value itself, but a **frozen copy**: the values the
+function captured are copied once, when it crosses, so nothing the VM does afterwards changes what Java calls, and
+nothing Java keeps changes the VM. Module and global variables are read as they are at each call. Passing a named
+function, a lambda that captures nothing or a published function to the same interface again gives the same object,
+so a Java API that removes a listener by identity works with them; a capturing lambda gives a new object at each
+crossing, which allocates.
+
+**Calls.** Java's call of the interface method enters the VM as the host's calls do: on the VM's thread only, never
+while another call into the VM runs on another thread. A call that Java makes while a script runs, such as a Java
+method calling back a function it was given, is a nested call (15). A trap in the function ends that call and reaches
+the Java caller as the host's `ScriptTrap`; if the Java code catches it, the script that called Java goes on. A
+`null` argument for a `String`, declared class or record parameter is a `NullPointerException` to the Java caller,
+naming the parameter, and an exception thrown by a record's accessor or constructor while the arguments or the result
+cross reaches the Java caller as it is. A function of a module whose installation failed traps with `function
+unavailable` (section 2). A Java API that calls its callback on another thread (an executor, a UI toolkit) must be
+given a function that hands the work back to the game thread through the host's own means.
+
+A Java object that implements a functional interface and comes back from Java is a Java object: scripts call its method,
+and it is never a function value.

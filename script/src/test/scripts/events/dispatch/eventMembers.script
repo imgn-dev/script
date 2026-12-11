@@ -1,0 +1,9 @@
+// An event's members are 'raise' and 'subscribe'.
+{
+    events.tick.fire(1.0); // expect error E0230: 'events.tick' has no member 'fire'
+    let p = events.tick.paused; // expect error E0230: 'events.tick' has no member 'paused'
+}
+// A raise takes the event's arguments, of its parameter types.
+events.tick.raise(); // expect error E0204: 'events.tick.raise' expects 1 argument but got 0
+events.tick.raise(1); // expect error E0210: expected a value of type 'f32', found 'i32'
+events.entityHit.raise(new Creature("orc"), "3"); // expect error E0210: expected a value of type 'i32', found 'string'

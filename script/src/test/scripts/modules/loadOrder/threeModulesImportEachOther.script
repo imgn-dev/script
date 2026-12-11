@@ -1,0 +1,12 @@
+// A cycle of three modules is reported on each of its imports, named from its module earliest in the file; an
+// import of another module is not part of the cycle.
+// setup: load together
+// module: base
+export const one = 1;
+// module: b
+import c; // expect error E0304: modules 'b', 'c' and 'a' import each other: b imports c, c imports a, a imports b; move what both need into another module
+// module: a
+import base;
+import b; // expect error E0304: modules 'b', 'c' and 'a' import each other: b imports c, c imports a, a imports b; move what both need into another module
+// module: c
+import a; // expect error E0304: modules 'b', 'c' and 'a' import each other: b imports c, c imports a, a imports b; move what both need into another module

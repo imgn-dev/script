@@ -1,0 +1,12 @@
+// `Producer.get()` maps to `fn() -> string`; `produce` is an instance method.
+fn title() -> string {
+    return "the title";
+}
+
+fn produceFor(callbacks: Callbacks, name: string) -> string {
+    return callbacks.produce(fn() => "made for ${name}");
+}
+
+let callbacks = new Callbacks();
+print(callbacks.produce(title)); // expect: the title
+print(produceFor(callbacks, "Aria")); // expect: made for Aria

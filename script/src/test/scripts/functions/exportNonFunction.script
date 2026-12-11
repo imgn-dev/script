@@ -1,5 +1,6 @@
-// Only functions can be exported in this milestone.
-export let speed = 1; // expect error E0108: only functions can be exported
+// A statement cannot be exported, even one that assigns a module variable.
+var speed = 1;
+export speed = 2; // expect error E0108: only declarations of functions, types, constants and variables can be exported
 
 fn f() -> i32 {
     return speed;

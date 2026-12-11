@@ -1,0 +1,17 @@
+// A predicate held in a module variable that reassigns that variable: the search keeps the value it read, which
+// stays alive until the search ends.
+// setup: function check as invariants.check
+var limit = [3];
+var test: fn(i32) -> bool = fn(x) => x > 100;
+fn install() {
+    let bound = limit;
+    test = fn(x) => {
+        test = fn(y) => y < 0;
+        invariants.check();
+        x > bound[0]
+    };
+}
+install();
+print(match [1, 5, 9].find(test) { Some(v) => v, None => -1 }); // expect: 5
+print([1, 5, 9].any(test)); // expect: false
+invariants.check();

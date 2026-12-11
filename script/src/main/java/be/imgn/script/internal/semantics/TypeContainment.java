@@ -19,28 +19,31 @@ import java.util.Set;
 import java.util.StringJoiner;
 import org.jspecify.annotations.Nullable;
 
-/// Checks what the types of a module contain (milestone 4 design 1.7): no type contains itself (E0257), none nests
-/// types more than 32 levels deep (E0259), none has more than 127 scalars and no sum type more than 256 variants
-/// (E0258). These checks come before any layout is computed, since a layout of such a type would recurse forever, or
-/// too deep, or grow huge.
+/// Checks what the types of a module contain (milestone 4 design 1.7): no type contains itself (E0257), none
+/// nests types more than 32 levels deep (E0259), none has more than 127 scalars and no sum type more than 256
+/// variants (E0258). These checks come before any layout is computed, since a layout of such a type would
+/// recurse forever, or too deep, or grow huge.
 ///
-/// A type contains the types of its members: the fields of a struct, the fields of every variant of a sum type, and
-/// the type arguments of an `Option` or a `Result` among them (`next: Option<Node>` contains a `Node`). A module may
-/// declare a long chain of types, so the walks over declared types use explicit stacks and work lists, never
-/// recursion; only the type arguments of one member are measured recursively, as deep as the parser lets types nest.
-/// Every type it finds at fault, and every type that contains one, joins the erroneous types; a type that
-/// contains an erroneous type is not reported itself.
+/// A type contains the types of its members: the fields of a struct, the fields of every variant of a sum type,
+/// and the type arguments of an `Option` or a `Result` among them (`next: Option<Node>` contains a `Node`). A
+/// module may declare a long chain of types, so the walks over declared types use explicit stacks and work
+/// lists, never recursion; only the type arguments of one member are measured recursively, as deep as the
+/// parser lets types nest. Every type it finds at fault, and every type that contains one, joins the erroneous
+/// types; a type that contains an erroneous type is not reported itself.
 ///
-/// A collection holds its elements in a storage, not by value (milestone 5 design 1.1): it is one reference scalar
-/// whatever its element type, and a cycle through it is recursive data, not an error. It counts one nesting level
-/// over its element type, except that a struct or sum type that holds the collection's holder in turn (one of its
-/// [TypeComponents]: recursive data, met again through the collection) counts no level there, so every depth is
-/// finite. The types are measured one component at a time, each after those its types contain, and within one in
-/// the order the walk finished them, each after the types it holds by value.
+/// A collection holds its elements in a storage, not by value (milestone 5 design 1.1): it is one reference
+/// scalar whatever its element type, and a cycle through it is recursive data, not an error. It counts one
+/// nesting level over its element type, and a function type, which is one reference scalar too (milestone 6
+/// design 1.1), one level over the deepest of its parameter and result types, except that a struct or sum type
+/// that holds the collection's holder in turn (one of its [TypeComponents]: recursive data, met again through
+/// the collection) counts no level there, so every depth is finite. The types are measured one component at a
+/// time, each after those its types contain, and within one in the order the walk finished them, each after the
+/// types it holds by value. Then the function types that a recursive component holds are measured again for
+/// their parameter slots, which count every scalar of the component's types only once those have sizes.
 ///
-/// Once the module's types are checked, it also measures the `Option` and `Result` types that code forms, written or
-/// inferred ([#fitsLimits(Type, SourceSpan)]), which may exceed the limits too: `Option<Big>` for a `Big` of 127
-/// scalars.
+/// Once the module's types are checked, it also measures the `Option` and `Result` types that code forms,
+/// written or inferred ([#fitsLimits(Type, SourceSpan)]), which may exceed the limits too: `Option<Big>` for a
+/// `Big` of 127 scalars.
 final class TypeContainment {
 
     /// The separator of the steps of a cycle's path in E0257.
@@ -72,8 +75,9 @@ final class TypeContainment {
     /// The component whose types are being measured; empty once they all are.
     private Set<TypeSymbol> currentComponent = Set.of();
 
-    /// How many collections enclose the type being measured, in the type a field or a type argument wrote.
-    private int collectionNesting;
+    /// How many collections and function types enclose the type being measured, in the type a field or a type
+    /// argument wrote.
+    private int referenceNesting;
 
     /// Prepares the checks of `types`, every type of the module in declaration order, whose members are defined.
     /// `erroneous` holds the types already known to be erroneous, and receives those the checks find.
@@ -166,9 +170,10 @@ final class TypeContainment {
         return members;
     }
 
-    /// Adds to `members` one member labelled `label`, of type `type`, for each struct or sum type `type` contains:
-    /// itself, or the type arguments of an `Option` or a `Result`, left to right, at any depth, and the element
-    /// types of collections if `throughCollections`.
+    /// Adds to `members` one member labelled `label`, of type `type`, for each struct or sum type `type`
+    /// contains: itself, or the type arguments of an `Option` or a `Result`, left to right, at any depth, and
+    /// the element types of collections and the parameter and result types of function types if
+    /// `throughCollections`.
     private static void addMembers(String label, Type type, List<Member> members, boolean throughCollections) {
         var pending = new ArrayDeque<Type>();
         pending.push(type);
@@ -182,6 +187,14 @@ final class TypeContainment {
                 case CollectionType collection -> {
                     if (throughCollections) {
                         pending.push(collection.elementType());
+                    }
+                }
+                case FunctionType function -> {
+                    if (throughCollections) {
+                        pending.push(function.resultType());
+                        for (var parameterType : function.parameterTypes().reversed()) {
+                            pending.push(parameterType);
+                        }
                     }
                 }
                 case Type other -> {
@@ -254,8 +267,44 @@ final class TypeContainment {
             for (var type : ordered) {
                 measure(type);
             }
+            currentComponent = Set.of();
+            if (isRecursive(component, contained)) {
+                measureFunctionSlotsAgain(ordered);
+            }
         }
-        currentComponent = Set.of();
+    }
+
+    /// Returns whether a type of `component` contains a type of it, `contained` listing what each type
+    /// contains: a component of one type that does not contain itself meets no type again.
+    private static boolean isRecursive(List<TypeSymbol> component, Map<TypeSymbol, List<TypeSymbol>> contained) {
+        var first = component.getFirst();
+        return component.size() > 1 || requireNonNull(contained.get(first)).contains(first);
+    }
+
+    /// Measures again the parameter slots of the function types that the types of a recursive component hold,
+    /// in the order `ordered` gives, now that each of its types has a size. While the component was measured, a
+    /// type of it met again through a function type counted no slots, since its size was not known yet:
+    /// `Option<fn(Node, Node)>` in a field of `Node` seemed to take none. Now no component is being measured,
+    /// so every type is taken from [#sizes] and a parameter of a type of the component counts all its scalars.
+    /// Only the slots are taken from this measure: a type met again deepens it. A type whose function types
+    /// exceed the limit is noted to be reported; one that contains such a type is erroneous, silently, as
+    /// [#measure(TypeSymbol)] makes it.
+    private void measureFunctionSlotsAgain(List<TypeSymbol> ordered) {
+        for (var type : ordered) {
+            var size = sizes.get(type);
+            if (size == null) {
+                continue;
+            }
+            var measured = measureMembers(type);
+            if (measured == null) {
+                sizes.remove(type);
+                erroneous.add(type);
+            } else if (measured.functionSlots() > Limits.MAX_FUNCTION_VALUE_PARAMETER_SLOTS) {
+                sizes.remove(type);
+                erroneous.add(type);
+                oversized.put(type, size.withFunctionSlots(measured.functionSlots()));
+            }
+        }
     }
 
     /// Measures `type`, whose contained types were measured or found erroneous before: a type that contains an
@@ -264,10 +313,7 @@ final class TypeContainment {
         if (erroneous.contains(type)) {
             return;
         }
-        var size = switch (type) {
-            case StructSymbol struct -> measureTypes(fieldTypesOf(struct.fields()));
-            case SumTypeSymbol sum -> measureSumType(sum);
-        };
+        var size = measureMembers(type);
         if (size == null) {
             erroneous.add(type);
         } else if (size.exceedsLimits()) {
@@ -278,11 +324,20 @@ final class TypeContainment {
         }
     }
 
+    /// Returns the size of a value of `type`, made of its members, or `null` if one contains an erroneous type.
+    private @Nullable Size measureMembers(TypeSymbol type) {
+        return switch (type) {
+            case StructSymbol struct -> measureTypes(fieldTypesOf(struct.fields()));
+            case SumTypeSymbol sum -> measureSumType(sum);
+        };
+    }
+
     /// Returns the size of the concatenation of values of `types`, as a struct or a variant lays them out, or `null`
     /// if one contains an erroneous type.
     private @Nullable Size measureTypes(List<Type> types) {
         var depth = 1;
         var counts = new ScalarCounts();
+        var functionSlots = 0;
         for (var type : types) {
             var size = measureType(type);
             if (size == null) {
@@ -290,8 +345,9 @@ final class TypeContainment {
             }
             depth = Math.max(depth, size.depth() + 1);
             counts.add(size.counts());
+            functionSlots = Math.max(functionSlots, size.functionSlots());
         }
-        return new Size(depth, counts, 0);
+        return new Size(depth, counts, 0, functionSlots);
     }
 
     /// Returns the size of a value of `type`, or `null` if it contains an erroneous type: a built-in or engine
@@ -305,17 +361,18 @@ final class TypeContainment {
         }
         var declared = TypeSymbol.of(type);
         if (declared != null) {
-            return collectionNesting > 0 && currentComponent.contains(declared) ? Size.metAgain() : sizes.get(declared);
+            return referenceNesting > 0 && currentComponent.contains(declared) ? Size.metAgain() : sizes.get(declared);
         }
         return switch (type) {
             case OptionType(var valueType) -> measureVariants(List.of(List.of(valueType), List.of()));
             case ResultType(var valueType, var errorType) ->
                 measureVariants(List.of(List.of(valueType), List.of(errorType)));
             case CollectionType collection -> measureCollection(collection);
+            case FunctionType function -> measureFunction(function);
             default -> {
                 var counts = new ScalarCounts();
                 counts.addScalarsOf(type, context);
-                yield new Size(0, counts, 0);
+                yield new Size(0, counts, 0, 0);
             }
         };
     }
@@ -324,15 +381,50 @@ final class TypeContainment {
     /// scalar, one level deeper than its element type, where a type of the component being measured counts
     /// no level.
     private @Nullable Size measureCollection(CollectionType collection) {
-        collectionNesting++;
+        referenceNesting++;
         var element = measureType(collection.elementType());
-        collectionNesting--;
+        referenceNesting--;
         if (element == null) {
             return null;
         }
         var counts = new ScalarCounts();
         counts.addScalarsOf(collection, context);
-        return new Size(element.depth() + 1, counts, 0);
+        return new Size(element.depth() + 1, counts, 0, element.functionSlots());
+    }
+
+    /// Returns the size of a function type, or `null` if one of its parameter or result types contains an
+    /// erroneous type: one reference scalar, a function value, one level deeper than the deepest of those
+    /// types, where a type of the component being measured counts no level (milestone 6 design 1.1). A function
+    /// value refers to its types' values as a collection refers to its elements, never by value. Its parameters
+    /// take one slot per scalar of their types, as the parameters of a call through a value of the type
+    /// ([Limits#MAX_FUNCTION_VALUE_PARAMETER_SLOTS]), counted from their measured sizes, so that no layout is
+    /// computed here: a type of the component being measured, met again through the function, counts none until
+    /// [#measureFunctionSlotsAgain(List)] measures the component's function types again.
+    private @Nullable Size measureFunction(FunctionType function) {
+        var types = new ArrayList<Type>(function.parameterTypes());
+        types.add(function.resultType());
+        var depth = 0;
+        var functionSlots = 0;
+        var parameterSlots = 0L;
+        referenceNesting++;
+        try {
+            for (var index = 0; index < types.size(); index++) {
+                var size = measureType(types.get(index));
+                if (size == null) {
+                    return null;
+                }
+                depth = Math.max(depth, size.depth());
+                functionSlots = Math.max(functionSlots, size.functionSlots());
+                if (index < function.parameterTypes().size()) {
+                    parameterSlots += size.counts().total();
+                }
+            }
+        } finally {
+            referenceNesting--;
+        }
+        var counts = new ScalarCounts();
+        counts.addScalarsOf(function, context);
+        return new Size(depth + 1, counts, 0, (int) Math.max(functionSlots, parameterSlots));
     }
 
     /// Returns the size of a sum type, or `null` if a variant contains an erroneous type.
@@ -350,6 +442,7 @@ final class TypeContainment {
     private @Nullable Size measureVariants(List<List<Type>> variants) {
         var depth = 1;
         var counts = new ScalarCounts();
+        var functionSlots = 0;
         for (var variant : variants) {
             var variantSize = measureTypes(variant);
             if (variantSize == null) {
@@ -357,9 +450,10 @@ final class TypeContainment {
             }
             depth = Math.max(depth, variantSize.depth());
             counts.widenTo(variantSize.counts());
+            functionSlots = Math.max(functionSlots, variantSize.functionSlots());
         }
         counts.addTag();
-        return new Size(depth, counts, variants.size());
+        return new Size(depth, counts, variants.size(), functionSlots);
     }
 
     private static List<Type> fieldTypesOf(List<FieldSymbol> fields) {
@@ -377,6 +471,14 @@ final class TypeContainment {
             context.report(DiagnosticCode.TYPE_NESTED_TOO_DEEPLY, span, name, size.depth(), Limits.MAX_NESTING);
         } else if (size.variants() > Limits.MAX_VARIANTS) {
             context.report(DiagnosticCode.TYPE_TOO_LARGE, span, name, "variants", size.variants(), Limits.MAX_VARIANTS);
+        } else if (size.functionSlots() > Limits.MAX_FUNCTION_VALUE_PARAMETER_SLOTS) {
+            context.report(
+                    DiagnosticCode.TYPE_TOO_LARGE,
+                    span,
+                    name,
+                    "parameter slots",
+                    size.functionSlots(),
+                    Limits.MAX_FUNCTION_VALUE_PARAMETER_SLOTS);
         } else {
             context.report(
                     DiagnosticCode.TYPE_TOO_LARGE,
@@ -433,17 +535,25 @@ final class TypeContainment {
         }
     }
 
-    /// The nesting depth of a type (1 for a type of scalars, 0 for a scalar type), its scalars by kind, and its
-    /// number of variants (0 for a struct).
-    private record Size(int depth, ScalarCounts counts, int variants) {
+    /// The size of a type: how deep it nests types, its scalars, its variants if it is a sum type, and the most
+    /// parameter slots of a function type it is or holds.
+    private record Size(int depth, ScalarCounts counts, int variants, int functionSlots) {
 
         /// Returns the size a type met again through a collection counts for: no level, no scalar.
         static Size metAgain() {
-            return new Size(0, new ScalarCounts(), 0);
+            return new Size(0, new ScalarCounts(), 0, 0);
+        }
+
+        /// Returns this size with `slots` as the most parameter slots of a function type it is or holds.
+        Size withFunctionSlots(int slots) {
+            return new Size(depth, counts, variants, slots);
         }
 
         boolean exceedsLimits() {
-            return depth > Limits.MAX_NESTING || variants > Limits.MAX_VARIANTS || counts.total() > Limits.MAX_SCALARS;
+            return depth > Limits.MAX_NESTING
+                    || variants > Limits.MAX_VARIANTS
+                    || counts.total() > Limits.MAX_SCALARS
+                    || functionSlots > Limits.MAX_FUNCTION_VALUE_PARAMETER_SLOTS;
         }
     }
 

@@ -1,0 +1,7 @@
+// A handler's frame is named 'on' and the event's path; a lambda inside it is that function's lambda.
+on named(name) {
+    let fail = fn(n: i32) => 10 / n; // expect trap: integer division by zero
+    print(fail(name.length - 4));
+}
+// snippet: void
+events.named.raise("Aria");

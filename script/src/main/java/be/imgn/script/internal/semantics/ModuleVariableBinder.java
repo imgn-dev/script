@@ -32,6 +32,15 @@ final class ModuleVariableBinder {
         variables.add(symbol);
     }
 
+    /// Returns the symbol of `declaration`, a declared module variable.
+    ModuleVariableSymbol symbolOf(VariableDeclaration declaration) {
+        var symbol = symbols.get(declaration);
+        if (symbol == null) {
+            throw new IllegalStateException("module variable '" + declaration.name() + "' was not declared");
+        }
+        return symbol;
+    }
+
     /// Returns the declared module variables, in source order.
     List<ModuleVariableSymbol> variables() {
         return List.copyOf(variables);
@@ -41,10 +50,7 @@ final class ModuleVariableBinder {
     /// initialiser that never completes is not one (E0282): the functions that use the variable are compiled,
     /// though none of them can run before it gets a value, which it never does.
     BoundStatement bind(VariableDeclaration declaration) {
-        var symbol = symbols.get(declaration);
-        if (symbol == null) {
-            throw new IllegalStateException("module variable '" + declaration.name() + "' was not declared");
-        }
+        var symbol = symbolOf(declaration);
         var initializer = expressions.bindInitializer(declaration.initializer(), declaration.type());
         if (initializer.type() == NeverType.NEVER) {
             context.report(

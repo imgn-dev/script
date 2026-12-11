@@ -1,0 +1,6 @@
+// Only the module that published a variable changes it: another module's assignment is E0240, naming the owner.
+// module: waves
+export global var waveNumber = 1;
+
+// module: ui
+waveNumber = 2; // expect error E0240: cannot assign to 'waveNumber' because it belongs to module 'waves'

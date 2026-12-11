@@ -1,0 +1,17 @@
+// setup: load together
+// In a batch, a source that uses a path another source publishes must import it, so that it is compiled after it.
+// module: ui
+print(spawnWave(3)); // expect error E0310: 'spawnWave' is published by module 'waves' of this batch; import 'waves' to use it
+fn sizeOf(wave: Wave) -> i32 { // expect error E0310: 'Wave' is published by module 'waves' of this batch; import 'waves' to use it
+    return 0;
+}
+let wave = Wave { size: 1 }; // expect error E0310: 'Wave' is published by module 'waves' of this batch; import 'waves' to use it
+print(waveNumber); // expect error E0310: 'waveNumber' is published by module 'waves' of this batch; import 'waves' to use it
+waveNumber = 2; // expect error E0310: 'waveNumber' is published by module 'waves' of this batch; import 'waves' to use it
+
+// module: waves
+export global fn spawnWave(size: i32) -> i32 {
+    return size;
+}
+export global struct Wave { size: i32 }
+export global var waveNumber = 1;

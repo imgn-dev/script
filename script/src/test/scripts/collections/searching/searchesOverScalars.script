@@ -1,0 +1,14 @@
+// The searches over a list and an array of scalars: 'any' tells whether an element matches, 'indexWhere' gives the
+// index of the first match and 'find' the first match itself, or 'None'.
+let values = [3, 8, 5, 8];
+let fixed: Array<f32> = [1.5, -2.0, 4.0];
+print(values.any(fn(v) => v > 7)); // expect: true
+print(values.any(fn(v) => v > 9)); // expect: false
+print(match values.indexWhere(fn(v) => v == 8) { Some(i) => i, None => -1 }); // expect: 1
+print(match values.indexWhere(fn(v) => v == 0) { Some(i) => i, None => -1 }); // expect: -1
+print(match values.find(fn(v) => v > 4) { Some(v) => v, None => -1 }); // expect: 8
+print(match fixed.find(fn(x) => x < 0.0) { Some(x) => x, None => 0.0 }); // expect: -2.0
+print(fixed.any(fn(x) => x > 10.0)); // expect: false
+let empty: List<i32> = [];
+print(empty.any(fn(v) => true)); // expect: false
+print(match empty.find(fn(v) => true) { Some(v) => v, None => -1 }); // expect: -1

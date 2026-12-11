@@ -9,6 +9,8 @@ import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
+import be.imgn.script.internal.vm.Signature.PublishedSignature;
+import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
 import be.imgn.script.internal.vm.Signature.StructSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayDeque;
@@ -110,6 +112,7 @@ final class GlobalPathResolver {
                 context.report(DiagnosticCode.NOT_A_VALUE, span, path, STRUCT_DESCRIPTION);
                 yield new BoundExpression.ErrorExpression(span);
             }
+            case ScriptFunctionSignature _, PublishedSignature _ -> throw publicationReached(path);
         };
     }
 
@@ -131,7 +134,9 @@ final class GlobalPathResolver {
         if (definition == null || !(definition.signature() instanceof FunctionSignature signature)) {
             return expressions.bindCallOfValue(callee, call);
         }
-        var arguments = expressions.bindArgumentValues(call.arguments(), signature.parameterTypes());
+        var arguments = expressions.convertCallbacks(
+                expressions.bindArgumentValues(call.arguments(), signature.parameterTypes()),
+                signature.parameterTypes());
         var checked = expressions.checkArguments(path, signature.parameterTypes(), arguments, call.span());
         return checked == null
                 ? new BoundExpression.ErrorExpression(call.span())
@@ -152,12 +157,13 @@ final class GlobalPathResolver {
             when !variable.readOnly() -> {
                 return new GlobalPlace(path, variable);
             }
-            case VariableSignature _ -> context.report(DiagnosticCode.READ_ONLY_ASSIGNED, span, path);
+            case VariableSignature _ -> context.reportReadOnly(span, path);
             case ConstantSignature _ -> context.reportNotAssignable(span, path, CONSTANT_DESCRIPTION);
             case FunctionSignature _ -> context.reportNotAssignable(span, path, NameKind.FUNCTION.description());
             case ClassSignature _ -> context.reportNotAssignable(span, path, CLASS_DESCRIPTION);
             case StructSignature _ -> context.reportNotAssignable(span, path, STRUCT_DESCRIPTION);
             case HostArraySignature _ -> context.report(DiagnosticCode.HOST_ARRAY_ASSIGNED, span, path);
+            case ScriptFunctionSignature _, PublishedSignature _ -> throw publicationReached(path);
         }
         return null;
     }
@@ -172,6 +178,12 @@ final class GlobalPathResolver {
             return null;
         }
         return resolveTarget(path, access.span());
+    }
+
+    /// Returns the exception for `path`, a module's publication, reaching this resolver: the outermost scope binds
+    /// each publication as a symbol ([PublishedNames]), and its one-segment path is never a namespace's member.
+    private static IllegalStateException publicationReached(String path) {
+        return new IllegalStateException("the publication '" + path + "' is bound through its symbol");
     }
 
     /// A global variable that scripts may assign.

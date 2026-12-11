@@ -1,0 +1,3 @@
+// A module cannot publish at a path that is a namespace of the global scope.
+// setup: variable character.level: i32 = 1
+export global var character = 2; // expect error E0306: 'character' is a namespace in the global scope

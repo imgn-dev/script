@@ -1,0 +1,20 @@
+// The callee is read before the arguments, and a call keeps the value it read even when an argument or the callee
+// itself replaces the place it came from (milestone 6 design F6).
+fn inc(x: i32) -> i32 {
+    return x + 1;
+}
+fn dec(x: i32) -> i32 {
+    return x - 1;
+}
+var current: fn(i32) -> i32 = inc;
+fn swap() -> i32 {
+    current = dec;
+    return 10;
+}
+{
+    print(current(swap())); // expect: 11
+    print(current(10)); // expect: 9
+    var local: fn(i32) -> i32 = inc;
+    print(local({ local = dec; 20 })); // expect: 21
+    print(local(20)); // expect: 19
+}

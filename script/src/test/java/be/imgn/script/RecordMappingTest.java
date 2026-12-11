@@ -192,8 +192,8 @@ public class RecordMappingTest {
     void aFunctionWithACompoundTypeWithoutARecordCannotBeCalledFromTheHost() {
         var vm = bridgeEngine().newVm(printed::add);
         vm.load(Source.of("game.script", """
-                enum Outcome { Hit, Miss }
-                struct Local { a: i32 }
+                export enum Outcome { Hit, Miss }
+                export struct Local { a: i32 }
                 export fn outcome(at: vec3, o: Outcome) -> i32 { return 0; }
                 export fn option(at: Option<vec3>) -> i32 { return 0; }
                 export fn result(at: vec3) -> Result<i32, string> { return Ok(1); }

@@ -1,0 +1,8 @@
+// `return` in a lambda's block body returns from the lambda, not from the function around it.
+fn first() -> i32 {
+    let f = fn(x: i32) -> i32 {
+        return x + 1;
+    };
+    return f(1) * 10;
+}
+print(first()); // expect: 20

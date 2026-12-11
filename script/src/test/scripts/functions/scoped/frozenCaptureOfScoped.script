@@ -1,0 +1,29 @@
+// A lambda capturing a scoped parameter, passed to a helper that hands it to Java to keep: freezing it also copies
+// the scoped value it captures, so Java later runs that value's lambda with its own captures, after another scoped
+// call with more captures of each kind has reused the arena object (milestone 6 design 3.3 and F11 rule 6).
+// setup: object callbacks = Callbacks()
+fn inner(g: fn()) {
+    callbacks.store(g);
+}
+
+fn outer(f: fn()) {
+    inner(fn() => f());
+}
+
+fn run(f: fn()) {
+    f();
+}
+
+fn main() {
+    let name = "first";
+    outer(fn() => print(name));
+    let other = "second";
+    let count = 2;
+    let items = [3, 4, 5];
+    run(fn() => print("${other} ${count} ${items.length}"));
+    callbacks.runStored();
+}
+
+main();
+// expect: second 2 3
+// expect: first

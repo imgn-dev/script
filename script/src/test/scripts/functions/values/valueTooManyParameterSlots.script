@@ -1,0 +1,6 @@
+// A function that needs more than 253 parameter slots can be called, but is not a value: a call through a value
+// passes the method handle and the value too.
+struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+fn wide(a: Block, b: Block, c: Block, d: Quad, e: Quad, f: Quad, g: vec4, h: vec4, i: vec4, n: i32, m: i32) { }
+let value = wide; // expect error E0258: 'fn(Block, Block, Block, Quad, Quad, Quad, vec4, vec4, vec4, i32, i32)' has too many parameter slots: 254, the limit is 253

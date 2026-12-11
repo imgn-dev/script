@@ -1,0 +1,6 @@
+// An import cannot be exported (E0108).
+// module: a
+export fn f() -> i32 { return 1; }
+
+// module: b
+export import a; // expect error E0108: only declarations of functions, types, constants and variables can be exported

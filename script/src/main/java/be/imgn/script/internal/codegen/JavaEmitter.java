@@ -336,6 +336,22 @@ final class JavaEmitter {
         }
     }
 
+    /// Emits the conversion of a function value to the host functional interface Java expects (milestone 6 design
+    /// 5.2): the value, then the VM's converter to the interface, a linkage entry, whose `toJava` freezes the
+    /// value and gives the interface's proxy over it, cast to the interface.
+    void emitCallback(BoundExpression.JavaCallback callback) {
+        var code = context.code();
+        expressions.emit(callback.function());
+        var target = callback.type().declaredClass();
+        // Stack: value, converter -> converter, value.
+        RuntimeReferences.loadJavaAdapter(context, new LinkageRequest.JavaAdapter(target));
+        code.swap();
+        context.markLine(callback.span());
+        // Stack: proxy, as an Object.
+        RuntimeReferences.invokeVirtual(code, CompilerRuntime.JAVA_ADAPTER_TO_JAVA);
+        code.checkcast(target.javaClass().describeConstable().orElseThrow());
+    }
+
     /// Emits the invocation of `method`, with its receiver and arguments on the stack.
     private void invoke(JavaMethod method) {
         var code = context.code();

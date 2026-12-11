@@ -1,0 +1,7 @@
+// A sort in the body of a 'for var' over the same list reorders the list the loop iterates.
+fn change() {
+    var list = [2, 1];
+    for var e in list {
+        list.sort(); // expect error E0285: cannot reorder 'list' while a 'for var' loop iterates it
+    }
+}

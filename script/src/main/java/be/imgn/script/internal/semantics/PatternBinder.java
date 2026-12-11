@@ -201,7 +201,7 @@ final class PatternBinder {
         }
         var declaredClass = declaredClassNamed(typeSyntax);
         if (declaredClass == null) {
-            context.report(DiagnosticCode.UNKNOWN_TYPE, typeSyntax.span(), typeSyntax.name());
+            context.reportUnknown(DiagnosticCode.UNKNOWN_TYPE, typeSyntax.span(), typeSyntax.name());
             return new BoundPattern.Invalid(pattern.span());
         }
         if (!canBeTestedFor(expected, declaredClass, pattern.span())) {
@@ -274,11 +274,13 @@ final class PatternBinder {
     }
 
     /// Binds a path of two or more names (design 4.2, "Qualified paths"): a unit variant if its type part names a sum
-    /// type, else a constant of the expected Java enum.
+    /// type or starts with an imported module, else a constant of the expected Java enum.
     private BoundPattern bindPath(Pattern.PathPattern pattern, Type expected) {
         var path = pattern.path();
         var typeName = String.join(".", path.subList(0, path.size() - 1));
-        if (context.scope().lookup(typeName) instanceof SumTypeSymbol) {
+        if (context.scope().lookup(typeName) instanceof SumTypeSymbol
+                || context.scope().lookup(path.getFirst()) instanceof ModuleSymbol) {
+            // A sum type of the module, or a path through an imported module (milestone 6 design 6.2).
             return bindUnitVariant(path, expected, pattern.span());
         }
         var enumClass = expected.isError() ? null : expectedClassNamed(typeName, expected, pattern.span());
@@ -448,7 +450,7 @@ final class PatternBinder {
     private @Nullable DeclaredClass expectedClassNamed(String typeName, Type expected, SourceSpan span) {
         var namedClass = context.scope().lookup(typeName) == null ? context.globalClass(typeName) : null;
         if (namedClass == null && !namesType(typeName)) {
-            context.report(DiagnosticCode.UNKNOWN_TYPE, span, typeName);
+            context.reportUnknown(DiagnosticCode.UNKNOWN_TYPE, span, typeName);
             return null;
         }
         if (namedClass == null || !NullableType.nonNullBase(expected).equals(new JavaClassType(namedClass))) {

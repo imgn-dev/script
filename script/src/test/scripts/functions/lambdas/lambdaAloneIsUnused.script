@@ -1,0 +1,4 @@
+// A statement made of a lambda alone is E0206 (milestone 6 design 1.2 rule 4).
+{
+    fn(x: i32) => x * 2; // expect error E0206: expression result is unused
+}

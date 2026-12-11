@@ -1,0 +1,14 @@
+// A scoped lambda capturing a struct local whose list a `for var` iterates: a later operand of the call writing
+// through the loop's alias is E0289 (milestone 6 design F11 rule 3).
+struct Unit { hp: i32 }
+struct Team { members: List<Unit> }
+fn apply(f: fn(), n: i32) {
+    f();
+}
+{
+    var team = Team { members: [Unit { hp: 1 }] };
+    for var m in team.members {
+        // expect warning W0008 at 12:29: 'team' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+        apply(fn() => print(team.members.length), { m.hp = 99; 0 }); // expect error E0289: 'm' is written in an operand after 'team', which its loop iterates, was read: compute that operand in a 'let' first
+    }
+}

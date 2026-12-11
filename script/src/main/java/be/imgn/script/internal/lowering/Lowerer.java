@@ -24,9 +24,10 @@ import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinTable;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ExpressionCompletion;
 import be.imgn.script.internal.semantics.JavaTypes;
+import be.imgn.script.internal.semantics.LambdaForm;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.LoopJumps;
@@ -69,6 +70,7 @@ public final class Lowerer {
     private final OwnershipFrames frames;
     private final CollectionLowering collections;
     private final CompoundOwnership ownership;
+    private final LambdaLowering lambdas;
 
     private Lowerer(PatternResults patterns, CompilerSettings settings, SourceText source) {
         this.expansion = new ScalarExpansion(new Layouts(), this, patterns);
@@ -76,6 +78,12 @@ public final class Lowerer {
         this.frames = new OwnershipFrames(settings.borrowChecks(), source, expansion.layouts());
         this.collections = new CollectionLowering(this, expansion, frames);
         this.ownership = new CompoundOwnership(expansion.layouts(), frames, expansion, this);
+        this.lambdas = new LambdaLowering(this, expansion, frames);
+    }
+
+    /// Returns the lowering of lambdas (milestone 6 design 2.1, F4).
+    LambdaLowering lambdas() {
+        return lambdas;
     }
 
     /// Returns the lowering of collection values and of the stores that hold them (milestone 5 design 5.4).
@@ -113,6 +121,11 @@ public final class Lowerer {
             lowerer.collections.exitBody();
             functions.add(new BoundFunction(function.symbol(), parameters, Spiller.lowerBlock(body)));
         }
+        for (var lambda : module.lambdas()) {
+            if (lambda.form() != LambdaForm.INLINED) {
+                functions.add(lowerer.lambdas.lift(lambda));
+            }
+        }
         var bridges = lowerer.expansion.bridges();
         for (var function : module.functions()) {
             var symbol = function.symbol();
@@ -132,8 +145,13 @@ public final class Lowerer {
                 module.source(),
                 module.types(),
                 functions,
+                List.of(),
                 statements,
+                module.exports(),
                 module.dependencies(),
+                module.imports(),
+                module.interfaceUses(),
+                module.publications(),
                 module.patterns());
     }
 
@@ -147,12 +165,20 @@ public final class Lowerer {
         var body =
                 record == null ? lowerer.lowerBlock(snippet.body()) : lowerer.lowerRecordResult(snippet.body(), record);
         lowerer.collections.exitBody();
+        var functions = new ArrayList<BoundFunction>();
+        for (var lambda : snippet.lambdas()) {
+            if (lambda.form() != LambdaForm.INLINED) {
+                functions.add(lowerer.lambdas.lift(lambda));
+            }
+        }
         var resultType = record == null ? snippet.resultType() : JavaTypes.recordObjectType(record, false);
         return new BoundSnippet(
                 snippet.source(),
                 Spiller.lowerBlock(body),
                 resultType,
                 record,
+                functions,
+                List.of(),
                 snippet.dependencies(),
                 snippet.patterns());
     }
@@ -242,15 +268,32 @@ public final class Lowerer {
     }
 
     /// Lowers `statement` into the statements it becomes.
-    private List<BoundStatement> lowerOne(BoundStatement statement) {
-        var collectionStatement = collections.lowerStatement(statement);
-        if (collectionStatement != null) {
-            return collectionStatement;
+    List<BoundStatement> lowerOne(BoundStatement statement) {
+        var special = lowerSpecial(statement);
+        if (special != null) {
+            return special;
         }
         if (ScalarExpansion.handles(statement)) {
             return expansion.lowerStatement(statement);
         }
         return List.of(lowerStatement(statement));
+    }
+
+    /// Returns the statements `statement` becomes if a lowering of its own takes it: a `return` of an inlined
+    /// lambda's body, the declaration of a `let` local bound to a direct lambda, or a statement that stores,
+    /// discards or leaves collection values; `null` otherwise.
+    private @Nullable List<BoundStatement> lowerSpecial(BoundStatement statement) {
+        var inlinedReturn = collections.functionMembers().lowerReturn(statement);
+        if (inlinedReturn != null) {
+            return inlinedReturn;
+        }
+        if (statement instanceof BoundStatement.VariableDeclaration declaration) {
+            var direct = lambdas.declareDirect(declaration);
+            if (direct != null) {
+                return direct;
+            }
+        }
+        return collections.lowerStatement(statement);
     }
 
     /// Lowers and spills the top-level statements of a module, as [#lowerStatements(List)] does, except that the
@@ -641,7 +684,7 @@ public final class Lowerer {
     /// function's body, is owned and moved out of its counted local, as `return` moves it.
     private BoundExpression lowerBlockValue(BoundExpression value) {
         var frame = frames.open(value.span());
-        var lowered = value.type() instanceof CollectionType ? collections.movedOut(value) : lowerExpression(value);
+        var lowered = value.type() instanceof CountedType ? collections.movedOut(value) : lowerExpression(value);
         return frames.close(frame, lowered);
     }
 
@@ -673,6 +716,8 @@ public final class Lowerer {
                     BoundExpression.ErrorExpression _ -> expression;
             case BoundExpression.Lowered lowered -> throw notLowered(lowered);
             case BoundExpression.CollectionExpression collection -> throw notLowered(collection);
+            // A lambda is a value of a function type, which [CollectionLowering] lowers.
+            case BoundExpression.Lambda lambda -> throw notLowered(lambda);
         };
     }
 
@@ -751,8 +796,20 @@ public final class Lowerer {
                 yield orNever(
                         new BoundExpression.JavaWidening(operand, widening.type(), widening.span()), List.of(operand));
             }
+            case BoundExpression.JavaCallback callback -> lowerCallback(callback);
             case BoundExpression.Interpolation interpolation -> lowerInterpolation(interpolation);
         };
+    }
+
+    /// Lowers the conversion of a function value passed to Java (milestone 6 design 5.2) in an operation frame of
+    /// its own: the conversion borrows the value, so an owned one, such as a new lambda's value, is released
+    /// once Java has its frozen copy (R4). The conversion runs no script code.
+    private BoundExpression lowerCallback(BoundExpression.JavaCallback callback) {
+        var frame = frames.openOperation(List.of(callback.function()), false, callback.span());
+        var function = lowerExpression(callback.function());
+        var lowered = orNever(
+                new BoundExpression.JavaCallback(function, callback.type(), callback.span()), List.of(function));
+        return frames.close(frame, lowered);
     }
 
     private BoundExpression lowerBinary(BoundExpression.Binary binary) {
@@ -768,13 +825,20 @@ public final class Lowerer {
     }
 
     /// Lowers `invocation` in an operation frame of its own when it takes collections, so that the owned values it
-    /// takes are released, and its protections undone, once it returns (milestone 5 design 2.3, R3 and R4).
+    /// takes are released, and its protections undone, once it returns (milestone 5 design 2.3, R3 and R4). A
+    /// subscription runs no script code (milestone 6 design 9.3): its frame only releases an owned handler, such
+    /// as a new lambda's value, once the registry retained it (F9).
     private BoundExpression lowerFramedInvocation(BoundExpression.Invocation invocation) {
+        var direct = invocation instanceof BoundExpression.ValueCall call ? lambdas.directCall(call) : null;
+        if (direct != null) {
+            return lowerOrdinary(direct);
+        }
         var operands = Operands.of(invocation);
         if (!collections.anyCollection(operands)) {
             return lowerInvocation(invocation);
         }
-        var frame = frames.openOperation(operands, true, invocation.span());
+        var runsScriptCode = !(invocation instanceof BoundExpression.SubscriptionCall);
+        var frame = frames.openOperation(operands, runsScriptCode, invocation.span());
         return frames.close(frame, lowerInvocation(invocation));
     }
 
@@ -789,15 +853,32 @@ public final class Lowerer {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.Call(call.function(), arguments, call.span()), arguments);
             }
+            case BoundExpression.ValueCall call -> expansion.lowerValueCall(call);
             case BoundExpression.BuiltinCall call -> {
                 var arguments = lowerAll(call.arguments());
                 yield orNever(new BoundExpression.BuiltinCall(call.function(), arguments, call.span()), arguments);
             }
-            case BoundExpression.HostFunctionCall call -> lowerHostFunctionCall(call);
+            case BoundExpression.HostFunctionCall _, BoundExpression.SubscriptionCall _ -> lowerEngineCall(invocation);
             case BoundExpression.JavaNew construction -> lowerJavaNew(construction);
             case BoundExpression.JavaCall call -> lowerJavaCall(call);
             case BoundExpression.OperatorCall call -> expansion.lowerOperatorCall(call);
             case BoundExpression.UnaryOperatorCall call -> lowerInvocation(ScalarExpansion.callOf(call));
+        };
+    }
+
+    /// Lowers a call of the engine's runtime: of a host function, a raise included, or a subscription or a
+    /// cancellation (milestone 6 design 9.3), which takes its operand as it is.
+    private BoundExpression lowerEngineCall(BoundExpression.Invocation call) {
+        return switch (call) {
+            case BoundExpression.HostFunctionCall hostCall -> lowerHostFunctionCall(hostCall);
+            case BoundExpression.SubscriptionCall subscription -> {
+                var operand = lowerExpression(subscription.operand());
+                yield orNever(
+                        new BoundExpression.SubscriptionCall(
+                                subscription.member(), subscription.eventPath(), operand, subscription.span()),
+                        List.of(operand));
+            }
+            default -> throw new IllegalArgumentException("not a call of the engine's runtime: " + call);
         };
     }
 

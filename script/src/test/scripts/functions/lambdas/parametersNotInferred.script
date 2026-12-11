@@ -1,0 +1,4 @@
+// A lambda without parameter types and without an expected function type is E0290.
+{
+    let f = fn(x) => x; // expect error E0290: the parameter types of this lambda cannot be inferred; write them, as in 'fn(x: i32) => ...'
+}

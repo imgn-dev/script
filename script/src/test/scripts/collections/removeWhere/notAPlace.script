@@ -1,0 +1,9 @@
+// 'removeWhere' changes its list: it needs a place.
+fn make() -> List<i32> {
+    return [1];
+}
+fn change(param: List<i32>) {
+    let fixed = [1, 2];
+    make().removeWhere(fn(x) => true); // expect error E0284: 'removeWhere' changes its collection, so it needs a variable or field that can be assigned
+    fixed.removeWhere(fn(x) => true); // expect error E0216: cannot change 'fixed' because it is a 'let' variable
+}

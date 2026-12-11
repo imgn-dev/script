@@ -1,0 +1,7 @@
+// An exported 'let' is a module variable its own module reads as a private one.
+export let names = ["a", "b"];
+
+fn count() -> i32 { return names.length; }
+
+print(count()); // expect: 2
+print(names[1]); // expect: b

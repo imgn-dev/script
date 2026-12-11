@@ -6,11 +6,14 @@ with precedence climbing for binary operators.
 ```
 module-body        = { import-declaration } , { top-level-item } ;
 snippet            = { statement } , [ expression ] ;
-top-level-item     = function-declaration | struct-declaration | enum-declaration | variable-declaration
-                   | constant-declaration | handler-declaration | coroutine-declaration | statement ;
-handler-declaration   = "on" , identifier , "(" , identifier , ")" , block ;
-coroutine-declaration = [ export-modifier ] , "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;
-(function, struct, enum and variable declarations may start with an export-modifier at top level)
+top-level-item     = [ export-modifier ] , ( function-declaration | struct-declaration | enum-declaration
+                                           | variable-declaration | constant-declaration | coroutine-declaration )
+                   | event-handler | statement ;
+import-declaration = "import" , identifier , [ "as" , identifier ] , ";"
+                   | "from" , identifier , "import" , identifier , { "," , identifier } , ";" ;
+export-modifier    = "export" , [ "global" ] ;
+event-handler      = "on" , path , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" , block ;
+coroutine-declaration = "coroutine" , "fn" , identifier , "(" , [ parameters ] , ")" , block ;
 
 struct-declaration = "struct" , identifier , "{" , field , { "," , field } , [ "," ] ,
                      { method | operator-definition } , "}" ;
@@ -28,7 +31,8 @@ operator-parameter = "self" | parameter ;
 type               = named-type , [ "?" ]
                    | "(" , ")"                                          (only as a type argument)
                    | "fn" , "(" , [ type , { "," , type } ] , ")" , [ "->" , type ] ;
-named-type         = identifier , [ "<" , type , { "," , type } , ">" ] ;
+named-type         = identifier , [ "." , identifier ] , [ "<" , type , { "," , type } , ">" ] ;
+                                                                        (a type of an imported module: "combat.Damage")
 path               = identifier , { "." , identifier } ;
 
 statement          = variable-declaration | constant-declaration | discard-statement | assignment
@@ -72,6 +76,9 @@ list-literal       = "[" , [ expression , { "," , expression } , [ "," ] ] , "]"
 map-literal        = "[" , ":" , "]" | "[" , expression , ":" , expression ,
                      { "," , expression , ":" , expression } , [ "," ] , "]" ;
 arguments          = expression , { "," , expression } , [ "," ] ;
+lambda             = "fn" , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
+                     [ "->" , type ] , ( "=>" , expression | block ) ;
+lambda-parameter   = identifier , [ ":" , type ] ;
 
 pattern            = single-pattern , { "|" , single-pattern } ;
 single-pattern     = "_" | identifier | "null" | literal-pattern | range-pattern
@@ -101,14 +108,23 @@ parentheses, a call's argument list, an interpolation or another block: write `i
 
 ### 16.1 Implemented subset
 
-Milestones 0 to 5 implement this subset:
+Milestones 0 to 6 implement this subset:
 
 ```
-module-body          = { top-level-item } ;
+module-body          = { import-declaration } , { top-level-item } ;                                   (imports: M6)
 snippet              = { statement } , [ expression ] ;
-top-level-item       = function-declaration | struct-declaration | enum-declaration | statement ;
-                                                   (a top-level let or var declares a module variable)
-function-declaration = [ "export" ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
+top-level-item       = [ export-modifier ] , ( function-declaration | struct-declaration | enum-declaration
+                                             | constant-declaration | variable-declaration )
+                     | event-handler | statement ;
+                                                   (a top-level let or var declares a module variable; an
+                                                    export-modifier before anything but fn: M6; event-handler: M6)
+import-declaration   = "import" , identifier , [ "as" , identifier ] , ";"
+                     | "from" , identifier , "import" , identifier , { "," , identifier } , ";" ;          (M6)
+export-modifier      = "export" , [ "global" ] ;                                              ("global": M6)
+event-handler        = "on" , path , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
+                       block ;                                                                         (M6)
+path                 = identifier , { "." , identifier } ;
+function-declaration = "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;
 struct-declaration   = "struct" , identifier , "{" , field , { "," , field } , [ "," ] ,
@@ -123,8 +139,10 @@ method               = "fn" , identifier , "(" , "self" , { "," , parameter } , 
 operator-definition  = "operator" , ( "+" | "-" | "*" | "/" | "%" | "<" ) , "(" , operator-parameter ,
                        [ "," , operator-parameter ] , ")" , "->" , type , block ;
 operator-parameter   = "self" | parameter ;
-type                 = identifier , [ "<" , type , { "," , type } , ">" ] , [ "?" ] | "(" , ")" ;
-                                                   ("?" M3; type arguments and "()" M4; Array, List, Map M5)
+type                 = identifier , [ "." , identifier ] , [ "<" , type , { "," , type } , ">" ] , [ "?" ]
+                     | "(" , ")" | "fn" , "(" , [ type , { "," , type } ] , ")" , [ "->" , type ] ;
+                                                   ("?" M3; type arguments and "()" M4; Array, List, Map M5;
+                                                    a module qualifier, function types and Subscription M6)
 
 statement            = constant-declaration | variable-declaration | discard-statement | assignment
                      | if-statement | match-expression | while-statement | for-statement
@@ -167,8 +185,13 @@ field-initialisers   = field-initialiser , { "," , field-initialiser } , [ "," ]
 field-initialiser    = identifier , [ ":" , expression ] ;
 primary              = integer-literal | float-literal | bool-literal | string-literal
                      | "null" | identifier | "(" , expression , ")" | block | if-expression
-                     | match-expression | "new" , identifier , "(" , [ arguments ] , ")" | list-literal | map-literal ;
-                                                   ("null", "new": M3; match-expression: M4; literals: M5)
+                     | match-expression | "new" , identifier , "(" , [ arguments ] , ")" | list-literal | map-literal
+                     | lambda ;
+                                                   ("null", "new": M3; match-expression: M4; literals: M5;
+                                                    lambda: M6)
+lambda               = "fn" , "(" , [ lambda-parameter , { "," , lambda-parameter } , [ "," ] ] , ")" ,
+                       [ "->" , type ] , ( "=>" , expression | block ) ;                                (M6)
+lambda-parameter     = identifier , [ ":" , type ] ;
 list-literal         = "[" , [ expression , { "," , expression } , [ "," ] ] , "]" ;
 map-literal          = "[" , ":" , "]" | "[" , expression , ":" , expression ,
                        { "," , expression , ":" , expression } , [ "," ] , "]" ;
@@ -194,7 +217,10 @@ arm-separator        = "," | (nothing, after an arm whose body is a block) ;
 A statement that starts with `{`, `if` or `match` is a block, `if` or `match` statement, never the start of an
 expression statement; when it ends its enclosing block without a `;`, it is that block's trailing expression (6.6),
 as is an expression before the closing `}` without a `;`. `fn` inside a block or a snippet, `struct` and `enum`
-anywhere but at the top level of a module, and `export` before anything but `fn` are errors. A string literal may
+anywhere but at the top level of a module, `on` anywhere but at the top level of a module, `import` after another
+item, and `export` before a statement, a handler or an import are errors. A statement that starts with `fn(` is an
+expression statement (a lambda), and `fn` followed by a name in a block is a misplaced function declaration. In a type,
+`fn` is a function type only before `(`. A string literal may
 contain interpolations (3.3). Comments, all literal forms, every operator of 6.1, and the statements of section 7 work
 as described above, with the restrictions stated there. The place of an assignment is a name followed by fields of
 structs and of Java objects and by elements of collections (7).

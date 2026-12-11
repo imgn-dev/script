@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 
 import be.imgn.script.Engine;
+import be.imgn.script.EventTrapListener;
 import be.imgn.script.GlobalVariable;
 import be.imgn.script.HostArray;
 import be.imgn.script.ScriptTrap;
@@ -12,11 +13,14 @@ import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.PinStack;
@@ -24,6 +28,7 @@ import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.runtime.support.VectorMath;
+import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
@@ -31,6 +36,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntBinaryOperator;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
@@ -53,28 +59,40 @@ public final class ClassInitialisationProbe {
     /// call of each typed entry point, which links the handle and the proxy on the host's side, stays out of the
     /// check. Other modes and paths run generated code.
     ///
-    /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions of
-    /// the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so linked
-    /// when they were defined), host functions that call back into the module (through the typed entry points and
-    /// boxed calls of a function of scalars and of a function taking and returning a struct, called through its
-    /// host bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a field and the
-    /// whole value written, then read), and a function and a method returning a struct of every register kind, an
-    /// operator definition returning one, and a struct module variable updated field by field (milestone 4 design
-    /// 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32` literals and ranges with a
-    /// shared guard, with a struct value, an `if let` with a struct pattern, and on `f32` and `string` values
-    /// (design 7.7), and runs the operations of the built-in structs and prints their text form (design 7.9), and
-    /// matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6), then makes, reads, changes,
-    /// copies, passes and iterates collections of each kind, with `for var` loops, a live loop, a loan and the
-    /// store of a pinned list, and compares and prints them (milestone 5 design 8.7); paths 2 to 5 end with the
-    /// traps of host functions (path 2 in a function holding counted locals and a protection), from the warm-up's
-    /// shapes and from the new ones. Path 6 calls the declared class [ProbeGadget] (construction, methods, fields,
-    /// conversion forms, a `ReferenceCell` variable, the `Ok` and the `Err` of mapped calls with a `string` error
-    /// and an error of a declared class, and matches of its nested types by type and by enum constant, design
-    /// 7.7, records it returns, a nullable one as an `Option` on both paths, and records passed to it and to and
-    /// from an engine's host functions, design 8.2); paths 7 to 10 end with its traps: an exception no mapping
-    /// covers, a `null` result, a conversion out of range, and an exception a mapped call does not match. Path 11
-    /// traps inside a `for var` loop, whose cleanup handler and host entry unwind its pin.
+    /// The paths of `deep` run at the bottom of a recursion: path 1 uses a global variable, the host functions
+    /// of the shapes the warm-up uses, a VM's and an engine's host function of shapes it does not use (so
+    /// linked when they were defined), host functions that call back into the module (through the typed entry
+    /// points and boxed calls of a function of scalars and of a function taking and returning a struct, called
+    /// through its host bridge, milestone 4 design 8.3) and run snippets, the struct global `probe.spot` (a
+    /// field and the whole value written, then read), and a function and a method returning a struct of every
+    /// register kind, an operator definition returning one, and a struct module variable updated field by field
+    /// (milestone 4 design 5, 10.4), then matches the warm-up runs: on a sum type's tags, on sparse `i32`
+    /// literals and ranges with a shared guard, with a struct value, an `if let` with a struct pattern, and on
+    /// `f32` and `string` values (design 7.7), and runs the operations of the built-in structs and prints their
+    /// text form (design 7.9), and matches the `Option`s of `indexOf` and `parse` on both paths (design 3.6),
+    /// then makes, reads, changes, copies, passes and iterates collections of each kind, with `for var` loops,
+    /// a live loop, a loan and the store of a pinned list, and compares and prints them (milestone 5 design
+    /// 8.7); paths 2 to 5 end with the traps of host functions (path 2 in a function holding counted locals and
+    /// a protection), from the warm-up's shapes and from the new ones. Path 6 calls the declared class
+    /// [ProbeGadget] (construction, methods, fields, conversion forms, a `ReferenceCell` variable, the `Ok` and
+    /// the `Err` of mapped calls with a `string` error and an error of a declared class, and matches of its
+    /// nested types by type and by enum constant, design 7.7, records it returns, a nullable one as an `Option`
+    /// on both paths, and records passed to it and to and from an engine's host functions, design 8.2); paths 7
+    /// to 10 end with its traps: an exception no mapping covers, a `null` result, a conversion out of range,
+    /// and an exception a mapped call does not match. Path 11 traps inside a `for var` loop, whose cleanup
+    /// handler and host entry unwind its pin, path 12 inside a lambda capturing a list, and path 13 inside a
+    /// scoped lambda, whose arena entry the unwind pops. Path 15 passes lambdas to Java as host functional
+    /// interfaces, which converts them and calls their proxies, records crossing both ways, path 16 has Java
+    /// call the function of a failed installation, which traps (milestone 6 design 2.5, 5), and path 17 calls
+    /// the functions of the module [#LIBRARY_MODULE], takes one as a value, and reads its variables and its
+    /// constant holding a function (milestone 6 design 6.6), calls the function it publishes through its path
+    /// and the path's value, and the host function it replaced (design 7.2, 7.3). Path 18 raises an event of an
+    /// `i32` and one of a struct to the module's declared handlers, then has the host raise them, through an
+    /// interface and boxed (design 9.4); path 19 raises the first so that two of its handlers trap, the second
+    /// trap suppressed by the first, and path 20 raises it under a listener that returns, then under one that
+    /// throws, which leaves the raise as a `java exception` trap (design 9.5).
     private static final String MODULE = """
+            import library;
             struct Sample {
                 count: i32, ratio: f32, name: string, ready: bool
                 // warm-up: struct-method
@@ -93,6 +111,7 @@ public final class ClassInitialisationProbe {
             var label = "x";
             var maybe: string? = null;
             var held: ProbeGadget? = null;
+            var probeVictim: Option<Subscription> = None;
             // warm-up: collection-module-variable
             var cells = [1, 2, 3];
             var words = ["probe", "x"];
@@ -268,6 +287,69 @@ public final class ClassInitialisationProbe {
                 refilled.clear();
                 return refilled.length;
             }
+            // warm-up: function-constant
+            // warm-up: function-value-call
+            // warm-up: function-value-store
+            fn probeScale(x: f32, label: string, n: i32) -> vec2 { return vec2(x * f32(n), f32(label.length)); }
+            fn probeCount(n: i32) -> i32 { return n + 1; }
+            const probeScaler: fn(f32, string, i32) -> vec2 = probeScale;
+            var probeCounters: List<fn(i32) -> i32> = [probeCount];
+            var probeCurrent: fn(i32) -> i32 = probeCount;
+            var probeKept: fn(i32) -> f32 = fn(n) => f32(n);
+            fn probeApply(f: fn(i32) -> f32, n: i32) -> f32 { return f(n); }
+            fn probeKeep(f: fn(i32) -> f32) -> f32 {
+                probeKept = f;
+                return f(1);
+            }
+            fn functionPaths() -> f32 {
+                probeCounters.add(probeCurrent);
+                probeCurrent = probeCounters[0];
+                let scaled = probeScaler(0.5, "ab", probeCurrent(1));
+                // warm-up: lambda-create
+                // warm-up: capture-read
+                // warm-up: lambda-release
+                let held = [3, 4, 5];
+                let factor = 1.5;
+                var shown: fn(i32) -> f32 = fn(n) => f32(n + held.length) * factor;
+                let doubled = fn(n: i32) => f32(n) * 2.0;
+                let first = shown(1);
+                shown = doubled;
+                // warm-up: direct-lambda
+                // warm-up: scoped-call
+                // warm-up: scoped-copy
+                let direct = fn(n: i32) => f32(n + held.length) + factor;
+                let applied = probeApply(fn(n) => f32(n + held.length) * factor, 2);
+                let kept = probeKeep(fn(n) => f32(n) + factor);
+                let others = direct(1) + applied + kept + probeKept(2);
+                return scaled.x + scaled.y + f32(probeCounters[1](2)) + first + shown(1) + others + memberPaths();
+            }
+            fn probeOdd(n: i32) -> bool { return n % 2 == 1; }
+            fn memberPaths() -> f32 {
+                // warm-up: search-called
+                // warm-up: remove-where
+                // warm-up: sort-elements
+                // warm-up: sort-by
+                var pool = [5, 2, 7, 4];
+                var labels = ["b", "c", "a"];
+                var weights = [0.5, -1.0];
+                let firstOdd = match pool.find(probeOdd) { Some(n) => n, None => 0 };
+                let at = match pool.indexWhere(fn(n) => n > firstOdd) { Some(i) => i, None => 0 };
+                let some = pool.any(probeOdd) && labels.any(fn(s) => s == "a");
+                pool.removeWhere(probeOdd);
+                labels.removeWhere(fn(s) => s == "c");
+                pool.sort();
+                labels.sortDescending();
+                weights.sort();
+                pool.sortBy(fn(n) => 0 - n);
+                labels.sortByDescending(fn(s) => s);
+                weights.sortBy(fn(w) => w);
+                return f32(at + pool[0] + labels.length) + weights[0] + (if some { 1.0 } else { 0.0 });
+            }
+            // warm-up: event-handler
+            on probe.hit(n) { print(n); }
+            on probe.hit(n) { print(10 / (n - 1)); }
+            on probe.hit(n) { print(n / (n - 1)); }
+            on probe.spotted(spot) { print(spot.x + spot.y); }
             export fn deep(depth: i32, path: i32) -> i32 {
                 if depth > 0 { return deep(depth - 1, path) + 1; }
                 if path == 1 {
@@ -374,10 +456,82 @@ public final class ClassInitialisationProbe {
                     print(looped > 0);
                     print(mapPaths());
                     print(collectionForms());
+                    print(functionPaths());
                 }
                 if path == 2 { print(holding(grid)); }
                 // warm-up: trap-in-for-var
                 if path == 11 { for var cell in cells { cell += 10 / (cell - cell); } }
+                // warm-up: trap-in-lambda
+                if path == 12 {
+                    let zero = cells.length - cells.length;
+                    var divide = fn(n: i32) => n / zero + cells.length;
+                    print(divide(1));
+                }
+                // warm-up: trap-in-scoped-lambda
+                if path == 13 {
+                    let zero = cells.length - cells.length;
+                    print(probeApply(fn(n) => f32(n / zero + cells.length), 1));
+                }
+                // warm-up: trap-in-remove-where
+                if path == 14 {
+                    var doomed = [1, 0];
+                    print(doomed.removeWhere(fn(n) => 10 / n > 1));
+                }
+                // warm-up: java-conversion
+                // warm-up: proxy-call
+                if path == 15 {
+                    let tags = [1, 2, 3];
+                    let passed = ProbeGadget.test(fn(n) => n > tags.length, 5);
+                    let moved = ProbeGadget.shifted(fn(s) => ProbeSpot { x: s.y + f32(tags.length), y: s.x });
+                    print("${passed} ${moved.x} ${moved.y}");
+                    return 0;
+                }
+                // warm-up: function-unavailable
+                if path == 16 { host.keeper.runAction(); }
+                // warm-up: event-raise
+                // warm-up: event-record-raise
+                // warm-up: host-raise
+                if path == 18 {
+                    events.probe.hit.raise(2);
+                    events.probe.spotted.raise(ProbeSpot { x: 1.0, y: 2.0 });
+                    host.raiseEvents();
+                    return 0;
+                }
+                // warm-up: handler-trap
+                if path == 19 { events.probe.hit.raise(1); }
+                // warm-up: trap-listener
+                // warm-up: listener-throw
+                if path == 20 {
+                    host.listen(false);
+                    events.probe.hit.raise(1);
+                    host.listen(true);
+                    events.probe.hit.raise(1);
+                }
+                // warm-up: subscribe
+                // warm-up: cancel
+                // warm-up: dispatch-skips-cancelled
+                if path == 21 {
+                    let items = [path];
+                    let canceller = events.probe.hit.subscribe(fn(n) {
+                        if let Some(s) = probeVictim { s.cancel(); }
+                    });
+                    probeVictim = Some(events.probe.hit.subscribe(fn(n) => print(n + items[0])));
+                    events.probe.hit.raise(2);
+                    canceller.cancel();
+                }
+                // warm-up: cross-module-call
+                // warm-up: imported-variable
+                // warm-up: imported-function-value
+                if path == 17 {
+                    let taken = library.twice;
+                    let moved = library.scaled(library.factor, ProbeSpot { x: 1.0, y: 2.0 });
+                    print("${taken(1) + library.picked(2) + library.names.length} ${moved.x} ${moved.y}");
+                    // warm-up: path-value-call
+                    let spreading = spread;
+                    // warm-up: replaced-host-function
+                    print(spreading(1) + spread(2) + probeRoll(3));
+                    return 0;
+                }
                 if path == 3 { print(host.nothing()); }
                 if path == 4 { print(host.describe(0.5, 2.0, "", false)); }
                 if path == 5 { print(shared.scale("", -1.0, 0.0, false)); }
@@ -427,9 +581,30 @@ public final class ClassInitialisationProbe {
             }
             """;
 
+    /// A module that [#MODULE] imports, whose functions, variables and constant holding a function path 17 uses
+    /// (milestone 6 design 6.6), with the function it publishes and the one that replaces `probeRoll` (design
+    /// 7.2, 7.3).
+    private static final String LIBRARY_MODULE = """
+            export var factor = 2;
+            export global fn spread(n: i32) -> i32 { return n; }
+            export global fn probeRoll(sides: i32) -> i32 { return sides; }
+            export var names = ["a", "b"];
+            export fn twice(x: i32) -> i32 { return x * 2; }
+            export const picked: fn(i32) -> i32 = twice;
+            export fn scaled(by: i32, spot: ProbeSpot) -> ProbeSpot {
+                return ProbeSpot { x: spot.x * f32(by), y: spot.y };
+            }
+            """;
+
+    /// A module that gives `host.keeper` a function to keep, then traps.
+    private static final String FAILING_MODULE = """
+            host.keeper.keepAction(fn() => print("never"));
+            print(1 / (host.bonus - 1));
+            """;
+
     private static final int LAST_MODE = 5;
 
-    private static final int LAST_PATH = 11;
+    private static final int LAST_PATH = 21;
 
     /// The refusal of `host.respot` while a `for var` loop iterates `probe.spots`.
     private static final String SPOTS_REFUSAL =
@@ -513,6 +688,9 @@ public final class ClassInitialisationProbe {
             "6.0",
             "7.0");
 
+    /// What path 15 prints: what the function passed as a `Check` said, and the record the `Shift` gave.
+    private static final String PATH_15_OUTPUT = "true 5.0 1.0";
+
     /// The trap of each of the paths 7 to 10: an exception no mapping covers, a `null` result under a non-null
     /// type, a conversion out of range, and an exception that the call's mapping does not match.
     private static final List<TrapKind> JAVA_PATH_TRAPS = List.of(
@@ -540,6 +718,9 @@ public final class ClassInitialisationProbe {
         -Float.MAX_VALUE
     };
 
+    /// More scoped values than the arena holds at first, so that it grows.
+    private static final int ARENA_PUSHES = 17;
+
     private static final int[] INTEGERS = {Integer.MIN_VALUE, -7, -1, 0, 1, 7, Integer.MAX_VALUE};
 
     private static final List<String> STRINGS = List.of("", " ", "a", " ab ", " éā ", "😀", "\u0000");
@@ -556,8 +737,13 @@ public final class ClassInitialisationProbe {
                 .declareClass(ProbeGadget.Round.class)
                 .declareClass(ProbeGadget.Flat.class)
                 .declareClass(ProbeGadget.Mode.class)
+                .declareClass(ProbeGadget.Check.class)
+                .declareClass(ProbeGadget.Shift.class)
+                .declareClass(Runnable.class)
                 .declareStruct(ProbeSpot.class)
                 .declareHostArray("probe.spots", ScriptType.of(ProbeSpot.class))
+                .declareEvent("probe.hit", ScriptType.I32)
+                .declareEvent("probe.spotted", ScriptType.of(ProbeSpot.class))
                 .defineFunction("shared.spot", SpotSource.class, ClassInitialisationProbe::spot)
                 .defineFunction("shared.spotSum", SpotSum.class, ClassInitialisationProbe::spotSum)
                 .declareClass(
@@ -570,7 +756,12 @@ public final class ClassInitialisationProbe {
         var vm = engine.newVm(printed::add);
         var callbacks = new Callbacks(vm);
         defineGlobals(vm, callbacks);
+        // A host function the library replaces (milestone 6 design 7.3), which path 17 calls.
+        vm.defineFunction("probeRoll", IntUnaryOperator.class, ClassInitialisationProbe::twice);
+        vm.permitReplacement("probeRoll", "library");
+        vm.load(Source.of("library.script", LIBRARY_MODULE));
         vm.load(Source.of("probe.script", MODULE));
+        failToInstall(vm);
         callbacks.identity = vm.function("probe", "identity", IntUnaryOperator.class);
         callbacks.flipped = vm.function("probe", "flipped", SpotFlip.class);
         callbacks.handles = new SnippetHandles(
@@ -619,6 +810,7 @@ public final class ClassInitialisationProbe {
         }
         numbers(results, registers);
         storages(results);
+        functionValues(results);
         for (var s : STRINGS) {
             for (var t : STRINGS) {
                 strings(results, s, t);
@@ -650,6 +842,21 @@ public final class ClassInitialisationProbe {
         callbacks.spots = vm.hostArray("probe.spots");
         callbacks.spots.bind(2, callbacks.spotXs, callbacks.spotYs);
         vm.defineFunction("host.respot", Runnable.class, callbacks::respot);
+        vm.defineReadOnlyVariable("host.keeper", ScriptType.of(ProbeGadget.class), new ProbeGadget(0));
+        vm.defineFunction("host.raiseEvents", Runnable.class, callbacks::raiseEvents);
+        vm.defineFunction("host.listen", Listen.class, callbacks::listen);
+        callbacks.hit = vm.event("probe.hit", IntConsumer.class);
+    }
+
+    /// Loads [#FAILING_MODULE], whose installation fails after it gave `host.keeper` a function to keep: the slot
+    /// of that function is retired, so that path 16 traps with `function unavailable` (milestone 6 design 2.5).
+    private static void failToInstall(Vm vm) {
+        try {
+            vm.load(Source.of("failing.script", FAILING_MODULE));
+        } catch (ScriptTrap _) {
+            return;
+        }
+        throw new IllegalStateException("the failing module installed");
     }
 
     /// Runs the path `path` of `deep` at the bottom of the recursion; adds its result or its trap's kind to
@@ -674,8 +881,24 @@ public final class ClassInitialisationProbe {
         // So does path 6.
         expectedOutcomes.add(DEPTH);
         expectedOutcomes.addAll(JAVA_PATH_TRAPS);
-        // Path 11 traps inside a `for var` loop.
+        // Path 11 traps inside a `for var` loop, path 12 inside a lambda, path 13 inside a scoped one, and path 14
+        // inside the predicate of a `removeWhere`.
         expectedOutcomes.add(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        expectedOutcomes.add(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        expectedOutcomes.add(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        expectedOutcomes.add(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        // Path 15 returns, and path 16 calls the function of a failed installation.
+        expectedOutcomes.add(DEPTH);
+        expectedOutcomes.add(TrapKind.FUNCTION_UNAVAILABLE);
+        // Path 17 calls into another module and returns.
+        expectedOutcomes.add(DEPTH);
+        // Path 18 raises events and returns, path 19 raises one whose handlers trap, and path 20 raises it under
+        // a listener that returns, then under one that throws.
+        expectedOutcomes.add(DEPTH);
+        expectedOutcomes.add(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        expectedOutcomes.add(TrapKind.JAVA_EXCEPTION);
+        // Path 21 subscribes, raises an event whose dispatch cancels a later subscription, and returns.
+        expectedOutcomes.add(DEPTH);
         if (!outcomes.equals(expectedOutcomes)) {
             throw new IllegalStateException("the paths ended with " + outcomes + ", not " + expectedOutcomes);
         }
@@ -684,6 +907,9 @@ public final class ClassInitialisationProbe {
         }
         if (Collections.indexOfSubList(printed, PATH_1_STRUCT_OUTPUT) < 0) {
             throw new IllegalStateException("path 1 printed " + printed + ", without " + PATH_1_STRUCT_OUTPUT);
+        }
+        if (!printed.contains(PATH_15_OUTPUT)) {
+            throw new IllegalStateException("path 15 printed " + printed + ", without " + PATH_15_OUTPUT);
         }
         if (Collections.indexOfSubList(printed, PATH_6_OUTPUT) < 0) {
             throw new IllegalStateException("path 6 printed " + printed + ", without " + PATH_6_OUTPUT);
@@ -893,6 +1119,56 @@ public final class ClassInitialisationProbe {
         ColumnStorage.release(storage);
     }
 
+    /// Runs the function values' methods (milestone 6 design 3, F11): values created with each capture
+    /// kind, a retain that saturates and copies, protections, scoped values past the arena's first capacity, a
+    /// retain of one, which copies it, an unwinding, the borrow checker's checks of values and captures, and a
+    /// popped value of an arena in checking mode, whose uses throw the poison error.
+    private static void functionValues(List<Object> results) {
+        MethodHandle target;
+        try {
+            target = MethodHandles.lookup()
+                    .findStatic(
+                            ClassInitialisationProbe.class,
+                            "functionTarget",
+                            MethodType.methodType(int.class, FunctionValue.class, int.class));
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException(exception);
+        }
+        var layout = new CaptureLayout(List.of("i"), List.of("x"), List.of("list", "inner"), 0, 1);
+        var slot = new FunctionSlot(FunctionIdentity.function("probe", "f"), layout, target);
+        var value = slot.newValue();
+        value.initInt(0, Integer.MIN_VALUE);
+        value.initFloat(0, Float.NaN);
+        value.initReference(0, ColumnStorage.create(new ColumnShape("I//i32"), 0));
+        value.initReference(1, null);
+        results.add(value.intCapture(0) + value.floatCapture(0));
+        value.resetHolders(Integer.MAX_VALUE - 1);
+        var copy = FunctionValue.retain(value);
+        value.resetHolders(1);
+        var pinStack = new PinStack();
+        pinStack.protect(value);
+        for (var index = 0; index < ARENA_PUSHES; index++) {
+            var scoped = pinStack.pushScoped(slot);
+            scoped.initReference(1, value);
+        }
+        var scopedCopy = FunctionValue.retain(pinStack.pushScoped(slot));
+        BorrowChecks.recordCaptures(value);
+        BorrowChecks.checkCapture(value, 0, 1);
+        BorrowChecks.check(value, BorrowChecks.read(value), 1, 2);
+        BorrowChecks.held(value, 2);
+        pinStack.unwindTo(0);
+        results.add(FunctionValue.release(scopedCopy) == FunctionValue.release(copy));
+        var checking = new PinStack(true);
+        var popped = checking.pushScoped(slot);
+        checking.unwindTo(0);
+        try {
+            results.add(popped.intCapture(0));
+        } catch (AssertionError poisoned) {
+            results.add(poisoned.getMessage());
+        }
+        FunctionValue.release(value);
+    }
+
     /// Pins `storage` and lends it, then runs each check that traps, a retain that copies, and replacement checks.
     private static void pins(ColumnStorage storage, List<Object> results) {
         var pinStack = new PinStack();
@@ -920,6 +1196,11 @@ public final class ClassInitialisationProbe {
         }
         BorrowChecks.check(storage, BorrowChecks.LIVE_VERSION, 1, 2);
         pinStack.unwindTo(depth);
+    }
+
+    /// The target of [#functionValues(List)]'s slot: the value's `int` capture plus `argument`.
+    static int functionTarget(FunctionValue value, int argument) {
+        return value.intCapture(0) + argument;
     }
 
     private static void strings(List<Object> results, String s, String t) {
@@ -981,6 +1262,11 @@ public final class ClassInitialisationProbe {
         String echo(String text);
     }
 
+    /// The host interface of `host.listen`, with a `bool` parameter.
+    public interface Listen {
+        void listen(boolean throwing);
+    }
+
     /// A host interface with a parameter and a result of the declared class [Token].
     public interface Same {
         Token same(Token token);
@@ -1039,9 +1325,21 @@ public final class ClassInitialisationProbe {
         private final float[] spotXs = {1, 2};
         private final float[] spotYs = {3, 4};
         private @Nullable HostArray spots;
+        private @Nullable IntConsumer hit;
+        private int listened;
+
+        // The listeners are made with the callbacks, so that no lambda is linked deep in the recursion.
+        private final EventTrapListener countingListener = (_, _) -> listened++;
+        private final EventTrapListener throwingListener = this::throwTrapped;
 
         Callbacks(Vm vm) {
             this.vm = vm;
+        }
+
+        /// Removes the listener of handler traps, then throws: the listener `host.listen(true)` sets.
+        private void throwTrapped(String path, ScriptTrap trap) {
+            vm.setEventTrapListener(null);
+            throw new IllegalStateException(path, trap);
         }
 
         /// The host function `host.respot`: binds the host array `probe.spots` to its arrays again, and sets its
@@ -1054,6 +1352,19 @@ public final class ClassInitialisationProbe {
             } catch (IllegalStateException refused) {
                 refusals.add(refused.getMessage());
             }
+        }
+
+        /// The host function `host.raiseEvents`: raises `probe.hit` through its interface and `probe.spotted`
+        /// boxed, each a nested host entry (milestone 6 design 9.4).
+        void raiseEvents() {
+            requireNonNull(hit).accept(3);
+            vm.raise("probe.spotted", new ProbeSpot(1, 2));
+        }
+
+        /// The host function `host.listen`: sets a listener of handler traps that counts them and returns, or,
+        /// if `throwing`, one that removes itself and throws, which ends the dispatch (milestone 6 design 9.5).
+        void listen(boolean throwing) {
+            vm.setEventTrapListener(throwing ? throwingListener : countingListener);
         }
 
         /// The host function `host.retarget`: redefines `host.twice` with the same signature, which retargets its

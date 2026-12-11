@@ -1,0 +1,6 @@
+// A trap inside a direct lambda of a snippet: the lambda's method is in the snippet's class, so the trap's frame
+// is the snippet's (milestone 6 design 2.2).
+// snippet: i32
+let items = [1, 2];
+let divide = fn(x: i32) => 10 / x + items.length; // expect trap: integer division by zero
+divide(5) + divide(0)

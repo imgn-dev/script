@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.BoundIfArm;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundUnaryOperator;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.LambdaForms;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.Type;
@@ -82,13 +83,15 @@ final class OwnershipFrames {
         return frame;
     }
 
-    /// Opens the frame of an operation on `operands`, bound, in evaluation order, and marks those to protect at their
-    /// read: an operation that `runsScriptCode` (a call) may change any place that is not a local.
-    Frame openOperation(List<BoundExpression> operands, boolean runsScriptCode, SourceSpan span) {
+    /// Opens the frame of an operation on `boundOperands`, in evaluation order, and marks those to protect at
+    /// their read: an operation that `runsScriptCode` (a call) may change any place that is not a local. The
+    /// captures of a scoped lambda are operands of its call at its position (milestone 6 design F11 rule 3).
+    Frame openOperation(List<BoundExpression> boundOperands, boolean runsScriptCode, SourceSpan span) {
         var frame = open(span);
+        var operands = LambdaForms.withScopedCaptures(boundOperands);
         for (var index = 0; index < operands.size(); index++) {
             var operand = operands.get(index);
-            if (!layouts.holdsCollection(operand.type())) {
+            if (!layouts.holdsCounted(operand.type())) {
                 continue;
             }
             if (Protections.needsProtection(operands, index, runsScriptCode)) {
@@ -99,6 +102,12 @@ final class OwnershipFrames {
             }
         }
         return frame;
+    }
+
+    /// Makes the innermost frame unwind the pin stack when it ends: an entry pushed for a scoped value, which
+    /// the operation framed takes (milestone 6 design F11 rule 2).
+    void unwindAtEnd() {
+        recordDepth(innermost());
     }
 
     /// Marks `operand` to be protected at its read, whatever follows it, and, with the borrow checker, to have

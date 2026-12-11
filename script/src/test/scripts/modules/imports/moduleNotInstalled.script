@@ -1,0 +1,6 @@
+// An import names a module installed in the VM (E0301); the names it binds report nothing more.
+import combat; // expect error E0301: no module named 'combat' is installed
+from inventory import Slot, first; // expect error E0301: no module named 'inventory' is installed
+
+let s: Slot = first();
+print(combat.hit());

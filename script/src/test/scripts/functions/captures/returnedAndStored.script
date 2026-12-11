@@ -1,0 +1,20 @@
+// A capture returned or stored by the lambda's body is retained, so the function value and the new holder each
+// hold it (milestone 6 design F6, R1).
+var kept: List<i32> = [];
+fn make(items: List<i32>) -> fn() -> List<i32> {
+    return fn() => items;
+}
+fn keeper(items: List<i32>) -> fn() {
+    return fn() {
+        kept = items;
+    };
+}
+{
+    let get = make([1, 2]);
+    var copy = get();
+    copy.add(3);
+    print(get().length); // expect: 2
+    print(copy.length); // expect: 3
+    keeper([4, 5, 6])();
+    print(kept.length); // expect: 3
+}

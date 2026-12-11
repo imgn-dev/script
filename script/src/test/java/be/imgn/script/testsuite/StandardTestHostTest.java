@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Test;
 /// The host's choices that no test file can show, since they fail the file: its engine and its text form.
 class StandardTestHostTest {
 
+    private static final String CYCLE_OF_A_AND_B =
+            "modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module";
+
     @Test
     void filesWithoutClassDirectivesShareTheStandardEngine() {
         var directive = TestScriptParser.parse(
@@ -97,6 +100,109 @@ class StandardTestHostTest {
                 describe(hero) // expect: Hero Aria""");
 
         assertThat(StandardTestHost.run(script).output()).containsExactly("Hero Aria");
+    }
+
+    /// An installation that traps as its section expects is recorded and the file goes on with the next section
+    /// (milestone 6 plan, refinement 3); one that does not trap, or traps elsewhere, is a mismatch.
+    @Test
+    void anExpectedInstallTrapLetsTheFileGoOn() {
+        var script = parse("""
+                // module: failing
+                print(1 / 0); // expect install trap: integer division by zero
+                // module: after
+                print(2); // expect: 2
+                """);
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.installTraps()).map(Outcome.InstallTrap::moduleName).containsExactly("failing");
+        assertThat(outcome.output()).containsExactly("2");
+        assertThat(outcome.trap()).isNull();
+        assertThat(OutcomeComparison.mismatches(script, outcome)).isEmpty();
+    }
+
+    /// Under `// setup: load together`, the module sections load as one batch, in dependency order, whatever
+    /// their order in the file (milestone 6 design 6.4, 13).
+    @Test
+    void sectionsLoadedTogetherLoadInDependencyOrder() {
+        var script = parse("""
+                // setup: load together
+                // module: top
+                import middle;
+                print("top ${middle.value()}");
+                // module: middle
+                import bottom;
+                export fn value() -> i32 { return bottom.base + 1; }
+                print("middle");
+                // module: bottom
+                export const base = 1;
+                print("bottom");
+                // expect: bottom
+                // expect: middle
+                // expect: top 2
+                """);
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output()).containsExactly("bottom", "middle", "top 2");
+        assertThat(OutcomeComparison.mismatches(script, outcome)).isEmpty();
+    }
+
+    /// An install trap in a batch ends it (milestone 6 plan, refinement 3): the trapping module and those after
+    /// it are not installed, and the file goes on with its next snippet section, whose output is checked.
+    @Test
+    void anInstallTrapEndsTheBatchAndTheFileGoesOnWithItsSnippets() {
+        var script = parse("""
+                // setup: load together
+                // module: first
+                print("first");
+                // module: second
+                print(1 / 0); // expect install trap: integer division by zero
+                // module: third
+                print("third");
+                // snippet: i32
+                40 + 2
+                // expect: first
+                // expect: 42
+                """);
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.installTraps()).map(Outcome.InstallTrap::moduleName).containsExactly("second");
+        assertThat(outcome.output()).containsExactly("first", "42");
+        assertThat(outcome.trap()).isNull();
+        assertThat(OutcomeComparison.mismatches(script, outcome)).isEmpty();
+    }
+
+    @Test
+    void aBatchWithACycleReportsItAndRunsNothing() {
+        var script = parse("""
+                // setup: load together
+                // module: a
+                import b; // expect error E0304: %1$s
+                // module: b
+                import a; // expect error E0304: %1$s
+                // module: c
+                print(1);
+                """.formatted(CYCLE_OF_A_AND_B));
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output()).isEmpty();
+        assertThat(OutcomeComparison.mismatches(script, outcome)).isEmpty();
+    }
+
+    @Test
+    void anInstallTrapThatDoesNotHappenAsExpectedIsAMismatch() {
+        var installing = parse("// module: m\nprint(1); // expect install trap: integer division by zero");
+        var elsewhere = parse(
+                "// module: m\nprint(1);\nprint(1 / 0);\nprint(2); // expect install trap: integer division by zero");
+
+        assertThat(OutcomeComparison.mismatches(installing, StandardTestHost.run(installing)))
+                .contains("expected install trap at line 2: integer division by zero, but module 'm' did not trap");
+        assertThat(OutcomeComparison.mismatches(elsewhere, StandardTestHost.run(elsewhere)))
+                .contains("expected install trap at line 4: integer division by zero, but it trapped at line"
+                        + " 3: integer division by zero");
     }
 
     @Test

@@ -1,5 +1,7 @@
 package be.imgn.script.internal.semantics;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.ElementPlace.PlaceStep;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
@@ -8,6 +10,7 @@ import be.imgn.script.internal.syntax.SourceSpan;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /// Binds list and map literals, `filled`, indexing and the members of arrays, lists and maps (milestone 5 design 1.2,
@@ -24,6 +27,9 @@ final class CollectionBinder {
 
     /// The static member of `Array` and `List` that makes a collection of copies of a value.
     private static final String FILLED = "filled";
+
+    /// How a type mismatch names the type of the key that `sortBy` expects, which its key function decides.
+    private static final String KEY_TYPE_NAME = "K";
 
     private final BindingContext context;
     private final ExpressionBinder expressions;
@@ -326,10 +332,13 @@ final class CollectionBinder {
             Expression.MemberAccess access,
             Expression.CallExpression call) {
         var member = resolve(type, access);
+        if (member != null && member.sortsByKey()) {
+            return bindSortBy(member, receiver, type, access, call);
+        }
         var parameterTypes = member == null ? List.<Type>of() : parameterTypesOf(member, type);
         var arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
         var checked = member == null ? null : checkedArguments(member, parameterTypes, arguments, access, call);
-        if (member == null || checked == null) {
+        if (member == null || checked == null || (member.reorders() && !isSortable(type, member, access))) {
             return new BoundExpression.ErrorExpression(call.span());
         }
         var resultType = resultTypeOf(member, type);
@@ -343,6 +352,96 @@ final class CollectionBinder {
         return never == null
                 ? new BoundExpression.CollectionCall(member, receiver, checked, resultType, call.span())
                 : never;
+    }
+
+    /// Binds `receiver.sortBy(key)` or `receiver.sortByDescending(key)`, as `member` says (milestone 6 design 4.1):
+    /// `key` takes an element and gives a key of type `i32`, `f32` or `string` (E0293); a lambda takes its
+    /// parameter type from the element type and its result type from its body.
+    private BoundExpression bindSortBy(
+            CollectionMember member,
+            BoundExpression receiver,
+            CollectionType type,
+            Expression.MemberAccess access,
+            Expression.CallExpression call) {
+        var syntax = call.arguments();
+        if (syntax.size() != 1) {
+            expressions.bindArgumentValues(syntax, List.of());
+            expressions.reportArgumentCount(member.memberName(), 1, syntax.size(), call.span());
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        var key = bindKeyFunction(syntax.getFirst(), type.elementType());
+        if (key == null) {
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        return bindChange(member, receiver, List.of(key), BuiltinType.UNIT, access, call);
+    }
+
+    /// Binds `syntax`, the key function of `sortBy` over elements of type `elementType`, and returns it, or `null`
+    /// after reporting that it is no function from `elementType` (E0210, which names the key's type `K`) or that
+    /// its keys do not sort (E0293).
+    private @Nullable BoundExpression bindKeyFunction(Expression syntax, Type elementType) {
+        var unwrapped = syntax;
+        while (unwrapped instanceof Expression.ParenthesizedExpression parenthesized) {
+            unwrapped = parenthesized.inner();
+        }
+        var expected = new FunctionType(List.of(elementType), BuiltinType.UNIT);
+        var key = unwrapped instanceof Expression.Lambda lambda
+                ? expressions.lambdas().bindKey(lambda, expected)
+                : expressions.bindValue(syntax);
+        return isKeyFunction(syntax, key.type(), elementType) ? key : null;
+    }
+
+    /// Returns whether `keyType`, the type of the key function `syntax` of `sortBy` over elements of type
+    /// `elementType`, is a function from `elementType` to an ordered type, or `never`; reports it otherwise,
+    /// unless it is erroneous.
+    private boolean isKeyFunction(Expression syntax, Type keyType, Type elementType) {
+        if (keyType.isError() || keyType == NeverType.NEVER) {
+            return !keyType.isError();
+        }
+        if (!(keyType instanceof FunctionType function)
+                || !function.parameterTypes().equals(List.of(elementType))) {
+            context.report(
+                    DiagnosticCode.TYPE_MISMATCH,
+                    syntax.span(),
+                    "fn(" + elementType.displayName() + ") -> " + KEY_TYPE_NAME,
+                    keyType.displayName());
+            return false;
+        }
+        if (!isOrdered(function.resultType())) {
+            context.report(
+                    DiagnosticCode.NOT_SORTABLE,
+                    syntax.span(),
+                    String.format(
+                            Locale.ROOT,
+                            "a sort key must be of type i32, f32 or string, found '%s'",
+                            function.resultType().displayName()));
+            return false;
+        }
+        return true;
+    }
+
+    /// Returns whether `member`, which reorders its collection of type `type`, can sort its elements, after
+    /// reporting that `sort` or `sortDescending` cannot (E0293). `sortBy` and `sortByDescending` check their key
+    /// instead.
+    private boolean isSortable(CollectionType type, CollectionMember member, Expression.MemberAccess access) {
+        var elementType = type.elementType();
+        if (member.sortsByKey() || isOrdered(elementType) || elementType.isError()) {
+            return true;
+        }
+        context.report(
+                DiagnosticCode.NOT_SORTABLE,
+                access.nameSpan(),
+                String.format(
+                        Locale.ROOT,
+                        "'%s' cannot be sorted: '%s' needs elements of type i32, f32 or string; use 'sortBy'",
+                        type.displayName(),
+                        member.memberName()));
+        return false;
+    }
+
+    /// Returns whether values of `type` have the order a sort uses: `i32`, `f32` or `string` (design 4.1).
+    private static boolean isOrdered(Type type) {
+        return type.equals(BuiltinType.I32) || type.equals(BuiltinType.F32) || type.equals(BuiltinType.STRING);
     }
 
     /// Returns the `arguments` of a call of `member` checked against `parameterTypes`, or `null` if the member is
@@ -376,6 +475,10 @@ final class CollectionBinder {
         if (place == null) {
             return new BoundExpression.ErrorExpression(call.span());
         }
+        if (member.reorders() && place.root() instanceof FieldPlace.PlaceRoot.HostArrayRoot(var path, var _)) {
+            context.report(DiagnosticCode.HOST_ARRAY_ASSIGNED, access.receiver().span(), path);
+            return new BoundExpression.ErrorExpression(call.span());
+        }
         var never = NeverOperands.firstNever(Operands.placeOperands(place, checked), call.span());
         return never == null
                 ? new BoundExpression.CollectionChange(member, place, checked, resultType, call.span())
@@ -394,23 +497,31 @@ final class CollectionBinder {
 
     private static List<Type> parameterTypesOf(CollectionMember member, CollectionType type) {
         return switch (member) {
-            case LENGTH, TO_LIST, TO_ARRAY, REMOVE_LAST, CLEAR -> List.of();
+            case LENGTH, TO_LIST, TO_ARRAY, REMOVE_LAST, CLEAR, SORT, SORT_DESCENDING -> List.of();
             case GET, CONTAINS, REMOVE, REMOVE_AT, SWAP_REMOVE -> List.of(indexTypeOf(type));
             case ADD -> List.of(type.elementType());
             case INSERT -> List.of(BuiltinType.I32, type.elementType());
+            case REMOVE_WHERE, INDEX_WHERE, FIND, ANY -> List.of(predicateOf(type));
+            case SORT_BY, SORT_BY_DESCENDING -> throw new IllegalStateException("bound apart: " + member);
         };
     }
 
     private static Type resultTypeOf(CollectionMember member, CollectionType type) {
         return switch (member) {
-            case LENGTH -> BuiltinType.I32;
-            case CONTAINS -> BuiltinType.BOOL;
-            case GET, REMOVE_LAST, REMOVE -> new OptionType(type.elementType());
+            case LENGTH, REMOVE_WHERE -> BuiltinType.I32;
+            case CONTAINS, ANY -> BuiltinType.BOOL;
+            case GET, REMOVE_LAST, REMOVE, FIND -> new OptionType(type.elementType());
+            case INDEX_WHERE -> new OptionType(BuiltinType.I32);
             case TO_LIST -> new ListType(type.elementType());
             case TO_ARRAY -> new ArrayType(type.elementType());
             case REMOVE_AT, SWAP_REMOVE -> type.elementType();
-            case ADD, INSERT, CLEAR -> BuiltinType.UNIT;
+            case ADD, INSERT, CLEAR, SORT, SORT_DESCENDING, SORT_BY, SORT_BY_DESCENDING -> BuiltinType.UNIT;
         };
+    }
+
+    /// Returns the type of the predicate of `removeWhere` and of the searches over a collection of type `type`.
+    private static FunctionType predicateOf(CollectionType type) {
+        return new FunctionType(List.of(type.elementType()), BuiltinType.BOOL);
     }
 
     /// Returns the place that `value`, bound from `syntax`, reads, for `change`: a `var` local, a `for var` alias,
@@ -450,7 +561,7 @@ final class CollectionBinder {
                     || read.variable().kind() == LocalKind.ALIAS
                     || read.variable().type().isError() -> new FieldPlace.PlaceRoot.LocalRoot(read.variable());
             case BoundExpression.ModuleVariableRead read
-            when read.variable().mutable() -> new FieldPlace.PlaceRoot.ModuleVariableRoot(read.variable());
+            when read.variable().assignable() -> new FieldPlace.PlaceRoot.ModuleVariableRoot(read.variable());
             case BoundExpression.GlobalVariableRead read
             when !read.signature().readOnly() ->
                 new FieldPlace.PlaceRoot.GlobalVariableRoot(read.path(), read.signature());
@@ -466,10 +577,16 @@ final class CollectionBinder {
             case BoundExpression.LocalRead read ->
                 reportNotChangeable(
                         read.variable().name(), read.variable().kind().description(), syntax);
+            case BoundExpression.ModuleVariableRead read
+            when read.variable().importedFrom() != null ->
+                context.reportOtherModules(
+                        syntax.span(),
+                        context.sourceText(syntax.span()),
+                        requireNonNull(read.variable().importedFrom()));
             case BoundExpression.ModuleVariableRead read ->
                 reportNotChangeable(read.variable().name(), LocalKind.LET.description(), syntax);
             case BoundExpression.GlobalVariableRead _ ->
-                context.report(DiagnosticCode.READ_ONLY_ASSIGNED, syntax.span(), context.sourceText(syntax.span()));
+                context.reportReadOnly(syntax.span(), context.sourceText(syntax.span()));
             default -> {
                 if (rootName != null && context.scope().lookup(rootName) instanceof ConstantSymbol) {
                     reportNotChangeable(rootName, "a constant", syntax);

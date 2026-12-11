@@ -1,6 +1,8 @@
 package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.runtime.support.ColumnShape;
+import be.imgn.script.internal.runtime.support.Counted;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Storage;
 import java.util.ArrayDeque;
@@ -12,17 +14,20 @@ import java.util.Map;
 import java.util.Queue;
 import org.jspecify.annotations.Nullable;
 
-/// The count of the counted references to the storages of a VM (milestone 5 design 2.3): a walk from the roots, with
-/// an explicit work list, that finds every storage reachable from them, arrays, lists and maps alike, and the
-/// references to each.
+/// The count of the counted references to the counted objects of a VM (milestone 5 design 2.3, milestone 6
+/// design 3): a walk from the roots, with an explicit work list, that finds every counted object reachable from
+/// them, arrays, lists, maps and function values alike, and the references to each. It descends into the
+/// counted columns of storages and into the counted captures of mortal and immortal function values (a value a
+/// protection made immortal keeps its captures); a scoped or popped value is in no heap object (F11), so
+/// the walk does not descend into it.
 ///
 /// [#count(List)] only counts, writing nothing: the test oracle (`VmInvariants`) compares it with the counters.
-/// [#recount(List)] applies it, as the host entries do when an `Error` left the counts too high, and as M7's loader
-/// will: each reachable mortal storage's `holders` becomes the references found, its `pins` the permanent pins of
-/// its roots (1 for a host array's storage, 0 for any other), its `lends` 0, and its entries beyond its published
-/// ones neutral; immortal storages are left as they are (R7). Only the published, live
-/// entries of a storage are references: an element or a map entry written but not yet published is not one, nor is
-/// a removed map entry.
+/// [#recount(List)] applies it, as the host entries do when an `Error` left the counts too high, and as M7's
+/// loader will: each reachable mortal storage's `holders` becomes the references found, its `pins` the
+/// permanent pins of its roots (1 for a host array's storage, 0 for any other), its `lends` 0, and its entries
+/// beyond its published ones neutral; each reachable mortal function value's `holders` becomes the references
+/// found; immortal objects are left as they are (R7, F3). Only the published, live entries of a storage are
+/// references: an element or a map entry written but not yet published is not one, nor is a removed map entry.
 ///
 /// Runtime code, not on the allowlist: generated code never calls it.
 public final class VmCounts {
@@ -32,54 +37,88 @@ public final class VmCounts {
 
     private VmCounts() {}
 
-    /// Returns each storage reachable from `roots`, in the order the walk first finds them, with the number of
-    /// counted references to it and the path by which it was first found. Changes nothing.
-    public static List<CountedStorage> count(List<Root> roots) {
-        var found = new LinkedHashMap<Storage, CountedStorage>();
-        var pending = new ArrayDeque<CountedStorage>();
+    /// Returns each counted object reachable from `roots`, in the order the walk first finds them, with the
+    /// number of counted references to it and the path by which it was first found. Changes nothing.
+    public static List<CountedObject> count(List<Root> roots) {
+        var found = new LinkedHashMap<Counted, CountedObject>();
+        var pending = new ArrayDeque<CountedObject>();
         for (var root : roots) {
-            if (root.value() instanceof Storage storage) {
-                note(found, pending, storage, root.name()).addPermanentPins(root.permanentPins());
+            if (root.value() instanceof Counted counted) {
+                note(found, pending, counted, root.name()).addPermanentPins(root.permanentPins());
             }
         }
         while (!pending.isEmpty()) {
             var holder = pending.remove();
-            var storage = holder.storage();
-            var shape = storage.shape();
-            for (var index = 0; index < shape.collectionColumnCount(); index++) {
-                var column = storage.referenceColumn(shape.collectionColumn(index));
-                for (var entry = 0; entry < storage.entryCount(); entry++) {
-                    if (storage.isLive(entry) && column[entry] instanceof Storage held) {
-                        note(found, pending, held, new Path(holder, entry));
-                    }
-                }
+            switch (holder.object()) {
+                case Storage storage -> noteEntries(found, pending, holder, storage);
+                case FunctionValue value -> noteCaptures(found, pending, holder, value);
             }
         }
         return List.copyOf(found.values());
     }
 
-    /// Counts one reference to `storage`, found through `path`, and returns its count; a storage found for the first
-    /// time joins `pending`.
-    private static CountedStorage note(
-            Map<Storage, CountedStorage> found, Queue<CountedStorage> pending, Storage storage, Object path) {
-        var counted = found.get(storage);
-        if (counted == null) {
-            counted = new CountedStorage(storage, path);
-            found.put(storage, counted);
-            pending.add(counted);
+    /// Counts the references the live entries of the counted columns of `storage`, found as `holder`, hold.
+    private static void noteEntries(
+            Map<Counted, CountedObject> found, Queue<CountedObject> pending, CountedObject holder, Storage storage) {
+        var shape = storage.shape();
+        for (var index = 0; index < shape.countedColumnCount(); index++) {
+            var column = storage.referenceColumn(shape.countedColumn(index));
+            for (var entry = 0; entry < storage.entryCount(); entry++) {
+                if (storage.isLive(entry) && column[entry] instanceof Counted held) {
+                    note(found, pending, held, new Path(holder, entry));
+                }
+            }
         }
-        counted.addReference();
-        return counted;
     }
 
-    /// Sets the counters of every mortal storage reachable from `roots` to the counted references found, with the
-    /// permanent pins of their roots and no loan, and makes its entries beyond its published ones neutral.
+    /// Counts the references the counted captures of `value`, found as `holder`, hold, unless it is scoped or
+    /// popped.
+    private static void noteCaptures(
+            Map<Counted, CountedObject> found,
+            Queue<CountedObject> pending,
+            CountedObject holder,
+            FunctionValue value) {
+        if (value.isScoped() || value.isPopped()) {
+            return;
+        }
+        var layout = value.slot().layout();
+        for (var index = 0; index < layout.countedReferenceCount(); index++) {
+            var capture = layout.countedReference(index);
+            if (value.referenceCapture(capture) instanceof Counted held) {
+                note(found, pending, held, new Path(holder, capture));
+            }
+        }
+    }
+
+    /// Counts one reference to `counted`, found through `path`, and returns its count; an object found for the
+    /// first time joins `pending`.
+    private static CountedObject note(
+            Map<Counted, CountedObject> found, Queue<CountedObject> pending, Counted counted, Object path) {
+        var object = found.get(counted);
+        if (object == null) {
+            object = new CountedObject(counted, path);
+            found.put(counted, object);
+            pending.add(object);
+        }
+        object.addReference();
+        return object;
+    }
+
+    /// Sets the counters of every mortal storage reachable from `roots` to the counted references found, with
+    /// the permanent pins of their roots and no loan, and makes its entries beyond its published ones neutral;
+    /// sets the holders of every mortal function value reachable from them to the counted references found.
     public static void recount(List<Root> roots) {
-        for (var counted : count(roots)) {
-            var storage = counted.storage();
-            if (!storage.isImmortal()) {
-                storage.resetCounts(counted.references(), counted.permanentPins());
-                storage.neutraliseBeyondLength();
+        for (var found : count(roots)) {
+            switch (found.object()) {
+                case Storage storage
+                when !storage.isImmortal() -> {
+                    storage.resetCounts(found.references(), found.permanentPins());
+                    storage.neutraliseBeyondLength();
+                }
+                case FunctionValue value when value.isMortal() -> value.resetHolders(found.references());
+                default -> {
+                    // Immortal objects keep their counts (R7, F3); scoped and popped values have none (F11).
+                }
             }
         }
     }
@@ -101,9 +140,7 @@ public final class VmCounts {
 
     /// Returns the kind a column code numbers its columns within: the reference kind for every reference code.
     private static char codeKind(char code) {
-        return code == ColumnShape.COLUMN_STORAGE_CODE || code == ColumnShape.MAP_STORAGE_CODE
-                ? ColumnShape.REFERENCE_CODE
-                : code;
+        return ColumnShape.isCountedCode(code) ? ColumnShape.REFERENCE_CODE : code;
     }
 
     private static String scalarText(MapStorage map, char code, int number, int entry) {
@@ -120,12 +157,12 @@ public final class VmCounts {
         return value instanceof String text ? "\"" + text + "\"" : String.valueOf(value);
     }
 
-    /// A counted reference outside any storage (design 2.3): a module variable's cell, per collection scalar, or the
-    /// VM's reference to a host array's storage, which also holds its permanent pin.
+    /// A counted reference outside any counted object (design 2.3): a module variable's cell, per counted
+    /// scalar, or the VM's reference to a host array's storage, which also holds its permanent pin.
     ///
-    /// @param name the root's name in a storage's path: the module and the variable, `game.enemies`, or the host
-    ///     array's path
-    /// @param value what the reference holds: a storage, or anything else, which the count ignores
+    /// @param name the root's name in an object's path: the module and the variable, `game.enemies`, or the
+    ///     host array's path
+    /// @param value what the reference holds: a counted object, or anything else, which the count ignores
     /// @param permanentPins the pins the root holds on its storage: 1 for a host array, 0 otherwise
     public record Root(String name, @Nullable Object value, int permanentPins) {
 
@@ -135,28 +172,29 @@ public final class VmCounts {
         }
     }
 
-    /// A storage reachable from the roots, and the counted references found to it.
-    public static final class CountedStorage {
+    /// A counted object reachable from the roots, and the counted references found to it.
+    public static final class CountedObject {
 
-        private final Storage storage;
+        private final Counted object;
 
-        /// The root's name, or the [Path] through the storage that holds it.
+        /// The root's name, or the [Path] through the object that holds it.
         private final Object firstPath;
 
         private int references;
 
         private int permanentPins;
 
-        private CountedStorage(Storage storage, Object firstPath) {
-            this.storage = storage;
+        private CountedObject(Counted object, Object firstPath) {
+            this.object = object;
             this.firstPath = firstPath;
         }
 
-        public Storage storage() {
-            return storage;
+        public Counted object() {
+            return object;
         }
 
-        /// Returns the number of counted references to the storage: its roots and its entries in reachable storages.
+        /// Returns the number of counted references to the object: its roots, its entries in reachable storages
+        /// and its captures in reachable function values.
         public int references() {
             return references;
         }
@@ -174,24 +212,34 @@ public final class VmCounts {
             permanentPins += pins;
         }
 
-        /// Returns the path by which the walk first found the storage: its root's name, then each element on the
-        /// way by its index and each map entry by its key, `game.grid[3][0]`, `game.groups["a"][2]`; a storage
-        /// whose element has several collection fields is not told apart by field.
+        /// Returns the path by which the walk first found the object: its root's name, then each element on the
+        /// way by its index, each map entry by its key and each capture by its name, `game.grid[3][0]`,
+        /// `game.groups["a"][2]`, `game.handlers[0].targets`; an object whose holder has several counted fields
+        /// is not told apart by field.
         public String path() {
             var steps = new ArrayList<String>();
             var current = firstPath;
             while (current instanceof Path(var holder, var entry)) {
-                steps.add(holder.storage() instanceof MapStorage map ? keyText(map, entry) : String.valueOf(entry));
+                steps.add(stepText(holder.object(), entry));
                 current = holder.firstPath;
             }
             var path = new StringBuilder(current.toString());
             for (var index = steps.size() - 1; index >= 0; index--) {
-                path.append('[').append(steps.get(index)).append(']');
+                path.append(steps.get(index));
             }
             return path.toString();
         }
+
+        private static String stepText(Counted holder, int entry) {
+            return switch (holder) {
+                case MapStorage map -> "[" + keyText(map, entry) + "]";
+                case Storage _ -> "[" + entry + "]";
+                case FunctionValue value -> "." + value.slot().layout().referenceName(entry);
+            };
+        }
     }
 
-    /// The entry `entry` of the storage `holder`, through which a storage was first found.
-    private record Path(CountedStorage holder, int entry) {}
+    /// The entry `entry` of the storage `holder`, or its reference capture `entry` if it is a function value,
+    /// through which an object was first found.
+    private record Path(CountedObject holder, int entry) {}
 }

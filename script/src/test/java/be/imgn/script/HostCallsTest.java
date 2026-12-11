@@ -81,7 +81,7 @@ class HostCallsTest {
     @Test
     void aFunctionTakingAStructCannotBeCalledFromTheHost() {
         load("""
-                struct Point { x: i32, y: i32 }
+                export struct Point { x: i32, y: i32 }
                 export fn sum(scale: i32, p: Point) -> i32 { return (p.x + p.y) * scale; }
                 print(sum(2, Point { x: 1, y: 2 }));
                 """);
@@ -100,7 +100,7 @@ class HostCallsTest {
     @Test
     void aFunctionTakingASumTypeCannotBeCalledFromTheHost() {
         load("""
-                enum Outcome { Hit(i32), Miss }
+                export enum Outcome { Hit(i32), Miss }
                 export fn damage(scale: i32, outcome: Outcome) -> i32 {
                     if outcome == Outcome.Miss { return 0; }
                     return scale;
@@ -145,7 +145,7 @@ class HostCallsTest {
     @Test
     void aFunctionWhoseSignatureHoldsACollectionCannotBeCalledFromTheHost() {
         load("""
-                struct Bag { count: i32, items: List<i32> }
+                export struct Bag { count: i32, items: List<i32> }
                 export fn count(scale: i32, items: List<i32>) -> i32 { return scale; }
                 export fn same(scale: i32, items: Array<string>) -> Array<string> { return items; }
                 export fn total(scale: i32, bag: Bag) -> i32 { return bag.count * scale; }
@@ -165,6 +165,72 @@ class HostCallsTest {
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);
             assertThatThrownBy(() -> vm.call("game", function, 1, 2))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+        }
+    }
+
+    /// An exported function whose signature holds a function type, as a parameter, as its result or in a
+    /// struct, is rejected by `vm.function` and `vm.call` (milestone 6 design 10.1): no Java type stands for
+    /// it.
+    @Test
+    void aFunctionWhoseSignatureHoldsAFunctionTypeCannotBeCalledFromTheHost() {
+        load("""
+                export struct Rule { scale: i32, apply: fn(i32) -> i32 }
+                fn twice(x: i32) -> i32 { return x * 2; }
+                export fn apply(scale: i32, f: fn(i32) -> i32) -> i32 { return f(scale); }
+                export fn pick(scale: i32, other: i32) -> fn(i32) -> i32 { return twice; }
+                export fn run(scale: i32, rule: Rule) -> i32 { return rule.apply(scale); }
+                print(apply(2, twice));
+                """);
+
+        assertThat(printed).containsExactly("4");
+        var refusals = List.of(
+                List.of("apply", "fn(i32) -> i32", "cannot cross to the host"),
+                List.of("pick", "fn(i32) -> i32", "cannot cross to the host"),
+                List.of("run", "Rule", "has no record"));
+        for (var refusal : refusals) {
+            var function = refusal.getFirst();
+            var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
+                    + "' " + refusal.get(2);
+            assertThatThrownBy(() -> vm.function("game", function, IntBinaryOperator.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> vm.call("game", function, 1, 2))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+        }
+    }
+
+    /// An exported function whose signature holds a `Subscription`, as a parameter, as its result or in a struct,
+    /// is rejected by `vm.function` and `vm.call` (milestone 6 design 9.3): a handle is not returned to the host.
+    @Test
+    void aFunctionWhoseSignatureHoldsASubscriptionCannotBeCalledFromTheHost() {
+        var eventVm =
+                Engine.builder().declareEvent("tick", ScriptType.F32).build().newVm(printed::add);
+        eventVm.load(Source.of("game.script", """
+                export struct Held { scale: i32, subscription: Subscription }
+                export fn stop(scale: i32, s: Subscription) -> i32 { s.cancel(); return scale; }
+                export fn begin(scale: i32, other: i32) -> Subscription {
+                    return events.tick.subscribe(fn(dt) => print("tick"));
+                }
+                export fn keep(scale: i32, held: Held) -> i32 { return held.scale; }
+                print(stop(2, begin(1, 1)));
+                """));
+
+        assertThat(printed).containsExactly("2");
+        var refusals = List.of(
+                List.of("stop", "Subscription", "cannot cross to the host"),
+                List.of("begin", "Subscription", "cannot cross to the host"),
+                List.of("keep", "Held", "has no record"));
+        for (var refusal : refusals) {
+            var function = refusal.getFirst();
+            var message = "function '" + function + "' cannot be called from the host: its type '" + refusal.get(1)
+                    + "' " + refusal.get(2);
+            assertThatThrownBy(() -> eventVm.function("game", function, IntBinaryOperator.class))
+                    .isExactlyInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(message);
+            assertThatThrownBy(() -> eventVm.call("game", function, 1, 2))
                     .isExactlyInstanceOf(IllegalArgumentException.class)
                     .hasMessage(message);
         }

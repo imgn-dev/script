@@ -1,0 +1,26 @@
+// W0008 when a captured `var` local is changed where it can run after the lambda is created: lexically after it, or
+// in a loop that encloses both and lies in the local's scope; not for changes before the lambda, nor for a local
+// declared inside the loop.
+{
+    var before = 1;
+    before = 2;
+    let f = fn() => before;
+    var after = 1;
+    let g = fn() => after; // expect warning W0008: 'after' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+    after += 1;
+    var list = [1];
+    let h = fn() => list.length; // expect warning W0008: 'list' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+    list.add(2);
+    var around = 0;
+    var fs: List<fn() -> i32> = [];
+    while around < 2 {
+        fs.add(fn() => around); // expect warning W0008: 'around' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+        around = around + 1;
+    }
+    for i in 0..2 {
+        var inside = i;
+        inside = inside * 2;
+        fs.add(fn() => inside);
+    }
+    print(f() + g() + h() + fs.length); // expect: 8
+}

@@ -1,0 +1,7 @@
+// At the start of a statement, `fn name(` stays E0106, while `fn(` starts a lambda (milestone 6 design 1.2 rule 4),
+// here one called where it is written.
+{
+    fn helper() {} // expect error E0106: functions can only be declared at the top level of a module
+    (fn() => 1)();
+    fn() => 1; // expect error E0206: expression result is unused
+}

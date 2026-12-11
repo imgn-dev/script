@@ -1,0 +1,15 @@
+// Inside the publishing module, its published declarations are its own names: a variable it published is assigned,
+// a struct it published constructed, before and after the paths are defined.
+export global var count = 0;
+export global struct Tally { value: i32 }
+export global fn bump() -> i32 {
+    count += 1;
+    return count;
+}
+let tally = Tally { value: bump() };
+print(tally.value); // expect: 1
+print(bump()); // expect: 2
+
+// snippet: i32
+bump() + count
+// expect: 6

@@ -458,7 +458,7 @@ final class ElementPlaces {
     /// a collection owned; or `null` when it cannot complete normally.
     private @Nullable Evaluated evaluate(BoundExpression value, List<BoundStatement> statements) {
         var span = value.span();
-        if (lowerer.ownership().holdsCollection(value.type())) {
+        if (layouts.holdsCounted(value.type())) {
             return evaluateOwned(value, statements);
         }
         if (Layouts.isCompound(value.type())) {
@@ -623,7 +623,7 @@ final class ElementPlaces {
     /// changes every collection that holds it, so a borrowed reference to any of them must see it (design 13).
     /// For a place rooted at a `for var` alias, the storages on the alias's own path come first. Nothing
     /// without the checker.
-    private void addChanged(ElementPlace place, List<BoundExpression> path, List<BoundStatement> statements) {
+    void addChanged(ElementPlace place, List<BoundExpression> path, List<BoundStatement> statements) {
         if (!frames.borrowChecks()) {
             return;
         }
@@ -673,14 +673,14 @@ final class ElementPlaces {
     private void write(Holder holder, Type type, Evaluated value, List<BoundStatement> statements, SourceSpan span) {
         var olds = new ArrayList<BoundExpression>();
         var placeTypes = lowerer.ownership().scalarTypesOf(type);
-        for (var position : lowerer.ownership().collectionPositions(type)) {
+        for (var position : lowerer.ownership().countedPositions(type)) {
             // The place's layout types the old scalar: the new value's may be a `null` of no storage class.
             var oldType = placeTypes.get(position);
             var old = holder.read(holder.offset() + position, oldType, span);
             olds.add(CollectionLowering.hidden(OLD_NAME, oldType, statements, old, span));
         }
         for (var old : olds) {
-            statements.add(RuntimeCalls.requireReplaceable(old));
+            RuntimeCalls.addReplaceableCheck(statements, old);
         }
         writeScalars(holder, value, statements, span);
         clearOwners(value, statements, span);

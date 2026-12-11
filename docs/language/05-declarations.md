@@ -18,8 +18,9 @@ var name = "Ada";             // string
 With a type annotation, the initialiser must be assignable to that type (4.4). The types that can be written are
 `i32`, `f32`, `bool`, `string`, the Java classes the engine declares, by their script names, and `T?` for a declared
 class or `string` *(M3)*; *(M4)* the structs and sum types of the module and the engine's struct types (5.4, 5.5,
-10.9), `vec2`, `vec3`, `vec4` and `quat` (14.4), and `Option<T>` and `Result<T, E>` (5.6); *(M5)* and `Array<T>`,
-`List<T>` and `Map<K, V>` (9):
+10.9), `vec2`, `vec3`, `vec4` and `quat` (14.4), and `Option<T>` and `Result<T, E>` (5.6); *(M5)* `Array<T>`,
+`List<T>` and `Map<K, V>` (9); *(M6)* function types and `Subscription` (4.1), and the exported types of imported
+modules, written with their module (`combat.Damage`) or by the name `from` imports (11.3):
 
 ```
 let leader: Entity = new Hero("Aria");     // a Hero is an Entity
@@ -69,8 +70,18 @@ A module variable follows the rules of a local variable, except for its scope:
 - *(M5)* It may hold a collection, or a struct holding one; its value is the VM's state like any other, so a
   collection changed through it is changed in place and never copied while nothing else holds it (9.5).
 
-Module variables are private to their module: `export var` is a compile error until M6, which adds exported variables,
-read-only to importers (11.3).
+*(M6)* Module variables are private to their module unless exported. `export let` and `export var` let the modules
+that import it read the variable, as it is at each read, but only its own module assigns it or changes it in place:
+another module that assigns it, calls a changing method on it, writes a field or element of it or iterates it with
+`for var` gets a compile error (`cannot assign to 'combat.hits' because it belongs to module 'combat'`).
+`export global let` and `export global var` also publish it into the global scope, where snippets and other modules
+read it by its name and the host through `vm.variable` (11.1). An exported variable's type uses no private type of the
+module (5.3).
+
+```
+export var hits = 0;            // other modules read 'combat.hits'
+export global var waveNumber = 0;
+```
 
 ### 5.2 Constants *(M1)*
 
@@ -95,6 +106,21 @@ functions and `random` included) are not constant. *(M4)* Constant expressions a
 - *(M5)* the empty literals `[]` and `[:]`, of the type expected where they stand (`const none: Map<string, i32> =
   [:];`); a literal with elements and `filled` are not constant (`collection literals with elements are not
   constant`). An empty literal never allocates (9.2).
+- *(M6)* a name that denotes a function of the module, of an imported module or published into the global scope
+  (6.11), a lambda that captures nothing, and a field of a constant struct whose type is a function type. A lambda that
+  captures is not constant, nor is a call or a variable of a function type. Each such value exists once per installed
+  module, so a constant of function type costs nothing to use:
+
+  ```
+  fn square(x: i32) -> i32 { return x * x; }
+  struct Rule { name: string, apply: fn(i32) -> i32 }
+
+  const DOUBLE = fn(x: i32) => x * 2;
+  const rule = Rule { name: "square", apply: square };
+  print(rule.apply(DOUBLE(2)));       // 16
+  ```
+
+  An exported constant of function type is not copied into its importers' code: they use the exporting module's value.
 
 Operators and methods applied to structs call functions, and `==` between two structs is not folded: neither is a
 constant expression. Later milestones may add forms.
@@ -132,16 +158,18 @@ like a change of type (11.1).
 ### 5.3 Functions *(M1)*
 
 ```
-function-declaration = [ "export" ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
+function-declaration = [ export-modifier ] , "fn" , identifier , "(" , [ parameters ] , ")" , [ "->" , type ] , block ;
 parameters           = parameter , { "," , parameter } , [ "," ] ;
 parameter            = identifier , ":" , type ;
+export-modifier      = "export" , [ "global" ] ;                                            (M6)
 ```
 
 Functions are declared at the top level only (`fn` inside a block is a compile error) and are visible throughout the
 module. Parameters are immutable bindings. A function's parameters take at most 255 slots: one per parameter, or *(M4)*
 for a parameter of a struct, sum type, `Option`, `Result` or vector type, one per value it holds (5.4). Functions may be
 recursive and mutually recursive. Overloading by parameter types is not allowed within a module: one name, one function.
-A function is not a value: it can only be called (function values are M6).
+*(M6)* A function is also a value of its function type (4.1): `let f = square;` or `enemies.removeWhere(isDead)`
+(6.11).
 
 A call passes one argument per parameter, each assignable to the parameter's type (4.4; no implicit conversion). The
 arguments are evaluated left to right, then the function runs.
@@ -163,8 +191,39 @@ any exported function of an installed module, and only those ([design 5.5](../de
 functions become callable once its initialiser has returned (section 2). *(M4)* An exported function whose parameters or
 result include a struct, sum type, `Option` or `Result` can be called by the host only when each of them is a struct
 with a primary record (10.9); otherwise only scripts call it. *(M5)* Nor can the host call one whose parameters
-or result hold a collection, directly or in a struct (9.9). `export` before anything but `fn` is a compile error
-until M6, which exports variables and types.
+or result hold a collection, directly or in a struct (9.9), *(M6)* or a function type or a `Subscription` (4.1).
+
+*(M6)* **Exports.** Every kind of top-level declaration can be exported: functions, structs and sum types, constants
+and module variables. An exported declaration is visible to the modules that import its module (11.3); `export global`
+also publishes it into the global scope (11.1). Event handlers, imports and statements cannot be exported (`only
+declarations of functions, types, constants and variables can be exported`).
+
+| Exported                       | What importers can do                                                      |
+|--------------------------------|----------------------------------------------------------------------------|
+| `export fn f`                  | call it and take it as a value; the host calls it too                      |
+| `export struct S`              | name it, construct it, read and write fields of its values, match it       |
+| `export enum E`                | name it, construct and match its variants                                  |
+| `export const c`               | use its value                                                              |
+| `export let x`, `export var x` | read its current value; never assign it or change it in place (5.1)        |
+
+A struct's or sum type's fields, variants, methods and operator definitions are exported with it, with no per-member
+export. The parameters and result of an exported function, the fields of an exported struct and of an exported enum's
+variants, the parameters and results of their methods and operators, and the type of an exported variable or constant
+use no private type of the module, at any depth (inside `Option`, `Result`, a collection or a function type):
+otherwise an importer could hold values of a type it cannot name. Each such private type is reported once per
+declaration, at its name:
+
+```
+struct Hit { damage: i32 }
+export fn apply() -> Option<List<Hit>> { return None; }
+// error: exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep 'apply' private
+```
+
+For a method or an operator the message names its type (`exported method 'Report.first' uses 'Hit', ...; export 'Hit'
+or keep 'Report' private`). The host calls exported and published functions through an entry that needs a few slots
+of its own, so their parameters take at most 251 slots (`function 'wide' needs 252 parameter slots, the limit is 251
+for an exported function`), and those of a method or operator of an exported type, which importers call, at most 253;
+a private function keeps the limit of 255.
 
 ### 5.4 Structs *(M4)*
 
@@ -194,14 +253,16 @@ struct Money {
 ```
 
 A struct is declared at the top level of a module only: a `struct` in a block, a function or a snippet is a compile
-error. It is visible in the whole module, before and after its declaration, like a function, and only in that module;
-`export struct` is a compile error until modules can export types (M6).
+error. It is visible in the whole module, before and after its declaration, like a function, and only in that module,
+unless it is exported (5.3): *(M6)* `export struct` lets importing modules name it (`combat.Damage`), and `export global
+struct` also publishes it (11.1).
 
 **Field types.** A field may have any type that can be written except `()`: `i32`, `f32`, `bool`, `string`,
 `string?`, a declared Java class or its nullable form, another struct, a sum type, `Option`, `Result`, a vector type,
-or *(M5)* a collection (`items: List<Item> = []`, 9). A field of a reference type holds a reference, copied with the
-struct: the Java object or string itself is shared, as it is between two variables. A collection field is a value,
-as the struct is (9.5). A field that is not nullable never holds `null`.
+*(M5)* a collection (`items: List<Item> = []`, 9), or *(M6)* a function type or a `Subscription` (4.1). A field of a
+reference type holds a reference, copied with the struct: the Java object or string itself is shared, as it is between
+two variables. A collection field is a value, as the struct is (9.5), and so is a function value, which is immutable.
+A field that is not nullable never holds `null`.
 
 **Names.** A struct's name follows the rules of the module's top-level names (5.3): functions, constants, module
 variables and types share one namespace, and a predeclared name (3.2) cannot name a type. No local, parameter or
@@ -475,4 +536,5 @@ trace as `Money.operator +`. It is not a value, and an operation that calls one 
 
 ### 5.8 Event handlers and coroutines
 
-See sections 12 and 13.
+*(M6)* An event handler, `on entityHit(target, damage) { ... }`, is declared at the top level of a module: see section
+12. Coroutines are M10's: see section 13.

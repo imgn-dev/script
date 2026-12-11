@@ -1,11 +1,14 @@
 package be.imgn.script.testsuite;
 
+import be.imgn.script.CallbackFixtures;
 import be.imgn.script.testsuite.fixtures.AltPosition;
 import be.imgn.script.testsuite.fixtures.BadInputException;
 import be.imgn.script.testsuite.fixtures.Beacon;
+import be.imgn.script.testsuite.fixtures.Callbacks;
 import be.imgn.script.testsuite.fixtures.Circle;
 import be.imgn.script.testsuite.fixtures.Coin;
 import be.imgn.script.testsuite.fixtures.Counter;
+import be.imgn.script.testsuite.fixtures.Creature;
 import be.imgn.script.testsuite.fixtures.Direction;
 import be.imgn.script.testsuite.fixtures.Entity;
 import be.imgn.script.testsuite.fixtures.Escapes;
@@ -46,6 +49,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
+import java.util.function.LongUnaryOperator;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -84,7 +89,17 @@ final class FixtureClasses {
             Coin.class,
             Marker.class,
             Flag.class,
-            Beacon.class));
+            Beacon.class,
+            CallbackFixtures.IntCheck.class,
+            CallbackFixtures.Callback.class,
+            CallbackFixtures.PositionVisitor.class,
+            CallbackFixtures.PositionShift.class,
+            CallbackFixtures.Producer.class,
+            CallbackFixtures.TwoMethods.class,
+            LongUnaryOperator.class,
+            Predicate.class,
+            Creature.class,
+            Callbacks.class));
 
     /// The fixture classes that an engine declares only when a `// setup: class` directive names them, by their
     /// simple names: [Triangle], so that the standard engine leaves a permitted subclass of the sealed [Shape]
@@ -96,6 +111,7 @@ final class FixtureClasses {
     private static final List<StructDirective> STRUCTS = List.of(
             StructDirective.mapping(Position.class, "vec3"),
             StructDirective.mapping(AltPosition.class, "vec3"),
+            StructDirective.mapping(CallbackFixtures.Spot.class, "vec3"),
             StructDirective.mapping(Rotation.class, "quat"),
             StructDirective.struct(Stats.class),
             StructDirective.struct(Placement.class),

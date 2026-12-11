@@ -1,0 +1,26 @@
+// A handler that raises its event again: the nested dispatch runs to its end inside the handler, and what it
+// cancels, earlier or later, is skipped by the outer dispatch too, while what it subscribes runs from the next raise.
+var depth = 0;
+var victims: List<Subscription> = [];
+let first = events.tick.subscribe(fn(dt) => print("first ${depth}"));
+let raiser = events.tick.subscribe(fn(dt) {
+    depth += 1;
+    print("raiser ${depth}");
+    if depth == 1 {
+        events.tick.raise(dt);
+    } else {
+        first.cancel();
+        victims[0].cancel();
+        events.tick.subscribe(fn(later) => print("new ${depth}"));
+    }
+    depth -= 1;
+});
+victims.add(events.tick.subscribe(fn(dt) => print("last ${depth}")));
+events.tick.raise(1.0);
+// expect: first 0
+// expect: raiser 1
+// expect: first 1
+// expect: raiser 2
+raiser.cancel();
+events.tick.raise(2.0);
+// expect: new 0

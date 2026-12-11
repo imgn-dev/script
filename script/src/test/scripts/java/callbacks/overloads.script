@@ -1,0 +1,12 @@
+// A candidate accepts a function argument when its parameter is an interface of the argument's mapped type: a
+// value or a lambda with written types selects `choose(IntCheck)` or `choose(Callback)`.
+fn positive(n: i32) -> bool {
+    return n > 0;
+}
+
+fn nothing() {}
+
+print(Callbacks.choose(positive)); // expect: int check
+print(Callbacks.choose(nothing)); // expect: callback
+print(Callbacks.choose(fn(x: i32) -> bool => x < 0)); // expect: int check
+print(Callbacks.choose(fn() => print("never"))); // expect: callback

@@ -1,0 +1,4 @@
+// A private type is found at any depth of an exported signature.
+struct Hit { damage: i32 }
+
+export fn all() -> Option<List<Hit>> { return None; } // expect error E0305: exported function 'all' uses 'Hit', which is private to this module; export 'Hit' or keep 'all' private

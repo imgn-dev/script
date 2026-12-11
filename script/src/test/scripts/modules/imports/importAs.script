@@ -1,0 +1,12 @@
+// 'import m as n' binds the module under another name, through which its exports are reached.
+// module: inventory
+export struct Slot { item: string, count: i32 }
+export fn first() -> Slot { return Slot { item: "sword", count: 1 }; }
+
+// module: game
+import inventory as inv;
+
+let slot: inv.Slot = inv.first();
+print("${slot.item} x${slot.count}"); // expect: sword x1
+let other = inv.Slot { item: "shield", count: 2 };
+print(other.count); // expect: 2

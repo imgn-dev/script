@@ -1,0 +1,23 @@
+// The damage rules that the host and the other modules share.
+
+// A roll of at least this much is a critical blow, which deals double damage.
+export const CRITICAL_ROLL = 18;
+
+// Something a dead monster leaves behind, until the turn it crumbles to dust.
+export struct Drop { name: string, value: i32, expires: i32 }
+
+// The damage a blow of `roll` deals through `armor`: at least 1, doubled on a critical roll.
+export fn damage(roll: i32, armor: i32) -> i32 {
+    var dealt = roll - armor;
+    if dealt < 1 {
+        dealt = 1;
+    }
+    if isCritical(roll) {
+        return dealt * 2;
+    }
+    return dealt;
+}
+
+export fn isCritical(roll: i32) -> bool {
+    return roll >= CRITICAL_ROLL;
+}

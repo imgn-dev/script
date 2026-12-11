@@ -1,0 +1,11 @@
+// Every import comes before the module's other items (E0117); the misplaced import still binds its names.
+// module: combat
+export fn hit() -> i32 { return 1; }
+
+// module: game
+import combat;
+let x = 1;
+import combat as c; // expect error E0117: imports must come before every other item of a module
+fn f() -> i32 {
+    return c.hit() + combat.hit() + x;
+}

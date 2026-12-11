@@ -1,0 +1,6 @@
+// A lambda called where it is written, in parentheses (milestone 6 design 1.2 rule 3).
+{
+    let k = 4;
+    print((fn(x: i32) => x * 2)(3)); // expect: 6
+    print((fn(x: i32) => x + k)(3)); // expect: 7
+}

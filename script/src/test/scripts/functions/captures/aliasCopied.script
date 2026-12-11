@@ -1,0 +1,18 @@
+// A lambda capturing a `for var` alias holds a copy of its element: a callee writing the element through the module
+// variable afterwards does not change what the function sees (milestone 6 design 1.3, 3.3).
+struct Enemy {
+    hp: i32,
+}
+var enemies = [Enemy { hp: 5 }];
+fn hurt() {
+    enemies[0].hp = 1;
+}
+{
+    var shows: List<fn() -> i32> = [];
+    for var e in enemies {
+        shows.add(fn() => e.hp);
+    }
+    hurt();
+    print(shows[0]()); // expect: 5
+    print(enemies[0].hp); // expect: 1
+}

@@ -1,0 +1,14 @@
+// A lambda bound to a `let` local that is only called is direct (milestone 6 design 2.2): a method taking its
+// captures, read at the `let`, so calls after a change of a captured `var` see the old value.
+fn run() {
+    var k = 1;
+    var items = [1, 2];
+    // expect warning W0008 at 7:35: 'items' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+    let f = fn(x: i32) => x + k + items.length; // expect warning W0008: 'k' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+    k = 100;
+    items.add(3);
+    print(f(10)); // expect: 13
+    print(f(20)); // expect: 23
+    print(k); // expect: 100
+}
+run();

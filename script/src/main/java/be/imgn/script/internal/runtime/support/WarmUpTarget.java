@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime.support;
 
+import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /// The Java class the runtime warm-up's engine declares, so that its module runs the generated code of Java calls
@@ -8,7 +9,8 @@ import org.jspecify.annotations.Nullable;
 /// that a mapping turns into an `Err` of a `string` or of the declared class [Refusal]. Its nested types [Shape],
 /// [Round], [Flat] and [Mode], which the engine declares too, are matched by type and by enum constant, and the
 /// record [Spot], which it declares as a struct, is read from Java and passed to it, also as an `Option` through
-/// [Sight] (milestone 4 design 8.2, 10.4).
+/// [Sight] (milestone 4 design 8.2, 10.4). Scripts pass it functions as the JDK's `Runnable` and `IntUnaryOperator`
+/// (milestone 6 design 5): host functional interfaces must be exported, which its own package is not.
 ///
 /// It is not part of the runtime library generated code calls, and no other engine can declare it: its package is not
 /// exported, which the public `declareClass` checks, and only the warm-up's engine skips that check.
@@ -24,6 +26,9 @@ public final class WarmUpTarget {
 
     /// The last spot a script gave, if any.
     private @Nullable Spot kept;
+
+    /// The last action a script gave [#keepAction(Runnable)], if any.
+    private @Nullable Runnable action;
 
     /// Creates a target whose counter starts at `count`.
     public WarmUpTarget(int count) {
@@ -93,6 +98,29 @@ public final class WarmUpTarget {
     /// Returns `null`, which the warm-up's engine declares non-null, so that the call traps.
     public @Nullable String nothing() {
         return null;
+    }
+
+    /// Returns what `operator`, a function a script passes, gives for `value` (milestone 6 design 5.1).
+    public static int applyTo(IntUnaryOperator operator, int value) {
+        return operator.applyAsInt(value);
+    }
+
+    /// Runs `runnable`, a function a script passes, at once.
+    public static void runNow(Runnable runnable) {
+        runnable.run();
+    }
+
+    /// Keeps `runnable`, a function a script passes, which [#runAction()] runs later.
+    public void keepAction(Runnable runnable) {
+        action = runnable;
+    }
+
+    /// Runs the action [#keepAction(Runnable)] kept, if any.
+    public void runAction() {
+        var kept = action;
+        if (kept != null) {
+            kept.run();
+        }
     }
 
     /// Returns the spot `(1, 2)`, a record the warm-up's engine declares as a struct, which a script reads

@@ -1,0 +1,21 @@
+// A helper that adds its scoped argument to a list keeps a heap copy (milestone 6 design F11 rule 6).
+var handlers: List<fn() -> string> = [];
+fn register(f: fn() -> string) {
+    handlers.add(f);
+}
+fn call(f: fn() -> string) -> string {
+    return f();
+}
+{
+    let items = [1, 2];
+    register(fn() => "${items.length}:${items[0]}");
+    let other = [7, 8, 9];
+    let n = 5;
+    register(fn() => "${other.length}:${n}");
+    print(call(fn() => "${other[2]}:${n}:${items[1]}")); // expect: 9:5:2
+    for h in handlers {
+        print(h());
+    }
+    // expect: 2:1
+    // expect: 3:5
+}

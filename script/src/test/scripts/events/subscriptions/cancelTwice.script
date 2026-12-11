@@ -1,0 +1,10 @@
+// Cancelling a cancelled subscription does nothing; the other subscriptions keep running.
+let first = events.tick.subscribe(fn(dt) => print("first"));
+let second = events.tick.subscribe(fn(dt) => print("second"));
+first.cancel();
+first.cancel();
+events.tick.raise(1.0); // expect: second
+second.cancel();
+second.cancel();
+events.tick.raise(1.0);
+print("end"); // expect: end

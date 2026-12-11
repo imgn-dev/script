@@ -1,0 +1,9 @@
+// A handler takes exactly its event's parameters; a written type must be the event's.
+on entityHit(target) { } // expect error E0308: event 'entityHit' has 2 parameters, but this handler takes 1
+on tick(dt, extra) { } // expect error E0308: event 'tick' has 1 parameter, but this handler takes 2
+on tick() { } // expect error E0308: event 'tick' has 1 parameter, but this handler takes 0
+on tick(dt: i32) { } // expect error E0210: expected a value of type 'f32', found 'i32'
+on entityHit(target: Creature?, damage) { } // expect error E0210: expected a value of type 'Creature', found 'Creature?'
+on moved(p: Position) { } // expect error E0229: unknown type 'Position'
+on enteredArea(area) { } // expect error E0307: no event named 'enteredArea' is declared
+on player.enteredArea(area) { } // expect error E0307: no event named 'player.enteredArea' is declared

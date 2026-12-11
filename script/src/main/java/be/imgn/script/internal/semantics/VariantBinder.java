@@ -35,14 +35,11 @@ final class VariantBinder {
         this.expressions = expressions;
     }
 
-    /// Returns the sum type that `receiver`, the receiver of a member access, names, or `null` if it names none.
+    /// Returns the sum type that `receiver`, the receiver of a member access, names, of the module or of an
+    /// imported one (`combat.Outcome`), or `null` if it names none.
     @Nullable
     SumTypeSymbol sumTypeNamedBy(Expression receiver) {
-        if (ExpressionBinder.withoutParentheses(receiver) instanceof Expression.NameExpression name
-                && context.scope().lookup(name.name()) instanceof SumTypeSymbol sum) {
-            return sum;
-        }
-        return null;
+        return context.typeNamedBy(receiver) instanceof SumTypeSymbol sum ? sum : null;
     }
 
     /// Binds `Sum.Variant`, a unit variant.
@@ -150,8 +147,20 @@ final class VariantBinder {
             case Expression.MatchExpression match -> pushedArmValues(match, pending);
             case Expression.ListLiteral literal -> pushedElements(literal, pending);
             case Expression.MapLiteral literal -> pushedEntries(literal, pending);
+            case Expression.Lambda lambda -> needsParameterTypes(lambda);
             default -> false;
         };
+    }
+
+    /// Returns whether `lambda` leaves out the type of a parameter, which only an expected function type gives
+    /// (milestone 6 design 1.2 rule 1).
+    private static boolean needsParameterTypes(Expression.Lambda lambda) {
+        for (var parameter : lambda.parameters()) {
+            if (parameter.type() == null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Returns `true` for a list literal, after pushing its elements onto `pending` (milestone 5 design 1.2): `[]`
@@ -410,8 +419,12 @@ final class VariantBinder {
         return variant;
     }
 
-    /// Returns whether `sum` is erroneous: its name, as `access` writes it, resolves to the error type.
+    /// Returns whether `sum` is erroneous: its name, as `access` writes it, resolves to the error type. A type
+    /// of an installed module never is.
     private boolean isErroneous(SumTypeSymbol sum, Expression.MemberAccess access) {
+        if (context.isForeign(sum)) {
+            return false;
+        }
         var type = context.resolveType(
                 TypeSyntax.Named.of(sum.name(), access.receiver().span()));
         return !type.equals(sum.type());

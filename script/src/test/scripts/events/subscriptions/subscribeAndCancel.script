@@ -1,0 +1,14 @@
+// A subscription runs its handler at each raise from its return; cancelling it stops it, for every later raise.
+var total = 0;
+var logging: Subscription = events.tick.subscribe(fn(dt) => print("tick ${dt}"));
+events.tick.raise(1.0); // expect: tick 1.0
+let counting = events.named.subscribe(fn(name: string) { total += name.length; });
+events.named.raise("Aria");
+events.named.raise("Bo");
+print(total); // expect: 6
+logging.cancel();
+events.tick.raise(2.0);
+counting.cancel();
+events.named.raise("Cy");
+print(total); // expect: 6
+print("end"); // expect: end

@@ -1,0 +1,21 @@
+// A published enum is named, constructed and matched by its path in another module and in a snippet.
+// module: waves
+export global enum Outcome { Won, Lost(i32) }
+
+// module: ui
+fn describe(outcome: Outcome) -> string {
+    return match outcome {
+        Outcome.Won => "won",
+        Outcome.Lost(score) => "lost with ${score}",
+    };
+}
+print(describe(Outcome.Won)); // expect: won
+print(describe(Outcome.Lost(3))); // expect: lost with 3
+
+// snippet: string
+let outcome: Outcome = Outcome.Lost(7);
+match outcome {
+    Outcome.Won => "won",
+    Outcome.Lost(score) => "lost with ${score}",
+}
+// expect: lost with 7

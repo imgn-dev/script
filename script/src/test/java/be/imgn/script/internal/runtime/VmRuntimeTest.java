@@ -258,7 +258,13 @@ class VmRuntimeTest {
                 linkage,
                 compiled.dependencies(),
                 compiled.exportedFunctions(),
-                compiled.layouts());
+                compiled.layouts(),
+                compiled.valueCallTypes(),
+                compiled.moduleInterface(),
+                compiled.linkedModules(),
+                compiled.interfaceUses(),
+                compiled.publications(),
+                compiled.publicationUses());
     }
 
     private static CompilationResult compile(String moduleName, String text) {

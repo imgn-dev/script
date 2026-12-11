@@ -8,6 +8,6 @@ public record SumType(SumTypeSymbol symbol) implements Type {
 
     @Override
     public String displayName() {
-        return symbol.name();
+        return symbol.displayName();
     }
 }

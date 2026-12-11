@@ -1,0 +1,5 @@
+// A subscription is owned by a module, so a snippet cannot subscribe, even a function the global scope publishes.
+// module: logger
+export global fn log(dt: f32) { print("${dt}"); }
+// snippet: void
+events.tick.subscribe(log); // expect error E0309: 'subscribe' can only be called in a module's code

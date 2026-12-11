@@ -1,0 +1,45 @@
+// A function type that a type of its own recursive group holds takes the full slots of that type's values, so the
+// group's sizes are known before its function types are measured. A Block of 64 values, three quads of 16 and
+// three vec4 are 124 values; each type here needs one slot more than the 253 a function type may take.
+struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+
+// A field of its own struct, behind an Option (two values): 126 values.
+struct Node { // expect error E0258: 'Node' has too many parameter slots: 254, the limit is 253
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    combine: Option<fn(Node, Node, i32, i32) -> f32>,
+}
+
+// Two structs holding each other, one by value and one through a function: a body has 125 values.
+struct Holder { apply: fn(Body, Body, i32, i32, i32, i32) -> f32 } // expect error E0258: 'Holder' has too many parameter slots: 254, the limit is 253
+struct Body { block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4, holder: Holder }
+
+// A variant of its own enum: a tag, 124 values and a function value make 126.
+enum Tree { // expect error E0258: 'Tree' has too many parameter slots: 254, the limit is 253
+    Leaf(Block, Quad, Quad, Quad, vec4, vec4, vec4),
+    Branch(fn(Tree, Tree, i32, i32) -> f32),
+}
+
+// Behind a collection, which is one value: 125 values.
+struct Listed { // expect error E0258: 'Listed' has too many parameter slots: 254, the limit is 253
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    handlers: List<fn(Listed, Listed, i32, i32, i32, i32) -> f32>,
+}
+
+// Behind a map's values: 125 values.
+struct Mapped { // expect error E0258: 'Mapped' has too many parameter slots: 254, the limit is 253
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    handlers: Map<string, fn(Mapped, Mapped, i32, i32, i32, i32)>,
+}
+
+// Behind a Result, whose tag, function value and error code are three values: 127 values.
+struct Outcome { // expect error E0258: 'Outcome' has too many parameter slots: 254, the limit is 253
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    next: Result<fn(Outcome, Outcome) -> f32, i32>,
+}
+
+// A function type taken by another one: a nested has 125 values.
+struct Nested { // expect error E0258: 'Nested' has too many parameter slots: 254, the limit is 253
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    register: fn(fn(Nested, Nested, i32, i32, i32, i32)),
+}

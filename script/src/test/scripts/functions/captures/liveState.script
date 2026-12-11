@@ -1,0 +1,16 @@
+// Module variables and global variables are not captured: a lambda reads and writes them as they are when it runs
+// (milestone 6 design 1.3); constants are folded.
+// setup: variable game.level: i32 = 1
+const BONUS = 10;
+var score = 0;
+{
+    let add = fn(x: i32) {
+        score += x + BONUS;
+    };
+    let show = fn() => print(score + game.level);
+    add(1);
+    show(); // expect: 12
+    score = 100;
+    game.level = 5;
+    show(); // expect: 105
+}

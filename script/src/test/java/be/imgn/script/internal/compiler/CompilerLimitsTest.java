@@ -389,9 +389,9 @@ class CompilerLimitsTest {
     }
 
     /// A host bridge (milestone 4 design 8.3) is a method of the module class, weighed as a function (design 7.11):
-    /// the bridge of a function with the most parameter slots, 15 records of 16 values and 15 `i32`s, reads 240
-    /// components, each through a Java call with its handler, then builds a record of 16 from the function's
-    /// registers. It passes the size check, verifies and runs.
+    /// the bridge of an exported function with the most parameter slots, 251 (plan amendment 105): 15 records of
+    /// 16 values and 11 `i32`s, reads 240 components, each through a Java call with its handler, then builds a
+    /// record of 16 from the function's registers. It passes the size check, verifies and runs.
     @Test
     void theBridgeOfAFunctionWithTheMostParameterSlotsCompilesAndRuns() {
         var vm = Engine.builder().declareStruct(Sixteen.class).build().newVm(_ -> {});
@@ -402,7 +402,7 @@ class CompilerLimitsTest {
             parameters.add("s" + index + ": Sixteen");
             arguments.add(sixteen(index));
         }
-        for (var index = 0; index < 15; index++) {
+        for (var index = 0; index < 11; index++) {
             parameters.add("n" + index + ": i32");
             arguments.add(index);
         }

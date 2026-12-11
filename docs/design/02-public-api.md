@@ -1,25 +1,26 @@
-## 2. Public API *(M0 subset, M2, M3, M4, M5; shape for all milestones)*
+## 2. Public API *(M0 subset, M2, M3, M4, M5, M6; shape for all milestones)*
 
 The embedding API is small and lives in the exported package `be.imgn.script`. Everything else is in
 `be.imgn.script.internal.*`, which `module-info.java` does not export. Planned shape:
 
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
-| `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes. Compiles off the VM's thread. Thread-safe. | M0 (minimal), M2, M3 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); codecs, events, limits (M6+) | M2, M3, M4, M5, M6+ |
+| `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events. Compiles modules, batches of modules (M6) and snippets off the VM's thread. Thread-safe. | M0 (minimal), M2, M3, M6 |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); codecs, limits (M7+) | M2, M3, M4, M5, M6, M7+ |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5) | M0 (minimal), M2, M5 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6) | M0 (minimal), M2, M5, M6 |
 | `Source`             | A named piece of script text                                                           | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
-| `DefinitionsChangedException` | Thrown by an installation whose definitions changed since its snapshot        | M2        |
+| `DefinitionsChangedException` | Thrown by an installation whose definitions changed since its snapshot; also for imports and publications (M6) | M2, M6 |
 | `ScriptType`         | The script types as the host names them (`I32`, `F32`, `BOOL`, `STRING`, `VOID`; `of(Class)` and `nullable()` for Java class and nullable types, `of(Class)` of a record for its struct (M4); factories for later types) | M2, M3, M4, later |
 | `GlobalVariable`     | The host's handle on a global variable: unboxed reads and writes without a lookup; records for a struct variable | M2, M3, M4 |
 | `VmRandom`           | The host's face of the VM's random generator                                           | M2        |
 | `HostArray`, `HostColumn` | The host's handle on a host array of a VM: its columns, binding and length (5.17)          | M5        |
 | `Diagnostic`, `SourceLocation` | A compile error or warning with source position                           | M0        |
 | `CompilationException` | Thrown when compilation reports errors; carries all diagnostics                      | M0        |
-| `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause) | M0 (minimal), M2, M3, M5 |
+| `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause) | M0 (minimal), M2, M3, M5, M6 |
+| `EventTrapListener`  | The host's receiver of event handler traps                                             | M6        |
 | `PrintSink`          | Host-provided destination of `print`                                                   | M0        |
 | `VmSnapshot` / save and load API | The binary format                                                          | M7        |
 | inspection, timing, watch, tooling API | Debug views, change notifications, editor support                    | M9        |
@@ -87,6 +88,55 @@ Milestone 5 adds (milestone 5 design 6, 9, 11):
   host array's name, with `IllegalArgumentException`. No collection crosses to Java as an object, and no
   `ScriptType` names a collection: host arrays are the host's way to share bulk data with scripts.
 
+Milestone 6 adds (milestone 6 design 10.1):
+
+- **Batches of modules** (5.8): `Engine.compileAll(List<Source>, VmDefinitions)`, which orders sources by their
+  imports (each after the sources of the batch it imports, the earliest in the list first among those free to come
+  next) and compiles each against the snapshot plus the interfaces of the sources before it, returning the compiled
+  modules in that order; and `Vm.loadAll(List<Source>)`, `compileAll` against `definitions()` followed by `install` of
+  each, stopping at the first initialiser that traps (the modules before it stay installed). A cycle is E0304 on each
+  of its imports and compiles nothing; a source with errors makes `compileAll` throw one `CompilationException` with
+  the diagnostics of every source compiled, in dependency order (the sources that import a failing one, directly or
+  not, are not compiled). Two sources of one module, or a source of a module the snapshot has installed, are an
+  `IllegalArgumentException` before anything is compiled.
+- **The global scope's owners** (5.8): `Vm.permitReplacement(String path, String moduleName)`, which lets one module
+  replace a function the host defined in this VM or a module published, and is part of the definitions snapshot;
+  `Vm.definingModule(String path)`, the module that published or replaced a path, empty for the host's and the
+  engine's definitions and for namespaces. `vm.variable(path)` also returns a variable a module published, of a type
+  a host variable can have, whose setters throw `IllegalStateException`; `defineVariable`, `defineFunction` and their
+  kinds throw `IllegalStateException` on a path a module owns or one that would make it a namespace.
+- **Events** (5.12): `Engine.Builder.declareEvent(String path, ScriptType... parameterTypes)`, whose parameter types
+  are a host function's, in at most 252 slots (`build()` checks the count); `Vm.event(String path, Class<F>)`, an
+  implementation of a host functional interface whose method raises the event, unboxed, allocating nothing for an
+  event without records and reading every record's components before any handler runs; `Vm.raise(String path,
+  Object...)`, its boxed form; `Vm.setEventTrapListener(EventTrapListener)` and the interface `EventTrapListener`
+  (`void handlerTrapped(String eventPath, ScriptTrap trap)`): returning continues the dispatch, throwing stops it;
+  without a listener every handler runs, then the first trap is thrown with the later ones suppressed.
+- **Installation checks** (5.8): `install` throws `DefinitionsChangedException` when a module the unit imports or
+  links is not installed, when the interface fingerprint of a definition of another module it uses differs (a
+  function's, method's or operator's signature, a variable's type and `let` or `var`, a constant's type and value, the
+  layout of any struct or enum these reach), when a path it publishes was defined, reserved or made a namespace since
+  its compilation, when a replacement permission it relied on went to another module, or when a publication it uses
+  changed owner or signature. `definitionName()` then names the module (`combat`), its definition (`combat.apply`,
+  `combat.Damage.scaled`), the changed type (`combat.Damage`) or the path.
+- **Parameter-slot limits**, one slot per scalar of a parameter, so that every call the host or a script makes stays
+  within the JVM's 255 slots once the method handles around it are counted: a private function takes at most 255
+  (E0234); an exported or published one 251, since the host calls it through a host entry (E0234); a method or
+  operator of an exported type 253, called through a call site's invoker (E0234); a function type 253, the value
+  passed first (E0258); a declared functional interface's method at most 243 parameters, or it is not a callback
+  interface (E0292), and one whose records need more than 253 slots leaves the interface unmapped; an event 252
+  (`IllegalArgumentException` from `build()`). A function type held by a recursive type counts all the
+  slots of that type's values, so `Option<fn(Node, Node)>` in a field of a large `Node` is E0258 on `Node`.
+- `TrapKind.FUNCTION_UNAVAILABLE` (`function unavailable`): a call through a function value of a module whose
+  installation failed, from a script or from Java through a callback; the trap names that module.
+- **Changed behaviour.** `vm.function` and `vm.call` refuse an exported function whose signature holds a function type
+  or a `Subscription` (`IllegalArgumentException`); an exported function takes at most 251 parameter slots (E0234),
+  within what the host entry around a call of it allows. Script functions reach Java as implementations of declared
+  functional interfaces (5.12): each call of one is a host entry into its VM, on the VM's thread only, which `Vm`'s
+  class Javadoc and `declareClass` warn about. No `ScriptType` names a function type, a `Subscription` or a module's
+  type: the host never holds a function value (it holds proxies) and reads module state only through published variables
+  of host types, until M9.
+
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's
 state (a module name in use, a redefinition the rules of 5.9 reject).
@@ -104,7 +154,9 @@ reaches script code as a raw `NullPointerException` or `ClassCastException`. `vm
 `defineFunction(path, interface, implementation)` take a **host functional interface**: a public, non-sealed interface
 with exactly one abstract method in the sense of JLS 9.8 (abstract methods matching a public method of `Object` do not
 count), in a package its module exports to everyone (any package on the class path). The engine finds the method with
-`Class.getMethods()`, reaches it with `MethodHandles.publicLookup()`, and builds instances with
-`MethodHandleProxies.asInterfaceInstance`, which need exactly those access conditions. A generic interface's erased
-types do not map (`Supplier<String>` returns `Object`), so an `f32` or `string` result needs an interface of the host's
-own; the JDK's primitive interfaces (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`) fit where their types do.
+`Class.getMethods()`, reaches it with `MethodHandles.publicLookup().findVirtual` on the interface itself, and builds
+instances with `MethodHandleProxies.asInterfaceInstance`, which need exactly those access conditions: the method may be
+inherited from an interface that is not public, since it is reached through the public one, as Java code would call it.
+A generic interface's erased types do not map (`Supplier<String>` returns `Object`), so an `f32` or `string` result
+needs an interface of the host's own; the JDK's primitive interfaces (`IntBinaryOperator`, `BooleanSupplier`,
+`Runnable`) fit where their types do.

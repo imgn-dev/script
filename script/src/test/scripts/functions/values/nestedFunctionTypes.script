@@ -1,0 +1,14 @@
+// `->` binds to the right: `fn(i32) -> fn(i32) -> i32` returns a function.
+fn add1(x: i32) -> i32 {
+    return x + 1;
+}
+fn pick(n: i32) -> fn(i32) -> i32 {
+    print(n);
+    return add1;
+}
+{
+    let p: fn(i32) -> fn(i32) -> i32 = pick;
+    print(p(5)(6));
+    // expect: 5
+    // expect: 7
+}

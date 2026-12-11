@@ -7,6 +7,7 @@ import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
+import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
 import java.util.List;
@@ -21,12 +22,15 @@ import org.jspecify.annotations.Nullable;
 ///     engine of its own
 /// @param structDirectives the `// setup: struct` and `// setup: record` directives, in file order; when there are
 ///     any, the file runs on an engine of its own
+/// @param loadTogether whether the file has the directive `// setup: load together`: its module sections load
+///     as one batch, in dependency order (milestone 6 design 6.4, 13)
 /// @param sections the modules to load and the snippets to evaluate, in order
 /// @param expectations every expectation, in file order
 record TestScript(
         String sourceName,
         List<ClassDirective> classDirectives,
         List<StructDirective> structDirectives,
+        boolean loadTogether,
         List<Section> sections,
         List<Expectation> expectations) {
 
@@ -61,6 +65,13 @@ record TestScript(
                 .toList();
     }
 
+    List<ExpectedInstallTrap> expectedInstallTraps() {
+        return expectations.stream()
+                .filter(ExpectedInstallTrap.class::isInstance)
+                .map(ExpectedInstallTrap.class::cast)
+                .toList();
+    }
+
     Optional<ExpectedTrap> expectedTrap() {
         return expectations.stream()
                 .filter(ExpectedTrap.class::isInstance)
@@ -84,7 +95,12 @@ record TestScript(
     /// @param moduleName the module's name
     /// @param text the file's text with every line outside the section blanked
     /// @param setup the setup steps the host performs before loading the module, in file order
-    record ModuleSection(String moduleName, String text, List<SetupStep> setup) implements Section {
+    /// @param installTrap the trap its installation is expected to raise, if any (milestone 6 plan, refinement 3)
+    record ModuleSection(
+            String moduleName,
+            String text,
+            List<SetupStep> setup,
+            @Nullable ExpectedInstallTrap installTrap) implements Section {
 
         ModuleSection {
             setup = List.copyOf(setup);

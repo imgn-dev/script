@@ -1,0 +1,11 @@
+// The parameter slots of an exported function and of a method of an exported type count the full values of a
+// recursive type: a node has 124 values of its own and a list of nodes, 125. Each function here needs one slot
+// more than its limit.
+export struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+export struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+export struct Node {
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    children: List<Node>,
+    fn wide(self, other: Node, n: i32, m: i32, o: i32, p: i32) { } // expect error E0234: function 'Node.wide' needs 254 parameter slots, the limit is 253 for a method of an exported type
+}
+export fn pair(a: Node, b: Node, n: i32, m: i32) { } // expect error E0234: function 'pair' needs 252 parameter slots, the limit is 251 for an exported function

@@ -1,0 +1,15 @@
+// A function value stored in a list element and called as `fns[i](x)` while its body clears the list: the callee is
+// protected and runs to its end with its captures (milestone 6 design F6, 3.3).
+var fns: List<fn(i32) -> i32> = [];
+fn install(items: List<i32>) {
+    fns.add(fn(x: i32) -> i32 {
+        fns.clear();
+        return x + items.length;
+    });
+}
+{
+    install([1, 2]);
+    let i = 0;
+    print(fns[i](10)); // expect: 12
+    print(fns.length); // expect: 0
+}

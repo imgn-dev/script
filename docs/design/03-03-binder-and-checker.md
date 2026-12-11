@@ -143,8 +143,10 @@ splits the module's types into the strongly connected components of what they co
 (`TypeComponents`, Tarjan's algorithm on an explicit stack), and measures one component at a time, each after those
 its types contain: a collection is one level deeper than its element type, where a type of the component being
 measured counts no level, so recursion through a collection (`struct Node { children: List<Node> }`) is valid and
-every depth is finite and independent of declaration order. Cycles of values held by value (E0257) are still found
-by the walk that does not pass through collections.
+every depth is finite and independent of declaration order. Once a recursive component is measured, the parameter
+slots of the function types its types hold are measured again with the component's sizes complete, so that a
+parameter of a type of the component counts all its scalars (E0258). Cycles of values held by value (E0257) are still
+found by the walk that does not pass through collections.
 
 
 **Collection expressions** (`CollectionBinder`, members in `CollectionMember`). A list or map literal, `filled` and `[]`

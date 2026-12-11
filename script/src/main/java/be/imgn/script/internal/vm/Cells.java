@@ -8,7 +8,7 @@ import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
 import be.imgn.script.internal.semantics.NeverType;
@@ -18,6 +18,7 @@ import be.imgn.script.internal.semantics.OpaqueType;
 import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.StructType;
+import be.imgn.script.internal.semantics.SubscriptionType;
 import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import org.jspecify.annotations.Nullable;
@@ -29,15 +30,16 @@ public final class Cells {
     private Cells() {}
 
     /// Returns a new cell for a variable of type `type`, holding the type's neutral value: `null` for the Java
-    /// reference types (milestone 3 design 7.3), and for the collection types, whose cell holds a storage
-    /// (milestone 5 design 2.2).
+    /// reference types (milestone 3 design 7.3), and for the counted types, whose cell holds a storage
+    /// (milestone 5 design 2.2) or a function value (milestone 6 design 2.4).
     public static Object newCell(Type type) {
         return switch (type) {
             case BuiltinType.I32 -> new I32Cell();
             case BuiltinType.F32 -> new F32Cell();
             case BuiltinType.BOOL -> new BoolCell();
             case BuiltinType.STRING -> new StringCell();
-            case JavaClassType _, NullableType _, OpaqueType _, CollectionType _ -> new ReferenceCell();
+            case JavaClassType _, NullableType _, OpaqueType _, CountedType _, SubscriptionType _ ->
+                new ReferenceCell();
             case BuiltinType.UNIT, BuiltinType.ERROR, NeverType.NEVER -> throw noCellFor(type);
             case JavaPrimitiveType _, NullType _, ResultType _ -> throw noCellFor(type);
             // A variable of a compound type has one cell per scalar of its layout (milestone 4 design 7.6).

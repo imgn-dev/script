@@ -1,0 +1,6 @@
+// A lambda in a snippet that is neither called where it is written nor bound to a local only called is not direct:
+// it cannot be created yet (interim).
+// snippet: i32
+let f = fn(x: i32) => x + 1; // expect error E0294: a lambda written in a snippet must be called or passed to a collection member where it is written
+let g = f;
+g(1)

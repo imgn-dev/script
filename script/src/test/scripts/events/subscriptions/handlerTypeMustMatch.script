@@ -1,0 +1,9 @@
+// 'subscribe' takes a function of exactly the event's function type; a lambda takes its parameter types from it.
+fn byName(name: string) -> i32 { return name.length; }
+fn byNumber(n: i32) { print(n); }
+let returnsValue = events.named.subscribe(byName); // expect error E0210: expected a value of type 'fn(string)', found 'fn(string) -> i32'
+let wrongParameter = events.named.subscribe(byNumber); // expect error E0210: expected a value of type 'fn(string)', found 'fn(i32)'
+let wrongCount = events.named.subscribe(fn(a, b) => print(a)); // expect error E0291: this lambda takes 2 parameters, but 'fn(string)' takes 1
+let asValue = events.named.subscribe; // expect error E0231: 'events.named.subscribe' is a method, not a value
+let notAnEvent = events.nothing.subscribe(byNumber); // expect error E0307: no event named 'nothing' is declared
+events.named.unsubscribe(byNumber); // expect error E0230: 'events.named' has no member 'unsubscribe'

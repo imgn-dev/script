@@ -1,0 +1,8 @@
+// The methods of an exported type are exported with it, so their signatures cannot name a private type.
+struct Hit { damage: i32 }
+
+export struct Report {
+    total: i32,
+
+    fn first(self) -> Hit { return Hit { damage: self.total }; } // expect error E0305: exported method 'Report.first' uses 'Hit', which is private to this module; export 'Hit' or keep 'Report' private
+}

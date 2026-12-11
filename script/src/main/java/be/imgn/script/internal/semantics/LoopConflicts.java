@@ -9,14 +9,16 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// Reports the conflicts that the body of a collection loop, its own statements and not the functions they call,
-/// makes with the collection it iterates (milestone 5 design 3.1 rule 7, 2.6):
+/// Reports the conflicts that the body of a collection loop, its own statements and not the functions they call
+/// nor the bodies of the lambdas written in it, inlined ones included (milestone 6 design 4.2 rule 3), makes with
+/// the collection it iterates (milestone 5 design 3.1 rule 7, 2.6):
 ///
 /// - **W0007**, in the body of a loop without `var`, for each change of the collection: the loop iterates the value
 ///   its collection had when it began, so such a change copies the whole collection, and an index the loop gives may
 ///   no longer name the element it named;
 /// - **E0285**, in the body of a `for var` loop, for each assignment or changing method whose target is the loop's
-///   place or on its path: it would replace a pinned collection or change its length, which always traps;
+///   place or on its path: it would replace a pinned collection, change its length or reorder it (a sort), which
+///   always traps;
 /// - **E0289**, in the body of a `for var` loop, for each operation in which an operand reads a collection on the
 ///   loop's whole path and a later operand writes through the loop's alias: the collection is lent to the
 ///   operation, and an alias write is a plain store that no loan sees. The whole path of a loop whose place is
@@ -91,10 +93,12 @@ final class LoopConflicts {
             BindingContext context) {
         var change = changeOf(expression);
         if (change != null) {
-            reportIfOnPath(loopPlace, change, "change the length of", context);
+            var reorders =
+                    ((BoundExpression.CollectionChange) expression).member().reorders();
+            reportIfOnPath(loopPlace, change, reorders ? "reorder" : "change the length of", context);
         }
         if (alias != null && context.aliasWriteCheck()) {
-            checkOperands(fullPlace, alias, operandsOf(expression), context);
+            checkOperands(fullPlace, alias, operandsOf(expression, context.inSnippet()), context);
         }
     }
 
@@ -129,13 +133,15 @@ final class LoopConflicts {
 
     /// Returns the operands of `expression`, in evaluation order: those of a call, a construction, a collection
     /// expression, a binary operation or an interpolation, and a `match`'s scrutinee then its guards; none for
-    /// any other expression.
-    private static List<BoundExpression> operandsOf(BoundExpression expression) {
+    /// any other expression. A lambda that will be scoped stands for its captures, which are operand reads of
+    /// its call (milestone 6 design F11 rule 3), outside a snippet (`inSnippet`); so does one that will be inlined
+    /// into the member it is passed to (design 4.2).
+    private static List<BoundExpression> operandsOf(BoundExpression expression, boolean inSnippet) {
         return switch (expression) {
             case BoundExpression.MatchValue match -> matchOperands(match.scrutinee(), match.arms());
-            case BoundExpression.Invocation invocation -> Operands.of(invocation);
+            case BoundExpression.Invocation invocation -> LambdaForms.withFutureScopedCaptures(invocation, inSnippet);
             case BoundExpression.Compound compound -> Operands.of(compound);
-            case BoundExpression.CollectionExpression collection -> Operands.of(collection);
+            case BoundExpression.CollectionExpression collection -> LambdaForms.withFutureInlinedCaptures(collection);
             case BoundExpression.Binary binary -> List.of(binary.left(), binary.right());
             case BoundExpression.Interpolation interpolation -> interpolation.parts();
             default -> List.of();
@@ -283,6 +289,22 @@ final class LoopConflicts {
             return new Change(new Path(change.place().root(), change.place().steps()), change.span());
         }
         return null;
+    }
+
+    /// Returns the local that `statement` changes (M5 R3's changes: an assignment, a compound assignment, a field
+    /// or element write rooted at it, or a `for var` over it), or `null` if it changes none; for the captures of
+    /// lambdas (milestone 6 design 1.3, W0008).
+    static @Nullable LocalVariable changedLocal(BoundStatement statement) {
+        return localOf(changeOf(statement));
+    }
+
+    /// Returns the local that `expression`, a changing method, changes, or `null`.
+    static @Nullable LocalVariable changedLocal(BoundExpression expression) {
+        return localOf(changeOf(expression));
+    }
+
+    private static @Nullable LocalVariable localOf(@Nullable Change change) {
+        return change != null && change.target().root() instanceof PlaceRoot.LocalRoot(var variable) ? variable : null;
     }
 
     /// Returns the change a `for var` loop makes to the place it iterates, or `null` for a loop without `var`.

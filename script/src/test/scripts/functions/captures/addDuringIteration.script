@@ -1,0 +1,15 @@
+// A lambda that adds to a module list the enclosing `for var` iterates traps inside the lambda's frame (milestone 6
+// design 3.3).
+struct Enemy {
+    hp: i32,
+}
+var enemies = [Enemy { hp: 5 }];
+fn spawn() -> Enemy {
+    return Enemy { hp: 1 };
+}
+fn apply(f: fn()) {
+    f();
+}
+for var e in enemies {
+    apply(fn() => enemies.add(spawn())); // expect trap: collection modified during iteration
+}

@@ -1,0 +1,16 @@
+// A helper that returns its scoped argument returns a heap copy (milestone 6 design F11 rule 6: the return rule
+// retains a borrowed value).
+fn same(f: fn() -> string) -> fn() -> string {
+    return f;
+}
+fn call(f: fn() -> string) -> string {
+    return f();
+}
+{
+    let items = [1, 2];
+    let g = same(fn() => "${items.length}:${items[0]}");
+    let other = [7, 8, 9];
+    let n = 5;
+    print(call(fn() => "${other.length}:${n}:${items[1]}")); // expect: 3:5:2
+    print(g()); // expect: 2:1
+}

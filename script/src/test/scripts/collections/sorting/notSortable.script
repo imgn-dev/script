@@ -1,0 +1,8 @@
+// 'sort' needs elements of type i32, f32 or string, and 'sortBy' keys of those types.
+fn change() {
+    var points = [vec3(1.0, 2.0, 3.0)];
+    var maybe: List<string?> = [null];
+    points.sort(); // expect error E0293: 'List<vec3>' cannot be sorted: 'sort' needs elements of type i32, f32 or string; use 'sortBy'
+    maybe.sortDescending(); // expect error E0293: 'List<string?>' cannot be sorted: 'sortDescending' needs elements of type i32, f32 or string; use 'sortBy'
+    points.sortBy(fn(p) => p); // expect error E0293: a sort key must be of type i32, f32 or string, found 'vec3'
+}

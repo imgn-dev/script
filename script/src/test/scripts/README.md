@@ -18,10 +18,25 @@ values, `results/` for script `Result` values (`java/results/` for mapped Java c
 script values (`java/iflet/` for Java values), `vectors/` for `vec2`, `vec3`, `vec4` and `quat`, their operators and
 their methods from `dot` to `slerp`, `collections/` for arrays, lists and maps, one directory per subject: `types/`,
 `literals/`, `arrays/`, `lists/`, `maps/`, `values/` for value semantics and holder counts, `iteration/`, `aliases/` for
-`for var` loops and what they pin, `loans/` for pinned collections passed to calls, `equality/` and `text/`;
-`java/hostarrays/` for host arrays...), one behaviour per file. A file is named for its behaviour in lower camel
-case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a
-keyword), because the file is loaded as a module of that name.
+`for var` loops and what they pin, `loans/` for pinned collections passed to calls, `equality/`, `text/`, `searching/`
+for `indexWhere`, `find` and `any`, `removeWhere/`, and `sorting/` for `sort` and `sortBy` and their descending forms;
+`functions/` for functions, with `values/` for function types and functions used as values, `lambdas/` for lambdas,
+their forms, types and frames, `captures/` for what lambdas capture and how the captures are counted, and `scoped/` for
+lambdas passed to script calls as scoped values, which `ScopedValueCoverageTest` also runs with the borrow checker
+off; `java/callbacks/` for script functions passed to Java; `java/hostarrays/` for host arrays; `modules/` for files
+of several modules, with `exports/` for what a module exports, the rule that an export uses no private type, and
+what its importers may do with each export, `imports/` for the forms of `import`, the names they bind, and calls,
+values, reads and traps across modules, and `loadOrder/` for modules loaded together: their order, cycles, and the
+errors and traps of a batch; `globalscope/publishing/` for what modules publish into the global scope (`export
+global`), its use by other modules, snippets and the host, and the conflicts of a published path, and
+`globalscope/replacement/` for a module replacing a function the host permits it to; `events/` for events, with
+`handlers/` for declared handlers: their form, parameters, place and body, `dispatch/` for raises and the order
+handlers run in, nested and recursive raises included, `traps/` for handler traps under each policy of the host's
+listener and what a trap leaves pinned or borrowed, and `subscriptions/` for subscriptions: the `Subscription` type and
+its rules, `subscribe` and `cancel`, their order among declared handlers, the changes a handler makes during a
+dispatch, and the subscriptions of a failed installation), one behaviour per file.
+A file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword), because
+the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
 
 ## Directives
@@ -38,7 +53,9 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// expect error E0002 at 3:14: message`   | the same, at an explicit line and column (for errors where no trailing comment is possible) |
 | `// expect warning W0001: message`         | the same for a warning, optionally with `at line:column`                   |
 | `// expect trap: integer division by zero` | the program traps with this description, and the innermost script frame is on the comment's line |
+| `// expect install trap: ...`             | the installation of the comment's module section traps with this description, the innermost script frame on the comment's line; the file goes on (see below) |
 | `// module: name`                          | starts a new module section (see below)                                    |
+| `// setup: load together`                  | the file's module sections load as one batch, in dependency order (see below) |
 | `// snippet: TYPE`                         | starts a new snippet section, `TYPE` one of `i32`, `f32`, `bool`, `string`, `void` and `any`, or a fixture record (see below) |
 | `// setup: variable PATH: TYPE = VALUE`   | the host defines a global variable (`vm.defineVariable`) (see below)       |
 | `// setup: readonly PATH: TYPE = VALUE`   | the host defines a read-only global variable (`vm.defineReadOnlyVariable`) |
@@ -46,6 +63,8 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// setup: constant PATH: TYPE = VALUE`   | the host defines a global constant (`vm.defineConstant`)                   |
 | `// setup: function FIXTURE [as PATH]`    | the host defines a fixture host function (`vm.defineFunction`) under its name or `PATH` (see below) |
 | `// setup: seed N`                        | the host seeds the VM's random generator (`vm.random().seed(N)`), `N` a decimal `long` |
+| `// setup: permit replacement PATH by MODULE` | the host permits the module `MODULE` to replace the function at `PATH` (`vm.permitReplacement`) (see below) |
+| `// setup: event traps continue` or `stop` | the host sets a listener of event handler traps that prints each and returns, or rethrows it (see below) |
 | `// setup: hostarray PATH: TYPE = [...]` | the file's engine declares a host array, which the host binds to new arrays holding the elements (see below) |
 | `// setup: class CLASS OPTIONS`           | the file's engine declares the fixture class with these options (see below) |
 | `// setup: struct RECORD [as NAME]`       | the file's engine declares the fixture record as a struct, under its simple name or `NAME` (see below) |
@@ -63,6 +82,22 @@ fails on the unexpected output rather than passing silently, but put such an exp
 their line), each starting a module of that name. Text before the first section is a module named after the file if
 it holds anything besides blank lines and comments. Modules load into one VM in file order; line numbers in
 diagnostics and traps are those of the file, and the source name is the file's path relative to this directory.
+
+**Failed installations.** `// expect install trap: DESCRIPTION` expects the installation of the module section it is
+in to trap with that description, the innermost script frame on the comment's line (milestone 6 design 2.5): the
+module's name is freed and the slots of its functions retired, and the runner checks the VM's counts, then goes on
+with the next section, which may use what the failed module gave Java. At most one per module section; not in a
+snippet section, nor in the comment-only text before the first section. A file with install traps expects no error,
+and an `expect trap` comes after its last install trap.
+
+**Loading together.** `// setup: load together`, before every section, every other setup directive and all code,
+loads the file's module sections as one batch, as `vm.loadAll` does (milestone 6 design 6.4): at the first module
+section, after the setup steps of every module section in file order, the runner compiles all of them together, each
+after the modules it imports, then installs them in that order; later module sections are not loaded again. So
+modules print in dependency order, which the `expect:` lines follow; snippet sections run where they stand. Errors of
+the batch are compared like any file's; a cycle reports E0304 on each of its imports, and nothing is compiled. An
+install trap ends the batch: the trapping module and the modules after it in dependency order are not installed, and
+the runner goes on with the next snippet section only. A file that loads together has at least two module sections.
 
 **Snippet sections.** A `// snippet: TYPE` line (alone on its line) starts a snippet section instead: its text,
 up to the next section line, is evaluated as a snippet in the VM, after the sections before it, as `vm.snippet` or
@@ -133,6 +168,7 @@ test. The fixtures are:
 | `nullHero() -> Hero`         | returns `null` (a `java returned null` trap)      |
 | `probeReceive(Probe, string)` | gives the text to the probe                      |
 | `probeReceived(Probe) -> string` | what the probe received, in order, separated by `, ` |
+| `callTwice(Callback)`        | runs the callback, a function the script passes as the host functional interface `Callback`, twice |
 | `callingBack() -> Failing`  | a `Failing` whose `callBack(module, function)` calls that exported function of the VM, without arguments |
 | `spawnPoint() -> vec3`       | the record `Position(1, 2, 3)`                    |
 | `offset(vec3, f32) -> vec3`  | the record `Position` of each component of its first argument, received as a `Position`, plus the second |
@@ -143,10 +179,25 @@ test. The fixtures are:
 | `hostArrays.setX(i32, f32)`  | writes the `f32` at the index of the first `f32` column of each host array the file binds, as the host writes its own arrays |
 | `resetSpawn()`               | sets the global variable `world.spawn` to `Position(0, 0, 0)` through `vm.variable`'s handle, while the script runs |
 | `spawnText() -> string`      | the text form of the record the global variable `world.spawn` holds, read through `vm.variable`'s handle while the script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]` |
-| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each storage's holders at least what the VM's roots and the pin stack's protections hold, its pins and loans as the pin stack says, and no storage reaching itself; the scripts that change collections define it as `invariants.check` and call it between statements |
+| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each counted object's holders at least what the VM's roots and the pin stack's protections hold, a storage's pins and loans as the pin stack says, the arena's top as many as the pin stack's scoped entries, no reachable function value scoped or popped, and no counted object reaching itself; the scripts that change collections define it as `invariants.check` and call it between statements |
 
-**Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
-under their simple names, except those marked as declared only on request, which an engine declares only when a
+**Replacement permissions.** `// setup: permit replacement PATH by MODULE` has the host permit the module `MODULE`
+to replace the function at `PATH` (`vm.permitReplacement`) when it runs, as the other global directives do
+(above), so that a module section after it may publish a function of the same type at that path (`export global
+fn`), which replaces it. A malformed directive fails the test, and so does a refused permission.
+
+**Event traps.** `// setup: event traps continue` has the host set a listener of the traps of event handlers
+(`vm.setEventTrapListener`, milestone 6 design 9.5) when it runs, as the other global directives do (above), which
+prints each trap as the line `event PATH: DESCRIPTION (module MODULE, line LINE)`, the event's path, the trap's
+description and its innermost script frame's module and line, then returns, so that the dispatch goes on with the
+next handler; `// setup: event traps stop` sets one that prints the same line, then rethrows the trap, which stops
+the dispatch and leaves the raise. Without either, the VM's default applies: every handler runs, then the first trap
+leaves the raise. Since a trap's line is a handler's, a file that expects one and output printed after that line
+runs puts its `expect:` lines first, before the module sections.
+
+**Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`
+(and the interfaces of `be.imgn.script.CallbackFixtures` and two JDK interfaces, as their rows say), under their
+simple names, except those marked as declared only on request, which an engine declares only when a
 `// setup: class` directive names them. They are small and deterministic. Scripts reach their objects through
 `// setup: object`, host functions and `new`, and use their members. A class marked *unmarked* is outside the
 package's `@NullMarked` scope (it carries `@NullUnmarked`), so the reference types of its members are nullable; in
@@ -180,6 +231,16 @@ the others they are non-null unless annotated `@Nullable`.
 | `Marker`                     | a sealed interface permitting the final class `Flag` and the record `Pin`, without members of its own |
 | `Flag`                       | a final `Marker`: `Flag(string label)`, `label()` |
 | `Beacon`                     | a constructor taking records: `Beacon(Placement placement, Option<vec3> signal)`, `description() -> string` (`beacon for LABEL at (x, y, z), heading to (x, y, z)`, `nowhere` for `None`, `, signalling (x, y, z)`, `nothing` for `None`) |
+| `Creature`                   | a class whose fields scripts assign a function to: `Creature(string name)`, `name()`, a field `hp` (10), a nullable field `onDeath` (a `Callback`), `die()` (sets `hp` to 0 and runs `onDeath`, if any) |
+| `Callbacks`                  | statics taking host functional interfaces: `runNow(Callback)`, `check(IntCheck, int) -> bool`, `visitAll(PositionVisitor)` (visits `(1, 2, 3)` then `(4, 5, 6)`), `shifted(PositionShift, int) -> vec3` (shifts `(1, 2, 3)`), `runCatching(Callback) -> bool` (whether the callback ran without a trap; it catches a `ScriptTrap` as a host does), `choose(IntCheck)` and `choose(Callback)` (return `int check` and `callback`); `refuseLong(LongUnaryOperator)`, `refuseTwoMethods(TwoMethods)` and `refusePredicate(Predicate<Creature>)`, which no script function converts to (E0292; `refusePredicate` visible only with `allowerased`); `Callbacks()`, `store(Callback)`, `runStored()` (runs the stored callback, if any) and `produce(Producer) -> string` |
+| `IntCheck`                   | a host functional interface of `be.imgn.script.CallbackFixtures`, `boolean test(int)`: maps to `fn(i32) -> bool` |
+| `Callback`                   | the same, `void run()`: maps to `fn()` |
+| `PositionVisitor`            | the same, `void visit(Spot)`: maps to `fn(vec3)` |
+| `PositionShift`              | the same, `Spot shift(Spot, int)`: maps to `fn(vec3, i32) -> vec3` |
+| `Producer`                   | the same, `String get()`: maps to `fn() -> string` |
+| `TwoMethods`                 | an interface of `CallbackFixtures` with two abstract methods, which maps to no function type |
+| `LongUnaryOperator`          | the JDK's `java.util.function.LongUnaryOperator`, whose method takes a `long`, which maps to no script type |
+| `Predicate`                  | the JDK's `java.util.function.Predicate`, generic: seen after erasure, its method takes an undeclared `Object` |
 | `Triangle`                   | a final `Shape`: `Triangle(int size)`, `size()`; declared **only on request**, by `// setup: class Triangle` |
 
 **Class directives.** `// setup: class CLASS [as NAME] [expose m, ...] [hide m, ...] [nullable m, ...]
@@ -211,7 +272,28 @@ a class, so scripts cannot name a record, call `new` on it or test for it in a p
 | `Strict`                     | `Strict(int value)`, declared as the struct `Strict`; its compact constructor throws an `IllegalArgumentException` for a negative value |
 | `Pin`                        | `Pin(int x, int y)`, a record implementing `Marker`, declared as the struct `Pin`: to scripts no class, so a `match` over a `Marker` needs a catch-all |
 | `Faulty`                     | `Faulty(int value)`, declared as the struct `Faulty`; its accessor `value()` throws an `IllegalStateException` |
+| `Spot`                       | `CallbackFixtures.Spot(float x, float y, float z)`, mapped to `vec3` after `AltPosition`: the record of the interfaces `PositionVisitor` and `PositionShift`, which live in the package `be.imgn.script` (a host functional interface must be in a package exported to every module), so cannot name `Position` |
 | `Particle`                   | `Particle(Position position, Position velocity, boolean alive)`, declared as the struct `Particle` with fields `position: vec3`, `velocity: vec3` and `alive: bool`: the element type of host arrays (columns `position.x`, `position.y`, `position.z`, `velocity.x`, `velocity.y`, `velocity.z`, `alive`) |
+
+**Fixtures of the Java tests.** `CallbackFixtures` also holds fixtures that no test engine declares, so scripts of
+the suite never see them: `JavaCallbacksTest` declares them on engines of its own, to check from Java what a
+conversion gives.
+
+| Fixture                      | What it is                                                                 |
+|------------------------------|----------------------------------------------------------------------------|
+| `Keeper`                     | a class that keeps, in order, the functions scripts give it: `keep(Callback)`, `keepCheck(IntCheck)`, `keepBrittleCheck(BrittleCheck)`, the static `runNow(Callback)`, `runFirst()` (runs the first kept, a `Callback`) and `at(int)` (the proxy kept at that index) |
+| `Brittle`                    | `Brittle(int value)`, a record whose accessor `value()` throws an `IllegalStateException` for a negative value, declared as the struct `Brittle`: the exception reaches the Java caller of an adapter unchanged |
+| `BrittleCheck`               | a host functional interface, `boolean test(Brittle)`: maps to `fn(Brittle) -> bool` |
+
+**Events.** Every test engine also declares these events (milestone 6 design 9.1), after the records
+(`declareEvents` in `TestEngines`):
+
+| Event                        | Parameters                                        |
+|------------------------------|---------------------------------------------------|
+| `entityHit`                  | `Creature`, `i32`                                 |
+| `tick`                       | `f32`                                             |
+| `named`                      | `string`                                          |
+| `moved`                      | `Position`, which scripts see as `vec3`           |
 
 **Struct directives.** `// setup: struct RECORD [as NAME]` and `// setup: record RECORD as STRUCT` give the file an
 engine of its own, in which the fixture record `RECORD` is declared as a struct of its simple name or `NAME`
@@ -247,10 +329,13 @@ loads, constants and write accessors lie between a register write and the return
 fails the test.
 
 Every file also runs with the borrow checker on, and after each module's installation and each snippet's run, traps
-included, `VmInvariants` recounts the VM's storages from its roots and checks their counters, the empty pin stack,
-the empty storages and that no storage reaches itself (milestone 5 design 13). An ordinary trap leaves the counts
-exact, so a file whose trap other than `call depth exceeded` left them dirty fails too. A failure of any of these is a
-bug of the implementation, never of the file: fix the compiler or the runtime, not the expectations.
+included, `VmInvariants` recounts the VM's counted objects (storages and function values) from its roots and checks
+their counters, the empty pin stack and arena, the empty storages, that no function value it reaches is scoped or
+popped, and that no counted object reaches itself (milestone 5 design 13, milestone 6 design 3). Under the borrow
+checker the arena never reuses an object and poisons each popped one, so a use of a scoped value after its call
+returned fails with the line where it was popped. An ordinary trap leaves the counts exact, so a file whose trap
+other than `call depth exceeded` left them dirty fails too. A failure of any of these is a bug of the implementation,
+never of the file: fix the compiler or the runtime, not the expectations.
 
 ## Java tests
 

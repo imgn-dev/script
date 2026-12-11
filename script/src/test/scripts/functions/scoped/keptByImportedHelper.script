@@ -1,0 +1,29 @@
+// A function of another module that stores its scoped argument into its module variable keeps a heap copy
+// (milestone 6 design F11 rules 5 and 6): called after another scoped call, of a lambda with more captures, has
+// reused the arena object, it still prints its own captures.
+// module: keeper
+var kept: fn() -> string = fn() => "none";
+export fn keep(f: fn() -> string) {
+    kept = f;
+}
+export fn runKept() -> string {
+    return kept();
+}
+export fn call(f: fn() -> string) -> string {
+    return f();
+}
+
+// module: game
+from keeper import keep, runKept, call;
+{
+    let items = [1, 2];
+    let name = "a";
+    keep(fn() => "${name}:${items.length}:${items[0]}");
+    let other = [7, 8, 9];
+    let n = 5;
+    let ratio = 0.5;
+    let flag = true;
+    print(call(fn() => "${other.length}:${n}:${ratio}:${flag}:${items[1]}")); // expect: 3:5:0.5:true:2
+    print(runKept()); // expect: a:2:1
+}
+print(runKept()); // expect: a:2:1

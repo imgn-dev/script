@@ -1,0 +1,10 @@
+// `log.add(fn() => log.length)` on a local: the stored function returns 0, since the capture holds the old storage;
+// on a module variable, which is not captured, it returns 1 (milestone 6 design 3.3).
+var shared: List<fn() -> i32> = [];
+{
+    var log: List<fn() -> i32> = [];
+    log.add(fn() => log.length);
+    print(log[0]()); // expect: 0
+    shared.add(fn() => shared.length);
+    print(shared[0]()); // expect: 1
+}

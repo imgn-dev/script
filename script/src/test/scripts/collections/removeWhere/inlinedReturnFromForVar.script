@@ -1,0 +1,18 @@
+// An inlined block body that returns from inside a 'for var' over another list, for some elements: the result is
+// used, the inner loop's pin is undone, and the next element is tested.
+// setup: function check as invariants.check
+var others = [1, 3];
+var list = [1, 2, 3, 4];
+print(list.removeWhere(fn(x) => {
+    for var o in others {
+        if o == x {
+            return true;
+        }
+    }
+    let copy = [x];
+    copy[0] > 3
+})); // expect: 3
+print(list[0]); // expect: 2
+others.add(5);
+print(others.length); // expect: 3
+invariants.check();

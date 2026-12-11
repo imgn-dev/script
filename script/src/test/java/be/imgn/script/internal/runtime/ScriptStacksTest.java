@@ -274,6 +274,89 @@ class ScriptStacksTest {
                         new ScriptStackFrame("money", "money.script", "<module initialiser>", 9));
     }
 
+    /// A lambda's method is named after its enclosing function's, `$lambda$` and its ordinal, and its frame
+    /// names it `.<lambda>` after its enclosing function, once per level of nesting (milestone 6 design 8); a
+    /// direct lambda of a snippet is a method `$snippet$lambda$n` of the snippet's class.
+    @Test
+    void aLambdasFrameNamesItsEnclosingFunction() {
+        var stackTrace = new StackTraceElement[] {
+            frame("update$lambda$1$lambda$2"),
+            frame("update$lambda$1"),
+            frame("$initialize$lambda$3"),
+            frame("Money$dollars$lambda$1"),
+            frame("Money$operator$divide$1$lambda$2"),
+            frame("$snippet$lambda$1"),
+            frame("update")
+        };
+
+        assertThat(ScriptStacks.scriptFrames(stackTrace))
+                .extracting(ScriptStackFrame::functionName)
+                .containsExactly(
+                        "update.<lambda>.<lambda>",
+                        "update.<lambda>",
+                        "<module initialiser>.<lambda>",
+                        "Money.dollars.<lambda>",
+                        "Money.operator /.<lambda>",
+                        "<snippet>.<lambda>",
+                        "update");
+    }
+
+    /// A declared handler's method `on$PATH$N` is named `on` and its event's path, the path's `$` back to `.`,
+    /// whatever its ordinal; its lambdas after it (milestone 6 design 9.2). The event bridge unit's frames are
+    /// left out.
+    @Test
+    void aHandlersFrameNamesItsEvent() {
+        var stackTrace = new StackTraceElement[] {
+            frame("on$player$enteredArea$2$lambda$1"),
+            frame("on$player$enteredArea$2"),
+            new StackTraceElement(
+                    "script:" + ScriptStacks.EVENT_BRIDGE_UNIT_NAME,
+                    null,
+                    null,
+                    "script.$events",
+                    "dispatch$0",
+                    null,
+                    -1),
+            frame("on$tick$1"),
+            frame("update")
+        };
+
+        assertThat(ScriptStacks.scriptFrames(stackTrace))
+                .extracting(ScriptStackFrame::functionName)
+                .containsExactly("on player.enteredArea.<lambda>", "on player.enteredArea", "on tick", "update");
+    }
+
+    /// A trap in a lambda inside a lambda shows a frame for each, then the function that called the outer one,
+    /// all attributed to the module whose source holds them.
+    @Test
+    void aTrapInANestedLambdaShowsEachLambdasFrame() {
+        var vm = Engine.create().newVm(_ -> {});
+        var source = """
+                fn update(divisor: i32) -> i32 {
+                    let outer = fn(x: i32) -> i32 {
+                        let inner = fn(y: i32) => y / divisor;
+                        return inner(x);
+                    };
+                    return outer(1);
+                }
+                print(update(0));
+                """;
+
+        var trap = catchThrowableOfType(ScriptTrap.class, () -> vm.load(Source.of("combat.script", source)));
+
+        assertThat(trap.kind()).isEqualTo(TrapKind.INTEGER_DIVISION_BY_ZERO);
+        assertThat(trap.scriptStackTrace())
+                .containsExactly(
+                        new ScriptStackFrame("combat", "combat.script", "update.<lambda>.<lambda>", 3),
+                        new ScriptStackFrame("combat", "combat.script", "update.<lambda>", 4),
+                        new ScriptStackFrame("combat", "combat.script", "update", 6),
+                        new ScriptStackFrame("combat", "combat.script", "<module initialiser>", 8));
+    }
+
+    private static StackTraceElement frame(String methodName) {
+        return new StackTraceElement("script:combat", null, null, "script.combat", methodName, "combat.script", 1);
+    }
+
     /// Returns an entry point into the exported function `functionName` of the module `moduleName` of `vm` through
     /// `functionalInterface`, made as `vm.function` makes it but without its check of a host interface: the
     /// interfaces of this package are not host interfaces, since the module does not export it.

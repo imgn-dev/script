@@ -1,0 +1,17 @@
+// What a function type cannot be: nullable (E0253), compared (E0202), printed (E0205), converted to text (E0232),
+// a map key (E0283).
+fn one() -> i32 {
+    return 1;
+}
+fn two() -> i32 {
+    return 2;
+}
+fn f(maybe: fn()?) { } // expect error E0253: only Java class types and 'string' can be nullable
+fn g(byFunction: Map<fn() -> i32, i32>) { } // expect error E0283: 'fn() -> i32' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of those
+{
+    let a = one;
+    let b = two;
+    let same = a == b; // expect error E0202: operator '==' cannot be applied to 'fn() -> i32' and 'fn() -> i32'
+    print(a); // expect error E0205: cannot print a value of type 'fn() -> i32'
+    let text = string(a); // expect error E0232: cannot convert 'fn() -> i32' to 'string'
+}

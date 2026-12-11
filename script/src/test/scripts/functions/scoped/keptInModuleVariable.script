@@ -1,0 +1,22 @@
+// A helper that stores its scoped argument into a module variable keeps a heap copy (milestone 6 design F11
+// rules 5 and 6): called after another scoped call, of a lambda with more captures, has reused the arena object,
+// it still prints its own captures.
+var kept: fn() -> string = fn() => "none";
+fn keep(f: fn() -> string) {
+    kept = f;
+}
+fn call(f: fn() -> string) -> string {
+    return f();
+}
+{
+    let items = [1, 2];
+    let name = "a";
+    keep(fn() => "${name}:${items.length}:${items[0]}");
+    let other = [7, 8, 9];
+    let n = 5;
+    let ratio = 0.5;
+    let flag = true;
+    print(call(fn() => "${other.length}:${n}:${ratio}:${flag}:${items[1]}")); // expect: 3:5:0.5:true:2
+    print(kept()); // expect: a:2:1
+}
+print(kept()); // expect: a:2:1

@@ -6,8 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.TrapKind;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
@@ -27,6 +30,9 @@ class ColumnStorageTest {
     /// The shape of a list of lists: one column holding storages.
     static final ColumnShape LISTS = new ColumnShape("C//List<i32>");
 
+    /// The shape of a list of function values: one column holding them (milestone 6 design 2.4).
+    static final ColumnShape FUNCTIONS = new ColumnShape("V//fn(i32) -> i32");
+
     /// The shape of a list of maps: one column holding map storages.
     static final ColumnShape MAPS = new ColumnShape("M//Map<i32, List<i32>>");
 
@@ -41,9 +47,9 @@ class ColumnStorageTest {
         assertThat(shape.intColumns()).isOne();
         assertThat(shape.floatColumns()).isOne();
         assertThat(shape.referenceColumns()).isEqualTo(4);
-        assertThat(shape.collectionColumnCount()).isEqualTo(2);
-        assertThat(shape.collectionColumn(0)).isOne();
-        assertThat(shape.collectionColumn(1)).isEqualTo(3);
+        assertThat(shape.countedColumnCount()).isEqualTo(2);
+        assertThat(shape.countedColumn(0)).isOne();
+        assertThat(shape.countedColumn(1)).isEqualTo(3);
         assertThat(shape.displayName()).isEqualTo("Mixed");
         assertThat(shape.descriptor()).isEqualTo("RCTIRCZF/{a:0}/Mixed");
     }
@@ -181,6 +187,56 @@ class ColumnStorageTest {
         assertThat(nested.isImmortal()).isTrue();
         assertThat(nested.holders()).isEqualTo(Integer.MAX_VALUE);
         assertThat(empty.holders()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    /// A list of function values holds them in a counted column (milestone 6 design 2.4): `fill` counts element
+    /// 0 once per element, a detach retains them, and a clear and the last release release them.
+    @Test
+    void aListOfFunctionValuesCountsItsElements() {
+        var list = ColumnStorage.create(INTEGERS, 0);
+        var value = FunctionValueTest.countingValue(list, null);
+        var storage = ColumnStorage.create(FUNCTIONS, 3);
+        storage.referenceColumn(0)[0] = value;
+
+        storage.fill();
+        var copy = storage.detach();
+
+        assertThat(FUNCTIONS.countedColumnCount()).isOne();
+        assertThat(copy.referenceColumn(0)).containsExactly(value, value, value);
+        assertThat(value.holders()).isEqualTo(7);
+        copy.clear();
+        assertThat(value.holders()).isEqualTo(4);
+        ColumnStorage.release(storage);
+        assertThat(value.holders()).isOne();
+        FunctionValue.release(value);
+        assertThat(value.holders()).isZero();
+        assertThat(list.holders()).isZero();
+    }
+
+    /// `fill` leaves an immortal value as it is, and gives the elements past the most holders a mortal value
+    /// has heap copies of element 0 instead (F3).
+    @Test
+    void fillCopiesAFunctionValueWhoseHoldersWouldSaturate() {
+        var value = FunctionValueTest.countingValue(null, null);
+        value.resetHolders(Integer.MAX_VALUE - 2);
+        var storage = ColumnStorage.create(FUNCTIONS, 3);
+        storage.referenceColumn(0)[0] = value;
+        var constant = new FunctionSlot(FunctionValueTest.LAMBDA, CaptureLayout.none(), FunctionValueTest.target())
+                .immortalValue();
+        var other = ColumnStorage.create(FUNCTIONS, 2);
+        other.referenceColumn(0)[0] = constant;
+
+        storage.fill();
+        other.fill();
+
+        var elements = storage.referenceColumn(0);
+        assertThat(value.holders()).isEqualTo(Integer.MAX_VALUE - 1);
+        assertThat(elements[0]).isSameAs(value);
+        assertThat(List.of(requireNonNull(elements[1]), requireNonNull(elements[2])))
+                .doesNotContain(value)
+                .doesNotHaveDuplicates()
+                .allSatisfy(copy -> assertThat(((FunctionValue) copy).holders()).isOne());
+        assertThat(constant.holders()).isEqualTo(Integer.MAX_VALUE);
     }
 
     /// An element written beyond the length is unseen until its publication (design 4.3).
@@ -464,9 +520,9 @@ class ColumnStorageTest {
         assertThat(shape.intColumns()).isOne();
         assertThat(shape.floatColumns()).isOne();
         assertThat(shape.referenceColumns()).isEqualTo(3);
-        assertThat(shape.collectionColumnCount()).isEqualTo(2);
-        assertThat(shape.collectionColumn(0)).isOne();
-        assertThat(shape.collectionColumn(1)).isEqualTo(2);
+        assertThat(shape.countedColumnCount()).isEqualTo(2);
+        assertThat(shape.countedColumn(0)).isOne();
+        assertThat(shape.countedColumn(1)).isEqualTo(2);
         assertThat(INTEGERS.isMap()).isFalse();
         assertThat(INTEGERS.keyCodes()).isEmpty();
         assertThat(new ColumnShape(":I//x").keyCodes()).isEmpty();
@@ -562,6 +618,185 @@ class ColumnStorageTest {
             storage.intColumn(0)[storage.length()] = storage.length();
             storage.appendSlot();
         }
+    }
+
+    /// `removeMarked` removes the marked elements, keeping the order of the others in every column, releases the
+    /// counted entries of the removed ones, neutralises the freed entries and returns how many it removed
+    /// (milestone 6 design 4.2, pass 2).
+    @Test
+    void removeMarkedKeepsTheOrderReleasesTheRemovedCollectionsAndNeutralisesTheFreedEntries() {
+        var storage = ColumnStorage.create(EVERY_KIND, 5);
+        var elements = new ColumnStorage[5];
+        for (var index = 0; index < 5; index++) {
+            elements[index] = ColumnStorage.create(INTEGERS, 0);
+            storage.tagColumn(0)[index] = (byte) index;
+            storage.boolColumn(0)[index] = index % 2 == 0;
+            storage.intColumn(0)[index] = index * 10;
+            storage.floatColumn(0)[index] = index + 0.5f;
+            storage.referenceColumn(0)[index] = "e" + index;
+            storage.referenceColumn(1)[index] = elements[index];
+        }
+        ColumnStorage.retain(elements[1]);
+        for (var index = 0; index < 5; index++) {
+            storage.markForRemoval(index, index == 1 || index == 2 || index == 4);
+        }
+
+        var removed = storage.removeMarked();
+
+        assertThat(removed).isEqualTo(3);
+        assertThat(storage.length()).isEqualTo(2);
+        assertThat(storage.tagColumn(0)).startsWith(0, 3).endsWith(0, 0, 0);
+        assertThat(storage.boolColumn(0)).containsExactly(true, false, false, false, false);
+        assertThat(storage.intColumn(0)).containsExactly(0, 30, 0, 0, 0);
+        assertThat(storage.floatColumn(0)).containsExactly(0.5f, 3.5f, 0, 0, 0);
+        assertThat(storage.referenceColumn(0)).containsExactly("e0", "e3", null, null, null);
+        assertThat(storage.referenceColumn(1)).containsExactly(elements[0], elements[3], null, null, null);
+        assertThat(elements[1].holders()).isOne();
+        assertThat(elements[2].holders()).isZero();
+        assertThat(elements[4].holders()).isZero();
+        assertThat(elements[0].holders()).isOne();
+        assertThat(elements[3].holders()).isOne();
+    }
+
+    /// Each pass writes every index's mark, set or cleared, so the marks an abandoned pass left are never read:
+    /// a pass that clears every mark removes nothing (milestone 6 design 4.2, plan refinement 15). The marks grow
+    /// with the capacity.
+    @Test
+    void aPassThatClearsEveryMarkRemovesNothingWhateverAnAbandonedPassLeft() {
+        var storage = ColumnStorage.create(INTEGERS, 0);
+        appendIntegers(storage, 3);
+        for (var index = 0; index < 3; index++) {
+            storage.markForRemoval(index, true);
+        }
+        for (var index = 0; index < 3; index++) {
+            storage.markForRemoval(index, false);
+        }
+
+        assertThat(storage.removeMarked()).isZero();
+        assertThat(storage.length()).isEqualTo(3);
+        appendIntegers(storage, 100);
+        for (var index = 0; index < storage.length(); index++) {
+            storage.markForRemoval(index, index >= 64);
+        }
+        assertThat(storage.removeMarked()).isEqualTo(39);
+        assertThat(storage.intColumn(0)[63]).isEqualTo(63);
+        assertThat(ColumnStorage.create(INTEGERS, 0).removeMarked()).isZero();
+    }
+
+    /// `removeMarked` and the sorts trap on a pinned storage and on a lent one before changing anything; so does
+    /// the check `removeWhere` and `sortBy` make before their first pass.
+    @Test
+    void removeMarkedAndTheSortsTrapOnPinnedAndLentStorages() {
+        var pinStack = new PinStack();
+        var storage = ColumnStorage.create(INTEGERS, 0);
+        appendIntegers(storage, 2);
+        storage.markForRemoval(0, true);
+        storage.markForRemoval(1, false);
+        storage.setIntKey(0, 5);
+        storage.setIntKey(1, 1);
+        pinStack.pin(storage);
+        assertReorderingsTrap(storage, TrapKind.COLLECTION_MODIFIED_DURING_ITERATION);
+        pinStack.protect(storage);
+        assertReorderingsTrap(storage, TrapKind.COLLECTION_BORROWED);
+        assertThat(storage.intColumn(0)).startsWith(0, 1);
+        assertThat(storage.length()).isEqualTo(2);
+        pinStack.unwindTo(0);
+        storage.checkUnpinned();
+        assertThat(storage.removeMarked()).isOne();
+    }
+
+    private static void assertReorderingsTrap(ColumnStorage storage, TrapKind kind) {
+        assertTrap(storage::checkUnpinned, kind);
+        assertTrap(storage::removeMarked, kind);
+        assertTrap(() -> storage.sortByKeys(false), kind);
+        assertTrap(() -> storage.sortElements(false), kind);
+    }
+
+    /// The sort is stable, ascending and descending: equal keys keep their order either way; and the order it
+    /// finds is applied to every column, through cycles of several lengths.
+    @Test
+    void sortByKeysIsStableBothWaysAndPermutesEveryColumn() {
+        var storage = ColumnStorage.create(EVERY_KIND, 7);
+        var keys = new int[] {3, 1, 3, 0, 2, 1, 3};
+        for (var index = 0; index < 7; index++) {
+            storage.tagColumn(0)[index] = (byte) index;
+            storage.boolColumn(0)[index] = index % 3 == 0;
+            storage.intColumn(0)[index] = index;
+            storage.floatColumn(0)[index] = index;
+            storage.referenceColumn(0)[index] = "e" + index;
+            storage.setIntKey(index, keys[index]);
+        }
+
+        storage.sortByKeys(false);
+
+        assertThat(storage.intColumn(0)).containsExactly(3, 1, 5, 4, 0, 2, 6);
+        assertThat(storage.tagColumn(0)).containsExactly(3, 1, 5, 4, 0, 2, 6);
+        assertThat(storage.boolColumn(0)).containsExactly(true, false, false, false, true, false, true);
+        assertThat(storage.floatColumn(0)).containsExactly(3, 1, 5, 4, 0, 2, 6);
+        assertThat(storage.referenceColumn(0)).containsExactly("e3", "e1", "e5", "e4", "e0", "e2", "e6");
+        for (var index = 0; index < 7; index++) {
+            storage.setIntKey(index, keys[storage.intColumn(0)[index]]);
+        }
+        storage.sortByKeys(true);
+        assertThat(storage.intColumn(0)).containsExactly(0, 2, 6, 4, 1, 5, 3);
+        assertThat(storage.referenceColumn(0)).containsExactly("e0", "e2", "e6", "e4", "e1", "e5", "e3");
+    }
+
+    /// `f32` keys and elements follow `Float.compare`: `-0.0` before `0.0`, every NaN after positive infinity, the
+    /// NaNs in their order and with their bits kept; string keys follow `compareTo`.
+    @Test
+    void floatAndStringOrdersFollowFloatCompareAndCompareTo() {
+        var floats = ColumnStorage.create(new ColumnShape("F//f32"), 6);
+        var quiet = Float.intBitsToFloat(0x7fc00001);
+        var other = Float.intBitsToFloat(0x7fc00002);
+        var values = new float[] {quiet, 0.0f, Float.POSITIVE_INFINITY, -0.0f, other, -1.0f};
+        System.arraycopy(values, 0, floats.floatColumn(0), 0, 6);
+
+        floats.sortElements(false);
+
+        var bits = new int[6];
+        for (var index = 0; index < 6; index++) {
+            bits[index] = Float.floatToRawIntBits(floats.floatColumn(0)[index]);
+        }
+        assertThat(bits)
+                .containsExactly(
+                        Float.floatToRawIntBits(-1.0f),
+                        Float.floatToRawIntBits(-0.0f),
+                        0,
+                        Float.floatToRawIntBits(Float.POSITIVE_INFINITY),
+                        0x7fc00001,
+                        0x7fc00002);
+        floats.sortElements(true);
+        assertThat(Float.floatToRawIntBits(floats.floatColumn(0)[0])).isEqualTo(0x7fc00001);
+        assertThat(Float.floatToRawIntBits(floats.floatColumn(0)[1])).isEqualTo(0x7fc00002);
+        assertThat(floats.floatColumn(0)[5]).isEqualTo(-1.0f);
+        var integers = ColumnStorage.create(INTEGERS, 3);
+        integers.setReferenceKey(0, "b");
+        integers.setReferenceKey(1, "B");
+        integers.setReferenceKey(2, "a");
+        integers.intColumn(0)[1] = 1;
+        integers.intColumn(0)[2] = 2;
+        integers.sortByKeys(false);
+        assertThat(integers.intColumn(0)).containsExactly(1, 2, 0);
+    }
+
+    /// The merge sort is bottom-up, so a million elements sort without recursion, in order.
+    @Test
+    void aMillionElementsSortWithoutRecursion() {
+        var storage = ColumnStorage.create(INTEGERS, CHAIN_DEPTH);
+        var column = storage.intColumn(0);
+        for (var index = 0; index < CHAIN_DEPTH; index++) {
+            column[index] = (int) ((long) index * 7919 % CHAIN_DEPTH);
+        }
+
+        storage.sortElements(false);
+
+        for (var index = 0; index < CHAIN_DEPTH; index++) {
+            assertThat(column[index]).isEqualTo(index);
+        }
+        storage.sortElements(true);
+        assertThat(column[0]).isEqualTo(CHAIN_DEPTH - 1);
+        assertThat(column[CHAIN_DEPTH - 1]).isZero();
     }
 
     /// A host array's storage is held once and pinned for good (milestone 5 design 6.3): it wraps the host's arrays

@@ -1,0 +1,14 @@
+// A name a module does not export is reported the same way whether it is private or missing (E0302), so that a
+// module's private names cannot be probed.
+// module: combat
+export fn hit() -> i32 { return 1; }
+fn roll() -> i32 { return 4; }
+
+// module: game
+import combat;
+from combat import roll; // expect error E0302: module 'combat' exports no 'roll'
+from combat import dice; // expect error E0302: module 'combat' exports no 'dice'
+
+print(combat.roll()); // expect error E0302: module 'combat' exports no 'roll'
+print(combat.dice); // expect error E0302: module 'combat' exports no 'dice'
+let t: combat.Table = combat.hit(); // expect error E0302: module 'combat' exports no 'Table'

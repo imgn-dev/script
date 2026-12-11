@@ -9,6 +9,7 @@ import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
+import be.imgn.script.internal.compiler.BatchCompiler;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.SandboxAudit;
@@ -39,6 +40,7 @@ final class StandardTestHost {
     private final List<String> output = new ArrayList<>();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<String> classProblems = new ArrayList<>();
+    private final List<Outcome.InstallTrap> installTraps = new ArrayList<>();
     private final Vm vm;
     private final VmRuntime runtime;
     private final BoundHostArrays hostArrays;
@@ -56,19 +58,44 @@ final class StandardTestHost {
     /// @throws TestScriptException if a setup step fails, or a snippet section produces a Java object it cannot
     ///     print
     static Outcome run(TestScript script) {
-        var host = new StandardTestHost(
+        return runOn(
+                script,
                 TestEngines.forDirectives(script.classDirectives(), script.structDirectives(), script.hostArrays()));
+    }
+
+    /// Runs `script` as [#run(TestScript)] does, with the borrow checker off: on the unchecked engine of its
+    /// directives (milestone 6 design F11 rule 8).
+    ///
+    /// @throws TestScriptException as [#run(TestScript)] does
+    static Outcome runUnchecked(TestScript script) {
+        return runOn(
+                script,
+                TestEngines.uncheckedForDirectives(
+                        script.classDirectives(), script.structDirectives(), script.hostArrays()));
+    }
+
+    /// Runs `script`'s sections in order. Under `// setup: load together`, the first module section loads every
+    /// module section as one batch (milestone 6 design 6.4, 13), and the later ones are skipped.
+    private static Outcome runOn(TestScript script, Engine engine) {
+        var host = new StandardTestHost(engine);
+        var batchLoaded = false;
         for (var section : script.sections()) {
-            section.setup().forEach(host::perform);
-            var proceed = switch (section) {
-                case TestScript.ModuleSection module -> host.loadSection(script.sourceName(), module);
-                case TestScript.SnippetSection snippet -> host.evaluateSection(script.sourceName(), snippet);
-            };
+            boolean proceed;
+            if (script.loadTogether() && section instanceof TestScript.ModuleSection) {
+                proceed = batchLoaded || host.loadBatch(script.sourceName(), moduleSectionsOf(script));
+                batchLoaded = true;
+            } else {
+                section.setup().forEach(host::perform);
+                proceed = switch (section) {
+                    case TestScript.ModuleSection module -> host.loadSection(script.sourceName(), module);
+                    case TestScript.SnippetSection snippet -> host.evaluateSection(script.sourceName(), snippet);
+                };
+            }
             if (!proceed) {
                 break;
             }
         }
-        return new Outcome(host.output, host.diagnostics, host.trap, host.classProblems);
+        return new Outcome(host.output, host.diagnostics, host.installTraps, host.trap, host.classProblems);
     }
 
     /// Performs a setup step through the public API. A step the VM rejects fails the test, naming the directive's line.
@@ -85,8 +112,8 @@ final class StandardTestHost {
                     vm.defineConstant(constant.path(), constant.type(), constant.value());
                 case SetupStep.DefineFunction function ->
                     TestFixtures.define(vm, function.fixture(), function.path(), this::capturePrintedText, hostArrays);
-                case SetupStep.Seed seed -> vm.random().seed(seed.seed());
                 case SetupStep.DefineHostArray hostArray -> hostArrays.bind(hostArray);
+                case SetupStep.Seed _, SetupStep.PermitReplacement _, SetupStep.EventTraps _ -> configure(step);
             }
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             var failure = new TestScriptException(
@@ -96,7 +123,19 @@ final class StandardTestHost {
         }
     }
 
-    /// Compiles, checks and installs one module; returns whether the next module should be loaded.
+    /// Performs a setup step that defines nothing, but configures the VM.
+    private void configure(SetupStep step) {
+        switch (step) {
+            case SetupStep.Seed seed -> vm.random().seed(seed.seed());
+            case SetupStep.PermitReplacement permit -> vm.permitReplacement(permit.path(), permit.moduleName());
+            case SetupStep.EventTraps traps ->
+                vm.setEventTrapListener(traps.stop() ? this::stopAtHandlerTrap : this::printHandlerTrap);
+            default -> throw new IllegalArgumentException("not a step that configures the VM: " + step);
+        }
+    }
+
+    /// Compiles, checks and installs one module; returns whether the next module should be loaded. An installation
+    /// that traps as the section expects is recorded, and the file goes on (milestone 6 plan, refinement 3).
     private boolean loadSection(String sourceName, TestScript.ModuleSection section) {
         var compiled = Compiler.compile(
                 Source.of(sourceName, section.text()),
@@ -107,15 +146,72 @@ final class StandardTestHost {
         if (compiled.hasErrors() || !checkClasses(compiled)) {
             return false;
         }
+        return install(section, compiled) != Installation.STOPPED;
+    }
+
+    /// Compiles every module section of a `// setup: load together` file as one batch, in dependency order,
+    /// after their setup steps, then checks and installs them in that order; returns whether the next section
+    /// should run. An installation that traps as its section expects ends the batch: the later modules are not
+    /// installed, and the file goes on with its next snippet section (milestone 6 plan, refinement 3).
+    private boolean loadBatch(String sourceName, List<TestScript.ModuleSection> sections) {
+        var batch = new ArrayList<BatchCompiler.BatchSource>();
+        for (var section : sections) {
+            section.setup().forEach(this::perform);
+            batch.add(new BatchCompiler.BatchSource(Source.of(sourceName, section.text()), section.moduleName()));
+        }
+        var results = BatchCompiler.compileAll(
+                batch, runtime.globals().scope(), runtime.engineState().compilerSettings());
+        var compiles = true;
+        for (var compiled : results) {
+            diagnostics.addAll(compiled.diagnostics());
+            compiles &= !compiled.hasErrors() && checkClasses(compiled);
+        }
+        return compiles && installInOrder(sections, results);
+    }
+
+    /// Installs the modules of a batch in order, up to the first that traps; returns whether the next section
+    /// should run.
+    private boolean installInOrder(List<TestScript.ModuleSection> sections, List<CompilationResult> results) {
+        for (var compiled : results) {
+            var section = sections.stream()
+                    .filter(candidate -> candidate.moduleName().equals(compiled.moduleName()))
+                    .findFirst()
+                    .orElseThrow();
+            var installation = install(section, compiled);
+            if (installation != Installation.INSTALLED) {
+                return installation == Installation.EXPECTED_TRAP;
+            }
+        }
+        return true;
+    }
+
+    /// Installs the module of `section`, checking the counts after, and records an install trap the section
+    /// expects (milestone 6 plan, refinement 3) or the trap that ends the file.
+    private Installation install(TestScript.ModuleSection section, CompilationResult compiled) {
         try {
             runtime.install(compiled);
-            return true;
+            return Installation.INSTALLED;
         } catch (ScriptTrap raised) {
-            trapped(raised);
-            return false;
+            if (section.installTrap() == null) {
+                trapped(raised);
+                return Installation.STOPPED;
+            }
+            installTraps.add(new Outcome.InstallTrap(section.moduleName(), raised));
+            requireCleanCounts(raised);
+            return Installation.EXPECTED_TRAP;
         } finally {
             VmInvariants.check(vm);
         }
+    }
+
+    private static List<TestScript.ModuleSection> moduleSectionsOf(TestScript script) {
+        var modules = new ArrayList<TestScript.ModuleSection>();
+        for (var section : script.sections()) {
+            if (section instanceof TestScript.ModuleSection module) {
+                modules.add(module);
+            }
+        }
+        return modules;
     }
 
     /// Compiles, checks, installs and runs one snippet, printing the text form of its result as one output line;
@@ -150,6 +246,10 @@ final class StandardTestHost {
     /// dirty fails the file. Only `call depth exceeded`, from an error no handler catches, may leave them so.
     private void trapped(ScriptTrap raised) {
         trap = raised;
+        requireCleanCounts(raised);
+    }
+
+    private void requireCleanCounts(ScriptTrap raised) {
         if (raised.kind() != TrapKind.CALL_DEPTH_EXCEEDED && VmInvariants.countsDirty(vm)) {
             classProblems.add("the trap '" + raised.getMessage() + "' left the counts dirty");
         }
@@ -240,8 +340,34 @@ final class StandardTestHost {
         return classProblems.isEmpty();
     }
 
-    /// Each printed text becomes one output line per `\n`-separated part, empty parts included.
+    /// Each printed text becomes one output line per `\n`-separated part, empty parts included. The listener of
+    /// `// setup: event traps continue`: prints `trap` of a handler of the event `eventPath` as `event PATH:
+    /// DESCRIPTION (module MODULE, line LINE)`, its innermost script frame's, and returns, which lets the
+    /// dispatch go on (milestone 6 design 9.5).
+    private void printHandlerTrap(String eventPath, ScriptTrap trap) {
+        var frame = trap.scriptStackTrace().getFirst();
+        output.add("event " + eventPath + ": " + trap.getMessage() + " (module " + frame.moduleName() + ", line "
+                + frame.line() + ")");
+    }
+
+    /// The listener of `// setup: event traps stop`: prints `trap` as [#printHandlerTrap] does, then rethrows
+    /// it, which stops the dispatch.
+    private void stopAtHandlerTrap(String eventPath, ScriptTrap trap) {
+        printHandlerTrap(eventPath, trap);
+        throw trap;
+    }
+
     private void capturePrintedText(String text) {
         output.addAll(Arrays.asList(text.split("\n", -1)));
+    }
+
+    /// How the installation of a module section ended.
+    private enum Installation {
+        /// The module is installed.
+        INSTALLED,
+        /// It trapped as its section expects: the file goes on.
+        EXPECTED_TRAP,
+        /// It trapped unexpectedly: the file stops.
+        STOPPED
     }
 }

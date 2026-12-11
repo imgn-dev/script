@@ -1,0 +1,13 @@
+// A captured name is immutable in the lambda's body (E0216): assigned, changed by a method, or iterated with
+// `for var`.
+{
+    var count = 0;
+    var xs = [1];
+    let f = fn() {
+        count = 1; // expect error E0216: cannot assign to 'count' because it is captured by value
+        xs.add(2); // expect error E0216: cannot change 'xs' because it is captured by value
+        for var x in xs { // expect error E0216: cannot change 'xs' because it is captured by value
+            x = 3;
+        }
+    };
+}

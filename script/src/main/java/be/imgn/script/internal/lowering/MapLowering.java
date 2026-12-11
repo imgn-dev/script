@@ -140,8 +140,7 @@ final class MapLowering {
         var option = (OptionType) call.type();
         var owners = new ArrayList<@Nullable LocalVariable>();
         for (var scalar : layouts.layoutOf(option).scalars()) {
-            owners.add(
-                    lowerer.ownership().holdsCollection(scalar.type()) ? frames.ownedTemp(scalar.type(), span) : null);
+            owners.add(layouts.holdsCounted(scalar.type()) ? frames.ownedTemp(scalar.type(), span) : null);
         }
         var frame = frames.openOperation(List.of(receiver, keyArgument), false, span);
         var statements = new ArrayList<BoundStatement>();

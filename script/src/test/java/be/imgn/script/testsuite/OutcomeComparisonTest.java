@@ -19,7 +19,7 @@ class OutcomeComparisonTest {
     void matchingOutputHasNoMismatch() {
         var script = parse("print(1); // expect: 1\nprint(2); // expect: 2");
 
-        assertThat(compare(script, new Outcome(List.of("1", "2"), List.of(), null, List.of())))
+        assertThat(compare(script, new Outcome(List.of("1", "2"), List.of(), List.of(), null, List.of())))
                 .isEmpty();
     }
 
@@ -27,9 +27,9 @@ class OutcomeComparisonTest {
     void reportsDifferentMissingAndExtraOutputLines() {
         var script = parse("print(1); // expect: 1\nprint(2); // expect: 2");
 
-        assertThat(compare(script, new Outcome(List.of("1", "3", "4"), List.of(), null, List.of())))
+        assertThat(compare(script, new Outcome(List.of("1", "3", "4"), List.of(), List.of(), null, List.of())))
                 .containsExactly("output line 2: expected \"2\" but was \"3\"", "output line 3: unexpected \"4\"");
-        assertThat(compare(script, new Outcome(List.of("1"), List.of(), null, List.of())))
+        assertThat(compare(script, new Outcome(List.of("1"), List.of(), List.of(), null, List.of())))
                 .containsExactly("output line 2: expected \"2\" but nothing more was printed");
     }
 
@@ -39,9 +39,9 @@ class OutcomeComparisonTest {
         var once = List.of(error(1, 1, "E0201", "unknown name 'x'"));
         var twice = List.of(error(1, 1, "E0201", "unknown name 'x'"), error(2, 1, "E0201", "unknown name 'x'"));
 
-        assertThat(compare(script, new Outcome(List.of(), twice, null, List.of())))
+        assertThat(compare(script, new Outcome(List.of(), twice, List.of(), null, List.of())))
                 .isEmpty();
-        assertThat(compare(script, new Outcome(List.of(), once, null, List.of())))
+        assertThat(compare(script, new Outcome(List.of(), once, List.of(), null, List.of())))
                 .containsExactly("missing error at line 2: E0201 unknown name 'x'");
     }
 
@@ -55,7 +55,7 @@ class OutcomeComparisonTest {
                 new SourceLocation("area/sample.script", 1, 3, 2, 2),
                 "print(1);");
 
-        assertThat(compare(script, new Outcome(List.of("1"), List.of(warning), null, List.of())))
+        assertThat(compare(script, new Outcome(List.of("1"), List.of(warning), List.of(), null, List.of())))
                 .containsExactly("unexpected warning at 1:3: W0001 a warning");
     }
 
@@ -68,6 +68,7 @@ class OutcomeComparisonTest {
                         new Outcome(
                                 List.of(),
                                 List.of(error(2, 8, "E0002", "unterminated string literal")),
+                                List.of(),
                                 null,
                                 List.of())))
                 .containsExactly(
@@ -79,7 +80,7 @@ class OutcomeComparisonTest {
     void reportsAMissingTrap() {
         var script = parse("print(1 / 0); // expect trap: integer division by zero");
 
-        assertThat(compare(script, new Outcome(List.of(), List.of(), null, List.of())))
+        assertThat(compare(script, new Outcome(List.of(), List.of(), List.of(), null, List.of())))
                 .containsExactly("expected trap at line 1: integer division by zero, but the program did not trap");
     }
 
@@ -88,7 +89,7 @@ class OutcomeComparisonTest {
         var script = parse("print(1);\nprint(1 / 0); // expect trap: integer division by zero");
         var trapOnLineOne = trapAtLine(1);
 
-        assertThat(compare(script, new Outcome(List.of(), List.of(), trapOnLineOne, List.of())))
+        assertThat(compare(script, new Outcome(List.of(), List.of(), List.of(), trapOnLineOne, List.of())))
                 .containsExactly("expected trap at line 2: integer division by zero, but it trapped at line 1: "
                         + "integer division by zero");
     }
@@ -97,7 +98,7 @@ class OutcomeComparisonTest {
     void reportsAnUnexpectedTrap() {
         var script = parse("print(1); // expect: 1");
 
-        assertThat(compare(script, new Outcome(List.of("1"), List.of(), trapAtLine(1), List.of())))
+        assertThat(compare(script, new Outcome(List.of("1"), List.of(), List.of(), trapAtLine(1), List.of())))
                 .containsExactly("unexpected trap at line 1: integer division by zero");
     }
 
@@ -107,7 +108,8 @@ class OutcomeComparisonTest {
 
         assertThat(compare(
                         script,
-                        new Outcome(List.of("1"), List.of(), null, List.of("script.sample leaves the sandbox"))))
+                        new Outcome(
+                                List.of("1"), List.of(), List.of(), null, List.of("script.sample leaves the sandbox"))))
                 .containsExactly("script.sample leaves the sandbox");
     }
 

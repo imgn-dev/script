@@ -13,11 +13,13 @@ block     = "{" , { statement } , [ expression ] , "}" ;
   result is unused`), such as `1 + 2;`. *(M4)* Constructions are values, not calls: `Some(x);`, `Outcome.Heal(5);` and
   `Point { x, y };` are reported, and so is an operation that calls an operator definition (`a + b;`, 5.7). *(M5)* A
   method of a collection is a call (`list.add(x);`, `list.removeLast();`), while `list.length;` and `list[0];` are
-  reported. A block, `if` or `match` that starts a statement needs no `;`, and is the trailing expression of its
-  enclosing block when it ends it (6.6). This **statement rule** holds wherever a value is thrown away: for the trailing
-  expression of a block used as a statement (including the bodies of `if`, loops and functions), so `if ready {
-  print("go") }` needs no `;`, and *(M4)* for the body of each arm of a `match` used as a statement and of each branch
-  of an `if` used as a statement. To evaluate a value and drop it on purpose, write `let _ = value;` (5.1).
+  reported. *(M6)* A call through a function value (`f(x);`) and a raise (`events.tick.raise(dt);`) are calls, while a
+  lambda alone (`fn() => 1;`) is reported. A block, `if` or `match` that starts a statement needs no `;`, and is the
+  trailing expression of its enclosing block when it ends it (6.6). This **statement rule** holds wherever a value is
+  thrown away: for the trailing expression of a block used as a statement (including the bodies of `if`, loops and
+  functions), so `if ready { print("go") }` needs no `;`, and *(M4)* for the body of each arm of a `match` used as a
+  statement and of each branch of an `if` used as a statement. To evaluate a value and drop it on purpose, write
+  `let _ = value;` (5.1).
 - *(M4)* **Discarded `Result`s.** A call whose value is a `Result`, of a script function or method or of a
   mapped Java method or constructor (10.7), must not be discarded where the statement rule applies:
   its error is an expected failure, which the script handles (`the result of 'load' is discarded; it can fail with

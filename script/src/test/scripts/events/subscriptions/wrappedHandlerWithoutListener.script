@@ -1,0 +1,19 @@
+// Without a listener, an entry wrapping a function of a failed installation traps with 'function unavailable' at
+// each raise, thrown once every other handler ran: the expected output comes first, since the trap comes last.
+// expect: keeper declared 2
+// expect: last 2
+// module: keeper
+fn none(target: Creature, damage: i32) {}
+export var kept: fn(Creature, i32) = none;
+export fn keep(f: fn(Creature, i32)) { kept = f; }
+on entityHit(target, damage) { print("keeper declared ${damage}"); }
+// module: failing
+import keeper;
+keeper.keep(fn(target, damage) => print("failing ${damage}"));
+let broken = 1 / 0; // expect install trap: integer division by zero
+// module: wrapper
+import keeper;
+let wrapped = events.entityHit.subscribe(fn(target, damage) => keeper.kept(target, damage)); // expect trap: function unavailable
+on entityHit(target, damage) { print("last ${damage}"); }
+// snippet: void
+events.entityHit.raise(new Creature("orc"), 2);

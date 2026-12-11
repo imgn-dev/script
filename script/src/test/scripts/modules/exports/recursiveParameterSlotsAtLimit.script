@@ -1,0 +1,24 @@
+// The parameter slots of an exported function and of a method of an exported type count the full values of a
+// recursive type: a node has 124 values of its own and a list of nodes, 125. Two nodes and an i32 are the 251
+// slots an exported function may take; a method's `self`, another node and three i32 the 253 a method may take.
+// module: shapes
+export struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+export struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+export struct Node {
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    children: List<Node>,
+    fn wide(self, other: Node, n: i32, m: i32, o: i32) -> f32 {
+        return self.block.a.a.x + other.v2.w + f32(n + m + o);
+    }
+}
+export fn pair(a: Node, b: Node, n: i32) -> f32 {
+    return a.block.d.d.w + b.q0.a.y + f32(n);
+}
+// module: user
+import shapes;
+let v = vec4(1.0, 2.0, 3.0, 4.0);
+let q = shapes.Quad { a: v, b: v, c: v, d: v };
+let k = shapes.Block { a: q, b: q, c: q, d: q };
+let node = shapes.Node { block: k, q0: q, q1: q, q2: q, v0: v, v1: v, v2: v, children: [] };
+print(node.wide(node, 1, 2, 3)); // expect: 11.0
+print(shapes.pair(node, node, 10)); // expect: 16.0

@@ -1,0 +1,4 @@
+// A private type in a function type of an exported signature is found too.
+struct Hit { damage: i32 }
+
+export fn reader() -> fn(Hit) -> i32 { return fn(h: Hit) => h.damage; } // expect error E0305: exported function 'reader' uses 'Hit', which is private to this module; export 'Hit' or keep 'reader' private

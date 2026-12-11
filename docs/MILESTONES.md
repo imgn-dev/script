@@ -4,19 +4,19 @@ Status tracker for the milestones defined in [PROJECT_BRIEF.md](PROJECT_BRIEF.md
 through four phases (design, implementation plan, implementation, implementation review), each with at most two review
 rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 
-| #  | Milestone                                  | Status      | Phase  | Review round |
-|----|--------------------------------------------|-------------|--------|--------------|
-| 0  | Foundations                                | complete    |        |              |
-| 1  | Core language                              | complete    |        |              |
-| 2  | The VM                                     | complete    |        |              |
-| 3  | Java integration                           | complete    |        |              |
-| 4  | Data types                                 | complete    |        |              |
-| 5  | Collections and data layout                | complete    |        |              |
-| 6  | Modules, functions as values, events       | not started |        |              |
-| 7  | Serialization and hot reload               | not started |        |              |
-| 8  | Limits and fault handling                  | not started |        |              |
-| 9  | Tooling and performance                    | not started |        |              |
-| 10 | Coroutines                                 | not started |        |              |
+| #  | Milestone                                  | Status      | Phase          | Review round |
+|----|--------------------------------------------|-------------|----------------|--------------|
+| 0  | Foundations                                | complete    |                |              |
+| 1  | Core language                              | complete    |                |              |
+| 2  | The VM                                     | complete    |                |              |
+| 3  | Java integration                           | complete    |                |              |
+| 4  | Data types                                 | complete    |                |              |
+| 5  | Collections and data layout                | complete    |                |              |
+| 6  | Modules, functions as values, events       | complete    |                |              |
+| 7  | Serialization and hot reload               | not started |                |              |
+| 8  | Limits and fault handling                  | not started |                |              |
+| 9  | Tooling and performance                    | not started |                |              |
+| 10 | Coroutines                                 | not started |                |              |
 
 ## Log
 
@@ -80,3 +80,11 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 5: implementation review round 1 done (2 blockers, 1 should fix, 1 minor; all addressed, amendments 80 to 85); round 2 next.
 - Milestone 5: implementation review round 2 done (1 blocker, 0 should fix, 0 minor; addressed, amendment 86). The fix was not reviewed again.
 - Milestone 5 complete (4884 tests green, 2 skipped; 1517 script files). Open for the owner: four benchmark thresholds are missed and host entry is slower than in milestone 4 (`docs/milestones/05-collections/benchmarks.md`).
+- Milestone 6: design phase started.
+- Milestone 6: design review round 1 done (1 blocker, 12 should fix, 14 minor; all addressed); round 2 next.
+- Milestone 6: design review round 2 done (0 blockers, 4 should fix, 12 minor; all addressed). Design approved; plan phase started.
+- Milestone 6: plan review round 1 done (0 blockers, 7 should fix, 16 minor; all addressed). Plan approved (15 steps); implementation phase started.
+- Milestone 6: implementation complete (15 steps).
+- Milestone 6: implementation review round 1 done (0 blockers, 1 should fix, 2 minor; all addressed, amendments 116 to 118); round 2 next.
+- Milestone 6: implementation review round 2 done (0 blockers, 1 should fix, 1 minor; all addressed, amendments 119 and 120). The fixes were not reviewed again.
+- Milestone 6 complete (7871 tests green, 2 skipped; 1781 script files). Per-module time accounting is delivered in milestone 9. Open for the owner: three benchmark thresholds are missed and `vm.evaluate` of a cached text is slower than in milestone 5 (`docs/milestones/06-modules-functions-events/benchmarks.md`).

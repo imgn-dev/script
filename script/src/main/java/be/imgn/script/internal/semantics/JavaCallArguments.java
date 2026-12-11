@@ -113,7 +113,7 @@ final class JavaCallArguments {
         if (argumentTypes.stream().anyMatch(Type::isError)) {
             return null;
         }
-        return switch (OverloadResolver.resolve(candidates, argumentTypes)) {
+        return switch (OverloadResolver.resolve(candidates, argumentTypes, context.javaClasses())) {
             case OverloadResolver.Resolution.Resolved(var method) ->
                 new Selected(method, accepted(arguments, parameterTypes(method)));
             case OverloadResolver.Resolution.NoneApplicable _ -> {

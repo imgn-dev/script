@@ -7,7 +7,13 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// The VM-side state of one global definition of a VM (design 7.1): its record, the cell of a variable or the call
-/// site of a host function, and the modules that depend on it. Used on the VM's thread only.
+/// site of a function, and the modules that depend on it. Used on the VM's thread only.
+///
+/// The definition of a path a module publishes or replaces (milestone 6 design 7.2, 7.3) is an entry too: a
+/// published function's call site, which every call through the path links to, targets the module's function,
+/// and a published variable not of a struct type holds the module's own cell. A replacement keeps the entry and
+/// its call site, retargets it to the replacing module's function and changes the record's owner, so that the
+/// code linked before follows.
 ///
 /// A variable of a struct type has one cell per scalar instead of one cell, and the bridge through which the host
 /// reads and writes it (milestone 4 design 7.6, 8.3).
@@ -17,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 /// bridge of a struct variable, the only reference to its unit, so that the unit unloads.
 public final class GlobalEntry {
 
-    private final DefinitionRecord record;
+    private DefinitionRecord record;
     private final @Nullable Object cell;
     private final List<Object> scalarCells;
     private @Nullable StructBridge structBridge;
@@ -80,6 +86,12 @@ public final class GlobalEntry {
             throw new IllegalStateException("'" + record.path() + "' is not a function");
         }
         return callSite;
+    }
+
+    /// Records that the module of `owned`, the same definition with another owner, now owns it (milestone 6
+    /// design 7.3).
+    void changeOwner(DefinitionRecord owned) {
+        record = owned;
     }
 
     /// Returns whether an incompatible redefinition has replaced this definition.

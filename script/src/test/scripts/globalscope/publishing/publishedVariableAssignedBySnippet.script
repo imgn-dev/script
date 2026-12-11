@@ -1,0 +1,6 @@
+// A snippet cannot assign a published variable either.
+// module: waves
+export global var waveNumber = 1;
+
+// snippet: void
+waveNumber += 1; // expect error E0240: cannot assign to 'waveNumber' because it belongs to module 'waves'

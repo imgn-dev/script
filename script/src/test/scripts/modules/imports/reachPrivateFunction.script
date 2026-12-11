@@ -1,0 +1,18 @@
+// A module reaches another module's private function only through what that module hands out: a function value it
+// returns. Naming the private function, through the module, by 'from' or as a value, is E0302, the same as for a name
+// the module does not have.
+// module: vault
+fn secret() -> i32 { return 42; }
+fn harmless() -> i32 { return 7; }
+export fn handOut() -> fn() -> i32 { return harmless; }
+
+// module: guest
+import vault;
+let given = vault.handOut();
+print(given()); // expect: 7
+
+// module: thief
+import vault;
+from vault import secret; // expect error E0302: module 'vault' exports no 'secret'
+print(vault.secret()); // expect error E0302: module 'vault' exports no 'secret'
+let taken = vault.secret; // expect error E0302: module 'vault' exports no 'secret'

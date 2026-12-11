@@ -1,0 +1,16 @@
+// A function that is not a lambda written in the call is called through its value at each element: a named
+// function, a local, a parameter and a module variable.
+fn isEven(x: i32) -> bool {
+    return x % 2 == 0;
+}
+var predicate: fn(i32) -> bool = fn(x) => x > 4;
+fn firstWith(values: List<i32>, test: fn(i32) -> bool) -> i32 {
+    return match values.find(test) { Some(v) => v, None => -1 };
+}
+let values = [3, 5, 8];
+let small = fn(x: i32) -> bool { return x < 4; };
+print(values.any(isEven)); // expect: true
+print(match values.indexWhere(small) { Some(i) => i, None => -1 }); // expect: 0
+print(firstWith(values, predicate)); // expect: 5
+print(firstWith(values, isEven)); // expect: 8
+print(match values.find(predicate) { Some(v) => v, None => -1 }); // expect: 5

@@ -1,0 +1,3 @@
+// A handler whose parameters do not parse reports their syntax error only, not their count.
+on entityHit(target damage) { } // expect error E0102: expected ')', found identifier 'damage'
+print("never");

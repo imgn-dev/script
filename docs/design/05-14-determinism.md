@@ -22,10 +22,13 @@
   a float to its bits. Different arithmetic paths may produce NaNs with different bits on different JVMs, so the save
   format (M7) must write every NaN in one canonical form for saves to be byte-identical across machines.
 - No hash-ordered iteration is visible to scripts: maps iterate in insertion order; string hashing uses the specified
-  `String.hashCode`. *(M5)* A map key's hash (4.2) is computed from specified functions only and decides where a
-  lookup looks, never what it finds or the order of anything; keys chosen to collide cost time, never a different
-  result, and M8's budgets charge the probe loops. Which changes of a collection copy its storage depends only on the
-  VM's state, since reference counts are exact (4.3), so two VMs in the same state make the same copies.
+  `String.hashCode`. *(M5)* A map key's hash (4.2) is computed from specified functions only and decides where a lookup
+  looks, never what it finds or the order of anything; keys chosen to collide cost time, never a different result, and
+  M8's budgets charge the probe loops. Which changes of a collection copy its storage depends only on the VM's state,
+  since reference counts are exact (4.3), so two VMs in the same state make the same copies. *(M6)* Sorts use the
+  runtime's own stable merge sort (`KeySort`), never the JDK's `Arrays.sort`, with `f32` in `Float.compare`'s order, so
+  the result is the same on every JDK; event handlers run in installation and subscription order, and `compileAll`
+  orders a batch by its imports, then by the order of its list.
 - The VM's random generator (M2) is a small, specified algorithm implemented in the runtime library
   (`DeterministicRandom`), whose state is part of the saved VM (M7). `java.util.Random` and the `java.util.random`
   algorithms are not used: their bounded methods are not specified to stay the same across releases, and their state

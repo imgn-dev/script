@@ -1,7 +1,10 @@
 package be.imgn.script.testsuite;
 
 import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.testsuite.fixtures.Creature;
+import be.imgn.script.testsuite.fixtures.Position;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -14,20 +17,22 @@ import org.jspecify.annotations.Nullable;
 /// a file with such directives gets an engine of its own, which declares the classes those directives name with
 /// their options, and the others as the standard engine does, declares each record a struct directive names as
 /// that directive says, after the others, instead of its standard declaration, and declares the host array of each
-/// hostarray directive (milestone 5 design 6).
+/// hostarray directive (milestone 5 design 6). Every engine declares the same events (milestone 6 design 13).
 ///
 /// Every engine compiles with the borrow checker on (milestone 5 plan refinement 6), so that the whole suite runs
-/// checked.
+/// checked, except the unchecked ones [ScopedValueCoverageTest] asks for, whose arena really reuses its objects
+/// (milestone 6 design F11 rule 8).
 final class TestEngines {
 
     private static @Nullable Engine standard;
+    private static @Nullable Engine uncheckedStandard;
 
     private TestEngines() {}
 
     /// Returns the standard engine, building it on first use.
     static synchronized Engine standard() {
         if (standard == null) {
-            standard = declaring(List.of(), List.of(), List.of());
+            standard = declaring(List.of(), List.of(), List.of(), true);
         }
         return standard;
     }
@@ -43,15 +48,35 @@ final class TestEngines {
             List<SetupStep.DefineHostArray> hostArrays) {
         return classDirectives.isEmpty() && structDirectives.isEmpty() && hostArrays.isEmpty()
                 ? standard()
-                : declaring(classDirectives, structDirectives, hostArrays);
+                : declaring(classDirectives, structDirectives, hostArrays, true);
+    }
+
+    /// Returns the engine for a file with these directives as [#forDirectives(List, List, List)] does, but with
+    /// the borrow checker off.
+    ///
+    /// @throws TestScriptException if the engine rejects a declaration, naming the directive's line
+    static synchronized Engine uncheckedForDirectives(
+            List<ClassDirective> classDirectives,
+            List<StructDirective> structDirectives,
+            List<SetupStep.DefineHostArray> hostArrays) {
+        if (!classDirectives.isEmpty() || !structDirectives.isEmpty() || !hostArrays.isEmpty()) {
+            return declaring(classDirectives, structDirectives, hostArrays, false);
+        }
+        if (uncheckedStandard == null) {
+            uncheckedStandard = declaring(List.of(), List.of(), List.of(), false);
+        }
+        return uncheckedStandard;
     }
 
     private static Engine declaring(
             List<ClassDirective> directives,
             List<StructDirective> structDirectives,
-            List<SetupStep.DefineHostArray> hostArrays) {
+            List<SetupStep.DefineHostArray> hostArrays,
+            boolean borrowChecks) {
         var builder = Engine.builder();
-        ApiAccess.factory().enableBorrowChecks(builder);
+        if (borrowChecks) {
+            ApiAccess.factory().enableBorrowChecks(builder);
+        }
         for (var fixture : FixtureClasses.classes().values()) {
             var directive = directives.stream()
                     .filter(candidate -> candidate.fixture().equals(fixture))
@@ -70,6 +95,7 @@ final class TestEngines {
         declareStructs(builder, structDirectives);
         declareHostArrays(builder, hostArrays);
         try {
+            declareEvents(builder);
             return builder.build();
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             var failure = new TestScriptException(
@@ -101,6 +127,16 @@ final class TestEngines {
                 throw failure;
             }
         }
+    }
+
+    /// Declares the events every engine has (milestone 6 design 13), which the suite README lists:
+    /// `entityHit(Creature, i32)`, `tick(f32)`, `named(string)` and `moved(Position)`, the record that is
+    /// `vec3`'s primary record.
+    private static void declareEvents(Engine.Builder builder) {
+        builder.declareEvent("entityHit", ScriptType.of(Creature.class), ScriptType.I32)
+                .declareEvent("tick", ScriptType.F32)
+                .declareEvent("named", ScriptType.STRING)
+                .declareEvent("moved", ScriptType.of(Position.class));
     }
 
     /// Declares the host array of each of `hostArrays`, in file order.

@@ -2,6 +2,7 @@ package be.imgn.script.internal.codegen;
 
 import static java.lang.constant.ConstantDescs.CD_void;
 
+import be.imgn.script.internal.compiler.CanonicalSyntax;
 import be.imgn.script.internal.compiler.GeneratedClass;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.java.JavaClasses;
@@ -9,6 +10,7 @@ import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
+import be.imgn.script.internal.semantics.FunctionSymbol;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.attribute.SourceFileAttribute;
@@ -41,6 +43,12 @@ public final class ModuleClassEmitter {
         return SCRIPT_PACKAGE + "." + moduleName;
     }
 
+    /// Returns the type of the method the function `function` of a module compiles to (milestone 4 design 7.3):
+    /// its parameters as their scalars, a compound result as its first scalar.
+    public static MethodTypeDesc methodTypeOf(FunctionSymbol function) {
+        return new MethodDescriptors(new Layouts()).of(function);
+    }
+
     /// Returns the class of `module`, compiled for an engine declaring `javaClasses`, and its linkage list.
     ///
     /// @throws IllegalStateException if the code of `module` has dead code, which lowering should have removed
@@ -53,7 +61,8 @@ public final class ModuleClassEmitter {
                 "module '" + module.moduleName() + "'",
                 javaClasses,
                 classBuilder -> emitClass(classBuilder, module, linkage));
-        return new EmittedModule(new GeneratedClass(className, classBytes), linkage.requests());
+        return new EmittedModule(
+                new GeneratedClass(className, classBytes), linkage.requests(), linkage.valueCallTypes());
     }
 
     /// Builds the class `className` of a unit, which `unit` describes in messages, with `classBody`, for an engine
@@ -97,9 +106,24 @@ public final class ModuleClassEmitter {
         var moduleClass = ClassDesc.of(classNameOf(module.moduleName()));
         var layouts = new Layouts();
         var classContext = new ClassContext(
-                module.source(), moduleClass, linkage, new MethodDescriptors(layouts), new CollectionHelpers(layouts));
+                module.moduleName(),
+                module.source(),
+                moduleClass,
+                linkage,
+                new MethodDescriptors(layouts),
+                new CollectionHelpers(layouts));
         for (var function : module.functions()) {
             FunctionEmitter.emit(classBuilder, classContext, function);
+            var symbol = function.symbol();
+            var eventPath = symbol.eventPath();
+            if (eventPath != null) {
+                // Never loaded: installation registers the handler's value once the initialiser returns.
+                linkage.indexOf(new LinkageRequest.DeclaredHandler(
+                        CanonicalSyntax.identityOf(module.moduleName(), symbol),
+                        eventPath,
+                        symbol.methodName(),
+                        methodTypeOf(symbol)));
+            }
         }
         for (var statement : module.statements()) {
             if (statement instanceof BoundStatement.ModuleVariableDeclaration declaration) {
@@ -181,10 +205,13 @@ public final class ModuleClassEmitter {
     ///
     /// @param moduleClass the class
     /// @param linkage the VM objects its code uses, in the order of the indices its linkage constants hold
-    public record EmittedModule(GeneratedClass moduleClass, List<LinkageRequest> linkage) {
+    /// @param valueCallTypes the method types of its calls through function values (milestone 6 design 2.3)
+    public record EmittedModule(
+            GeneratedClass moduleClass, List<LinkageRequest> linkage, List<MethodTypeDesc> valueCallTypes) {
 
         public EmittedModule {
             linkage = List.copyOf(linkage);
+            valueCallTypes = List.copyOf(valueCallTypes);
         }
     }
 }

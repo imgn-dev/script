@@ -1,0 +1,10 @@
+// A trap in a replacement function is the replacing module's, at its line, reached through the path.
+// setup: function rollDie as roll
+// setup: permit replacement roll by loadedDice
+// module: loadedDice
+export global fn roll(sides: i32) -> i32 {
+    return 6 / sides; // expect trap: integer division by zero
+}
+
+// module: user
+print(roll(0));

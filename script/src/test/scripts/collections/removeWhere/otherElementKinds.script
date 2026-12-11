@@ -1,0 +1,18 @@
+// 'removeWhere' over sum types, nested lists, function values and strings.
+// setup: function check as invariants.check
+enum Drop { Gold(i32), Bag(List<i32>), Nothing }
+
+var drops = [Drop.Gold(1), Drop.Bag([1, 2]), Drop.Nothing, Drop.Bag([]), Drop.Gold(7)];
+print(drops.removeWhere(fn(d) => match d { Drop.Bag(items) => items.length == 0, Drop.Nothing => true, _ => false })); // expect: 2
+invariants.check();
+print(drops.length); // expect: 3
+var rows = [[1], [], [2, 3], []];
+print(rows.removeWhere(fn(r) => r.length == 0)); // expect: 2
+print(rows[1][1]); // expect: 3
+var steps: List<fn(i32) -> i32> = [fn(x) => x + 1, fn(x) => x * 2, fn(x) => x - 1];
+print(steps.removeWhere(fn(s) => s(10) > 15)); // expect: 1
+print(steps[1](10)); // expect: 9
+var words = ["a", "bb", "c"];
+print(words.removeWhere(fn(w) => w.length > 1)); // expect: 1
+print("${words[0]}${words[1]}"); // expect: ac
+invariants.check();

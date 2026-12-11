@@ -1,0 +1,19 @@
+// 'sort' and 'sortDescending' on arrays and lists of i32, f32 and string.
+// setup: function check as invariants.check
+var numbers: Array<i32> = [5, -2, 9, 0, 5];
+numbers.sort();
+print("${numbers[0]} ${numbers[1]} ${numbers[2]} ${numbers[3]} ${numbers[4]}"); // expect: -2 0 5 5 9
+numbers.sortDescending();
+print("${numbers[0]} ${numbers[4]}"); // expect: 9 -2
+var ratios = [0.5, -0.0, 0.0, -1.5];
+ratios.sort();
+print("${ratios[0]} ${ratios[1]} ${ratios[2]} ${ratios[3]}"); // expect: -1.5 -0.0 0.0 0.5
+var words = ["pear", "Apple", "fig", "apple"];
+words.sort();
+print("${words[0]} ${words[1]} ${words[2]} ${words[3]}"); // expect: Apple apple fig pear
+words.sortDescending();
+print(words[0]); // expect: pear
+var empty: List<string> = [];
+empty.sort();
+print(empty.length); // expect: 0
+invariants.check();

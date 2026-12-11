@@ -1,0 +1,9 @@
+// Exported constants are folded in their own module as private ones, a constant of function type included.
+export const limit = 3;
+export const greeting = "hi";
+export const twice = double;
+
+fn double(x: i32) -> i32 { return x * 2; }
+
+print("${greeting} ${limit}"); // expect: hi 3
+print(twice(limit)); // expect: 6

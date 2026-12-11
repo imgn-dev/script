@@ -1,0 +1,19 @@
+// Handlers run by module, in the order the modules' installations began, then each module's in declaration order.
+// module: second
+on named(name) { print("second 1 ${name}"); }
+on tick(dt) { print("second tick"); }
+on named(name) { print("second 2 ${name}"); }
+// module: first
+on named(name) { print("first 1 ${name}"); }
+// module: third
+on named(name) { print("third 1 ${name}"); }
+on named(name) { print("third 2 ${name}"); }
+// snippet: void
+events.named.raise("Aria");
+// expect: second 1 Aria
+// expect: second 2 Aria
+// expect: first 1 Aria
+// expect: third 1 Aria
+// expect: third 2 Aria
+events.tick.raise(1.0);
+// expect: second tick

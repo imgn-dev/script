@@ -14,10 +14,13 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.semantics.ArrayType;
 import be.imgn.script.internal.semantics.BuiltinStructs;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CompilingModule;
 import be.imgn.script.internal.semantics.FieldSymbol;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaPrimitiveKind;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
 import be.imgn.script.internal.semantics.ListType;
@@ -49,6 +52,7 @@ class LayoutTest {
     private static final ClassDesc HERO_CLASS = describe(TypeFixtures.Hero.class);
     private static final ClassDesc VILLAIN_CLASS = describe(TypeFixtures.Villain.class);
     private static final ClassDesc COLUMN_STORAGE_CLASS = describe(ColumnStorage.class);
+    private static final ClassDesc FUNCTION_VALUE_CLASS = describe(FunctionValue.class);
     private static final NullableType NULLABLE_HERO = new NullableType(HERO_TYPE);
     private static final NullableType NULLABLE_VILLAIN = new NullableType(VILLAIN_TYPE);
     private static final NullableType NULLABLE_STRING = new NullableType(BuiltinType.STRING);
@@ -373,6 +377,23 @@ class LayoutTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    /// A shape names a module's type with its module, whichever module builds it (milestone 6 design 6.6 note
+    /// (a)): the declaring module and an importer build the same descriptor, though their diagnostics name the
+    /// type differently.
+    @Test
+    void aShapeNamesAModulesTypeWithItsModuleInEveryModule() {
+        var bag = struct("Bag", field("count", BuiltinType.I32));
+
+        var inDeclaringModule = CompilingModule.compile(
+                "test", () -> ColumnLayout.of(bag, layouts).descriptor());
+        var inImporter = CompilingModule.compile(
+                "game", () -> ColumnLayout.of(bag, layouts).descriptor());
+        var diagnosticName = CompilingModule.compile("test", bag::displayName);
+
+        assertThat(inDeclaringModule).isEqualTo("I/{count:0}/test.Bag").isEqualTo(inImporter);
+        assertThat(diagnosticName).isEqualTo("Bag");
+    }
+
     /// A collection of a struct has a column per scalar, a `bool` in a `bool` column, numbered within its kind
     /// (milestone 5 design 4.2); its descriptor names the fields' columns.
     @Test
@@ -398,7 +419,7 @@ class LayoutTest {
                         new ColumnLayout.Column(ColumnKind.REFERENCE, 1, null));
         assertThat(columns.count(ColumnKind.REFERENCE)).isEqualTo(2);
         assertThat(columns.count(ColumnKind.TAG)).isZero();
-        assertThat(columns.descriptor()).isEqualTo("RFFZIR/{name:0;position:1,2;alive:3;hp:4;rider:5}/Body");
+        assertThat(columns.descriptor()).isEqualTo("RFFZIR/{name:0;position:1,2;alive:3;hp:4;rider:5}/test.Body");
     }
 
     /// A sum type's tag has a tag column, and its pool slots a column of their kind: a `bool` in an `int` pool slot
@@ -411,7 +432,7 @@ class LayoutTest {
                 .extracting(ColumnLayout.Column::kind)
                 .containsExactly(ColumnKind.TAG, ColumnKind.INT, ColumnKind.INT, ColumnKind.REFERENCE);
         assertThat(columns.descriptor())
-                .isEqualTo("TIIR/[Hit#0{damage:1;critical:2}|Heal#1{0:1}|Miss#2{}|Taunt#3{0:3}]/Outcome");
+                .isEqualTo("TIIR/[Hit#0{damage:1;critical:2}|Heal#1{0:1}|Miss#2{}|Taunt#3{0:3}]/test.Outcome");
         assertThat(ColumnLayout.of(new OptionType(BuiltinType.F32), layouts).descriptor())
                 .isEqualTo("TF/[Some#0{0:1}|None#1{}]/Option<f32>");
     }
@@ -435,7 +456,7 @@ class LayoutTest {
         assertThat(columns.keyLayout().columns())
                 .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null));
         assertThat(columns.valueLayout().columns())
-                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 1, CollectionStorage.COLUMN_STORAGE));
+                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 1, CountedClass.COLUMN_STORAGE));
         assertThat(ColumnLayout.ofMap(
                                 new MapType(BuiltinType.I32, new MapType(BuiltinType.I32, BuiltinType.F32)), layouts)
                         .descriptor())
@@ -449,7 +470,7 @@ class LayoutTest {
         var columns = new ColumnLayout(
                 List.of(
                         new ColumnLayout.Column(ColumnKind.TAG, 0, null),
-                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CountedClass.COLUMN_STORAGE),
                         new ColumnLayout.Column(ColumnKind.BOOL, 0, null),
                         new ColumnLayout.Column(ColumnKind.REFERENCE, 1, null),
                         new ColumnLayout.Column(ColumnKind.FLOAT, 0, null),
@@ -466,8 +487,8 @@ class LayoutTest {
         assertThat(shape.intColumns()).isOne();
         assertThat(shape.floatColumns()).isOne();
         assertThat(shape.referenceColumns()).isEqualTo(2);
-        assertThat(shape.collectionColumnCount()).isOne();
-        assertThat(shape.collectionColumn(0)).isZero();
+        assertThat(shape.countedColumnCount()).isOne();
+        assertThat(shape.countedColumn(0)).isZero();
         assertThat(shape.displayName()).isEqualTo("Mixed");
     }
 
@@ -522,14 +543,34 @@ class LayoutTest {
         assertThat(ColumnLayout.of(bag, layouts).columns())
                 .containsExactly(
                         new ColumnLayout.Column(ColumnKind.INT, 0, null),
-                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE));
-        assertThat(ColumnLayout.of(bag, layouts).descriptor()).isEqualTo("IC/{count:0;items:1}/Bag");
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CountedClass.COLUMN_STORAGE));
+        assertThat(ColumnLayout.of(bag, layouts).descriptor()).isEqualTo("IC/{count:0;items:1}/test.Bag");
         assertThat(ColumnLayout.of(holder, layouts).descriptor())
                 .isEqualTo("TC/[Some#0{0:1}|None#1{}]/Option<Array<f32>>");
         assertThat(ColumnLayout.of(new ListType(BuiltinType.I32), layouts).descriptor())
                 .isEqualTo("C//List<i32>");
         assertThat(ColumnLayout.of(BuiltinType.STRING, layouts).columns())
                 .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null));
+    }
+
+    /// A function type is one counted reference scalar of class `FunctionValue` (milestone 6 design 2.4), whose
+    /// column is flagged with that class, in a field, a pool slot and as an element.
+    @Test
+    void aFunctionIsOneCountedReferenceScalarAndColumn() {
+        var function = new FunctionType(List.of(BuiltinType.I32), BuiltinType.I32);
+        var hook = struct("Hook", field("count", BuiltinType.I32), field("call", function));
+
+        assertThat(layouts.layoutOf(function).scalars())
+                .containsExactly(new Scalar("", ScalarKind.REFERENCE, FUNCTION_VALUE_CLASS, function));
+        assertThat(layouts.holdsCounted(hook)).isTrue();
+        assertThat(ColumnLayout.of(hook, layouts).columns())
+                .containsExactly(
+                        new ColumnLayout.Column(ColumnKind.INT, 0, null),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CountedClass.FUNCTION_VALUE));
+        assertThat(ColumnLayout.of(hook, layouts).descriptor()).isEqualTo("IV/{count:0;call:1}/test.Hook");
+        assertThat(ColumnLayout.of(new OptionType(function), layouts).descriptor())
+                .isEqualTo("TV/[Some#0{0:1}|None#1{}]/Option<fn(i32) -> i32>");
+        assertThat(ColumnLayout.of(function, layouts).descriptor()).isEqualTo("V//fn(i32) -> i32");
     }
 
     private static SumType outcome() {

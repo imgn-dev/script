@@ -8,7 +8,8 @@ import org.jspecify.annotations.Nullable;
 /// primitives behind the conversion forms, a `null` result under a non-null type, and exceptions that trap or that a
 /// mapping turns into an `Err` of a `string` or of the declared class [Refusal]; records of [ProbeSpot], which the
 /// probe's engine declares as a struct, read and passed, nullable ones too; and its nested types [Figure], [Round],
-/// [Flat] and [Mode], which the probe's engine declares too, for matches by type and by enum constant.
+/// [Flat] and [Mode], which the probe's engine declares too, for matches by type and by enum constant; and
+/// functions passed as its host functional interfaces [Check] and [Shift] and as a `Runnable` (milestone 6 design 5).
 /// Every exception it throws, and every object it returns, is of a class initialised before the probe's check
 /// starts: by the warm-up, or by the engine's `build()`, which initialises the declared classes.
 public final class ProbeGadget {
@@ -24,6 +25,8 @@ public final class ProbeGadget {
     /// A non-null field of a reference type, whose read checks the value for `null`.
     @ScriptField
     public String label = "gadget";
+
+    private @Nullable Runnable action;
 
     /// Creates a gadget whose counter starts at `count`.
     public ProbeGadget(int count) {
@@ -115,6 +118,29 @@ public final class ProbeGadget {
         return spot == null ? -1 : spot.y();
     }
 
+    /// Returns what `check`, a function a script passes, says of `value` (milestone 6 design 5.1).
+    public static boolean test(Check check, int value) {
+        return check.accept(value);
+    }
+
+    /// Returns what `shift`, a function a script passes, gives for the spot `(1, 2)`: records cross both ways.
+    public static ProbeSpot shifted(Shift shift) {
+        return shift.apply(new ProbeSpot(1, 2));
+    }
+
+    /// Keeps `runnable`, a function a script passes, which [#runAction()] runs later.
+    public void keepAction(Runnable runnable) {
+        action = runnable;
+    }
+
+    /// Runs the action [#keepAction(Runnable)] kept, if any.
+    public void runAction() {
+        var kept = action;
+        if (kept != null) {
+            kept.run();
+        }
+    }
+
     /// Returns a [Round] for `kind` 0 and a [Flat] otherwise.
     public static Figure figure(int kind) {
         if (kind == 0) {
@@ -132,6 +158,22 @@ public final class ProbeGadget {
     }
 
     /// A sealed interface whose permitted classes are all declared.
+    /// A host functional interface the probe's engine declares, which maps to `fn(i32) -> bool`.
+    @FunctionalInterface
+    public interface Check {
+
+        /// Returns whether `value` passes.
+        boolean accept(int value);
+    }
+
+    /// A host functional interface the probe's engine declares, which maps to `fn(ProbeSpot) -> ProbeSpot`.
+    @FunctionalInterface
+    public interface Shift {
+
+        /// Returns `spot` moved.
+        ProbeSpot apply(ProbeSpot spot);
+    }
+
     public sealed interface Figure permits Round, Flat {}
 
     /// A [Figure].

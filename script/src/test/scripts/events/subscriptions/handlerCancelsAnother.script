@@ -1,0 +1,21 @@
+// A handler that cancels a later handler: the later one runs no more, in this dispatch and every later one; one
+// that cancels an earlier one: that one already ran, and runs no more from the next raise.
+var later: Option<Subscription> = None;
+var earlier: Option<Subscription> = None;
+fn cancel(s: Option<Subscription>) {
+    if let Some(subscription) = s {
+        subscription.cancel();
+    }
+}
+earlier = Some(events.tick.subscribe(fn(dt) => print("earlier ${dt}")));
+let canceller = events.tick.subscribe(fn(dt) {
+    print("canceller ${dt}");
+    cancel(later);
+    cancel(earlier);
+});
+later = Some(events.tick.subscribe(fn(dt) => print("later ${dt}")));
+events.tick.raise(1.0);
+// expect: earlier 1.0
+// expect: canceller 1.0
+events.tick.raise(2.0);
+// expect: canceller 2.0

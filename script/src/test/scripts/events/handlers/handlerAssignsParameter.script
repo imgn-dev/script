@@ -1,0 +1,4 @@
+// A handler's parameters are immutable.
+on tick(dt) {
+    dt = 1.0; // expect error E0216: cannot assign to 'dt' because it is a parameter
+}

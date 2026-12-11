@@ -1,0 +1,12 @@
+// A published constant is used by its path in another module and in a snippet, folded like the module's own.
+// module: waves
+export global const MAX_WAVE = 12;
+print(MAX_WAVE); // expect: 12
+
+// module: ui
+const LIMIT = MAX_WAVE * 2;
+print(LIMIT); // expect: 24
+
+// snippet: i32
+MAX_WAVE + 1
+// expect: 13

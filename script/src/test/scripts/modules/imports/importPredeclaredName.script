@@ -1,0 +1,6 @@
+// An import cannot bind a predeclared name (E0215).
+// module: combat
+export fn hit() -> i32 { return 1; }
+
+// module: game
+import combat as math; // expect error E0215: 'math' is a built-in name and cannot be redefined

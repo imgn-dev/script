@@ -13,13 +13,15 @@ import be.imgn.script.internal.vm.GlobalScope;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
-/// [RegisterDiscipline] on hand-made classes: a callee `make()I` that writes the `float` register 0 and returns, and a
-/// caller written for each case, which may also call `VectorMath`. The registers object is pushed as `null`: the
-/// classes are only checked, never run. Last, the classes the compiler emits for collection code.
+/// [RegisterDiscipline] on hand-made classes: a callee `make()I` that writes the `float` register 0 and
+/// returns, and a caller written for each case, which may also call `VectorMath`. The registers object is
+/// pushed as `null`: the classes are only checked, never run. Last, the classes the compiler emits for
+/// collection code and for calls through function values.
 class RegisterDisciplineTest {
 
     private static final ClassDesc CLASS = ClassDesc.of("script.registers");
@@ -205,6 +207,59 @@ class RegisterDisciplineTest {
         for (var compiled : result.classes()) {
             assertThat(RegisterDiscipline.violations(compiled.classBytes())).isEmpty();
         }
+    }
+
+    /// A call through a function value returning a struct (milestone 6 design 2.3) reads its registers right
+    /// after the store of its result, with the borrow checker on: from a local, an element, a field and a
+    /// constant, and a struct holding a list.
+    @Test
+    void theCallsThroughFunctionValuesKeepTheDiscipline() {
+        var text = """
+                struct Hit { at: i32, by: f32 }
+                struct Bag { items: List<i32>, weight: f32 }
+                struct Maker { make: fn(i32) -> Hit }
+                fn hit(n: i32) -> Hit { return Hit { at: n, by: 0.5 }; }
+                fn bag(n: i32) -> Bag { return Bag { items: [n], weight: 1.5 }; }
+                const picked: fn(i32) -> Hit = hit;
+                var makers: List<fn(i32) -> Hit> = [hit];
+                fn run(maker: Maker) -> f32 {
+                    let local = bag;
+                    let made = local(2);
+                    return makers[0](1).by + maker.make(2).by + picked(3).by + made.weight + f32(made.items[0]);
+                }
+                print(run(Maker { make: hit }));
+                """;
+        var result = Compiler.compile(
+                Source.of("registers.script", text),
+                "registers",
+                GlobalScope.EMPTY,
+                CompilerSettings.PRODUCTION.withBorrowChecks());
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+
+        for (var compiled : result.classes()) {
+            assertThat(RegisterDiscipline.violations(compiled.classBytes())).isEmpty();
+        }
+    }
+
+    /// An instruction between a call through a function value and the reads of its registers breaks the
+    /// discipline.
+    @Test
+    void anInstructionBetweenACallThroughAValueAndItsReadsBreaksTheDiscipline() {
+        var value = CompilerRuntime.FUNCTION_VALUE;
+        var violations = RegisterDiscipline.violations(classWithCaller(code -> {
+            code.aconst_null();
+            code.aconst_null();
+            code.invokevirtual(ConstantDescs.CD_MethodHandle, "invokeExact", MethodTypeDesc.of(CD_int, value));
+            code.istore(0);
+            code.iload(0);
+            code.iload(0);
+            code.iadd();
+            code.istore(1);
+            readFloatRegister(code);
+            code.freturn();
+        }));
+
+        assertThat(violations).isNotEmpty();
     }
 
     /// Returns a class with the callee `make` and a method `caller` whose code `callerCode` writes.

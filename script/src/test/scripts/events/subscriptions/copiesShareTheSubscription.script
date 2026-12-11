@@ -1,0 +1,12 @@
+// A subscription is a handle: its copies refer to the same subscription, and cancelling through one cancels it for
+// every copy.
+fn cancelIt(s: Subscription) {
+    s.cancel();
+}
+let original = events.named.subscribe(fn(name) => print("hello ${name}"));
+let copy = original;
+events.named.raise("Aria"); // expect: hello Aria
+cancelIt(copy);
+events.named.raise("Bo");
+original.cancel();
+print("end"); // expect: end

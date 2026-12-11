@@ -1,0 +1,25 @@
+// 'sortBy' with f32 keys: NaN after every number, -0.0 before 0.0, and equal keys in their order, ascending and
+// descending.
+// setup: function check as invariants.check
+struct Drop { name: string, value: f32 }
+let nan = 0.0 / 0.0;
+var drops = [
+    Drop { name: "a", value: 2.0 },
+    Drop { name: "b", value: nan },
+    Drop { name: "c", value: 0.0 },
+    Drop { name: "d", value: -0.0 },
+    Drop { name: "e", value: 2.0 },
+    Drop { name: "f", value: -3.0 },
+];
+fn names() -> string {
+    var text = "";
+    for d in drops {
+        text = "${text}${d.name}";
+    }
+    return text;
+}
+drops.sortBy(fn(d) => d.value);
+print(names()); // expect: fdcaeb
+drops.sortByDescending(fn(d) => d.value);
+print(names()); // expect: baecdf
+invariants.check();

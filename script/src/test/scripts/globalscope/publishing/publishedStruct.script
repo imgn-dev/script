@@ -1,0 +1,18 @@
+// A published struct is named, constructed and matched by its path in another module and in a snippet.
+// module: waves
+export global struct Wave { size: i32, delay: f32 }
+
+// module: ui
+fn sizeOf(wave: Wave) -> i32 {
+    return match wave {
+        Wave { size, delay: _ } => size,
+    };
+}
+let wave = Wave { size: 3, delay: 0.5 };
+print(sizeOf(wave)); // expect: 3
+print(wave.delay); // expect: 0.5
+
+// snippet: i32
+let w = Wave { size: 4, delay: 1.0 };
+w.size
+// expect: 4

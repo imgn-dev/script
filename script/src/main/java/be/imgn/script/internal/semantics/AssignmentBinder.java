@@ -1,5 +1,7 @@
 package be.imgn.script.internal.semantics;
 
+import static java.util.Objects.requireNonNull;
+
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
 import be.imgn.script.internal.semantics.PredeclaredNames.NameKind;
@@ -220,6 +222,11 @@ final class AssignmentBinder {
         if (throughElement(access)) {
             return resolveElementTarget(access, access);
         }
+        var export = context.exportNamedBy(access);
+        if (export != null) {
+            reportImportedTarget(export, access);
+            return null;
+        }
         var globalPaths = expressions.globalPaths();
         var namespace = globalPaths.namespacePath(access.receiver());
         if (namespace != null) {
@@ -266,26 +273,48 @@ final class AssignmentBinder {
         if (placeRoot != null) {
             return new StructFieldTarget(new FieldPlace(placeRoot, List.copyOf(path)), read);
         }
+        reportNotAFieldPlace(root, access);
+        return null;
+    }
+
+    /// Reports why the field `access` names of the value `root` reads cannot be assigned.
+    private void reportNotAFieldPlace(BoundExpression root, Expression.MemberAccess access) {
         if (root instanceof BoundExpression.GlobalVariableRead global
                 && global.signature().readOnly()) {
-            context.report(DiagnosticCode.READ_ONLY_ASSIGNED, access.span(), ExpressionBinder.pathText(access));
-            return null;
-        }
-        if (root instanceof BoundExpression.JavaFieldRead) {
+            context.reportReadOnly(access.span(), ExpressionBinder.pathText(access));
+        } else if (root instanceof BoundExpression.ModuleVariableRead imported
+                && imported.variable().importedFrom() != null) {
+            var owner = requireNonNull(imported.variable().importedFrom());
+            context.reportOtherModules(access.span(), ExpressionBinder.pathText(access), owner);
+        } else if (root instanceof BoundExpression.JavaFieldRead) {
             // A struct read from Java is a copy of a record: writing a field of it would change nothing in Java.
             context.report(
                     DiagnosticCode.FIELD_OF_JAVA_STRUCT_ASSIGNED,
                     access.span(),
                     root.type().displayName());
-            return null;
+        } else {
+            context.report(
+                    DiagnosticCode.NOT_ASSIGNABLE,
+                    access.span(),
+                    "assign to",
+                    ExpressionBinder.pathText(access),
+                    whyNotAPlaceRoot(root));
         }
-        context.report(
-                DiagnosticCode.NOT_ASSIGNABLE,
-                access.span(),
-                "assign to",
-                ExpressionBinder.pathText(access),
-                whyNotAPlaceRoot(root));
-        return null;
+    }
+
+    /// Reports why `export`, which an assignment names through its module as `access`, cannot be assigned: no
+    /// module changes another's variable (E0240, milestone 6 design 6.1), and the other exports are no
+    /// variables. An erroneous export was reported already.
+    private void reportImportedTarget(Symbol export, Expression.MemberAccess access) {
+        var written = ExpressionBinder.pathText(access);
+        switch (export) {
+            case ModuleVariableSymbol variable ->
+                context.reportOtherModules(access.span(), written, requireNonNull(variable.importedFrom()));
+            case ConstantSymbol constant when constant.type().isError() -> {
+                // Reported where the export was looked up.
+            }
+            default -> reportNotAVariable(export, new Expression.NameExpression(written, access.span()));
+        }
     }
 
     /// Returns the root of a field place that `root` reads, or `null` if it reads no variable that can be assigned.
@@ -294,7 +323,7 @@ final class AssignmentBinder {
             return new FieldPlace.PlaceRoot.LocalRoot(read.variable());
         }
         if (root instanceof BoundExpression.ModuleVariableRead read
-                && read.variable().mutable()) {
+                && read.variable().assignable()) {
             return new FieldPlace.PlaceRoot.ModuleVariableRoot(read.variable());
         }
         if (root instanceof BoundExpression.GlobalVariableRead read
@@ -322,7 +351,7 @@ final class AssignmentBinder {
     /// Returns the variable the name `target` names if it can be assigned: a local, a module variable or a global
     /// variable, looked up in that order (design 3.1).
     private @Nullable AssignmentTarget resolveNameTarget(Expression.NameExpression target) {
-        var symbol = context.scope().lookup(target.name());
+        var symbol = context.scope().resolve(target.name(), target.span());
         if (symbol instanceof LocalVariable variable) {
             return resolveLocal(variable, target);
         }
@@ -356,6 +385,11 @@ final class AssignmentBinder {
     /// A module variable can be assigned if it is a `var`, and, in top-level code, after its declaration.
     private @Nullable AssignmentTarget resolveModuleVariable(
             ModuleVariableSymbol variable, Expression.NameExpression target) {
+        var owner = variable.importedFrom();
+        if (owner != null) {
+            context.reportOtherModules(target.span(), target.name(), owner);
+            return null;
+        }
         if (context.isUsedBeforeDeclaration(target.span(), variable.declarationSpan())) {
             context.report(DiagnosticCode.USED_BEFORE_DECLARATION, target.span(), target.name());
             return null;
@@ -368,7 +402,7 @@ final class AssignmentBinder {
     }
 
     /// Reports why a name that is not a variable cannot be assigned: it is a constant, a function, a type, a
-    /// predeclared name, or unknown. An erroneous constant was reported already.
+    /// module, a predeclared name, or unknown. An erroneous constant was reported already.
     private void reportNotAVariable(@Nullable Symbol symbol, Expression.NameExpression target) {
         var predeclared = PredeclaredNames.lookup(target.name());
         if (symbol instanceof ConstantSymbol constant) {
@@ -379,8 +413,10 @@ final class AssignmentBinder {
             context.reportNotAssignable(target.span(), target.name(), NameKind.FUNCTION.description());
         } else if (symbol instanceof TypeSymbol type) {
             context.reportNotAssignable(target.span(), target.name(), type.description());
+        } else if (symbol instanceof ModuleSymbol) {
+            context.reportNotAssignable(target.span(), target.name(), ExpressionBinder.MODULE_DESCRIPTION);
         } else if (predeclared == null) {
-            context.report(DiagnosticCode.UNKNOWN_NAME, target.span(), target.name());
+            context.reportUnknown(DiagnosticCode.UNKNOWN_NAME, target.span(), target.name());
         } else if (!predeclared.available()) {
             context.report(DiagnosticCode.NOT_SUPPORTED_YET, target.span(), target.name());
         } else if (predeclared.kind() == NameKind.FUNCTION) {

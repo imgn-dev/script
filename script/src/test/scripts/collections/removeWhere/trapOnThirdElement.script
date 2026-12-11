@@ -1,0 +1,4 @@
+// A predicate that traps on the third element: the runner checks that the counts and the pin stack are exact after
+// the trap; nothing was removed (a Java test checks the list).
+var rows = [[1], [2], [3], [4]];
+print(rows.removeWhere(fn(r) => 10 / (r[0] - 3) > 100)); // expect trap: integer division by zero

@@ -1,0 +1,6 @@
+// A function value passes only with the exact mapped type of the interface: `IntCheck` is `fn(i32) -> bool`.
+fn half(n: i32) -> i32 {
+    return n / 2;
+}
+
+print(Callbacks.check(half, 4)); // expect error E0210: expected a value of type 'fn(i32) -> bool', found 'fn(i32) -> i32'

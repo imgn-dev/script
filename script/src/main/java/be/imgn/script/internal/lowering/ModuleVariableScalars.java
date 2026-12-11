@@ -36,8 +36,7 @@ final class ModuleVariableScalars {
         var scalars = new ArrayList<ModuleVariableSymbol>();
         for (var scalar : layouts.layoutOf(compound.type()).scalars()) {
             var name = compound.name() + PATH_SEPARATOR + scalar.path();
-            scalars.add(
-                    ModuleVariableSymbol.scalar(name, compound.mutable(), scalar.type(), compound.declarationSpan()));
+            scalars.add(ModuleVariableSymbol.scalar(name, scalar.type(), compound));
         }
         var made = List.copyOf(scalars);
         scalarVariables.put(compound, made);

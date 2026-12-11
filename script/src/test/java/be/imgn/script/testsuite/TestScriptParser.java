@@ -5,6 +5,7 @@ import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
+import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
 import be.imgn.script.testsuite.TestScript.ModuleSection;
@@ -32,9 +33,10 @@ final class TestScriptParser {
     private static final Pattern ESCAPED_OUTPUT = Pattern.compile("^expect escaped:(.*)$");
     private static final Pattern DIAGNOSTIC =
             Pattern.compile("^expect (error|warning) ([EW]\\d{4})(?: at (\\d+):(\\d+))?: (.+)$");
-    private static final Pattern TRAP = Pattern.compile("^expect trap: (.+)$");
+    private static final Pattern TRAP = Pattern.compile("^expect (install )?trap: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
     private static final Pattern SNIPPET = Pattern.compile("^snippet: (\\w+)$");
+    private static final Pattern LOAD_TOGETHER = Pattern.compile("^setup: load together\\s*$");
     private static final String SCRIPT_EXTENSION = ".script";
 
     private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
@@ -53,6 +55,7 @@ final class TestScriptParser {
     private final List<StructDirective> structDirectives = new ArrayList<>();
     private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.classes());
     private boolean codeSeen;
+    private boolean loadTogether;
 
     private TestScriptParser(String sourceName) {
         this.sourceName = sourceName;
@@ -67,7 +70,12 @@ final class TestScriptParser {
         }
         var sections = parser.splitSections(lines);
         var script = new TestScript(
-                sourceName, parser.classDirectives, parser.structDirectives, sections, parser.expectations);
+                sourceName,
+                parser.classDirectives,
+                parser.structDirectives,
+                parser.loadTogether,
+                sections,
+                parser.expectations);
         ScriptRules.validate(script);
         return script;
     }
@@ -139,7 +147,10 @@ final class TestScriptParser {
         }
         var trap = TRAP.matcher(comment);
         if (trap.matches()) {
-            return new ExpectedTrap(lineNumber, trap.group(1).strip());
+            var description = trap.group(2).strip();
+            return trap.group(1) == null
+                    ? new ExpectedTrap(lineNumber, description)
+                    : new ExpectedInstallTrap(lineNumber, description);
         }
         throw new TestScriptException("line " + lineNumber + ": malformed directive: // " + comment);
     }
@@ -171,13 +182,25 @@ final class TestScriptParser {
             throw new TestScriptException(
                     "line " + lineNumber + ": a setup directive must be alone on its line: // " + comment);
         }
-        if (ClassDirectiveParser.isClassDirective(comment)) {
+        if (LOAD_TOGETHER.matcher(comment).matches()) {
+            parseLoadTogether(lineNumber);
+        } else if (ClassDirectiveParser.isClassDirective(comment)) {
             parseClassDirective(comment, lineNumber);
         } else if (StructDirectiveParser.isStructDirective(comment)) {
             parseStructDirective(comment, lineNumber);
         } else {
             setupSteps.add(SetupDirectiveParser.parse(comment, lineNumber, classNames));
         }
+    }
+
+    /// Reads `// setup: load together`, which makes the file's module sections load as one batch (milestone 6
+    /// design 6.4, 13): it comes before every section, every other setup directive and all code, once.
+    private void parseLoadTogether(int lineNumber) {
+        requireBeforeEverythingElse("load together", lineNumber);
+        if (loadTogether) {
+            throw new TestScriptException("line " + lineNumber + ": a second setup load together directive");
+        }
+        loadTogether = true;
     }
 
     /// Reads a `// setup: class` directive, which configures the engine the file runs on: it must come before every
@@ -239,18 +262,44 @@ final class TestScriptParser {
             switch (region.start()) {
                 case null -> {
                     // Lines before the first section that hold no code.
+                    var misplaced = installTrapIn(region);
+                    if (misplaced != null) {
+                        throw new TestScriptException("line " + misplaced.commentLine() + ": an install trap must "
+                                + "be expected inside a module section");
+                    }
                 }
                 case ModuleStart module -> {
                     if (module.line() > 0) {
                         checkSectionName(module.line(), module.moduleName(), names);
                     }
-                    sections.add(new ModuleSection(module.moduleName(), text, setup));
+                    sections.add(new ModuleSection(module.moduleName(), text, setup, installTrapIn(region)));
                 }
-                case SnippetStart snippet ->
+                case SnippetStart snippet -> {
+                    if (installTrapIn(region) != null) {
+                        throw new TestScriptException("line " + snippet.line() + ": a snippet section cannot expect "
+                                + "an install trap: a snippet is not installed");
+                    }
                     sections.add(new SnippetSection(snippet.expected(), snippet.record(), text, setup));
+                }
             }
         }
         return sections;
+    }
+
+    /// Returns the install trap expected in `region`, if any (milestone 6 plan, refinement 3).
+    ///
+    /// @throws TestScriptException if it expects several
+    private @Nullable ExpectedInstallTrap installTrapIn(Region region) {
+        var installTraps = expectations.stream()
+                .filter(ExpectedInstallTrap.class::isInstance)
+                .map(ExpectedInstallTrap.class::cast)
+                .filter(trap -> trap.commentLine() >= region.first() && trap.commentLine() <= region.last())
+                .toList();
+        if (installTraps.size() > 1) {
+            throw new TestScriptException("line " + installTraps.get(1).commentLine() + ": a section can expect at "
+                    + "most one install trap");
+        }
+        return installTraps.isEmpty() ? null : installTraps.getFirst();
     }
 
     /// Returns the parts of the file: one per `// module:` or `// snippet:` line, holding the lines after it up to

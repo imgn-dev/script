@@ -1,0 +1,10 @@
+// A trap in a function of another module is reported at its line in that module.
+// module: a
+export fn divide(n: i32, d: i32) -> i32 {
+    return n / d; // expect trap: integer division by zero
+}
+
+// module: b
+import a;
+let ok = a.divide(6, 3);
+let broken = a.divide(ok, 0);

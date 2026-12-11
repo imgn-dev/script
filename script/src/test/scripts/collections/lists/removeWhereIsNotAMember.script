@@ -1,5 +1,8 @@
-// 'removeWhere' takes a function, which the language does not have yet: it is not a member of lists.
+// 'removeWhere' changes the length of its collection: it is a member of lists, not of arrays, whose length is
+// fixed, nor of maps.
 fn change() {
-    var values = [1, 2];
-    values.removeWhere(0); // expect error E0230: 'List<i32>' has no member 'removeWhere'
+    var fixed: Array<i32> = [1, 2];
+    var scores: Map<string, i32> = ["a": 1];
+    fixed.removeWhere(fn(x: i32) => x > 1); // expect error E0230: 'Array<i32>' has no member 'removeWhere'
+    scores.removeWhere(fn(x: i32) => x > 1); // expect error E0230: 'Map<string, i32>' has no member 'removeWhere'
 }

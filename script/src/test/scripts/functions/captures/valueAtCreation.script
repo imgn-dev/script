@@ -1,0 +1,12 @@
+// A lambda captures by value: it keeps the value each local had when the lambda was created (milestone 6 design 1.3).
+{
+    var count = 3;
+    let show = fn() => count; // expect warning W0008: 'count' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+    count = 4;
+    print(show()); // expect: 3
+    var k = 1;
+    let f = fn(x: i32) => x + k; // expect warning W0008: 'k' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+    k = 50;
+    print(f(1)); // expect: 2
+    print(f(2)); // expect: 3
+}

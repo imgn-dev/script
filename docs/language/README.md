@@ -6,7 +6,7 @@ script can observe. The architecture behind it is in the [design documents](../d
 **Status of this document.** Milestone 0 drafts the whole language so that every later milestone refines one coherent
 design. Each section is tagged with the milestone that implements it, for example *(M4)*. A section tagged with a
 milestone that is not complete yet is a draft: the milestone that implements it may refine it, and records every
-change in its design document. Sections tagged *(M0)* to *(M5)* describe what works today.
+change in its design document. Sections tagged *(M0)* to *(M6)* describe what works today.
 
 ## Contents
 
@@ -19,20 +19,20 @@ One file per chapter, with its subsections listed below it.
   - 3.2 Identifiers and keywords
   - 3.3 Literals
   - 3.4 Operators and punctuation
-- [4. Types](04-types.md)
+- [4. Types *(function types and `Subscription` M6)*](04-types.md)
   - 4.1 Overview
   - 4.2 Type equivalence
   - 4.3 No implicit conversions
   - 4.4 Assignability *(M3)*
-- [5. Declarations](05-declarations.md)
-  - 5.1 Variables *(local M1, module M2)*
+- [5. Declarations *(exports M6)*](05-declarations.md)
+  - 5.1 Variables *(local M1, module M2, exported M6)*
   - 5.2 Constants *(M1)*
-  - 5.3 Functions *(M1)*
+  - 5.3 Functions *(M1; exports M6)*
   - 5.4 Structs *(M4)*
   - 5.5 Sum types *(M4)*
   - 5.6 Option and Result *(M4)*
   - 5.7 Operator definitions *(M4)*
-  - 5.8 Event handlers and coroutines
+  - 5.8 Event handlers and coroutines *(M6, M10)*
 - [6. Expressions](06-expressions.md)
   - 6.1 Precedence
   - 6.2 Arithmetic *(M0)*
@@ -44,7 +44,7 @@ One file per chapter, with its subsections listed below it.
   - 6.8 Conversions *(M1)*
   - 6.9 String interpolation *(M1)*
   - 6.10 Text form of values *(M0; structs M4, collections M5)*
-  - 6.11 Lambdas *(M6)*
+  - 6.11 Lambdas and function values *(M6)*
   - 6.12 Java objects *(M3)*
 - [7. Statements *(M1, unless noted)*](07-statements.md)
 - [8. Pattern matching *(M4; the `if let` subset M3)*](08-pattern-matching.md)
@@ -52,7 +52,7 @@ One file per chapter, with its subsections listed below it.
   - 8.2 Patterns
   - 8.3 Exhaustiveness and reachability
   - 8.4 `if let` *(M3 subset; M4)*
-- [9. Collections *(M5)*](09-collections.md)
+- [9. Collections *(M5; members that take a function M6)*](09-collections.md)
   - 9.1 Types
   - 9.2 Literals and creation
   - 9.3 Members and indexing
@@ -62,7 +62,7 @@ One file per chapter, with its subsections listed below it.
   - 9.7 Host arrays
   - 9.8 Cost and limits
   - 9.9 What comes later
-- [10. Java integration *(M3)*](10-java-integration.md)
+- [10. Java integration *(M3; callbacks M6)*](10-java-integration.md)
   - 10.1 Declared classes
   - 10.2 Types
   - 10.3 Members
@@ -73,11 +73,17 @@ One file per chapter, with its subsections listed below it.
   - 10.8 What scripts cannot reach
   - 10.9 Records *(M4)*
   - 10.10 Host arrays *(M5)*
-- [11. Scopes, snippets and modules *(M2; modules M6)*](11-scopes-snippets-and-modules.md)
-  - 11.1 The global scope *(M2)*
+  - 10.11 Functions as Java callbacks *(M6)*
+- [11. Scopes, snippets and modules *(M2; modules and publishing M6)*](11-scopes-snippets-and-modules.md)
+  - 11.1 The global scope *(M2; publishing and replacement M6)*
   - 11.2 Snippets *(M2)*
   - 11.3 Modules and imports *(M6)*
 - [12. Events *(M6)*](12-events.md)
+  - 12.1 Declaring events
+  - 12.2 Declared handlers
+  - 12.3 Subscriptions
+  - 12.4 Raising
+  - 12.5 Dispatch
 - [13. Coroutines *(M10)*](13-coroutines.md)
 - [14. Standard library](14-standard-library.md)
   - 14.1 Printing *(M0)*
@@ -85,6 +91,6 @@ One file per chapter, with its subsections listed below it.
   - 14.3 Deterministic math *(M1)*
   - 14.4 Vectors and quaternions *(M4)*
   - 14.5 Randomness *(M2)*
-- [15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M8)*](15-runtime-errors.md)
+- [15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M8)*](15-runtime-errors.md)
 - [16. Grammar summary](16-grammar-summary.md)
   - 16.1 Implemented subset

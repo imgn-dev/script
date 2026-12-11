@@ -1,0 +1,3 @@
+// A snippet has no top level of a module: a handler in it is misplaced.
+// snippet: void
+on tick(dt) { } // expect error E0118: event handlers can only be declared at the top level of a module

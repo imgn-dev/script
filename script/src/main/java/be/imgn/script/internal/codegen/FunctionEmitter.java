@@ -17,9 +17,6 @@ import java.util.Optional;
 /// method.
 final class FunctionEmitter {
 
-    /// Joins a type's name and its method's in the name of the method's static method.
-    private static final String METHOD_SEPARATOR = "$";
-
     private FunctionEmitter() {}
 
     static void emit(ClassBuilder classBuilder, ClassContext classContext, BoundFunction function) {
@@ -39,8 +36,7 @@ final class FunctionEmitter {
     /// Returns the name of the static method `function` compiles to: the function's name, or `T$m` for the method
     /// `m` of the type `T` (milestone 4 design 7.10). Script names never contain `$`, so no two can collide.
     static String methodNameOf(FunctionSymbol function) {
-        var owner = function.owner();
-        return owner == null ? function.name() : owner.name() + METHOD_SEPARATOR + function.name();
+        return function.methodName();
     }
 
     private static void emitBody(CodeBuilder code, ClassContext classContext, BoundFunction function) {

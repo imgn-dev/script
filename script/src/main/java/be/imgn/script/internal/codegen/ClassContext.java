@@ -6,12 +6,14 @@ import java.lang.constant.ClassDesc;
 
 /// What every method of the class being generated shares.
 ///
+/// @param moduleName the module's name, which the identities of its lambdas name (milestone 6 design 1.6)
 /// @param source the module's source, for line numbers
 /// @param moduleClass the class being generated, which declares the module's methods
 /// @param linkage the unit's linkage list, numbered across all its methods
 /// @param descriptors the method types of the module's functions
 /// @param collectionHelpers the helpers of the collection types the unit uses, numbered across all its methods
 record ClassContext(
+        String moduleName,
         SourceText source,
         ClassDesc moduleClass,
         LinkageTable linkage,
@@ -21,6 +23,6 @@ record ClassContext(
     /// Returns the emission context of a new method whose code `code` builds; its locals start at slot 0, since every
     /// method is static.
     EmissionContext newMethodContext(CodeBuilder code) {
-        return new EmissionContext(code, source, moduleClass, linkage, descriptors, collectionHelpers, 0);
+        return new EmissionContext(code, this, 0);
     }
 }

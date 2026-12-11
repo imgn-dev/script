@@ -1,8 +1,12 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.layout.Limits;
 import be.imgn.script.internal.semantics.LocalVariable.LocalKind;
+import be.imgn.script.internal.syntax.EventHandler;
 import be.imgn.script.internal.syntax.FunctionDeclaration;
+import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.EventSignature;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -10,9 +14,6 @@ import org.jspecify.annotations.Nullable;
 /// Declares the module's functions and binds their bodies (design 4). Every function is declared before any code is
 /// bound, so that calls may precede the declaration and functions may call each other.
 final class FunctionBinder {
-
-    /// The JVM's limit on parameter slots. A parameter takes one slot per scalar of its type (milestone 4 design 1.7).
-    private static final int MAXIMUM_PARAMETER_SLOTS = 255;
 
     private final BindingContext context;
     private final StatementBinder statements;
@@ -62,7 +63,7 @@ final class FunctionBinder {
                 false,
                 wellFormed,
                 declaration.nameSpan(),
-                owner);
+                new FunctionSymbol.DeclaredIn(context.moduleName(), owner));
         checkParameterSlots(symbol);
         return symbol;
     }
@@ -80,7 +81,7 @@ final class FunctionBinder {
                 declaration.exported(),
                 !declaration.broken() && (owner == null || selfType != null),
                 declaration.nameSpan(),
-                owner);
+                new FunctionSymbol.DeclaredIn(context.moduleName(), owner));
         checkParameterSlots(symbol);
         return symbol;
     }
@@ -112,17 +113,24 @@ final class FunctionBinder {
         return returnTypeSyntax == null ? BuiltinType.UNIT : context.resolveType(returnTypeSyntax);
     }
 
-    /// Reports a function whose parameters need more slots than the JVM allows (E0234).
+    /// Reports a function whose parameters need more slots than the JVM allows (E0234). An exported function and
+    /// the methods of an exported type have lower limits, which [ExportChecks] checks.
     private void checkParameterSlots(FunctionSymbol symbol) {
-        var slots = parameterSlots(symbol.parameterTypes());
-        if (slots > MAXIMUM_PARAMETER_SLOTS) {
-            context.report(DiagnosticCode.TOO_MANY_PARAMETER_SLOTS, symbol.nameSpan(), symbol.qualifiedName(), slots);
+        var slots = parameterSlots(context, symbol.parameterTypes());
+        if (slots > Limits.MAX_PARAMETER_SLOTS) {
+            context.report(
+                    DiagnosticCode.TOO_MANY_PARAMETER_SLOTS,
+                    symbol.nameSpan(),
+                    symbol.qualifiedName(),
+                    slots,
+                    Limits.MAX_PARAMETER_SLOTS,
+                    "");
         }
     }
 
     /// Returns how many parameter slots parameters of `types` take: the scalars of each type's layout, and one for a
     /// type with an error, which has no layout.
-    private int parameterSlots(List<Type> types) {
+    static int parameterSlots(BindingContext context, List<Type> types) {
         var slots = 0;
         for (var type : types) {
             slots += type.isError() ? 1 : context.layouts().layoutOf(type).scalarCount();
@@ -138,32 +146,116 @@ final class FunctionBinder {
         context.enterScope();
         try {
             var parameters = declareParameters(declaration, symbol);
-            var returnType = symbol.returnType();
-            var returnsValue = returnType != BuiltinType.UNIT && !returnType.isError();
-            var body = statements.bindFunctionBody(declaration.body(), returnsValue);
-            var unusedAtEnd = body.unusedAtEnd();
-            if (returnsValue && body.block().completesNormally()) {
-                if (unusedAtEnd.isEmpty()) {
-                    context.report(
-                            DiagnosticCode.MISSING_RETURN,
-                            declaration.nameSpan(),
-                            symbol.displayName(),
-                            returnType.displayName());
-                } else {
-                    context.report(
-                            DiagnosticCode.TRAILING_EXPRESSION_INSTEAD_OF_RETURN,
-                            unusedAtEnd.getFirst().span());
-                }
-            } else {
-                for (var unused : unusedAtEnd) {
-                    unused.report(context);
-                }
-            }
+            var body = statements.bindFunctionBody(declaration.body(), returnsValue(symbol));
+            checkEnd(context, body, symbol, declaration.nameSpan());
             return new BoundFunction(symbol, parameters, body.block());
         } finally {
             context.exitScope();
             context.exitFunction(topLevelReachable);
         }
+    }
+
+    /// Binds the declared handler `handler` (milestone 6 design 9.2), the `ordinal`-th of its event in the
+    /// module: a function body without a result, its parameters immutable bindings of the event's parameter
+    /// types. An unknown event (E0307), another number of parameters (E0308) and a written type other than the
+    /// event's (E0210) are reported; the body is bound all the same, for its own errors.
+    BoundFunction bindHandler(EventHandler handler, int ordinal) {
+        var types = handlerParameterTypes(handler);
+        var symbol = FunctionSymbol.handler(context.moduleName(), handler.path(), ordinal, types, handler.pathSpan());
+        var topLevelReachable = context.enterFunction(symbol);
+        context.enterScope();
+        try {
+            var parameters = new ArrayList<LocalVariable>();
+            for (var index = 0; index < handler.parameters().size(); index++) {
+                var parameter = handler.parameters().get(index);
+                var variable = new LocalVariable(
+                        parameter.name(), types.get(index), LocalKind.PARAMETER, parameter.nameSpan());
+                if (context.checkDeclarable(parameter.name(), parameter.nameSpan())) {
+                    context.scope().declare(variable);
+                }
+                parameters.add(variable);
+            }
+            var body = statements.bindFunctionBody(handler.body(), false);
+            checkEnd(context, body, symbol, handler.pathSpan());
+            return new BoundFunction(symbol, parameters, body.block());
+        } finally {
+            context.exitScope();
+            context.exitFunction(topLevelReachable);
+        }
+    }
+
+    /// Returns the types of the parameters of `handler`: its event's, after reporting an unknown event (E0307),
+    /// another number of parameters (E0308) or a written type that differs (E0210); a written type, or the
+    /// error type, where the event has no parameter.
+    private List<Type> handlerParameterTypes(EventHandler handler) {
+        var event = context.events().lookup(handler.path());
+        var parameters = handler.parameters();
+        reportEventMismatch(handler, event);
+        var eventTypes = event == null ? List.<Type>of() : event.parameterTypes();
+        var types = new ArrayList<Type>();
+        for (var index = 0; index < parameters.size(); index++) {
+            var typeSyntax = parameters.get(index).type();
+            var written = typeSyntax == null ? null : context.resolveType(typeSyntax);
+            if (index >= eventTypes.size()) {
+                types.add(written == null ? BuiltinType.ERROR : written);
+                continue;
+            }
+            var eventType = eventTypes.get(index);
+            if (typeSyntax != null && written != null && !written.isError() && !written.equals(eventType)) {
+                context.report(
+                        DiagnosticCode.TYPE_MISMATCH,
+                        typeSyntax.span(),
+                        eventType.displayName(),
+                        written.displayName());
+            }
+            types.add(eventType);
+        }
+        return types;
+    }
+
+    /// Reports `handler` if its event `event` is unknown, `null` (E0307), or has another number of parameters
+    /// (E0308).
+    private void reportEventMismatch(EventHandler handler, @Nullable EventSignature event) {
+        if (event == null) {
+            context.report(DiagnosticCode.EVENT_NOT_FOUND, handler.pathSpan(), handler.path());
+        } else if (!handler.broken()
+                && event.parameterTypes().size() != handler.parameters().size()) {
+            context.report(
+                    DiagnosticCode.HANDLER_PARAMETER_COUNT,
+                    handler.pathSpan(),
+                    handler.path(),
+                    event.parameterCountText(),
+                    handler.parameters().size());
+        }
+    }
+
+    /// Reports a body of `symbol` whose end is reachable when it returns a value: the error says to use `return`
+    /// when the body ends with a value or a call of a `Result` (directly, or in the blocks of a final `if`,
+    /// `match` or block), and that a value is missing otherwise, at `nameSpan`. The expressions ending a body
+    /// without a result that are unused are reported.
+    static void checkEnd(
+            BindingContext context, StatementBinder.FunctionBody body, FunctionSymbol symbol, SourceSpan nameSpan) {
+        var returnType = symbol.returnType();
+        var unusedAtEnd = body.unusedAtEnd();
+        if (returnsValue(symbol) && body.block().completesNormally()) {
+            if (unusedAtEnd.isEmpty()) {
+                context.report(DiagnosticCode.MISSING_RETURN, nameSpan, symbol.displayName(), returnType.displayName());
+            } else {
+                context.report(
+                        DiagnosticCode.TRAILING_EXPRESSION_INSTEAD_OF_RETURN,
+                        unusedAtEnd.getFirst().span());
+            }
+        } else {
+            for (var unused : unusedAtEnd) {
+                unused.report(context);
+            }
+        }
+    }
+
+    /// Returns whether `symbol` returns a value, so that the end of its body must not be reachable.
+    static boolean returnsValue(FunctionSymbol symbol) {
+        var returnType = symbol.returnType();
+        return returnType != BuiltinType.UNIT && !returnType.isError();
     }
 
     /// Declares the parameters of `declaration` in the current scope. A second `self` was reported as misplaced

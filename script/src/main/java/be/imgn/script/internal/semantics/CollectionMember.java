@@ -29,7 +29,24 @@ public enum CollectionMember {
     /// `map.remove(key)`: removes the key's entry and returns its value in a `Some`, or `None` when absent.
     REMOVE("remove", false, true, Receivers.MAPS),
     /// `list.clear()`, `map.clear()`: removes every element or entry.
-    CLEAR("clear", false, true, Receivers.LISTS_AND_MAPS);
+    CLEAR("clear", false, true, Receivers.LISTS_AND_MAPS),
+    /// `list.removeWhere(f)`: removes the elements for which `f` is true, and returns how many (milestone 6
+    /// design 4.1).
+    REMOVE_WHERE("removeWhere", false, true, Receivers.LISTS),
+    /// `c.sort()`: sorts elements of type `i32`, `f32` or `string` in ascending order.
+    SORT("sort", false, true, Receivers.ARRAYS_AND_LISTS),
+    /// `c.sortDescending()`: sorts elements of type `i32`, `f32` or `string` in descending order.
+    SORT_DESCENDING("sortDescending", false, true, Receivers.ARRAYS_AND_LISTS),
+    /// `c.sortBy(key)`: sorts stably by the key `key` gives each element, in ascending order.
+    SORT_BY("sortBy", false, true, Receivers.ARRAYS_AND_LISTS),
+    /// `c.sortByDescending(key)`: sorts stably by the key `key` gives each element, in descending order.
+    SORT_BY_DESCENDING("sortByDescending", false, true, Receivers.ARRAYS_AND_LISTS),
+    /// `c.indexWhere(f)`: `Some` of the index of the first element for which `f` is true, or `None`.
+    INDEX_WHERE("indexWhere", false, false, Receivers.ARRAYS_AND_LISTS),
+    /// `c.find(f)`: `Some` of the first element for which `f` is true, or `None`.
+    FIND("find", false, false, Receivers.ARRAYS_AND_LISTS),
+    /// `c.any(f)`: whether `f` is true for some element.
+    ANY("any", false, false, Receivers.ARRAYS_AND_LISTS);
 
     private final String memberName;
     private final boolean property;
@@ -73,10 +90,37 @@ public enum CollectionMember {
         return this == REMOVE_AT || this == SWAP_REMOVE;
     }
 
+    /// Returns whether the member takes a function, which it calls for each element (milestone 6 design 4.1):
+    /// `removeWhere`, `sortBy`, `sortByDescending` and the searches.
+    public boolean takesFunction() {
+        return this == REMOVE_WHERE || sortsByKey() || searches();
+    }
+
+    /// Returns whether the member is a search: `indexWhere`, `find` or `any`.
+    public boolean searches() {
+        return this == INDEX_WHERE || this == FIND || this == ANY;
+    }
+
+    /// Returns whether the member sorts its collection, changing the order of its elements but not their number.
+    public boolean reorders() {
+        return this == SORT || this == SORT_DESCENDING || sortsByKey();
+    }
+
+    /// Returns whether the member sorts by the keys a function gives: `sortBy` or `sortByDescending`.
+    public boolean sortsByKey() {
+        return this == SORT_BY || this == SORT_BY_DESCENDING;
+    }
+
+    /// Returns whether the member sorts in descending order.
+    public boolean descending() {
+        return this == SORT_DESCENDING || this == SORT_BY_DESCENDING;
+    }
+
     /// The collections a member belongs to.
     private enum Receivers {
         ALL,
         ARRAYS,
+        ARRAYS_AND_LISTS,
         LISTS,
         LISTS_AND_MAPS,
         MAPS;
@@ -85,6 +129,7 @@ public enum CollectionMember {
             return switch (this) {
                 case ALL -> true;
                 case ARRAYS -> type instanceof ArrayType;
+                case ARRAYS_AND_LISTS -> !(type instanceof MapType);
                 case LISTS -> type instanceof ListType;
                 case LISTS_AND_MAPS -> !(type instanceof ArrayType);
                 case MAPS -> type instanceof MapType;

@@ -1,0 +1,9 @@
+// A host function is replaced through the module function's host bridge, which takes the primary records of its
+// structs: a host function taking another record mapped to the struct cannot be replaced.
+// setup: record Position as vec3
+// setup: function offset
+// setup: permit replacement offset by shifted
+// module: shifted
+export global fn offset(position: vec3, by: f32) -> vec3 { // expect error E0306: 'offset' can be replaced only by a function of type 'fn(vec3, f32) -> vec3'
+    return position;
+}

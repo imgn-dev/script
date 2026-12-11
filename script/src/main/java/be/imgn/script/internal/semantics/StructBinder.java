@@ -103,11 +103,13 @@ final class StructBinder {
     /// Returns the struct type `path` names, or `null` after reporting that it names none. A type with an error
     /// gives `null` silently.
     private @Nullable StructType resolveConstructedType(Expression path) {
-        if (!(path instanceof Expression.NameExpression name)) {
-            context.report(DiagnosticCode.UNKNOWN_TYPE, path.span(), ExpressionBinder.pathText(path));
+        var written = typeWrittenAs(path);
+        if (written == null) {
+            context.reportUnknown(DiagnosticCode.UNKNOWN_TYPE, path.span(), ExpressionBinder.pathText(path));
             return null;
         }
-        var type = context.resolveType(TypeSyntax.Named.of(name.name(), name.span()));
+        var name = new Expression.NameExpression(written.writtenName(), path.span());
+        var type = context.resolveType(written);
         if (type instanceof StructType structType) {
             return structType;
         }
@@ -118,6 +120,17 @@ final class StructBinder {
             context.report(DiagnosticCode.NOT_CONSTRUCTIBLE, name.span(), name.name(), "it is not a struct");
         }
         return null;
+    }
+
+    /// Returns the type `path` names as the path of a construction: a name, or a name through an imported module
+    /// (`combat.Damage`, milestone 6 design 6.2); `null` for any other path.
+    private static TypeSyntax.@Nullable Named typeWrittenAs(Expression path) {
+        return switch (path) {
+            case Expression.NameExpression name -> TypeSyntax.Named.of(name.name(), name.span());
+            case Expression.MemberAccess(Expression.NameExpression module, var name, var _, var span) ->
+                TypeSyntax.Named.qualified(module.name(), name, span);
+            default -> null;
+        };
     }
 
     /// Returns the values of the fields of a construction of `typeName`, a struct or a variant whose fields are

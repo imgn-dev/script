@@ -1,0 +1,4 @@
+// A written parameter type must equal the expected one (E0210): the lambda's type is not the expected type.
+{
+    let f: fn(i32) -> i32 = fn(x: f32) => 1; // expect error E0210: expected a value of type 'fn(i32) -> i32', found 'fn(f32) -> i32'
+}

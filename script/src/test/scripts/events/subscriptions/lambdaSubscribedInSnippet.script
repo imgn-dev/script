@@ -1,0 +1,5 @@
+// A snippet cannot subscribe; the lambda it would subscribe is also one that is neither called nor inlined where
+// it is written.
+// expect error E0294 at 5:23: a lambda written in a snippet must be called or passed to a collection member where it is written
+// snippet: void
+events.tick.subscribe(fn(dt: f32) => print("${dt}")); // expect error E0309: 'subscribe' can only be called in a module's code

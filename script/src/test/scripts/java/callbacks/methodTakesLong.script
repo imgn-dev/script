@@ -1,0 +1,6 @@
+// `LongUnaryOperator.applyAsLong(long)` takes a `long`, which no script type maps to (milestone 6 design 5.1).
+fn twice(n: i32) -> i32 {
+    return n * 2;
+}
+
+Callbacks.refuseLong(twice); // expect error E0292: a function of type 'fn(i32) -> i32' cannot be passed as 'LongUnaryOperator': its method takes 'long'

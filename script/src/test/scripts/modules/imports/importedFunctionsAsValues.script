@@ -1,0 +1,17 @@
+// A function of another module is a value, whether named through its module or imported by name, and a constant of
+// function type that a module exports calls that module's function.
+// module: a
+export fn twice(n: i32) -> i32 { return n * 2; }
+export fn apply(f: fn(i32) -> i32, n: i32) -> i32 { return f(n); }
+export const doubler = twice;
+
+// module: b
+import a;
+from a import twice;
+
+let f = a.twice;
+let g: fn(i32) -> i32 = twice;
+print(f(3)); // expect: 6
+print(g(4)); // expect: 8
+print(a.apply(twice, 5)); // expect: 10
+print(a.doubler(6)); // expect: 12

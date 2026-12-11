@@ -59,6 +59,11 @@ public final class ApiAccess {
 
         ScriptTrap newScriptTrap(TrapKind kind);
 
+        /// Creates a trap whose script frames come from the stack where it is created, but which names the module
+        /// `moduleName` rather than that of its innermost frame: the `function unavailable` trap of a function
+        /// value of a failed installation (milestone 6 design 2.5, 8).
+        ScriptTrap newScriptTrap(TrapKind kind, String moduleName);
+
         /// Creates a trap whose script frames come from `cause`, the error raised where the fault happened.
         ScriptTrap newScriptTrap(TrapKind kind, Throwable cause);
 

@@ -1,0 +1,36 @@
+Loaded combat, loot, achievements.
+[turn 1] A blow rolls 9 against the goblin.
+  The goblin takes 8 damage, 0 health left.
+  Loot: the goblin drops a goblin trophy worth 15 gold.
+  Loot: the goblin trophy glitters on the floor.
+[turn 2] A blow rolls 5 against the wolf.
+  The wolf takes 3 damage, 9 health left.
+[turn 3] A blow rolls 18 against the goblin.
+  The goblin is already dead.
+[turn 4] A blow rolls 12 against the wolf.
+  The wolf takes 10 damage, 0 health left.
+  Loot: the wolf drops a wolf trophy worth 25 gold.
+  Achievement: Double Trouble (two monsters slain)
+  Achievement: Wolfsbane (the wolf is slain)
+  Loot: the wolf trophy glitters on the floor.
+[turn 5] A blow rolls 7 against the troll.
+  The troll takes 3 damage, 37 health left.
+  Loot: 1 drop(s) crumbled to dust.
+[turn 6] A blow rolls 19 against the troll.
+  The troll takes 30 damage, 7 health left.
+  Achievement: Heavy Hitter (30 damage to the troll)
+[turn 7] A blow rolls 2 against the rat.
+  The rat takes 2 damage, 2 health left.
+[turn 8] A blow rolls 20 against the troll.
+  The troll takes 32 damage, 0 health left.
+  Loot: the troll drops a troll trophy worth 45 gold.
+  Loot: 1 drop(s) crumbled to dust.
+  Loot: the troll trophy glitters on the floor.
+[turn 9] A blow rolls 6 against the rat.
+  The rat takes 6 damage, 0 health left.
+  Loot: the rat drops a rat trophy worth 5 gold.
+  Loot: the rat trophy glitters on the floor.
+Loot left, cheapest first:
+  rat trophy: 5 gold, until turn 13
+  troll trophy: 45 gold, until turn 12
+Achievements: 8 hits, 2 heavy, 4 kills, hunt over.

@@ -24,25 +24,27 @@ final class EmissionOperands {
             case BoundExpression.Operation operation -> ofOperation(operation);
             case BoundExpression.Invocation invocation -> Operands.of(invocation);
             case BoundExpression.JavaFieldRead read -> Operands.of(read);
-            case BoundExpression.SwitchValue switchValue -> List.of(switchValue.selector());
-            case BoundExpression.RecordConstruction construction -> construction.components();
-            case BoundExpression.RuntimeCall call -> call.operands();
-            case BoundExpression.HelperCall call -> call.operands();
-            case BoundExpression.NewStorage storage -> List.of(storage.length());
-            case BoundExpression.ColumnRead read -> List.of(read.storage(), read.index());
-            case BoundExpression.EmptyStorage _,
-                    BoundExpression.RegisterRead _,
-                    BoundExpression.RecordAccessor _,
-                    BoundExpression.GlobalScalarRead _,
-                    BoundExpression.Literal _,
+            case BoundExpression.Lowered lowered -> ofLowered(lowered);
+            case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
                     BoundExpression.HostArrayRead _,
                     BoundExpression.ErrorExpression _ -> List.of();
-            case BoundExpression.ControlValue _, BoundExpression.Compound _, BoundExpression.CollectionExpression _ ->
-                throw notAnOperation(expression);
+            case BoundExpression.ControlValue _,
+                    BoundExpression.Compound _,
+                    BoundExpression.CollectionExpression _,
+                    BoundExpression.Lambda _ -> throw notAnOperation(expression);
         };
+    }
+
+    /// Returns the operands of `lowered`, a node only lowering creates, in emission order: a switch's selector
+    /// alone, and the operands [Operands#of(BoundExpression.Lowered)] lists for any other.
+    private static List<BoundExpression> ofLowered(BoundExpression.Lowered lowered) {
+        if (lowered instanceof BoundExpression.SwitchValue switchValue) {
+            return List.of(switchValue.selector());
+        }
+        return Operands.of(lowered);
     }
 
     /// Returns `expression` with `operands`, one for each of [#of(BoundExpression)] and in its order, in their place.
@@ -72,6 +74,9 @@ final class EmissionOperands {
                         read.checksIndex(),
                         read.type(),
                         read.span());
+            case BoundExpression.CaptureRead read ->
+                new BoundExpression.CaptureRead(
+                        operands.getFirst(), read.kind(), read.capture(), read.type(), read.span());
             default -> expression;
         };
     }
@@ -82,6 +87,7 @@ final class EmissionOperands {
             case BoundExpression.Binary binary -> List.of(binary.left(), binary.right());
             case BoundExpression.Conversion conversion -> List.of(conversion.operand());
             case BoundExpression.JavaWidening widening -> List.of(widening.operand());
+            case BoundExpression.JavaCallback callback -> List.of(callback.function());
             case BoundExpression.Interpolation _ -> throw notAnOperation(operation);
         };
     }
@@ -103,6 +109,8 @@ final class EmissionOperands {
                 new BoundExpression.Conversion(conversion.target(), operands.getFirst(), conversion.span());
             case BoundExpression.JavaWidening widening ->
                 new BoundExpression.JavaWidening(operands.getFirst(), widening.type(), widening.span());
+            case BoundExpression.JavaCallback callback ->
+                new BoundExpression.JavaCallback(operands.getFirst(), callback.type(), callback.span());
             case BoundExpression.Interpolation _ -> throw notAnOperation(operation);
         };
     }
@@ -111,10 +119,14 @@ final class EmissionOperands {
         return switch (invocation) {
             case BoundExpression.Print print -> new BoundExpression.Print(operands.getFirst(), print.span());
             case BoundExpression.Call call -> new BoundExpression.Call(call.function(), operands, call.span());
+            case BoundExpression.ValueCall call ->
+                new BoundExpression.ValueCall(operands.getFirst(), operands.subList(1, operands.size()), call.span());
             case BoundExpression.BuiltinCall call ->
                 new BoundExpression.BuiltinCall(call.function(), operands, call.span());
             case BoundExpression.HostFunctionCall call ->
                 new BoundExpression.HostFunctionCall(call.path(), call.signature(), operands, call.span());
+            case BoundExpression.SubscriptionCall call ->
+                new BoundExpression.SubscriptionCall(call.member(), call.eventPath(), operands.getFirst(), call.span());
             case BoundExpression.JavaNew construction ->
                 new BoundExpression.JavaNew(
                         construction.constructor(), operands, construction.mapping(), construction.span());

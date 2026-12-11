@@ -1,0 +1,7 @@
+// A predicate that assigns the list's variable traps: the list is pinned while the predicate runs.
+var enemies = [1, 2];
+fn reset() -> bool {
+    enemies = []; // expect trap: collection modified during iteration
+    return true;
+}
+print(enemies.removeWhere(fn(e) => reset()));

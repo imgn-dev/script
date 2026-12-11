@@ -10,6 +10,13 @@ import org.jspecify.annotations.Nullable;
 /// reported as an [AssertionError] naming the lines involved. Each method has an overload per storage class, which
 /// generated code calls with the class it holds.
 ///
+/// Function values are checked alike (milestone 6 design 3), though their version never advances, since they
+/// never change: a borrowed one must still be held at its last use, a scoped one still on the arena. Their
+/// captures are immutable too, so the checker records, when a lambda's value is created, the version of each
+/// collection it captures ([#recordCaptures(FunctionValue)]), and checks it at each read of the capture
+/// ([#checkCapture(FunctionValue, int, int)]): an advance means a missed retain or protection (plan refinement
+/// 10).
+///
 /// Production code is compiled without it, and contains none of these calls.
 public final class BorrowChecks {
 
@@ -29,20 +36,34 @@ public final class BorrowChecks {
         return versionOf(storage);
     }
 
+    /// Returns the version of `value`, read with a borrowed reference to it; `0` for `null`.
+    public static int read(@Nullable FunctionValue value) {
+        return versionOf(value);
+    }
+
     /// Checks, at the last use on line `useLine` of a borrowed reference to `storage` read on line `readLine` at
     /// version `version`, that the storage is still held and unchanged (any version passes for [#LIVE_VERSION]).
     /// Does nothing for `null`.
     ///
     /// @throws AssertionError if the storage has no holder left, or its version changed
     public static void check(@Nullable ColumnStorage storage, int version, int readLine, int useLine) {
-        checkStorage(storage, version, readLine, useLine);
+        checkCounted(storage, version, readLine, useLine);
     }
 
     /// Checks a borrowed reference to `storage`, a map, as [#check(ColumnStorage, int, int, int)] does.
     ///
     /// @throws AssertionError if the map has no holder left, or its version changed
     public static void check(@Nullable MapStorage storage, int version, int readLine, int useLine) {
-        checkStorage(storage, version, readLine, useLine);
+        checkCounted(storage, version, readLine, useLine);
+    }
+
+    /// Checks, at the last use on line `useLine` of a borrowed reference to `value` read on line `readLine` at
+    /// version `version`, that the value is still held, or still on the arena if it is scoped. Does nothing for
+    /// `null`.
+    ///
+    /// @throws AssertionError if the value has no holder left, or was popped from the arena
+    public static void check(@Nullable FunctionValue value, int version, int readLine, int useLine) {
+        checkCounted(value, version, readLine, useLine);
     }
 
     /// Checks, at the last use on line `useLine` of an owned reference to `storage`, that the storage is still held.
@@ -60,6 +81,44 @@ public final class BorrowChecks {
         checkHeld(storage, useLine);
     }
 
+    /// Checks, at the last use on line `useLine` of an owned reference to `value`, that the value is still
+    /// held. Does nothing for `null`.
+    ///
+    /// @throws AssertionError if the value has no holder left
+    public static void held(@Nullable FunctionValue value, int useLine) {
+        checkHeld(value, useLine);
+    }
+
+    /// Records the version of each counted capture of `value`, a lambda's value just created (plan refinement
+    /// 10).
+    public static void recordCaptures(FunctionValue value) {
+        value.recordCaptureVersions();
+    }
+
+    /// Checks, at the read on line `line` of the counted reference capture `capture` of `value`, that what it
+    /// holds is still held and at the version [#recordCaptures(FunctionValue)] recorded: captures are
+    /// immutable.
+    ///
+    /// @throws AssertionError if the captured object has no holder left or changed, if the versions were not
+    ///     recorded, or if the value was popped from the arena
+    public static void checkCapture(FunctionValue value, int capture, int line) {
+        var held = value.referenceCapture(capture);
+        var versions = value.captureVersions();
+        if (versions == null) {
+            throw new AssertionError("borrow check: the captures of "
+                    .concat(value.slot().displayText())
+                    .concat(" were not recorded when the value was created"));
+        }
+        if (held instanceof Counted counted && (!isHeld(counted) || counted.version() != versions[capture])) {
+            throw new AssertionError("borrow check: capture '"
+                    .concat(value.slot().layout().referenceName(capture))
+                    .concat("' of ")
+                    .concat(value.slot().displayText())
+                    .concat(" was released or changed before its read on line ")
+                    .concat(Integer.toString(line)));
+        }
+    }
+
     /// Advances the version of `storage`, which code just changed in place. Does nothing for `null`.
     public static void changed(@Nullable ColumnStorage storage) {
         advance(storage);
@@ -70,21 +129,23 @@ public final class BorrowChecks {
         advance(storage);
     }
 
-    private static int versionOf(@Nullable Storage storage) {
-        return storage == null ? 0 : storage.version();
+    private static int versionOf(@Nullable Counted counted) {
+        return counted == null ? 0 : counted.version();
     }
 
-    private static void checkStorage(@Nullable Storage storage, int version, int readLine, int useLine) {
-        if (storage == null) {
+    private static void checkCounted(@Nullable Counted counted, int version, int readLine, int useLine) {
+        if (counted == null) {
             return;
         }
-        if (!isHeld(storage)) {
-            throw new AssertionError("borrow check: the collection read on line "
+        if (!isHeld(counted)) {
+            throw new AssertionError("borrow check: the "
+                    .concat(kindOf(counted))
+                    .concat(" read on line ")
                     .concat(Integer.toString(readLine))
                     .concat(" was released before its use on line ")
                     .concat(Integer.toString(useLine)));
         }
-        if (version != LIVE_VERSION && storage.version() != version) {
+        if (version != LIVE_VERSION && counted.version() != version) {
             throw new AssertionError("borrow check: the collection read on line "
                     .concat(Integer.toString(readLine))
                     .concat(" was changed before its use on line ")
@@ -92,9 +153,11 @@ public final class BorrowChecks {
         }
     }
 
-    private static void checkHeld(@Nullable Storage storage, int useLine) {
-        if (storage != null && !isHeld(storage)) {
-            throw new AssertionError("borrow check: the collection used on line "
+    private static void checkHeld(@Nullable Counted counted, int useLine) {
+        if (counted != null && !isHeld(counted)) {
+            throw new AssertionError("borrow check: the "
+                    .concat(kindOf(counted))
+                    .concat(" used on line ")
                     .concat(Integer.toString(useLine))
                     .concat(" was released before that use"));
         }
@@ -106,7 +169,22 @@ public final class BorrowChecks {
         }
     }
 
-    private static boolean isHeld(Storage storage) {
-        return storage.isImmortal() || storage.holders() > 0;
+    /// Returns whether `counted` is still held: an immortal or held storage, an immortal or held function
+    /// value, or a scoped one still on the arena.
+    ///
+    /// @throws AssertionError the poison error of a function value popped from the arena
+    private static boolean isHeld(Counted counted) {
+        if (counted instanceof Storage storage) {
+            return storage.isImmortal() || storage.holders() > 0;
+        }
+        var value = (FunctionValue) counted;
+        if (value.isPopped()) {
+            throw FunctionValue.poisonError(value);
+        }
+        return value.holders() > 0 || value.isScoped();
+    }
+
+    private static String kindOf(Counted counted) {
+        return counted instanceof Storage ? "collection" : "function value";
     }
 }

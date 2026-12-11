@@ -1,0 +1,12 @@
+// A struct of one module and a private struct of the same name in another are different types, named with their
+// owning module in diagnostics.
+// module: a
+export struct Point { x: i32 }
+export fn show(p: Point) -> i32 { return p.x; }
+
+// module: b
+import a;
+struct Point { x: i32 }
+
+let p = Point { x: 1 };
+print(a.show(p)); // expect error E0210: expected a value of type 'a.Point', found 'Point'

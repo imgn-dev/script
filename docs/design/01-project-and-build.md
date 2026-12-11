@@ -91,7 +91,14 @@ Java) and `BridgeBenchmark` (an exported function called through its bridge), wi
 components carry JSpecify's `@NonNull` since the benchmarks' package is not null-marked; a snapshot sum, a vectorised
 scale, the n-body loop, an indexed loop, and many small `for var` loops), `ListBenchmark` (`add` of structs and
 `swapRemove`), `MapBenchmark` (lookups by `i32`, `string` and struct keys, and insertion) and `CopyOnWriteBenchmark` (a
-module-variable list read, passed and changed every frame without a copy). JMH's version is not managed by the parent
+module-variable list read, passed and changed every frame without a copy). M6 adds `FunctionValueBenchmark` (calls
+through four function values in turn, and through one, against Java lambdas), `RemoveWhereBenchmark` (`removeWhere`
+with an inlined lambda against a hand-written compaction of Java columns and `ArrayList.removeIf`), `SortBenchmark`
+(`sortBy` against `ArrayList.sort` with a comparator, and `sort()` of an `Array<i32>` against `Arrays.sort`),
+`EventBenchmark` (a host raise through `vm.event` to ten subscribed handlers against a Java loop over ten lambdas),
+`ModuleBenchmark` (a call of an imported module's function against the same function in the calling module),
+`LambdaBenchmark` (a capturing lambda passed as a scoped value to a helper, and a stored lambda's creation) and
+`JavaCallbackBenchmark` (Java calling a script callback through its proxy). JMH's version is not managed by the parent
 and is set in the benchmark POM. `ci.yml` builds the module as part of `verify`; each milestone records its figures in
 its `benchmarks.md`.
 
@@ -111,5 +118,10 @@ function. The fourth, `be.imgn.script.examples.particles` (M5), shows collection
 sparks (`float[]` positions and velocities, a `boolean[]` alive flag) and exposes them as the host array `particles` of
 the record `Spark`; the script integrates them each frame with `for var`, queues bursts in a `List` of structs that it
 merges into the host's columns through a host function, keeps a `Map<string, i32>` of counters, and removes cold embers
-from a second list with a backward index loop and `swapRemove`. The other examples of the brief come with their
-features: events (M6), save and resume (M7).
+from a second list with a backward index loop and `swapRemove`. The fifth, `be.imgn.script.examples.events` (M6),
+shows modules, function values and events: three modules loaded together with `loadAll` (`combat` exporting the damage
+rules and a struct, `achievements` and `loot` importing it), declared handlers and subscriptions of the host's events
+`entityHit` and `entityDied`, which the host raises through `vm.event`, a subscription that cancels itself, `loot`
+sorting drops with `sortBy` and removing expired ones with `removeWhere`, and script functions passed to the host as
+callbacks (a damage rule as an `IntBinaryOperator`, alarms of a host timer). The last example of the brief, save and
+resume, comes with its feature (M7).

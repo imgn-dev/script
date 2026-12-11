@@ -1,0 +1,9 @@
+// A handler is declared at the top level of a module only; a misplaced one is skipped up to its closing brace.
+fn setup() {
+    on tick(dt) { // expect error E0118: event handlers can only be declared at the top level of a module
+        print("never");
+    }
+}
+{
+    on named(name) { print(name); } // expect error E0118: event handlers can only be declared at the top level of a module
+}

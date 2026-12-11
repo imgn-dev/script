@@ -1,0 +1,44 @@
+// A lambda captures each kind of local its body mentions (milestone 6 design 1.3): `let` and `var` locals,
+// parameters, `self`, loop variables, pattern bindings, `for var` aliases, and an enclosing lambda's parameters and
+// captures.
+struct Counter {
+    count: i32,
+
+    fn shower(self) -> fn() -> i32 {
+        return fn() => self.count;
+    }
+}
+fn adder(k: i32) -> fn(i32) -> i32 {
+    return fn(x) => x + k;
+}
+{
+    let a = 1;
+    var b = 2;
+    let both = fn() => a + b;
+    print(both()); // expect: 3
+    print(adder(5)(1)); // expect: 6
+    print(Counter { count: 7 }.shower()()); // expect: 7
+    var shows: List<fn() -> i32> = [];
+    for i in 0..2 {
+        shows.add(fn() => i);
+    }
+    let maybe: Option<i32> = Some(9);
+    if let Some(value) = maybe {
+        shows.add(fn() => value);
+    }
+    var items = [10, 20];
+    for var item in items {
+        shows.add(fn() => item);
+    }
+    let outer = fn(x: i32) => fn() => x + a;
+    shows.add(outer(100));
+    for show in shows {
+        print(show());
+    }
+    // expect: 0
+    // expect: 1
+    // expect: 9
+    // expect: 10
+    // expect: 20
+    // expect: 101
+}

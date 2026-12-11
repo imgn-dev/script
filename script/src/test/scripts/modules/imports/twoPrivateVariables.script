@@ -1,0 +1,14 @@
+// Two modules may each have a private 'var count': each module sees its own.
+// module: a
+var count = 1;
+export fn bump() -> i32 {
+    count += 1;
+    return count;
+}
+
+// module: b
+import a;
+var count = 10;
+print(a.bump()); // expect: 2
+print(count); // expect: 10
+print(a.bump()); // expect: 3

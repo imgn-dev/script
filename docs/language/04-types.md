@@ -49,14 +49,42 @@ a result, `print` or a Java method without a result (`void`) has this type, and 
 **`never`**, and so has an `if` or `match` all of whose branches do (6.6). `never` cannot be written; it appears in
 diagnostics, and it is assignable to every type (4.4).
 
+*(M6)* **Function types.** `fn(i32, i32) -> bool` is the type of functions taking two `i32` and returning a `bool`;
+`fn(Enemy)` returns nothing, and `fn()` takes and returns nothing. `->` binds to the right, so `fn(i32) -> fn(i32) ->
+i32` returns a function. Their values are the functions a module declares and lambdas (6.11):
+
+```
+type = ... | "fn" , "(" , [ type , { "," , type } ] , ")" , [ "->" , type ] ;
+```
+
+A function type can be written wherever a type can: locals, parameters, results, struct and variant fields, `Option`
+and `Result` payloads, collection elements and map values, module variables, exported and published ones included.
+Function values are immutable, so copying one shares it and nothing can tell. They have no `==` (6.3) and no text form
+(6.10), and neither have structs, sum types and collections holding them; a pattern matches one only by a binding or
+`_`. A function type cannot be a map key (`'fn() -> i32' cannot be a map key: ...`), cannot be nullable (`fn()?` is a
+compile error; use `Option<fn()>`), cannot be a snippet's result (11.2) or a global variable's type the host defines,
+and the host cannot call an exported function whose parameters or result hold one (it gets an
+`IllegalArgumentException`; scripts call it freely). A function value is a reference, so a struct may hold a function
+returning that struct (`struct Node { value: i32, next: fn() -> Node }`); a function type counts as one level of the
+nesting limit of 5.4, and its parameters take at most 253 slots, one per value they hold (5.3), all the values of a
+recursive type counted: a `Node` of 127 values cannot hold an `Option<fn(Node, Node)>` (compile error at `Node`).
+
+*(M6)* **`Subscription`** is the type of the handle `subscribe` returns (12). Like a Java reference, its copies refer to
+the same subscription. It has one member, `cancel()`, no `==`, no text form, cannot be nullable, a map key or a
+snippet's result, and can be held anywhere else a value can; the host cannot call an exported function whose
+parameters or result hold one. `Coroutine` is M10's: naming it is a compile error.
+
 ### 4.2 Type equivalence
 
 Built-in types are equal by name and type arguments. Struct and enum types are **nominal**: two declarations with the
-same fields are different types. Function types are structural. A declared Java class type is equal only to itself;
+same fields are different types. *(M6)* Function types are **structural**: two are equal when their parameter types
+are equal in order and their results are equal or both absent. A declared Java class type is equal only to itself;
 subtyping between Java classes follows the Java class hierarchy restricted to declared classes (see 10.2).
 
 *(M4)* A struct or enum belongs to the module that declares it: two modules may each declare a `Point`, and they are
-two types. The vector types and the engine's struct types (10.9) are the same type in every module.
+two types. The vector types and the engine's struct types (10.9) are the same type in every module. *(M6)* Diagnostics
+name a type of another module with that module, as importers write it (`a.Point`), and the module's own types by their
+plain names, so a module `b` passing its own `Point` where `a`'s is expected reads `expected 'a.Point', found 'Point'`.
 
 *(M4)* **Type arguments are invariant.** `Option<Hero>` is not an `Option<Entity>`, even though a `Hero` is an
 `Entity` (4.4): the two are laid out differently, so neither is assignable to the other. A construction of `Some`,
@@ -66,6 +94,10 @@ valid (5.6).
 *(M5)* So are the type arguments of `Array`, `List` and `Map`: a `List<Hero>` is not a `List<Entity>`, since storing an
 `Entity` into it would then be allowed, and an `Array<i32>` is not a `List<i32>`. A list or map literal takes its
 element types from the type expected where it stands, so `let all: List<Entity> = [hero];` is valid (9.2).
+
+*(M6)* Function types are invariant too: a `fn(Hero)` is not a `fn(Entity)`, nor the reverse. A lambda takes its
+parameter types from the function type expected where it stands (6.11), which covers the cases where variance would
+help.
 
 ### 4.3 No implicit conversions
 

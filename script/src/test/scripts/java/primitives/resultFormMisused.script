@@ -9,4 +9,4 @@ print(i32.fromByte(numbers.small)); // expect error E0255: 'i32.fromByte' is a r
 print(i32.fromChar(i32.toChar(65))); // expect error E0255: 'i32.fromChar' is a result form and needs a Java call or field read of type 'char' as its argument
 print(i32.fromLong({ JavaNumbers.sum(1, 2) })); // expect error E0255: 'i32.fromLong' is a result form and needs a Java call or field read of type 'long' as its argument
 print(i32.fromLong()); // expect error E0204: 'i32.fromLong' expects 1 argument but got 0
-let convert = i32.fromLong; // expect error E0207: 'i32.fromLong' is a function and must be called
+let convert = i32.fromLong; // expect error E0207: 'i32.fromLong' is a function and must be called; to use it as a value, wrap it in a lambda

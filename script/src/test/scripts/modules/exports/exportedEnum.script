@@ -1,0 +1,16 @@
+// An exported enum behaves in its own module as a private one: construction, matching and methods.
+export enum Outcome {
+    Struck(i32),
+    Missed,
+
+    fn damage(self) -> i32 {
+        return match self { Outcome.Struck(amount) => amount, Outcome.Missed => 0 };
+    }
+}
+
+let outcomes = [Outcome.Struck(5), Outcome.Missed];
+for outcome in outcomes {
+    print(outcome.damage());
+}
+// expect: 5
+// expect: 0

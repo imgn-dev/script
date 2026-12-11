@@ -1,4 +1,4 @@
-### 5.9 Incremental definition and redefinition *(M2, M4)*
+### 5.9 Incremental definition and redefinition *(M2, M4, M6)*
 
 The host defines global variables, read-only variables, constants and host functions on a VM, and constants and host
 functions on an engine builder, at any time, even from a host function while scripts run. Every global definition is
@@ -20,6 +20,7 @@ Compiled code records the signatures of the definitions it depends on (3.3). Ins
 | another signature, and an installed or installing module depends on it | `IllegalStateException` naming the modules; nothing changes |
 | another signature, no module depends on it                  | the old definition is **retired** (its `GlobalVariable` handles refuse every use, snippets that used it are relinked, 5.10) and the new one takes the path |
 | the path conflicts with a namespace                          | `IllegalStateException`                                        |
+| *(M6)* a module published the path, replaced it, or is installing and publishes it, or the definition would make it a namespace | `IllegalStateException`: a module owns it (5.8) |
 
 So installed module code never sees a definition change type, and a compatible redefinition invalidates nothing. An
 `f32` constant's value compares by `Float.floatToIntBits` (`Float.equals`), so every NaN is one value and `-0.0`

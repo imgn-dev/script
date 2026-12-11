@@ -1,0 +1,16 @@
+// A lambda capturing a struct that holds a list pinned by the enclosing `for var`: the capture copies the list, and
+// the loop's later writes do not show in the function (milestone 6 design F4, 3.3).
+struct Team {
+    members: List<i32>,
+}
+{
+    var team = Team { members: [1, 2] };
+    var shows: List<fn() -> i32> = [];
+    for var m in team.members {
+        shows.add(fn() => team.members[0] + team.members[1]); // expect warning W0008: 'team' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+        m = m * 10;
+    }
+    print(shows[0]()); // expect: 3
+    print(shows[1]()); // expect: 12
+    print(team.members[0] + team.members[1]); // expect: 30
+}

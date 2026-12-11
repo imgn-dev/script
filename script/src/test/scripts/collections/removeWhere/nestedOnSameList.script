@@ -1,0 +1,7 @@
+// A predicate that calls 'removeWhere' on the same list through its module variable traps: the list is pinned.
+var list = [1, 2, 3];
+fn prune() -> bool {
+    print(list.removeWhere(fn(x) => true)); // expect trap: collection modified during iteration
+    return true;
+}
+print(list.removeWhere(fn(x) => prune()));

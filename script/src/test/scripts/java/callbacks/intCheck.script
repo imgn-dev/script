@@ -1,0 +1,11 @@
+// A lambda passed where `IntCheck` is expected takes its parameter type from `test(int)`; a named function of the
+// mapped type `fn(i32) -> bool` passes too, as does a lambda with written types.
+fn isEven(n: i32) -> bool {
+    return n % 2 == 0;
+}
+
+let limit = 3;
+print(Callbacks.check(fn(x) => x > limit, 5)); // expect: true
+print(Callbacks.check(fn(x) => x > limit, 2)); // expect: false
+print(Callbacks.check(isEven, 4)); // expect: true
+print(Callbacks.check(fn(x: i32) -> bool => x == 7, 7)); // expect: true

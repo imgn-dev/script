@@ -9,6 +9,7 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
+import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
 import be.imgn.script.testsuite.fixtures.BadInputException;
@@ -113,6 +114,23 @@ class TestScriptParserTest {
     }
 
     @Test
+    void readsEventTrapsSetupDirectives() {
+        var script = parse("""
+                // setup: event traps continue
+                // setup: event traps stop
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(new SetupStep.EventTraps(1, false), new SetupStep.EventTraps(2, true));
+    }
+
+    @Test
+    void malformedEventTrapsSetupDirectivesFail() {
+        assertFails("// setup: event traps\nprint(1); // expect: 1", "malformed setup directive");
+        assertFails("// setup: event traps pause\nprint(1); // expect: 1", "malformed setup directive");
+    }
+
+    @Test
     void malformedSeedSetupDirectivesFail() {
         assertFails("// setup: seed\nprint(1); // expect: 1", "malformed setup directive");
         assertFails("// setup: seed 1.5\nprint(1); // expect: 1", "malformed setup directive");
@@ -120,6 +138,27 @@ class TestScriptParserTest {
         assertFails(
                 "// setup: seed 9223372036854775808\nprint(1); // expect: 1",
                 "line 1: the seed 9223372036854775808 is not a 64-bit integer");
+    }
+
+    @Test
+    void readsPermitReplacementDirectivesBetweenSections() {
+        var script = parse("""
+                // module: waves
+                export global fn spawnWave() { }
+                // setup: permit replacement spawnWave by mod2
+                // module: mod2
+                export global fn spawnWave() { }
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().get(1).setup())
+                .containsExactly(new SetupStep.PermitReplacement(3, "spawnWave", "mod2"));
+    }
+
+    @Test
+    void malformedPermitReplacementDirectivesFail() {
+        assertFails("// setup: permit replacement roll\nprint(1); // expect: 1", "malformed setup directive");
+        assertFails("// setup: permit replacement roll by\nprint(1); // expect: 1", "malformed setup directive");
+        assertFails("// setup: permit roll by dice\nprint(1); // expect: 1", "malformed setup directive");
     }
 
     @Test
@@ -531,6 +570,75 @@ class TestScriptParserTest {
                 "cannot expect a trap");
         assertFails("print(1 / 0); // expect trap: a\nprint(1 / 0); // expect trap: b", "at most one trap");
         assertFails("print(1 / 0); // expect trap: a\nprint(1); // expect: 1", "nothing can be printed after");
+    }
+
+    /// `expect install trap` belongs to the module section it is in (milestone 6 plan, refinement 3): each section
+    /// expects at most one, and the file may go on after it.
+    @Test
+    void readsAnInstallTrapInEachModuleSection() {
+        var script = parse("""
+                // module: first
+                print(1 / 0); // expect install trap: integer division by zero
+                // module: second
+                print(1); // expect: 1
+                // module: third
+                print(1 / 0); // expect install trap: integer division by zero
+                """);
+
+        assertThat(script.sections())
+                .map(section -> ((TestScript.ModuleSection) section).installTrap())
+                .containsExactly(
+                        new ExpectedInstallTrap(2, "integer division by zero"),
+                        null,
+                        new ExpectedInstallTrap(6, "integer division by zero"));
+        assertThat(script.expectedInstallTraps()).hasSize(2);
+        assertThat(script.expectedTrap()).isEmpty();
+    }
+
+    @Test
+    void installTrapRulesAreEnforced() {
+        assertFails(
+                "print(1 / 0); // expect install trap: a\nprint(1 / 0); // expect install trap: b",
+                "line 2: a section can expect at most one install trap");
+        assertFails(
+                "// module: m\nprint(1); // expect: 1\n// snippet: i32\n1 / 0 // expect install trap: a",
+                "line 3: a snippet section cannot expect an install trap");
+        assertFails(
+                "// expect install trap: a\n// module: m\nprint(1); // expect: 1",
+                "line 1: an install trap must be expected inside a module section");
+        assertFails(
+                "// module: m\nprint(1 / 0); // expect install trap: a\n// module: n\nx; // expect error E0201: unknown"
+                        + " name 'x'",
+                "a test that expects compile errors cannot expect an install trap");
+        assertFails(
+                "// module: m\nprint(1 / 0); // expect trap: a\n// module: n\nprint(1 / 0); // expect install trap: b",
+                "line 2: the expected trap must come after every expected install trap, the last on line 4");
+    }
+
+    /// `// setup: load together` makes the file's module sections one batch (milestone 6 design 13).
+    @Test
+    void readsTheLoadTogetherDirective() {
+        var together = parse("// setup: load together\n// module: a\nprint(1); // expect: 1\n// module: b\nprint(2);");
+        var apart = parse("// module: a\nprint(1); // expect: 1\n// module: b\nprint(2);");
+
+        assertThat(together.loadTogether()).isTrue();
+        assertThat(together.sections()).hasSize(2);
+        assertThat(apart.loadTogether()).isFalse();
+    }
+
+    @Test
+    void loadTogetherRulesAreEnforced() {
+        assertFails(
+                "// module: a\nprint(1); // expect: 1\n// setup: load together\n// module: b\nprint(2);",
+                "line 3: a setup load together directive must come before every section");
+        assertFails(
+                "// setup: load together\n// setup: load together\n// module: a\nprint(1); // expect: 1\n"
+                        + "// module: b\nprint(2);",
+                "line 2: a second setup load together directive");
+        assertFails(
+                "// setup: load together\n// module: a\nprint(1); // expect: 1",
+                "a file that loads its modules together needs at least two module sections");
+        assertFails("// setup: load togther\nprint(1); // expect: 1", "line 1:");
     }
 
     @Test

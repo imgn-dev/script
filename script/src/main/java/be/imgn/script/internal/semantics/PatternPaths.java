@@ -24,6 +24,9 @@ final class PatternPaths {
     /// How a type mismatch names the type that `Ok` and `Err` match: a `Result` of any value and error types.
     private static final String RESULT_TYPE_NAME = "Result<_, _>";
 
+    /// The length of the path of a variant through an imported module: `combat.Outcome.Hit`.
+    private static final int VARIANT_THROUGH_MODULE_LENGTH = 3;
+
     private final BindingContext context;
 
     PatternPaths(BindingContext context) {
@@ -71,18 +74,48 @@ final class PatternPaths {
         if (symbol instanceof SumTypeSymbol || (form != VariantForm.NAMED && !namesType(name))) {
             reportMismatch(name, expected, span);
         } else {
-            context.report(DiagnosticCode.UNKNOWN_TYPE, span, name);
+            context.reportUnknown(DiagnosticCode.UNKNOWN_TYPE, span, name);
         }
         return null;
     }
 
-    /// Resolves a path of two or more names: a sum type and one of its variants.
+    /// Resolves a path of two or more names: a sum type and one of its variants, or, through an imported module, a
+    /// struct (`combat.Damage`) or a sum type and one of its variants (`combat.Outcome.Hit`).
     private @Nullable Target resolveQualified(List<String> path, Type expected, SourceSpan span) {
+        if (context.scope().lookup(path.getFirst()) instanceof ModuleSymbol module) {
+            return resolveThroughModule(module, path, expected, span);
+        }
         var typeName = String.join(".", path.subList(0, path.size() - 1));
         if (!(context.scope().lookup(typeName) instanceof SumTypeSymbol sum)) {
-            context.report(DiagnosticCode.UNKNOWN_TYPE, span, typeName);
+            context.reportUnknown(DiagnosticCode.UNKNOWN_TYPE, span, typeName);
             return null;
         }
+        return variantOfQualified(sum, typeName, path, expected, span);
+    }
+
+    /// Resolves `path`, whose first name is the imported `module` (milestone 6 design 6.2): its exported struct,
+    /// or its exported sum type and one of the type's variants.
+    private @Nullable Target resolveThroughModule(
+            ModuleSymbol module, List<String> path, Type expected, SourceSpan span) {
+        var symbol = context.imports().export(module, path.get(1), span);
+        var typeName = path.getFirst() + "." + path.get(1);
+        var namesVariant = path.size() == VARIANT_THROUGH_MODULE_LENGTH;
+        return switch (symbol) {
+            // Reported where the export was looked up.
+            case ConstantSymbol constant when constant.type().isError() -> null;
+            case StructSymbol struct when path.size() == 2 -> structTarget(struct, expected, span);
+            case SumTypeSymbol sum when namesVariant -> variantOfQualified(sum, typeName, path, expected, span);
+            default -> {
+                context.report(DiagnosticCode.UNKNOWN_TYPE, span, String.join(".", path.subList(0, path.size() - 1)));
+                yield null;
+            }
+        };
+    }
+
+    /// Returns the variant named last in `path` of `sum`, written `typeName`, which a value of type `expected`
+    /// must be (E0210).
+    private @Nullable Target variantOfQualified(
+            SumTypeSymbol sum, String typeName, List<String> path, Type expected, SourceSpan span) {
         if (isErroneous(sum, span)) {
             return null;
         }
@@ -158,8 +191,13 @@ final class PatternPaths {
         return false;
     }
 
-    /// Returns whether `symbol`, a type of the module, is erroneous: its name resolves to the error type.
+    /// Returns whether `symbol`, a type of the module or of an installed one, is erroneous: its name resolves to the
+    /// error type.
     private boolean isErroneous(TypeSymbol symbol, SourceSpan span) {
+        if (context.isForeign(symbol)) {
+            // An installed module has no erroneous type.
+            return false;
+        }
         return context.resolveType(TypeSyntax.Named.of(symbol.name(), span)).isError();
     }
 

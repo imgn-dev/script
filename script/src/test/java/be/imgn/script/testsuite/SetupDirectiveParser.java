@@ -16,12 +16,15 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /// Reads the `// setup:` directives that the host performs through the VM (milestone 2 design 12.1, milestone 3
-/// design 13.1): `seed N`, which seeds the VM's random generator; `function FIXTURE [as PATH]`, which defines one of
-/// the fixture functions of [TestFixtures]; `variable`, `readonly` and `constant`, each `PATH: TYPE = VALUE`, where
-/// `VALUE` is a literal written as in a script, or `null` under a nullable type; `[readonly] object PATH =
-/// FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class; and `hostarray PATH: TYPE = [v1,
-/// v2, ...]`, a host array of `i32`, `f32`, `bool` or a fixture record, bound to new arrays holding the elements
-/// (milestone 5 design 6), each a literal or a record's value as for a variable.
+/// design 13.1): `seed N`, which seeds the VM's random generator; `function FIXTURE [as PATH]`, which defines
+/// one of the fixture functions of [TestFixtures]; `variable`, `readonly` and `constant`, each `PATH: TYPE =
+/// VALUE`, where `VALUE` is a literal written as in a script, or `null` under a nullable type; `[readonly]
+/// object PATH = FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class; and `hostarray
+/// PATH: TYPE = [v1, v2, ...]`, a host array of `i32`, `f32`, `bool` or a fixture record, bound to new arrays
+/// holding the elements (milestone 5 design 6), each a literal or a record's value as for a variable; `permit
+/// replacement PATH by MODULE`, which permits a module to replace a function (milestone 6 design 7.3); and
+/// `event traps continue` or `event traps stop`, which sets a listener of event handler traps (milestone 6
+/// design 9.5).
 ///
 /// `TYPE` is `i32`, `f32`, `bool`, `string` or the name of a fixture class as the file's engine names it, followed by
 /// `?` for a nullable type (`string` and classes only). A variable may also be of a fixture record's type, its value
@@ -38,6 +41,10 @@ final class SetupDirectiveParser {
             Pattern.compile("^setup: (readonly )?object ([^\\s=]+) = ([A-Za-z_][A-Za-z0-9_]*)\\((.*)\\)$");
 
     private static final Pattern FUNCTION = Pattern.compile("^setup: function (\\S+)(?: as (\\S+))?$");
+
+    private static final Pattern PERMIT_REPLACEMENT = Pattern.compile("^setup: permit replacement (\\S+) by (\\S+)$");
+
+    private static final Pattern EVENT_TRAPS = Pattern.compile("^setup: event traps (continue|stop)$");
 
     private static final Pattern SEED = Pattern.compile("^setup: seed (-?[0-9]+)$");
 
@@ -75,9 +82,17 @@ final class SetupDirectiveParser {
         return parseGlobal(text, comment, line, classNames);
     }
 
-    /// Parses `text`, the directive `comment` stripped, as an `object`, `variable`, `readonly` or `constant`
-    /// directive.
+    /// Parses `text`, the directive `comment` stripped, as an `event traps`, `object`, `variable`, `readonly`,
+    /// `constant` or `permit replacement` directive.
     private static SetupStep parseGlobal(String text, String comment, int line, Map<String, Class<?>> classNames) {
+        var eventTraps = EVENT_TRAPS.matcher(text);
+        if (eventTraps.matches()) {
+            return new SetupStep.EventTraps(line, eventTraps.group(1).equals("stop"));
+        }
+        var permit = PERMIT_REPLACEMENT.matcher(text);
+        if (permit.matches()) {
+            return new SetupStep.PermitReplacement(line, permit.group(1), permit.group(2));
+        }
         var object = OBJECT.matcher(text);
         if (object.matches()) {
             return parseObject(object, line, classNames);

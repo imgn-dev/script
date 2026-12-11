@@ -1,0 +1,8 @@
+// A module name is not a value (E0231).
+// module: combat
+export fn hit() -> i32 { return 1; }
+
+// module: game
+import combat;
+let c = combat; // expect error E0231: 'combat' is a module, not a value
+combat = 3; // expect error E0216: cannot assign to 'combat' because it is a module

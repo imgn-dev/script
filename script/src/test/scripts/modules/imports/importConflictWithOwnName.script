@@ -1,0 +1,11 @@
+// An imported name that is also one of the module's own top-level names is E0303.
+// module: combat
+export fn hit() -> i32 { return 1; }
+export const power = 2;
+
+// module: game
+from combat import hit; // expect error E0303: 'hit' is imported from module 'combat' and already defined in this module
+import combat as power; // expect error E0303: 'power' is imported from module 'combat' and already defined in this module
+
+fn hit() -> i32 { return 2; }
+let power = 3;

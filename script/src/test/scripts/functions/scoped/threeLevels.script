@@ -1,0 +1,22 @@
+// A scoped value passed through three levels of calls and called at the deepest, which recurses and passes a new
+// scoped lambda capturing the first one: the arena holds both, and they are popped in order (milestone 6 design
+// F11 rules 2 and 6).
+fn deepest(f: fn(i32) -> string, depth: i32) -> string {
+    if depth == 0 {
+        return f(0);
+    }
+    let tag = depth * 10;
+    return deepest(fn(x) => "${f(x + 1)}/${tag}", depth - 1);
+}
+fn middle(f: fn(i32) -> string) -> string {
+    return deepest(f, 2);
+}
+fn top(f: fn(i32) -> string) -> string {
+    return middle(f);
+}
+{
+    let items = [4, 5];
+    print(top(fn(x) => "${x}:${items.length}")); // expect: 2:2/20/10
+    let n = 3;
+    print(top(fn(x) => "${x + n}")); // expect: 5/20/10
+}

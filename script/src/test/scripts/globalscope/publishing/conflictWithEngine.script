@@ -1,0 +1,2 @@
+// A module cannot publish at a path the engine defined: here the class 'Hero' the engine declares.
+export global const Hero = 1; // expect error E0306: 'Hero' is already defined in the global scope by the engine; a module cannot replace another's definition unless the host permits it

@@ -62,6 +62,20 @@ sealed interface SetupStep {
         }
     }
 
+    /// `// setup: permit replacement PATH by MODULE` (`vm.permitReplacement`, milestone 6 design 7.3): the host
+    /// permits the module `MODULE` to replace the function at `PATH`.
+    ///
+    /// @param path the function's path
+    /// @param moduleName the module permitted to replace it
+    record PermitReplacement(int line, String path, String moduleName) implements SetupStep {}
+
+    /// `// setup: event traps continue` or `// setup: event traps stop` (`vm.setEventTrapListener`, milestone 6
+    /// design 9.5): the host prints each trap of an event handler, then lets the dispatch go on, or rethrows
+    /// the trap, which stops it.
+    ///
+    /// @param stop whether the listener rethrows the trap
+    record EventTraps(int line, boolean stop) implements SetupStep {}
+
     /// `// setup: seed N` (`vm.random().seed(N)`).
     ///
     /// @param seed the seed, any `long`

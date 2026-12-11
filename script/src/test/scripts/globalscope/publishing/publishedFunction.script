@@ -1,0 +1,34 @@
+// A published function is called by its path from another module and from a snippet, and taken as a value there.
+// module: waves
+export global fn spawnWave(size: i32) -> i32 {
+    print("wave of ${size}");
+    return size * 2;
+}
+print(spawnWave(1)); // the publishing module calls its own function by its name
+
+// module: ui
+print(spawnWave(3));
+let f = spawnWave;
+print(f(4));
+let handlers = [spawnWave];
+print(handlers[0](5));
+
+// snippet: i32
+spawnWave(6)
+
+// snippet: i32
+let g = spawnWave;
+g(7)
+
+// expect: wave of 1
+// expect: 2
+// expect: wave of 3
+// expect: 6
+// expect: wave of 4
+// expect: 8
+// expect: wave of 5
+// expect: 10
+// expect: wave of 6
+// expect: 12
+// expect: wave of 7
+// expect: 14

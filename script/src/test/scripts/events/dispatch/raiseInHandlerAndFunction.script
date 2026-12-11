@@ -1,0 +1,19 @@
+// A handler may raise an event: the nested dispatch runs to its end inside the handler. A raise is allowed in
+// functions, lambdas and snippets too.
+on tick(dt) {
+    print("tick ${dt}");
+    events.named.raise("from tick");
+    print("tick done");
+}
+on named(name) { print("named ${name}"); }
+export global fn fire(dt: f32) {
+    events.tick.raise(dt);
+}
+// snippet: void
+fire(1.5);
+// expect: tick 1.5
+// expect: named from tick
+// expect: tick done
+let later = fn() => events.named.raise("from lambda");
+later();
+// expect: named from lambda

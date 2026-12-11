@@ -1,10 +1,18 @@
 ### 5.5 Calls *(M1, M2, M3, M4, M5, M6)*
 
 - Within a module: `invokestatic` of the module class's own methods (direct, inlinable).
-- Across modules (M6): `invokedynamic` linked to a `MutableCallSite` owned by the VM for that function, like the call
-  sites of exported functions below. Hot reload retargets the call site; until then the JIT inlines through it as a
-  constant.
-- Calls of function values (M6): see 5.12.
+- Across modules (M6): an `invokedynamic` named `$script$<module>$<method>`, through the bootstrap `Linkage.callSite`,
+  of the exporting module's **script call site** for that function, method or operator: a `MutableCallSite` owned by
+  the VM, one per exported method per installation, of the scalarised type (4.1), whose target is the method itself,
+  never wrapped, so that the return-register rule holds. It is a second call site beside the host's below, which takes
+  records. M7 retargets it on reload; until then the JIT inlines through it as through a constant, so a cross-module
+  call costs what a call of a VM's host function does. A function a module published is called through a VM call
+  site of its path whose target is the owner's script call site (5.8), so a replacement retargets it.
+- Calls through function values (M6): `FunctionValue.target()`, then `MethodHandle.invokeExact` with the descriptor
+  `(FunctionValue, P...)R`, scalarised, so primitives are never boxed (5.12). HotSpot does not inline a handle that is
+  not a constant, so such a call costs a few nanoseconds more than a direct one; a named function called by its name
+  stays a direct call. A slot's target is never wrapped by code that runs after the target returns: it is the method
+  itself, `dropArguments` of it, or a call site's dynamic invoker.
 - Calls of declared Java methods and constructors (M3): the JVM instruction Java code would use (`invokevirtual`,
   `invokeinterface`, `invokestatic`, `new` and `invokespecial`), on the member of the declaring declared class
   (3.5), so the JIT inlines Java code into scripts as into Java; no reflection, method handle or boxing.
@@ -21,7 +29,7 @@ site's target is the implementation adapted to the script semantics by `HostCall
 (M4) traps through a check folded over the result (`filterReturnValue` of `foldArguments(identity, check)`, which adds
 no downcast, so its forms depend only on the erased shape). Arguments and results are never boxed. The implementation is
 a `MethodHandle`, or an instance of a host functional interface (section 2) whose method's handle, from
-`MethodHandles.publicLookup()`, is bound to the instance.
+`MethodHandles.publicLookup().findVirtual` on the interface, is bound to the instance.
 
 **Shape pre-linking.** The first execution of an `invokedynamic` whose call site has a method type of a new erased
 **shape** (`(ILjava/lang/Object;)I`, say) makes the JDK spin and initialise hidden `LambdaForm` classes at the depth
@@ -35,7 +43,15 @@ process-wide set records the shapes linked; there are as many as distinct erased
 number. The linker is verified and audited like any unit in tests. A shape whose types include declared classes (M3) is
 linked by its erased form, with `Object` in their place, so the linker never names a host class and needs no engine
 loader; `WarmUpCoverageTest` checks that a host function of a declared class, first called deep in a recursion after
-one of the same erased shape was defined, initialises no class.
+one of the same erased shape was defined, initialises no class. *(M6)* The linker has two more kinds of methods: one
+calls through a function value's target, as generated code does, and links each **value-call** shape a unit makes
+when it is installed; the other links a **script call site** and a call through its dynamic invoker, as the value of an
+exported function makes it, when a unit is installed. Both record their erased shapes per process, as host functions'.
+When an engine is built, for each declared functional interface a function converts to (5.12), it calls once a proxy
+of the interface over a throwing handle, through a handle on the method found on the interface itself (section 2), which
+defines and initialises the proxy class, runs the converter's chain once returning and once throwing, and links the
+adapter's value-call shape; the event bridge unit pre-links each event's call shapes (5.3). So no first call through a
+value, a callback or an event deep in a script's recursion initialises a class.
 
 **Calls from the host into scripts (M2).** Only the exported functions of installed modules can be called. At
 installation each exported function gets a VM-owned `MutableCallSite` targeting its method, which M7 retargets on
@@ -69,7 +85,7 @@ record is rejected with `IllegalArgumentException` naming the parameter and the 
 argument is rejected with a `NullPointerException` naming it, and `vm.call` requires each record argument to be an
 instance of the primary record. An exported function with any other compound type has no host call site, and
 `vm.function` and `vm.call` throw `IllegalArgumentException` naming the function and the type. M6's cross-module call
-sites will target the scalarised `f` itself, never a wrapper (4.1).
+sites target the scalarised `f` itself, never a wrapper (4.1).
 
 *(M5)* A collection argument is one storage reference, passed as any reference scalar. The callee's parameters and
 `self` are uncounted: the caller covers them for the whole call (4.3), with a counted local, an owned hidden local
@@ -83,7 +99,10 @@ holds a collection, directly or in a struct, has no host call site: `vm.function
 `IllegalArgumentException` naming the function and the type (`function 'count' cannot be called from the host: its
 type 'List<i32>' cannot cross to the host`).
 
-Generated adapter classes, one per (interface, function type) in their own unit loader, would save the proxy's few
-nanoseconds; they need the host's interface to be a declared class of the engine (5.4), and M9's
-performance pass decides on them with numbers. A function value passed to a Java functional interface (M6) would use
-the same kind of adapter.
+*(M6)* A function whose signature holds a function type or a `Subscription` has no host call site either: `vm.function`
+and `vm.call` throw `IllegalArgumentException`. An exported function takes at most 251 parameter slots (E0234), so that
+the host entry around a call of it stays within the JVM's limits. Script functions reach Java the other way, as
+implementations of declared functional interfaces (5.12): an adapter unit per interface, a static method the VM's
+converter wraps as a host entry, under a `MethodHandleProxies` proxy. Generated adapter classes implementing the host's
+interface for `vm.function` too, one per (interface, function type) in their own unit loader, would save the proxy's few
+nanoseconds; M9's performance pass decides on them with numbers.

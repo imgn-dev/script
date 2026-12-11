@@ -16,6 +16,11 @@ final class ApiFactory implements ApiAccess.Factory {
     }
 
     @Override
+    public ScriptTrap newScriptTrap(TrapKind kind, String moduleName) {
+        return new ScriptTrap(kind, moduleName);
+    }
+
+    @Override
     public ScriptTrap newScriptTrap(TrapKind kind, Throwable cause) {
         return new ScriptTrap(kind, cause);
     }

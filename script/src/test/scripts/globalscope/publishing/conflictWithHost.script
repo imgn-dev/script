@@ -1,0 +1,7 @@
+// A module cannot publish at a path the host defined.
+// setup: function add
+// setup: variable gold: i32 = 3
+export global fn add(a: i32, b: i32) -> i32 { // expect error E0306: 'add' is already defined in the global scope by the host; a module cannot replace another's definition unless the host permits it
+    return a - b;
+}
+export global const gold = 4; // expect error E0306: 'gold' is already defined in the global scope by the host; a module cannot replace another's definition unless the host permits it

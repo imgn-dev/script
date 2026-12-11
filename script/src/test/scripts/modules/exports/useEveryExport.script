@@ -1,0 +1,63 @@
+// A module uses every kind of export of a module it imports, through the module's name and imported by name:
+// functions, structs with methods and operators, enums, constants (folded, of a struct type, of a function type, and
+// a struct holding a function), and variables, read as they are when read.
+// module: a
+export struct Money {
+    cents: i32
+    fn doubled(self) -> Money {
+        return Money { cents: self.cents * 2 };
+    }
+    operator +(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents };
+    }
+}
+export enum Coin { Gold(i32), Copper }
+export struct Rules { pick: fn(i32) -> i32, rounds: i32 }
+export const unit = 100;
+export const purse = Money { cents: 5 };
+export const triple = tripled;
+export const rules = Rules { pick: tripled, rounds: 2 };
+export let bank = "central";
+export var deposits = 0;
+export var last = Money { cents: 0 };
+export fn tripled(n: i32) -> i32 { return n * 3; }
+export fn deposit(m: Money) -> Coin {
+    deposits += 1;
+    last = m;
+    if m.cents >= unit {
+        return Coin.Gold(m.cents / unit);
+    }
+    return Coin.Copper;
+}
+
+// module: b
+import a;
+from a import Money, Coin, purse, deposits, last;
+
+fn name(c: Coin) -> string {
+    return match c {
+        Coin.Gold(n) => "gold ${n}",
+        a.Coin.Copper => "copper",
+    };
+}
+
+var m = a.Money { cents: 150 };
+m.cents = m.cents + 10;
+print(name(a.deposit(m))); // expect: gold 1
+print(name(a.deposit(purse))); // expect: copper
+print((m + purse).cents); // expect: 165
+print(m.doubled().cents); // expect: 320
+print(a.unit + purse.cents); // expect: 105
+print(a.triple(2)); // expect: 6
+print(a.rules.pick(a.rules.rounds)); // expect: 6
+print(a.bank); // expect: central
+print(deposits); // expect: 2
+print(last.cents); // expect: 5
+print(a.last.cents + a.deposits); // expect: 7
+let copy = a.last;
+a.deposit(Money { cents: 1 });
+print(copy.cents); // expect: 5
+print(a.last.cents); // expect: 1
+if let a.Money { cents: 1 } = a.last {
+    print("one cent"); // expect: one cent
+}

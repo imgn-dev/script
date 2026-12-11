@@ -1,0 +1,7 @@
+// A snippet's value goes to the host, which cannot receive a Subscription.
+// module: keeper
+export global fn handle() -> Subscription {
+    return events.tick.subscribe(fn(dt) => print("tick"));
+}
+// snippet: any
+handle() // expect error E0279: a value of type 'Subscription' cannot be returned to the host

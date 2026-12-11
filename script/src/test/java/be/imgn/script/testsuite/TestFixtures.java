@@ -1,5 +1,6 @@
 package be.imgn.script.testsuite;
 
+import be.imgn.script.CallbackFixtures;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.testsuite.fixtures.Counter;
@@ -43,7 +44,8 @@ final class TestFixtures {
             Map.entry("spawnPoint", MethodType.methodType(Position.class)),
             Map.entry("offset", MethodType.methodType(Position.class, Position.class, float.class)),
             Map.entry("nullPosition", MethodType.methodType(Position.class)),
-            Map.entry("statsOf", MethodType.methodType(Stats.class, int.class)));
+            Map.entry("statsOf", MethodType.methodType(Stats.class, int.class)),
+            Map.entry("callTwice", MethodType.methodType(void.class, CallbackFixtures.Callback.class)));
 
     /// The prefix of the fixtures that change the host arrays a file binds.
     private static final String HOST_ARRAYS_PREFIX = "hostArrays.";
@@ -120,6 +122,12 @@ final class TestFixtures {
     /// `half(f32) -> f32`.
     static float half(float value) {
         return value / 2;
+    }
+
+    /// `callTwice(Callback)`: runs the callback twice.
+    static void callTwice(CallbackFixtures.Callback callback) {
+        callback.run();
+        callback.run();
     }
 
     /// `greet(string) -> string`.

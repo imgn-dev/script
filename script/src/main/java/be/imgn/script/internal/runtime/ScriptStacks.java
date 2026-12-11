@@ -5,6 +5,7 @@ import be.imgn.script.internal.semantics.OverloadableOperator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /// Extracts the script frames from a Java stack trace (`docs/design/05-06-traps.md` 5.6).
 ///
@@ -38,6 +39,22 @@ public final class ScriptStacks {
     /// is not an identifier, so no module can have it.
     public static final String GLOBAL_BRIDGE_UNIT_PREFIX = "<global ";
 
+    /// The prefix of the name of an engine's adapter unit (milestone 6 design 5.2), which the binary name of its
+    /// host functional interface follows. It is not an identifier, so no module can have it.
+    public static final String ADAPTER_UNIT_PREFIX = "<adapter ";
+
+    /// The name of an engine's event bridge unit (milestone 6 design 9.5). It is not an identifier, so no
+    /// module can have it.
+    public static final String EVENT_BRIDGE_UNIT_NAME = "<events>";
+
+    /// The prefix of the name of a declared event handler's method (milestone 6 design 9.2): `on$entityHit$1`
+    /// for the first handler of `entityHit` in its module, `on$player$enteredArea$1` for `player.enteredArea`.
+    /// `on` is a keyword, so no function's method can have it.
+    public static final String HANDLER_METHOD_PREFIX = "on$";
+
+    /// How a stack frame names a handler before its event's path: `on entityHit`.
+    public static final String HANDLER_NAME_PREFIX = "on ";
+
     /// The suffix of the name of an exported function's host bridge (milestone 4 design 8.3): `f$host` for `f`.
     public static final String HOST_BRIDGE_SUFFIX = "$host";
 
@@ -52,6 +69,10 @@ public final class ScriptStacks {
 
     /// The prefix of the name of a collection type's text helper (milestone 5 design 5.3), its number following it.
     public static final String TEXT_HELPER_PREFIX = "$text$";
+
+    /// What joins the name of a lambda's enclosing function's method and the lambda's ordinal in the name of the
+    /// lambda's method (milestone 6 design 2.1): `update$lambda$1`.
+    public static final String LAMBDA_METHOD_INFIX = "$lambda$";
 
     /// What joins a type's name and its method's in the name of the method's static method.
     private static final char TYPE_SEPARATOR = '$';
@@ -99,12 +120,16 @@ public final class ScriptStacks {
     }
 
     /// Returns whether `element` is the frame of a script's code. A global variable's bridge, which the host
-    /// calls to read or write the variable, runs no script code: it has no frame, so its traps name no module.
+    /// calls to read or write the variable, an adapter, through which Java calls a function value, and the
+    /// event bridge unit, which dispatches events, are not script code: they have no frame, so their own traps
+    /// name no module.
     private static boolean isScriptFrame(StackTraceElement element) {
         var loaderName = element.getClassLoaderName();
         return loaderName != null
                 && loaderName.startsWith(LOADER_NAME_PREFIX)
-                && !loaderName.startsWith(GLOBAL_BRIDGE_UNIT_PREFIX, LOADER_NAME_PREFIX.length());
+                && !loaderName.startsWith(GLOBAL_BRIDGE_UNIT_PREFIX, LOADER_NAME_PREFIX.length())
+                && !loaderName.startsWith(ADAPTER_UNIT_PREFIX, LOADER_NAME_PREFIX.length())
+                && !loaderName.startsWith(EVENT_BRIDGE_UNIT_NAME, LOADER_NAME_PREFIX.length());
     }
 
     private static ScriptStackFrame toScriptFrame(StackTraceElement element) {
@@ -117,16 +142,48 @@ public final class ScriptStacks {
         return new ScriptStackFrame(moduleName, sourceName, functionName, element.getLineNumber());
     }
 
-    /// Returns how a frame names the function of the method `methodName`: the module initialiser for its methods, a
-    /// snippet for its method, `T.m` for the method `T$m` of a type's method, `T.operator *` for the method
-    /// `T$operator$multiply$k` of an operator definition (milestone 4 design 7.10), `f` for the host
-    /// bridge `f$host` of the exported function `f` (design 8.3), and otherwise the function the method compiles.
-    private static String functionNameOf(String methodName) {
-        if (isInitializerMethod(methodName)) {
-            return INITIALIZER_FUNCTION_NAME;
+    /// Returns how a frame names the function of the method `methodName`: `update.<lambda>` for the method
+    /// `update$lambda$1` of a lambda, a `.<lambda>` per level of nesting (milestone 6 design 8), after how it names
+    /// the lambda's enclosing function's method.
+    static String functionNameOf(String methodName) {
+        var method = methodName;
+        var lambdas = 0;
+        for (var infix = lambdaInfixOf(method); infix >= 0; infix = lambdaInfixOf(method)) {
+            method = method.substring(0, infix);
+            lambdas++;
         }
-        if (methodName.equals(SNIPPET_METHOD_NAME)) {
-            return SNIPPET_NAME;
+        var name = new StringBuilder(namedFunctionOf(method));
+        for (var level = 0; level < lambdas; level++) {
+            name.append('.').append(FunctionIdentity.LAMBDA_NAME);
+        }
+        return name.toString();
+    }
+
+    /// Returns where the last `$lambda$` that a lambda's ordinal follows starts in `method`, or -1 if `method`
+    /// does not end with one.
+    private static int lambdaInfixOf(String method) {
+        var infix = method.lastIndexOf(LAMBDA_METHOD_INFIX);
+        var ordinal = infix + LAMBDA_METHOD_INFIX.length();
+        if (infix < 0 || ordinal == method.length()) {
+            return -1;
+        }
+        for (var index = ordinal; index < method.length(); index++) {
+            if (!Character.isDigit(method.charAt(index))) {
+                return -1;
+            }
+        }
+        return infix;
+    }
+
+    /// Returns how a frame names the function of the method `methodName`, which is not a lambda's: the module
+    /// initialiser for its methods, a snippet for its method, `on e` for a handler of the event `e`, `T.m` for
+    /// the method `T$m` of a type's method, `T.operator *` for the method `T$operator$multiply$k` of an
+    /// operator definition (milestone 4 design 7.10), `f` for the host bridge `f$host` of the exported function
+    /// `f` (design 8.3), and otherwise the function the method compiles.
+    private static String namedFunctionOf(String methodName) {
+        var generated = generatedFunctionOf(methodName);
+        if (generated != null) {
+            return generated;
         }
         var functionMethod = methodName.endsWith(HOST_BRIDGE_SUFFIX) ? functionOfBridge(methodName) : methodName;
         var separator = functionMethod.indexOf(TYPE_SEPARATOR);
@@ -135,6 +192,26 @@ public final class ScriptStacks {
         }
         var member = OverloadableOperator.displayNameOf(functionMethod.substring(separator + 1));
         return functionMethod.substring(0, separator) + "." + member.replace(TYPE_SEPARATOR, '.');
+    }
+
+    /// Returns how a frame names the function of the method `methodName` if the compiler names it: the module
+    /// initialiser for its methods, a snippet for its method, `on e` for a handler of the event `e`; `null` for
+    /// any other method.
+    private static @Nullable String generatedFunctionOf(String methodName) {
+        if (isInitializerMethod(methodName)) {
+            return INITIALIZER_FUNCTION_NAME;
+        }
+        if (methodName.equals(SNIPPET_METHOD_NAME)) {
+            return SNIPPET_NAME;
+        }
+        return methodName.startsWith(HANDLER_METHOD_PREFIX) ? handlerNameOf(methodName) : null;
+    }
+
+    /// Returns how a frame names the declared handler whose method is `methodName`, `on$player$enteredArea$2`:
+    /// `on player.enteredArea`, its ordinal dropped (milestone 6 design 9.2).
+    static String handlerNameOf(String methodName) {
+        var path = methodName.substring(HANDLER_METHOD_PREFIX.length(), methodName.lastIndexOf(TYPE_SEPARATOR));
+        return HANDLER_NAME_PREFIX + path.replace(TYPE_SEPARATOR, '.');
     }
 
     /// Returns whether `methodName` names a method of the module initialiser: `$initialize`, the parts

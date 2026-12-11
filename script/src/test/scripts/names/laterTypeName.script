@@ -3,3 +3,7 @@
     let l: List = 1; // expect error E0277: 'List' takes one type argument, found 0
     let v: vec2 = 1; // expect error E0210: expected a value of type 'vec2', found 'i32'
 }
+// The types of later milestones are reserved names.
+{
+    let c: Coroutine = 1; // expect error E0237: 'Coroutine' is a built-in name that is not supported yet
+}

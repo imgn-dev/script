@@ -1,0 +1,65 @@
+// A function type that a type of its own recursive group holds takes the full slots of that type's values, as any
+// other function type: at most 253. A Block of 64 values, three quads of 16 and three vec4 are 124 values.
+struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+
+// A field of its own struct, behind an Option (two values): 126 values, so two nodes and an i32 need 253 slots.
+struct Node {
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    combine: Option<fn(Node, Node, i32) -> f32>,
+}
+
+// Two structs holding each other, one by value and one through a function: a body has 125 values.
+struct Holder { apply: fn(Body, Body, i32, i32, i32) -> f32 }
+struct Body { block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4, holder: Holder }
+
+// A variant of its own enum: a tag, 124 values and a function value make 126.
+enum Tree {
+    Leaf(Block, Quad, Quad, Quad, vec4, vec4, vec4),
+    Branch(fn(Tree, Tree, i32) -> f32),
+}
+
+// Behind a collection, which is one value: a listed has 125 values.
+struct Listed {
+    block: Block, q0: Quad, q1: Quad, q2: Quad, v0: vec4, v1: vec4, v2: vec4,
+    handlers: List<fn(Listed, Listed, i32, i32, i32) -> f32>,
+}
+
+fn total(x: Block, n: i32) -> f32 {
+    return x.a.a.x + x.d.d.w + f32(n);
+}
+let v = vec4(1.0, 2.0, 3.0, 4.0);
+let q = Quad { a: v, b: v, c: v, d: v };
+let k = Block { a: q, b: q, c: q, d: q };
+{
+    let node = Node {
+        block: k, q0: q, q1: q, q2: q, v0: v, v1: v, v2: v,
+        combine: Some(fn(a: Node, b: Node, n: i32) => total(a.block, n) + b.v2.w),
+    };
+    if let Some(f) = node.combine {
+        print(f(node, node, 10)); // expect: 19.0
+    }
+}
+{
+    let holder = Holder { apply: fn(a: Body, b: Body, n: i32, m: i32, o: i32) => total(b.block, n + m + o) };
+    let body = Body { block: k, q0: q, q1: q, q2: q, v0: v, v1: v, v2: v, holder: holder };
+    print(body.holder.apply(body, body, 1, 2, 3)); // expect: 11.0
+}
+{
+    let leaf = Tree.Leaf(k, q, q, q, v, v, v);
+    let branch = Tree.Branch(fn(a: Tree, b: Tree, n: i32) => match a {
+        Tree.Leaf(x, _, _, _, _, _, _) => total(x, n),
+        Tree.Branch(_) => 0.0,
+    });
+    match branch {
+        Tree.Branch(f) => print(f(leaf, leaf, 2)), // expect: 7.0
+        Tree.Leaf(_, _, _, _, _, _, _) => print("leaf"),
+    }
+}
+{
+    let listed = Listed {
+        block: k, q0: q, q1: q, q2: q, v0: v, v1: v, v2: v,
+        handlers: [fn(a: Listed, b: Listed, n: i32, m: i32, o: i32) => total(a.block, n * m * o)],
+    };
+    print(listed.handlers[0](listed, listed, 1, 2, 3)); // expect: 11.0
+}

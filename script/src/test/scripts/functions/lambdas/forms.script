@@ -1,0 +1,27 @@
+// Each form of a lambda (milestone 6 design 1.2): an expression body, a block body, written and inferred
+// parameter types, a written result, no result, and a lambda called where it is written.
+fn apply(f: fn(i32) -> i32, x: i32) -> i32 {
+    return f(x);
+}
+{
+    let double = fn(x: i32) => x * 2;
+    print(double(4)); // expect: 8
+    let isBig: fn(i32) -> bool = fn(x) => x > 10;
+    print(isBig(11)); // expect: true
+    let report = fn(name: string, hp: i32) {
+        print("${name}: ${hp}");
+    };
+    report("orc", 3); // expect: orc: 3
+    let clamp = fn(x: i32) -> i32 {
+        if x > 5 {
+            return 5;
+        }
+        return x;
+    };
+    print(clamp(9)); // expect: 5
+    print(apply(fn(x) => x + 1, 1)); // expect: 2
+    print((fn(x: i32) => x * 3)(3)); // expect: 9
+    let k = 10;
+    let add = fn(x: i32) => x + k;
+    print(add(1)); // expect: 11
+}

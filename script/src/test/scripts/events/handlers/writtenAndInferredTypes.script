@@ -1,0 +1,28 @@
+// A declared handler takes its event's parameters: each type may be written, and must then be the event's, or left
+// out, taken from the event.
+on entityHit(target, damage: i32) {
+    print("${target.name()} takes ${damage}");
+}
+on entityHit(target: Creature, damage) {
+    target.hp -= damage;
+    print("${target.name()} has ${target.hp} left");
+}
+on tick(dt) {
+    print("tick ${dt * 2.0}");
+}
+on moved(position: vec3) {
+    print("moved to ${position.x}, ${position.y}, ${position.z}");
+}
+on named(name) {
+    print("named ${name}");
+}
+// snippet: void
+events.entityHit.raise(new Creature("orc"), 3);
+// expect: orc takes 3
+// expect: orc has 7 left
+events.tick.raise(0.25);
+// expect: tick 0.5
+events.moved.raise(vec3(1.0, 2.0, 3.0));
+// expect: moved to 1.0, 2.0, 3.0
+events.named.raise("Aria");
+// expect: named Aria

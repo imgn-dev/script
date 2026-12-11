@@ -10,31 +10,57 @@ import static java.lang.constant.ConstantDescs.CD_float;
 import static java.lang.constant.ConstantDescs.CD_int;
 import static java.lang.constant.ConstantDescs.CD_long;
 import static java.lang.constant.ConstantDescs.CD_void;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import be.imgn.script.CallbackFixtures;
+import be.imgn.script.Diagnostic;
+import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.codegen.AdapterEmitter;
+import be.imgn.script.internal.codegen.EventBridgeEmitter;
+import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.java.DeclarationOptions;
+import be.imgn.script.internal.java.DeclaredClass;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructDeclaration;
+import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
+import be.imgn.script.internal.semantics.CallbackInterfaces;
+import be.imgn.script.internal.semantics.CallbackInterfaces.Mapping;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.TypeFixtures;
+import be.imgn.script.internal.vm.EngineDefinitions;
+import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.testsuite.ScriptField;
 import be.imgn.script.testsuite.fixtures.Escapes;
 import be.imgn.script.testsuite.fixtures.Hero;
+import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.MethodRefEntry;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.DynamicCallSiteDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -136,6 +162,119 @@ class SandboxAuditTest {
                 .pop());
         assertAccepted(code -> code.aconst_null()
                 .invokestatic(storage, "release", MethodTypeDesc.of(storage, storage))
+                .pop());
+    }
+
+    /// The runtime's own members of function values and of the arena are not for generated code (milestone 6
+    /// design 12): a class taking a slot's immortal value, reading a value's slot, resetting its holders or
+    /// reading the arena is rejected, while the listed members are accepted.
+    @Test
+    void rejectsTheRuntimesOwnMembersOfFunctionValuesAndTheArena() {
+        var value = CompilerRuntime.FUNCTION_VALUE;
+        var slot = CompilerRuntime.FUNCTION_SLOT;
+        var pinStack = CompilerRuntime.PIN_STACK;
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(slot, "immortalValue", MethodTypeDesc.of(value))
+                .pop());
+        assertRejected(code ->
+                code.aconst_null().iconst_1().invokevirtual(value, "resetHolders", MethodTypeDesc.of(CD_void, CD_int)));
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(value, "slot", MethodTypeDesc.of(slot))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(pinStack, "arenaTop", MethodTypeDesc.of(CD_int))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .iconst_0()
+                .invokevirtual(pinStack, "entryAt", MethodTypeDesc.of(describe(Counted.class), CD_int))
+                .pop());
+        assertAccepted(code -> code.aconst_null()
+                .invokevirtual(slot, "newValue", MethodTypeDesc.of(value))
+                .invokestatic(value, "release", MethodTypeDesc.of(value, value))
+                .pop());
+        assertAccepted(code -> code.aconst_null()
+                .aconst_null()
+                .invokevirtual(pinStack, "pushScoped", MethodTypeDesc.of(value, slot))
+                .pop());
+    }
+
+    /// The members a lambda's creation and its method use (milestone 6 design 2.1, 12) are accepted: the
+    /// `init` writes of a new value's captures, the accessors of its captures, and the reference capture's
+    /// `checkcast` to a runtime class.
+    @Test
+    void acceptsTheMembersOfLambdas() {
+        var value = CompilerRuntime.FUNCTION_VALUE;
+        var storage = CompilerRuntime.COLUMN_STORAGE;
+        assertAccepted(code -> code.aconst_null()
+                .iconst_0()
+                .iconst_1()
+                .invokevirtual(value, "initInt", MethodTypeDesc.of(CD_void, CD_int, CD_int))
+                .aconst_null()
+                .iconst_0()
+                .fconst_1()
+                .invokevirtual(value, "initFloat", MethodTypeDesc.of(CD_void, CD_int, CD_float))
+                .aconst_null()
+                .iconst_0()
+                .aconst_null()
+                .invokevirtual(value, "initReference", MethodTypeDesc.of(CD_void, CD_int, CD_Object)));
+        assertAccepted(code -> code.aconst_null()
+                .iconst_0()
+                .invokevirtual(value, "intCapture", MethodTypeDesc.of(CD_int, CD_int))
+                .pop()
+                .aconst_null()
+                .iconst_0()
+                .invokevirtual(value, "floatCapture", MethodTypeDesc.of(CD_float, CD_int))
+                .pop()
+                .aconst_null()
+                .iconst_0()
+                .invokevirtual(value, "referenceCapture", MethodTypeDesc.of(CD_Object, CD_int))
+                .checkcast(storage)
+                .pop());
+    }
+
+    /// A call through a function value is `invokeExact` of the value's target with a descriptor whose first
+    /// parameter is `FunctionValue` (milestone 6 design 12); any other descriptor, any other way to obtain or
+    /// call a method handle, and another opcode are rejected.
+    @Test
+    void acceptsOnlyTheCallsThroughFunctionValuesOfMethodHandles() {
+        var value = CompilerRuntime.FUNCTION_VALUE;
+        var handle = ConstantDescs.CD_MethodHandle;
+        assertAccepted(code -> code.aconst_null()
+                .dup()
+                .invokevirtual(value, "target", MethodTypeDesc.of(handle))
+                .swap()
+                .iconst_1()
+                .invokevirtual(handle, "invokeExact", MethodTypeDesc.of(CD_int, value, CD_int))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .iconst_1()
+                .invokevirtual(handle, "invokeExact", MethodTypeDesc.of(CD_int, CD_int))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .aconst_null()
+                .invokevirtual(handle, "invokeExact", MethodTypeDesc.of(CD_Object, CD_Object))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .aconst_null()
+                .iconst_1()
+                .invokevirtual(handle, "invoke", MethodTypeDesc.of(CD_int, value, CD_int))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .aconst_null()
+                .iconst_1()
+                .invokestatic(handle, "invokeExact", MethodTypeDesc.of(CD_int, value, CD_int))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(handle, "type", MethodTypeDesc.of(ConstantDescs.CD_MethodType))
+                .pop());
+        assertRejected(code -> code.ldc(MethodHandleDesc.ofMethod(
+                        DirectMethodHandleDesc.Kind.STATIC,
+                        ClassDesc.of("java.lang.Runtime"),
+                        "getRuntime",
+                        MethodTypeDesc.of(ClassDesc.of("java.lang.Runtime"))))
+                .pop());
+        assertRejected(code -> code.invokestatic(
+                        ConstantDescs.CD_MethodHandles, "lookup", MethodTypeDesc.of(CD_MethodHandles_Lookup))
                 .pop());
     }
 
@@ -684,6 +823,72 @@ class SandboxAuditTest {
         assertAccepted(code -> code.aconst_null().invokevirtual(storage, "checkNotLent", MethodTypeDesc.of(CD_void)));
     }
 
+    /// The class of an adapter unit (milestone 6 design 5.2) passes the audit with its engine's class table: the
+    /// adapters of an interface of scalars and of one taking and returning a struct record; without the table, the
+    /// adapter that names the record does not.
+    @Test
+    void acceptsTheAdapterUnitsOfItsEngine() {
+        var javaClasses = JavaClasses.of(
+                List.of(
+                        new DeclarationOptions.Builder(CallbackFixtures.IntCheck.class).build(),
+                        new DeclarationOptions.Builder(CallbackFixtures.PositionShift.class).build()),
+                List.of(new StructDeclaration(CallbackFixtures.Spot.class, StructDeclaration.Kind.STRUCT, "Spot")));
+        var adapters = new ArrayList<byte[]>();
+        for (var declaredClass : javaClasses.declaredClasses()) {
+            var mapped = (Mapping.Mapped) requireNonNull(CallbackInterfaces.mappingOf(declaredClass, javaClasses));
+            adapters.add(AdapterEmitter.emit(
+                    ModuleClassEmitter.SCRIPT_PACKAGE + ".$adapter", mapped.method(), mapped.type(), javaClasses));
+        }
+
+        assertThat(adapters).hasSize(2);
+        for (var adapter : adapters) {
+            assertThat(SandboxAudit.violations(adapter, javaClasses)).isEmpty();
+        }
+        assertThat(adapters)
+                .anySatisfy(
+                        adapter -> assertThat(SandboxAudit.violations(adapter)).isNotEmpty());
+    }
+
+    /// No conversion hands Java a function that takes a class the engine does not declare (milestone 6 design
+    /// 5.1): not as `java.util.function.Function`, seen after erasure, whose method takes an `Object`, and not as
+    /// an interface whose method takes a record the engine does not declare. Both are E0292.
+    @Test
+    void rejectsConversionsToInterfacesOfUndeclaredClasses() {
+        var takers = new DeclarationOptions.Builder(Takers.class);
+        takers.allowErasedParameters();
+        var declarations = List.of(
+                new DeclarationOptions.Builder(Function.class).build(),
+                new DeclarationOptions.Builder(CallbackFixtures.PositionVisitor.class).build(),
+                takers.build());
+        var definitions = new EngineDefinitions.Builder();
+        List.of(
+                        new DeclaredClass(Function.class, "Function"),
+                        new DeclaredClass(CallbackFixtures.PositionVisitor.class, "PositionVisitor"),
+                        new DeclaredClass(Takers.class, "Takers"))
+                .forEach(definitions::declareClass);
+        var globals = new GlobalState(definitions.build(JavaClasses.of(declarations))).scope();
+        var text = """
+                fn same(x: i32) -> i32 { return x; }
+                fn see() {}
+                Takers.takeFunction(same);
+                Takers.takeVisitor(see);
+                """;
+
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+
+        assertThat(result.diagnostics())
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(
+                        tuple(
+                                "E0292",
+                                "a function of type 'fn(i32) -> i32' cannot be passed as 'Function': its method takes"
+                                        + " 'Object', which the engine does not declare"),
+                        tuple(
+                                "E0292",
+                                "a function of type 'fn()' cannot be passed as 'PositionVisitor': its method takes"
+                                        + " 'Spot', which the engine does not declare"));
+    }
+
     /// Every class the compiler emits passes the analysis: here a module whose sum type holds a list.
     @Test
     void acceptsTheClassesOfAModuleWithCollectionTypes() {
@@ -714,6 +919,63 @@ class SandboxAuditTest {
         assertAccepted(code -> code.ldc("d6").invokedynamic(callSite).pop());
     }
 
+    /// A module's class never names another module's class (milestone 6 design 6.7): it reaches another module only
+    /// through linkage, so a call, a field or a class constant of another module's class is rejected.
+    @Test
+    void rejectsReferencesToAnotherModulesClass() {
+        var other = ClassDesc.of(ModuleClassEmitter.classNameOf("combat"));
+
+        assertRejected(code ->
+                code.invokestatic(other, "hit", MethodTypeDesc.of(CD_int)).pop());
+        assertRejected(code -> code.getstatic(other, "state", CD_int).pop());
+        assertRejected(code -> code.ldc(other).pop());
+    }
+
+    /// A call of another module's function (milestone 6 design 6.6): an `invokedynamic` through `Linkage.callSite`,
+    /// named after the script call, with a linkage index.
+    @Test
+    void acceptsAScriptCallLinkedThroughTheCallSiteBootstrap() {
+        var bootstrap = MethodHandleDesc.ofMethod(
+                DirectMethodHandleDesc.Kind.STATIC,
+                CompilerRuntime.LINKAGE,
+                CompilerRuntime.LINKAGE_CALL_SITE.name(),
+                CompilerRuntime.LINKAGE_CALL_SITE.type());
+        var name = CompilerRuntime.SCRIPT_CALL_PREFIX + "combat$hit";
+        var callSite = DynamicCallSiteDesc.of(bootstrap, name, MethodTypeDesc.of(CD_int, CD_int), 0);
+
+        assertAccepted(code -> code.iconst_1().invokedynamic(callSite).pop());
+    }
+
+    /// The classes of a module that imports another, calls its functions, takes them as values and reads its
+    /// variables pass the audit, and none of them names the other module's class.
+    @Test
+    void acceptsTheClassesOfAnImporterWhichNameNoOtherModule() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.load(Source.of("combat.script", """
+                        export struct Hit { damage: i32 }
+                        export var hits: List<Hit> = [];
+                        export fn hit(damage: i32) -> Hit { return Hit { damage: damage }; }
+                        export const picked: fn(i32) -> Hit = hit;
+                        """));
+        var globals = ApiAccess.factory().runtimeOf(vm).globals();
+        var compiled = Compiler.compile(Source.of("game.script", """
+                        import combat;
+                        let taken = combat.hit;
+                        print(combat.hit(1).damage + taken(2).damage + combat.picked(3).damage + combat.hits.length);
+                        """), "game", globals.scope());
+
+        assertThat(compiled.diagnostics()).extracting(Diagnostic::message).isEmpty();
+        var combatClass = ModuleClassEmitter.classNameOf("combat").replace('.', '/');
+        for (var unit : compiled.classes()) {
+            assertThat(SandboxAudit.violations(
+                            unit.classBytes(), globals.scope().javaClasses()))
+                    .isEmpty();
+            assertThat(ClassFile.of().parse(unit.classBytes()).constantPool())
+                    .noneMatch(entry -> entry instanceof ClassEntry classEntry
+                            && classEntry.asInternalName().equals(combatClass));
+        }
+    }
+
     @Test
     void acceptsEveryListedMemberOnItsOwn() {
         for (var member : CompilerRuntime.members()) {
@@ -723,6 +985,109 @@ class SandboxAuditTest {
                 assertAccepted(code -> code.invokevirtual(member.owner(), member.name(), member.type()));
             }
         }
+    }
+
+    /// The members of the event registry are the event bridge unit's only (milestone 6 design 9.5): a module's
+    /// code may call none of them.
+    @Test
+    void acceptsTheEventBridgeMembersInTheEventBridgeUnitOnly() {
+        for (var member : CompilerRuntime.eventBridgeMembers()) {
+            Consumer<CodeBuilder> call = code -> {
+                if (member.kind() == CompilerRuntime.MemberKind.STATIC_METHOD) {
+                    code.invokestatic(member.owner(), member.name(), member.type());
+                } else {
+                    code.invokevirtual(member.owner(), member.name(), member.type());
+                }
+            };
+            assertThat(SandboxAudit.violations(probeClass(call)))
+                    .as(member.toString())
+                    .isNotEmpty();
+            assertThat(SandboxAudit.eventBridgeViolations(probeClass(call), MEMBERS))
+                    .as(member.toString())
+                    .isEmpty();
+        }
+    }
+
+    /// The event bridge unit's handlers catch a `ScriptTrap` only (milestone 6 design 9.5), which no module's
+    /// code may name.
+    @Test
+    void acceptsAScriptTrapHandlerInTheEventBridgeUnitOnly() {
+        Consumer<CodeBuilder> trapHandler = code -> catching(code, CompilerRuntime.SCRIPT_TRAP);
+
+        assertThat(SandboxAudit.eventBridgeViolations(probeClass(trapHandler), MEMBERS))
+                .isEmpty();
+        assertThat(SandboxAudit.violations(probeClass(trapHandler), MEMBERS)).isNotEmpty();
+    }
+
+    @Test
+    void rejectsAnyOtherHandlerInTheEventBridgeUnit() {
+        assertThat(SandboxAudit.eventBridgeViolations(
+                        probeClass(code -> catching(code, ClassDesc.of("java.lang.RuntimeException"))), MEMBERS))
+                .contains("exception handler not allowed in the event bridge unit: it catches"
+                        + " java/lang/RuntimeException");
+        assertThat(SandboxAudit.eventBridgeViolations(probeClass(code -> catching(code, null)), MEMBERS))
+                .isNotEmpty();
+        assertThat(SandboxAudit.eventBridgeViolations(
+                        probeClass(code -> overflowHandler(code, CodeBuilder::athrow)), MEMBERS))
+                .isNotEmpty();
+    }
+
+    /// A module's code subscribes through its installation's subscriber and cancels through a handle (milestone 6
+    /// design 9.3, 12): both members are allowed in any generated class, and neither is the bridge unit's.
+    @Test
+    void acceptsSubscribingAndCancellingInAModulesCode() {
+        for (var member : List.of(CompilerRuntime.EVENT_SUBSCRIBER_SUBSCRIBE, CompilerRuntime.SUBSCRIPTION_CANCEL)) {
+            Consumer<CodeBuilder> call = code -> code.invokevirtual(member.owner(), member.name(), member.type());
+
+            assertThat(SandboxAudit.violations(probeClass(call)))
+                    .as(member.toString())
+                    .isEmpty();
+            assertThat(CompilerRuntime.eventBridgeMembers()).doesNotContain(member);
+        }
+    }
+
+    /// The event bridge mode of the audit is the engine's own bridge unit's (milestone 6 design 9.5, 12): no class
+    /// of the engine but the bridge compiler audits in it, so a script module's classes are always audited as any
+    /// generated class.
+    @Test
+    void onlyTheEventBridgeCompilerAuditsInTheEventBridgeMode() throws IOException, URISyntaxException {
+        var classes = Path.of(SandboxAudit.class
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI());
+        var audit = describe(SandboxAudit.class);
+        var callers = new TreeSet<String>();
+        try (var files = Files.walk(classes)) {
+            for (var file :
+                    files.filter(path -> path.toString().endsWith(".class")).toList()) {
+                var model = ClassFile.of().parse(Files.readAllBytes(file));
+                for (var entry : model.constantPool()) {
+                    if (entry instanceof MethodRefEntry method
+                            && method.owner().asSymbol().equals(audit)
+                            && method.name().equalsString("eventBridgeViolations")) {
+                        callers.add(model.thisClass().asInternalName());
+                    }
+                }
+            }
+        }
+
+        assertThat(callers).containsExactly(EventBridgeCompiler.class.getName().replace('.', '/'));
+    }
+
+    /// The event bridge unit generated for events of every kind of parameter passes its own audit, and not a
+    /// module's (milestone 6 design 9.5).
+    @Test
+    void acceptsTheGeneratedEventBridgeUnit() {
+        var events = List.of(
+                HostEvents.signatureOf("tick", List.of(ScriptType.F32), MEMBERS),
+                HostEvents.signatureOf(
+                        "player.named", List.of(ScriptType.STRING, ScriptType.BOOL, ScriptType.I32), MEMBERS),
+                HostEvents.signatureOf("touched", List.of(ScriptType.of(MemberFixtures.Box.class)), MEMBERS));
+        var bytes = EventBridgeEmitter.emit("script.$events", events, MEMBERS);
+
+        assertThat(SandboxAudit.eventBridgeViolations(bytes, MEMBERS)).isEmpty();
+        assertThat(SandboxAudit.violations(bytes, MEMBERS)).isNotEmpty();
     }
 
     @Test
@@ -1131,6 +1496,19 @@ class SandboxAuditTest {
 
     private static ClassDesc describe(Class<?> type) {
         return type.describeConstable().orElseThrow();
+    }
+
+    /// A declared class whose methods take interfaces no script function converts to: `Function`, after erasure,
+    /// and `PositionVisitor` without its record.
+    public static final class Takers {
+
+        private Takers() {}
+
+        /// Does nothing with `function`.
+        public static void takeFunction(Function<String, String> function) {}
+
+        /// Does nothing with `visitor`.
+        public static void takeVisitor(CallbackFixtures.PositionVisitor visitor) {}
     }
 
     /// A declared class whose static field holds an array of the host.

@@ -7,12 +7,13 @@ import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
-import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.SubscriptionType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -93,9 +94,13 @@ final class VariableEmitter {
         }
     }
 
+    /// Pushes the value of a module variable: from the module's own cell, or from the cell of the module that
+    /// exports it (milestone 6 design 6.6), whose constant is named after that module too.
     void emitRead(BoundExpression.ModuleVariableRead read) {
         var variable = read.variable();
-        emitCellRead(moduleVariableRequest(variable), variable.name(), variable.type());
+        var module = variable.importedFrom();
+        var constantName = module == null ? variable.name() : module + SCALAR_PATH_SEPARATOR + variable.name();
+        emitCellRead(moduleVariableRequest(variable), constantName, variable.type());
     }
 
     void emitRead(BoundExpression.GlobalVariableRead read) {
@@ -189,7 +194,13 @@ final class VariableEmitter {
         }
     }
 
+    /// Returns the request of the cell of `variable`: the module's own, or that of the module that exports it,
+    /// which this module only reads.
     private static LinkageRequest moduleVariableRequest(ModuleVariableSymbol variable) {
+        var module = variable.importedFrom();
+        if (module != null) {
+            return new LinkageRequest.ImportedVariable(module, variable.name(), variable.type());
+        }
         return new LinkageRequest.ModuleVariable(variable.name(), variable.type());
     }
 
@@ -219,13 +230,14 @@ final class VariableEmitter {
         return valueClass.equals(ConstantDescs.CD_Object) ? null : valueClass;
     }
 
-    /// Returns whether a variable of `type` lives in a `ReferenceCell`: a Java reference, or a collection's storage
-    /// (milestone 5 design 2.2).
+    /// Returns whether a variable of `type` lives in a `ReferenceCell`: a Java reference, a counted object
+    /// (milestone 5 design 2.2) or a subscription (milestone 6 design 9.3).
     private static boolean isReference(Type type) {
         return type instanceof JavaClassType
                 || type instanceof NullableType
                 || type instanceof OpaqueType
-                || type instanceof CollectionType;
+                || type instanceof CountedType
+                || type instanceof SubscriptionType;
     }
 
     private static IllegalStateException notLowered(BoundStatement statement) {

@@ -1,0 +1,16 @@
+// A published variable is read by its path in another module and in a snippet, and changed only by its module.
+// module: waves
+export global var waveNumber = 1;
+export fn nextWave() {
+    waveNumber += 1;
+}
+
+// module: ui
+import waves;
+print(waveNumber); // expect: 1
+waves.nextWave();
+print(waveNumber); // expect: 2
+
+// snippet: i32
+waveNumber * 10
+// expect: 20

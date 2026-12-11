@@ -1,0 +1,15 @@
+// An exported struct behaves in its own module as a private one: construction, fields, methods and matching.
+export struct Hit {
+    damage: i32,
+    critical: bool = false,
+
+    fn doubled(self) -> Hit { return Hit { damage: self.damage * 2, critical: self.critical }; }
+}
+
+var last = Hit { damage: 3 };
+last.damage += 1;
+print(last.doubled().damage); // expect: 8
+match last {
+    Hit { damage, critical: false } => print("plain ${damage}"), // expect: plain 4
+    Hit { critical: true, .. } => print("critical"),
+}

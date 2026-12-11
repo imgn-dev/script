@@ -3,7 +3,9 @@ package be.imgn.script.internal.codegen;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.support.VectorMath;
 import be.imgn.script.internal.semantics.MemberFixtures;
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -346,15 +349,69 @@ class NoAllocationTest {
         assertThat(allocations).isEmpty();
     }
 
+    /// The function code of milestone 6 (design 2.2): inlined, direct and scoped lambdas, named and capture-free
+    /// values, calls through values, the sorts, the searches and `removeWhere`, calls of another module's
+    /// functions and raises hold no allocation. A function value is made only by `FunctionSlot.newValue`, which
+    /// only the two functions that store capturing lambdas call: `store`, and `subscribeAll`, whose lambdas
+    /// `subscribe` keeps; the capturing lambdas `lambdas` passes to a script call take arena objects instead.
+    @Test
+    void functionCodeAllocatesOnlyTheLambdasItStores() {
+        var vm = Engine.builder().declareEvent("struck", ScriptType.I32).build().newVm(_ -> {});
+        vm.load(Source.of("rules.script", AllocationProbe.RULES_MODULE));
+        var scope = ApiAccess.factory().runtimeOf(vm).globals().scope();
+        var result =
+                Compiler.compile(Source.of("functions.script", AllocationProbe.FUNCTIONS_MODULE), "functions", scope);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var methods = new ArrayList<String>();
+        var allocations = new ArrayList<String>();
+        var newValues = new TreeSet<String>();
+        var scopedValues = new TreeSet<String>();
+        for (var compiled : result.classes()) {
+            for (var method : ClassFile.of().parse(compiled.classBytes()).methods()) {
+                var name = method.methodName().stringValue();
+                methods.add(name);
+                allocations.addAll(allocationsIn(method));
+                if (calls(method, "newValue")) {
+                    newValues.add(name);
+                }
+                if (calls(method, "pushScoped")) {
+                    scopedValues.add(name);
+                }
+            }
+        }
+
+        assertThat(methods).contains("lambdas", "members", "modules", "subscribeAll", "store");
+        assertThat(allocations).isEmpty();
+        assertThat(newValues).containsExactly("store", "subscribeAll");
+        assertThat(scopedValues).containsExactly("lambdas");
+    }
+
+    /// Returns whether `method` calls a method named `name`.
+    private static boolean calls(MethodModel method, String name) {
+        return method.code()
+                .map(code -> code.elementStream()
+                        .anyMatch(element -> element instanceof InvokeInstruction invoke
+                                && invoke.name().equalsString(name)))
+                .orElse(false);
+    }
+
     /// Warmed-up script code allocates nothing at run time either, whether or not escape analysis removes what it
     /// could (plan refinement 9): 100,000 calls of a function of vector arithmetic, struct returns, sum type
     /// matches, `Option` returns and a mapped call on its `Ok` path allocate less than 1 KiB on the calling thread;
     /// 100,000 calls of a function of collection code (element reads and writes on lists of structs and sum types,
     /// `for var` over a list and a host array, live and snapshot loops, the loan of a pinned list, map lookups and
     /// updates by `i32`, `string` and struct keys, `get` returning `Option`s, and a `swapRemove` then an `add` at a
-    /// steady capacity) allocate less than 1 KiB too (milestone 5 design 2.5); and 100,000 records passed to Java
-    /// allocate what 100,000 records built by Java do, within 1 KiB. Measured by [AllocationProbe] in a JVM of its
-    /// own.
+    /// steady capacity) allocate less than 1 KiB too (milestone 5 design 2.5), as do 100,000 raises from Java,
+    /// then as many from a script, of an event with ten declared handlers (milestone 6 design 9.6); and 100,000
+    /// records passed to Java allocate what 100,000 records built by Java do, within 1 KiB. So do the function
+    /// code of milestone 6 (design 2.2, 4.3, 6.6 and 9.7): 100,000 calls of a function passing capturing lambdas
+    /// to a helper that calls them, calling direct lambdas, a lambda where it is written and named, capture-free
+    /// and stored function values; of a function sorting, searching and removing with `sortBy`, `sort`,
+    /// `indexWhere`, `find`, `any` and `removeWhere`, inlined and called by name, at a steady capacity; of a
+    /// function calling another module's functions; and 100,000 raises from Java of an event with ten
+    /// subscriptions, six of them capturing lambdas, each allocate less than 1 KiB. A capturing lambda that is
+    /// stored allocates its value and its capture arrays, what Java allocates for as many values of its layout,
+    /// within 1 KiB. Measured by [AllocationProbe] in a JVM of its own.
     @ParameterizedTest
     @ValueSource(strings = {"-XX:+DoEscapeAnalysis", "-XX:-DoEscapeAnalysis"})
     void warmedUpCodeAllocatesOnlyTheRecordsItPassesToJava(String escapeAnalysis, @TempDir Path directory)
@@ -366,6 +423,14 @@ class NoAllocationTest {
         assertThat(recordBytes).isGreaterThanOrEqualTo((long) AllocationProbe.MEASURED_CALLS * SMALLEST_OBJECT);
         assertThat(bytesOf(measured, AllocationProbe.CROSSING)).isBetween(recordBytes - ONE_KIB, recordBytes + ONE_KIB);
         assertThat(bytesOf(measured, AllocationProbe.COLLECTIONS)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.EVENTS)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.LAMBDAS)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.MEMBERS)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.MODULES)).isLessThan(ONE_KIB);
+        assertThat(bytesOf(measured, AllocationProbe.SUBSCRIPTIONS)).isLessThan(ONE_KIB);
+        var valueBytes = bytesOf(measured, AllocationProbe.STORED_IN_JAVA);
+        assertThat(valueBytes).isGreaterThanOrEqualTo((long) AllocationProbe.MEASURED_CALLS * 3 * SMALLEST_OBJECT);
+        assertThat(bytesOf(measured, AllocationProbe.STORED)).isBetween(valueBytes - ONE_KIB, valueBytes + ONE_KIB);
     }
 
     /// Compiles `module` and returns the allocations of its methods, whose names it adds to `methods`.
@@ -425,16 +490,11 @@ class NoAllocationTest {
         for (var line : Files.readAllLines(file)) {
             var separator = line.indexOf('=');
             var name = separator < 0 ? line : line.substring(0, separator);
-            if (List.of(
-                            AllocationProbe.STEP,
-                            AllocationProbe.CROSSING,
-                            AllocationProbe.JAVA,
-                            AllocationProbe.COLLECTIONS)
-                    .contains(name)) {
+            if (AllocationProbe.NAMES.contains(name)) {
                 measured.put(name, Long.parseLong(line.substring(separator + 1)));
             }
         }
-        assertThat(measured).as(output).hasSize(4);
+        assertThat(measured).as(output).hasSize(AllocationProbe.NAMES.size());
         return measured;
     }
 

@@ -4,9 +4,14 @@ import be.imgn.script.PrintSink;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.InstalledModule.State;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.EventSubscriber;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.JavaAdapter;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
@@ -20,6 +25,7 @@ import be.imgn.script.internal.vm.GlobalState;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,6 +49,10 @@ public final class VmRuntime {
     /// The seed of a new VM's generator (design 8.2).
     private static final long DEFAULT_SEED = 0;
 
+    /// The installation number of a unit that is no module's installation: a snippet's, which subscribes nothing
+    /// (milestone 6 design 6.8).
+    private static final long NO_INSTALLATION = 0;
+
     private final EngineState engineState;
     private final VmServices services;
     private final DeterministicRandom random;
@@ -55,6 +65,19 @@ public final class VmRuntime {
     private final VmSnippets snippets;
     private final GlobalBridgeCompiler globalBridges;
     private final HostArrayBindings hostArrays;
+    private final VmEvents events;
+
+    /// How many installations of modules began in the VM: the sequence number of the last one, which orders its
+    /// handlers among the others (milestone 6 design 9.5).
+    private long installations;
+
+    /// The VM's converter of function values to each host functional interface its units convert to (milestone 6
+    /// design 5.2), by interface. Looked up only, never iterated.
+    private final Map<Class<?>, JavaAdapter> javaAdapters = new HashMap<>();
+
+    /// The VM's installation constant of each published function's path a unit took as a value, by path
+    /// (milestone 6 design 2.1). Looked up only, never iterated.
+    private final Map<String, FunctionValue> pathValues = new HashMap<>();
 
     public VmRuntime(EngineState engineState, PrintSink printSink) {
         this(
@@ -78,12 +101,15 @@ public final class VmRuntime {
         this.random = new DeterministicRandom(DEFAULT_SEED);
         this.registers = new ReturnRegisters();
         this.hostArrays = new HostArrayBindings(engineState.definitions());
-        this.entryState = new HostEntryState(registers, new PinStack(), this::countRoots);
+        // The arena of a VM whose code calls the borrow checker never reuses an object and poisons popped ones.
+        var pinStack = new PinStack(engineState.compilerSettings().borrowChecks());
+        this.entryState = new HostEntryState(registers, pinStack, this::countRoots);
         this.unitDefiner = unitDefiner;
         this.dependantRegistrar = dependantRegistrar;
         this.globals = new GlobalState(engineState.definitions());
         this.snippets = new VmSnippets(engineState, globals, entryState, this::defineUnit);
         this.globalBridges = new GlobalBridgeCompiler(engineState.javaClasses());
+        this.events = new VmEvents(engineState, entryState);
     }
 
     /// Returns the state this VM shares with the other VMs of its engine.
@@ -105,6 +131,11 @@ public final class VmRuntime {
     /// Returns the VM's host arrays (milestone 5 design 6), created with the VM, one per host array of its engine.
     public HostArrayBindings hostArrays() {
         return hostArrays;
+    }
+
+    /// Returns the VM's events (milestone 6 design 9): its registries, its raises and its trap policy.
+    public VmEvents events() {
+        return events;
     }
 
     /// Returns the VM's random generator, which scripts and the host's `VmRandom` share (design 8.3).
@@ -155,29 +186,43 @@ public final class VmRuntime {
     /// Installs a compiled module and runs its initialiser (design 2.5). Installation is all or nothing
     /// (`docs/design/05-02-generated-code-and-vm-state.md` 5.2): the module counts as installed only once its
     /// initialiser has returned, so after a trap, or any other throwable, the same name can be installed again.
+    /// Its interface is added to the VM's definitions then, for importers to compile against (milestone 6
+    /// design 6.4).
     ///
     /// @throws IllegalStateException if a module of the same name is installed or being installed
-    /// @throws be.imgn.script.DefinitionsChangedException if a global definition the module depends on
-    ///     changed since it was compiled (design 7.3)
+    /// @throws be.imgn.script.DefinitionsChangedException if a global definition the module depends on changed
+    ///     since it was compiled (design 7.3), a module it imports or links is not installed, or a
+    ///     definition of another module it uses changed its interface fingerprint (milestone 6 design 6.5)
     /// @throws be.imgn.script.ScriptTrap if the initialiser traps
     public void install(CompilationResult compiled) {
         if (compiled.hasErrors()) {
             throw new IllegalArgumentException("cannot install a module that has errors: " + compiled.moduleName());
         }
+        var moduleInterface = Objects.requireNonNull(compiled.moduleInterface(), "moduleInterface");
         var moduleName = compiled.moduleName();
         requireNameIsFree(moduleName);
+        globals.validateInterfaces(compiled.linkedModules(), compiled.interfaceUses());
         var dependencies = compiled.dependencies();
         globals.validate(dependencies, "module");
+        var publications = compiled.publications();
+        globals.validatePublications(moduleName, publications);
+        globals.validatePublicationUses(compiled.publicationUses());
         // Creating the cells, defining the unit and creating the call sites of its exported functions run no script or
         // host code and change no VM state, so if they fail (a JVM error, such as a stack overflow when a host function
         // loads a module deep in a recursion), there is nothing to undo.
-        var linkageTable = resolveLinkage(compiled.linkage());
-        var loader = unitDefiner.define(compiled, linkageTable);
+        // The installation's number is taken before its linkage is resolved: its event subscribers name it as the
+        // owner of the subscriptions its code makes.
+        installations++;
+        var installation = installations;
+        var links = new ModuleLinks(moduleName);
+        var linkageTable = resolveLinkage(compiled.linkage(), links, installation);
+        var loader = defineAndLink(compiled, linkageTable, links);
         var module = new InstalledModule(
                 moduleName,
                 loader,
                 HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
                 rootCellsOf(compiled.linkage(), linkageTable),
+                links,
                 State.INSTALLING);
         // Reserving the name and registering as a dependant before the initialiser runs keep code it calls from
         // installing a module of that name, and from redefining a global the module uses incompatibly. They run inside
@@ -187,14 +232,67 @@ public final class VmRuntime {
         try {
             modulesByName.put(moduleName, module);
             dependantRegistrar.register(globals, moduleName, dependencies);
+            globals.reservePublications(moduleName, publications);
             HostEntry.runInitializer(loader, moduleName, entryState);
+            registerHandlers(moduleName, installation, compiled.linkage(), linkageTable);
             modulesByName.put(moduleName, module.withState(State.INSTALLED));
+            // The paths are defined once the initialiser has returned, so that no code reaches them before the
+            // module's variables hold their values (design 7.2).
+            globals.publish(moduleInterface, publications, new InstalledPublications(module));
+            // Importers may compile against the module only once it is installed, never while its initialiser runs.
+            // Last, so that nothing can fail after it: a failed installation never leaves its interface behind.
+            globals.addModuleInterface(moduleInterface);
             installed = true;
         } finally {
             if (!installed) {
+                // The slots go before the name, so that no installation of the same name can exist while a value
+                // of this one still calls its code.
+                events.cancelInstallation(
+                        installation, FunctionConstants.slotsOf(moduleName, compiled.linkage(), linkageTable));
+                FunctionConstants.retire(moduleName, compiled.linkage(), linkageTable);
+                releaseCells(module.rootCells());
                 globals.removeDependant(moduleName, dependencies);
+                globals.releasePublications(moduleName);
                 modulesByName.remove(moduleName);
             }
+        }
+    }
+
+    /// Registers the declared handlers among `requests`, whose resolved entries `linkageTable` holds, of the
+    /// installation `installation` of the module `moduleName`, once its initialiser has returned (milestone 6
+    /// design 9.2): each in its event's registry, in declaration order, after the handlers of the installations
+    /// that began before it.
+    private void registerHandlers(
+            String moduleName, long installation, List<LinkageRequest> requests, List<Object> linkageTable) {
+        var sequence = 0;
+        for (var index = 0; index < requests.size(); index++) {
+            if (requests.get(index) instanceof LinkageRequest.DeclaredHandler handler) {
+                var value = (FunctionValue) linkageTable.get(index);
+                events.register(handler.eventPath(), value, moduleName, installation, sequence);
+                sequence++;
+            }
+        }
+    }
+
+    /// Releases each counted reference that `cells`, those of an installation that failed, hold, and empties
+    /// them (design 2.5 rule 2), so that a value the initialiser also stored elsewhere, in another module's
+    /// variable for one, keeps exactly that holder. Counts that are dirty are left to the next recount, whose
+    /// roots no longer include the cells.
+    private void releaseCells(List<RootCell> cells) {
+        if (entryState.countsDirty()) {
+            return;
+        }
+        for (var rootCell : cells) {
+            var cell = rootCell.cell();
+            switch (cell.get()) {
+                case ColumnStorage storage -> ColumnStorage.release(storage);
+                case MapStorage storage -> MapStorage.release(storage);
+                case FunctionValue value -> FunctionValue.release(value);
+                case null, default -> {
+                    // Not a counted reference.
+                }
+            }
+            cell.set(null);
         }
     }
 
@@ -251,38 +349,141 @@ public final class VmRuntime {
         return HostCalls.callable(call);
     }
 
-    /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return registers,
-    /// a new cell for each module variable, so that a module installed in two VMs, or installed again after its
-    /// initialiser failed, has cells of its own, the VM's cell of each global variable, and of each scalar of
-    /// one of a struct type, the call site of each host function, the engine's exception mapping of each
-    /// mapped Java member (milestone 3 design 7.5), and the entries of collections ([#resolveCollectionLinkage]).
-    private List<Object> resolveLinkage(List<LinkageRequest> requests) {
+    /// Resolves the linkage list of a unit in this VM (design 2.5): the services, the generator, the return
+    /// registers, a new cell for each module variable, so that a module installed in two VMs, or installed
+    /// again after its initialiser failed, has cells of its own, the VM's cell of each global variable, and of
+    /// each scalar of one of a struct type, the call site of each host function and of each published function
+    /// (milestone 6 design 7.2), the VM's value of each published function's path, the engine's exception mapping
+    /// of each mapped Java member (milestone 3 design 7.5), the entries of collections
+    /// ([#resolveCollectionLinkage]), a new immortal value of each function of the module `moduleName` the unit
+    /// takes as a value and of each of its lambdas that captures nothing, a new slot of each of its lambdas
+    /// that captures, all linked once the unit is defined ([FunctionConstants]), the VM's converter to each host
+    /// functional interface the unit converts to (milestone 6 design 5.2, [AdapterUnits]), the VM's call site of
+    /// each event it raises and, for the installation `installation` of a module, its subscriber of each event it
+    /// subscribes to (milestone 6 design 9.3).
+    private List<Object> resolveLinkage(List<LinkageRequest> requests, ModuleLinks links, long installation) {
         var entries = new ArrayList<Object>();
         // Looked up only, never iterated: the shapes of this unit, by descriptor.
         var shapes = new HashMap<String, ColumnShape>();
         for (var request : requests) {
             entries.add(
                     switch (request) {
-                        case LinkageRequest.Services _ -> services;
-                        case LinkageRequest.Random _ -> random;
-                        case LinkageRequest.ReturnRegisters _ -> registers;
-                        case LinkageRequest.ModuleVariable variable -> Cells.newCell(variable.type());
-                        case LinkageRequest.GlobalVariable variable ->
-                            globals.cellOf(variable.path(), variable.signature());
-                        case LinkageRequest.GlobalScalar scalar ->
-                            globals.scalarCellOf(scalar.path(), scalar.signature(), scalar.scalar());
-                        case LinkageRequest.GlobalFunction function ->
-                            globals.callSiteOf(function.path(), function.signature());
+                        case LinkageRequest.Services _,
+                                LinkageRequest.Random _,
+                                LinkageRequest.ReturnRegisters _,
+                                LinkageRequest.JavaAdapter _ -> vmObjectOf(request);
+                        case LinkageRequest.ModuleVariable variable -> newCell(variable, links);
+                        case LinkageRequest.ImportedVariable variable ->
+                            installedLinks(variable.module()).cell(variable.name());
+                        case LinkageRequest.ImportedFunction function ->
+                            installedLinks(function.module()).callSite(function.methodName(), function.descriptor());
+                        case LinkageRequest.GlobalVariable _,
+                                LinkageRequest.GlobalScalar _,
+                                LinkageRequest.GlobalFunction _,
+                                LinkageRequest.GlobalFunctionValue _ -> globalEntryOf(request);
                         case LinkageRequest.ExceptionMapping mapping ->
                             engineState
                                     .javaClasses()
                                     .exceptionMapping(
                                             mapping.seenThrough(), mapping.memberName(), mapping.descriptor());
+                        case LinkageRequest.FunctionConstant _,
+                                LinkageRequest.LambdaConstant _,
+                                LinkageRequest.DeclaredHandler _,
+                                LinkageRequest.FunctionSlotEntry _ -> functionEntryOf(request, links);
+                        case LinkageRequest.Event event -> events.callSite(event.path());
+                        case LinkageRequest.EventSubscriber subscriber ->
+                            subscriberOf(subscriber, links.moduleName(), installation);
                         case LinkageRequest.CollectionLinkage collectionRequest ->
                             resolveCollectionLinkage(collectionRequest, shapes);
                     });
         }
         return entries;
+    }
+
+    /// Returns the subscriber `request` names, for the installation `installation` of the module `moduleName`.
+    ///
+    /// @throws IllegalStateException for a unit that is no module's installation, which the compiler never
+    ///     causes: a snippet cannot subscribe (E0309)
+    private EventSubscriber subscriberOf(LinkageRequest.EventSubscriber request, String moduleName, long installation) {
+        if (installation == NO_INSTALLATION) {
+            throw new IllegalStateException("a snippet cannot subscribe to event '" + request.path() + "'");
+        }
+        return events.subscriber(request.path(), moduleName, installation);
+    }
+
+    /// Returns the entry of `request`, that of a global definition: the VM's cell of a global variable, or of a
+    /// scalar of one of a struct type, the call site of a global function, or the value of a published
+    /// function's path.
+    private Object globalEntryOf(LinkageRequest request) {
+        return switch (request) {
+            case LinkageRequest.GlobalVariable variable -> globals.cellOf(variable.path(), variable.signature());
+            case LinkageRequest.GlobalScalar scalar ->
+                globals.scalarCellOf(scalar.path(), scalar.signature(), scalar.scalar());
+            case LinkageRequest.GlobalFunction function -> globals.callSiteOf(function.path(), function.signature());
+            case LinkageRequest.GlobalFunctionValue value -> pathValue(value);
+            default -> throw new IllegalArgumentException("not the request of a global definition: " + request);
+        };
+    }
+
+    /// Returns the VM's installation constant of the slot of the published function's path `request` names
+    /// (milestone 6 design 1.4, 2.1): an immortal value, created the first time a unit asks for it, whose
+    /// target is the dynamic invoker of the path's call site, so that a call through it runs what the path
+    /// names then, a replacement included.
+    private FunctionValue pathValue(LinkageRequest.GlobalFunctionValue request) {
+        var path = request.path();
+        var value = pathValues.get(path);
+        if (value == null) {
+            var callSite = globals.callSiteOf(path, request.signature());
+            HostCallShapes.ensureScriptCallLinked(request.descriptor());
+            var slot = FunctionSlot.unlinked(FunctionIdentity.globalPath(path), CaptureLayout.none());
+            slot.link(MethodHandles.dropArguments(callSite.dynamicInvoker(), 0, FunctionValue.class));
+            value = slot.immortalValue();
+            pathValues.put(path, value);
+        }
+        return value;
+    }
+
+    /// Returns a new cell for the module variable `variable`, recorded in `links`.
+    private static Object newCell(LinkageRequest.ModuleVariable variable, ModuleLinks links) {
+        var cell = Cells.newCell(variable.type());
+        links.addCell(variable.name(), cell);
+        return cell;
+    }
+
+    /// Returns the entry of `request`, a function slot's request: a new slot or immortal value of the unit's
+    /// module, whose links are `links`, or the immortal value of another module's function or lambda, of its
+    /// installation (milestone 6 design 6.6).
+    private Object functionEntryOf(LinkageRequest request, ModuleLinks links) {
+        if (FunctionConstants.isOwn(links.moduleName(), request)) {
+            return FunctionConstants.create(links, request);
+        }
+        return installedLinks(ModuleLinks.identityOf(request).module()).importedValue(request);
+    }
+
+    /// Returns the links of the installed module `moduleName`, which a unit whose interface fingerprints match
+    /// the installed module's links (milestone 6 design 6.5).
+    private ModuleLinks installedLinks(String moduleName) {
+        var module = modulesByName.get(moduleName);
+        if (module == null || module.state() != State.INSTALLED) {
+            throw new IllegalStateException("module '" + moduleName + "' is not installed");
+        }
+        return module.links();
+    }
+
+    /// Resolves an entry that is an object of this VM: its services, its generator, its return registers, or its
+    /// converter to a host functional interface, made the first time a unit of the VM needs it.
+    private Object vmObjectOf(LinkageRequest request) {
+        return switch (request) {
+            case LinkageRequest.Services _ -> services;
+            case LinkageRequest.Random _ -> random;
+            case LinkageRequest.ReturnRegisters _ -> registers;
+            case LinkageRequest.JavaAdapter adapter ->
+                javaAdapters.computeIfAbsent(
+                        adapter.functionalInterface().javaClass(),
+                        functionalInterface ->
+                                AdapterUnits.converterOf(engineState, functionalInterface, registers, entryState));
+            default -> throw new IllegalArgumentException("not the request of an object of the VM: " + request);
+        };
     }
 
     /// Resolves an entry of the runtime of collections for a unit whose shapes so far are `shapes`, by descriptor
@@ -328,7 +529,8 @@ public final class VmRuntime {
 
     /// Returns the counted references outside storages (milestone 5 design 2.3): the VM's references to the storages
     /// of its host arrays, each named after its host array, then the cells of the module variables of every module
-    /// installed or being installed, in installation order, each named after its module and variable.
+    /// installed or being installed, in installation order, each named after its module and variable, then the
+    /// handlers of the active entries of the event registries (milestone 6 design 9.6).
     List<VmCounts.Root> countRoots() {
         var roots = new ArrayList<VmCounts.Root>(hostArrays.roots());
         for (var module : modulesByName.values()) {
@@ -337,6 +539,7 @@ public final class VmRuntime {
                         module.name() + "." + rootCell.name(), rootCell.cell().get()));
             }
         }
+        roots.addAll(events.roots());
         return roots;
     }
 
@@ -349,7 +552,21 @@ public final class VmRuntime {
     /// Defines a compiled unit, validated against the current definitions, in a new class loader whose linkage table
     /// is resolved in this VM.
     private ScriptClassLoader defineUnit(CompilationResult compiled) {
-        return unitDefiner.define(compiled, resolveLinkage(compiled.linkage()));
+        var links = new ModuleLinks(compiled.moduleName());
+        return defineAndLink(compiled, resolveLinkage(compiled.linkage(), links, NO_INSTALLATION), links);
+    }
+
+    /// Defines a compiled unit in a new class loader whose linkage table is `linkageTable`, then links the
+    /// slots of the functions the unit takes as values to their methods, before any of its code runs. The shape
+    /// of each call through a function value it makes is pre-linked first, at the host's depth
+    /// ([HostCallShapes]).
+    private ScriptClassLoader defineAndLink(CompilationResult compiled, List<Object> linkageTable, ModuleLinks links) {
+        for (var type : compiled.valueCallTypes()) {
+            HostCallShapes.ensureValueCallLinked(type);
+        }
+        var loader = unitDefiner.define(compiled, linkageTable);
+        FunctionConstants.link(loader, links, compiled.linkage(), linkageTable);
+        return loader;
     }
 
     /// Returns the class loaders of the installed units; for tests.

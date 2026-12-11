@@ -1,0 +1,8 @@
+// A block body with a result returns it on every path (E0222, naming the lambda `lambda`).
+{
+    let f = fn(x: i32) -> i32 { // expect error E0222: function 'lambda' must return a value of type 'i32' on every path
+        if x > 0 {
+            return 1;
+        }
+    };
+}

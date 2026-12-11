@@ -1,0 +1,14 @@
+// The captures of a scoped lambda are operands of the call at the lambda's position (milestone 6 design F11 rule
+// 3), so a later operand of the same call that writes through the alias of a `for var` iterating a captured list
+// is E0289, as for any operand read.
+struct Unit { hp: i32 }
+fn apply(f: fn(), n: i32) {
+    f();
+}
+{
+    var xs = [Unit { hp: 1 }];
+    for var x in xs {
+        // expect warning W0008 at 12:29: 'xs' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+        apply(fn() => print(xs[0].hp), { x.hp = 99; 0 }); // expect error E0289: 'x' is written in an operand after 'xs', which its loop iterates, was read: compute that operand in a 'let' first
+    }
+}

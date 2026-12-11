@@ -26,23 +26,21 @@ final class MemberResolver {
     private final BindingContext context;
     private final ExpressionBinder expressions;
     private final JavaConversionFormBinder conversionForms;
+    private final EventBinder events;
 
     MemberResolver(BindingContext context, ExpressionBinder expressions) {
         this.context = context;
         this.expressions = expressions;
         this.conversionForms = new JavaConversionFormBinder(context, expressions);
+        this.events = new EventBinder(context, expressions);
     }
 
     /// Binds `receiver.name` used as a value: a constant of a built-in type, a member of a global namespace, or a
     /// property of a value.
     BoundExpression bindValue(Expression.MemberAccess access) {
-        var predeclared = predeclaredReceiver(access);
-        if (predeclared != null) {
-            return bindPredeclaredMember(predeclared, access);
-        }
-        var global = bindGlobalMember(access);
-        if (global != null) {
-            return global;
+        var named = bindNamedMember(access);
+        if (named != null) {
+            return named;
         }
         var receiver = expressions.bindValue(access.receiver());
         var declaredType = TypeSymbol.of(receiver.type());
@@ -50,6 +48,25 @@ final class MemberResolver {
             return expressions.structs().bindMember(receiver, declaredType, access);
         }
         return bindMemberOfValue(receiver, access);
+    }
+
+    /// Binds `access` as a value if it names an export of an imported module (milestone 6 design 6.2), a member
+    /// of a predeclared namespace or a member of a global namespace; returns `null` if it names none of them.
+    private @Nullable BoundExpression bindNamedMember(Expression.MemberAccess access) {
+        if (events.handles(access)) {
+            return events.bindValue(access);
+        }
+        var export = context.exportNamedBy(access);
+        if (export != null) {
+            return expressions.bindSymbolAsValue(export, asName(access));
+        }
+        var predeclared = predeclaredReceiver(access);
+        return predeclared == null ? bindGlobalMember(access) : bindPredeclaredMember(predeclared, access);
+    }
+
+    /// Returns `access`, a member of an imported module, as the name it stands for, as written: `combat.lastHit`.
+    private Expression.NameExpression asName(Expression.MemberAccess access) {
+        return new Expression.NameExpression(context.sourceText(access.span()), access.span());
     }
 
     /// Binds `receiver.name` where the receiver is a value that is not a struct or sum type: a member of a Java
@@ -62,6 +79,10 @@ final class MemberResolver {
         if (receiver.type() instanceof CollectionType type) {
             return expressions.collections().bindProperty(receiver, type, access);
         }
+        if (receiver.type() == SubscriptionType.SUBSCRIPTION) {
+            reportSubscriptionMember(receiver, access);
+            return new BoundExpression.ErrorExpression(access.span());
+        }
         return JavaMemberBinder.handles(receiver.type())
                 ? expressions.javaMembers().bindInstanceMember(receiver, access)
                 : bindProperty(receiver, access);
@@ -70,13 +91,13 @@ final class MemberResolver {
     /// Returns whether `access` names a method through its type, `Money.dollars`, after reporting that it is not a
     /// value (E0231): a method is called on a value of its type (milestone 4 design 1.5).
     private boolean reportedMethodThroughType(Expression.MemberAccess access) {
-        if (!(ExpressionBinder.withoutParentheses(access.receiver()) instanceof Expression.NameExpression name)
-                || !(context.scope().lookup(name.name()) instanceof TypeSymbol type)
-                || type.method(access.name()) == null) {
+        var receiver = ExpressionBinder.withoutParentheses(access.receiver());
+        var type = context.typeNamedBy(receiver);
+        if (type == null || type.method(access.name()) == null) {
             return false;
         }
-        context.report(
-                DiagnosticCode.NOT_A_VALUE, access.span(), name.name() + "." + access.name(), METHOD_DESCRIPTION);
+        var written = context.sourceText(receiver.span()) + "." + access.name();
+        context.report(DiagnosticCode.NOT_A_VALUE, access.span(), written, METHOD_DESCRIPTION);
         return true;
     }
 
@@ -135,6 +156,10 @@ final class MemberResolver {
     /// `Array.filled` or `List.filled` (milestone 5 design 1.2), or of a method of a value. Calling anything
     /// else is reported as the call of a value that cannot be called.
     BoundExpression bindCall(Expression.MemberAccess access, Expression.CallExpression call, @Nullable Type expected) {
+        var named = bindNamedCall(access, call);
+        if (named != null) {
+            return named;
+        }
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
             return bindPredeclaredCall(predeclared, access, call, expected);
@@ -146,6 +171,22 @@ final class MemberResolver {
         }
         var global = bindGlobalCall(access, call);
         return global == null ? bindMethodCall(access, call) : global;
+    }
+
+    /// Binds `access(arguments)` if `access` names something under `events` (milestone 6 design 9.4) or an
+    /// export of an imported module (design 6.2): a function of an imported module is called as one of the
+    /// module, any other export as a value; returns `null` if it names neither.
+    private @Nullable BoundExpression bindNamedCall(Expression.MemberAccess access, Expression.CallExpression call) {
+        if (events.handles(access)) {
+            return events.bindCall(access, call);
+        }
+        var export = context.exportNamedBy(access);
+        if (export == null) {
+            return null;
+        }
+        return export instanceof FunctionSymbol function
+                ? expressions.bindFunctionCall(function, call)
+                : expressions.bindCallOfValue(access, call);
     }
 
     /// Binds `receiver.name(arguments)` where `receiver` names a type of the module whose method it names (E0231,
@@ -203,9 +244,43 @@ final class MemberResolver {
             expressions.bindArgumentValues(call.arguments(), List.of());
             return receiver;
         }
+        if (receiver.type() == SubscriptionType.SUBSCRIPTION) {
+            return bindSubscriptionCall(receiver, access, call);
+        }
         return receiver.type() instanceof CollectionType type
                 ? expressions.collections().bindMethodCall(receiver, type, access, call)
                 : bindValueMethodCall(receiver, access, call);
+    }
+
+    /// Binds `receiver.name(arguments)` where the receiver is a `Subscription` (milestone 6 design 9.3): its one
+    /// member, `cancel()`, or a report of anything else, the arguments still bound for their own errors.
+    private BoundExpression bindSubscriptionCall(
+            BoundExpression receiver, Expression.MemberAccess access, Expression.CallExpression call) {
+        var arguments = expressions.bindArgumentValues(call.arguments(), List.of());
+        var cancel = BoundExpression.SubscriptionMember.CANCEL;
+        if (!access.name().equals(cancel.methodName())) {
+            reportSubscriptionMember(receiver, access);
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        if (!arguments.isEmpty()) {
+            expressions.reportArgumentCount(cancel.methodName(), 0, arguments.size(), call.span());
+            return new BoundExpression.ErrorExpression(call.span());
+        }
+        return new BoundExpression.SubscriptionCall(cancel, "", receiver, call.span());
+    }
+
+    /// Reports `access`, a member of the subscription `receiver` that is not called, or not `cancel`: `cancel`
+    /// must be called (E0207), and a subscription has no other member (E0230).
+    private void reportSubscriptionMember(BoundExpression receiver, Expression.MemberAccess access) {
+        if (access.name().equals(BoundExpression.SubscriptionMember.CANCEL.methodName())) {
+            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, access.nameSpan(), access.name());
+        } else {
+            context.report(
+                    DiagnosticCode.MEMBER_NOT_FOUND,
+                    access.nameSpan(),
+                    receiver.type().displayName(),
+                    access.name());
+        }
     }
 
     /// Binds `receiver.name(arguments)` where the receiver is a value of a Java, declared or built-in type.
@@ -216,6 +291,11 @@ final class MemberResolver {
             return expressions.javaMembers().bindInstanceCall(receiver, access, call);
         }
         var declaredType = TypeSymbol.of(receiver.type());
+        var functionField = functionFieldOf(declaredType, access);
+        if (functionField != null) {
+            var read = new BoundExpression.FieldRead(receiver, functionField, access.span());
+            return expressions.bindValueCall(read, (FunctionType) functionField.type(), access.name(), call);
+        }
         var parameterTypes =
                 declaredType == null ? List.<Type>of() : parameterTypesOf(receiver.type(), declaredType, access);
         var arguments = expressions.bindArgumentValues(call.arguments(), parameterTypes);
@@ -223,6 +303,17 @@ final class MemberResolver {
             return expressions.structs().bindMethodCall(receiver, declaredType, arguments, access, call);
         }
         return bindBuiltinMethodCall(receiver, arguments, access, call);
+    }
+
+    /// Returns the field of a function type that `access`, called, names in the struct `type`, which the call
+    /// goes through (milestone 6 design 1.5); `null` when `type` is no struct or the name is not such a field.
+    /// Fields and methods share one namespace (E0214), so the name is never also a method's.
+    private static @Nullable FieldSymbol functionFieldOf(@Nullable TypeSymbol type, Expression.MemberAccess access) {
+        if (!(type instanceof StructSymbol struct)) {
+            return null;
+        }
+        var field = struct.field(access.name());
+        return field != null && field.type() instanceof FunctionType ? field : null;
     }
 
     /// Binds the call of a method of a built-in type on `receiver`, with the bound `arguments`.
@@ -265,6 +356,10 @@ final class MemberResolver {
     /// function of a built-in type or namespace, a member of any other value, or nothing, cannot.
     @Nullable
     FieldTarget resolveFieldTarget(Expression.MemberAccess access) {
+        if (events.handles(access)) {
+            events.reportAssigned(access);
+            return null;
+        }
         var predeclared = predeclaredReceiver(access);
         if (predeclared != null) {
             reportPredeclaredMemberAssigned(predeclared, access);

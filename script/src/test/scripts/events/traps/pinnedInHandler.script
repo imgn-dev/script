@@ -1,0 +1,23 @@
+// A handler that traps while it pins a list and holds a lambda: the dispatch unwinds both, the counts and the pin
+// stack are exact afterwards, and the list can be changed again.
+// setup: event traps continue
+export global var scores = [1, 2, 3];
+export global fn grow() {
+    scores.add(4);
+}
+on tick(dt) {
+    let bonus = [10];
+    let add = fn(n: i32) => n + bonus[0];
+    for var score in scores {
+        score = add(score) / (i32(dt) - 1);
+    }
+}
+// snippet: void
+events.tick.raise(1.0);
+// expect: event tick: integer division by zero (module pinnedInHandler, line 12)
+grow();
+print("${scores}");
+// expect: [1, 2, 3, 4]
+events.tick.raise(2.0);
+print("${scores}");
+// expect: [11, 12, 13, 14]

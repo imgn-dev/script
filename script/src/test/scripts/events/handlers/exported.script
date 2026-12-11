@@ -1,0 +1,3 @@
+// A handler is not exported: 'export' before 'on' is reported, and the handler is checked as without it.
+export on tick(dt) { print("tick ${dt}"); } // expect error E0108: only declarations of functions, types, constants and variables can be exported
+export global on named(name) { } // expect error E0108: only declarations of functions, types, constants and variables can be exported

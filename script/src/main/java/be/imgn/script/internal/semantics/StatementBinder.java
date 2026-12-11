@@ -86,6 +86,21 @@ final class StatementBinder {
         };
     }
 
+    /// Binds the expression body of a lambda without a result (milestone 6 design 1.2 rule 2) as an expression
+    /// statement: the lambda's own code, where nothing of the body around it is deferred.
+    BoundStatement bindLambdaStatement(Expression body) {
+        var enclosingDeferred = deferredUnused;
+        var enclosingChain = inTrailingChain;
+        deferredUnused = null;
+        inTrailingChain = false;
+        try {
+            return bindExpressionStatement(body);
+        } finally {
+            deferredUnused = enclosingDeferred;
+            inTrailingChain = enclosingChain;
+        }
+    }
+
     /// Binds an expression whose value, if any, is discarded: a call, or a block, `if` or `match` bound as a
     /// statement. Any other expression is reported as unused (design 5.5), and a call of a `Result` as discarding
     /// it ([StatementRule]).
@@ -132,16 +147,19 @@ final class StatementBinder {
     }
 
     /// Binds the body of a function. For a function that returns a value, the expressions that end the body and would
-    /// be unused are returned rather than reported, for [FunctionBinder] to decide.
+    /// be unused are returned rather than reported, for [FunctionBinder] to decide. A lambda's block body is one
+    /// too, bound inside the body around it, whose state is restored afterwards.
     FunctionBody bindFunctionBody(Block body, boolean returnsValue) {
+        var enclosingDeferred = deferredUnused;
+        var enclosingChain = inTrailingChain;
         var deferred = new ArrayList<StatementRule.Violation>();
         deferredUnused = returnsValue ? deferred : null;
         inTrailingChain = returnsValue;
         try {
             return new FunctionBody(bindStatementBlock(body), deferred);
         } finally {
-            deferredUnused = null;
-            inTrailingChain = false;
+            deferredUnused = enclosingDeferred;
+            inTrailingChain = enclosingChain;
         }
     }
 
@@ -434,11 +452,12 @@ final class StatementBinder {
         return new BoundStatement.Continue(target, jump.span());
     }
 
-    /// Binds `return`: only inside a function, with a value exactly when the function returns one (design 4), which
-    /// is expected to be of the function's return type (milestone 4 design 3.4).
+    /// Binds `return`: only inside a function or a lambda, which it returns from, with a value exactly when that
+    /// returns one (design 4, milestone 6 design 1.2 rule 3), which is expected to be of its return type
+    /// (milestone 4 design 3.4).
     private BoundStatement bindReturn(Statement.ReturnStatement returnStatement) {
         var valueSyntax = returnStatement.value();
-        var function = context.currentFunction();
+        var function = context.returnTarget();
         var expected = function == null ? null : function.returnType();
         var value = valueSyntax == null ? null : expressions.bindValue(valueSyntax, expected);
         if (function == null) {

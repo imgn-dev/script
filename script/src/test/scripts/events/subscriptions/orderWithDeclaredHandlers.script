@@ -1,0 +1,24 @@
+// Handlers run by module, in the order the installations began, and within a module its declared handlers in
+// declaration order before its subscriptions in subscription order, wherever the subscription was made.
+// module: b
+export fn later() {
+    events.named.subscribe(fn(name) => print("b subscribed later ${name}"));
+}
+let first = events.named.subscribe(fn(name) => print("b subscribed 1 ${name}"));
+on named(name) { print("b declared 1 ${name}"); }
+let second = events.named.subscribe(fn(name) => print("b subscribed 2 ${name}"));
+on named(name) { print("b declared 2 ${name}"); }
+// module: a
+import b;
+on named(name) { print("a declared ${name}"); }
+let mine = events.named.subscribe(fn(name) => print("a subscribed ${name}"));
+b.later();
+// snippet: void
+events.named.raise("x");
+// expect: b declared 1 x
+// expect: b declared 2 x
+// expect: b subscribed 1 x
+// expect: b subscribed 2 x
+// expect: b subscribed later x
+// expect: a declared x
+// expect: a subscribed x

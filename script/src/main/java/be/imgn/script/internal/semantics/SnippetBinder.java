@@ -25,6 +25,7 @@ final class SnippetBinder {
         this.context = context;
         // A snippet declares no type: the `Option` and `Result` types it forms are measured from the start.
         context.types().checkLimitsWith(new TypeContainment(context, List.of(), new HashSet<>()));
+        context.enterSnippet();
         this.statements = new ExpressionBinder(context).statements();
     }
 
@@ -38,11 +39,43 @@ final class SnippetBinder {
                 new Result(bindTyped(snippet, struct), struct, record);
             case ExpectedResult.Any _ -> bindUntyped(snippet);
         };
-        var roots = List.<BoundStatement>of(new BoundStatement.BlockStatement(result.body()));
+        var lambdas = context.lambdas();
+        checkLambdas(result.body(), lambdas);
+        var roots = new ArrayList<BoundStatement>();
+        roots.add(new BoundStatement.BlockStatement(result.body()));
+        for (var lambda : lambdas) {
+            roots.add(new BoundStatement.BlockStatement(lambda.body()));
+        }
         UnreadResultWarning.check(roots, context);
         var patterns = context.analysePatterns(roots);
         return new BoundSnippet(
-                snippet.source(), result.body(), result.type(), result.record(), context.dependencies(), patterns);
+                snippet.source(),
+                result.body(),
+                result.type(),
+                result.record(),
+                List.of(),
+                lambdas,
+                context.dependencies(),
+                patterns);
+    }
+
+    /// Numbers `lambdas`, the snippet's, decides their forms, and reports each that is neither direct nor inlined
+    /// (E0294): a function value would keep the snippet's class alive, which the snippet cache evicts (milestone 6
+    /// design 6.8).
+    private void checkLambdas(BoundBlock body, List<LambdaSymbol> lambdas) {
+        Checker.numberLambdas(lambdas);
+        var bodies = new ArrayList<List<BoundStatement>>();
+        bodies.add(List.of(new BoundStatement.BlockStatement(body)));
+        for (var lambda : lambdas) {
+            bodies.add(lambda.body().statements());
+        }
+        LambdaForms.decide(bodies, context);
+        for (var lambda : lambdas) {
+            if (lambda.form() != LambdaForm.DIRECT && lambda.form() != LambdaForm.INLINED) {
+                context.report(
+                        DiagnosticCode.LAMBDA_IN_SNIPPET, lambda.signature().nameSpan());
+            }
+        }
     }
 
     /// Binds a snippet that must end with a trailing expression of a type assignable to `type` (milestone 3 design
@@ -100,8 +133,9 @@ final class SnippetBinder {
         if (value.type() == NullType.NULL) {
             // As for a variable without a written type: no nullable type is meant more than another.
             context.report(DiagnosticCode.NULL_TYPE_NOT_INFERRED, value.span(), "state the snippet's result type");
-        } else if (holdsCollection(value.type())) {
-            // No collection crosses to the host (milestone 5 design 9).
+        } else if (context.layouts().holdsCounted(value.type()) || value.type() == SubscriptionType.SUBSCRIPTION) {
+            // No collection, function value or subscription crosses to the host (milestone 5 design 9, milestone 6
+            // design 1.1, 9.3).
             context.report(
                     DiagnosticCode.NOT_RETURNABLE_TO_HOST,
                     value.span(),
@@ -116,10 +150,6 @@ final class SnippetBinder {
             }
         }
         return record;
-    }
-
-    private boolean holdsCollection(Type type) {
-        return context.layouts().holdsCollection(type);
     }
 
     /// Returns the primary record of `type` on the engine, or `null` if it is not a struct or has none.

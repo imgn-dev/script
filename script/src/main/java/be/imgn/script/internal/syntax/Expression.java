@@ -157,6 +157,31 @@ public sealed interface Expression {
     /// `receiver.name`: a property, a method when called, or a member of a type or namespace (`i32.max`, design 6.3).
     record MemberAccess(Expression receiver, String name, SourceSpan nameSpan, SourceSpan span) implements Expression {}
 
+    /// A lambda (milestone 6 design 1.2): `fn(x: i32) => x * 2`, whose body is an expression, or `fn(x: i32) -> i32
+    /// { return x * 2; }`, whose body is a block, a function body. The parameter types may be left out where an
+    /// expected function type gives them.
+    ///
+    /// @param parameters the parameters, in order
+    /// @param resultType the type written after `->`, or `null`
+    /// @param body the body: an expression after `=>`, or a [BlockExpression] for a block body
+    /// @param blockBody whether the body is a block written without `=>`, which is a function body
+    record Lambda(
+            List<LambdaParameter> parameters,
+            @Nullable TypeSyntax resultType,
+            Expression body,
+            boolean blockBody,
+            SourceSpan span)
+            implements Expression {
+
+        public Lambda {
+            parameters = List.copyOf(parameters);
+        }
+    }
+
+    /// A parameter of a [Lambda]: a name and its type, or `null` for a type the expected function type gives.
+    record LambdaParameter(
+            String name, SourceSpan nameSpan, @Nullable TypeSyntax type) {}
+
     /// Stands for an expression that could not be parsed. Its error has already been reported (or deliberately not
     /// reported, after a lexical error), so later stages report nothing more about it.
     record ErrorExpression(SourceSpan span) implements Expression {}

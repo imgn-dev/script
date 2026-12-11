@@ -1,19 +1,24 @@
-### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M8)*
+### 5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M6, M8)*
 
 A trap is a `ScriptTrap` (a `RuntimeException`) with a `TrapKind`, a message, the module at fault, a script stack trace
-and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw
-them. The script stack trace is computed from the Java stack trace by keeping the frames whose class loader name marks
-a unit loader (5.3) and mapping them to module, function and line through the `SourceFile` and `LineNumberTable`
-attributes; a snippet's frames name `<snippet>` as module and function, and a module's `$initialize` and `$init$`
-methods `<module initialiser>`. *(M4)* A type's method `T$m` shows as `T.m`, an operator definition
-`T$operator$multiply$k` as `T.operator *`, and a host bridge `f$host` as `f`, left out when the frame it called is `f`
-itself (5.16). Integer division and remainder compile to calls of small runtime helpers
+and an optional Java cause. Generated code raises traps through the runtime support library, whose helpers throw them.
+The script stack trace is computed from the Java stack trace by keeping the frames whose class loader name marks a unit
+loader (5.3) and mapping them to module, function and line through the `SourceFile` and `LineNumberTable` attributes; a
+snippet's frames name `<snippet>` as module and function, and a module's `$initialize` and `$init$` methods `<module
+initialiser>`. *(M4)* A type's method `T$m` shows as `T.m`, an operator definition `T$operator$multiply$k` as
+`T.operator *`, and a host bridge `f$host` as `f`, left out when the frame it called is `f` itself (5.16). *(M6)* A
+lambda's method (`update$lambda$2`) shows as its enclosing function followed by `.<lambda>` (`update.<lambda>`, `<module
+initialiser>.<lambda>`, `on entityHit.<lambda>`), and a declared handler's (`on$entityHit$1`) as `on entityHit`; both
+belong to the module whose source contains them, wherever the value travelled. The frames of the engine's adapter and
+event bridge units are not script frames (5.3). Integer division and remainder compile to calls of small runtime helpers
 (`IntegerArithmetic.divide(int, int)`) that test for zero and trap before dividing; the JIT inlines them, the trap is
 precise, and the JVM's own `ArithmeticException` never occurs. `Strings.substring` checks its bounds the same way and
 traps with `index out of bounds` (M1), and `DeterministicRandom` its arguments, trapping with `invalid argument` (M2).
 
 **Host entries (M2).** Every way the host enters script code goes through one **host entry** wrapper (`HostEntry.wrap`):
-a module initialiser, a typed entry point (`Vm.function`), a boxed call (`Vm.call`), a snippet handle and `Vm.evaluate`.
+a module initialiser, a typed entry point (`Vm.function`), a boxed call (`Vm.call`), a snippet handle and `Vm.evaluate`;
+*(M6)* a call of a script function through a Java callback, made by the VM's converter of the interface around the
+adapter unit's method, and a host raise of an event (`Vm.event`, `Vm.raise`).
 It is built from `MethodHandles` combinators (`catchException`), so no Java code catches the error it handles, and it is
 where per-call bookkeeping is reset: the pin stack (M5, below), and M8's budgets. A `ScriptTrap` passes through it
 unchanged. A host function that calls back into the VM makes a nested entry; nested entries share nothing in M2. *(M4)*
@@ -140,6 +145,18 @@ invocations, during the warm-up rather than at a later unit's first constant (`r
 host-array paths of `ClassInitialisationProbe` run in functions of their own, since the probe's `deep` function would
 otherwise be too large to compile (E0209).
 
+*(M6)* The warm-up's engine declares the JDK's `Runnable` and `IntUnaryOperator`, which scripts pass functions to
+`WarmUpTarget` as, and the events `warm.hit` and `warm.spotted`; its modules add: function values held, passed, called
+and released, lambdas of every allocation form (direct, scoped, inlined into `removeWhere`, `sortBy` and the searches,
+and allocating), and a scoped lambda, a lambda and a `removeWhere` predicate that trap, so that the cleanup handlers and
+the arena's unwinding run; a function passed to Java and called back, kept by the host past a failed installation, then
+called and trapping with `function unavailable`; two modules compiled as a batch, the importer listed first, one calling
+the other's functions through script call sites and through a function value, reading its variables and a method of its
+type, publishing a function and replacing a host function with the host's permission; declared handlers of both events,
+raised from a script, through an interface and boxed, the second and third handlers of `warm.hit` trapping so that the
+dispatch takes its trap path twice, and a subscription cancelled during the dispatch that skips it; and each member of
+the event bridge, called directly on a registry.
+
 
 **Java boundary (M3).** Each call of a Java method or constructor is covered by its own exception-table entry emitted in
 the generated code, catching `java.lang.Exception` (3.5); the catch is never written in Java (1.3). The handler of an
@@ -189,6 +206,24 @@ per-call bookkeeping is reset when the outermost entry unwinds. A Java exception
 the first declared class on the superclass chain of the mapped type that is a supertype of every type mapped for that
 member, or else `string` (its message, or its class's simple name when it has none, from `JavaBoundary.messageOf`,
 whose own handler traps if the host's `getMessage()` throws).
+
+**Attribution** *(M6)*. A trap's module (`ScriptTrap.moduleName()`) is that of its innermost script frame, so a module
+that passes bad data to another module's function, through an import or a function value, is not at fault for a trap
+inside it, and the reverse. A raise has no frame of its own. A record accessor or constructor that throws inside an
+adapter unit is no module's fault: the Java caller gets the exception unchanged. A call through a function value of a
+module whose installation failed traps with `function unavailable` (`TrapKind.FUNCTION_UNAVAILABLE`): the retired
+slot's target (5.2) throws a trap that names that module explicitly (`Traps.functionUnavailable(module)`), since it
+has no frame of that module. Per-module **time** is M9's (5.8).
+
+**Traps in event handlers** *(M6)*. The dispatcher (5.12) calls each handler as an inner call that may trap without
+ending the raise: it records the pin stack's depth before the handler, and on a `ScriptTrap` unwinds to it and clears
+the reference return registers, as a host entry does, then applies the VM's policy. With an `EventTrapListener`, the
+trap is passed to it once the handler's frames are unwound: returning continues with the next handler, throwing stops
+the dispatch, a `ScriptTrap` leaving as it is and any other exception as a `java exception` trap at the raise's line in
+a script, or unchanged to a host that raised. Without a listener, every handler runs, then the first trap is thrown
+with the later ones suppressed. A JVM `Error` in a handler ends the dispatch and the host's call, as anywhere else,
+without the listener or the later handlers: a stack overflow among them, which reaches the host as `call depth
+exceeded` until M8 counts the call depth.
 
 **State after a trap.** The VM stays consistent: every runtime structure finishes or undoes its own operation before a
 trap can be thrown, and per-call bookkeeping (the pin stack, 4.3; M8's call depth) is reset when the call unwinds, and

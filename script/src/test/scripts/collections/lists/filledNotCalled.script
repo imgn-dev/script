@@ -1,4 +1,4 @@
 // 'filled' is a function of the types 'Array' and 'List': it must be called.
 fn make() {
-    let make = List.filled; // expect error E0207: 'List.filled' is a function and must be called
+    let make = List.filled; // expect error E0207: 'List.filled' is a function and must be called; to use it as a value, wrap it in a lambda
 }

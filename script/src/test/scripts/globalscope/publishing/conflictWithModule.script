@@ -1,0 +1,11 @@
+// A module cannot publish at a path another module published, unless the host permits it to replace the function.
+// module: waves
+export global fn spawnWave(size: i32) -> i32 {
+    return size;
+}
+export global var waveNumber = 0;
+
+// module: mod2
+export global fn spawnWave(size: i32) -> i32 { // expect error E0306: 'spawnWave' is already defined in the global scope by module 'waves'; a module cannot replace another's definition unless the host permits it
+    return size * 2;
+}

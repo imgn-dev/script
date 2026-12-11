@@ -1,0 +1,19 @@
+// A handler's body is a function body without a result. It runs after the initialiser, so it may use the module's
+// variables wherever they are declared, and a function it calls is not top-level code either (E0239).
+on tick(dt) {
+    if dt < 0.0 {
+        return;
+    }
+    score += 1;
+    report();
+}
+fn report() {
+    print("score ${score}");
+}
+var score = 0;
+// snippet: void
+events.tick.raise(1.0);
+// expect: score 1
+events.tick.raise(-1.0);
+events.tick.raise(1.0);
+// expect: score 2

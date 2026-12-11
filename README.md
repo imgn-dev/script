@@ -7,8 +7,9 @@ runs them against a persistent, serializable VM.
 **Status:** under construction, milestone by milestone; milestones 1 (the core language), 2 (the VM: module variables,
 global definitions, host functions, snippets, the random generator), 3 (Java integration: declared classes, nullable
 types, `if let`, Java exceptions as traps or results), 4 (data types: structs, sum types, `Option` and `Result`, pattern
-matching, vectors, records at the Java boundary) and 5 (collections: arrays, lists and maps stored as columns, value
-semantics with copy-on-write, `for var`, host arrays) are implemented. See [docs/MILESTONES.md](docs/MILESTONES.md) for
+matching, vectors, records at the Java boundary), 5 (collections: arrays, lists and maps stored as columns, value
+semantics with copy-on-write, `for var`, host arrays) and 6 (modules with imports and exports, the global scope,
+function values and lambdas, events, Java callbacks) are implemented. See [docs/MILESTONES.md](docs/MILESTONES.md) for
 where the project stands. Not released yet.
 
 ## Embedding

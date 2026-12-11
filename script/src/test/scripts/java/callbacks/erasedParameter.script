@@ -1,0 +1,8 @@
+// `Predicate<Creature>` is seen after erasure: its method takes an `Object`, which the engine does not declare.
+// `refusePredicate` is visible only to an engine that allows erased parameters.
+// setup: class Callbacks allowerased
+fn isDead(c: Creature) -> bool {
+    return c.hp == 0;
+}
+
+Callbacks.refusePredicate(isDead); // expect error E0292: a function of type 'fn(Creature) -> bool' cannot be passed as 'Predicate': its method takes 'Object', which the engine does not declare

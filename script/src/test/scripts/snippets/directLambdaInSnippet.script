@@ -1,0 +1,7 @@
+// A lambda bound to a `let` local that a snippet only calls is direct, so the snippet runs; its captures are read
+// where it is written.
+// snippet: i32
+var k = 10;
+let scale = fn(x: i32) => x * k;
+k = 100;
+scale(2) + scale(3) // expect: 50

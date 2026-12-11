@@ -1,0 +1,4 @@
+// A handler returns no value.
+on named(name) {
+    return 1; // expect error E0221: function 'on named' does not return a value, so 'return' cannot have one
+}

@@ -1,0 +1,16 @@
+// setup: load together
+// A source that imports the publishing source indirectly is ordered after it too, and uses the path.
+// module: ui
+import hud;
+print(spawnWave(3)); // expect: 3
+
+// module: hud
+import waves;
+export fn shown() -> i32 {
+    return spawnWave(1);
+}
+
+// module: waves
+export global fn spawnWave(size: i32) -> i32 {
+    return size;
+}

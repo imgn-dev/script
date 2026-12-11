@@ -1,0 +1,12 @@
+// A function value a call returns is a temporary: passed to Java, it is frozen, then released, and with it its
+// capture of the module variable's list (milestone 6 design 5.2).
+var items = [1, 2];
+
+fn counter() -> fn() {
+    let seen = items;
+    return fn() => print(seen.length);
+}
+
+Callbacks.runNow(counter()); // expect: 2
+items.add(3);
+print(items.length); // expect: 3

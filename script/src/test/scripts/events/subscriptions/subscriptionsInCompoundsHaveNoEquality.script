@@ -1,0 +1,11 @@
+// A struct, a list, an Option or a Result holding a Subscription has no '==' either, nor a text form.
+struct Held {
+    label: string,
+    subscription: Subscription,
+}
+fn compare(a: Held, b: Held, s: Subscription) {
+    print(a == b); // expect error E0202: operator '==' cannot be applied to 'Held' and 'Held'
+    print([s] == [s]); // expect error E0202: operator '==' cannot be applied to 'List<Subscription>' and 'List<Subscription>'
+    print(Some(s) == Some(s)); // expect error E0202: operator '==' cannot be applied to 'Option<Subscription>' and 'Option<Subscription>'
+    print(a); // expect error E0205: cannot print a value of type 'Held'
+}

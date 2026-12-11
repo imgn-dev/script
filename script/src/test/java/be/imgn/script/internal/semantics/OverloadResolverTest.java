@@ -8,6 +8,7 @@ import static be.imgn.script.internal.semantics.TypeFixtures.NAMED;
 import static be.imgn.script.internal.semantics.TypeFixtures.VILLAIN_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.JavaMethod;
 import be.imgn.script.internal.java.JavaValueType;
 import be.imgn.script.internal.semantics.OverloadResolver.Resolution;
@@ -94,7 +95,8 @@ class OverloadResolverTest {
     void noCandidateOfTheCallsArityApplies() {
         var candidates = List.of(method(HERO_PARAMETER), method(HERO_PARAMETER, HERO_PARAMETER));
 
-        assertThat(OverloadResolver.resolve(candidates, List.of())).isEqualTo(new Resolution.NoneApplicable());
+        assertThat(OverloadResolver.resolve(candidates, List.of(), JavaClasses.EMPTY))
+                .isEqualTo(new Resolution.NoneApplicable());
         assertThat(resolve(candidates, BuiltinType.I32)).isEqualTo(new Resolution.NoneApplicable());
     }
 
@@ -117,9 +119,9 @@ class OverloadResolverTest {
         var heroThenEntity = method(HERO_PARAMETER, ENTITY_PARAMETER);
         var candidates = List.of(entityThenHero, heroThenEntity);
 
-        assertThat(OverloadResolver.resolve(candidates, List.of(HERO_TYPE, HERO_TYPE)))
+        assertThat(OverloadResolver.resolve(candidates, List.of(HERO_TYPE, HERO_TYPE), JavaClasses.EMPTY))
                 .isEqualTo(new Resolution.Ambiguous(entityThenHero, heroThenEntity));
-        assertThat(OverloadResolver.resolve(candidates, List.of(HERO_TYPE, ENTITY_TYPE)))
+        assertThat(OverloadResolver.resolve(candidates, List.of(HERO_TYPE, ENTITY_TYPE), JavaClasses.EMPTY))
                 .isEqualTo(new Resolution.Resolved(heroThenEntity));
     }
 
@@ -203,7 +205,7 @@ class OverloadResolverTest {
     }
 
     private static Resolution resolve(List<JavaMethod> candidates, Type argumentType) {
-        return OverloadResolver.resolve(candidates, List.of(argumentType));
+        return OverloadResolver.resolve(candidates, List.of(argumentType), JavaClasses.EMPTY);
     }
 
     private static JavaMethod primitiveMethod(Class<?> parameterType) {

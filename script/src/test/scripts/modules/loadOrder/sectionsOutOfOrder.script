@@ -1,0 +1,21 @@
+// Modules loaded together load in dependency order, whatever their order in the file: each after the modules it
+// imports, the earliest in the file first among those free to load.
+// setup: load together
+// module: game
+import rules;
+import log;
+log.write("game ${rules.damage(2)}");
+// module: rules
+import base;
+export fn damage(hits: i32) -> i32 { return hits * base.factor; }
+print("rules");
+// module: log
+export fn write(text: string) { print(text); }
+print("log");
+// module: base
+export const factor = 5;
+print("base");
+// expect: log
+// expect: base
+// expect: rules
+// expect: game 10

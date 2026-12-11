@@ -1,6 +1,24 @@
-// Module variables cannot be exported yet.
-export var score = 1; // expect error E0108: only functions can be exported
+// An exported 'var' is a module variable its own module reads and assigns as a private one; another module reads it
+// as it is when it reads it.
+// module: scores
+export var score = 1;
 
-fn f() -> i32 {
-    return score;
+fn add(points: i32) {
+    score += points;
 }
+
+export fn addTwice(points: i32) {
+    add(points);
+    add(points);
+}
+
+add(2);
+print(score); // expect: 3
+score = 10;
+print(score); // expect: 10
+
+// module: reader
+import scores;
+print(scores.score); // expect: 10
+scores.addTwice(5);
+print(scores.score); // expect: 20

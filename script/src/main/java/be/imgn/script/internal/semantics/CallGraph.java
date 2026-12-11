@@ -6,10 +6,14 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
-/// The calls between the functions of a module, and the module variables each function uses (reads or assigns)
-/// directly, for [InitialisationOrder]. Functions and variables are numbered: functions in source order, variables in
+/// The calls between the functions of a module, a named function taken as a value counting as a call (milestone
+/// 6 design 1.4), and the module variables each function uses (reads or assigns) directly, for
+/// [InitialisationOrder]. The bodies of the lambdas written in a function, at any depth, count as its own, since
+/// nothing bounds when a function value runs. Functions and variables are numbered: functions in source order,
+/// variables in
 /// declaration order, so that a set of variables is a [BitSet] whose ascending order is the declaration order.
 final class CallGraph {
 
@@ -25,34 +29,43 @@ final class CallGraph {
         for (var function : functions) {
             var uses = new BitSet();
             var calledFunctions = new ArrayList<Integer>();
-            var walker = new BoundTreeWalker(
-                    statement -> {
-                        if (statement instanceof BoundStatement.ModuleVariableStore store) {
-                            uses.set(numberOf(variableIndices, store.variable()));
-                        } else if (statement instanceof BoundStatement.FieldStore store
-                                && store.place().root() instanceof FieldPlace.PlaceRoot.ModuleVariableRoot root) {
-                            uses.set(numberOf(variableIndices, root.variable()));
-                        }
-                    },
-                    expression -> {
-                        var called = calledFunction(expression);
-                        if (expression instanceof BoundExpression.ModuleVariableRead read) {
-                            uses.set(numberOf(variableIndices, read.variable()));
-                        } else if (called != null) {
-                            calledFunctions.add(numberOf(functionIndices, called));
-                        }
-                    });
-            walker.walk(new BoundStatement.BlockStatement(function.body()));
+            Consumer<BoundStatement> onStatement = statement -> {
+                if (statement instanceof BoundStatement.ModuleVariableStore store) {
+                    uses.set(numberOf(variableIndices, store.variable()));
+                } else if (statement instanceof BoundStatement.FieldStore store
+                        && store.place().root() instanceof FieldPlace.PlaceRoot.ModuleVariableRoot root) {
+                    uses.set(numberOf(variableIndices, root.variable()));
+                }
+            };
+            Consumer<BoundExpression> onExpression = expression -> {
+                var called = usedFunction(expression);
+                if (expression instanceof BoundExpression.ModuleVariableRead read
+                        && read.variable().importedFrom() == null) {
+                    uses.set(numberOf(variableIndices, read.variable()));
+                } else if (called != null) {
+                    calledFunctions.add(numberOf(functionIndices, called));
+                }
+            };
+            LambdaBodies.walk(new BoundStatement.BlockStatement(function.body()), onStatement, onExpression);
             directUses.add(uses);
             callees.add(calledFunctions.stream().mapToInt(Integer::intValue).toArray());
         }
     }
 
-    /// Returns the function of the module that `expression` calls, if it is a call of one: a call of a function or
-    /// a method, or an operation that calls an operator definition (milestone 4 design 5).
-    static @Nullable FunctionSymbol calledFunction(BoundExpression expression) {
+    /// Returns the function of the module whose module variables `expression` uses: the function it calls, if
+    /// it is a call of a function or a method, or an operation that calls an operator definition (milestone 4
+    /// design 5); or the function it takes as a value (milestone 6 design 1.4), which may run whenever the
+    /// value is called, so that taking it counts as calling it. A function of another module uses none of this
+    /// module's variables: that module was installed before this one, so it imports nothing of it.
+    static @Nullable FunctionSymbol usedFunction(BoundExpression expression) {
+        var function = calledOrTaken(expression);
+        return function == null || CompilingModule.isForeign(function) ? null : function;
+    }
+
+    private static @Nullable FunctionSymbol calledOrTaken(BoundExpression expression) {
         return switch (expression) {
             case BoundExpression.Call call -> call.function();
+            case BoundExpression.FunctionConstant(FunctionSymbol function, var _, var _) -> function;
             case BoundExpression.OperatorCall call -> call.operator();
             case BoundExpression.UnaryOperatorCall call -> call.operator();
             default -> null;

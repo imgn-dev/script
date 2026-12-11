@@ -1,0 +1,13 @@
+// A later operand that writes through the alias is E0289 only after the capture: written before the lambda, it
+// runs first, and the lambda captures the written list.
+struct Unit { hp: i32 }
+fn apply(n: i32, f: fn()) {
+    f();
+}
+{
+    var xs = [Unit { hp: 1 }];
+    for var x in xs {
+        // expect warning W0008 at 11:47: 'xs' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+        apply({ x.hp = 99; 0 }, fn() => print(xs[0].hp)); // expect: 99
+    }
+}

@@ -6,21 +6,21 @@ import be.imgn.script.internal.semantics.Type;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// An exported function of a compiled module, as the host calls it (design 5.1): its parameters' names and types,
-/// whose nullness its JVM method type does not carry (milestone 3 design 1.3), and the first of its types that
-/// the host can neither pass nor receive, if any (milestone 4 design 8.3).
+/// An exported function of a compiled module, as the host calls it (design 5.1): its parameters' names and
+/// types, whose nullness its JVM method type does not carry (milestone 3 design 1.3), and the first of its
+/// types that the host can neither pass nor receive, if any (milestone 4 design 8.3).
 ///
 /// A function whose compound types are all structs with a primary record is **bridged**: its module class has a
-/// host bridge `f$host`, which takes and returns the primary records in place of the structs' scalars, and whose
-/// JVM type names them. A function with no compound type is called through its own method.
+/// host bridge `f$host`, which takes and returns the primary records in place of the structs' scalars, and
+/// whose JVM type names them. A function with no compound type is called through its own method.
 ///
 /// @param name the function's name
 /// @param parameterNames the names of its parameters, in order
 /// @param parameterTypes the types of its parameters, in order
 /// @param returnType its return type; the unit type for a function without a value
 /// @param typeWithoutRecord the first type of its signature, in parameter order, then its result, that is a
-///     collection or a compound type other than a struct with a primary record, which makes the function impossible
-///     to call from the host; `null` if it has none
+///     collection, a function type or a compound type other than a struct with a primary record, which makes
+///     the function impossible to call from the host; `null` if it has none
 public record ExportedFunction(
         String name,
         List<String> parameterNames,

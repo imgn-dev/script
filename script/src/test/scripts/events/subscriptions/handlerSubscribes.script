@@ -1,0 +1,11 @@
+// A handler that subscribes: the new handler first runs for the next raise, not in the dispatch that subscribed it.
+var count = 0;
+let adder = events.tick.subscribe(fn(dt) {
+    count += 1;
+    let number = count;
+    print("adder ${number}");
+    events.tick.subscribe(fn(later) => print("added ${number}"));
+});
+events.tick.raise(1.0); // expect: adder 1
+adder.cancel();
+events.tick.raise(2.0); // expect: added 1

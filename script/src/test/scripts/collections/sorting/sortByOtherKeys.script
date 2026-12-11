@@ -1,0 +1,10 @@
+// 'sortBy' with i32 and string keys, over lists holding lists, stably.
+// setup: function check as invariants.check
+var rows = [[3, 1], [1], [2, 2, 2], [7], []];
+rows.sortBy(fn(r) => r.length);
+print("${rows[0].length}${rows[1][0]}${rows[2][0]}${rows[3][0]}${rows[4].length}"); // expect: 01733
+var names = ["bob", "Al", "cy"];
+var order = [0, 1, 2];
+order.sortByDescending(fn(i) => names[i]);
+print("${order[0]}${order[1]}${order[2]}"); // expect: 201
+invariants.check();

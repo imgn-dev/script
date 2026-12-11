@@ -1,0 +1,20 @@
+// Without a listener, every handler runs, then the first trap leaves the raise; the expected output comes first,
+// since the trap's line is a handler's.
+// expect: first
+// expect: third
+// expect: fifth
+// module: handlers
+on tick(dt) { print("first"); }
+on tick(dt) {
+    let zero = i32(dt) - 1;
+    print(10 / zero); // expect trap: integer division by zero
+}
+on tick(dt) { print("third"); }
+on tick(dt) {
+    let items = [1];
+    print(items[i32(dt)]);
+}
+on tick(dt) { print("fifth"); }
+// snippet: void
+events.tick.raise(1.0);
+print("never");

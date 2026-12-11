@@ -1,0 +1,16 @@
+// A predicate that is not a lambda written in the call is called through its value at each element, the
+// element's lists retained for the call.
+// setup: function check as invariants.check
+var rows = [[1], [], [2]];
+fn isEmpty(row: List<i32>) -> bool {
+    rows[0] = [9, 9];
+    invariants.check();
+    return row.length == 0;
+}
+var test: fn(List<i32>) -> bool = isEmpty;
+print(rows.removeWhere(test)); // expect: 1
+print(rows[0].length); // expect: 2
+let other = fn(row: List<i32>) -> bool { return row[0] == 2; };
+print(rows.removeWhere(other)); // expect: 1
+print(rows.length); // expect: 1
+invariants.check();

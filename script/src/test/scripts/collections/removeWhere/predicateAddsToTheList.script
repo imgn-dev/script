@@ -1,0 +1,6 @@
+// A predicate that adds to the list traps: the list is pinned while the predicate runs.
+var enemies = [1, 2];
+print(enemies.removeWhere(fn(e) => {
+    enemies.add(3); // expect trap: collection modified during iteration
+    false
+}));

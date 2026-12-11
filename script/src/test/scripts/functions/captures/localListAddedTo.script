@@ -1,0 +1,8 @@
+// A local list captured, then added to: the lambda keeps the old storage (milestone 6 design 3.3).
+{
+    var xs = [1];
+    let f = fn() => xs.length; // expect warning W0008: 'xs' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+    xs.add(2);
+    print(f()); // expect: 1
+    print(xs.length); // expect: 2
+}

@@ -13,12 +13,15 @@ import java.util.Map;
 ///     has none (milestone 4 design 8.3)
 /// @param rootCells the cells of its module variables that hold counted references to storages, the roots of a
 ///     recount (milestone 5 design 2.3)
+/// @param links what its units and the modules that import it link of it: its cells, the immortal values of its
+///     functions and the script call sites of its exported functions (milestone 6 design 6.6)
 /// @param state whether its initialiser has returned
 record InstalledModule(
         String name,
         ScriptClassLoader loader,
         Map<String, HostCalls.ExportedCall> exportedFunctions,
         List<VmRuntime.RootCell> rootCells,
+        ModuleLinks links,
         State state) {
 
     InstalledModule {
@@ -28,7 +31,7 @@ record InstalledModule(
 
     /// Returns this module in the state `newState`.
     InstalledModule withState(State newState) {
-        return new InstalledModule(name, loader, exportedFunctions, rootCells, newState);
+        return new InstalledModule(name, loader, exportedFunctions, rootCells, links, newState);
     }
 
     /// The installation state of a module.

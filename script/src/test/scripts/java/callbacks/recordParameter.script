@@ -1,0 +1,10 @@
+// `PositionVisitor.visit(Position)` maps to `fn(vec3)`: the adapter reads the record's components before the call,
+// and the lambda takes its parameter type from the method.
+var total = 0.0;
+Callbacks.visitAll(fn(p) {
+    print("${p.x} ${p.y} ${p.z}");
+    total += p.x + p.y + p.z;
+});
+// expect: 1.0 2.0 3.0
+// expect: 4.0 5.0 6.0
+print(total); // expect: 21.0

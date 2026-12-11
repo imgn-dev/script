@@ -1,0 +1,4 @@
+// A lambda that captures is not a constant expression: E0226 in a constant declared in a block.
+fn use(k: i32) {
+    const ADD = fn(x: i32) => x + k; // expect error E0226: the initialiser of constant 'ADD' is not a constant expression
+}

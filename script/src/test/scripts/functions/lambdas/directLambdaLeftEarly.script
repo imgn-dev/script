@@ -1,0 +1,33 @@
+// A direct lambda's captures are held by the function that declares it (milestone 6 design 2.2): a `return`, a
+// `break` or a trap between the `let` and the last call releases them, so the counts stay exact.
+fn first(items: List<i32>, stop: bool) -> i32 {
+    let copy = [items[0], items[1]];
+    let g = fn(x: i32) => x + copy.length + items.length;
+    if stop {
+        return -1;
+    }
+    return g(1);
+}
+fn looped(items: List<i32>) -> i32 {
+    var total = 0;
+    for i in 0..3 {
+        let extra = [i, i];
+        let g = fn(x: i32) => x + extra.length + items[0];
+        if i == 1 {
+            break;
+        }
+        total += g(i);
+    }
+    return total;
+}
+print(first([1, 2], true)); // expect: -1
+print(first([1, 2], false)); // expect: 5
+print(looped([4, 5])); // expect: 6
+print(trapping([1], 2)); // expect: 6
+print(trapping([1], 0));
+fn trapping(items: List<i32>, d: i32) -> i32 {
+    let copy = [items[0]];
+    let g = fn(x: i32) => x + copy.length;
+    let q = 10 / d; // expect trap: integer division by zero
+    return g(q);
+}

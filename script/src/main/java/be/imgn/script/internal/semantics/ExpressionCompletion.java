@@ -29,6 +29,8 @@ public final class ExpressionCompletion {
             case BoundExpression.MatchValue match -> matchCompletesNormally(match.scrutinee(), match.arms());
             case BoundExpression.Compound compound -> allCompleteNormally(Operands.of(compound));
             case BoundExpression.CollectionExpression collection -> allCompleteNormally(Operands.of(collection));
+            // Creating a lambda reads its captures; its body runs only when it is called.
+            case BoundExpression.Lambda lambda -> allCompleteNormally(lambda.captures());
         };
     }
 
@@ -39,6 +41,7 @@ public final class ExpressionCompletion {
                 completesNormally(binary.left()) && (isShortCircuit(binary) || completesNormally(binary.right()));
             case BoundExpression.Conversion conversion -> completesNormally(conversion.operand());
             case BoundExpression.JavaWidening widening -> completesNormally(widening.operand());
+            case BoundExpression.JavaCallback callback -> completesNormally(callback.function());
             case BoundExpression.Interpolation interpolation -> allCompleteNormally(interpolation.parts());
         };
     }

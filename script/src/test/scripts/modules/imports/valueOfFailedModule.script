@@ -1,0 +1,18 @@
+// A module whose initialiser stores one of its functions in a variable of a module it imports, then traps: its
+// installation fails, its slots are retired, and the value, still held by the other module, traps with 'function
+// unavailable' when it is called, at the line of the call that reached it.
+// module: keeper
+fn none() -> i32 { return 0; }
+export var kept: fn() -> i32 = none;
+export fn keep(f: fn() -> i32) { kept = f; }
+
+// module: failing
+import keeper;
+fn seven() -> i32 { return 7; }
+keeper.keep(seven);
+print(keeper.kept()); // expect: 7
+let broken = 1 / 0; // expect install trap: integer division by zero
+
+// module: caller
+import keeper;
+print(keeper.kept()); // expect trap: function unavailable

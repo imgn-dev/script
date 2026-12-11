@@ -1,0 +1,4 @@
+// A function type takes at most 253 parameter slots, those of its values.
+struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+fn call(f: fn(Block, Block, Block, Quad, Quad, Quad, vec4, vec4, vec4, i32, i32)) { } // expect error E0258: 'fn(Block, Block, Block, Quad, Quad, Quad, vec4, vec4, vec4, i32, i32)' has too many parameter slots: 254, the limit is 253

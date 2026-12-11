@@ -1,0 +1,13 @@
+// Loop variables are fresh in each iteration, so each lambda keeps its own (milestone 6 design 1.3).
+{
+    var actions: List<fn()> = [];
+    for i in 0..3 {
+        actions.add(fn() => print(i));
+    }
+    for action in actions {
+        action();
+    }
+    // expect: 0
+    // expect: 1
+    // expect: 2
+}

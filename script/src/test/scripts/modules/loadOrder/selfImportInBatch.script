@@ -1,0 +1,7 @@
+// A module of a batch that imports itself is reported by its own compilation; the other modules of the batch are
+// still compiled, and report their own errors.
+// setup: load together
+// module: loop
+import loop; // expect error E0304: module 'loop' imports itself
+// module: other
+let x: i32 = "x"; // expect error E0210: expected a value of type 'i32', found 'string'

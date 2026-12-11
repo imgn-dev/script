@@ -1,19 +1,29 @@
 package be.imgn.script.internal.runtime.support;
 
+import org.jspecify.annotations.Nullable;
+
 /// The description of a storage's columns (milestone 5 design 4.2): how many columns of each kind it has, which
-/// reference columns hold collections, and the element type's logical layout and display name, for saving (M7) and
-/// inspecting (M9) a VM. Immutable.
+/// reference columns are counted (hold collections or function values), and the element type's logical layout
+/// and display name, for saving (M7) and inspecting (M9) a VM. Its description is immutable; it also keeps the
+/// scratch arrays of the sorts of its storages (milestone 6 design 4.2, plan refinement 11), its only mutable state.
 ///
-/// It is built from a **shape descriptor** (design 8.4), the string the compiler writes into a linkage request: the
-/// column codes in layout order, a `/`, the logical layout, a `/`, and the element type's display name. Each column
-/// code names one column: [#TAG_CODE], [#BOOL_CODE], [#INT_CODE], [#FLOAT_CODE], [#REFERENCE_CODE], or
-/// [#COLUMN_STORAGE_CODE] and [#MAP_STORAGE_CODE] for a reference column whose values are array or list storages,
-/// or map storages. The codes of a map's shape are its key's codes, a [#KEY_SEPARATOR], then its value's: the
-/// entries of a map hold the key's columns, then the value's (design 4.4). Only the codes are read here; the rest
-/// is kept as written. The column of kind *k* and number *n* is the *n*-th column of that kind in layout order.
+/// It is built from a **shape descriptor** (design 8.4), the string the compiler writes into a linkage request:
+/// the column codes in layout order, a `/`, the logical layout, a `/`, and the element type's display name.
+/// Each column code names one column: [#TAG_CODE], [#BOOL_CODE], [#INT_CODE], [#FLOAT_CODE], [#REFERENCE_CODE],
+/// or [#COLUMN_STORAGE_CODE], [#MAP_STORAGE_CODE] and [#FUNCTION_VALUE_CODE] for a **counted** reference column
+/// whose values are array or list storages, map storages, or function values (milestone 6 design 2.4). The
+/// codes of a map's shape are its key's codes, a [#KEY_SEPARATOR], then its value's: the entries of a map hold
+/// the key's columns, then the value's (design 4.4). Only the codes are read here; the rest is kept as written.
+/// The column of kind *k* and number *n* is the *n*-th column of that kind in layout order.
 ///
 /// Each installation of a unit builds its own shapes; generated code never reads one, it only passes it to
 /// [ColumnStorage#create(ColumnShape, int)] or [MapStorage#create(ColumnShape, int)].
+///
+/// **Sort scratch.** A sort of a storage orders a permutation of its indices with a merge sort, which needs two
+/// `int` arrays as long as the storage: they are kept here, grown to the largest length sorted, so that a sort at
+/// steady capacity allocates nothing. A shape belongs to one installation of one VM, which runs on one thread, and
+/// a sort runs no script code between its first use of the arrays and its last, so no two sorts ever share them.
+/// The cost is two arrays per shape and installation, rather than per VM.
 public final class ColumnShape {
 
     /// The code of a sum type's tag column, a `byte[]`.
@@ -28,7 +38,7 @@ public final class ColumnShape {
     /// The code of a `float` scalar's column, a `float[]`.
     public static final char FLOAT_CODE = 'F';
 
-    /// The code of a reference column, an `Object[]`, whose values are not collections.
+    /// The code of a reference column, an `Object[]`, whose values are not counted objects.
     public static final char REFERENCE_CODE = 'R';
 
     /// The code of a reference column, an `Object[]`, whose values are [ColumnStorage]s.
@@ -36,6 +46,9 @@ public final class ColumnShape {
 
     /// The code of a reference column, an `Object[]`, whose values are [MapStorage]s.
     public static final char MAP_STORAGE_CODE = 'M';
+
+    /// The code of a reference column, an `Object[]`, whose values are [FunctionValue]s.
+    public static final char FUNCTION_VALUE_CODE = 'V';
 
     /// The character between a map's key codes and its value codes.
     public static final char KEY_SEPARATOR = ':';
@@ -57,8 +70,14 @@ public final class ColumnShape {
     private final int floatColumns;
     private final int referenceColumns;
 
-    /// The numbers, among the reference columns, of those whose values are collections, in increasing order.
-    private final int[] collectionColumns;
+    /// The numbers, among the reference columns, of the counted ones, in increasing order.
+    private final int[] countedColumns;
+
+    /// The permutation a sort orders, grown to the largest length sorted; `null` before the first sort.
+    private int @Nullable [] sortOrder;
+
+    /// The merge sort's second array, as long as [#sortOrder].
+    private int @Nullable [] sortScratch;
 
     /// Builds the shape the descriptor `descriptor` describes.
     ///
@@ -81,13 +100,15 @@ public final class ColumnShape {
         this.boolColumns = countCodes(codes, BOOL_CODE);
         this.intColumns = countCodes(codes, INT_CODE);
         this.floatColumns = countCodes(codes, FLOAT_CODE);
-        var collections = countCodes(codes, COLUMN_STORAGE_CODE) + countCodes(codes, MAP_STORAGE_CODE);
-        this.referenceColumns = countCodes(codes, REFERENCE_CODE) + collections;
+        var counted = countCodes(codes, COLUMN_STORAGE_CODE)
+                + countCodes(codes, MAP_STORAGE_CODE)
+                + countCodes(codes, FUNCTION_VALUE_CODE);
+        this.referenceColumns = countCodes(codes, REFERENCE_CODE) + counted;
         var known = tagColumns + boolColumns + intColumns + floatColumns + referenceColumns;
         if (known != codes.length()) {
             throw new IllegalArgumentException("a shape descriptor with an unknown column code: ".concat(descriptor));
         }
-        this.collectionColumns = collectionColumnNumbers(codes, collections);
+        this.countedColumns = countedColumnNumbers(codes, counted);
     }
 
     private static int countCodes(String codes, char code) {
@@ -100,25 +121,26 @@ public final class ColumnShape {
         return count;
     }
 
-    private static int[] collectionColumnNumbers(String codes, int collections) {
-        var numbers = new int[collections];
+    private static int[] countedColumnNumbers(String codes, int counted) {
+        var numbers = new int[counted];
         var referenceNumber = 0;
         var found = 0;
         for (var index = 0; index < codes.length(); index++) {
             var code = codes.charAt(index);
-            if (isCollectionCode(code)) {
+            if (isCountedCode(code)) {
                 numbers[found] = referenceNumber;
                 found++;
             }
-            if (isCollectionCode(code) || code == REFERENCE_CODE) {
+            if (isCountedCode(code) || code == REFERENCE_CODE) {
                 referenceNumber++;
             }
         }
         return numbers;
     }
 
-    private static boolean isCollectionCode(char code) {
-        return code == COLUMN_STORAGE_CODE || code == MAP_STORAGE_CODE;
+    /// Returns whether `code` is the code of a counted reference column.
+    public static boolean isCountedCode(char code) {
+        return code == COLUMN_STORAGE_CODE || code == MAP_STORAGE_CODE || code == FUNCTION_VALUE_CODE;
     }
 
     /// Returns the descriptor this shape was built from.
@@ -168,18 +190,43 @@ public final class ColumnShape {
         return floatColumns;
     }
 
-    /// Returns the number of reference columns, those holding collections included.
+    /// Returns the number of reference columns, the counted ones included.
     public int referenceColumns() {
         return referenceColumns;
     }
 
-    /// Returns the number of reference columns whose values are collections.
-    public int collectionColumnCount() {
-        return collectionColumns.length;
+    /// Returns the number of counted reference columns: those whose values are collections or function values.
+    public int countedColumnCount() {
+        return countedColumns.length;
     }
 
-    /// Returns the number, among the reference columns, of the `index`-th column whose values are collections.
-    public int collectionColumn(int index) {
-        return collectionColumns[index];
+    /// Returns the number, among the reference columns, of the `index`-th counted column.
+    public int countedColumn(int index) {
+        return countedColumns[index];
+    }
+
+    /// Returns the permutation array of a sort of `length` elements, at least that long, allocating it and the
+    /// merge sort's second array first when they are shorter, so that the sort then allocates nothing.
+    int[] sortOrder(int length) {
+        var order = sortOrder;
+        var scratch = sortScratch;
+        if (order == null || scratch == null || order.length < length) {
+            RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+            var grownOrder = new int[length];
+            var grownScratch = new int[length];
+            sortOrder = grownOrder;
+            sortScratch = grownScratch;
+            return grownOrder;
+        }
+        return order;
+    }
+
+    /// Returns the merge sort's second array, which [#sortOrder(int)] made at least as long as the permutation.
+    int[] sortScratch() {
+        var scratch = sortScratch;
+        if (scratch == null) {
+            throw new IllegalStateException("no sort has asked for its arrays");
+        }
+        return scratch;
     }
 }

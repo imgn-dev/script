@@ -1,0 +1,291 @@
+package be.imgn.script.internal.compiler;
+
+import be.imgn.script.Source;
+import be.imgn.script.internal.diagnostics.DiagnosticBag;
+import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.syntax.FunctionDeclaration;
+import be.imgn.script.internal.syntax.ImportDeclaration;
+import be.imgn.script.internal.syntax.Lexer;
+import be.imgn.script.internal.syntax.ModuleSyntax;
+import be.imgn.script.internal.syntax.Parser;
+import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.syntax.Statement;
+import be.imgn.script.internal.syntax.TypeDeclaration;
+import be.imgn.script.internal.vm.GlobalScope;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/// Compiles several modules together (milestone 6 design 6.4): it orders the sources so that each comes after
+/// the sources of the batch it imports, among those free to come next the earliest in the list first, and
+/// compiles them in that order, each against the definitions plus the interfaces of the sources compiled before
+/// it and the publications of those it imports, directly or not (design 7.2): a path another source publishes is
+/// E0310 in a source not ordered after it.
+///
+/// A cycle among the sources is E0304 on each import that is part of it, naming the cycle, and then nothing is
+/// compiled: a cycle has no load order. A source that imports a source with errors, directly or not, is not
+/// compiled, since the interface it would import may be wrong; every other source is, so that one batch reports
+/// as many errors as it can.
+public final class BatchCompiler {
+
+    /// Marks a source a walk of the imports has not reached.
+    private static final int NOT_REACHED = -1;
+
+    private final List<BatchSource> sources;
+    private final List<List<Import>> imports = new ArrayList<>();
+
+    /// The modules of the batch that publish each path, in the order of the list, by path. Only looked up.
+    private final Map<String, List<String>> publishers = new HashMap<>();
+
+    /// The index of each source, by module name. Only looked up.
+    private final Map<String, Integer> indexes = new LinkedHashMap<>();
+
+    private BatchCompiler(List<BatchSource> sources) {
+        this.sources = sources;
+        for (var index = 0; index < sources.size(); index++) {
+            indexes.put(sources.get(index).moduleName(), index);
+        }
+        for (var source : sources) {
+            var syntax = parse(source.source());
+            imports.add(importsOf(syntax));
+            for (var path : publishedNames(syntax)) {
+                publishers.computeIfAbsent(path, _ -> new ArrayList<>()).add(source.moduleName());
+            }
+        }
+    }
+
+    /// Compiles `sources` against `globals` with `settings`, and returns the result of each source compiled, in
+    /// the order they were compiled: when one has errors, the batch failed, and the results carry the
+    /// diagnostics of every source compiled, in dependency order. After a cycle, they are those of the sources
+    /// whose imports are part of it, holding only E0304, in the order of the list.
+    ///
+    /// @throws IllegalArgumentException if two sources are of the same module, or a source's module is
+    ///     installed in `globals`
+    public static List<CompilationResult> compileAll(
+            List<BatchSource> sources, GlobalScope globals, CompilerSettings settings) {
+        requireDistinctNewModules(sources, globals);
+        var batch = new BatchCompiler(List.copyOf(sources));
+        var order = batch.dependencyOrder();
+        if (order.size() < sources.size()) {
+            return batch.cycleResults();
+        }
+        return batch.compileInOrder(order, globals, settings);
+    }
+
+    private static void requireDistinctNewModules(List<BatchSource> sources, GlobalScope globals) {
+        var names = new HashSet<String>();
+        for (var source : sources) {
+            var name = source.moduleName();
+            if (!names.add(name)) {
+                throw new IllegalArgumentException("two sources of the batch are of module '" + name + "'");
+            }
+            if (globals.moduleInterface(name) != null) {
+                throw new IllegalArgumentException("module '" + name + "' of the batch is already installed");
+            }
+        }
+    }
+
+    /// Returns the syntax of the module `source`. Its diagnostics are left to its compilation.
+    private static ModuleSyntax parse(Source source) {
+        var text = new SourceText(source.name(), source.text());
+        var diagnostics = new DiagnosticBag(text);
+        return Parser.parse(text, Lexer.tokenize(text, diagnostics), diagnostics);
+    }
+
+    /// Returns the names `syntax` publishes into the global scope with `export global` (milestone 6 design 7.2),
+    /// each the path it publishes, in source order.
+    private static List<String> publishedNames(ModuleSyntax syntax) {
+        var names = new ArrayList<String>();
+        for (var item : syntax.items()) {
+            var name = switch (item) {
+                case FunctionDeclaration function when function.published() -> function.name();
+                case TypeDeclaration type when type.published() -> type.name();
+                case Statement.ConstantDeclaration constant when constant.published() -> constant.name();
+                case Statement.VariableDeclaration variable when variable.published() -> variable.name();
+                default -> null;
+            };
+            if (name != null) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
+    /// Returns the imports of `syntax`, a module's, at its top level, where they bind names, in source order.
+    private static List<Import> importsOf(ModuleSyntax syntax) {
+        var found = new ArrayList<Import>();
+        for (var item : syntax.items()) {
+            if (item instanceof ImportDeclaration declaration) {
+                found.add(new Import(declaration.moduleName(), declaration.moduleSpan()));
+            }
+        }
+        return found;
+    }
+
+    /// Returns the indexes of the sources in dependency order: each after the sources of the batch it imports,
+    /// the earliest in the list first among those free to come next. Sources in a cycle, or after one, are left
+    /// out.
+    private List<Integer> dependencyOrder() {
+        var order = new ArrayList<Integer>();
+        var placed = new HashSet<Integer>();
+        var progress = true;
+        while (progress) {
+            progress = false;
+            for (var index = 0; index < sources.size() && !progress; index++) {
+                if (!placed.contains(index) && placed.containsAll(batchImportsOf(index))) {
+                    order.add(index);
+                    placed.add(index);
+                    progress = true;
+                }
+            }
+        }
+        return order;
+    }
+
+    /// Returns the indexes of the other sources of the batch the source `index` imports, in the order of its
+    /// imports. A source that imports itself is left to its compilation, which reports it (E0304).
+    private List<Integer> batchImportsOf(int index) {
+        var imported = new ArrayList<Integer>();
+        for (var anImport : imports.get(index)) {
+            var target = indexes.get(anImport.moduleName());
+            if (target != null && target != index && !imported.contains(target)) {
+                imported.add(target);
+            }
+        }
+        return imported;
+    }
+
+    private List<CompilationResult> compileInOrder(
+            List<Integer> order, GlobalScope globals, CompilerSettings settings) {
+        var scope = new BatchScope(globals, publishers);
+        var failed = new HashSet<Integer>();
+        var results = new ArrayList<CompilationResult>();
+        for (var index : order) {
+            if (batchImportsOf(index).stream().anyMatch(failed::contains)) {
+                failed.add(index);
+                continue;
+            }
+            var source = sources.get(index);
+            scope.compiling(source.moduleName(), orderedAfter(index));
+            var result = Compiler.compile(source.source(), source.moduleName(), scope, settings);
+            results.add(result);
+            var compiledInterface = result.moduleInterface();
+            if (compiledInterface == null) {
+                failed.add(index);
+            } else {
+                scope.add(compiledInterface);
+            }
+        }
+        return results;
+    }
+
+    /// Returns the names of the modules of the batch the source `index` is ordered after: those it imports,
+    /// directly or not.
+    private Set<String> orderedAfter(int index) {
+        var reached = new HashSet<String>();
+        var pending = new ArrayList<>(batchImportsOf(index));
+        while (!pending.isEmpty()) {
+            int next = pending.removeLast();
+            if (reached.add(sources.get(next).moduleName())) {
+                pending.addAll(batchImportsOf(next));
+            }
+        }
+        return reached;
+    }
+
+    /// Returns the results of the sources with an import that is part of a cycle, each carrying E0304 on each
+    /// such import, in the order of the list.
+    private List<CompilationResult> cycleResults() {
+        var results = new ArrayList<CompilationResult>();
+        for (var index = 0; index < sources.size(); index++) {
+            var source = sources.get(index).source();
+            var diagnostics = new DiagnosticBag(new SourceText(source.name(), source.text()));
+            for (var anImport : imports.get(index)) {
+                var target = indexes.get(anImport.moduleName());
+                if (target == null || target == index) {
+                    continue;
+                }
+                var path = pathBetween(target, index);
+                if (!path.isEmpty()) {
+                    diagnostics.report(DiagnosticCode.IMPORT_CYCLE, anImport.span(), cycleMessage(path));
+                }
+            }
+            if (diagnostics.hasErrors()) {
+                var moduleName = sources.get(index).moduleName();
+                results.add(CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics()));
+            }
+        }
+        return results;
+    }
+
+    /// Returns the shortest chain of imports from the source `from` to the source `to`, both included, the
+    /// earliest import first among those of the same length; empty if `from` does not reach `to`.
+    private List<Integer> pathBetween(int from, int to) {
+        // The source each reached source was first reached from; NOT_REACHED for the others.
+        var previous = new int[sources.size()];
+        Arrays.fill(previous, NOT_REACHED);
+        previous[from] = from;
+        var pending = new ArrayList<Integer>(List.of(from));
+        for (var next = 0; next < pending.size() && previous[to] == NOT_REACHED; next++) {
+            int current = pending.get(next);
+            for (int target : batchImportsOf(current)) {
+                if (previous[target] == NOT_REACHED) {
+                    previous[target] = current;
+                    pending.add(target);
+                }
+            }
+        }
+        var path = new ArrayList<Integer>();
+        if (previous[to] == NOT_REACHED) {
+            return path;
+        }
+        for (var step = to; step != from; step = previous[step]) {
+            path.addFirst(step);
+        }
+        path.addFirst(from);
+        return path;
+    }
+
+    /// Returns the message of E0304 for the cycle `path`, the modules in import order, each importing the next
+    /// and the last the first: `modules 'a' and 'b' import each other: a imports b, b imports a; move what both
+    /// need into another module`. The cycle is written from its module earliest in the list, so that every
+    /// import of one cycle reports the same message.
+    private String cycleMessage(List<Integer> path) {
+        var start = path.indexOf(path.stream().min(Integer::compare).orElseThrow());
+        var names = new ArrayList<String>();
+        for (var offset = 0; offset < path.size(); offset++) {
+            names.add(sources.get(path.get((start + offset) % path.size())).moduleName());
+        }
+        var chain = new ArrayList<String>();
+        for (var offset = 0; offset < names.size(); offset++) {
+            chain.add(names.get(offset) + " imports " + names.get((offset + 1) % names.size()));
+        }
+        return "modules " + quotedList(names) + " import each other: " + String.join(", ", chain)
+                + "; move what both need into another module";
+    }
+
+    /// Returns `'a' and 'b'`, or `'a', 'b' and 'c'`.
+    private static String quotedList(List<String> names) {
+        var quoted = new ArrayList<String>();
+        for (var name : names) {
+            quoted.add("'" + name + "'");
+        }
+        var last = quoted.removeLast();
+        return String.join(", ", quoted) + " and " + last;
+    }
+
+    /// A source of a batch, and the name of its module.
+    ///
+    /// @param source the module's source
+    /// @param moduleName the module's name
+    public record BatchSource(Source source, String moduleName) {}
+
+    /// An import of a source: the module it names, and where.
+    private record Import(String moduleName, SourceSpan span) {}
+}

@@ -14,10 +14,13 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class RuntimeWarmUpTest {
 
+    /// Generated code calls the members of [CompilerRuntime#members()], and the event bridge unit those of
+    /// [CompilerRuntime#eventBridgeMembers()] too (milestone 6 design 9.5).
     @Test
     void theWarmUpCallsEveryMethodGeneratedCodeCanCall() throws IOException {
         var called = new HashSet<String>();
@@ -34,7 +37,7 @@ class RuntimeWarmUpTest {
             }
         }
 
-        var callable = CompilerRuntime.members().stream()
+        var callable = Stream.concat(CompilerRuntime.members().stream(), CompilerRuntime.eventBridgeMembers().stream())
                 .filter(member -> member.kind() != MemberKind.BOOTSTRAP_METHOD)
                 .map(member -> member.owner().descriptorString()
                         + member.name()
@@ -89,9 +92,9 @@ class RuntimeWarmUpTest {
         }
     }
 
-    /// The classes of the runtime library that generated code calls.
+    /// The classes of the runtime library that generated code, the event bridge unit's included, calls.
     private static List<ClassModel> supportClassModels() throws IOException {
-        var owners = CompilerRuntime.members().stream()
+        var owners = Stream.concat(CompilerRuntime.members().stream(), CompilerRuntime.eventBridgeMembers().stream())
                 .map(member -> member.owner())
                 .filter(owner -> owner.packageName().startsWith("be.imgn.script"))
                 .distinct()

@@ -1,0 +1,30 @@
+// The searches over structs, sum types, nested lists and function values: 'find' gives a copy of the element,
+// which outlives a later change of the list.
+// setup: function check as invariants.check
+struct Enemy { name: string, hp: i32, tags: List<string> }
+enum Drop { Gold(i32), Gem(string), Nothing }
+
+var enemies = [
+    Enemy { name: "orc", hp: 3, tags: ["green"] },
+    Enemy { name: "elf", hp: 0, tags: ["tall", "fair"] },
+    Enemy { name: "imp", hp: 5, tags: [] },
+];
+var drops = [Drop.Nothing, Drop.Gem("ruby"), Drop.Gold(4)];
+var rows = [[1], [2, 3], [4, 5, 6]];
+var steps: List<fn(i32) -> i32> = [fn(x) => x + 1, fn(x) => x * 10];
+
+let dead = enemies.find(fn(e) => e.hp == 0);
+enemies.clear();
+invariants.check();
+print(match dead { Some(e) => "${e.name}:${e.tags.length}:${e.tags[1]}", None => "none" }); // expect: elf:2:fair
+print(drops.any(fn(d) => match d { Drop.Gem(_) => true, _ => false })); // expect: true
+print(match drops.indexWhere(fn(d) => match d { Drop.Gold(n) => n > 3, _ => false }) {
+    Some(i) => i,
+    None => -1,
+}); // expect: 2
+let long = rows.find(fn(r) => r.length > 1);
+rows[1].add(9);
+invariants.check();
+print(match long { Some(r) => r.length, None => 0 }); // expect: 2
+print(match steps.find(fn(s) => s(2) > 5) { Some(s) => s(3), None => 0 }); // expect: 30
+invariants.check();

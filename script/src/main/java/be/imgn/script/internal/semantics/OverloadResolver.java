@@ -1,5 +1,6 @@
 package be.imgn.script.internal.semantics;
 
+import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.JavaMethod;
 import be.imgn.script.internal.java.JavaValueType;
 import java.util.List;
@@ -13,7 +14,8 @@ import org.jspecify.annotations.Nullable;
 /// A candidate is **applicable** when it has as many parameters as the call has arguments, and each argument is
 /// assignable to its parameter's script type (design 3.2), `null` only to a nullable one, or widened to it by an
 /// implicit numeric widening (design 4.5), or a struct to `Some` of it for a record that may be `null` (milestone 4
-/// design 8.2). Among the applicable candidates, one is **more specific** than another
+/// design 8.2), or a function value to a host functional interface of its type (milestone 6 design 5.1). Among the
+/// applicable candidates, one is **more specific** than another
 /// when each of its Java parameter types is a subtype of the other's: references by
 /// [Class#isAssignableFrom(Class)], undeclared classes included, primitives by JLS 4.10.1
 /// (`byte < short < int < long < float < double`, `char < int`). The call means the one applicable candidate that
@@ -37,10 +39,11 @@ final class OverloadResolver {
 
     private OverloadResolver() {}
 
-    /// Returns which of `candidates` a call with arguments of `argumentTypes`, none erroneous, means.
-    static Resolution resolve(List<JavaMethod> candidates, List<Type> argumentTypes) {
+    /// Returns which of `candidates` a call with arguments of `argumentTypes`, none erroneous, means, on an engine
+    /// whose classes and records are `classes`.
+    static Resolution resolve(List<JavaMethod> candidates, List<Type> argumentTypes, JavaClasses classes) {
         var applicable = candidates.stream()
-                .filter(candidate -> isApplicable(candidate, argumentTypes))
+                .filter(candidate -> isApplicable(candidate, argumentTypes, classes))
                 .toList();
         if (applicable.isEmpty()) {
             return new Resolution.NoneApplicable();
@@ -77,7 +80,7 @@ final class OverloadResolver {
         };
     }
 
-    private static boolean isApplicable(JavaMethod candidate, List<Type> argumentTypes) {
+    private static boolean isApplicable(JavaMethod candidate, List<Type> argumentTypes, JavaClasses classes) {
         var parameters = candidate.parameters();
         if (parameters.size() != argumentTypes.size()) {
             return false;
@@ -87,7 +90,8 @@ final class OverloadResolver {
             var parameterType = JavaTypes.parameterType(parameters.get(index));
             var accepted = Assignability.isAssignable(argumentType, parameterType)
                     || isWidenedTo(argumentType, parameterType)
-                    || JavaValueChecks.isWrappedInSome(argumentType, parameterType);
+                    || JavaValueChecks.isWrappedInSome(argumentType, parameterType)
+                    || CallbackInterfaces.converts(argumentType, parameterType, classes);
             if (!accepted) {
                 return false;
             }

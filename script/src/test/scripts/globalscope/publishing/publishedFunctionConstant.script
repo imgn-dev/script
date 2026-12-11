@@ -1,0 +1,13 @@
+// A published constant of function type is called by another module and by a snippet.
+// module: waves
+fn triple(n: i32) -> i32 {
+    return n * 3;
+}
+export global const SCALE: fn(i32) -> i32 = triple;
+
+// module: ui
+print(SCALE(2)); // expect: 6
+
+// snippet: i32
+SCALE(5)
+// expect: 15

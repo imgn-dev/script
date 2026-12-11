@@ -1,5 +1,5 @@
 // A function of `math` must be called, and a constant of `math` cannot be.
 {
-    let f = math.sqrt; // expect error E0207: 'math.sqrt' is a function and must be called
+    let f = math.sqrt; // expect error E0207: 'math.sqrt' is a function and must be called; to use it as a value, wrap it in a lambda
     let p = math.pi(); // expect error E0208: a value of type 'f32' cannot be called
 }

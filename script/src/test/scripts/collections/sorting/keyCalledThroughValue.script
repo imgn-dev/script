@@ -1,0 +1,10 @@
+// A key function that is not a lambda written in the call is called through its value at each element.
+fn negated(x: i32) -> i32 {
+    return 0 - x;
+}
+var values = [2, 3, 1];
+values.sortBy(negated);
+print("${values[0]}${values[1]}${values[2]}"); // expect: 321
+let identity = fn(x: i32) -> i32 { return x; };
+values.sortByDescending(identity);
+print(values[2]); // expect: 1

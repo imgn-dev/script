@@ -12,8 +12,14 @@ public sealed interface Statement extends TopLevelItem {
     /// parsed keeps an [Expression.ErrorExpression], so that its name is still declared and its uses report nothing
     /// more.
     ///
+    /// @param exported whether `export` precedes it, which only a module variable's declaration may have
+    ///     (milestone 6 design 6.1); its span then starts at the `export`
+    /// @param published whether `export global` precedes it, which publishes it into the global scope (milestone 6
+    ///     design 7.2); a published declaration is exported too
     /// @param mutable whether the variable was declared with `var`
     record VariableDeclaration(
+            boolean exported,
+            boolean published,
             boolean mutable,
             String name,
             SourceSpan nameSpan,
@@ -27,8 +33,19 @@ public sealed interface Statement extends TopLevelItem {
 
     /// `const` with a name, an optional type and an initialiser, at the top level or in a block (design 3.2). As for
     /// a variable, a declaration whose initialiser could not be parsed keeps an [Expression.ErrorExpression].
+    ///
+    /// @param exported whether `export` precedes it, which only a top-level constant's declaration may have
+    ///     (milestone 6 design 6.1); its span then starts at the `export`
+    /// @param published whether `export global` precedes it, which publishes it into the global scope (milestone 6
+    ///     design 7.2); a published declaration is exported too
     record ConstantDeclaration(
-            String name, SourceSpan nameSpan, @Nullable TypeSyntax type, Expression initializer, SourceSpan span)
+            boolean exported,
+            boolean published,
+            String name,
+            SourceSpan nameSpan,
+            @Nullable TypeSyntax type,
+            Expression initializer,
+            SourceSpan span)
             implements Statement {}
 
     /// `target = value;` or a compound assignment such as `target += value;`.

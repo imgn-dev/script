@@ -1,3 +1,3 @@
 // The computed members of the vectors are methods, called with parentheses, unlike a string's 'length'.
 let v = vec2(3.0, 4.0);
-print(v.length); // expect error E0207: 'length' is a function and must be called
+print(v.length); // expect error E0207: 'length' is a function and must be called; to use it as a value, wrap it in a lambda

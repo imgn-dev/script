@@ -1,0 +1,10 @@
+// A module whose initialiser stores a lambda for Java, then traps: its installation fails, its slots are retired
+// (milestone 6 design 2.5), and the proxy Java kept traps with `function unavailable` when it is called, at the
+// line of the call that reached it.
+// setup: object callbacks = Callbacks()
+// module: failing
+callbacks.store(fn() => print("never"));
+print(1 / 0); // expect install trap: integer division by zero
+// module: caller
+print("before"); // expect: before
+callbacks.runStored(); // expect trap: function unavailable

@@ -1,0 +1,10 @@
+// 'removeWhere' reached through a call in the body of a 'for var' over the same list traps at its check, before
+// calling the predicate.
+var list = [1, 2];
+fn prune() {
+    print(list.removeWhere(fn(x) => true)); // expect trap: collection modified during iteration
+}
+for var e in list {
+    e += 1;
+    prune();
+}

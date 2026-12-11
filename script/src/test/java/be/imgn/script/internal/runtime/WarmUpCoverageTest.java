@@ -78,6 +78,43 @@ class WarmUpCoverageTest {
             "collection-text",
             "host-array");
 
+    /// The paths of milestone 6 built so far (plan, "Warm-up"), marked as those of milestone 4 are.
+    private static final List<String> MILESTONE_6_PATHS = List.of(
+            "function-value-call",
+            "function-constant",
+            "function-value-store",
+            "lambda-create",
+            "capture-read",
+            "lambda-release",
+            "trap-in-lambda",
+            "direct-lambda",
+            "scoped-call",
+            "scoped-copy",
+            "trap-in-scoped-lambda",
+            "search-called",
+            "remove-where",
+            "sort-elements",
+            "sort-by",
+            "trap-in-remove-where",
+            "java-conversion",
+            "proxy-call",
+            "function-unavailable",
+            "cross-module-call",
+            "imported-variable",
+            "imported-function-value",
+            "path-value-call",
+            "replaced-host-function",
+            "event-handler",
+            "event-raise",
+            "event-record-raise",
+            "handler-trap",
+            "trap-listener",
+            "listener-throw",
+            "host-raise",
+            "subscribe",
+            "cancel",
+            "dispatch-skips-cancelled");
+
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 
     @Test
@@ -113,7 +150,8 @@ class WarmUpCoverageTest {
         var warmUp = Files.readString(root.resolve(sourcePath("main", RuntimeWarmUp.class)));
         var probe = Files.readString(root.resolve(sourcePath("test", ClassInitialisationProbe.class)));
 
-        for (var path : Stream.concat(MILESTONE_4_PATHS.stream(), MILESTONE_5_PATHS.stream())
+        for (var path : Stream.of(MILESTONE_4_PATHS, MILESTONE_5_PATHS, MILESTONE_6_PATHS)
+                .flatMap(List::stream)
                 .toList()) {
             var marker = "(?m)^\\s*// warm-up: " + Pattern.quote(path) + "\\s*$";
             assertThat(warmUp).as("RuntimeWarmUp marks %s", path).containsPattern(marker);

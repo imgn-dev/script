@@ -1,0 +1,12 @@
+// A function value captured by another lambda: both are released when the outer one's last holder goes, with exact
+// counts (milestone 6 design 3.3).
+fn make(items: List<i32>) -> fn() -> i32 {
+    let inner = fn() => items.length;
+    return fn() => inner() * 2;
+}
+{
+    var outer = make([1, 2, 3]);
+    print(outer()); // expect: 6
+    outer = fn() => 0;
+    print(outer()); // expect: 0
+}

@@ -1,0 +1,22 @@
+// A module whose initialiser passes a list it holds to another module, then traps: its installation fails and
+// releases the list its variable holds, which the other module still holds; the runner checks the counts.
+// module: keeper
+var kept: List<i32> = [];
+export fn keep(items: List<i32>) { kept = items; }
+export fn total() -> i32 {
+    var sum = 0;
+    for item in kept {
+        sum += item;
+    }
+    return sum;
+}
+
+// module: failing
+import keeper;
+var mine: List<i32> = [1, 2, 3];
+keeper.keep(mine);
+print(1 / 0); // expect install trap: integer division by zero
+
+// module: caller
+import keeper;
+print(keeper.total()); // expect: 6

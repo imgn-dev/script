@@ -91,6 +91,20 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// A function of the module used as a value (milestone 6 design 1.4), or a lambda that captures nothing (1.2
+    /// rule 5): its installation's immortal value, one linkage constant (design 2.2, F3), which no count
+    /// changes. A constant of function type folds to one too.
+    ///
+    /// @param function the function, of the module, not a method, or the lambda
+    /// @param type its type, the function type of its signature
+    record FunctionConstant(ValueFunction function, FunctionType type, SourceSpan span) implements Literal {
+
+        /// Returns this value used at `useSpan`, the use of a constant whose value it is.
+        public FunctionConstant at(SourceSpan useSpan) {
+            return new FunctionConstant(function, type, useSpan);
+        }
+    }
+
     /// A prefix operator applied to its operand.
     ///
     /// @param operatorSpan the span of the operator token, for the line of code generated for the operator
@@ -126,6 +140,15 @@ public sealed interface BoundExpression {
     /// @param type the parameter's or field's type: `i32`, `f32` or a Java primitive type
     record JavaWidening(BoundExpression operand, Type type, SourceSpan span) implements Operation {}
 
+    /// The conversion of a function value passed to Java where the host functional interface `type` is expected
+    /// (milestone 6 design 5.1, 5.2): an argument of a Java method or constructor or of a host function, or a
+    /// value stored in a Java field. The function, of the interface's mapped type, is borrowed: the conversion
+    /// freezes it and gives Java a proxy of the interface over the frozen copy, running no script code.
+    ///
+    /// @param function the function value converted
+    /// @param type the interface, as a non-null declared class type
+    record JavaCallback(BoundExpression function, JavaClassType type, SourceSpan span) implements Operation {}
+
     /// A call of a function of the module; its type is the function's return type.
     record Call(FunctionSymbol function, List<BoundExpression> arguments, SourceSpan span) implements Invocation {
 
@@ -136,6 +159,30 @@ public sealed interface BoundExpression {
         @Override
         public Type type() {
             return function.returnType();
+        }
+    }
+
+    /// A call through a function value (milestone 6 design 1.5): `f(x)`, `handlers[i](x)`, `self.onDone()`,
+    /// `make()(x)`. The callee is evaluated first, then the arguments left to right; its type is the function
+    /// type's result. Lowering keeps the callee as the call's first operand (design F6) and takes the arguments
+    /// apart as a call of a function of the module does.
+    ///
+    /// @param callee the function value, of a function type
+    /// @param arguments the arguments, each of its parameter's type
+    record ValueCall(BoundExpression callee, List<BoundExpression> arguments, SourceSpan span) implements Invocation {
+
+        public ValueCall {
+            arguments = List.copyOf(arguments);
+        }
+
+        /// Returns the type of the callee.
+        public FunctionType functionType() {
+            return (FunctionType) callee.type();
+        }
+
+        @Override
+        public Type type() {
+            return functionType().resultType();
         }
     }
 
@@ -190,20 +237,78 @@ public sealed interface BoundExpression {
         }
     }
 
-    /// A call of a host function (design 3.3); its type is the function's return type.
+    /// A call of a host function (design 3.3), or a raise of an event (milestone 6 design 9.4, plan amendment
+    /// 95), which is a call of the VM's call site of the event; its type is the function's return type.
     ///
-    /// @param path the function's path, such as `dice.roll`
-    /// @param signature its signature when the module was compiled, which gives the types of the call
+    /// @param path the function's path, such as `dice.roll`, or `events.` and the event's path for a raise
+    /// @param signature its signature when the module was compiled, which gives the types of the call; the
+    ///     event's raise signature for a raise
     record HostFunctionCall(String path, FunctionSignature signature, List<BoundExpression> arguments, SourceSpan span)
             implements Invocation {
+
+        /// What starts the path of a raise of an event (milestone 6 design 9.4), whose event's path follows: no
+        /// host function's path starts so, since `events` is predeclared (design 3.1).
+        private static final String RAISE_PREFIX = "events.";
 
         public HostFunctionCall {
             arguments = List.copyOf(arguments);
         }
 
+        /// Returns the path of the call that raises the event `eventPath`: `events.entityHit`.
+        static String raisePathOf(String eventPath) {
+            return RAISE_PREFIX + eventPath;
+        }
+
+        /// Returns whether this call raises an event (milestone 6 design 9.4), through the VM's call site of
+        /// the event rather than a host function's.
+        public boolean isRaise() {
+            return path.startsWith(RAISE_PREFIX);
+        }
+
+        /// Returns the path of the event this call raises, without `events.`.
+        public String eventPath() {
+            return path.substring(RAISE_PREFIX.length());
+        }
+
         @Override
         public Type type() {
             return signature.returnType();
+        }
+    }
+
+    /// `events.e.subscribe(handler)` or `subscription.cancel()` (milestone 6 design 9.3): a call of the
+    /// runtime of events, which runs no script code. A subscription borrows the handler, which the event's
+    /// registry retains (F9), and is owned by the module whose code makes it, which the call's linkage entry
+    /// names; a cancellation takes the subscription.
+    ///
+    /// @param member which call
+    /// @param eventPath the path of the event subscribed to, `""` for a cancellation
+    /// @param operand the handler, of the event's function type, or the subscription cancelled
+    record SubscriptionCall(SubscriptionMember member, String eventPath, BoundExpression operand, SourceSpan span)
+            implements Invocation {
+
+        @Override
+        public Type type() {
+            return member == SubscriptionMember.SUBSCRIBE ? SubscriptionType.SUBSCRIPTION : BuiltinType.UNIT;
+        }
+    }
+
+    /// The calls of the runtime of events a script makes (milestone 6 design 9.3).
+    enum SubscriptionMember {
+        /// `events.e.subscribe(handler)`, which returns the new `Subscription`.
+        SUBSCRIBE("subscribe"),
+        /// `subscription.cancel()`.
+        CANCEL("cancel");
+
+        private final String methodName;
+
+        SubscriptionMember(String methodName) {
+            this.methodName = methodName;
+        }
+
+        /// Returns the name scripts call the member by.
+        public String methodName() {
+            return methodName;
         }
     }
 
@@ -384,9 +489,10 @@ public sealed interface BoundExpression {
 
     /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
     /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, an [EmptyCollection] for a
-    /// collection field holding `[]` (milestone 5 design 1.2), or `null` for a nullable field holding `null` and
-    /// for a reference slot a variant does not use. Each use of a struct or sum type constant is one, which
-    /// lowering turns into a literal per scalar, and the empty storage for an empty collection.
+    /// collection field holding `[]` (milestone 5 design 1.2), a [FunctionConstant] for a function field
+    /// (milestone 6 design 1.2 rule 5), or `null` for a nullable field holding `null` and for a reference slot
+    /// a variant does not use. Each use of a struct or sum type constant is one, which lowering turns into a
+    /// literal per scalar, and the empty storage for an empty collection.
     ///
     /// @param scalars the values, unmodifiable
     record CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span) implements Compound {
@@ -400,8 +506,8 @@ public sealed interface BoundExpression {
             return new CompoundConstant(type, scalars, useSpan);
         }
 
-        /// Returns the value of each scalar, in layout order: a literal, a `null` literal for `null`, or an
-        /// empty collection.
+        /// Returns the value of each scalar, in layout order: a literal, a `null` literal for `null`, an empty
+        /// collection, or a function constant.
         public List<BoundExpression> values() {
             var values = new ArrayList<BoundExpression>();
             for (var scalar : scalars) {
@@ -409,6 +515,7 @@ public sealed interface BoundExpression {
                         switch (scalar) {
                             case null -> new NullLiteral(span);
                             case EmptyCollection empty -> empty.at(span);
+                            case FunctionConstant function -> function.at(span);
                             default -> ConstantFolder.literalOf(scalar, span);
                         });
             }
@@ -562,6 +669,25 @@ public sealed interface BoundExpression {
         }
     }
 
+    /// A new value of the slot of `lambda` (milestone 6 design F4), whose captures the `init` calls that follow
+    /// write: the slot is the unit's linkage entry for the lambda, of layout `captures`, and its target the
+    /// lambda's method. Owned, with one holder, or immortal when no capture is counted (F3); or, when `scoped`,
+    /// the next object of the VM's arena, pushed on the pin stack and borrowed until the enclosing operation
+    /// unwinds it (F11 rule 2).
+    record NewFunctionValue(LambdaSymbol lambda, CaptureShape captures, boolean scoped, SourceSpan span)
+            implements Lowered {
+
+        @Override
+        public Type type() {
+            return lambda.type();
+        }
+    }
+
+    /// The capture `capture` of the `kind` array of the function value `value` reads, in the prologue of a
+    /// lambda's method (milestone 6 design 2.1): of type `type`, cast to its class for a reference.
+    record CaptureRead(BoundExpression value, ScalarKind kind, int capture, Type type, SourceSpan span)
+            implements Lowered {}
+
     /// A call of a helper of the collection type `collectionType` (milestone 5 design 5.3), a private static method of
     /// the unit, which only lowering creates. Only `$text$n` may run script code: a `toString` of its elements.
     ///
@@ -704,6 +830,25 @@ public sealed interface BoundExpression {
         @Override
         public Type type() {
             return JavaTypes.recordObjectType(recordClass, false);
+        }
+    }
+
+    /// A lambda that captures (milestone 6 design 1.2, 1.3, F4): evaluating it reads the value of each local it
+    /// captures, in the order of its capture layout, and creates a function value holding them, owned, with one
+    /// holder, or immortal when it captures no counted scalar (F3). A lambda that captures nothing is a
+    /// [FunctionConstant].
+    ///
+    /// @param captures the reads of the captured locals where the lambda stands, one per capture of `lambda`, in
+    ///     order
+    record Lambda(LambdaSymbol lambda, List<BoundExpression> captures, SourceSpan span) implements BoundExpression {
+
+        public Lambda {
+            captures = List.copyOf(captures);
+        }
+
+        @Override
+        public Type type() {
+            return lambda.type();
         }
     }
 

@@ -67,6 +67,27 @@ class HostFunctionsTest {
         assertThat(printed).containsExactly("2");
     }
 
+    /// An interface whose method it inherits from a non-public interface, out of the engine's reach, is a host
+    /// interface: a host function implemented through it, on the VM or on the engine, is called; an exported
+    /// function is called through it.
+    @Test
+    void anInterfaceInheritingItsMethodFromANonPublicOneIsAHostInterface() {
+        var noticing = Engine.builder()
+                .defineFunction("log.engine", CallbackFixtures.Notice.class, text -> printed.add("engine " + text))
+                .build()
+                .newVm(printed::add);
+        noticing.defineFunction("log.vm", CallbackFixtures.Notice.class, text -> printed.add("vm " + text));
+        noticing.load(Source.of("game.script", """
+                log.engine("a");
+                log.vm("b");
+                export fn shout(text: string) { print("${text}!"); }
+                """));
+
+        noticing.function("game", "shout", CallbackFixtures.Notice.class).notice("c");
+
+        assertThat(printed).containsExactly("engine a", "vm b", "c!");
+    }
+
     @Test
     void typesWithoutAScriptTypeAreRejected() {
         assertThatThrownBy(() -> vm.defineFunction("f", MethodHandles.identity(long.class)))

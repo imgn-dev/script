@@ -1,0 +1,21 @@
+// A helper that passes its scoped argument on to a second helper, which stores it: the argument is still the same
+// arena entry, and the store copies it (milestone 6 design F11 rule 6).
+var kept: fn() -> string = fn() => "none";
+fn store(f: fn() -> string) {
+    kept = f;
+}
+fn pass(f: fn() -> string) {
+    store(f);
+    print(f()); // expect: 2:1
+}
+fn call(f: fn() -> string) -> string {
+    return f();
+}
+{
+    let items = [1, 2];
+    pass(fn() => "${items.length}:${items[0]}");
+    let other = [7, 8, 9];
+    let n = 5;
+    print(call(fn() => "${other.length}:${n}:${items[1]}")); // expect: 3:5:2
+    print(kept()); // expect: 2:1
+}

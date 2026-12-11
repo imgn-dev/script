@@ -130,8 +130,61 @@ local, a parameter, `self` or a loop variable, they are a compile error (`cannot
 variable`); on a value that is not a place, such as a call's result, too (`'add' changes its collection, so it needs a
 variable or field that can be assigned`), since the change would be lost at once.
 
-The operations that take a function are not members yet: `removeWhere`, sorting and searching come with function
-values in M6 (`'List<i32>' has no member 'sort'`). Until then, remove elements with a backward index loop (9.6).
+*(M6)* **Members that take a function.** On arrays and lists (`c`), and on lists only (`list`):
+
+| Member                    | Result        | Meaning                                                               |
+|---------------------------|---------------|-----------------------------------------------------------------------|
+| `list.removeWhere(f)`     | `i32`         | removes the elements for which `f` is true; returns how many          |
+| `c.sort()`                | —             | sorts elements of type `i32`, `f32` or `string` in ascending order    |
+| `c.sortDescending()`      | —             | the same, in descending order                                         |
+| `c.sortBy(key)`           | —             | sorts by `key: fn(T) -> K`, `K` one of `i32`, `f32` and `string`      |
+| `c.sortByDescending(key)` | —             | the same, in descending order                                         |
+| `c.indexWhere(f)`         | `Option<i32>` | the index of the first element for which `f` is true                  |
+| `c.find(f)`               | `Option<T>`   | the first element for which `f` is true                               |
+| `c.any(f)`                | `bool`        | whether `f` is true for some element; `false` for an empty collection |
+
+`f` is a `fn(T) -> bool`. Any function of the right type works, a named function or a value held anywhere, and a
+lambda without parameter types takes them from the element type: `enemies.removeWhere(fn(e) => e.hp <= 0)`,
+`units.sortBy(fn(u) => u.distance)`. A lambda written as the argument is compiled into the member's loop, where it
+allocates nothing (6.11).
+
+- **Orders.** `i32` by value; `f32` by the identity rule's total order (6.3): `-0.0` before `0.0`, every NaN after
+  positive infinity; `string` by code unit, as `<` orders strings. Every sort is **stable**: elements with equal keys,
+  or equal elements, keep their order, so a two-key order is two sorts, the second key first. Sorting any other
+  element type, or by a key of another type, is a compile error (`'List<vec3>' cannot be sorted: 'sort' needs elements
+  of type i32, f32 or string; use 'sortBy'`, `a sort key must be of type i32, f32 or string, found 'vec3'`); `string?`
+  is not ordered. There are no comparators: a key function never runs while elements move.
+- **Keys first.** `sortBy` calls `key` once per element, in index order, before any element moves, then sorts. The
+  collection and its path are pinned while `key` runs, as for `removeWhere` below, and a key function that writes
+  elements changes the elements, not their keys. `sort()` and `sortDescending()` run no script code.
+- **`removeWhere` in two passes.** `f` is called once per element, in index order, and sees the whole list as it was
+  before the call, through any variable that holds it; only then are the elements it chose removed, the others keeping
+  their order. While `f` runs, the list and every collection on its path are pinned, as by a `for var` loop (9.6), so a
+  change of the list's length or a replacement of a collection on that path traps with `collection modified during
+  iteration`; a write of an element is kept and seen by the later calls. A trap in `f` removes nothing.
+- **Searches** stop at the first match, which `find` returns as a copy. While `f` runs the collection is not pinned:
+  a change `f` makes is made to a copy if the collection is held elsewhere, so the search goes on over the elements it
+  started with; `f` changing a collection a `for var` loop pins traps with `collection is borrowed`.
+- **Places.** `removeWhere` and the sorts change their collection, so they need a place, as `add` does (`'sort'
+  changes its collection, so it needs a variable or field that can be assigned`), and not a host array (`'scores' is a
+  host array: its elements can be changed, but not the array itself`). In the body of a `for var` loop over the same
+  collection, `removeWhere` is a compile error (`cannot change the length of 'list' while a 'for var' loop iterates
+  it`), and so is a sort (`cannot reorder 'list' while a 'for var' loop iterates it`); reached through a call, either
+  traps with `collection modified during iteration`.
+- **Not members:** `removeWhere` on an array (its length is fixed), these members on maps, and `sort()` of structs:
+  sort them with `sortBy`.
+
+```
+struct Unit { name: string, hp: i32, distance: f32 }
+
+var units: List<Unit> = [];
+units.sortBy(fn(u) => u.name);                  // by name, then
+units.sortByDescending(fn(u) => u.distance);    // by distance, farthest first, equal distances by name
+let wounded = units.removeWhere(fn(u) => u.hp <= 0);
+if let Some(i) = units.indexWhere(fn(u) => u.hp < 10) {
+    print("${units[i].name} is weak");
+}
+```
 
 ### 9.4 Loops
 
@@ -377,6 +430,14 @@ elements.
 - **Changing methods.** `add`, `insert`, the removals and `clear` are calls into the runtime, which checks pins and
   loans, may grow the storage, and moves every column of the element: a list of structs costs more per `add` than a
   hand-written Java array per field.
+- *(M6)* **Members that take a function** allocate nothing at a steady capacity: `removeWhere`'s marks and `sortBy`'s
+  keys are kept with the storage, made at its first use and grown with it, and the order a sort computes is kept per
+  element layout, grown to the longest list sorted, so the first sort of a longer list allocates. Their speed, measured
+  by the milestone 6 benchmarks ([benchmarks](../milestones/06-modules-functions-events/benchmarks.md)): `sortBy` over
+  10,000 structs is faster than `ArrayList.sort` of Java records; `removeWhere` of half of 10,000 structs takes about
+  3.4 times as long as a hand-written compaction of Java arrays, since it moves each kept element column by column
+  through the runtime; and `sort()` of an `Array<i32>`, a stable merge sort, about twice as long as `Arrays.sort` of an
+  `int[]`.
 - **Maximum length.** A collection holds at most `2147483639` elements (`Integer.MAX_VALUE - 8`, the largest array
   the JVM allocates), a map at most 2^29 entries; going beyond traps with `collection too large`. Long before that,
   an allocation the JVM's heap cannot satisfy reaches the host as an `OutOfMemoryError` until M8 caps collection sizes.
@@ -389,11 +450,10 @@ elements.
 
 ### 9.9 What comes later
 
-- `removeWhere`, sorting (`sort()` and `sortBy`) and searching come with function values (M6): each will run as a
-  loop compiled for the element layout, with the lambda inlined, pinning its collection as a `for var` does.
-- Module variables exported to other modules or to the global scope, and collection types across modules (M6); until
-  then the host cannot define a global variable of a collection type, and cannot call an exported function whose
-  parameters or result hold a collection (it gets an `IllegalArgumentException`; scripts call it freely).
+- Collections seen by the host, with M9's inspection of module state. Until then the host cannot define a global
+  variable of a collection type, read a published one (11.1), or call an exported function whose parameters or result
+  hold a collection (it gets an `IllegalArgumentException`; scripts call it freely); modules share collections through
+  exported and published variables and functions (11.3).
 - Saving collections with the VM, and the host's opt-in to save a host array's contents (M7).
 - A configurable cap on a collection's length, and budgets charging allocations and loop iterations (M8).
 - Not planned: list patterns, iterating a `string`, slices, sets, Java arrays as script collections, and sum types or

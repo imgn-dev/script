@@ -1,0 +1,11 @@
+// A handler of one event can cancel a subscription to another event.
+let named = events.named.subscribe(fn(name) => print("named ${name}"));
+let tick = events.tick.subscribe(fn(dt) {
+    print("tick ${dt}");
+    named.cancel();
+});
+events.named.raise("a"); // expect: named a
+events.tick.raise(1.0); // expect: tick 1.0
+events.named.raise("b");
+tick.cancel();
+print("end"); // expect: end

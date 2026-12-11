@@ -1,24 +1,36 @@
 package be.imgn.script.internal.runtime;
 
 import static be.imgn.script.internal.runtime.ColumnStorageTest.INTEGERS;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.TrapKind;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.JavaAdapter;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntUnaryOperator;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 
 /// The VM's pin stack (milestone 5 design 3.2), and its unwinding by the host entries (design 8.6).
 class PinStackTest {
+
+    /// More scoped values than the arena holds at first, so that it grows.
+    private static final int ARENA_PUSHES = 17;
 
     private final PinStack pinStack = new PinStack();
     private final HostEntryState entryState = new HostEntryState(new ReturnRegisters(), pinStack, List::of);
@@ -27,6 +39,8 @@ class PinStackTest {
     private int depthAfterInnerTrap = -1;
     private int nestingInside = -1;
     private int pinsAfterInnerTrap = -1;
+    private int arenaTopAfterInnerTrap = -1;
+    private int capturedAfterInnerTrap = -1;
 
     @Test
     void aCountingProtectionPushesAnEntryAndAddsAHolder() {
@@ -37,7 +51,7 @@ class PinStackTest {
 
         assertThat(depth).isZero();
         assertThat(pinStack.depth()).isOne();
-        assertThat(pinStack.storageAt(0)).isSameAs(storage);
+        assertThat(pinStack.entryAt(0)).isSameAs(storage);
         assertThat(pinStack.kindAt(0)).isEqualTo(PinStack.COUNTING);
         assertThat(storage.holders()).isEqualTo(2);
         assertThat(storage.pins()).isZero();
@@ -63,7 +77,7 @@ class PinStackTest {
         pinStack.unwindTo(depth);
 
         assertThat(pinStack.depth()).isOne();
-        assertThat(pinStack.storageAt(1)).isNull();
+        assertThat(pinStack.entryAt(1)).isNull();
         assertThat(second.holders()).isOne();
         assertThat(first.holders()).isEqualTo(2);
     }
@@ -115,7 +129,7 @@ class PinStackTest {
         assertThat(pinned.lends()).isOne();
         assertThat(protectedMap.holders()).isOne();
         assertThat(pinStack.kindAt(1)).isEqualTo(PinStack.LENDING);
-        assertThat(pinStack.storageAt(2)).isSameAs(protectedMap);
+        assertThat(pinStack.entryAt(2)).isSameAs(protectedMap);
 
         pinStack.unwindTo(0);
 
@@ -177,7 +191,7 @@ class PinStackTest {
         pinStack.pin(storage);
 
         assertThat(pinStack.depth()).isOne();
-        assertThat(pinStack.storageAt(0)).isSameAs(storage);
+        assertThat(pinStack.entryAt(0)).isSameAs(storage);
         assertThat(pinStack.kindAt(0)).isEqualTo(PinStack.PINNING);
         assertThat(storage.pins()).isOne();
         assertThat(storage.holders()).isOne();
@@ -256,6 +270,179 @@ class PinStackTest {
         assertThat(entryState.countsDirty()).isFalse();
     }
 
+    /// A mortal function value is protected as a storage is (F2, F6): a counting entry and a holder.
+    @Test
+    void aProtectionOfAMortalFunctionValueCountsIt() {
+        var value = FunctionValueTest.countingValue(null, null);
+
+        pinStack.protect(value);
+
+        assertThat(pinStack.entryAt(0)).isSameAs(value);
+        assertThat(pinStack.kindAt(0)).isEqualTo(PinStack.COUNTING);
+        assertThat(value.holders()).isEqualTo(2);
+        pinStack.unwindTo(0);
+        assertThat(value.holders()).isOne();
+    }
+
+    /// A protection cannot hand a copy back, so one that would bring a mortal value's holders to the immortal
+    /// value makes it immortal, as R7 makes a storage (plan amendment 1); the unwinding's release then changes
+    /// nothing.
+    @Test
+    void aProtectionThatWouldSaturateMakesTheValueImmortal() {
+        var value = FunctionValueTest.countingValue(null, null);
+        value.resetHolders(Integer.MAX_VALUE - 1);
+
+        pinStack.protect(value);
+        pinStack.unwindTo(0);
+
+        assertThat(value.isImmortal()).isTrue();
+        assertThat(value.holders()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    /// An immortal value, a scoped value and `null` need no protection (F2, F11 rule 1): nothing is pushed.
+    @Test
+    void aProtectionOfAnUncountedFunctionValuePushesNothing() {
+        var constant = new FunctionSlot(FunctionValueTest.LAMBDA, CaptureLayout.none(), FunctionValueTest.target())
+                .immortalValue();
+        var scoped = pinStack.pushScoped(FunctionValueTest.countingSlot());
+
+        pinStack.protect(constant);
+        pinStack.protect(scoped);
+        pinStack.protect((FunctionValue) null);
+
+        assertThat(pinStack.depth()).isOne();
+        pinStack.unwindTo(0);
+    }
+
+    /// The arena (F11 rule 2): each scoped value is the next arena object, pushed as a scoped entry; an
+    /// unwinding pops them, the arena's top back where it was, and clears their reference captures, so that the
+    /// arena keeps nothing alive; the next push reuses the object.
+    @Test
+    void scopedValuesArePushedOnTheArenaAndPoppedByTheUnwinding() {
+        var list = ColumnStorage.create(INTEGERS, 0);
+        var first = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        var depth = pinStack.depth();
+        var second = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        second.initReference(1, list);
+
+        assertThat(List.of(first.isScoped(), second.isScoped())).containsExactly(true, true);
+        assertThat(List.of(pinStack.arenaTop(), pinStack.depth())).containsExactly(2, 2);
+        assertThat(pinStack.kindAt(1)).isEqualTo(PinStack.SCOPED);
+        assertThat(pinStack.entryAt(1)).isSameAs(second);
+        pinStack.unwindTo(depth);
+
+        assertThat(List.of(pinStack.arenaTop(), pinStack.depth())).containsExactly(1, 1);
+        assertThat(second.referenceCapture(1)).isNull();
+        assertThat(list.holders()).isOne();
+        assertThat(pinStack.pushScoped(FunctionValueTest.countingSlot())).isSameAs(second);
+        pinStack.unwindTo(0);
+        assertThat(pinStack.arenaTop()).isZero();
+    }
+
+    /// The arena grows as the pin stack does, and an object reused for a slot with more captures grows its
+    /// arrays.
+    @Test
+    void theArenaAndItsObjectsGrow() {
+        var plain = new FunctionSlot(FunctionValueTest.LAMBDA, CaptureLayout.none(), FunctionValueTest.target());
+        var pushed = new ArrayList<FunctionValue>();
+        for (var index = 0; index < ARENA_PUSHES; index++) {
+            pushed.add(pinStack.pushScoped(plain));
+        }
+        pinStack.unwindTo(0);
+
+        var reused = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        reused.initInt(0, 2);
+        reused.initReference(2, null);
+
+        assertThat(pushed).doesNotHaveDuplicates().hasSize(ARENA_PUSHES);
+        assertThat(reused).isSameAs(pushed.getFirst());
+        assertThat(reused.intCapture(0)).isEqualTo(2);
+        pinStack.unwindTo(0);
+    }
+
+    /// A retain of a scoped value (a store, a return, a capture) copies it to the heap, and the scoped values
+    /// it captures with it (F11 rules 3 and 5): the copy is mortal, held once, and holds its own copies.
+    @Test
+    void aRetainOfAScopedValueCopiesItAndTheScopedValuesItCaptures() {
+        var list = ColumnStorage.create(INTEGERS, 0);
+        var outer = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        outer.initInt(0, 5);
+        outer.initReference(1, list);
+        var inner = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        inner.initReference(2, outer);
+
+        var copy = requireNonNull(FunctionValue.retain(inner));
+        pinStack.unwindTo(0);
+
+        var copiedOuter = (FunctionValue) requireNonNull(copy.referenceCapture(2));
+        assertThat(copy).isNotSameAs(inner);
+        assertThat(List.of(copy.isMortal(), copiedOuter.isMortal())).containsExactly(true, true);
+        assertThat(copiedOuter).isNotSameAs(outer);
+        assertThat(copiedOuter.intCapture(0)).isEqualTo(5);
+        assertThat(copiedOuter.referenceCapture(1)).isSameAs(list);
+        assertThat(list.holders()).isEqualTo(2);
+        FunctionValue.release(copy);
+        assertThat(list.holders()).isOne();
+    }
+
+    /// A scoped value is borrowed, never owned: a release of one is a compiler bug, which fails loudly.
+    @Test
+    void aReleaseOfAScopedValueFailsAnAssertion() {
+        var scoped = pinStack.pushScoped(FunctionValueTest.countingSlot());
+
+        assertThatThrownBy(() -> FunctionValue.release(scoped))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("borrowed, never owned");
+        pinStack.unwindTo(0);
+    }
+
+    /// A trap in a nested host entry unwinds only the inner entry's part of the arena (F11 rule 2, design 8.6):
+    /// the outer entry's scoped value keeps its captures.
+    @Test
+    void aNestedEntryLeavesTheOuterArenaEntriesAlone() throws ReflectiveOperationException {
+        var entry = runnableEntry("pushScopedAndCallInner");
+
+        entry.run();
+
+        assertThat(List.of(arenaTopAfterInnerTrap, capturedAfterInnerTrap)).containsExactly(1, 1);
+        assertThat(List.of(pinStack.arenaTop(), pinStack.depth())).containsExactly(0, 0);
+    }
+
+    /// In checking mode (F11 rule 8), the arena reuses no object, and a popped object is poisoned: a call, a
+    /// capture read, a retain, a protection, a release, a borrow check and a conversion to Java (milestone 6
+    /// design 5.2) of it throw the poison error.
+    @Test
+    void inCheckingModeAPoppedValueIsPoisoned() {
+        var checking = new PinStack(true);
+        var scoped = checking.pushScoped(FunctionValueTest.countingSlot());
+        checking.unwindTo(0);
+
+        assertThat(scoped.isPopped()).isTrue();
+        assertThat(checking.pushScoped(FunctionValueTest.countingSlot())).isNotSameAs(scoped);
+        checking.unwindTo(0);
+        var target = scoped.target();
+        assertPoisoned(() -> {
+            var _ = (int) target.invokeExact(scoped, 1);
+        });
+        assertPoisoned(() -> scoped.intCapture(0));
+        assertPoisoned(() -> scoped.referenceCapture(1));
+        assertPoisoned(() -> FunctionValue.retain(scoped));
+        assertPoisoned(() -> checking.protect(scoped));
+        assertPoisoned(() -> FunctionValue.release(scoped));
+        assertPoisoned(() -> BorrowChecks.check(scoped, 0, 1, 2));
+        assertPoisoned(() -> BorrowChecks.held(scoped, 2));
+        assertPoisoned(() -> new JavaAdapter(IntUnaryOperator.class, target).toJava(scoped));
+    }
+
+    private static void assertPoisoned(ThrowingCallable use) {
+        assertThatThrownBy(use)
+                .isInstanceOf(AssertionError.class)
+                .hasMessageStartingWith("borrow check: a scoped value of update.<lambda> was used after its arena "
+                        + "entry was popped")
+                .cause()
+                .hasMessage("the arena entry was popped here");
+    }
+
     // The targets below are package-private, not private, because only their method handles use them.
 
     void protectInnerAndTrap() {
@@ -290,6 +477,27 @@ class PinStackTest {
             pinsAfterInnerTrap = outerStorage.pins();
         }
         pinStack.unwindTo(depth);
+    }
+
+    /// Pushes a scoped value capturing a list, calls an entry that pushes another and traps, catches the trap
+    /// as a host function may, records the arena's top and the outer value's captured list's holders, and
+    /// unwinds.
+    void pushScopedAndCallInner() throws ReflectiveOperationException {
+        var outer = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        outer.initReference(1, outerStorage);
+        var inner = runnableEntry("pushScopedAndTrap");
+        try {
+            inner.run();
+        } catch (ScriptTrap expected) {
+            arenaTopAfterInnerTrap = pinStack.arenaTop();
+            capturedAfterInnerTrap = outer.referenceCapture(1) == outerStorage ? 1 : 0;
+        }
+        pinStack.unwindTo(0);
+    }
+
+    void pushScopedAndTrap() {
+        pinStack.pushScoped(FunctionValueTest.countingSlot());
+        throw ApiAccess.factory().newScriptTrap(TrapKind.INVALID_ARGUMENT);
     }
 
     void checkNesting() {

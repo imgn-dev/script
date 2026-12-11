@@ -1,0 +1,18 @@
+// A helper that returns its scoped argument inside `Some` keeps a heap copy: the construction retains at the read
+// (milestone 6 design F11 rule 6).
+fn wrap(f: fn() -> string) -> Option<fn() -> string> {
+    return Some(f);
+}
+fn call(f: fn() -> string) -> string {
+    return f();
+}
+{
+    let items = [1, 2];
+    let maybe = wrap(fn() => "${items.length}:${items[0]}");
+    let other = [7, 8, 9];
+    let n = 5;
+    print(call(fn() => "${other.length}:${n}:${items[1]}")); // expect: 3:5:2
+    if let Some(g) = maybe {
+        print(g()); // expect: 2:1
+    }
+}

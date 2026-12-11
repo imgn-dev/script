@@ -1,0 +1,11 @@
+// A function assigned to a Java field of an interface type, `Creature.onDeath: Callback?`, which Java runs later.
+fn bury(name: string) -> fn() {
+    return fn() => print("${name} is buried");
+}
+
+let goblin = new Creature("goblin");
+goblin.onDeath = bury(goblin.name());
+goblin.die(); // expect: goblin is buried
+print(goblin.hp); // expect: 0
+goblin.onDeath = fn() => print("again");
+goblin.die(); // expect: again

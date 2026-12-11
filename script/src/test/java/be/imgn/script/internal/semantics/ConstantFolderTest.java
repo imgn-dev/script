@@ -270,6 +270,8 @@ class ConstantFolderTest {
             case BoundExpression.BooleanLiteral literal -> literal.value();
             case BoundExpression.StringLiteral literal -> literal.value();
             case BoundExpression.NullLiteral _ -> throw new IllegalStateException("null is never a constant");
+            case BoundExpression.FunctionConstant constant ->
+                constant.function() instanceof FunctionSymbol function ? function.name() : constant.function();
         };
     }
 

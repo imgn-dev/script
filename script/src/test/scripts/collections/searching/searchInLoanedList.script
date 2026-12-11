@@ -1,0 +1,11 @@
+// A search over a list pinned by an enclosing 'for var' lends it to the search: a predicate that writes the list
+// through its module variable traps.
+var list = [1, 2, 3];
+fn bump(x: i32) -> bool {
+    list[0] = x; // expect trap: collection is borrowed
+    return false;
+}
+for var e in list {
+    e += 1;
+    print(list.any(fn(x) => bump(x)));
+}

@@ -1,0 +1,12 @@
+// A function value takes at most 253 parameter slots: a call through it passes the method handle and the value
+// too. Three blocks of 64 values, three quads of 16, three vec4 and an i32 need 253 slots.
+struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+fn wide(a: Block, b: Block, c: Block, d: Quad, e: Quad, f: Quad, g: vec4, h: vec4, i: vec4, n: i32) -> f32 {
+    return a.a.a.x + i.w + f32(n);
+}
+let v = vec4(1.0, 2.0, 3.0, 4.0);
+let q = Quad { a: v, b: v, c: v, d: v };
+let k = Block { a: q, b: q, c: q, d: q };
+let value = wide;
+print(value(k, k, k, q, q, q, v, v, v, 10)); // expect: 15.0

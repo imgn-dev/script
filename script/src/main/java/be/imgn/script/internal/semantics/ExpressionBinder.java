@@ -26,6 +26,9 @@ import org.jspecify.annotations.Nullable;
 /// reported about an expression of the error type (as an operand, a printed value, a callee or an initialiser).
 final class ExpressionBinder {
 
+    /// How E0231 describes a module bound by an import (milestone 6 design 6.2).
+    static final String MODULE_DESCRIPTION = "a module";
+
     /// The name of the built-in `print` function.
     private static final String PRINT_FUNCTION_NAME = "print";
 
@@ -52,6 +55,7 @@ final class ExpressionBinder {
     private final MatchBinder matches;
     private final ConstantResolution constantResolution;
     private final OperatorResolver operators;
+    private final LambdaBinder lambdas;
     private final CollectionBinder collections;
 
     ExpressionBinder(BindingContext context) {
@@ -67,6 +71,7 @@ final class ExpressionBinder {
         this.matches = new MatchBinder(context, this);
         this.constantResolution = new ConstantResolution(context, this);
         this.operators = new OperatorResolver(context);
+        this.lambdas = new LambdaBinder(context, this);
     }
 
     StatementBinder statements() {
@@ -105,6 +110,10 @@ final class ExpressionBinder {
         return collections;
     }
 
+    LambdaBinder lambdas() {
+        return lambdas;
+    }
+
     /// Returns the resolution that folds the top-level constants and the fields' defaults on demand.
     ConstantResolution constantResolution() {
         return constantResolution;
@@ -133,6 +142,13 @@ final class ExpressionBinder {
         };
     }
 
+    /// Returns what a lambda written where a value of `expected` is expected takes its types from: the mapped
+    /// function type of a host functional interface (milestone 6 design 5.1), else `expected` itself.
+    private @Nullable Type lambdaExpectation(@Nullable Type expected) {
+        var mapped = CallbackInterfaces.expectedFunctionType(expected, context.javaClasses());
+        return mapped == null ? expected : mapped;
+    }
+
     private BoundExpression bindWithOperands(Expression expression, @Nullable Type expected) {
         return switch (expression) {
             case Literal literal -> bindLiteral(literal);
@@ -143,6 +159,7 @@ final class ExpressionBinder {
             case Expression.NewExpression newExpression -> javaMembers.bindNew(newExpression);
             case Expression.InterpolatedString interpolated -> bindInterpolation(interpolated);
             case Expression.ConstructionExpression construction -> structs.bindConstruction(construction);
+            case Expression.Lambda lambda -> lambdas.bind(lambda, lambdaExpectation(expected));
             default -> bindCollectionOrError(expression, expected);
         };
     }
@@ -230,6 +247,21 @@ final class ExpressionBinder {
             bound.add(bindValue(arguments.get(index), expected));
         }
         return bound;
+    }
+
+    /// Returns `arguments`, the arguments of a call of a host function whose parameters have the types
+    /// `parameterTypes`, with each function value passed where a host functional interface is expected converted
+    /// to it (milestone 6 design 5.1), or erroneous after its report; the others are not checked here.
+    List<BoundExpression> convertCallbacks(List<BoundExpression> arguments, List<Type> parameterTypes) {
+        var converted = new ArrayList<BoundExpression>();
+        for (var index = 0; index < arguments.size(); index++) {
+            var argument = arguments.get(index);
+            var callback = argument.type() instanceof FunctionType function && index < parameterTypes.size()
+                    ? javaValues.toCallback(argument, function, parameterTypes.get(index))
+                    : null;
+            converted.add(callback == null ? argument : callback);
+        }
+        return converted;
     }
 
     /// Binds an argument of a Java call (milestone 3 design 4.5) where a value of type `expected` is expected, if
@@ -405,7 +437,7 @@ final class ExpressionBinder {
     /// or namespace, a built-in variant (milestone 4 design 3.2), or another predeclared name, which is not a
     /// value.
     private BoundExpression bindNameAsValue(Expression.NameExpression name, @Nullable Type expected) {
-        var symbol = context.scope().lookup(name.name());
+        var symbol = context.scope().resolve(name.name(), name.span());
         if (symbol != null) {
             return bindSymbolAsValue(symbol, name);
         }
@@ -420,20 +452,43 @@ final class ExpressionBinder {
         return bindPredeclaredOrUnknown(name, expected);
     }
 
-    private BoundExpression bindSymbolAsValue(Symbol symbol, Expression.NameExpression name) {
+    /// Binds the value of `symbol`, which `name` names: written alone, or through an imported module, as in
+    /// `combat.lastHit`, where `name` stands for the whole member.
+    BoundExpression bindSymbolAsValue(Symbol symbol, Expression.NameExpression name) {
         return switch (symbol) {
             case LocalVariable variable -> new BoundExpression.LocalRead(variable, name.span());
             case ConstantSymbol constant -> bindConstantUse(constant, name);
             case ModuleVariableSymbol variable -> bindModuleVariableUse(variable, name);
-            case FunctionSymbol _ -> {
-                context.report(DiagnosticCode.FUNCTION_NOT_CALLED, name.span(), name.name());
-                yield new BoundExpression.ErrorExpression(name.span());
-            }
+            case FunctionSymbol function -> bindFunctionValue(function, name.span());
             case TypeSymbol type -> {
                 context.report(DiagnosticCode.NOT_A_VALUE, name.span(), name.name(), type.description());
                 yield new BoundExpression.ErrorExpression(name.span());
             }
+            case ModuleSymbol _ -> {
+                context.report(DiagnosticCode.NOT_A_VALUE, name.span(), name.name(), MODULE_DESCRIPTION);
+                yield new BoundExpression.ErrorExpression(name.span());
+            }
         };
+    }
+
+    /// Binds a function of the module named as a value (milestone 6 design 1.4): its installation's immortal
+    /// value, whose type is the function type of its signature. A method is not a value (E0207), nor a function
+    /// whose parameters need more slots than a function value passes (E0258).
+    BoundExpression bindFunctionValue(FunctionSymbol function, SourceSpan span) {
+        if (function.owner() != null) {
+            context.report(DiagnosticCode.FUNCTION_NOT_CALLED, span, function.name());
+            return new BoundExpression.ErrorExpression(span);
+        }
+        if (!function.signatureKnown()) {
+            return new BoundExpression.ErrorExpression(span);
+        }
+        var type = new FunctionType(function.parameterTypes(), function.returnType());
+        var measurable = type.parameterTypes().stream().noneMatch(Type::isError)
+                && !type.resultType().isError();
+        if (measurable && !context.types().fitsLimits(type, span)) {
+            return new BoundExpression.ErrorExpression(span);
+        }
+        return new BoundExpression.FunctionConstant(function, type, span);
     }
 
     /// Binds a name that is neither declared by the script nor global: a built-in variant, or a predeclared name,
@@ -444,7 +499,7 @@ final class ExpressionBinder {
         }
         var predeclared = PredeclaredNames.lookup(name.name());
         if (predeclared == null) {
-            context.report(DiagnosticCode.UNKNOWN_NAME, name.span(), name.name());
+            context.reportUnknown(DiagnosticCode.UNKNOWN_NAME, name.span(), name.name());
         } else if (!predeclared.available()) {
             context.report(DiagnosticCode.NOT_SUPPORTED_YET, name.span(), name.name());
         } else if (predeclared.kind() == NameKind.FUNCTION) {
@@ -547,7 +602,11 @@ final class ExpressionBinder {
                     : bindValue(binary.left(), givenExpectedType(right.type()));
         } else {
             left = bindValue(binary.left());
-            var rightExpected = equality ? givenExpectedType(left.type()) : null;
+            var rightExpected = equality
+                    ? givenExpectedType(left.type())
+                    : variants.needsExpectedType(binary.right())
+                            ? OperatorResolver.expectedRightOperand(binary.operator(), left.type())
+                            : null;
             right = left.type().isError() ? bind(binary.right()) : bindValue(binary.right(), rightExpected);
         }
         return resolveBinary(binary, left, right);
@@ -662,10 +721,14 @@ final class ExpressionBinder {
                 : bindCallOfValue(name, call);
     }
 
-    /// Binds a call of something that is not callable: the callee and the arguments are bound for their own
-    /// diagnostics, and the call has no value.
+    /// Binds a call of a value: a call through a function value when the callee has a function type (milestone
+    /// 6 design 1.5); otherwise the value is not callable, the arguments are bound for their own diagnostics,
+    /// and the call has no value.
     BoundExpression bindCallOfValue(Expression callee, Expression.CallExpression call) {
         var boundCallee = bind(callee);
+        if (boundCallee.type() instanceof FunctionType type) {
+            return bindValueCall(boundCallee, type, nameOf(callee, type), call);
+        }
         bindArguments(call.arguments());
         if (!boundCallee.type().isError()) {
             context.report(
@@ -674,6 +737,27 @@ final class ExpressionBinder {
                     boundCallee.type().displayName());
         }
         return new BoundExpression.ErrorExpression(call.span());
+    }
+
+    /// Binds a call through `callee`, a value of the function type `type` (milestone 6 design 1.5), named
+    /// `name` in the diagnostics of its arguments: each argument must be assignable to its parameter's type.
+    BoundExpression bindValueCall(
+            BoundExpression callee, FunctionType type, String name, Expression.CallExpression call) {
+        var arguments = bindArgumentValues(call.arguments(), type.parameterTypes());
+        var checked = checkArguments(name, type.parameterTypes(), arguments, call.span());
+        return checked == null
+                ? new BoundExpression.ErrorExpression(call.span())
+                : new BoundExpression.ValueCall(callee, checked, call.span());
+    }
+
+    /// Returns the name of `callee`, of the function type `type`, in a diagnostic: the name it reads, the
+    /// member it accesses, or else its type.
+    private static String nameOf(Expression callee, FunctionType type) {
+        return switch (callee) {
+            case Expression.NameExpression name -> name.name();
+            case Expression.MemberAccess access -> access.name();
+            default -> type.displayName();
+        };
     }
 
     /// Binds `i32(x)`, `f32(x)` or `string(x)`: between `i32` and `f32`, from `i32`, `f32` or `bool` to `string`, or
@@ -735,7 +819,7 @@ final class ExpressionBinder {
     }
 
     /// Binds a call of a function of the module: each argument must be assignable to its parameter's type.
-    private BoundExpression bindFunctionCall(FunctionSymbol function, Expression.CallExpression call) {
+    BoundExpression bindFunctionCall(FunctionSymbol function, Expression.CallExpression call) {
         var parameterTypes = function.signatureKnown() ? function.parameterTypes() : List.<Type>of();
         var arguments = bindArgumentValues(call.arguments(), parameterTypes);
         if (!function.signatureKnown()) {

@@ -85,7 +85,7 @@ final class ScalarPairs {
             var operands = List.of(scalars.get(slot), scalars.get(scalarTypes.size() + slot));
             return new BoundExpression.HelperCall(CollectionHelper.EQUALS, collection, operands, span);
         }
-        if (!layouts.holdsCollection(type)) {
+        if (!layouts.holdsCounted(type)) {
             // A part without collections compares all its slots, unused slots of variants holding neutral values.
             return allEqual(slots);
         }

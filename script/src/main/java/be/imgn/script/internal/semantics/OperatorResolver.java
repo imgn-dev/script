@@ -53,6 +53,37 @@ final class OperatorResolver {
         return new BoundExpression.OperatorCall(function, left, right, swapped, negated, type, span);
     }
 
+    /// Returns the function type the right operand of `operator` is expected to have when the left one is of type
+    /// `leftType` (milestone 6 design 1.2 rule 1): the type of the second parameter of the one definition of the
+    /// operator by `leftType` whose second parameter has a function type; `null` if there is not exactly one, or
+    /// for an operator that swaps its operands.
+    @Nullable
+    static Type expectedRightOperand(BinaryOperator operator, Type leftType) {
+        var called = OverloadableOperator.calledBy(operator);
+        var owner = TypeSymbol.of(leftType);
+        if (called == null
+                || owner == null
+                || operator == BinaryOperator.GREATER
+                || operator == BinaryOperator.LESS_OR_EQUAL) {
+            return null;
+        }
+        Type expected = null;
+        for (var definition : owner.operators()) {
+            var parameterTypes = definition.function().parameterTypes();
+            if (definition.operator() == called
+                    && definition.function().signatureKnown()
+                    && parameterTypes.size() == 2
+                    && parameterTypes.getFirst().equals(leftType)
+                    && parameterTypes.get(1) instanceof FunctionType function) {
+                if (expected != null) {
+                    return null;
+                }
+                expected = function;
+            }
+        }
+        return expected;
+    }
+
     /// Returns `-operand` as a call of its type's unary `-`, an erroneous expression when a malformed definition
     /// stands in the way, or `null` when its type defines none for it, which the caller reports.
     @Nullable

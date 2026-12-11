@@ -9,6 +9,7 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.vm.GlobalScope;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntUnaryOperator;
 import org.junit.jupiter.api.Test;
 
 class VmTest {
@@ -101,6 +102,42 @@ class VmTest {
         vm.install(module);
 
         assertThat(printed).containsExactly("installed");
+    }
+
+    /// Every kind of export behaves in its own module as without `export`, and the host calls exported
+    /// functions as before: through scalars, never through a script struct or sum type, exported or not
+    /// (milestone 6 design 6.1).
+    @Test
+    void theHostCallsExportedFunctionsOfAModuleThatExportsEveryKindOfDeclaration() {
+        vm.load(Source.of("game.script", """
+                export struct Hit { damage: i32 }
+                export enum Outcome { Struck(Hit), Missed }
+                export const bonus = 2;
+                export let base = 10;
+                export var total = 0;
+                export fn score(hits: i32) -> i32 {
+                    total += hits * bonus;
+                    return base + total;
+                }
+                export fn hit(damage: i32) -> Hit { return Hit { damage: damage }; }
+                export fn judge(damage: i32) -> Outcome {
+                    return if damage > 0 { Outcome.Struck(hit(damage)) } else { Outcome.Missed };
+                }
+                print(score(1));
+                """));
+
+        var score = vm.function("game", "score", IntUnaryOperator.class);
+
+        assertThat(printed).containsExactly("12");
+        assertThat(score.applyAsInt(3)).isEqualTo(18);
+        assertThat(vm.call("game", "score", 1)).isEqualTo(20);
+        assertThatThrownBy(() -> vm.function("game", "hit", IntUnaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'hit' cannot be called from the host: its type 'Hit' has no record");
+        assertThatThrownBy(() -> vm.function("game", "judge", IntUnaryOperator.class))
+                .isExactlyInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function 'judge' cannot be called from the host: its type 'Outcome' cannot cross to the"
+                        + " host");
     }
 
     @Test

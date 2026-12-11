@@ -182,9 +182,9 @@ public final class MapStorage extends Storage {
     }
 
     /// Returns a copy of this map, held once, with the same capacity, entries and order (design 2.4): each
-    /// collection of a live entry is retained for the copy (R6). This map keeps its holders: the caller stores
-    /// the copy in the place being changed, then releases this map (R8). Traps with `collection is borrowed`,
-    /// before anything changes, if the map is lent (3.1 rule 5).
+    /// counted object of a live entry is retained for the copy (R6). This map keeps its holders: the caller
+    /// stores the copy in the place being changed, then releases this map (R8). Traps with `collection is
+    /// borrowed`, before anything changes, if the map is lent (3.1 rule 5).
     public MapStorage detach() {
         requireNotLent();
         return copy();
@@ -202,6 +202,13 @@ public final class MapStorage extends Storage {
     @Override
     MapStorage copy() {
         RuntimeHooks.reach(RuntimeHooks.COPY);
+        var copy = unretainedCopy();
+        retainCountedEntries(copy.columns, entryCount);
+        return copy;
+    }
+
+    @Override
+    MapStorage unretainedCopy() {
         var copiedColumns = Columns.allocate(shape(), capacity);
         var copy = new MapStorage(shape(), copiedColumns, capacity, 1);
         columns.copyInto(copiedColumns, entryCount);
@@ -210,7 +217,6 @@ public final class MapStorage extends Storage {
         System.arraycopy(index, 0, copy.index, 0, index.length);
         copy.entryCount = entryCount;
         copy.length = length;
-        retainCollectionEntries(copiedColumns, entryCount);
         return copy;
     }
 
@@ -321,10 +327,10 @@ public final class MapStorage extends Storage {
 
     /// Removes entry `entry`, which a lookup found, or does nothing but the checks for `-1`, a key the map does
     /// not hold. It traps first, before any change, with `collection is borrowed` if the map is lent and
-    /// `collection modified during iteration` if it is pinned, whether or not the key is present (design 3.1 rule
-    /// 3). The entry is marked removed and made neutral, its index slot staying as a tombstone. The collections
-    /// its value held are not released: they move to the owned value `remove` returns, which generated code read
-    /// before the call (plan refinement 13).
+    /// `collection modified during iteration` if it is pinned, whether or not the key is present (design 3.1
+    /// rule 3). The entry is marked removed and made neutral, its index slot staying as a tombstone. The
+    /// counted objects its value held are not released: they move to the owned value `remove` returns, which
+    /// generated code read before the call (plan refinement 13).
     public void removeEntry(int entry) {
         requireUnpinned();
         if (entry < 0) {
@@ -336,16 +342,17 @@ public final class MapStorage extends Storage {
         length--;
     }
 
-    /// Removes every entry, releasing the collections they held (R6), without shrinking the capacity. The counts
-    /// become 0 and the index empty first, so that an `Error` in a release leaves the remaining entries beyond
-    /// the entry count, where neither a count nor a lookup reaches them: counts too high, never too low (R8).
+    /// Removes every entry, releasing the counted objects they held (R6), without shrinking the capacity. The
+    /// counts become 0 and the index empty first, so that an `Error` in a release leaves the remaining entries
+    /// beyond the entry count, where neither a count nor a lookup reaches them: counts too high, never too low
+    /// (R8).
     public void clear() {
         requireUnpinned();
         var oldCount = entryCount;
         entryCount = 0;
         length = 0;
         Arrays.fill(index, EMPTY_SLOT);
-        releaseCollectionEntries(columns, oldCount);
+        releaseCountedEntries(columns, oldCount);
         columns.neutraliseRange(0, oldCount);
         Arrays.fill(hashes, 0, oldCount, 0);
         Arrays.fill(removed, 0, oldCount, false);
@@ -368,9 +375,9 @@ public final class MapStorage extends Storage {
         return storage;
     }
 
-    /// Releases `storage`, a counted reference that is dropped (R4, R5, R6), and returns `null`, which generated
-    /// code stores into the reference's slot. A map whose `holders` reaches 0 releases the collections of its
-    /// entries in turn. An immortal map, and `null`, are left as they are.
+    /// Releases `storage`, a counted reference that is dropped (R4, R5, R6), and returns `null`, which
+    /// generated code stores into the reference's slot. A map whose `holders` reaches 0 releases the counted
+    /// objects of its entries in turn. An immortal map, and `null`, are left as they are.
     public static @Nullable MapStorage release(@Nullable MapStorage storage) {
         RuntimeHooks.reach(RuntimeHooks.RELEASE);
         if (storage != null) {

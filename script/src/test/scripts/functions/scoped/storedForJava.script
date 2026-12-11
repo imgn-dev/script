@@ -1,0 +1,22 @@
+// A scoped lambda that its helper passes to Java to keep: the conversion freezes a copy, so the arena object, which
+// the next scoped call reuses, is not what Java calls later (milestone 6 design F11 rule 6).
+// setup: object callbacks = Callbacks()
+fn keep(f: fn()) {
+    callbacks.store(f);
+}
+
+fn run(f: fn()) {
+    f();
+}
+
+fn main() {
+    let name = "first";
+    keep(fn() => print(name));
+    let other = "second";
+    run(fn() => print(other));
+    callbacks.runStored();
+}
+
+main();
+// expect: second
+// expect: first

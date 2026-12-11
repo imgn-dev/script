@@ -95,7 +95,12 @@ public final class SandboxAudit {
     private final List<String> violations = new ArrayList<>();
     private final JavaMemberAudit javaMembers;
 
-    private SandboxAudit(ClassModel classModel, JavaClasses javaClasses) {
+    /// Whether the audited class is an engine's event bridge unit (milestone 6 design 9.5, 12), which may name
+    /// `ScriptTrap`, call the members only it may call, and must catch `ScriptTrap` in each handler.
+    private final boolean eventBridge;
+
+    private SandboxAudit(ClassModel classModel, JavaClasses javaClasses, boolean eventBridge) {
+        this.eventBridge = eventBridge;
         this.classModel = classModel;
         this.auditedClass = classModel.thisClass().asSymbol();
         this.engineTypes = engineTypesOf(javaClasses);
@@ -116,7 +121,19 @@ public final class SandboxAudit {
     /// visible, with its exact name and descriptor, and a struct record to its canonical constructor and its
     /// accessors; a boundary type never owns one.
     public static List<String> violations(byte[] classBytes, JavaClasses javaClasses) {
-        var audit = new SandboxAudit(ClassFile.of().parse(classBytes), javaClasses);
+        return audit(classBytes, javaClasses, false);
+    }
+
+    /// Returns a description of every violation in `classBytes`, the class of the event bridge unit of an
+    /// engine whose Java classes are `javaClasses` (milestone 6 design 9.5, 12): audited as any generated
+    /// class, except that it may name `ScriptTrap` and call the members [CompilerRuntime#eventBridgeMembers()]
+    /// lists, and that each of its exception handlers must catch `ScriptTrap`, and nothing else.
+    public static List<String> eventBridgeViolations(byte[] classBytes, JavaClasses javaClasses) {
+        return audit(classBytes, javaClasses, true);
+    }
+
+    private static List<String> audit(byte[] classBytes, JavaClasses javaClasses, boolean eventBridge) {
+        var audit = new SandboxAudit(ClassFile.of().parse(classBytes), javaClasses, eventBridge);
         audit.auditConstantPool();
         audit.auditDeclarations();
         audit.auditCode();
@@ -200,6 +217,9 @@ public final class SandboxAudit {
             auditOwnMethodReference(methodReference);
             return;
         }
+        if (isFunctionValueCall(methodReference)) {
+            return;
+        }
         var member = findMember(
                 owner,
                 methodReference.name().stringValue(),
@@ -208,6 +228,19 @@ public final class SandboxAudit {
             violations.add("method reference not allowed: "
                     + describe(methodReference.owner(), methodReference.name(), methodReference.type()));
         }
+    }
+
+    /// Returns whether `methodReference` is `MethodHandle.invokeExact` with a descriptor whose first parameter
+    /// is a `FunctionValue` (milestone 6 design 12): a call of the target of a function value, which only
+    /// `FunctionValue.target()` gives. Its other types are checked as any descriptor's.
+    private boolean isFunctionValueCall(MethodRefEntry methodReference) {
+        var type = methodReference.typeSymbol();
+        if (!CompilerRuntime.isFunctionValueCall(
+                methodReference.owner().asSymbol(), methodReference.name().stringValue(), type)) {
+            return false;
+        }
+        auditDescriptor(type, "call through a function value");
+        return true;
     }
 
     /// An interface method reference must name a visible method of a declared interface: no listed member is one.
@@ -284,7 +317,7 @@ public final class SandboxAudit {
                 case ConstantInstruction.LoadConstantInstruction load -> auditLoadedConstant(load);
                 case FieldInstruction field -> javaMembers.auditFieldInstruction(field);
                 case NewObjectInstruction newObject -> javaMembers.auditNew(newObject);
-                case ExceptionCatch handler -> javaMembers.auditCatch(handler);
+                case ExceptionCatch handler -> auditCatch(handler);
                 case NewReferenceArrayInstruction newArray -> auditNewArray(newArray);
                 case Instruction instruction
                 when FORBIDDEN_OPCODES.contains(instruction.opcode()) ->
@@ -294,6 +327,20 @@ public final class SandboxAudit {
                     // host state but through the members it checks.
                 }
             }
+        }
+    }
+
+    /// Checks an exception handler: in the event bridge unit, it must catch `ScriptTrap`; elsewhere, as
+    /// [JavaMemberAudit] says.
+    private void auditCatch(ExceptionCatch handler) {
+        if (!eventBridge) {
+            javaMembers.auditCatch(handler);
+            return;
+        }
+        var catchType = handler.catchType();
+        if (catchType.isEmpty() || !catchType.get().asSymbol().equals(CompilerRuntime.SCRIPT_TRAP)) {
+            var caught = catchType.map(type -> type.asInternalName()).orElse("any");
+            violations.add("exception handler not allowed in the event bridge unit: it catches " + caught);
         }
     }
 
@@ -316,6 +363,11 @@ public final class SandboxAudit {
 
     private void auditInvokedMember(InvokeInstruction invoke) {
         var target = invoke.method();
+        if (CompilerRuntime.isFunctionValueCall(
+                        target.owner().asSymbol(), target.name().stringValue(), invoke.typeSymbol())
+                && invoke.opcode() != Opcode.INVOKEVIRTUAL) {
+            violations.add("call through a function value invoked the wrong way (" + invoke.opcode() + ")");
+        }
         var member = findMember(
                 target.owner().asSymbol(),
                 target.name().stringValue(),
@@ -349,7 +401,8 @@ public final class SandboxAudit {
         var allowed = elementType.isPrimitive()
                 || elementType.equals(auditedClass)
                 || CompilerRuntime.isOperandType(elementType)
-                || engineTypes.contains(elementType);
+                || engineTypes.contains(elementType)
+                || (eventBridge && elementType.equals(CompilerRuntime.SCRIPT_TRAP));
         if (!allowed) {
             violations.add("type not allowed in " + context + ": " + type.descriptorString());
         }
@@ -365,12 +418,18 @@ public final class SandboxAudit {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    private static @Nullable RuntimeMember findMember(ClassDesc owner, String name, String descriptor) {
+    /// Returns the listed member with this owner, name and descriptor, or, in the event bridge unit, the member
+    /// only it may call; `null` if there is none.
+    private @Nullable RuntimeMember findMember(ClassDesc owner, String name, String descriptor) {
         if (!descriptor.startsWith("(")) {
             return null;
         }
-        return CompilerRuntime.findMember(owner, name, MethodTypeDesc.ofDescriptor(descriptor))
-                .orElse(null);
+        var type = MethodTypeDesc.ofDescriptor(descriptor);
+        var member = CompilerRuntime.findMember(owner, name, type);
+        if (member.isEmpty() && eventBridge) {
+            member = CompilerRuntime.findEventBridgeMember(owner, name, type);
+        }
+        return member.orElse(null);
     }
 
     private static String describe(Object owner, Object name, Object type) {

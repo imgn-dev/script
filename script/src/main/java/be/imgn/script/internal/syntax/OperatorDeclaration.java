@@ -37,7 +37,7 @@ public record OperatorDeclaration(
 
     /// Returns this definition as the function it is, named `name`, so that it is declared and bound as one.
     public FunctionDeclaration asFunction(String name) {
-        return new FunctionDeclaration(false, name, operatorSpan, parameters, returnType, body, broken, span);
+        return new FunctionDeclaration(false, false, name, operatorSpan, parameters, returnType, body, broken, span);
     }
 
     /// Returns this definition, broken and with an empty body: what is kept of an operator whose body was abandoned.

@@ -6,4 +6,4 @@ struct Money {
     }
 }
 let m = Money { cents: 100 };
-let d = m.dollars; // expect error E0207: 'dollars' is a function and must be called
+let d = m.dollars; // expect error E0207: 'dollars' is a function and must be called; to use it as a value, wrap it in a lambda

@@ -1,0 +1,2 @@
+// 'let _' declares nothing, so it cannot be exported.
+export let _ = 1; // expect error E0108: only declarations of functions, types, constants and variables can be exported

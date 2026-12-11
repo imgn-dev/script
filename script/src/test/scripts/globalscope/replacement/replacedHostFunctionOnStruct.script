@@ -1,0 +1,23 @@
+// A host function taking and returning a record-mapped struct, replaced by a module function on that struct: the
+// path's call site, which passes records, reaches the module's function through its host bridge.
+// setup: function offset
+// module: before
+export fn moved() -> vec3 {
+    return offset(vec3(1.0, 2.0, 3.0), 0.5);
+}
+print(moved()); // expect: vec3(1.5, 2.5, 3.5)
+
+// setup: permit replacement offset by shifted
+// module: shifted
+export global fn offset(position: vec3, by: f32) -> vec3 {
+    return vec3(position.x * by, position.y * by, position.z * by);
+}
+
+// module: after
+import before;
+print(before.moved()); // expect: vec3(0.5, 1.0, 1.5)
+print(offset(vec3(2.0, 2.0, 2.0), 2.0)); // expect: vec3(4.0, 4.0, 4.0)
+
+// snippet: f32
+offset(vec3(1.0, 1.0, 1.0), 3.0).x
+// expect: 3.0

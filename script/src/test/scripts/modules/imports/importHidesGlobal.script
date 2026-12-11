@@ -1,0 +1,16 @@
+// An imported name hides a global name of the same name silently; a local hides an imported name.
+// setup: variable gold: i32 = 100
+// module: bank
+export const gold = 7;
+export fn rate() -> i32 { return 3; }
+
+// module: shop
+from bank import gold, rate;
+
+print(gold); // expect: 7
+fn f() -> i32 {
+    let rate = 10;
+    return rate;
+}
+print(f()); // expect: 10
+print(rate()); // expect: 3

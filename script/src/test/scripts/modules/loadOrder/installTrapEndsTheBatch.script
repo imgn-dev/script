@@ -1,0 +1,15 @@
+// An installation that traps ends the batch: the modules before it stay installed, it and the modules after it in
+// dependency order are not, and the file goes on with its next snippet section.
+// setup: load together
+// setup: variable shown: string = ""
+// module: last
+import trapping;
+shown = shown + " last";
+// module: first
+shown = shown + "first";
+// module: trapping
+import first;
+shown = shown + " trapping";
+print(1 / 0); // expect install trap: integer division by zero
+// snippet: string
+shown // expect: first trapping

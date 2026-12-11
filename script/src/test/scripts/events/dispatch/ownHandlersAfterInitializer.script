@@ -1,0 +1,12 @@
+// A module's declared handlers are registered when its initialiser returns: its own raise during the
+// initialiser runs the handlers of the modules installed before it only.
+// module: listener
+on named(name) { print("listener ${name}"); }
+// module: raiser
+on named(name) { print("raiser ${name}"); }
+events.named.raise("during");
+// expect: listener during
+// snippet: void
+events.named.raise("after");
+// expect: listener after
+// expect: raiser after

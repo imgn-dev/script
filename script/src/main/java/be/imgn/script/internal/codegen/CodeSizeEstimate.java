@@ -1,5 +1,6 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.layout.ScalarKind;
 import be.imgn.script.internal.patterns.DecisionTree;
 import be.imgn.script.internal.semantics.BoundBinaryOperator;
 import be.imgn.script.internal.semantics.BoundCondition;
@@ -10,6 +11,7 @@ import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.LoopTarget;
 import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.ScalarPlace;
+import be.imgn.script.internal.semantics.Type;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.IdentityHashMap;
@@ -97,9 +99,10 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// a call and a negation, emits five. Its code holds jumps.
     private static final int COMPARISON_BYTES = 11;
 
-    /// The read of a module or global variable's cell: its `ldc_w`, the `invokevirtual` of its getter and a
-    /// `checkcast`, nine bytes.
-    private static final int CELL_READ_BYTES = 9;
+    /// The read of a module or global variable's cell, the module's own or one another module exports (milestone
+    /// 6 design 6.6): its `ldc_w` and the `invokevirtual` of its getter, six bytes, and a `checkcast`
+    /// ([#CHECKCAST_BYTES]) when its cell holds an `Object` that the variable's class narrows.
+    private static final int CELL_READ_BYTES = 6;
 
     /// The read of a linkage entry used as it is, such as a host array's storage: its `ldc_w`, three bytes.
     private static final int LINKAGE_READ_BYTES = 3;
@@ -116,9 +119,14 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
     /// `invokevirtual`, nine bytes.
     private static final int REGISTER_WRITE_BYTES = 9;
 
-    /// The call of a script function, an `invokestatic`, or of a host function, an `invokedynamic`, besides its
-    /// arguments: at most five bytes.
+    /// The call of a script function of the module, an `invokestatic`, or of another module through its script
+    /// call site or of a host function, an `invokedynamic` (milestone 6 design 6.6), besides its arguments: at
+    /// most five bytes.
     private static final int CALL_BYTES = 5;
+
+    /// The bytes of a call through a function value besides its operands (milestone 6 design 2.3): `dup`, the
+    /// `invokevirtual` of `target()`, `swap` and the `invokevirtual` of `invokeExact`.
+    private static final int VALUE_CALL_BYTES = 8;
 
     /// A block value besides its statements and its value: nothing.
     private static final int BLOCK_VALUE_BYTES = 0;
@@ -497,6 +505,22 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
                 case BoundStatement.If ifStatement -> weighIf(ifStatement);
                 case BoundStatement.Looping looping -> weighLooping(looping);
                 case BoundStatement.Jump jump -> weighJump(jump);
+                default -> weighCellWriteOrOther(statement);
+            }
+        }
+
+        /// Weighs the whole-value assignment of a module or global variable as its cell's `ldc_w` and setter around
+        /// the value, and any other statement generically.
+        private void weighCellWriteOrOther(BoundStatement statement) {
+            switch (statement) {
+                case BoundStatement.ModuleVariableAssignment assignment -> {
+                    jumpFreeBytes += CELL_WRITE_BYTES;
+                    weighOperand(assignment.value());
+                }
+                case BoundStatement.GlobalVariableAssignment assignment -> {
+                    jumpFreeBytes += CELL_WRITE_BYTES;
+                    weighOperand(assignment.value());
+                }
                 default -> otherBytes += genericBytes(statement);
             }
         }
@@ -682,11 +706,16 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         }
 
         /// Pushes the arguments of `invocation` if it is a call of a script or host function, a `print` or a
-        /// call of a built-in that takes no array.
+        /// call of a built-in that takes no array, and the callee and arguments of a call through a value.
         private static void pushArguments(BoundExpression.Invocation invocation, Deque<BoundExpression> pending) {
             switch (invocation) {
                 case BoundExpression.Call call -> pushAll(call.arguments(), pending);
                 case BoundExpression.HostFunctionCall call -> pushAll(call.arguments(), pending);
+                case BoundExpression.SubscriptionCall call -> pending.push(call.operand());
+                case BoundExpression.ValueCall call -> {
+                    pushAll(call.arguments(), pending);
+                    pending.push(call.callee());
+                }
                 case BoundExpression.Print print -> pending.push(print.argument());
                 case BoundExpression.BuiltinCall call
                 when !(call.function().compilation() instanceof BuiltinFunction.ArrayHelper) ->
@@ -698,12 +727,13 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
         }
 
         /// Pushes the operands of `lowered` if it is a call of a runtime member or a collection helper, a new
-        /// storage or a column read, whose storage is pushed as many times as it is emitted.
+        /// storage, a capture read or a column read, whose storage is pushed as many times as it is emitted.
         private void pushLoweredOperands(BoundExpression.Lowered lowered, Deque<BoundExpression> pending) {
             switch (lowered) {
                 case BoundExpression.RuntimeCall call -> pushAll(call.operands(), pending);
                 case BoundExpression.HelperCall call -> pushAll(call.operands(), pending);
                 case BoundExpression.NewStorage storage -> pending.push(storage.length());
+                case BoundExpression.CaptureRead read -> pending.push(read.value());
                 case BoundExpression.ColumnRead read -> {
                     pending.push(read.index());
                     var fetches = hoisted.getOrDefault(read, false) ? 0 : 1;
@@ -745,7 +775,8 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             return switch (expression) {
                 case BoundExpression.Literal literal -> literalBytes(literal);
                 case BoundExpression.LocalRead _ -> localBytes;
-                case BoundExpression.ModuleVariableRead _, BoundExpression.GlobalVariableRead _ -> CELL_READ_BYTES;
+                case BoundExpression.ModuleVariableRead read -> cellReadBytes(read.type());
+                case BoundExpression.GlobalVariableRead read -> cellReadBytes(read.type());
                 case BoundExpression.HostArrayRead _ -> LINKAGE_READ_BYTES;
                 case BoundExpression.Binary binary -> binaryBytes(binary);
                 case BoundExpression.Unary _, BoundExpression.Conversion _ -> OPERATOR_BYTES;
@@ -766,29 +797,46 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             return ComparisonEmitter.handles(binary.operator()) ? 0 : NOT_EXACT;
         }
 
-        /// Returns the bytes `invocation` itself emits: a call of a script or host function, a `print` (the
-        /// VM's services, the conversion of its argument to text and the call) or a call of a built-in;
-        /// [#NOT_EXACT] for another kind.
+        /// Returns the bytes `invocation` itself emits: a call of a script or host function or through a
+        /// function value, a `print` (the VM's services, the conversion of its argument to text and the call)
+        /// or a call of a built-in, a subscription or a cancellation; [#NOT_EXACT] for another kind.
         private static int invocationBytes(BoundExpression.Invocation invocation) {
             return switch (invocation) {
                 case BoundExpression.Call _, BoundExpression.HostFunctionCall _ -> CALL_BYTES;
+                case BoundExpression.ValueCall _ -> VALUE_CALL_BYTES;
+                case BoundExpression.SubscriptionCall call -> subscriptionCallBytes(call);
                 case BoundExpression.Print _ -> LINKAGE_READ_BYTES + INVOKE_BYTES + INVOKE_BYTES;
                 case BoundExpression.BuiltinCall call -> builtinCallBytes(call);
                 default -> NOT_EXACT;
             };
         }
 
+        /// Returns the bytes a subscription (the installation's subscriber and the call) or a cancellation (the
+        /// call) itself emits (milestone 6 design 9.3).
+        private static int subscriptionCallBytes(BoundExpression.SubscriptionCall call) {
+            var subscriber = call.member() == BoundExpression.SubscriptionMember.SUBSCRIBE ? LINKAGE_READ_BYTES : 0;
+            return subscriber + INVOKE_BYTES;
+        }
+
+        /// Returns the bytes of the read of a cell holding a value of `type`, its `checkcast` included.
+        private static int cellReadBytes(Type type) {
+            return VariableEmitter.castClassOf(type) == null ? CELL_READ_BYTES : CELL_READ_BYTES + CHECKCAST_BYTES;
+        }
+
         /// Returns the most bytes holding no jump that `lowered` itself emits, or [#NOT_EXACT] for a kind
         /// weighed generically.
         private int loweredBytes(BoundExpression.Lowered lowered) {
             return switch (lowered) {
-                case BoundExpression.GlobalScalarRead _ -> CELL_READ_BYTES;
+                case BoundExpression.GlobalScalarRead read -> cellReadBytes(read.type());
                 case BoundExpression.RegisterRead _ -> REGISTER_READ_BYTES;
                 case BoundExpression.EmptyStorage _ -> LINKAGE_READ_BYTES;
                 case BoundExpression.RuntimeCall call -> (call.onPinStack() ? LINKAGE_READ_BYTES : 0) + INVOKE_BYTES;
                 case BoundExpression.HelperCall call -> helperCallBytes(call);
                 case BoundExpression.NewStorage _ -> LINKAGE_READ_BYTES + INVOKE_BYTES;
                 case BoundExpression.ColumnRead read -> columnReadBytes(read);
+                case BoundExpression.NewFunctionValue value ->
+                    (value.scoped() ? LINKAGE_READ_BYTES : 0) + LINKAGE_READ_BYTES + INVOKE_BYTES;
+                case BoundExpression.CaptureRead read -> captureReadBytes(read);
                 default -> NOT_EXACT;
             };
         }
@@ -836,6 +884,13 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
             return columnBytes(read.column(), hoisted.getOrDefault(read, false)) + check + ONE_BYTE + conversion;
         }
 
+        /// Returns the bytes of the read of a capture of a function value besides the value: its number, the
+        /// accessor's `invokevirtual`, and a reference's `checkcast` (milestone 6 design 2.1).
+        private static int captureReadBytes(BoundExpression.CaptureRead read) {
+            var conversion = read.kind() == ScalarKind.REFERENCE ? CHECKCAST_BYTES : 0;
+            return constantBytes(read.capture()) + INVOKE_BYTES + conversion;
+        }
+
         /// Returns the bytes of the push of `column` besides its storage: the load of the hoisted column, or
         /// its number and the accessor's `invokevirtual`.
         private int columnBytes(BoundExpression.ColumnAccess column, boolean isHoisted) {
@@ -849,6 +904,7 @@ record CodeSizeEstimate(int jumpFreeBytes, int otherBytes) {
                 case BoundExpression.FloatLiteral floatingPoint -> constantBytes(floatingPoint.value());
                 case BoundExpression.BooleanLiteral _, BoundExpression.NullLiteral _ -> SMALL_CONSTANT_BYTES;
                 case BoundExpression.StringLiteral _ -> CONSTANT_BYTES;
+                case BoundExpression.FunctionConstant _ -> LINKAGE_READ_BYTES;
             };
         }
 

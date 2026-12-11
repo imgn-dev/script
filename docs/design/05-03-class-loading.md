@@ -1,4 +1,4 @@
-### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4)*
+### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6)*
 
 Each compiled unit installed into a VM gets its own **unit class loader** (`ScriptClassLoader`), which defines the
 unit's classes as ordinary classes in the package `script` (a module `combat` compiles to `script.combat`) and holds the
@@ -8,7 +8,10 @@ and the linker unit of a host-function shape (5.5) `script.$linker` in `script:<
 so no module can have it. A snippet's class is initialised when it is installed, not at its first call, which a host
 function may make deep in a recursion (5.6). *(M4)* Each struct global variable's bridge unit (5.16) is a class
 `script.$global` followed by a counter, in a loader of its own named `script:<global path>` (`script:<global
-world.spawn>`), whose linkage table holds the variable's cells.
+world.spawn>`), whose linkage table holds the variable's cells. *(M6)* An engine's **adapter unit** for a host
+functional interface (5.12) is a class `script.$adapter` in a loader named `script:<adapter ` followed by the
+interface's binary name and `>`, and its **event bridge unit** a class `script.$events` in `script:<events>`; neither is
+a script frame in a trap's stack (5.6).
 
 - **Why not hidden classes.** Hidden classes (`Lookup.defineHiddenClass`) would give per-class unloading and class
   data for free, but the JVM leaves their frames out of exception stack traces unless a diagnostic flag is set
@@ -26,10 +29,12 @@ world.spawn>`), whose linkage table holds the variable's cells.
   engine (5.4), each returned as the existing `Class` object, by exact name. Any other name throws
   `ClassNotFoundException`. So even a compiler bug cannot make script code link against an undeclared class: the
   compile-time rule (no reference is ever emitted) is backed by a link-time rule. Units never reference each other's
-  classes; cross-unit calls go through call sites (5.5). The map of these classes is computed once per engine
-  (`JavaClasses.reachableClasses()`, M3) and shared, immutable, by every loader of the engine. Since a loader resolves
-  by name, it can see only one class of each name: `Engine.Builder.build()` rejects (`IllegalStateException`) two
-  declared or boundary classes, or one of them and a runtime class, that have the same binary name but are different
+  classes; cross-unit calls go through call sites (5.5), *(M6)* calls of another module's functions through its script
+  call sites, and reads of its variables through its cells, both linkage entries (5.2). Only the event bridge unit's
+  loader resolves `ScriptTrap`, the catch type of its handlers (5.4). The map of these classes is computed once per
+  engine (`JavaClasses.reachableClasses()`, M3) and shared, immutable, by every loader of the engine. Since a loader
+  resolves by name, it can see only one class of each name: `Engine.Builder.build()` rejects (`IllegalStateException`)
+  two declared or boundary classes, or one of them and a runtime class, that have the same binary name but are different
   `Class` objects (two mods' `util.Handle` from two class loaders).
 - **JPMS.** Unit classes live in their loader's unnamed module, which reads every module. When it creates a loader, the
   module `be.imgn.script` adds a qualified export of its runtime support package
@@ -49,6 +54,16 @@ world.spawn>`), whose linkage table holds the variable's cells.
   exported to the probe module, it counts in the binary-name collision check, it is in the restricted stack-map
   hierarchy (3.5), and `build()` initialises it at the host's depth. Only its canonical constructor and accessors are
   visible to generated code (5.4).
+- **Adapter and event bridge units (M6).** An adapter unit holds one static method, which calls a function value
+  through its target and moves records in and out (5.12); it has no linkage table, since the VM's converter binds the
+  VM's return registers to it. The engine generates it under its lock, at the host's depth, when a unit of one of its
+  VMs that converts to the interface is installed or linked, keeps it for its life, and shares it with every VM. The
+  event bridge unit holds the dispatcher of each event the engine declares and, for an event with record parameters,
+  its host-facing method; it is compiled once when the engine is built, initialised at once, and its call shapes
+  pre-linked (5.5). Both go with their engine.
+- **Failed installations (M6).** A function value of a module whose installation failed may outlive it (5.2): its
+  slot is retired, so the value's target no longer reaches the unit's methods, and the unit's loader, classes and
+  linkage table are collected once nothing else holds them, as a snippet's are.
 - **Bridge units (M4).** A struct global's bridge unit is reachable only through the `GlobalEntry` of its definition,
   which holds its two proxies (5.16). Retiring the definition drops that reference, and handles of a retired
   definition refuse every use, so the unit's loader, class and linkage table are collected as a snippet's are; they

@@ -2,6 +2,7 @@ package be.imgn.script.internal.layout;
 
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CompilingModule;
 import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.ResultType;
@@ -50,7 +51,8 @@ public record ColumnLayout(List<Column> columns, int keyColumns, String logicalL
         var kinds = new ArrayList<ColumnContent>();
         addKinds(elementType, layouts, kinds);
         var logicalLayout = logicalLayoutOf(elementType, layouts);
-        return new ColumnLayout(numbered(kinds), NO_KEY, logicalLayout, elementType.displayName());
+        return new ColumnLayout(
+                numbered(kinds), NO_KEY, logicalLayout, CompilingModule.nameOutsideEveryModule(elementType));
     }
 
     /// Returns the columns of the entries of a map of type `type`: its key's, then its value's.
@@ -60,7 +62,8 @@ public record ColumnLayout(List<Column> columns, int keyColumns, String logicalL
         var keyColumns = kinds.size();
         addKinds(type.valueType(), layouts, kinds);
         var logicalLayout = logicalLayoutOf(type.keyType(), layouts) + "=" + logicalLayoutOf(type.valueType(), layouts);
-        var displayName = type.keyType().displayName() + ", " + type.valueType().displayName();
+        var displayName = CompilingModule.nameOutsideEveryModule(type.keyType()) + ", "
+                + CompilingModule.nameOutsideEveryModule(type.valueType());
         return new ColumnLayout(numbered(kinds), keyColumns, logicalLayout, displayName);
     }
 
@@ -85,16 +88,16 @@ public record ColumnLayout(List<Column> columns, int keyColumns, String logicalL
         for (var content : kinds) {
             var number = numbers.getOrDefault(content.kind(), 0);
             numbers.put(content.kind(), number + 1);
-            columns.add(new Column(content.kind(), number, content.collection()));
+            columns.add(new Column(content.kind(), number, content.counted()));
         }
         return columns;
     }
 
-    /// Adds the kinds of the columns of `type`'s scalars to `kinds`, in layout order. A struct's fields follow each
-    /// other, nested structs flattened; a sum type, an `Option` or a `Result` has its tag, then its pool
+    /// Adds the kinds of the columns of `type`'s scalars to `kinds`, in layout order. A struct's fields follow
+    /// each other, nested structs flattened; a sum type, an `Option` or a `Result` has its tag, then its pool
     /// slots, whose kind is their scalar's: a `bool` or a tag in an `int` pool slot stays an `int` column. A
-    /// reference scalar of a collection's storage class, a collection field or a pool slot of storages, makes a
-    /// column flagged with that class.
+    /// reference scalar of a counted class (a collection or function field, or a pool slot of storages or
+    /// function values) makes a column flagged with that class.
     private static void addKinds(Type type, Layouts layouts, List<ColumnContent> kinds) {
         switch (type) {
             case StructType struct -> {
@@ -122,7 +125,7 @@ public record ColumnLayout(List<Column> columns, int keyColumns, String logicalL
         return switch (scalar.kind()) {
             case INT -> new ColumnContent(ColumnKind.INT, null);
             case FLOAT -> new ColumnContent(ColumnKind.FLOAT, null);
-            case REFERENCE -> new ColumnContent(ColumnKind.REFERENCE, CollectionStorage.holding(scalar.jvmClass()));
+            case REFERENCE -> new ColumnContent(ColumnKind.REFERENCE, CountedClass.holding(scalar.jvmClass()));
         };
     }
 
@@ -181,22 +184,22 @@ public record ColumnLayout(List<Column> columns, int keyColumns, String logicalL
                 .toString();
     }
 
-    /// What a column holds before it is numbered: its kind, and the class of its storages if its values are
-    /// collections.
-    private record ColumnContent(ColumnKind kind, @Nullable CollectionStorage collection) {}
+    /// What a column holds before it is numbered: its kind, and the class of its counted objects if its values
+    /// are counted scalars.
+    private record ColumnContent(ColumnKind kind, @Nullable CountedClass counted) {}
 
     /// One column.
     ///
     /// @param kind its kind
     /// @param number its number among the columns of its kind, in layout order
-    /// @param collection for a reference column whose values are collections, the class of their storages; `null`
-    ///     otherwise
+    /// @param counted for a reference column whose values are counted scalars, the class of their counted
+    ///     objects; `null` otherwise
     public record Column(
-            ColumnKind kind, int number, @Nullable CollectionStorage collection) {
+            ColumnKind kind, int number, @Nullable CountedClass counted) {
 
         /// Returns the column's code in a shape descriptor.
         public char code() {
-            return collection == null ? kind.code() : collection.code();
+            return counted == null ? kind.code() : counted.code();
         }
     }
 }

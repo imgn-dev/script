@@ -1,0 +1,17 @@
+// A name two imports bind, from two modules or twice from one, is E0303 on the later import.
+// module: a
+export fn x() -> i32 { return 1; }
+export const combat = 1;
+
+// module: b
+export fn x() -> i32 { return 2; }
+
+// module: combat
+export fn hit() -> i32 { return 3; }
+
+// module: game
+import combat;
+from a import combat; // expect error E0303: 'combat' is imported from module 'a' and already defined in this module by the import from module 'combat'
+from a import x;
+from b import x; // expect error E0303: 'x' is imported from module 'b' and already defined in this module by the import from module 'a'
+from combat import hit, hit; // expect error E0303: 'hit' is imported from module 'combat' and already defined in this module by the import from module 'combat'

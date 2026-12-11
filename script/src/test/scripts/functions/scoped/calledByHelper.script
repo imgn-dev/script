@@ -1,0 +1,17 @@
+// A capturing lambda written as an argument of a script call is scoped (milestone 6 design 2.2, F11): an arena
+// object, borrowed for the call, which the helper only calls. The captured list keeps its holders.
+struct Pos { x: i32, y: i32 }
+fn forEachInRange(center: Pos, range: i32, f: fn(i32)) {
+    for i in center.x - range..=center.x + range {
+        f(i);
+    }
+}
+{
+    let bonus = [10, 20, 30];
+    let scale = 2;
+    forEachInRange(Pos { x: 1, y: 0 }, 1, fn(e) => print("${e}:${bonus[e] * scale}"));
+    // expect: 0:20
+    // expect: 1:40
+    // expect: 2:60
+    print(bonus.length); // expect: 3
+}

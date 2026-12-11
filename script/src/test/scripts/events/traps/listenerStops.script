@@ -1,0 +1,14 @@
+// A listener that throws the trap stops the dispatch: the trap leaves the raise as it is.
+// setup: event traps stop
+// expect: first
+// expect: event tick: integer division by zero (module handlers, line 9)
+// module: handlers
+on tick(dt) { print("first"); }
+on tick(dt) {
+    let zero = i32(dt) - 1;
+    print(10 / zero); // expect trap: integer division by zero
+}
+on tick(dt) { print("never"); }
+// snippet: void
+events.tick.raise(1.0);
+print("never");

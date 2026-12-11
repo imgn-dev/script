@@ -61,6 +61,8 @@ final class SyntaxPrinter {
             case FunctionDeclaration function -> printFunction(function);
             case StructDeclaration struct -> printStruct(struct);
             case EnumDeclaration declaration -> printEnum(declaration);
+            case ImportDeclaration declaration -> printImport(declaration);
+            case EventHandler handler -> printHandler(handler);
         };
     }
 
@@ -68,13 +70,18 @@ final class SyntaxPrinter {
         return switch (statement) {
             case Statement.VariableDeclaration declaration ->
                 printDeclaration(
-                        declaration.mutable() ? "var " : "let ",
+                        exportPrefix(declaration.exported(), declaration.published())
+                                + (declaration.mutable() ? "var " : "let "),
                         declaration.name(),
                         declaration.type(),
                         declaration.initializer());
             case Statement.ExpressionStatement _, Statement.DiscardStatement _ -> printDiscarding(statement);
             case Statement.ConstantDeclaration declaration ->
-                printDeclaration("const ", declaration.name(), declaration.type(), declaration.initializer());
+                printDeclaration(
+                        exportPrefix(declaration.exported(), declaration.published()) + "const ",
+                        declaration.name(),
+                        declaration.type(),
+                        declaration.initializer());
             case Statement.Assignment assignment ->
                 print(assignment.target()) + " " + assignment.operator().text() + " " + print(assignment.value()) + ";";
             case Statement.IfStatement ifStatement -> print(ifStatement.ifExpression());
@@ -119,16 +126,35 @@ final class SyntaxPrinter {
         };
     }
 
+    private static String exportPrefix(boolean exported, boolean published) {
+        if (published) {
+            return "export global ";
+        }
+        return exported ? "export " : "";
+    }
+
     private static String printFunction(FunctionDeclaration function) {
         var parameters = function.parameters().stream()
                 .map(SyntaxPrinter::printParameter)
                 .collect(Collectors.joining(", "));
         var returnType = function.returnType();
-        return (function.exported() ? "export " : "")
+        return exportPrefix(function.exported(), function.published())
                 + "fn " + function.name() + "(" + parameters + ")"
                 + (returnType == null ? "" : " -> " + printType(returnType))
                 + (function.broken() ? " <broken>" : "")
                 + " " + print(function.body());
+    }
+
+    private static String printHandler(EventHandler handler) {
+        var parameters = handler.parameters().stream()
+                .map(parameter -> {
+                    var type = parameter.type();
+                    return type == null ? parameter.name() : parameter.name() + ": " + printType(type);
+                })
+                .collect(Collectors.joining(", "));
+        return "on " + handler.path() + "(" + parameters + ")"
+                + (handler.broken() ? " <broken>" : "")
+                + " " + print(handler.body());
     }
 
     private static String printOperator(OperatorDeclaration operator) {
@@ -271,28 +297,55 @@ final class SyntaxPrinter {
         return switch (type) {
             case TypeSyntax.Empty _ -> "()";
             case TypeSyntax.Named named -> printNamedType(named);
+            case TypeSyntax.Function function -> printFunctionType(function);
         };
+    }
+
+    /// Prints a function type with explicit parentheses around a function result, so that tests see that `->`
+    /// binds to the right.
+    private static String printFunctionType(TypeSyntax.Function type) {
+        var parameters =
+                type.parameters().stream().map(SyntaxPrinter::printType).collect(Collectors.joining(", "));
+        var result = type.result();
+        var printedResult = result == null
+                ? ""
+                : " -> " + (result instanceof TypeSyntax.Function ? "(" + printType(result) + ")" : printType(result));
+        return "fn(" + parameters + ")" + (type.nullable() ? "?" : "") + printedResult;
     }
 
     private static String printNamedType(TypeSyntax.Named type) {
         var arguments = type.arguments().isEmpty()
                 ? ""
                 : type.arguments().stream().map(SyntaxPrinter::printType).collect(Collectors.joining(", ", "<", ">"));
-        return type.name() + arguments + (type.nullable() ? "?" : "");
+        return type.writtenName() + arguments + (type.nullable() ? "?" : "");
+    }
+
+    private static String printImport(ImportDeclaration declaration) {
+        return switch (declaration) {
+            case ImportDeclaration.ModuleImport module ->
+                "import " + module.moduleName() + (module.alias() == null ? "" : " as " + module.alias()) + ";";
+            case ImportDeclaration.FromImport from ->
+                "from " + from.moduleName() + " import "
+                        + from.names().stream()
+                                .map(ImportDeclaration.ImportedName::name)
+                                .collect(Collectors.joining(", "))
+                        + ";";
+        };
     }
 
     private static String printStruct(StructDeclaration struct) {
         var fields = struct.fields().stream().map(SyntaxPrinter::printField).collect(Collectors.joining(", "));
         var methods = printMembers(struct.methods(), struct.operators());
-        return "struct " + struct.name() + " {" + fields + methods + "}" + (struct.broken() ? " <broken>" : "");
+        return exportPrefix(struct.exported(), struct.published()) + "struct " + struct.name() + " {" + fields + methods
+                + "}" + (struct.broken() ? " <broken>" : "");
     }
 
     private static String printEnum(EnumDeclaration declaration) {
         var variants =
                 declaration.variants().stream().map(SyntaxPrinter::printVariant).collect(Collectors.joining(", "));
         var methods = printMembers(declaration.methods(), declaration.operators());
-        return "enum " + declaration.name() + " {" + variants + methods + "}"
-                + (declaration.broken() ? " <broken>" : "");
+        return exportPrefix(declaration.exported(), declaration.published()) + "enum " + declaration.name() + " {"
+                + variants + methods + "}" + (declaration.broken() ? " <broken>" : "");
     }
 
     private static String printVariant(VariantDeclaration variant) {

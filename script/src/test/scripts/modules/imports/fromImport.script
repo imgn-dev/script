@@ -1,0 +1,30 @@
+// 'from m import a, b' binds each name to the module's export of that name: functions, types, constants and
+// variables, used as the module's own names are.
+// module: combat
+export struct Damage { amount: i32, source: string }
+export enum Outcome { Hit(i32), Miss }
+export const maximum = 5;
+export var dealt = 0;
+export fn applyDamage(d: Damage) -> Outcome {
+    if d.amount > maximum {
+        return Outcome.Miss;
+    }
+    dealt += d.amount;
+    return Outcome.Hit(d.amount);
+}
+
+// module: game
+from combat import applyDamage, Damage, Outcome, maximum, dealt;
+
+fn describe(o: Outcome) -> string {
+    return match o {
+        Outcome.Hit(n) => "hit ${n}",
+        Outcome.Miss => "miss",
+    };
+}
+
+let d = Damage { amount: 3, source: "trap" };
+print(describe(applyDamage(d))); // expect: hit 3
+print(describe(applyDamage(Damage { amount: maximum + 1, source: "fall" }))); // expect: miss
+print(dealt); // expect: 3
+print(d.source); // expect: trap

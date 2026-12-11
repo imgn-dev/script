@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -14,7 +15,8 @@ import java.util.List;
 /// A host interface is a public interface that is not sealed, in a package its module exports to everyone (every
 /// package of an unnamed module is), with exactly one abstract method in the sense of JLS 9.8: abstract methods that
 /// match a public method of [Object], such as a redeclared `equals`, do not count. The engine reaches the method with
-/// [MethodHandles#publicLookup()], which needs exactly these access conditions.
+/// [MethodHandles#publicLookup()] through the interface itself ([#handleOf]), which needs exactly these access
+/// conditions: the interface the method is inherited from, if any, need not be public.
 public final class HostInterfaces {
 
     private HostInterfaces() {}
@@ -56,9 +58,21 @@ public final class HostInterfaces {
             throw new IllegalArgumentException("the implementation, "
                     + implementation.getClass().getName() + ", does not implement " + functionalInterface.getName());
         }
+        return handleOf(functionalInterface, method).bindTo(implementation);
+    }
+
+    /// Returns a handle on `method`, the method of the host interface `functionalInterface`, which takes the
+    /// receiver first. The handle is found through `functionalInterface`, not through the interface that
+    /// declares `method`: a public interface may inherit its method from one that is not public, whose public
+    /// members are accessible through the public one only (JLS 6.6.1), as in the Java code
+    /// `publicInterface.method(…)`.
+    ///
+    /// @throws IllegalArgumentException if the public lookup cannot reach the method through the interface
+    public static MethodHandle handleOf(Class<?> functionalInterface, Method method) {
+        var type = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
         try {
-            return MethodHandles.publicLookup().unreflect(method).bindTo(implementation);
-        } catch (IllegalAccessException exception) {
+            return MethodHandles.publicLookup().findVirtual(functionalInterface, method.getName(), type);
+        } catch (NoSuchMethodException | IllegalAccessException exception) {
             throw new IllegalArgumentException(
                     "cannot use " + functionalInterface.getName() + " as a host interface: its method is not "
                             + "accessible",

@@ -1,0 +1,154 @@
+package be.imgn.script.internal.runtime;
+
+import be.imgn.script.internal.compiler.LinkageRequest;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MutableCallSite;
+import java.util.HashMap;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/// What the units of one installation of a module, and the modules that import it, link of it (milestone 6 design
+/// 2.1, 6.6): the cells of its module variables, by name; the immortal values of its named functions and of its
+/// lambdas that capture nothing, one per function per installation, by identity; and the **script call site**
+/// of each exported function, method and operator another module calls or takes as a value, by method name, a
+/// [MutableCallSite] of the method's type whose target is the method itself, never wrapped, so that it writes
+/// the return registers as a direct call does.
+///
+/// The cells and the values of the module's own linkage are recorded as the module's unit is linked; those that
+/// another module asks for, once the module is installed, are created then, and linked at once. Every map is
+/// looked up only, never iterated.
+final class ModuleLinks {
+
+    private final String moduleName;
+    private final Map<String, Object> cells = new HashMap<>();
+    private final Map<FunctionIdentity, FunctionValue> values = new HashMap<>();
+    private final Map<String, MutableCallSite> callSites = new HashMap<>();
+
+    /// The class loader of the module's unit, set once the unit is defined.
+    private @Nullable ScriptClassLoader loader;
+
+    /// A lookup with private access to the module class, made the first time a method is looked up.
+    private MethodHandles.@Nullable Lookup lookup;
+
+    /// Creates the links of an installation of the module `moduleName`, whose unit is not defined yet.
+    ModuleLinks(String moduleName) {
+        this.moduleName = moduleName;
+    }
+
+    String moduleName() {
+        return moduleName;
+    }
+
+    /// Records `cell`, the cell of the module variable, or of the scalar of one, named `name`.
+    void addCell(String name, Object cell) {
+        cells.put(name, cell);
+    }
+
+    /// Returns the cell of the module variable, or of the scalar of one, named `name`, which the module exports.
+    ///
+    /// @throws IllegalStateException if the module has no such cell, which a unit compiled against its interface
+    ///     never asks for
+    Object cell(String name) {
+        var cell = cells.get(name);
+        if (cell == null) {
+            throw new IllegalStateException("module '" + moduleName + "' has no variable '" + name + "'");
+        }
+        return cell;
+    }
+
+    /// Returns the immortal value of the function `identity` of the module, creating its slot, not linked, the
+    /// first time: the module's own linkage asks for it before its unit is defined.
+    FunctionValue ownValue(FunctionIdentity identity) {
+        return values.computeIfAbsent(
+                identity,
+                _ -> FunctionSlot.unlinked(identity, CaptureLayout.none()).immortalValue());
+    }
+
+    /// Records `unitLoader`, the class loader of the module's unit once it is defined, through whose module
+    /// class the script call sites and the slots of this installation find their methods.
+    void define(ScriptClassLoader unitLoader) {
+        this.loader = unitLoader;
+    }
+
+    /// Returns the target of the slot of `request`, the module's own function or lambda constant: a function's
+    /// method with the `FunctionValue` parameter dropped, through its script call site if it is exported, so
+    /// that M7 retargets one place; or a lambda's method as it is.
+    MethodHandle targetOf(LinkageRequest request) {
+        return switch (request) {
+            case LinkageRequest.FunctionConstant function -> {
+                var target = function.exported()
+                        ? callSite(function.methodName(), function.descriptor()).dynamicInvoker()
+                        : method(function.methodName(), function.descriptor());
+                yield MethodHandles.dropArguments(target, 0, FunctionValue.class);
+            }
+            case LinkageRequest.LambdaConstant lambda -> method(lambda.methodName(), lambda.descriptor());
+            case LinkageRequest.DeclaredHandler handler ->
+                MethodHandles.dropArguments(method(handler.methodName(), handler.descriptor()), 0, FunctionValue.class);
+            case LinkageRequest.FunctionSlotEntry slot -> method(slot.methodName(), slot.descriptor());
+            default -> throw new IllegalArgumentException("not the request of a function slot: " + request);
+        };
+    }
+
+    /// Returns the immortal value that `request`, a function or lambda constant of a unit of another module,
+    /// names of this installation: the one the module's own linkage made, or a new one, linked at once.
+    FunctionValue importedValue(LinkageRequest request) {
+        var identity = identityOf(request);
+        var value = values.get(identity);
+        if (value == null) {
+            value = ownValue(identity);
+            value.slot().link(targetOf(request));
+        }
+        return value;
+    }
+
+    /// Returns the script call site of the method `methodName` of type `descriptor`, created the first time.
+    MutableCallSite callSite(String methodName, MethodTypeDesc descriptor) {
+        var callSite = callSites.get(methodName);
+        if (callSite == null) {
+            // At the host's depth, so that no first call through it initialises a class deep in a recursion.
+            HostCallShapes.ensureScriptCallLinked(descriptor);
+            callSite = new MutableCallSite(method(methodName, descriptor));
+            callSites.put(methodName, callSite);
+        }
+        return callSite;
+    }
+
+    /// Returns the identity of the function `request`, a function or lambda constant, names.
+    static FunctionIdentity identityOf(LinkageRequest request) {
+        return switch (request) {
+            case LinkageRequest.FunctionConstant function ->
+                FunctionIdentity.function(function.module(), function.functionName());
+            case LinkageRequest.LambdaConstant lambda -> lambda.identity();
+            case LinkageRequest.DeclaredHandler handler -> handler.identity();
+            default -> throw new IllegalArgumentException("not the request of a constant function: " + request);
+        };
+    }
+
+    private MethodHandles.Lookup lookup() {
+        var moduleLookup = lookup;
+        if (moduleLookup == null) {
+            var unitLoader = loader;
+            if (unitLoader == null) {
+                throw new IllegalStateException("the unit of module '" + moduleName + "' is not defined yet");
+            }
+            moduleLookup = FunctionConstants.moduleLookup(unitLoader, moduleName);
+            lookup = moduleLookup;
+        }
+        return moduleLookup;
+    }
+
+    private MethodHandle method(String methodName, MethodTypeDesc descriptor) {
+        var moduleLookup = lookup();
+        try {
+            var type = descriptor.resolveConstantDesc(moduleLookup);
+            return moduleLookup.findStatic(moduleLookup.lookupClass(), methodName, type);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("the method '" + methodName + "' cannot be found", exception);
+        }
+    }
+}

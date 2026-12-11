@@ -55,6 +55,8 @@ public final class BoundTreeWalker {
             case BoundExpression.Compound compound -> walkAll(Operands.of(compound));
             case BoundExpression.Lowered lowered -> walkAll(Operands.of(lowered));
             case BoundExpression.CollectionExpression collection -> walkAll(Operands.of(collection));
+            // The captured locals are read where the lambda stands; its body is a function body of its own.
+            case BoundExpression.Lambda lambda -> walkAll(lambda.captures());
             case BoundExpression.Literal _,
                     BoundExpression.LocalRead _,
                     BoundExpression.ModuleVariableRead _,
@@ -105,6 +107,7 @@ public final class BoundTreeWalker {
             case BoundExpression.Unary unary -> walk(unary.operand());
             case BoundExpression.Conversion conversion -> walk(conversion.operand());
             case BoundExpression.JavaWidening widening -> walk(widening.operand());
+            case BoundExpression.JavaCallback callback -> walk(callback.function());
             case BoundExpression.Interpolation interpolation -> walkAll(interpolation.parts());
             case BoundExpression.Binary binary -> {
                 walk(binary.left());

@@ -1,0 +1,4 @@
+// An exported constant cannot have a private type.
+struct Hit { damage: i32 }
+
+export const noHit = Hit { damage: 0 }; // expect error E0305: exported constant 'noHit' uses 'Hit', which is private to this module; export 'Hit' or keep 'noHit' private

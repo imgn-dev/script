@@ -1,0 +1,7 @@
+// 'removeWhere' in the body of a 'for var' over the same list changes the length of the list the loop iterates.
+fn change() {
+    var list = [1, 2];
+    for var e in list {
+        list.removeWhere(fn(x) => x == e); // expect error E0285: cannot change the length of 'list' while a 'for var' loop iterates it
+    }
+}

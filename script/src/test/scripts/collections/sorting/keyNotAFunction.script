@@ -1,0 +1,5 @@
+// The key of 'sortBy' is a function from the element type.
+fn change() {
+    var values = [1, 2];
+    values.sortBy(3); // expect error E0210: expected a value of type 'fn(i32) -> K', found 'i32'
+}

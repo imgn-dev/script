@@ -1,0 +1,15 @@
+// A function value whose body writes a module list that a `for var` lends to the call traps with `collection is
+// borrowed`, whatever reached the writing code (milestone 6 design 3.3).
+struct Enemy {
+    hp: i32,
+}
+var enemies = [Enemy { hp: 5 }];
+fn visit(list: List<Enemy>, f: fn()) {
+    f();
+}
+let logger = fn() {
+    enemies[0].hp = 0; // expect trap: collection is borrowed
+};
+for var e in enemies {
+    visit(enemies, logger);
+}

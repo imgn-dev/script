@@ -1,0 +1,7 @@
+// A lambda passed to a collection member where it is written is inlined, so a snippet may hold one; its captures
+// are read where it is written.
+// snippet: i32
+var scores = [4, 9, 2];
+let limit = 5;
+scores.removeWhere(fn(s) => s < limit);
+match scores.find(fn(s) => s > limit) { Some(s) => s, None => -1 } // expect: 9

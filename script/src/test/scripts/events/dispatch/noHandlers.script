@@ -1,0 +1,9 @@
+// Raising an event without handlers does nothing; the arguments are still evaluated, left to right.
+fn traced(text: string) -> string {
+    print(text);
+    return text;
+}
+events.named.raise(traced("evaluated"));
+// expect: evaluated
+events.tick.raise(0.5);
+print("done"); // expect: done

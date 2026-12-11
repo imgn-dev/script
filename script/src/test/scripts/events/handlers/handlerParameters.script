@@ -1,0 +1,30 @@
+// A handler's parameters are immutable bindings of the raise's arguments; a struct argument is the handler's own
+// copy, and an object is the same object.
+on moved(position) {
+    print("${position.x} ${position.y} ${position.z}");
+}
+on moved(position: vec3) {
+    var copy = position;
+    copy.x = 9.0;
+    print("${copy.x} ${position.x}");
+}
+on entityHit(target, damage) {
+    target.hp -= damage;
+    if damage > 5 {
+        return;
+    }
+    print("light hit");
+}
+// snippet: void
+var at = vec3(1.0, 2.0, 3.0);
+events.moved.raise(at);
+// expect: 1.0 2.0 3.0
+// expect: 9.0 1.0
+print("${at.x}");
+// expect: 1.0
+let orc = new Creature("orc");
+events.entityHit.raise(orc, 3);
+// expect: light hit
+events.entityHit.raise(orc, 6);
+print("${orc.hp}");
+// expect: 1

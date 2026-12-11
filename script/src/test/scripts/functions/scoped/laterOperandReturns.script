@@ -1,0 +1,20 @@
+// A later argument that returns from the function after the scoped lambda was pushed on the arena: the `return`
+// unwinds the pin stack, so the arena is empty again and the next scoped call reuses it (milestone 6 design F11
+// rule 2).
+fn apply(f: fn() -> i32, n: i32) -> i32 {
+    return f() + n;
+}
+fn early(items: List<i32>, stop: bool) -> i32 {
+    return apply(fn() => items.length, {
+        if stop {
+            return -1;
+        }
+        1
+    });
+}
+{
+    let items = [1, 2];
+    print(early(items, true)); // expect: -1
+    print(apply(fn() => items[0] * 10 + items.length, 0)); // expect: 12
+    print(early(items, false)); // expect: 3
+}

@@ -1,0 +1,4 @@
+// The fields of an exported struct cannot have a private type.
+struct Hit { damage: i32 }
+
+export struct Report { hits: List<Hit> } // expect error E0305: exported struct 'Report' uses 'Hit', which is private to this module; export 'Hit' or keep 'Report' private

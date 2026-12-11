@@ -5,10 +5,11 @@ import be.imgn.script.internal.compiler.DiagnosticOrder;
 import java.util.List;
 
 /// A module compiled by an [Engine] and not yet installed: the result of [Engine#compile(Source, VmDefinitions)] and
-/// [Vm#load(Source)].
+/// [Vm#load(Source)], and of [Engine#compileAll(List, VmDefinitions)] and [Vm#loadAll(List)].
 ///
-/// A compiled module holds no VM state. It can be installed with [Vm#install(CompiledModule)] into every VM of the
-/// engine that compiled it; each VM defines its own classes from it. It is immutable and thread-safe.
+/// A compiled module holds no VM state. It can be installed with [Vm#install(CompiledModule)] into every VM of
+/// the engine that compiled it where the definitions it uses, those of the modules it imports included, are
+/// unchanged; each VM defines its own classes from it. It is immutable and thread-safe.
 ///
 /// @since 0.1.0
 public final class CompiledModule {

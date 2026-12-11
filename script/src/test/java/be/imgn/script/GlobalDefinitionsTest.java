@@ -1,11 +1,22 @@
 package be.imgn.script;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.layout.FieldDescription;
+import be.imgn.script.internal.layout.VariantDescription;
+import be.imgn.script.internal.semantics.BoundExpression;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.DefinitionRecord;
+import be.imgn.script.internal.vm.ModuleExport;
+import be.imgn.script.internal.vm.ModuleExport.ConstantExport;
+import be.imgn.script.internal.vm.ModuleExport.VariableExport;
+import be.imgn.script.internal.vm.ModuleInterface;
 import be.imgn.script.testsuite.fixtures.AltPosition;
 import be.imgn.script.testsuite.fixtures.Position;
 import java.lang.invoke.MethodHandles;
@@ -23,6 +34,7 @@ class GlobalDefinitionsTest {
     private final List<String> printed = new ArrayList<>();
     private final Engine engine = Engine.create();
     private final Vm vm = engine.newVm(printed::add);
+    private final List<Boolean> interfacesSeen = new ArrayList<>();
 
     @Test
     void scriptsReadAndAssignAGlobalVariableThroughItsCell() {
@@ -444,6 +456,137 @@ class GlobalDefinitionsTest {
     /// Returns the position `(4, 5, 6)`.
     static AltPosition spawnAltPosition() {
         return new AltPosition(4, 5, 6);
+    }
+
+    @Test
+    void anInstalledModulesInterfaceIsInTheSnapshotWithItsSignaturesLayoutsAndConstantValues() {
+        vm.load(Source.of("combat.script", """
+                export struct Hit { damage: i32, at: vec3 }
+                export enum Outcome { Struck(Hit), Missed }
+                export struct Rules { pick: fn(Hit) -> Outcome, rounds: i32 }
+                export const limit = 3;
+                export const label = "combat";
+                export const origin = Hit { damage: 0, at: vec3(0.0, 0.0, 0.0) };
+                export const apply = applyHit;
+                export const rules = Rules { pick: applyHit, rounds: 2 };
+                export let name = "c";
+                export var lastHit: Option<Hit> = None;
+                export fn applyHit(h: Hit) -> Outcome { return Outcome.Struck(h); }
+                fn hidden() { }
+                var secret = 1;
+                """));
+
+        var combat = requireNonNull(vm.definitions().scope().moduleInterface("combat"));
+
+        assertThat(combat.moduleName()).isEqualTo("combat");
+        assertThat(combat.exports())
+                .extracting(ModuleExport::name)
+                .containsExactly(
+                        "Hit",
+                        "Outcome",
+                        "Rules",
+                        "limit",
+                        "label",
+                        "origin",
+                        "apply",
+                        "rules",
+                        "name",
+                        "lastHit",
+                        "applyHit");
+        var function = (ModuleExport.FunctionExport) requireNonNull(combat.export("applyHit"));
+        assertThat(function.function().parameterTypes())
+                .extracting(Type::displayName)
+                .containsExactly("Hit");
+        assertThat(function.function().returnType().displayName()).isEqualTo("Outcome");
+        var hit = (ModuleExport.TypeExport) requireNonNull(combat.export("Hit"));
+        assertThat(hit.type().type().displayName()).isEqualTo("Hit");
+        assertThat(hit.layout().fields())
+                .extracting(FieldDescription::name, FieldDescription::slots)
+                .containsExactly(tuple("damage", List.of(0)), tuple("at", List.of(1, 2, 3)));
+        var outcome = (ModuleExport.TypeExport) requireNonNull(combat.export("Outcome"));
+        assertThat(outcome.layout().variants())
+                .extracting(VariantDescription::name, VariantDescription::tag)
+                .containsExactly(tuple("Struck", 0), tuple("Missed", 1));
+        assertThat(combat.exports())
+                .filteredOn(ModuleExport.ConstantExport.class::isInstance)
+                .map(ModuleExport.ConstantExport.class::cast)
+                .extracting(export -> export.type().displayName(), ModuleExport.ConstantExport::value)
+                .containsExactly(
+                        tuple("i32", 3),
+                        tuple("string", "combat"),
+                        tuple("Hit", ((ConstantExport) requireNonNull(combat.export("origin"))).value()),
+                        tuple("fn(Hit) -> Outcome", ((ConstantExport) requireNonNull(combat.export("apply"))).value()),
+                        tuple("Rules", ((ConstantExport) requireNonNull(combat.export("rules"))).value()));
+        assertThat(((ConstantExport) requireNonNull(combat.export("origin"))).value())
+                .isInstanceOf(BoundExpression.CompoundConstant.class);
+        // A value that holds a function names the exporting module's function, which importers link from its
+        // installation (plan amendment 63).
+        assertThat(((ConstantExport) requireNonNull(combat.export("apply"))).value())
+                .isInstanceOfSatisfying(
+                        BoundExpression.FunctionConstant.class,
+                        constant -> assertThat(constant.function())
+                                .isSameAs(((ModuleExport.FunctionExport) requireNonNull(combat.export("applyHit")))
+                                        .function()));
+        assertThat(((ConstantExport) requireNonNull(combat.export("rules"))).value())
+                .isInstanceOf(BoundExpression.CompoundConstant.class);
+        assertThat(combat.export("name")).isEqualTo(new VariableExport("name", BuiltinType.STRING, false));
+        var lastHit = (VariableExport) requireNonNull(combat.export("lastHit"));
+        assertThat(lastHit.type().displayName()).isEqualTo("Option<Hit>");
+        assertThat(lastHit.mutable()).isTrue();
+        assertThat(combat.export("hidden")).isNull();
+        assertThat(combat.export("secret")).isNull();
+    }
+
+    @Test
+    void everyInstalledModuleHasAnInterfaceInInstallationOrder() {
+        vm.load(Source.of("first.script", "print(1);"));
+        vm.load(Source.of("second.script", "export fn f() { }"));
+
+        var interfaces = vm.definitions().scope().moduleInterfaces();
+
+        assertThat(interfaces).extracting(ModuleInterface::moduleName).containsExactly("first", "second");
+        assertThat(interfaces.getFirst().exports()).isEmpty();
+    }
+
+    @Test
+    void aSnapshotKeepsTheInterfacesOfTheModulesInstalledWhenItWasTaken() {
+        var before = vm.definitions();
+
+        vm.load(Source.of("combat.script", "export fn f() { }"));
+
+        assertThat(before.scope().moduleInterface("combat")).isNull();
+        assertThat(before.scope().moduleInterfaces()).isEmpty();
+        assertThat(vm.definitions().scope().moduleInterface("combat")).isNotNull();
+    }
+
+    @Test
+    void aFailedInstallationLeavesNoInterface() {
+        vm.defineVariable("gold", ScriptType.I32, 0);
+        assertThatThrownBy(() -> vm.load(Source.of("broken.script", "export var ratio = 1 / gold;")))
+                .isInstanceOf(ScriptTrap.class);
+
+        assertThat(vm.definitions().scope().moduleInterface("broken")).isNull();
+        assertThat(vm.definitions().scope().moduleInterfaces()).isEmpty();
+        vm.load(Source.of("broken.script", "export var ratio = 1;"));
+        assertThat(vm.definitions().scope().moduleInterface("broken")).isNotNull();
+    }
+
+    @Test
+    void aModuleHasNoInterfaceWhileItsInitialiserRuns() throws ReflectiveOperationException {
+        var probe = MethodHandles.lookup()
+                .findVirtual(GlobalDefinitionsTest.class, "recordCombatInterface", MethodType.methodType(void.class))
+                .bindTo(this);
+        vm.defineFunction("probe", probe);
+
+        vm.load(Source.of("combat.script", "export fn f() { }\nprobe();"));
+
+        assertThat(interfacesSeen).containsExactly(false);
+        assertThat(vm.definitions().scope().moduleInterface("combat")).isNotNull();
+    }
+
+    /// The host function `probe`: records whether the definitions hold the interface of `combat`.
+    void recordCombatInterface() {
+        interfacesSeen.add(vm.definitions().scope().moduleInterface("combat") != null);
     }
 
     private List<DefinitionRecord> definitions() {

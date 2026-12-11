@@ -1,0 +1,9 @@
+// A trap in a lambda inside a lambda reports the innermost frame's line; the frames name the lambdas.
+fn update(divisor: i32) -> i32 {
+    let outer = fn(x: i32) -> i32 {
+        let inner = fn(y: i32) => y / divisor; // expect trap: integer division by zero
+        return inner(x);
+    };
+    return outer(1);
+}
+print(update(0));

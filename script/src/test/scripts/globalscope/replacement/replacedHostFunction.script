@@ -1,0 +1,24 @@
+// A host function the host permits a module to replace, with a function of the same signature on host types: calls
+// from scripts compiled before and after the replacement run the module's function.
+// setup: function rollDie as roll
+// setup: seed 7
+// module: before
+export fn rollTwice() -> i32 {
+    return roll(1) + roll(1);
+}
+print(rollTwice()); // expect: 2
+
+// setup: permit replacement roll by loadedDice
+// module: loadedDice
+export global fn roll(sides: i32) -> i32 {
+    return sides * 10;
+}
+
+// module: after
+import before;
+print(before.rollTwice()); // expect: 20
+print(roll(6)); // expect: 60
+
+// snippet: i32
+roll(3)
+// expect: 30

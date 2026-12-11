@@ -5,19 +5,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.Diagnostic;
+import be.imgn.script.Engine;
+import be.imgn.script.ScriptType;
+import be.imgn.script.Source;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.GlobalState;
+import be.imgn.script.internal.vm.Signature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.function.IntSupplier;
+import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -267,7 +275,8 @@ class CheckerTest {
             value = {
                 "{ let x: i32 = 1.0; } ~ expected a value of type 'i32', found 'f32'",
                 "{ let x: vec = 1; } ~ unknown type 'vec'",
-                "{ let x: Subscription = 1; } ~ 'Subscription' is a built-in name that is not supported yet",
+                "{ let x: Coroutine = 1; } ~ 'Coroutine' is a built-in name that is not supported yet",
+                "{ let x: Subscription = 1; } ~ expected a value of type 'Subscription', found 'i32'",
                 "{ let x: Map = 1; } ~ 'Map' takes two type arguments, found 0",
                 "{ let x = print(1); } ~ this expression produces no value",
                 "{ let x = 1; let x = 2; } ~ 'x' is already defined in this scope",
@@ -316,6 +325,45 @@ class CheckerTest {
         return ((BoundExpression.Print) statement.expression()).argument();
     }
 
+    /// Declared handlers are bound after the functions, in source order, each numbered among its module's
+    /// handlers of its event from 1 (milestone 6 design 9.2): its method is named after the event's path and
+    /// its number, and its parameters take the event's types where none is written.
+    @Test
+    void handlersAreNumberedPerEventInSourceOrder() {
+        var module = check("""
+                on tick(dt) { }
+                fn helper() { }
+                on player.moved(area: string) { }
+                on tick(delta: f32) { }
+                """, scopeWithEvents());
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.functions())
+                .extracting(function -> function.symbol().methodName())
+                .containsExactly("helper", "on$tick$1", "on$player$moved$1", "on$tick$2");
+        assertThat(module.functions().get(1).parameters())
+                .extracting(parameter -> parameter.type())
+                .containsExactly(BuiltinType.F32);
+    }
+
+    /// The parameters of a handler whose event is unknown are bound with no type and report nothing more than
+    /// E0307, so its body is still checked.
+    @Test
+    void aHandlerOfAnUnknownEventReportsOnlyTheEvent() {
+        check("on missing(a, b: i32) {\n    let x: string = b;\n}", scopeWithEvents());
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0307", "E0210");
+    }
+
+    /// Returns a scope whose engine declares the events `tick(f32)` and `player.moved(string)`.
+    private static GlobalScope scopeWithEvents() {
+        var engine = Engine.builder()
+                .declareEvent("tick", ScriptType.F32)
+                .declareEvent("player.moved", ScriptType.STRING)
+                .build();
+        return ApiAccess.factory().runtimeOf(engine.newVm(_ -> {})).globals().scope();
+    }
+
     @Test
     void functionsAreDeclaredBeforeAnyCodeIsBound() {
         var module = check("""
@@ -354,7 +402,8 @@ class CheckerTest {
                 "fn f() { } fn f() { } ~ 'f' is already defined in this scope",
                 "fn f(x: i32) { } f(); ~ 'f' expects 1 argument but got 0",
                 "fn f(x: i32) { } f(true); ~ expected a value of type 'i32', found 'bool'",
-                "fn f() { } { let g = f; } ~ 'f' is a function and must be called",
+                "struct S { x: i32, fn m(self) { } } { let g = S { x: 1 }.m; }"
+                        + " ~ 'm' is a function and must be called; to use it as a value, wrap it in a lambda",
                 "fn f() { } f = 1; ~ cannot assign to 'f' because it is a function",
                 "fn f(x: i32) { x = 1; } ~ cannot assign to 'x' because it is a parameter",
                 "fn f(x: vec) { } ~ unknown type 'vec'",
@@ -365,6 +414,182 @@ class CheckerTest {
         check(source);
 
         assertThat(diagnostics).extracting(Diagnostic::message).containsExactly(messages.split(";;"));
+    }
+
+    /// The module's own functions are values of function types (milestone 6 design 1.4 and 1.5); methods,
+    /// built-ins and host functions are still not values (E0207), and function types have no equality, no
+    /// text form, no key position, no nullable form and no variance.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            quoteCharacter = '|',
+            value = {
+                "fn f(x: i32) -> i32 { return x; } let g = f; ~ none",
+                "fn f(x: i32) -> i32 { return x; } let g: fn(i32) -> i32 = f; print(g(1)); ~ none",
+                "fn f() { } let g: fn() = f; g(); ~ none",
+                "fn f(x: i32) -> i32 { return x; } let g: fn(i32) -> f32 = f;"
+                        + " ~ expected a value of type 'fn(i32) -> f32', found 'fn(i32) -> i32'",
+                "fn f(x: string?) -> i32 { return 1; } let g: fn(string) -> i32 = f;"
+                        + " ~ expected a value of type 'fn(string) -> i32', found 'fn(string?) -> i32'",
+                "fn f() { } let g = f; print(g == g);" + " ~ operator '==' cannot be applied to 'fn()' and 'fn()'",
+                "fn f() { } let g = f; print(\"${g}\"); ~ cannot convert 'fn()' to 'string'",
+                "fn g(m: Map<fn(), i32>) { }"
+                        + " ~ 'fn()' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum"
+                        + " types made only of those",
+                "let g: fn()? = null; ~ only Java class types and 'string' can be nullable",
+                "fn f(x: i32) -> i32 { return x; } let g = f; g(true);"
+                        + " ~ expected a value of type 'i32', found 'bool'",
+                "fn f(x: i32) -> i32 { return x; } let g = f; g(); ~ 'g' expects 1 argument but got 0",
+                "fn f() { } let g = f; let x = g(); ~ this expression produces no value",
+                "let p = print;"
+                        + " ~ 'print' is a function and must be called; to use it as a value, wrap it in a lambda",
+                "fn f() { } let g = f; g.call(); ~ 'fn()' has no member 'call'",
+            })
+    void functionValuesHaveTheirOwnRules(String source, String messages) {
+        check(source);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("none".equals(messages) ? new String[0] : messages.split(";;"));
+    }
+
+    /// Lambdas (milestone 6 design 1.2, 1.3): parameter types from the expected function type in each position,
+    /// E0290 without one, E0291 for another count, E0210 for a written type that differs, captured names
+    /// immutable (E0216), and W0008 for a captured `var` changed after the lambda, lexically or around a loop,
+    /// but not before it; a capture-free lambda is a constant, at the top level and in a block, and one that
+    /// captures is not (E0226).
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            quoteCharacter = '|',
+            value = {
+                "let f: fn(i32) -> i32 = fn(x) => x + 1; ~ none",
+                "fn apply(f: fn(i32) -> i32) -> i32 { return f(1); } let y = apply(fn(x) => x * 2); ~ none",
+                "fn make() -> fn(i32) -> bool { return fn(x) => x > 0; } ~ none",
+                "struct H { f: fn(string) -> i32 } let h = H { f: fn(s) => s.length }; ~ none",
+                "let fs: List<fn(i32) -> i32> = [fn(x) => x, fn(y) => -y]; ~ none",
+                "let m: Map<string, fn(f32) -> f32> = [\"a\": fn(x) => x * 2.0]; ~ none",
+                "var f: fn() -> i32 = fn() => 1; f = fn() => 2; ~ none",
+                "let o: Option<fn(i32) -> i32> = Some(fn(x) => x); ~ none",
+                "let f = fn(x) => x; ~ the parameter types of this lambda cannot be inferred; write them, as in"
+                        + " 'fn(x: i32) => ...'",
+                "let f: fn(i32, i32) -> i32 = fn(x) => x; ~ this lambda takes 1 parameter, but 'fn(i32, i32) -> i32'"
+                        + " takes 2",
+                "let f: fn(i32) -> i32 = fn(x: f32) => 1;"
+                        + " ~ expected a value of type 'fn(i32) -> i32', found 'fn(f32) -> i32'",
+                "{ var n = 0; let f = fn() { n = 1; }; }" + " ~ cannot assign to 'n' because it is captured by value",
+                "{ var n = 0; n = 1; let f = fn() => n; } ~ none",
+                "{ var n = 0; let f = fn() => n; n += 1; } ~ 'n' is captured by value here and changed afterwards;"
+                        + " the lambda keeps the value it had when it was created",
+                "{ var n = 0; while n < 3 { let f = fn() => n; n = n + 1; } } ~ 'n' is captured by value here and"
+                        + " changed afterwards; the lambda keeps the value it had when it was created",
+                "{ while true { var n = 0; n = 1; let f = fn() => n; break; } } ~ none",
+                "const F = fn(x: i32) => x * 2; fn g() -> i32 { const G = fn(x: i32) => x; return F(G(1)); } ~ none",
+                "fn g(k: i32) { const G = fn(x: i32) => x + k; }"
+                        + " ~ the initialiser of constant 'G' is not a constant expression",
+            })
+    void lambdasHaveTheirOwnRules(String source, String messages) {
+        check(source);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("none".equals(messages) ? new String[0] : messages.split(";;"));
+    }
+
+    /// The form of each lambda (milestone 6 design 2.2, F11 rule 1), in source order: direct when called where
+    /// it is written or bound to a `let` local mentioned only as a callee (a mention in another lambda's body
+    /// is a capture); scoped when it captures and is an argument of a script call (a function, or a call
+    /// through a value or of a direct lambda); allocating otherwise, a capture-free argument and an argument of
+    /// a collection member included.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "fn f(k: i32) -> i32 { let g = fn(x: i32) => x + k; return g(1) + g(2); } ~ DIRECT",
+                "fn f(k: i32) -> i32 { return (fn(x: i32) => x + k)(1); } ~ DIRECT",
+                "fn f() -> i32 { let g = fn(x: i32) => x; return g(1); } ~ DIRECT",
+                "fn f(k: i32) -> i32 { return apply(fn(x) => x + k); } ~ SCOPED",
+                "fn f() -> i32 { return apply(fn(x) => x); } ~ ALLOCATING",
+                "fn f(k: i32) -> i32 { let g = fn(x: i32) => x + k; let h = g; return h(1); } ~ ALLOCATING",
+                "fn f(k: i32) -> i32 { var g = fn(x: i32) => x + k; return g(1); } ~ ALLOCATING",
+                "fn f(k: i32) -> i32 { let g = fn(x: i32) => x + k; return apply(g); } ~ ALLOCATING",
+                "fn f(k: i32) -> i32 { let g = fn(x: i32) => x + k; let o = fn() => g(1); return o(); }"
+                        + " ~ ALLOCATING DIRECT",
+                "fn f(k: i32) -> i32 { let run = fn(h: fn(i32) -> i32) => h(1); return run(fn(x) => x + k); }"
+                        + " ~ DIRECT SCOPED",
+                "fn f(k: i32) { var all: List<fn(i32) -> i32> = []; all.add(fn(x) => x + k); } ~ ALLOCATING",
+                "fn f(k: i32) -> fn(i32) -> i32 { return fn(x) => x + k; } ~ ALLOCATING",
+            })
+    void eachLambdaHasTheFormItsUsesAllow(String function, String forms) {
+        var module = check("fn apply(h: fn(i32) -> i32) -> i32 { return h(1); }\n" + function);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.lambdas()).extracting(lambda -> lambda.form().name()).containsExactly(forms.split(" "));
+    }
+
+    /// The captures of a scoped lambda are operand reads for E0289 (milestone 6 design F11 rule 3): a later
+    /// operand of the call writing through the alias of a loop iterating a captured collection is E0289; a
+    /// capture of the alias itself is copied, and a capture that is not on the loop's path, or that follows the
+    /// write, is not checked.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "for var x in xs { n = each(fn() => xs.length, { x += 1; 0 }); }     | x | xs",
+                "for var x in grid[0] { n = each(fn() => grid.length, { x = 1; 0 }); } | x | grid",
+                "for var x in xs { n = each(fn() => ys.length, { x += 1; 0 }); }     | '' | ''",
+                "for var x in xs { n = after({ x += 1; 0 }, fn() => xs.length); }    | '' | ''",
+                "for var r in grid { n = each(fn() => r.length, { r[0] = 1; 0 }); }  | '' | ''",
+            })
+    void aScopedLambdasCapturesAreOperandReadsForE0289(String loop, String alias, String read) {
+        check("""
+                fn each(g: fn() -> i32, n: i32) -> i32 { return g() + n; }
+                fn after(n: i32, g: fn() -> i32) -> i32 { return g() + n; }
+                fn f(k: i32) {
+                    var n = 0;
+                    var xs = [1];
+                    var ys = [1];
+                    var grid = [[1], [2]];
+                    %s
+                }
+                """.formatted(loop));
+
+        var errors = diagnostics.stream()
+                .filter(diagnostic -> diagnostic.severity() == Diagnostic.Severity.ERROR)
+                .toList();
+        if (alias.isEmpty()) {
+            assertThat(errors).isEmpty();
+        } else {
+            assertThat(errors)
+                    .extracting(Diagnostic::code, Diagnostic::message)
+                    .containsExactly(tuple(
+                            "E0289",
+                            "'" + alias + "' is written in an operand after '" + read
+                                    + "', which its loop iterates, was read: compute that operand in a 'let' first"));
+        }
+    }
+
+    /// A constant of function type (milestone 6 design 1.2 rule 5) is a named function of the module, another
+    /// such constant, or a struct constant whose function fields are; any other initialiser is E0226.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            quoteCharacter = '|',
+            value = {
+                "fn f() { } const a: fn() = f; a(); ~ none",
+                "fn f() { } const a: fn() = f; const b: fn() = a; b(); ~ none",
+                "fn f() { } struct S { g: fn() } const s = S { g: f }; s.g(); ~ none",
+                "fn f() { } fn make() -> fn() { return f; } const a: fn() = make();"
+                        + " ~ the initialiser of constant 'a' is not a constant expression",
+                "fn f() { } var v: fn() = f; const a: fn() = v;"
+                        + " ~ the initialiser of constant 'a' is not a constant expression",
+            })
+    void constantsOfFunctionTypeHoldNamedFunctions(String source, String messages) {
+        check(source);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("none".equals(messages) ? new String[0] : messages.split(";;"));
     }
 
     @Test
@@ -1596,6 +1821,10 @@ class CheckerTest {
                 "for e in xs { for var f in xs { f += e; } }    | xs",
                 "for e in grid[0] { for var f in grid { f = []; } } | grid",
                 "for e in xs { for var f in ys { f += e; } }    | ''",
+                "for e in xs { xs.sort(); }                     | xs",
+                "for e in grid[0] { grid[0].sortBy(fn(x) => x); } | grid[0]",
+                "for e in xs { xs.removeWhere(fn(x) => x > e); } | xs",
+                "for e in shared { print(ys.any(fn(y) => { shared.add(y); true })); } | ''",
             })
     void aChangeOfTheIteratedPlaceIsW0007(String loop, String changed) {
         check("""
@@ -1710,6 +1939,12 @@ class CheckerTest {
                 "for var e in bags[0].items { bags[0].n = e; }  | ''                   | ''",
                 "for var b in bags { b.items.add(1); }          | ''                   | ''",
                 "for var e in shared { shared.add(e); }         | change the length of | shared",
+                "for var e in xs { xs.sort(); }                 | reorder              | xs",
+                "for var e in xs { xs.sortByDescending(fn(x) => x); } | reorder        | xs",
+                "for var e in grid[0] { grid.sortBy(fn(r) => r.length); } | reorder    | grid",
+                "for var e in grid[0] { grid[1].sort(); }       | ''                   | ''",
+                "for var e in xs { xs.removeWhere(fn(x) => x == e); } | change the length of | xs",
+                "for var e in shared { print(ys.any(fn(y) => { shared.add(y); true })); } | '' | ''",
             })
     void aChangeOnTheForVarPathIsE0285(String loop, String verb, String changed) {
         check("""
@@ -1776,6 +2011,343 @@ class CheckerTest {
                             "'" + alias + "' is written in an operand after '" + read
                                     + "', which its loop iterates, was read: compute that operand in a 'let' first"));
         }
+    }
+
+    /// The members that take a function (milestone 6 design 4.1): `sort` needs ordered elements and `sortBy` an
+    /// ordered key (E0293); `removeWhere` is no member of arrays, and none of them is a member of maps (E0230); a
+    /// key that is no function from the element type is E0210, which names the key's type `K`.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "points.sort(); | E0293 | 'List<vec3>' cannot be sorted: 'sort' needs elements of type"
+                        + " i32, f32 or string; use 'sortBy'",
+                "maybe.sortDescending(); | E0293 | 'List<string?>' cannot be sorted: 'sortDescending' needs"
+                        + " elements of type i32, f32 or string; use 'sortBy'",
+                "points.sortBy(fn(p) => p); | E0293 | a sort key must be of type i32, f32 or string, found 'vec3'",
+                "xs.sortByDescending(fn(x) => x > 0); | E0293 | a sort key must be of type i32, f32 or string, found"
+                        + " 'bool'",
+                "xs.sortBy(1);                     | E0210 | expected a value of type 'fn(i32) -> K', found 'i32'",
+                "fixed.removeWhere(fn(x: i32) => x > 0); | E0230 | 'Array<i32>' has no member 'removeWhere'",
+                "scores.any(fn(x: i32) => true);   | E0230 | 'Map<string, i32>' has no member 'any'",
+                "scores.sort();                    | E0230 | 'Map<string, i32>' has no member 'sort'",
+                "xs.sortBy(fn(x) => x * 2);        | \"\"    | \"\"",
+                "fixed.sortBy(fn(x) => -x);        | \"\"    | \"\"",
+                "names.sort();                     | \"\"    | \"\"",
+            })
+    void theSortsNeedOrderedKeysAndMapsHaveNoMembersThatTakeAFunction(String code, String expected, String message) {
+        check("""
+                fn f() {
+                    var xs = [1];
+                    var fixed: Array<i32> = [1];
+                    var names = ["a"];
+                    var points = [vec3(1.0, 2.0, 3.0)];
+                    var maybe: List<string?> = [null];
+                    var scores: Map<string, i32> = ["a": 1];
+                    %s
+                }
+                """.formatted(code));
+
+        if (expected.isEmpty()) {
+            assertThat(diagnostics).isEmpty();
+        } else {
+            assertThat(diagnostics)
+                    .extracting(Diagnostic::code, Diagnostic::message)
+                    .containsExactly(tuple(expected, message));
+        }
+    }
+
+    /// The parameter type of a lambda passed to a member that takes a function comes from the element type, and
+    /// the result of a predicate must be `bool` (E0210).
+    @Test
+    void aPredicateTakesTheElementTypeAndReturnsBool() {
+        check("""
+                fn f() {
+                    let xs = [1];
+                    print(xs.any(fn(x) => x + 1));
+                }
+                """);
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0210");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "export fn apply(h: Hit) { } ~ function 'apply' ~ apply",
+                "export fn make() -> Hit { return Hit { d: 1 }; } ~ function 'make' ~ make",
+                "export fn all() -> Option<List<Hit>> { return None; } ~ function 'all' ~ all",
+                "export fn reader() -> fn(Hit) -> i32 { return fn(h: Hit) => h.d; } ~ function 'reader' ~ reader",
+                "export fn lookup(m: Map<string, Result<i32, Hit>>) { } ~ function 'lookup' ~ lookup",
+                "export var last: Option<Hit> = None; ~ variable 'last' ~ last",
+                "export let first = [Hit { d: 1 }]; ~ variable 'first' ~ first",
+                "export const origin = Hit { d: 0 }; ~ constant 'origin' ~ origin",
+                "export struct Bag { hit: Hit } ~ struct 'Bag' ~ Bag",
+                "export enum Outcome { Struck(Hit), Missed } ~ enum 'Outcome' ~ Outcome",
+                "export enum Outcome { Struck { hits: Array<Hit> } } ~ enum 'Outcome' ~ Outcome",
+                "export struct B { n: i32 fn first(self) -> Hit { return Hit { d: 1 }; } } ~ method 'B.first' ~ B",
+                "export enum Kind { A fn with(self, h: Hit) { } } ~ method 'Kind.with' ~ Kind",
+                "export struct B { n: i32 operator +(self, h: Hit) -> B { return self; }} ~ operator 'B.operator +' ~ B"
+            })
+    void anExportedDeclarationThatUsesAPrivateTypeIsE0305(String declaration, String exported, String kept) {
+        check("struct Hit { d: i32 }\n" + declaration);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple(
+                        "E0305",
+                        "exported " + exported + " uses 'Hit', which is private to this module; export 'Hit' or keep '"
+                                + kept + "' private"));
+        assertThat(diagnostics.getFirst().location().line()).isEqualTo(2);
+    }
+
+    @Test
+    void exportedDeclarationsMayUseExportedEngineAndBuiltInTypes() {
+        check("""
+                export struct Hit { d: i32, at: vec3 }
+                export enum Outcome { Struck(Hit), Missed }
+                export fn apply(h: Hit, all: List<Option<Hit>>) -> Result<Outcome, string> {
+                    return Ok(Outcome.Missed);
+                }
+                export var last: Option<Hit> = None;
+                export const origin = Hit { d: 0, at: vec3(0.0, 0.0, 0.0) };
+                struct Secret { s: i32 }
+                fn hidden(s: Secret) -> Secret { return s; }
+                var kept: List<Secret> = [];
+                """);
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    @Test
+    void eachPrivateTypeIsReportedOncePerDeclaration() {
+        check("""
+                struct Hit { d: i32 }
+                struct Miss { m: i32 }
+                export fn apply(h: Hit, m: Miss, again: Hit) -> Option<Miss> { return None; }
+                export fn other(h: Hit) { }
+                """);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly(
+                        "exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep"
+                                + " 'apply' private",
+                        "exported function 'apply' uses 'Miss', which is private to this module; export 'Miss' or keep"
+                                + " 'apply' private",
+                        "exported function 'other' uses 'Hit', which is private to this module; export 'Hit' or keep"
+                                + " 'other' private");
+    }
+
+    @Test
+    void theModuleListsItsExportsInSourceOrder() {
+        var module = check("""
+                export var score = 1;
+                export struct Hit { d: i32 }
+                fn hidden() { }
+                export fn apply(h: Hit) { }
+                export const limit = 3;
+                let secret = 2;
+                export enum Outcome { Missed }
+                export let name = "n";
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.exports())
+                .extracting(Symbol::name)
+                .containsExactly("score", "Hit", "apply", "limit", "Outcome", "name");
+    }
+
+    /// Each diagnostic of imports (milestone 6 design 11), checked against a VM where `a` and `b` are installed.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            quoteCharacter = '"',
+            value = {
+                "import missing; ~ no module named 'missing' is installed",
+                "import test; ~ module 'test' imports itself",
+                "from a import secret; ~ module 'a' exports no 'secret'",
+                "from a import nothing; ~ module 'a' exports no 'nothing'",
+                "import a;\\nprint(a.secret); ~ module 'a' exports no 'secret'",
+                "import a;\\nlet p: a.Hidden = a.make(); ~ module 'a' exports no 'Hidden'",
+                "from a import hit;\\nfrom b import hit; ~ 'hit' is imported from module 'b' and already defined in"
+                        + " this module by the import from module 'a'",
+                "from a import hit;\\nfn hit() { } ~ 'hit' is imported from module 'a' and already defined in this"
+                        + " module",
+                "import b as hit;\\nfrom a import hit; ~ 'hit' is imported from module 'a' and already defined in"
+                        + " this module by the import from module 'b'",
+                "import a as i32; ~ 'i32' is a built-in name and cannot be redefined",
+                "import a;\\nlet m = a; ~ 'a' is a module, not a value",
+                "import a;\\na.items = [2]; ~ cannot assign to 'a.items' because it belongs to module 'a'",
+                "import a;\\na.items.add(2); ~ cannot assign to 'a.items' because it belongs to module 'a'",
+                "from a import items;\\nitems[0] = 2; ~ cannot assign to 'items[0]' because it belongs to module 'a'",
+                "import a;\\nimport b;\\nlet p: a.Point = b.Point { x: 1 }; ~ expected a value of type 'a.Point', found"
+                        + " 'b.Point'"
+            })
+    void importsAreChecked(String text, String message) {
+        check(text.replace("\\n", "\n"), modulesScope());
+
+        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly(message);
+    }
+
+    /// Lookup order (milestone 6 design 6.3): a local hides an imported name, and an imported name hides a global
+    /// one, silently.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "from a import hit;\\nlet s: string = hit();",
+                "import a as hit;\\nlet s: string = hit.hit();",
+                "from b import hit;\\n{\\n    let hit = \"local\";\\n    let s: string = hit;\\n}",
+                "from a import limit;\\nlet n: i32 = limit;",
+                "import a;\\nlet n: i32 = a.limit + a.items[0];\\nlet o = a.Outcome.Struck(n);"
+                        + "\\nlet p = a.Point { x: n };"
+            })
+    void importedNamesComeBetweenLocalsAndTheGlobalScope(String text) {
+        check(text.replace("\\n", "\n"), modulesScope());
+
+        assertThat(diagnostics).isEmpty();
+    }
+
+    /// The module lists what it publishes in source order, each also an export, and no replacement without a
+    /// permission (milestone 6 design 7.2).
+    @Test
+    void theModuleListsItsPublicationsInSourceOrder() {
+        var module = check("""
+                export global var count = 1;
+                export fn helper() { }
+                export global struct Wave { size: i32 }
+                export global fn spawn() { }
+                export global const LIMIT = 3;
+                export global enum Kind { A }
+                """);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.publications().published())
+                .extracting(Symbol::name)
+                .containsExactly("count", "Wave", "spawn", "LIMIT", "Kind");
+        assertThat(module.exports()).extracting(Symbol::name).contains("count", "helper", "spawn");
+        assertThat(module.publications().replaced()).isEmpty();
+        assertThat(module.publications().uses()).isEmpty();
+    }
+
+    /// Another module's publications are found by path behind every name of the module and its imports, and the
+    /// module records the fingerprint of each one it uses, once, in the order of first use (design 6.5, 7.2).
+    @Test
+    void publicationsAreFoundBehindTheModulesNamesAndTheirUsesAreRecorded() {
+        var module = check("""
+                let n: i32 = MAX + count + spawn(1);
+                let w = Wave { size: spawn(2) };
+                let f = spawn;
+                """, publishingScope());
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.publications().uses())
+                .extracting(DefinitionFingerprint::key, DefinitionFingerprint::module)
+                .containsExactly(
+                        tuple("MAX", "waves"),
+                        tuple("count", "waves"),
+                        tuple("spawn", "waves"),
+                        tuple("Wave", "waves"));
+    }
+
+    /// A name of the module hides a publication of the same path, silently, and records no use of it.
+    @Test
+    void aNameOfTheModuleHidesAPublication() {
+        var module =
+                check("fn spawn(n: i32) -> string { return \"own\"; }\nlet s: string = spawn(1);", publishingScope());
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.publications().uses()).isEmpty();
+    }
+
+    /// Each conflict of a published path (E0306, design 7.2, 7.3), checked against a VM where `waves` published
+    /// `spawn`, `count`, `MAX` and `Wave`, the host defined `roll` and `character.level`, and permitted `test` to
+    /// replace `roll` and `spawn`.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            quoteCharacter = '"',
+            value = {
+                "export global var count = 2; ~ 'count' is already defined in the global scope by module 'waves'; a"
+                        + " module cannot replace another's definition unless the host permits it",
+                "export global struct Wave { s: i32 } ~ 'Wave' is already defined in the global scope by module"
+                        + " 'waves'; a module cannot replace another's definition unless the host permits it",
+                "export global var character = 1; ~ 'character' is a namespace in the global scope",
+                "export global const level = 1;\\nexport global fn gold() { } ~ 'gold' is already defined in the"
+                        + " global scope by the host; a module cannot replace another's definition unless the host"
+                        + " permits it",
+                "export global fn roll(sides: i32) -> bool { return true; } ~ 'roll' can be replaced only by a"
+                        + " function of type 'fn(i32) -> i32'",
+                "export global var roll = 1; ~ 'roll' can be replaced only by a function of type 'fn(i32) -> i32'",
+                "export global fn spawn(n: f32) -> i32 { return 1; } ~ 'spawn' can be replaced only by a function of"
+                        + " type 'fn(i32) -> i32'"
+            })
+    void aPublishedPathThatIsTakenIsE0306(String text, String message) {
+        check(text.replace("\\n", "\n"), publishingScope());
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::code, Diagnostic::message)
+                .containsExactly(tuple("E0306", message));
+    }
+
+    /// A permitted replacement of the right signature is no error, and the module records the signature it
+    /// replaces (design 7.3).
+    @Test
+    void aPermittedReplacementRecordsTheReplacedSignature() {
+        var module = check("""
+                export global fn roll(sides: i32) -> i32 { return sides; }
+                export global fn spawn(n: i32) -> i32 { return n; }
+                """, publishingScope());
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.publications().replaced().keySet()).containsExactly("roll", "spawn");
+        assertThat(module.publications().replaced().get("roll")).isInstanceOf(Signature.FunctionSignature.class);
+        assertThat(module.publications().replaced().get("spawn")).isInstanceOf(Signature.ScriptFunctionSignature.class);
+    }
+
+    /// Returns the definitions of a VM where the module `waves` published a function `spawn`, a variable `count`, a
+    /// constant `MAX` and a struct `Wave`, the host defined the function `roll`, the variable `gold` and the
+    /// variable `character.level`, and permitted the module `test` to replace `roll` and `spawn`.
+    private static GlobalScope publishingScope() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.defineFunction("roll", IntUnaryOperator.class, sides -> sides);
+        vm.defineVariable("gold", ScriptType.I32, 1);
+        vm.defineVariable("character.level", ScriptType.I32, 1);
+        vm.load(Source.of("waves.script", """
+                export global fn spawn(n: i32) -> i32 { return n; }
+                export global var count = 1;
+                export global const MAX = 12;
+                export global struct Wave { size: i32 }
+                """));
+        vm.permitReplacement("roll", "test");
+        vm.permitReplacement("spawn", "test");
+        return ApiAccess.factory().runtimeOf(vm).globals().scope();
+    }
+
+    /// Returns the definitions of a VM with a global function `hit` of result `i32`, a global constant `limit` of
+    /// type `string`, and the modules `a` and `b`, whose exports have other types.
+    private static GlobalScope modulesScope() {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.defineFunction("hit", IntSupplier.class, () -> 1);
+        vm.defineConstant("limit", ScriptType.STRING, "global");
+        vm.load(Source.of("a.script", """
+                export fn hit() -> string { return "a"; }
+                export struct Point { x: i32 }
+                struct Hidden { x: i32 }
+                export fn make() -> i32 { return 1; }
+                export var items: List<i32> = [1];
+                export const limit = 3;
+                fn secret() { }
+                export enum Outcome { Missed, Struck(i32) }
+                """));
+        vm.load(Source.of("b.script", """
+                export fn hit() -> i32 { return 1; }
+                export struct Point { x: i32 }
+                """));
+        return ApiAccess.factory().runtimeOf(vm).globals().scope();
     }
 
     private BoundModule check(String text) {

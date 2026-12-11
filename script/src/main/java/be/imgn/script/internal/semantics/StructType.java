@@ -8,6 +8,6 @@ public record StructType(StructSymbol symbol) implements Type {
 
     @Override
     public String displayName() {
-        return symbol.name();
+        return symbol.displayName();
     }
 }

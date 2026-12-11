@@ -1,0 +1,10 @@
+// A predicate that reads the list through its module variable sees its whole length at every call: nothing is
+// removed before the last call.
+var enemies = [1, 2, 3, 4];
+var lengths = "";
+print(enemies.removeWhere(fn(e) => {
+    lengths = "${lengths}${enemies.length}";
+    e % 2 == 0
+})); // expect: 2
+print(lengths); // expect: 4444
+print(enemies.length); // expect: 2

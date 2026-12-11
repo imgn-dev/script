@@ -1,0 +1,11 @@
+// A Subscription has no '==', no text form, cannot be a map key or nullable, and has one member, 'cancel()'.
+fn check(a: Subscription, b: Subscription) {
+    print(a == b); // expect error E0202: operator '==' cannot be applied to 'Subscription' and 'Subscription'
+    print(a); // expect error E0205: cannot print a value of type 'Subscription'
+    let text = string(a); // expect error E0232: cannot convert 'Subscription' to 'string'
+    let maybe: Subscription? = null; // expect error E0253: only Java class types and 'string' can be nullable
+    a.pause(); // expect error E0230: 'Subscription' has no member 'pause'
+    let cancel = b.cancel; // expect error E0207: 'cancel' is a function and must be called; to use it as a value, wrap it in a lambda
+    b.cancel(1); // expect error E0204: 'cancel' expects 0 arguments but got 1
+}
+fn keyed(byHandle: Map<Subscription, i32>) {} // expect error E0283: 'Subscription' cannot be a map key: keys are i32, f32, bool, string, string?, and structs and sum types made only of those

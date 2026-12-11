@@ -3,6 +3,7 @@ package be.imgn.script;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.compiler.BatchCompiler;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.compiler.ModuleNames;
@@ -11,7 +12,10 @@ import be.imgn.script.internal.java.DeclarableClasses;
 import be.imgn.script.internal.java.DeclarableClasses.ExportCheck;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructDeclaration;
+import be.imgn.script.internal.runtime.AdapterUnits;
+import be.imgn.script.internal.runtime.EventBridgeCompiler;
 import be.imgn.script.internal.runtime.HostArrays;
+import be.imgn.script.internal.runtime.HostEvents;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetCompiler;
@@ -23,6 +27,7 @@ import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.SnippetKey;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -37,8 +42,9 @@ import java.util.function.Consumer;
 /// ```
 ///
 /// An engine also compiles modules on any thread, against a snapshot of a VM's definitions
-/// ([#compile(Source, VmDefinitions)]) and snippets ([#compileSnippet(String, ScriptType, VmDefinitions)]), so that
-/// a host can compile in the background and install on the VM's thread.
+/// ([#compile(Source, VmDefinitions)], or several that import each other with
+/// [#compileAll(List, VmDefinitions)]) and snippets ([#compileSnippet(String, ScriptType, VmDefinitions)]), so
+/// that a host can compile in the background and install on the VM's thread.
 ///
 /// Compiling recurses once per level of nesting of the code, which the language limits to 256 levels: the deepest
 /// programs it accepts compile on a thread whose stack is 512 KiB or more. On a smaller stack, compiling a deeply
@@ -55,11 +61,14 @@ public final class Engine {
 
     private Engine(Builder builder) {
         var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
+        var definitions = builder.definitions.build(javaClasses);
         this.state = new EngineState(
                 builder.snippetCacheCapacity,
-                builder.definitions.build(javaClasses),
+                definitions,
                 javaClasses,
-                builder.compilerSettings);
+                builder.compilerSettings,
+                EventBridgeCompiler.compile(definitions.events(), javaClasses));
+        AdapterUnits.warmUp(javaClasses);
     }
 
     /// Creates an engine with the default configuration; the same as `builder().build()`.
@@ -110,6 +119,54 @@ public final class Engine {
             throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
         }
         return compileModule(source, moduleNameOf(source), definitions.scope());
+    }
+
+    /// Compiles several sources as modules against `definitions`, in an order where each comes after the
+    /// sources it imports, without installing them. This method may be called on any thread, concurrently with
+    /// other compilations and with the VMs of this engine.
+    ///
+    /// Each module is named after its source (see [Source]). The sources are ordered by their imports: each
+    /// comes after the sources of the batch it imports, and among those free to come next, the earliest in
+    /// `sources` first. Each is compiled against `definitions` plus the interfaces of the sources compiled
+    /// before it, so a source may import another of the batch as if it were installed. Modules that import each
+    /// other form a cycle, which has no order: each import of it is an error (E0304), and nothing is compiled.
+    ///
+    /// The result lists the compiled modules in that order, which is the order to install them in with
+    /// [Vm#install(CompiledModule)]; [Vm#loadAll(List)] does both.
+    ///
+    /// @param sources the modules' sources
+    /// @param definitions a snapshot of the definitions of a VM of this engine, from [Vm#definitions()]
+    /// @return the compiled modules, with their warnings, in dependency order
+    /// @throws NullPointerException if `sources`, one of its elements or `definitions` is `null`
+    /// @throws IllegalArgumentException if `definitions` was taken from a VM of another engine, a module name
+    ///     derived from a source name is not an identifier or is a keyword, two sources are of the same module,
+    ///     or a source's module is installed in `definitions`
+    /// @throws CompilationException if a source has compile errors, or sources import each other; it carries
+    ///     the diagnostics of every source compiled, source after source in dependency order: a source that
+    ///     imports a source with errors, directly or not, is not compiled, and every other is
+    /// @since 0.1.0
+    public List<CompiledModule> compileAll(List<Source> sources, VmDefinitions definitions) {
+        requireNonNull(sources, "sources");
+        requireNonNull(definitions, "definitions");
+        var batch = new ArrayList<BatchCompiler.BatchSource>();
+        for (var source : sources) {
+            requireNonNull(source, "an element of sources");
+            batch.add(new BatchCompiler.BatchSource(source, moduleNameOf(source)));
+        }
+        if (definitions.engine() != this) {
+            throw new IllegalArgumentException("the definitions were taken from a VM of another engine");
+        }
+        var results = BatchCompiler.compileAll(batch, definitions.scope(), state.compilerSettings());
+        var diagnostics = new LinkedHashMap<String, List<Diagnostic>>();
+        var failed = false;
+        for (var result : results) {
+            diagnostics.put(result.sourceName(), result.diagnostics());
+            failed |= result.hasErrors();
+        }
+        if (failed) {
+            throw CompilationException.ofBatch(diagnostics);
+        }
+        return results.stream().map(result -> new CompiledModule(this, result)).toList();
     }
 
     /// Compiles the snippet `text`, which must produce a result of type `resultType`, against `definitions`,
@@ -332,6 +389,39 @@ public final class Engine {
             return this;
         }
 
+        /// Declares an event that every VM of the engine has: modules handle it with
+        /// `on path(...) { ... }`, scripts raise it with `events.path.raise(...)`, and the host with
+        /// [Vm#event(String, Class)] and [Vm#raise(String, Object...)]. Events have a namespace of their
+        /// own, which scripts reach through `events`: the path `player.enteredArea` is
+        /// `events.player.enteredArea`, and does not conflict with a global definition of the same path. A
+        /// path is an event or a namespace of events, never both.
+        ///
+        /// Each parameter type is [ScriptType#I32], [ScriptType#F32], [ScriptType#BOOL],
+        /// [ScriptType#STRING], the type of a class this builder declares already, or of a record it
+        /// declares or maps as a struct already; none is nullable. An event has no result. Its handlers
+        /// receive its arguments in order.
+        ///
+        /// @param path the event's path, such as `entityHit` or `player.enteredArea`
+        /// @param parameterTypes the types of its parameters, in order
+        /// @return this builder
+        /// @throws NullPointerException if an argument or a parameter type is `null`
+        /// @throws IllegalArgumentException if `path` is not a valid path, or a parameter type is not one
+        ///     of those types, such as [ScriptType#VOID], a nullable type, or the type of a class this
+        ///     builder does not declare yet; [#build()] throws it too if the parameters need more than 252
+        ///     slots, one per value: a struct takes one per field at any depth
+        /// @throws IllegalStateException if this builder declares the event already, or its path is a
+        ///     namespace of other events or extends the path of an event of this builder
+        /// @since 0.1.0
+        public Builder declareEvent(String path, ScriptType... parameterTypes) {
+            requireNonNull(path, "path");
+            requireNonNull(parameterTypes, "parameterTypes");
+            var types = List.of(parameterTypes);
+            GlobalPaths.validate(path);
+            HostEvents.checkDeclaredTypes(path, types, classes, this::declaresStructRecord);
+            definitions.declareEvent(path, javaClasses -> HostEvents.signatureOf(path, types, javaClasses));
+            return this;
+        }
+
         /// Declares the Java class `type` with its default configuration: scripts name it by its simple
         /// name and see every public member it declares or inherits from a declared class. The same as
         /// `declareClass(type, declaration -> {})`; see [#declareClass(Class, Consumer)].
@@ -372,6 +462,15 @@ public final class Engine {
         /// then, on the thread that builds the engine, and never later from script code. A script could
         /// otherwise make the first use of a class near the end of the stack, where a [StackOverflowError] in
         /// the static initialiser would leave the class unusable for the rest of the process.
+        ///
+        /// **Functional interfaces.** A public interface of a package its module exports to every
+        /// module, with a single abstract method whose parameter and result types each map to a script type
+        /// (`int`, `float`, `boolean`, `String`, a declared class, a record declared or mapped as a struct,
+        /// and `void` for no result), is a host functional interface: scripts pass functions where it is
+        /// expected, which Java receives as objects implementing it. Each call of such an object enters the VM
+        /// whose script passed it, as a call of an entry point of [Vm#function(String, String, Class)] does:
+        /// on the thread that VM is confined to only, never concurrently with another call into it (see
+        /// [Vm]).
         ///
         /// @param type the class to declare
         /// @param configuration configures the declaration

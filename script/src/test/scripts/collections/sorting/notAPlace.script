@@ -1,0 +1,11 @@
+// The sorts change their collection: they need a place, which a host array is not.
+// setup: hostarray scores: i32 = [3, 1, 2]
+fn make() -> List<i32> {
+    return [1];
+}
+fn change() {
+    let fixed = [2, 1];
+    make().sort(); // expect error E0284: 'sort' changes its collection, so it needs a variable or field that can be assigned
+    fixed.sortBy(fn(x) => x); // expect error E0216: cannot change 'fixed' because it is a 'let' variable
+    scores.sort(); // expect error E0286: 'scores' is a host array: its elements can be changed, but not the array itself
+}

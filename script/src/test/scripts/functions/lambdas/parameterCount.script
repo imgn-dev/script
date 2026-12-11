@@ -1,0 +1,5 @@
+// A lambda whose parameter count differs from the expected function type's is E0291.
+{
+    let f: fn(i32, i32) -> bool = fn(x) => true; // expect error E0291: this lambda takes 1 parameter, but 'fn(i32, i32) -> bool' takes 2
+    let g: fn(i32) = fn(a: i32, b: i32) {}; // expect error E0291: this lambda takes 2 parameters, but 'fn(i32)' takes 1
+}

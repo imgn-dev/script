@@ -1,4 +1,4 @@
-## 4. Data layout *(M4, M5)*
+## 4. Data layout *(M4, M5, M6)*
 
 ### 4.1 Scalarisation of structs and sum types *(M4)*
 
@@ -120,7 +120,7 @@ brief).
 built at the crossing, and comes back by its accessors (5.16): that is the only place a struct allocates, one record
 per struct and nested struct per crossing, and the host avoids it by exposing methods with primitive parameters.
 
-### 4.2 Structure-of-arrays storage *(M5)*
+### 4.2 Structure-of-arrays storage *(M5, M6)*
 
 A collection value ([language 9](../language/09-collections.md)) is one reference scalar (4.1): a **storage**, an
 instance of a fixed runtime support class that is VM data. Arrays, lists and host arrays (5.17) are `ColumnStorage`s,
@@ -135,7 +135,7 @@ flattened, a sum type as its tag and its pools. Each column has the kind its sca
 | a `bool` field                                                                                | `boolean[]` |
 | any other `int` scalar (`i32`, an `int` pool slot, even one holding a variant's `bool`)       | `int[]`     |
 | a `float` scalar                                                                              | `float[]`   |
-| a reference scalar (a `string`, `string?`, Java class or opaque value, a collection)          | `Object[]`  |
+| a reference scalar (a `string`, `string?`, Java class or opaque value, a collection, *(M6)* a function value or a `Subscription`) | `Object[]`  |
 
 A tag is at most 255 (256 variants, 4.1) and is stored as a `byte`; reading it masks the sign. A `bool` field takes
 one byte, and a host's `boolean[]` binds directly (5.17). Reference columns are read with a `checkcast` to the
@@ -150,8 +150,9 @@ saves rely on, and no removed element keeps a host object reachable.
 
 - **`ColumnShape`**: immutable, the description of a storage's columns, built from a **shape descriptor**
   `<codes>/<logical layout>/<display name>`. The codes are one per column in layout order: `T` tag, `Z` `bool`, `I`
-  `int`, `F` `float`, `R` reference, `C` a reference column of `ColumnStorage`s and `M` one of `MapStorage`s (the
-  collection flags, which tell a copy what to retain and a release what to walk). The logical layout is empty for a
+  `int`, `F` `float`, `R` reference, `C` a reference column of `ColumnStorage`s, `M` one of `MapStorage`s and *(M6)* `V`
+  one of `FunctionValue`s (the **counted** columns, which tell a copy what to retain and a release what to walk; a
+  `Subscription` column is `R`, since a handle is not counted). The logical layout is empty for a
   scalar element, each field with its column numbers for a struct (`{hp:0;position:1,2,3}`), and each variant with its
   tag and fields for a sum type, an `Option` or a `Result` (`[Some#0{0:1}|None#1{}]`); with the display name, it is
   for M7 and M9. A map's descriptor writes the key's codes, a `:`, the value's codes, then the key's logical layout, a
@@ -243,7 +244,7 @@ for Java keys); hash-ordered maps (iteration order and saves would depend on has
 storage through the foreign memory API (primitive arrays vectorise better and are simpler, and M5's benchmarks give
 no reason to revisit it).
 
-### 4.3 Value semantics, pins and loans *(M5)*
+### 4.3 Value semantics, pins and loans *(M5, M6)*
 
 Collections are values ([language 9.5](../language/09-collections.md)): assigning one, storing it in a field, an
 element or a map value, returning it or binding it in a pattern gives an independent value. The implementation shares
@@ -265,7 +266,9 @@ and **lends**, the number of running loans. **Counted references** hold one coun
 collection scalar), an entry of a collection column of a storage (an element, a map value, or a collection field
 nested in one), a **counted local** (a named local, a pattern binding, the variable of a live loop during an
 iteration, a hidden local holding an owned value), a counting protection on the pin stack (below), and the VM's
-reference to each host array's storage. M6 and M10 add function values' captures and coroutine frames.
+reference to each host array's storage. *(M6)* Function values are counted objects too (5.12), held by the same kinds
+of references, and two more kinds hold one count: a counted capture of a function value, and an active subscription's
+reference to its function value. M10 adds coroutine frames.
 
 **Owned and borrowed values.** The lowering (3.4) classifies each collection scalar of each value an expression
 produces. **Owned** values carry one count and are held by a counted local from their production until they are moved or
@@ -390,28 +393,59 @@ Allocation happens only in runtime methods, each an allocation point for M8 (5.7
 | map index growth and compaction            | the index, hash and removal arrays                              |
 | a text form                                | the strings and a `String[]` of the element texts               |
 | the VM's pin stack                         | its arrays, doubled when a depth is first reached               |
+| *(M6)* the first `removeWhere`, `sortBy`   | the storage's marks or key scratch, grown with its capacity     |
+| *(M6)* a sort of a longer list             | the shape's permutation and merge scratch, grown to the length  |
+
+**Function values** *(M6)* are counted objects (5.12): `FunctionValue` and `Storage` share the abstract sealed base
+`Counted` (`holders`, the borrow checker's `version`, the release chain's `next`), and every rule of this section
+applies to a function scalar as to a collection scalar, through one sealed semantic type, `CountedType`, implemented
+by the collection types and the function types, so that the lowering has one test of "counted". A function value
+never changes, so it is never detached, pinned or lent: copy-on-write, pins and loans do not apply, and a protection of
+one always counts. A value without counted captures is immortal; a value with some is mortal, and releasing its last
+holder releases its captures through the same work list as a storage's entries, so that nested data never recurses;
+since values are immutable and a value is created before it can be stored, no counted object reaches itself. A
+**scoped** value, an object of the VM's arena on the pin stack, is borrowed for one script call and never counted; a
+retain copies it to the heap. Capturing a collection is a store (a count, or a copy if pinned), and a lambda body is
+other code for the live-loop rule, so a loop in it over a pinned collection takes a loan. The recount's roots add
+the active subscriptions of the VM's events, and it descends into the counted captures of function values.
+
+**The operations that take a function** *(M6)* ([language 9.3](../language/09-collections.md)) are members of
+`List` and `Array` lowered per element layout as collection loops over hoisted columns; a lambda literal passed to one
+is inlined into the loop's body, with no frame of its own, and any other function is called through its value at each
+element. The searches (`indexWhere`, `find`, `any`) are loops without `var`: the collection is an operand, protected
+or lent when the function could change its source, and each element is borrowed. `removeWhere` and `sortBy` resolve
+the list's whole path as a `for var` does, check it (`checkUnpinned`, before any script code runs), and pin it for a
+first pass that writes, for every index, `removeWhere`'s **mark** (`markForRemoval`, set or cleared, so that no mark
+of an abandoned pass survives) or `sortBy`'s **key** (`setIntKey`, `setFloatKey`, `setReferenceKey`), each counted
+scalar of the element retained for its call; then the pins are undone and runtime code that runs no script code
+finishes: `removeMarked` moves the kept elements down in order and releases the removed ones, and `sortByKeys` sorts.
+So a predicate never sees a half-compacted list, a key function that writes elements changes them but not their
+keys, and a trap in the function removes or moves nothing. The marks (a bit set) and the key arrays are kept by the
+storage, allocated at its first such call with its capacity and grown with it, never copied by a detach; so
+steady-state calls allocate nothing. `sort()` and `sortDescending()` check their place and sort the element column,
+running no script code. Every sort is the same stable, bottom-up merge sort of a permutation (`KeySort`), written in
+the runtime rather than taken from `Arrays.sort` so that every JDK gives the same order, with `f32` keys in
+`Float.compare`'s order; each column is then permuted in place, and a `string` key array is cleared after. Its
+permutation and merge scratch arrays are kept by the storage's `ColumnShape`, which each VM resolves per installation:
+sound because a VM is single-threaded and a sort never re-enters another on the same shape. **Speed**, measured
+against plain Java (milestone 6 benchmarks): `sortBy` of structs is faster than `ArrayList.sort` of records (0.64),
+since it moves no objects; `removeWhere` with an inlined predicate takes 3.4 times a hand-written compaction of Java
+columns, its time in the per-element `markForRemoval` call and in `removeMarked`'s `swapEntries`, which swaps every
+column of each kind so that the removed elements' counted objects stay reachable until their release; and `sort()` of
+an `Array<i32>` takes 1.9 times `Arrays.sort`, since the merge sort compares through `Integer.compare` and then
+permutes, where the JDK sorts the `int[]` in place. Both miss their thresholds (1.25 and 1.10); a compaction
+specialised per shape, and the JDK's sort for a single `i32` or `f32` column, whose stability cannot be observed, are
+the remedies recorded for the implementation review.
 
 **Later milestones.** Every milestone keeps the register rule (4.1), adding nothing between a call and its register
 reads, releases and pin-stack exits included, and keeps the invariant: whatever it adds that holds a collection is a
-counted reference or covered by one. **M6** brings the operations that take a function ([language
-9.9](../language/09-collections.md)): `removeWhere`, sorting (`sort()`, `sortBy`) and searching (`indexWhere`, `any`,
-`find`), members of `List` and `Array` lowered per element layout as collection loops over hoisted columns, a lambda
-literal passed to one inlined into the loop body, the loop pinning its collection as a `for var` does; `removeWhere`
-compacts in place, stably, after the predicate has run on every element (or lends the collection to it), so that an
-inlined predicate never sees a half-compacted collection; sorting is stable and orders `f32` by the identity rule's
-total order. Capturing a collection is a store (a count, or a copy if pinned), and a lambda body is other code for the
-live-loop rule, so a loop in it over a pinned collection takes a loan. A function value is a counted object with its
-own `holders` and release walk, which releases its captures when its last holder lets go, so counts never depend on
-history; function values held outside storages and module variables published into the global scope become roots of
-the recount, and once collections cross modules a module whose initialiser traps releases its cells. M6's event
-dispatch, which catches a handler's trap and goes on, records the pin-stack depth before each handler and unwinds to
-it, as a host entry does. **M7** saves storages once each (5.13), **M8** meters them (5.7). **M9** reads storages
-through their shapes with explicit work lists, and detects changes of a watched collection after each call by
+counted reference or covered by one. **M7** saves storages once each (5.13), **M8** meters them (5.7). **M9** reads
+storages through their shapes with explicit work lists, and detects changes of a watched collection after each call by
 comparing it with an uncounted mirror of its contents, so unwatched collections pay nothing and watching changes no
 count, copy or charge. **M10** keeps a coroutine's locals in its frame object, counted references and roots of the
-recount; since pins, loans and protections never outlive a call from the host, a `for var` loop whose body can
-suspend is a compile error, a loop without `var` whose body can suspend holds its collection in a frame slot with a
-retain (so it always iterates a snapshot), and a call that can suspend protects its arguments the same way.
+recount; since pins, loans and protections never outlive a call from the host, a `for var` loop whose body can suspend
+is a compile error, a loop without `var` whose body can suspend holds its collection in a frame slot with a retain (so
+it always iterates a snapshot), and a call that can suspend protects its arguments the same way.
 
 **Alternatives considered.** Copying on every store (the lowering stores operands into hidden locals in many places,
 so reading a struct that holds a list into a local would copy the list). Counts that may be too high, never

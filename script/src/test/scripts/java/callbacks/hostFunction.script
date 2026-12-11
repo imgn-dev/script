@@ -1,0 +1,15 @@
+// A host function whose parameter is a host functional interface takes a function: `callTwice(Callback)`.
+// setup: function callTwice
+var count = 0;
+callTwice(fn() {
+    count += 1;
+    print("call ${count}");
+});
+// expect: call 1
+// expect: call 2
+fn hello() {
+    print("hello");
+}
+callTwice(hello);
+// expect: hello
+// expect: hello

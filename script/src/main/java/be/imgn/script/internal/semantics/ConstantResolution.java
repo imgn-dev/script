@@ -107,10 +107,14 @@ final class ConstantResolution {
         // A module variable named by the declaration being bound belongs to it, not to this one.
         var enclosingUse = context.takeUndeclaredModuleVariableUse();
         try {
-            switch (declaration) {
-                case TopLevelConstant constant -> bindConstant(constant);
-                case FieldDefault fieldDefault -> bindDefault(fieldDefault);
-            }
+            // A declaration is bound at the top level, even when another's lambda names it.
+            context.atModuleLevel(() -> {
+                switch (declaration) {
+                    case TopLevelConstant constant -> bindConstant(constant);
+                    case FieldDefault fieldDefault -> bindDefault(fieldDefault);
+                }
+                return Boolean.TRUE;
+            });
         } finally {
             inProgress.removeLast();
             resolved.add(declaration);

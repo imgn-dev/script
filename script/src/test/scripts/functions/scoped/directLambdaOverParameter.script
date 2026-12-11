@@ -1,0 +1,11 @@
+// A helper with a direct lambda over its scoped parameter: the direct lambda's capture is the parameter itself,
+// held borrowed, so nothing is copied (milestone 6 design F11 rule 6).
+fn twice(f: fn() -> i32) -> i32 {
+    let h = fn() => f() + 1;
+    return h() + h();
+}
+{
+    let items = [1, 2, 3];
+    print(twice(fn() => items.length)); // expect: 8
+    print(twice(fn() => items[0])); // expect: 4
+}

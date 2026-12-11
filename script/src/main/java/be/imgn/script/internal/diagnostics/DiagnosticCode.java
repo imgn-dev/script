@@ -29,7 +29,8 @@ public enum DiagnosticCode {
     NESTED_TOO_DEEPLY("E0105", "code is nested too deeply; the limit is %d levels"),
     FUNCTION_NOT_AT_TOP_LEVEL("E0106", "functions can only be declared at the top level of a module"),
     ONLY_VARIABLE_ASSIGNABLE("E0107", "only a variable can be assigned"),
-    ONLY_FUNCTIONS_EXPORTED("E0108", "only functions can be exported"),
+    ONLY_DECLARATIONS_EXPORTED(
+            "E0108", "only declarations of functions, types, constants and variables can be exported"),
     RANGES_CHAINED("E0109", "ranges cannot be chained"),
     TYPE_NOT_AT_TOP_LEVEL("E0110", "types can only be declared at the top level of a module"),
     EXPECTED_PATTERN("E0111", "expected a pattern, found %s"),
@@ -38,6 +39,8 @@ public enum DiagnosticCode {
     TYPE_WITHOUT_MEMBERS("E0114", "'%s' needs at least one %s"),
     CONSTRUCTION_IN_HEAD("E0115", "a construction in the head of 'if', 'while', 'match' or 'for' needs parentheses"),
     LITERAL_FORMS_MIXED("E0116", "a literal cannot mix list elements and map entries"),
+    IMPORT_AFTER_OTHER_ITEMS("E0117", "imports must come before every other item of a module"),
+    HANDLER_NOT_AT_TOP_LEVEL("E0118", "event handlers can only be declared at the top level of a module"),
 
     // Semantic errors: E02xx.
     UNKNOWN_NAME("E0201", "unknown name '%s'"),
@@ -46,7 +49,7 @@ public enum DiagnosticCode {
     ARGUMENT_COUNT("E0204", "'%s' expects %d argument%s but got %d"),
     UNPRINTABLE_TYPE("E0205", "cannot print a value of type '%s'"),
     UNUSED_EXPRESSION("E0206", "expression result is unused"),
-    FUNCTION_NOT_CALLED("E0207", "'%s' is a function and must be called"),
+    FUNCTION_NOT_CALLED("E0207", "'%s' is a function and must be called; to use it as a value, wrap it in a lambda"),
     NOT_CALLABLE("E0208", "a value of type '%s' cannot be called"),
     MODULE_TOO_LARGE("E0209", "module is too large to compile: %s"),
     TYPE_MISMATCH("E0210", "expected a value of type '%s', found '%s'"),
@@ -72,13 +75,13 @@ public enum DiagnosticCode {
     NOT_A_VALUE("E0231", "'%s' is %s, not a value"),
     INVALID_CONVERSION("E0232", "cannot convert '%s' to '%s'"),
     CONSTANT_DIVISION_BY_ZERO("E0233", "division by zero in a constant expression"),
-    TOO_MANY_PARAMETER_SLOTS("E0234", "function '%s' needs %d parameter slots, the limit is 255"),
+    TOO_MANY_PARAMETER_SLOTS("E0234", "function '%s' needs %d parameter slots, the limit is %d%s"),
     CONSTANTS_TOO_LARGE("E0235", "constant expressions are too large in total; the limit is %d bytes"),
     TOO_MANY_ERRORS("E0236", "too many errors; stopping after %d"),
     NOT_SUPPORTED_YET("E0237", "'%s' is a built-in name that is not supported yet"),
     NO_MATCHING_FORM("E0238", "no form of '%s' accepts (%s)"),
     USED_BEFORE_INITIALISATION("E0239", "'%s' is used before its initialiser runs (through the call of '%s')"),
-    READ_ONLY_ASSIGNED("E0240", "cannot assign to '%s' because it is read-only"),
+    READ_ONLY_ASSIGNED("E0240", "cannot assign to '%s' because %s"),
     SNIPPET_RESULT_TYPE_MISMATCH("E0241", "the snippet must produce a value of type '%s' but produces '%s'"),
     SNIPPET_WITHOUT_VALUE("E0242", "the snippet must produce a value of type '%s' but produces no value"),
     NULLABLE_RECEIVER("E0243", "'%s' may be null; check it with 'if let' before using its members"),
@@ -137,6 +140,29 @@ public enum DiagnosticCode {
             "E0289",
             "'%s' is written in an operand after '%s', which its loop iterates, was read: compute that operand in a "
                     + "'let' first"),
+    LAMBDA_PARAMETERS_NOT_INFERRED(
+            "E0290", "the parameter types of this lambda cannot be inferred; write them, as in 'fn(x: i32) => ...'"),
+    LAMBDA_PARAMETER_COUNT("E0291", "this lambda takes %s, but '%s' takes %d"),
+    NOT_A_CALLBACK_INTERFACE("E0292", "a function of type '%s' cannot be passed as '%s': %s"),
+    NOT_SORTABLE("E0293", "%s"),
+    LAMBDA_IN_SNIPPET(
+            "E0294",
+            "a lambda written in a snippet must be called or passed to a collection member where it is written"),
+
+    // Errors about modules, the global scope and events: E03xx.
+    MODULE_NOT_INSTALLED("E0301", "no module named '%s' is installed"),
+    NOT_EXPORTED("E0302", "module '%s' exports no '%s'"),
+    IMPORT_CONFLICT("E0303", "'%s' is imported from module '%s' and already defined in this module%s"),
+    IMPORT_CYCLE("E0304", "%s"),
+    PRIVATE_TYPE_EXPORTED(
+            "E0305", "exported %s '%s' uses '%s', which is private to this module; export '%s' or keep '%s' private"),
+    GLOBAL_PATH_TAKEN("E0306", "%s"),
+    EVENT_NOT_FOUND("E0307", "no event named '%s' is declared"),
+    HANDLER_PARAMETER_COUNT("E0308", "event '%s' has %s, but this handler takes %d"),
+    SUBSCRIBE_OUTSIDE_MODULE("E0309", "'subscribe' can only be called in a module's code"),
+    PUBLISHED_IN_BATCH("E0310", "'%s' is published by module '%s' of this batch; import '%s' to use it"),
+
+    // Warnings: Wxxxx.
     PARAMETER_SHADOWED("W0001", "'%s' shadows a parameter"),
     UNREACHABLE_CODE("W0002", "unreachable code"),
     TOO_MANY_WARNINGS("W0003", "too many warnings; stopping after %d"),
@@ -146,7 +172,11 @@ public enum DiagnosticCode {
     SNAPSHOT_LOOP_CHANGED(
             "W0007",
             "the loop iterates the value '%s' had when it began, and its body changes '%s': "
-                    + "write 'for var' to change elements in place");
+                    + "write 'for var' to change elements in place"),
+    CAPTURED_THEN_CHANGED(
+            "W0008",
+            "'%s' is captured by value here and changed afterwards; the lambda keeps the value it had when it was"
+                    + " created");
 
     private final String code;
     private final String messageTemplate;

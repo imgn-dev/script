@@ -21,6 +21,14 @@ public sealed interface TypeSymbol extends Symbol permits StructSymbol, SumTypeS
     /// Returns how diagnostics describe it: `a struct` or `an enum`, as in `'Point' is a struct, not a value`.
     String description();
 
+    /// Returns how diagnostics name it: its name, or `combat.Damage` for a type of another module than the one
+    /// being compiled ([CompilingModule]).
+    default String displayName() {
+        return origin() instanceof TypeOrigin.ModuleOrigin(var module) && CompilingModule.isOtherThan(module)
+                ? module + "." + name()
+                : name();
+    }
+
     /// Returns the type of its values.
     Type type();
 

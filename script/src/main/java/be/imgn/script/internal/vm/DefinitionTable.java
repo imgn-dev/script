@@ -8,19 +8,32 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// A VM's global definitions in definition order, with the namespaces they imply (design 7.1). Used on the VM's thread
-/// only; [#snapshot()] gives an immutable view that any thread may read.
+/// A VM's global definitions in definition order, with the namespaces they imply (design 7.1), the interfaces
+/// of the modules installed in it (milestone 6 design 6.4), and the module the host permitted to replace each
+/// function it permitted a replacement of (milestone 6 design 7.3), which compiling a module reads from the
+/// snapshot. Each definition's record names its owner: the engine, the host or a module (milestone 6 design 7.2).
+/// Used on the VM's thread only; [#snapshot()] gives an immutable view that any thread may read.
 ///
-/// Snapshots are copy-on-write: a snapshot shares the table's maps, which the table copies before its next change, so
-/// a snapshot takes constant time and the table copies at most once per snapshot. The maps a snapshot holds are never
-/// changed again, which makes it safe to hand to another thread.
+/// Snapshots are copy-on-write: a snapshot shares the table's maps, which the table copies before its next
+/// change, so a snapshot takes constant time and the table copies at most once per snapshot. The maps a
+/// snapshot holds are never changed again, which makes it safe to hand to another thread.
 final class DefinitionTable implements GlobalScope {
 
     private final JavaClasses javaClasses;
+
+    /// The events of the engine the definitions belong to (milestone 6 design 9.1), in their own namespace.
+    private final EngineEvents events;
     private Map<String, DefinitionRecord> definitions;
 
     /// For each namespace, the number of definitions under it; a namespace exists while that number is positive.
     private Map<String, Integer> namespaceSizes;
+
+    /// The interface of each installed module, by name, in installation order (milestone 6 design 6.4).
+    private Map<String, ModuleInterface> moduleInterfaces;
+
+    /// The module the host permits to replace each function, by path (milestone 6 design 7.3), in the order
+    /// the permissions were given.
+    private Map<String, String> permissions;
 
     /// Whether a snapshot shares the maps, which must then be copied before they change.
     private boolean shared;
@@ -33,8 +46,11 @@ final class DefinitionTable implements GlobalScope {
     /// Creates an empty table of an engine that declares `javaClasses`.
     DefinitionTable(JavaClasses javaClasses) {
         this.javaClasses = javaClasses;
+        this.events = EngineEvents.NONE;
         this.definitions = new LinkedHashMap<>();
         this.namespaceSizes = new HashMap<>();
+        this.moduleInterfaces = new LinkedHashMap<>();
+        this.permissions = new LinkedHashMap<>();
     }
 
     /// Creates a table that starts with the definitions of `initial`: a VM's table starts with its
@@ -43,8 +59,11 @@ final class DefinitionTable implements GlobalScope {
     /// takes constant time and the records are never copied.
     DefinitionTable(Snapshot initial) {
         this.javaClasses = initial.javaClasses();
+        this.events = initial.events();
         this.definitions = initial.definitionsByPath();
         this.namespaceSizes = initial.namespaceSizes();
+        this.moduleInterfaces = initial.moduleInterfacesByName();
+        this.permissions = initial.permissionsByPath();
         this.shared = true;
     }
 
@@ -64,15 +83,50 @@ final class DefinitionTable implements GlobalScope {
     }
 
     @Override
+    public @Nullable ModuleInterface moduleInterface(String moduleName) {
+        return moduleInterfaces.get(moduleName);
+    }
+
+    @Override
+    public List<ModuleInterface> moduleInterfaces() {
+        return List.copyOf(moduleInterfaces.values());
+    }
+
+    @Override
+    public @Nullable String replacementPermission(String path) {
+        return permissions.get(path);
+    }
+
+    @Override
+    public @Nullable String unorderedPublisher(String path) {
+        return null;
+    }
+
+    @Override
+    public @Nullable String otherPublisherInBatch(String path, String moduleName) {
+        return null;
+    }
+
+    @Override
     public JavaClasses javaClasses() {
         return javaClasses;
+    }
+
+    @Override
+    public EngineEvents events() {
+        return events;
     }
 
     /// Returns an immutable view of the current definitions.
     Snapshot snapshot() {
         shared = true;
         return new Snapshot(
-                Collections.unmodifiableMap(definitions), Collections.unmodifiableMap(namespaceSizes), javaClasses);
+                Collections.unmodifiableMap(definitions),
+                Collections.unmodifiableMap(namespaceSizes),
+                Collections.unmodifiableMap(moduleInterfaces),
+                Collections.unmodifiableMap(permissions),
+                javaClasses,
+                events);
     }
 
     /// Adds the definition of a path that is not defined, at the end of the definition order.
@@ -106,6 +160,43 @@ final class DefinitionTable implements GlobalScope {
         }
     }
 
+    /// Adds the interface of a module just installed, at the end of the installation order.
+    ///
+    /// @throws IllegalStateException if a module of that name is installed
+    void addModuleInterface(ModuleInterface moduleInterface) {
+        var moduleName = moduleInterface.moduleName();
+        if (moduleInterfaces.containsKey(moduleName)) {
+            throw new IllegalStateException("a module named '" + moduleName + "' is already installed");
+        }
+        prepareChange();
+        moduleInterfaces.put(moduleName, moduleInterface);
+    }
+
+    /// Replaces the definition of `record`'s path with `record`, keeping its place in the definition order: the
+    /// same definition with another owner (milestone 6 design 7.3).
+    void replace(DefinitionRecord record) {
+        if (!definitions.containsKey(record.path())) {
+            throw new IllegalStateException("'" + record.path() + "' is not defined");
+        }
+        prepareChange();
+        definitions.put(record.path(), record);
+    }
+
+    /// Permits the module `moduleName` to replace the function at `path`, in place of any module permitted
+    /// before (milestone 6 design 7.3).
+    void permit(String path, String moduleName) {
+        prepareChange();
+        permissions.put(path, moduleName);
+    }
+
+    /// Withdraws the permission to replace the function at `path`, which its permitted module has used.
+    void withdrawPermission(String path) {
+        if (permissions.containsKey(path)) {
+            prepareChange();
+            permissions.remove(path);
+        }
+    }
+
     /// Removes the definition of `path`, and the namespaces that only it implied.
     void remove(String path) {
         if (!definitions.containsKey(path)) {
@@ -122,15 +213,21 @@ final class DefinitionTable implements GlobalScope {
         if (shared) {
             definitions = new LinkedHashMap<>(definitions);
             namespaceSizes = new HashMap<>(namespaceSizes);
+            moduleInterfaces = new LinkedHashMap<>(moduleInterfaces);
+            permissions = new LinkedHashMap<>(permissions);
             shared = false;
         }
     }
 
-    /// An immutable view of the table at the time it was taken, with the Java classes of its engine.
+    /// An immutable view of the table at the time it was taken: its definitions, namespaces and module
+    /// interfaces, with the Java classes and the events of its engine.
     record Snapshot(
             Map<String, DefinitionRecord> definitionsByPath,
             Map<String, Integer> namespaceSizes,
-            JavaClasses javaClasses)
+            Map<String, ModuleInterface> moduleInterfacesByName,
+            Map<String, String> permissionsByPath,
+            JavaClasses javaClasses,
+            EngineEvents events)
             implements GlobalScope {
 
         @Override
@@ -148,10 +245,53 @@ final class DefinitionTable implements GlobalScope {
             return List.copyOf(definitionsByPath.values());
         }
 
+        @Override
+        public @Nullable ModuleInterface moduleInterface(String moduleName) {
+            return moduleInterfacesByName.get(moduleName);
+        }
+
+        @Override
+        public List<ModuleInterface> moduleInterfaces() {
+            return List.copyOf(moduleInterfacesByName.values());
+        }
+
+        @Override
+        public @Nullable String replacementPermission(String path) {
+            return permissionsByPath.get(path);
+        }
+
+        @Override
+        public @Nullable String unorderedPublisher(String path) {
+            return null;
+        }
+
+        @Override
+        public @Nullable String otherPublisherInBatch(String path, String moduleName) {
+            return null;
+        }
+
         /// Returns this snapshot with the Java classes `engineClasses`: the definitions of an engine, which its
         /// builder collected before the classes were computed.
         Snapshot withJavaClasses(JavaClasses engineClasses) {
-            return new Snapshot(definitionsByPath, namespaceSizes, engineClasses);
+            return new Snapshot(
+                    definitionsByPath,
+                    namespaceSizes,
+                    moduleInterfacesByName,
+                    permissionsByPath,
+                    engineClasses,
+                    events);
+        }
+
+        /// Returns this snapshot with the events `engineEvents`: the definitions of an engine, which its
+        /// builder collected before the signatures of its events were computed.
+        Snapshot withEvents(EngineEvents engineEvents) {
+            return new Snapshot(
+                    definitionsByPath,
+                    namespaceSizes,
+                    moduleInterfacesByName,
+                    permissionsByPath,
+                    javaClasses,
+                    engineEvents);
         }
     }
 }

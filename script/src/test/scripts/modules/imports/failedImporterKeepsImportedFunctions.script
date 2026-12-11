@@ -1,0 +1,23 @@
+// A module that takes another module's functions as values, by module name, by 'from' and through an exported
+// constant, then traps: its installation fails, but the slots of those functions are the exporter's, and stay linked
+// for every other holder of their values.
+// module: combat
+export fn hit() -> i32 { return 1; }
+export fn miss() -> i32 { return 2; }
+export const picked: fn() -> i32 = miss;
+var kept: List<fn() -> i32> = [hit, miss];
+export fn runKept() -> i32 { return kept[0]() + kept[1](); }
+
+// module: failing
+import combat;
+from combat import miss;
+let viaModule = combat.hit;
+let viaFrom = miss;
+let viaConstant = combat.picked;
+print(viaModule() + viaFrom() + viaConstant()); // expect: 5
+let broken = 1 / 0; // expect install trap: integer division by zero
+
+// module: caller
+import combat;
+let again = combat.hit;
+print(again() + combat.picked() + combat.runKept()); // expect: 6

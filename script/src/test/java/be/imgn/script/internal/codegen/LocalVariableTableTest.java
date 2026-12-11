@@ -136,6 +136,74 @@ class LocalVariableTableTest {
                         "i I");
     }
 
+    /// A lambda's method (milestone 6 design 2.1) takes its function value first, then its parameters; its
+    /// prologue copies each capture into a local named as the source names it, a struct's scalars named with
+    /// `$`. The function value itself is hidden.
+    @Test
+    void aLambdasCapturesHaveEntriesNamedAsTheSourceNamesThem() {
+        var result = Compiler.compile(Source.of("test.script", """
+                        struct Vec { x: f32, y: f32 }
+                        fn g(scale: f32, points: List<Vec>) -> f32 {
+                            let origin = Vec { x: 1.0, y: 2.0 };
+                            let count = points.length;
+                            let f = fn(z: f32) => z * scale + origin.y + f32(count + points.length);
+                            let h = f;
+                            return h(1.0);
+                        }
+                        """), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var method = ClassFile.of().parse(result.classes().getFirst().classBytes()).methods().stream()
+                .filter(candidate -> candidate.methodName().equalsString("g$lambda$1"))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(method.methodTypeSymbol().descriptorString())
+                .isEqualTo("(Lbe/imgn/script/internal/runtime/support/FunctionValue;F)F");
+        assertThat(localVariables(method))
+                .extracting(
+                        entry -> entry.name().stringValue() + " " + entry.type().stringValue())
+                .containsExactlyInAnyOrder(
+                        "z F",
+                        "scale F",
+                        "origin$x F",
+                        "origin$y F",
+                        "count I",
+                        "points Lbe/imgn/script/internal/runtime/support/ColumnStorage;");
+    }
+
+    /// The method of a direct lambda (milestone 6 design 2.2) takes its captures first, as parameters named as
+    /// the source names them, a struct's scalars named with `$`, then its own parameters.
+    @Test
+    void aDirectLambdasCapturesAreParametersNamedAsTheSourceNamesThem() {
+        var result = Compiler.compile(Source.of("test.script", """
+                        struct Vec { x: f32, y: f32 }
+                        fn g(scale: f32, points: List<Vec>) -> f32 {
+                            let origin = Vec { x: 1.0, y: 2.0 };
+                            let count = points.length;
+                            let f = fn(z: f32) => z * scale + origin.y + f32(count + points.length);
+                            return f(1.0);
+                        }
+                        """), "test", GlobalScope.EMPTY);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        var method = ClassFile.of().parse(result.classes().getFirst().classBytes()).methods().stream()
+                .filter(candidate -> candidate.methodName().equalsString("g$lambda$1"))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(method.methodTypeSymbol().descriptorString())
+                .isEqualTo("(FFFILbe/imgn/script/internal/runtime/support/ColumnStorage;F)F");
+        assertThat(localVariables(method))
+                .extracting(
+                        entry -> entry.name().stringValue() + " " + entry.type().stringValue())
+                .containsExactlyInAnyOrder(
+                        "scale F",
+                        "origin$x F",
+                        "origin$y F",
+                        "count I",
+                        "points Lbe/imgn/script/internal/runtime/support/ColumnStorage;",
+                        "z F");
+    }
+
     private static LocalVariableInfo entry(List<LocalVariableInfo> entries, String name) {
         return entries.stream()
                 .filter(entry -> entry.name().stringValue().equals(name))

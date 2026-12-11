@@ -4,15 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.IntegerEntry;
 import java.lang.classfile.instruction.InvokeDynamicInstruction;
+import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/// The linker units that pre-link host function shapes (design 10.2, plan amendments 4 and 24).
+/// The linker units that pre-link host function shapes (design 10.2, plan amendments 4 and 24) and the shapes
+/// of calls through function values (milestone 6 design 2.3).
 class HostCallShapesTest {
 
     private static final List<MethodType> SHAPES = List.of(
@@ -21,6 +24,14 @@ class HostCallShapesTest {
             MethodType.methodType(float.class, float.class),
             MethodType.methodType(boolean.class, boolean.class, String.class),
             MethodType.methodType(String.class, String.class, int.class, float.class, boolean.class));
+
+    private static final String FUNCTION_VALUE = "Lbe/imgn/script/internal/runtime/support/FunctionValue;";
+
+    private static final List<MethodTypeDesc> VALUE_CALL_TYPES = List.of(
+            MethodTypeDesc.ofDescriptor("(" + FUNCTION_VALUE + ")V"),
+            MethodTypeDesc.ofDescriptor("(" + FUNCTION_VALUE + "II)I"),
+            MethodTypeDesc.ofDescriptor("(" + FUNCTION_VALUE + "FZ)F"),
+            MethodTypeDesc.ofDescriptor("(" + FUNCTION_VALUE + "Ljava/lang/String;J)D"));
 
     @Test
     void aLinkerUnitVerifiesAndPassesTheSandboxAudit() {
@@ -66,6 +77,38 @@ class HostCallShapesTest {
                         MethodType.methodType(Object.class, Object.class, float.class, Object.class)))
                 .isTrue();
         assertThat(HostCallShapes.isLinked(type)).isFalse();
+    }
+
+    /// The value-call linker of each shape calls `invokeExact` through a function value, as generated code
+    /// does, and verifies and passes the audit (milestone 6 design 2.3).
+    @Test
+    void aValueCallLinkerVerifiesAndPassesTheSandboxAudit() {
+        for (var type : VALUE_CALL_TYPES) {
+            var bytes = HostCallShapes.valueCallLinkerClassBytes(HostCallShapes.valueCallShapeOf(type));
+
+            assertThat(ModuleClassEmitter.classFileApi(JavaClasses.EMPTY).verify(bytes))
+                    .as("%s", type)
+                    .isEmpty();
+            assertThat(SandboxAudit.violations(bytes)).as("%s", type).isEmpty();
+        }
+    }
+
+    /// Linking a value call links its erased shape, the function value first and other references as `Object`,
+    /// once; linking it again is a no-op.
+    @Test
+    void aValueCallIsLinkedByItsErasedShape() {
+        var type = MethodTypeDesc.ofDescriptor(
+                "(" + FUNCTION_VALUE + "Ljava/lang/String;" + FUNCTION_VALUE + "F)" + "Ljava/lang/String;");
+
+        HostCallShapes.ensureValueCallLinked(type);
+        HostCallShapes.ensureValueCallLinked(type);
+
+        assertThat(HostCallShapes.isValueCallLinked(MethodType.methodType(
+                        Object.class, FunctionValue.class, Object.class, Object.class, float.class)))
+                .isTrue();
+        for (var other : VALUE_CALL_TYPES) {
+            HostCallShapes.ensureValueCallLinked(other);
+        }
     }
 
     private static List<Integer> linkageIndices(ClassModel model, String methodName) {

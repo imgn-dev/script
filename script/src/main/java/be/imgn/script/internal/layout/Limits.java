@@ -8,6 +8,21 @@ public final class Limits {
     /// most 254 parameter slots, within the JVM's 255.
     public static final int MAX_SCALARS = 127;
 
+    /// The most parameter slots a function may take, the JVM's limit on a method's parameters: a parameter takes
+    /// one per scalar of its type.
+    public static final int MAX_PARAMETER_SLOTS = 255;
+
+    /// The most parameter slots an exported function may take (plan amendment 105). The host calls it through a
+    /// host entry, whose exception handlers take the throwable and the pin stack's depth before the arguments and
+    /// whose `finally` handler takes the result too: in the JDK's method handle forms, a function with a result
+    /// and 252 slots needs 256. Importers call it through call sites and may take it as a value, which allow more.
+    public static final int MAX_EXPORTED_PARAMETER_SLOTS = 251;
+
+    /// The most parameter slots of a function type (milestone 6 design 1.1; plan amendment 105): a call through a
+    /// function value invokes a method handle with the value before the arguments, and an `invokeExact` takes at
+    /// most 255 slots, the handle included.
+    public static final int MAX_FUNCTION_VALUE_PARAMETER_SLOTS = 253;
+
     /// The most variants a sum type may have, so that a tag fits in a byte (milestone 5's columns).
     public static final int MAX_VARIANTS = 256;
 

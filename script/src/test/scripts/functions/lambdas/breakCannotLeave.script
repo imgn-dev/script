@@ -1,0 +1,7 @@
+// `break` and `continue` cannot leave a lambda's body (E0217): it is a function body of its own.
+while true {
+    let f = fn() {
+        break; // expect error E0217: 'break' can only be used inside a loop
+    };
+    break;
+}

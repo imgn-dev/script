@@ -1,0 +1,24 @@
+// An inlined block body that returns from inside loops, for some elements: the result is used, the inner loops'
+// pins are undone, and the next element is tested.
+// setup: function check as invariants.check
+var others = [[1, 2], [3, 4]];
+let values = [5, 3, 7];
+let found = values.find(fn(v) => {
+    for var row in others {
+        for var x in row {
+            if x == v {
+                return true;
+            }
+        }
+    }
+    let held = [v, v];
+    if held.length == v {
+        return true;
+    }
+    false
+});
+invariants.check();
+print(match found { Some(v) => v, None => -1 }); // expect: 3
+others.add([9]);
+print(others.length); // expect: 3
+invariants.check();

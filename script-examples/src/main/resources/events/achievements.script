@@ -1,0 +1,51 @@
+// Achievements, earned from the events of the fight.
+import combat;
+
+var hits = 0;
+var heavyHits = 0;
+var kills = 0;
+
+// The subscription that waits for one monster's death, until it has seen it.
+var hunt: Option<Subscription> = None;
+
+on entityHit(monster: Monster, damage: i32) {
+    hits += 1;
+    // A blow worth at least a critical roll: the damage, not the roll, which only the host sees.
+    if combat.isCritical(damage) {
+        heavyHits += 1;
+        if heavyHits == 1 {
+            print("  Achievement: Heavy Hitter (${damage} damage to the ${monster.name()})");
+        }
+    }
+}
+
+on entityDied(monster) {
+    kills += 1;
+    if kills == 2 {
+        print("  Achievement: Double Trouble (two monsters slain)");
+    }
+}
+
+// Subscribes a lambda that captures the name it waits for, and cancels its own subscription when that monster
+// dies: later deaths no longer reach it.
+fn huntFor(name: string, title: string) {
+    hunt = Some(events.entityDied.subscribe(fn(monster) {
+        if monster.name() == name {
+            print("  Achievement: ${title}");
+            if let Some(subscription) = hunt {
+                subscription.cancel();
+            }
+            hunt = None;
+        }
+    }));
+}
+
+huntFor("wolf", "Wolfsbane (the wolf is slain)");
+
+export fn report() {
+    let hunting = match hunt {
+        Some(_) => "still hunting",
+        None => "hunt over"
+    };
+    print("Achievements: ${hits} hits, ${heavyHits} heavy, ${kills} kills, ${hunting}.");
+}

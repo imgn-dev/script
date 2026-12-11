@@ -3,10 +3,14 @@ package be.imgn.script.internal.layout;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.NeverType;
@@ -15,6 +19,7 @@ import be.imgn.script.internal.semantics.OpaqueType;
 import be.imgn.script.internal.semantics.OptionType;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.StructType;
+import be.imgn.script.internal.semantics.SubscriptionType;
 import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.constant.ClassDesc;
@@ -25,20 +30,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// Computes the layout of every type (milestone 4 design 7.1), once per type: one instance serves one compilation.
+/// Computes the layout of every type (milestone 4 design 7.1), once per type: one instance serves one
+/// compilation.
 ///
-/// A scalar type has one scalar, whose path is empty; the unit type `()` has none, and so has `never`, whose values
-/// are never made. An array or a list is one reference scalar, a `ColumnStorage`, and a map one `MapStorage`,
-/// whatever their element types (milestone 5 design 2.2), so its layout never needs its element's: recursion
-/// through a collection ends there. A struct concatenates its fields' layouts in declaration order, nested structs
-/// flattened, each scalar's path prefixed with its field's name. A sum type, an `Option` (`Some(T) | None`) and a
-/// `Result` (`Ok(T) | Err(E)`) have an `int` tag, then the union of their variants' layouts ([BuiltinVariants]) over
-/// per-kind pools: the `int` pool, the `float` pool, then one pool per reference class, in the order the classes
-/// first appear in the variants. The *n*-th scalar of a kind (or class) of a variant takes slot *n* of that pool, and
-/// a pool has as many slots as the variant that uses most.
+/// A scalar type has one scalar, whose path is empty; the unit type `()` has none, and so has `never`, whose
+/// values are never made. An array or a list is one reference scalar, a `ColumnStorage`, and a map one
+/// `MapStorage`, whatever their element types (milestone 5 design 2.2), so its layout never needs its
+/// element's: recursion through a collection ends there. A function type is one reference scalar, a
+/// `FunctionValue` (milestone 6 design 2.1), whatever its parameter and result types. A struct concatenates its
+/// fields' layouts in declaration order, nested structs flattened, each scalar's path prefixed with its field's
+/// name. A sum type, an `Option` (`Some(T) | None`) and a `Result` (`Ok(T) | Err(E)`) have an `int` tag, then
+/// the union of their variants' layouts ([BuiltinVariants]) over per-kind pools: the `int` pool, the `float`
+/// pool, then one pool per reference class, in the order the classes first appear in the variants. The *n*-th
+/// scalar of a kind (or class) of a variant takes slot *n* of that pool, and a pool has as many slots as the
+/// variant that uses most.
 ///
-/// The types must be valid: a type that contains itself would recurse forever, which the checker rules out first.
-/// The recursion is as deep as types nest, which the checker bounds.
+/// The types must be valid: a type that contains itself would recurse forever, which the checker rules out
+/// first. The recursion is as deep as types nest, which the checker bounds.
 public final class Layouts {
 
     private static final String TAG_PATH = "tag";
@@ -52,6 +60,10 @@ public final class Layouts {
 
     /// The JVM class of a map's only scalar (milestone 5 design 2.2).
     private static final ClassDesc MAP_STORAGE = describe(MapStorage.class);
+
+    /// The JVM class of a function's only scalar (milestone 6 design 2.1).
+    private static final ClassDesc FUNCTION_VALUE = describe(FunctionValue.class);
+    private static final ClassDesc SUBSCRIPTION = describe(Subscription.class);
 
     /// The layouts computed so far. Only looked up, never iterated, so its order does not matter.
     private final Map<Type, Layout> layouts = new HashMap<>();
@@ -80,17 +92,18 @@ public final class Layouts {
         return layout;
     }
 
-    /// Returns whether a value of `type` holds a collection among its scalars (milestone 5 design 2.2): it is one, or
-    /// one of its fields or variants' pool slots is. A type without a layout holds none.
-    public boolean holdsCollection(Type type) {
-        if (type instanceof CollectionType) {
+    /// Returns whether a value of `type` holds a counted scalar among its scalars (milestone 5 design 2.2,
+    /// milestone 6 design F1): it is a collection or a function, or one of its fields or variants' pool slots
+    /// is. A type without a layout holds none.
+    public boolean holdsCounted(Type type) {
+        if (type instanceof CountedType) {
             return true;
         }
         if (!isCompound(type)) {
             return false;
         }
         for (var scalar : layoutOf(type).scalars()) {
-            if (scalar.type() instanceof CollectionType) {
+            if (scalar.type() instanceof CountedType) {
                 return true;
             }
         }
@@ -118,6 +131,8 @@ public final class Layouts {
             case OpaqueType(var opaqueClass) -> new Scalar("", ScalarKind.REFERENCE, describe(opaqueClass), type);
             case MapType _ -> new Scalar("", ScalarKind.REFERENCE, MAP_STORAGE, type);
             case CollectionType _ -> new Scalar("", ScalarKind.REFERENCE, COLUMN_STORAGE, type);
+            case FunctionType _ -> new Scalar("", ScalarKind.REFERENCE, FUNCTION_VALUE, type);
+            case SubscriptionType _ -> new Scalar("", ScalarKind.REFERENCE, SUBSCRIPTION, type);
             case NullableType(var base) ->
                 new Scalar("", ScalarKind.REFERENCE, scalarOf(base).jvmClass(), type);
             default -> throw new IllegalArgumentException("no layout for the type " + type.displayName());
@@ -297,10 +312,11 @@ public final class Layouts {
             return slot;
         }
 
-        /// Returns the type of a reference pool slot holding values of `type`: nullable, since the variants that do
-        /// not use the slot store `null` in it; a collection type, which cannot be nullable, is kept as it is.
+        /// Returns the type of a reference pool slot holding values of `type`: nullable, since the variants
+        /// that do not use the slot store `null` in it; a counted type or `Subscription`, which cannot be
+        /// nullable, is kept as it is.
         private static Type nullableFormOf(Type type) {
-            if (type instanceof CollectionType) {
+            if (type instanceof CountedType || type == SubscriptionType.SUBSCRIPTION) {
                 return type;
             }
             return new NullableType(NullableType.nonNullBase(type));
@@ -310,8 +326,8 @@ public final class Layouts {
     /// A pool of reference slots, all of one JVM class.
     ///
     /// @param jvmClass the class of its slots
-    /// @param slotType the script type of its slots: the nullable type of the class, or the first
-    ///     collection type of the class for a pool of storages
+    /// @param slotType the script type of its slots: the nullable type of the class, the first counted type
+    ///     of the class for a pool of storages or function values, or `Subscription`
     /// @param size its number of slots
     private record ReferencePool(ClassDesc jvmClass, Type slotType, int size) {}
 }

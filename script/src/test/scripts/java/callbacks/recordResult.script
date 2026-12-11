@@ -1,0 +1,10 @@
+// `PositionShift.shift(Position, int)` maps to `fn(vec3, i32) -> vec3`: the adapter builds the result's record from
+// the call's result and the return registers.
+fn up(p: vec3, steps: i32) -> vec3 {
+    return vec3(p.x, p.y + f32(steps), p.z);
+}
+
+let shifted = Callbacks.shifted(up, 5);
+print("${shifted.x} ${shifted.y} ${shifted.z}"); // expect: 1.0 7.0 3.0
+let doubled = Callbacks.shifted(fn(p, n) => vec3(p.x * f32(n), p.y * f32(n), p.z * f32(n)), 2);
+print("${doubled.x} ${doubled.y} ${doubled.z}"); // expect: 2.0 4.0 6.0

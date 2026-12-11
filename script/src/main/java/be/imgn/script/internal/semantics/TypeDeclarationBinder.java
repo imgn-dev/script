@@ -46,6 +46,9 @@ final class TypeDeclarationBinder {
 
     private final List<TypeSymbol> symbols = new ArrayList<>();
 
+    /// The symbol of each type declaration, by declaration. Only looked up, never iterated.
+    private final IdentityHashMap<TypeDeclaration, TypeSymbol> symbolsByDeclaration = new IdentityHashMap<>();
+
     /// The erroneous types. Only looked up, never iterated.
     private final Set<TypeSymbol> erroneous = new HashSet<>();
 
@@ -75,6 +78,7 @@ final class TypeDeclarationBinder {
         for (var declaration : declarations) {
             var symbol = createSymbol(declaration);
             symbols.add(symbol);
+            symbolsByDeclaration.put(declaration, symbol);
             if (context.checkTypeDeclarable(declaration.name(), declaration.nameSpan())) {
                 context.scope().declare(symbol);
                 context.types().declareModuleType(symbol.name(), symbol.type());
@@ -178,6 +182,16 @@ final class TypeDeclarationBinder {
     /// returns a `string` (design 1.5).
     static boolean givesTextForm(FunctionSymbol method) {
         return method.parameterTypes().size() == 1 && method.returnType() == BuiltinType.STRING;
+    }
+
+    /// Returns the symbol of `declaration`, a type declaration of the module, once [#declare(ModuleSyntax)] has
+    /// run.
+    TypeSymbol symbolOf(TypeDeclaration declaration) {
+        var symbol = symbolsByDeclaration.get(declaration);
+        if (symbol == null) {
+            throw new IllegalArgumentException("not a declaration of the module: " + declaration.name());
+        }
+        return symbol;
     }
 
     /// Returns the valid types of the module, in declaration order, once [#declare(ModuleSyntax)] has run.

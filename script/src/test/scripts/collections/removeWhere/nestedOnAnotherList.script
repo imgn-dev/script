@@ -1,0 +1,13 @@
+// A predicate that calls 'removeWhere' on another list: each list has its own marks.
+// setup: function check as invariants.check
+var first = [1, 2, 3, 4];
+var second = [10, 20, 30];
+var pruned = 0;
+print(first.removeWhere(fn(x) => {
+    pruned += second.removeWhere(fn(y) => y == x * 10);
+    x % 2 == 1
+})); // expect: 2
+print(pruned); // expect: 3
+print("${first[0]}${first[1]}"); // expect: 24
+print(second.length); // expect: 0
+invariants.check();

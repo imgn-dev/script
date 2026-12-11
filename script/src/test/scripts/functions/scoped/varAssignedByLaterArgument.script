@@ -1,0 +1,14 @@
+// A scoped lambda capturing a `var` local list, with a later argument of the same call assigning that local: the
+// capture is an operand of the call, read where the lambda stands and protected (milestone 6 design F11 rule 3),
+// so the lambda sees the old list.
+fn apply(f: fn() -> i32, n: i32) -> i32 {
+    return f() * 10 + n;
+}
+{
+    var items = [1, 2];
+    print(apply(fn() => items.length, { // expect warning W0008: 'items' is captured by value here and changed afterwards; the lambda keeps the value it had when it was created
+        items = [7, 7, 7, 7];
+        items.length
+    })); // expect: 24
+    print(items.length); // expect: 4
+}

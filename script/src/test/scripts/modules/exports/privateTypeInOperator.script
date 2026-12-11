@@ -1,0 +1,8 @@
+// The operators of an exported type are exported with it, so their signatures cannot name a private type.
+struct Hit { damage: i32 }
+
+export struct Report {
+    total: i32,
+
+    operator +(self, hit: Hit) -> Report { return Report { total: self.total + hit.damage }; } // expect error E0305: exported operator 'Report.operator +' uses 'Hit', which is private to this module; export 'Hit' or keep 'Report' private
+}

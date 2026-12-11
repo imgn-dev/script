@@ -1,27 +1,125 @@
 ### 5.12 Function values, events, coroutines *(M6, M10)*
 
-**Function values are VM data, not generated objects.** A function value is an instance of the runtime library's
-final class `FunctionValue`, holding a reference to a VM-owned **function slot** and its captured values in
-runtime-owned storage (an `int[]`, a `float[]` and an `Object[]`, each present only if needed). The function slot,
-one per function identity in the VM, holds the current target: a `MethodHandle` of exact type `(FunctionValue,
-parameter scalars...) result` that reads the captures and calls the compiled body. A call compiles to: load the
-slot's target from the value, then `MethodHandle.invokeExact` with the exact scalarised descriptor, so primitives are
-never boxed. Hot reload replaces slot targets; no function value refers to a generated class, so old units unload.
-A function value that never escapes the expression that creates it is not created at all: the lowering step inlines
-it or passes its captures as extra arguments (no allocation). Passing a function value to a Java functional interface
-(M6) uses an adapter holding the `FunctionValue`: a proxy, or a generated class once those exist (5.5).
+**Function values are VM data, not generated objects** *(M6)*. A function value is an instance of the runtime
+library's final class `FunctionValue`: its **function slot** (`FunctionSlot`, VM-owned, one per function identity per
+installation of its module), its counted header and state (4.3), and its captures in an `int[]` (for `i32`, `bool`,
+tags and `int` pool slots), a `float[]` and an `Object[]` (strings, Java references, collections, function values,
+subscriptions, reference pool slots), each allocated only when non-empty. The slot holds the function's identity, the
+layout of its values' captures (the kind and position of each, and which are counted) and its **target**, a
+`MethodHandle` of exactly the type `(FunctionValue, P...)R`, scalarised (4.1). A lambda's target is its method in its
+module class (`update$lambda$2`), whose prologue copies each capture into a local through the capture accessors, so the
+body is ordinary code and the `LocalVariableTable` names the captures as the source does; a named function's is its
+method with the `FunctionValue` parameter dropped, or, for an exported function, the dynamic invoker of its script call
+site (5.5); a published path's is the dynamic invoker of the path's call site (5.8). A call loads the slot's target from
+the value, then `invokeExact`s it with the value and the scalarised arguments, so primitives are never boxed. No class
+is generated per lambda and no `LambdaMetafactory` is used: a function value refers to generated code only through its
+slot's target, which the VM owns, so M7 can retarget slots on reload and old units can unload. The JVM type of a
+function type, in descriptors, cells, registers and columns, is `FunctionValue`.
 
-**Identity.** A named function's identity is its module and name. An anonymous function's identity is its module, the
-path of enclosing functions (named functions and, for a lambda inside a lambda, the enclosing lambdas' identities), its
-ordinal among the lambdas of that function, and a structural fingerprint: its parameter types, the names and types of
-its captures, and a hash of its body's syntax tree. When a saved or reloaded function value is bound to the current
-code: an exact identity match binds; otherwise, if exactly one lambda in the same enclosing function has the same
-parameter and capture signature, it binds to that one and the VM reports the substitution to the host; otherwise binding
-fails with an error naming the function, unless a host migration hook supplies a replacement or removes the value. A
-named function whose signature changed fails the same way.
+**Creation and allocation** *(M6)*. The brief asks that function values that never leave the scope that created them
+not allocate ([language 6.11](../language/06-expressions.md)):
 
-**Events.** Declared handlers (`on`) are code, registered at install and replaced on reload or restore; dynamic
-subscriptions are `Subscription` values holding a function value, stored in per-event lists ordered by registration.
+| Form                                         | At run time                                               | Allocates |
+|----------------------------------------------|-----------------------------------------------------------|-----------|
+| a named function used as a value             | its installation's immortal value, a linkage constant     | nothing   |
+| a lambda that captures nothing               | the installation's immortal value of that lambda          | nothing   |
+| a lambda literal passed to `removeWhere`, `sortBy` or a search | inlined into the member's loop: no value exists (4.3) | nothing |
+| a **direct lambda**, a `let` local only ever called | no value: an `invokestatic` of its method, captures first | nothing |
+| a lambda literal passed to a script call     | a **scoped value** from the VM's arena                    | nothing   |
+| any other lambda that captures               | a `FunctionValue`, one array per non-empty capture kind   | yes       |
+
+A **scoped value** (F11) is the value of a capturing lambda literal written directly as an argument of a call of a
+script function, method or operator, or of a call through a function value: an object of the VM's arena (5.2), whose
+captures are operands of the call, borrowed for the call and returned to the arena when it ends. A callee that only
+calls it or passes it on keeps it scoped; one that keeps it (stores, returns, captures it in an allocating lambda,
+subscribes it, hands it to Java) **retains** it, which copies it to the heap at that point, as a retain copies a
+pinned storage; a callee that stores it several times makes one copy per store. So the brief's case never allocates,
+without compiling the callee once per lambda. A lambda written in a snippet, or passed to a host function, a Java
+method, `subscribe`, a collection member that stores it, a construction or a literal, is not scoped. A heap value is
+immortal when its capture layout holds no counted scalar, and mortal otherwise. Under the borrow checker, the arena
+takes a fresh object per push and gives a popped one a **poison slot**, whose target throws an `AssertionError` naming
+the function and the line of the pop, so a scoped value used after its call fails at once (6).
+
+**Speed** *(M6)*. A call through a value is an `invokeExact` of a method handle that is not a constant, which HotSpot
+does not inline: 3.8 ns through one value against 0.33 ns for a Java lambda that C2 inlines, and 5.4 ns through one of
+four values against 3.8 ns for Java's megamorphic interface call (milestone 6 benchmarks). So a helper called 1,000
+times with a scoped lambda takes 6.5 times what Java takes, where Java inlines the helper and the lambda and removes
+the lambda's allocation by escape analysis; the scoped value itself costs nothing measurable. This misses its
+threshold (1.25); the remedy, an inline cache keyed on the slot, is not implemented. A named function called by its
+name, and a lambda inlined into `removeWhere`, `sortBy` or a search, pay none of this.
+
+**Identity** *(M6)*. Every function a value can denote has an identity, which keys its slot and names its frames:
+a named function's is its module and name; a declared handler's its module, `on`, the event's path and its ordinal
+among the module's handlers of it; a lambda's its module, its enclosing function's identity, its ordinal among the
+lambda literals written directly in that body (whatever form each takes, so that a change in how the compiler treats
+one never shifts another's) and its **fingerprint**, the first 64 bits of the SHA-256 of a canonical text of its
+parameter types, its captures' names and types, and its body's syntax tree (node kinds, names, literals and types; not
+positions or comments), so the same source gives the same identity in every compilation. A value taken through a
+global path has the identity `global` and the path. M6 never compares fingerprints. **M7** binds a saved or reloaded
+function value to the current code by identity: an exact match binds; otherwise, if exactly one lambda in the same
+enclosing function has the same parameter and capture signature, it binds to that one and the VM reports the
+substitution to the host; otherwise binding fails with an error naming the function, unless a host migration hook
+supplies a replacement or removes the value. A named function whose signature changed fails the same way.
+
+**Functions as Java callbacks** *(M6)* ([language 10.11](../language/10-java-integration.md)). A function crosses to
+Java where a declared class `I` is expected and `I` is a host functional interface whose method's types map exactly to
+the function's type (E0292 otherwise, with its reason; at most 243 parameters). Generated code converts it with
+`JavaAdapter.toJava(FunctionValue)` on the VM's converter of `I`, a linkage entry, then a `checkcast` to `I`:
+
+1. it **freezes** the value: an immortal value is used as it is; a mortal or scoped one is copied, with every mortal
+   or scoped counted object reachable from its captures copied into a new immortal object, through a work list that
+   copies each object once, so shared data stays shared and the cost is linear in the distinct objects reached
+   (`Freezing`). The copy shares nothing mortal with the VM and nothing with the arena, and is invisible to scripts,
+   since captures are immutable; a body run from Java that stores a captured collection into VM state stores an
+   immortal storage, which its first change detaches;
+2. it builds the **proxy**: `MethodHandleProxies.asInterfaceInstance(I, entry)`, where `entry` is a host entry (5.6)
+   around null checks of the non-null reference parameters around the **adapter method** of the engine's adapter unit
+   for `I` (5.3), bound to the VM's return registers and to the frozen value. The adapter reads the components of record
+   arguments, calls through the value, and builds a result record; an exception of a record's accessor or constructor
+   reaches the Java caller unchanged and is no module's fault;
+3. for the installation's immortal value of a named function, a capture-free lambda or a published path, it **caches**
+   the proxy in the slot, for one interface, so passing the same function to the same interface again returns the same
+   object, and a host API that removes a listener by identity works.
+
+So passing a capture-free function allocates once, and a capturing one a proxy, a method handle and the frozen copy
+each time, as a record crossing allocates. A proxy holds its VM, the engine's adapter unit and the function's class
+through the slot, never the converting unit. A call through it is a host entry: on the VM's thread only, never
+concurrently with another call into the VM, which the Javadoc of `Vm` and `Engine.Builder.declareClass` warn about,
+since callbacks are the likeliest way into a VM from another thread. A Java object implementing a functional
+interface that comes back from Java stays a Java object; it is not converted into a function value.
+
+**Events** *(M6)* ([language 12](../language/12-events.md)). The engine declares each event with a path and the
+parameter types of a host function (`Engine.Builder.declareEvent`), in at most 252 slots. Each VM has one **registry**
+per event, created with the VM: a field holding an array of entries in dispatch order, replaced, never changed, by each
+subscription, cancellation and installation. An entry is the `Subscription` object itself: its function value (a
+counted reference), its owner installation, and its order key (the owner's installation sequence, declared handlers
+before subscriptions, then a sequence number). A **declared handler** (`on`) is the installation's immortal value of
+its method (`on$entityHit$1`), which installation registers, in declaration order, once the initialiser returns. A
+**subscription** is made through the event's subscriber for the unit's installation, a linkage entry
+(`EventSubscriber.subscribe`), which retains the function and records the subscribing module as owner; `cancel`
+releases it and clears the entry's reference, which marks it cancelled, so a handle kept in VM state holds no function
+value and no capture. A `Subscription` scalar is not counted: the registry, not the handle, holds the function. So
+raising allocates nothing; `subscribe` allocates the entry and a new array, `cancel` a new array, both linear in the
+handlers, since games subscribe rarely and raise often; and the registries' active entries are roots of the recount
+(4.3). A failed installation cancels its subscriptions and every entry whose value's slot is its own, whoever owns it;
+an entry whose value only wraps such a function stays, and traps with `function unavailable` at each raise.
+
+**Dispatch** *(M6)*. The engine's **event bridge unit** (5.3), generated when the engine is built, has one dispatch
+method per event, of its scalarised parameter types, and one host-facing method per event with record parameters,
+which reads their components before any handler runs. A dispatch reads the registry's array once, a snapshot, and for
+each entry: skips it if cancelled; records the pin stack's depth and protects the entry's function value; calls the
+value's target with `invokeExact`; on a `ScriptTrap`, unwinds the pin stack to the recorded depth, clears the
+reference return registers and applies the VM's trap policy (5.6); then unwinds to the depth, which undoes the
+protection and, being idempotent, does nothing after a trap. The loop has a handler for `ScriptTrap` only, and the
+per-trap work is in the registry's runtime methods, which only this unit may call (5.4). The order is the modules' in
+the order their installations began, then each module's declared handlers in declaration order, then its
+subscriptions in subscription order. A handler subscribed during a dispatch first runs at the next raise, a nested one
+included; one cancelled runs no more, in this dispatch and every enclosing one; a raise from a handler is a nested
+dispatch with its own snapshot. Scripts raise through an event linkage entry: an `invokedynamic` of a per-VM call site
+bound to the event's registry and wrapped with the exception mapping of host functions, whose target, for an event
+with record parameters, is its host-facing method, since a script passes a struct argument as its primary record. The
+host raises through `Vm.event`, an implementation of its interface over the dispatcher wrapped as a host entry, or the
+boxed `Vm.raise`.
 
 **Coroutines (M10).** Coroutines are lowered to state machines: a coroutine's locals live in a VM-owned frame object
 (runtime storage for its scalars), a resume method switches on the state index, and `wait` saves the state and

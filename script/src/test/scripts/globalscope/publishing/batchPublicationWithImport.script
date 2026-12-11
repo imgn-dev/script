@@ -1,0 +1,13 @@
+// setup: load together
+// In a batch, a source that imports the source publishing a path is compiled after it, and uses the path.
+// module: ui
+import waves;
+print(spawnWave(3)); // expect: 3
+let wave = Wave { size: 4 };
+print(wave.size); // expect: 4
+
+// module: waves
+export global fn spawnWave(size: i32) -> i32 {
+    return size;
+}
+export global struct Wave { size: i32 }

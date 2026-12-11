@@ -1,0 +1,22 @@
+// The result of a lambda (milestone 6 design 1.2 rule 2): written after `->`, the expected type's, an expression
+// body's own type, or none, for a call without a result or for a block body without `->`.
+fn log(text: string) {
+    print(text);
+}
+fn run(f: fn()) {
+    f();
+}
+{
+    let written = fn(x: i32) -> f32 => f32(x) / 2.0;
+    print(written(3)); // expect: 1.5
+    let inferred = fn(a: string, b: string) => "${a}${b}";
+    print(inferred("a", "b")); // expect: ab
+    let noResult = fn(text: string) => log(text);
+    noResult("logged"); // expect: logged
+    let block = fn() {
+        print("block");
+    };
+    run(block); // expect: block
+    let expected: fn() = fn() => log("expected");
+    expected(); // expect: expected
+}

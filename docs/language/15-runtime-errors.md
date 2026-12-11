@@ -1,4 +1,4 @@
-## 15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M8)*
+## 15. Runtime errors *(M0 for division, M1, M2; M3, M4, M5, M6, M8)*
 
 A **trap** ends the current call from the host into the VM; the script cannot catch it. Traps:
 
@@ -6,13 +6,14 @@ A **trap** ends the current call from the host into the VM; the script cannot ca
 |-----------------------------------------|----------------------------------------------------------------|-----------|
 | `integer division by zero`              | `i32` `/` or `%` by zero                                       | M0        |
 | `index out of bounds`                   | `substring` outside the string (M1); an array or list index outside `0..length`, `insert` outside `0..=length`, `removeAt` or `swapRemove` outside `0..length` (M5, 9.3) | M1, M5    |
-| `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9) | M2, M3, M4 |
+| `java exception`                        | an exception thrown by a host function (M2), or by a Java method or constructor and not mapped to a result (M3, 10.7), or by the canonical constructor or an accessor of a record that crosses to or from Java (M4, 10.9); an exception other than a trap thrown by the host's event trap listener during a raise from a script (M6, 12.5) | M2, M3, M4, M6 |
 | `java returned null`                    | `null` returned by a host function for a `string` (M2), a Java class (M3) or a record (M4), or by a Java method, or read from a Java field, under a type declared non-null (M3, 10.6); a `null` record, or a `null` component of a record declared non-null, at any depth, read from Java (M4, 10.9), or in a record the host gives a global variable of a struct type (M4, 11.1) | M2, M3, M4 |
 | `invalid argument`                      | a function of `random` called outside its domain (M2, 14.5); `Array.filled` or `List.filled` with a negative length (M5, 9.2) | M2, M5 |
 | `conversion out of range`               | `i32.fromLong`, `i32.toShort`, `i32.toByte` or `i32.toChar` of a value that does not fit (10.5) | M3 |
 | `key not found`                         | `map[key]` read, or updated with `op=` or through a field, for an absent key (9.3) | M5 |
-| `collection modified during iteration`  | a change of the length of a collection a `for var` loop pins, or its replacement (9.6) | M5 |
+| `collection modified during iteration`  | a change of the length of a collection a `for var` loop pins, or its replacement (9.6), or of a collection `removeWhere` or `sortBy` is calling its function for (M6, 9.3) | M5, M6 |
 | `collection is borrowed`                | a change to a lent collection, or a `for var` loop over it (9.6) | M5 |
+| `function unavailable`                  | a call of a function value of a module whose installation failed, from a script or from Java (M6, section 2) | M6 |
 | `collection too large`                  | a collection beyond the maximum length, `2147483639`, or a map beyond 2^29 entries (M5, 9.8); a collection beyond the configured cap (M8) | M5, M8 |
 | `execution budget exceeded`             | the call ran too long                                          | M8        |
 | `call depth exceeded`                   | nesting deeper than the limit (M8); until then, a call that overflowed the thread's stack, *(M5)* or the equality or text form of data nested that deep | M1, M5, M8 |
@@ -24,6 +25,13 @@ or a Java call (`java exception`, `java returned null`) has as its innermost fra
 its cause the exception, if any, whatever the exception's own stack trace. When a host function or a Java method calls
 back into the VM and that nested call traps, the trap passes through the Java code unchanged, unless that code
 catches it, and ends the script call that called it too.
+
+*(M6)* The module at fault follows the code, wherever a value travelled: a lambda's frame belongs to the module whose
+source contains it, a handler's frame (`on entityHit`) to its module, and a trap in another module's function names
+that module, as for a direct call. `function unavailable` is the exception: its innermost frame is the caller's line,
+but it names the module whose installation failed. A handler trap reaches the host through the event trap listener, or
+through the raise (12.5). Which module a trap came from is reported; how much time each module used is not measured
+yet: per-module time comes with M9.
 
 *(M2, M3)* JVM errors (`Error`) thrown by Java code are not traps: an `AssertionError` or an `OutOfMemoryError` from a
 host function or a Java method, or an `ExceptionInInitializerError` from a class's static initialiser, reaches the

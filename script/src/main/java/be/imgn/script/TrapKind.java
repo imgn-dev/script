@@ -94,7 +94,15 @@ public enum TrapKind {
     /// `map.remove(key)` and `map[key] = v` never raise it. The trap is raised before anything changes.
     ///
     /// @since 0.1.0
-    KEY_NOT_FOUND("key not found");
+    KEY_NOT_FOUND("key not found"),
+
+    /// A function value of a module whose installation failed was called, from a script or from Java through
+    /// the object a script passed to Java for it: the module's functions never existed (milestone 6 design 2.5).
+    /// The trap names that module ([ScriptTrap#moduleName()]), and its innermost script frame is the line of the
+    /// call through the value, if a script made it.
+    ///
+    /// @since 0.1.0
+    FUNCTION_UNAVAILABLE("function unavailable");
 
     private final String description;
 

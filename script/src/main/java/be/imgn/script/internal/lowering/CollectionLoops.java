@@ -10,6 +10,7 @@ import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
 import be.imgn.script.internal.semantics.ElementPlace;
 import be.imgn.script.internal.semantics.ElementPlace.PlaceStep;
 import be.imgn.script.internal.semantics.FieldPlace;
@@ -81,6 +82,21 @@ final class CollectionLoops {
         this.expansion = expansion;
         this.frames = frames;
         this.collections = collections;
+    }
+
+    /// Hides the storages the enclosing `for var` loops pinned, so that no loop of code lowered until
+    /// [#resumePins(List)] is live (milestone 6 design 4.2: the body of an inlined lambda is other code for M5 3.1
+    /// rule 4), and returns them, innermost loop first.
+    List<List<LocalVariable>> suspendPins() {
+        var pinned = new ArrayList<>(pinnedByLoops);
+        pinnedByLoops.clear();
+        return pinned;
+    }
+
+    /// Restores `pinned`, the storages [#suspendPins()] hid.
+    void resumePins(List<List<LocalVariable>> pinned) {
+        pinnedByLoops.clear();
+        pinnedByLoops.addAll(pinned);
     }
 
     /// Returns the statements `loop` becomes: its collection evaluated into the local the loop iterates, protected
@@ -252,6 +268,7 @@ final class CollectionLoops {
         var kind = variable.kind();
         return kind == LocalKind.LET
                 || kind == LocalKind.PARAMETER
+                || kind == LocalKind.CAPTURE
                 || kind == LocalKind.LOOP_VARIABLE
                 || kind == LocalKind.HIDDEN
                 || kind == LocalKind.OWNED;
@@ -288,7 +305,7 @@ final class CollectionLoops {
                         span);
                 statements.add(new BoundStatement.VariableDeclaration(target, column, span));
                 var live = iterated.live();
-                if (live != null && target.type() instanceof CollectionType) {
+                if (live != null && target.type() instanceof CountedType) {
                     held.add(retainWhenLive(target, live, statements, span));
                 }
             }

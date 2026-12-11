@@ -1,0 +1,17 @@
+// A helper that captures its scoped argument in a lambda it stores: the allocating lambda's capture retains it, so
+// a heap copy (milestone 6 design F4, F11 rule 6).
+var kept: fn() -> string = fn() => "none";
+fn keep(f: fn() -> string) {
+    kept = fn() => "<${f()}>";
+}
+fn call(f: fn() -> string) -> string {
+    return f();
+}
+{
+    let items = [1, 2];
+    keep(fn() => "${items.length}:${items[0]}");
+    let other = [7, 8, 9];
+    let n = 5;
+    print(call(fn() => "${other.length}:${n}:${items[1]}")); // expect: 3:5:2
+    print(kept()); // expect: <2:1>
+}

@@ -1,0 +1,26 @@
+// A read of another module's variable keeps the value it read while a call of that module changes the variable
+// in the same expression: a list passed as an argument is the one before a later argument's call changed it.
+// module: a
+export var items: List<i32> = [1, 2];
+export var total = 1;
+export fn addItem() -> i32 {
+    items.add(3);
+    total += 10;
+    return 0;
+}
+export fn reset() -> i32 {
+    items = [9];
+    return 0;
+}
+
+// module: b
+import a;
+fn count(xs: List<i32>, n: i32) -> i32 { return xs.length * 10 + n; }
+print(count(a.items, a.addItem())); // expect: 20
+print(a.items.length); // expect: 3
+print(count(a.items, a.reset())); // expect: 30
+print(a.items); // expect: [9]
+print(a.total + a.addItem()); // expect: 11
+let before = a.items;
+print(a.reset() + before.length); // expect: 2
+print(a.items); // expect: [9]

@@ -1,0 +1,46 @@
+// Calls through function values read from each kind of place: a `let` and a `var` local, a parameter, `self`'s
+// field, a module variable, a field of a module variable, an element of a list and of an array, a map value, a call's
+// result, and a `for var` alias.
+fn inc(x: i32) -> i32 {
+    return x + 1;
+}
+fn dec(x: i32) -> i32 {
+    return x - 1;
+}
+struct Holder {
+    f: fn(i32) -> i32,
+
+    fn run(self, x: i32) -> i32 {
+        return self.f(x);
+    }
+}
+fn viaParameter(f: fn(i32) -> i32, x: i32) -> i32 {
+    return f(x);
+}
+fn make() -> fn(i32) -> i32 {
+    return dec;
+}
+var moduleFunction: fn(i32) -> i32 = inc;
+var moduleHolder = Holder { f: dec };
+{
+    let a = inc;
+    print(a(1)); // expect: 2
+    var b = inc;
+    print(b(b(1))); // expect: 3
+    print(viaParameter(dec, 5)); // expect: 4
+    print(Holder { f: inc }.run(9)); // expect: 10
+    print(moduleFunction(0)); // expect: 1
+    print(moduleHolder.f(0)); // expect: -1
+    var list = [inc, dec];
+    print(list[0](10)); // expect: 11
+    let array = Array.filled(1, dec);
+    print(array[0](10)); // expect: 9
+    let map = ["i": inc];
+    print(map["i"](1)); // expect: 2
+    print(make()(3)); // expect: 2
+    for var g in list {
+        print(g(100));
+    }
+    // expect: 101
+    // expect: 99
+}

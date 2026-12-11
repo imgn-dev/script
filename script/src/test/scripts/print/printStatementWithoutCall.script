@@ -1,1 +1,1 @@
-print; // expect error E0207: 'print' is a function and must be called
+print; // expect error E0207: 'print' is a function and must be called; to use it as a value, wrap it in a lambda

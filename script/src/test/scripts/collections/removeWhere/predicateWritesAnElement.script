@@ -1,0 +1,12 @@
+// A predicate that writes an element through the module variable: the write stays, a later call sees it, and each
+// element is removed or kept by its own predicate's result.
+// setup: function check as invariants.check
+struct Enemy { hp: i32 }
+var enemies = [Enemy { hp: 1 }, Enemy { hp: 2 }, Enemy { hp: 3 }];
+print(enemies.removeWhere(fn(e) => {
+    enemies[2].hp = 0;
+    e.hp == 0
+})); // expect: 1
+print(enemies.length); // expect: 2
+print(enemies[1].hp); // expect: 2
+invariants.check();

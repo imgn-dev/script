@@ -1,0 +1,10 @@
+// A path the host defined stays a host function's path after a module replaced it: it is not a value.
+// setup: function rollDie as roll
+// setup: permit replacement roll by loadedDice
+// module: loadedDice
+export global fn roll(sides: i32) -> i32 {
+    return sides;
+}
+
+// module: user
+let f = roll; // expect error E0207: 'roll' is a function and must be called; to use it as a value, wrap it in a lambda

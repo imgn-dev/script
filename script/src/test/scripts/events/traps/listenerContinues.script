@@ -1,0 +1,20 @@
+// A listener that returns lets the dispatch go on with the next handler; the raise then completes.
+// setup: event traps continue
+on tick(dt) { print("first"); }
+on tick(dt) {
+    let zero = i32(dt) - 1;
+    print(10 / zero);
+}
+on tick(dt) {
+    let items = [1];
+    print(items[i32(dt)]);
+}
+on tick(dt) { print("fourth"); }
+// snippet: void
+events.tick.raise(1.0);
+print("after");
+// expect: first
+// expect: event tick: integer division by zero (module listenerContinues, line 6)
+// expect: event tick: index out of bounds (module listenerContinues, line 10)
+// expect: fourth
+// expect: after

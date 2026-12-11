@@ -12,9 +12,10 @@ import java.lang.classfile.attribute.SourceFileAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 
-/// Generates the class of a snippet (milestone 2 design 6.2): a public final class `script.$snippet` with no fields
-/// and no constructor, whose public static method `$snippet` runs the snippet and returns its result, or nothing
-/// without one. Like a module's, its code reaches the VM's objects through the unit's linkage list.
+/// Generates the class of a snippet (milestone 2 design 6.2): a public final class `script.$snippet` with no
+/// fields and no constructor, whose public static method `$snippet` runs the snippet and returns its result, or
+/// nothing without one, and a static method per direct lambda (milestone 6 design 2.2). Like a module's, its
+/// code reaches the VM's objects through the unit's linkage list.
 public final class SnippetClassEmitter {
 
     /// The binary name of every snippet's class; each snippet has a class loader of its own.
@@ -30,7 +31,8 @@ public final class SnippetClassEmitter {
         var linkage = new LinkageTable();
         var classBytes = ModuleClassEmitter.build(
                 CLASS_NAME, "a snippet", javaClasses, classBuilder -> emitClass(classBuilder, snippet, linkage));
-        return new EmittedModule(new GeneratedClass(CLASS_NAME, classBytes), linkage.requests());
+        return new EmittedModule(
+                new GeneratedClass(CLASS_NAME, classBytes), linkage.requests(), linkage.valueCallTypes());
     }
 
     private static void emitClass(ClassBuilder classBuilder, BoundSnippet snippet, LinkageTable linkage) {
@@ -40,11 +42,15 @@ public final class SnippetClassEmitter {
                 .with(SourceFileAttribute.of(snippet.source().name()));
         var layouts = new Layouts();
         var classContext = new ClassContext(
+                ScriptStacks.SNIPPET_NAME,
                 snippet.source(),
                 ClassDesc.of(CLASS_NAME),
                 linkage,
                 new MethodDescriptors(layouts),
                 new CollectionHelpers(layouts));
+        for (var function : snippet.functions()) {
+            FunctionEmitter.emit(classBuilder, classContext, function);
+        }
         var methodType = MethodTypeDesc.of(JvmTypes.descriptorOf(snippet.resultType()));
         var body = snippet.body();
         classBuilder.withMethodBody(

@@ -96,8 +96,8 @@ public final class HostCalls {
     /// Returns `call` if the host can call it.
     ///
     /// @throws IllegalArgumentException if its function has a type the host cannot pass or receive: a struct
-    ///     without a primary record, or a sum type, an `Option`, a `Result` or a collection, which no record stands
-    ///     for
+    ///     without a primary record, or a sum type, an `Option`, a `Result`, a collection or a function type,
+    ///     which no record stands for
     static ExportedCall.Callable callable(ExportedCall call) {
         return switch (call) {
             case ExportedCall.Callable callable -> callable;
@@ -238,13 +238,19 @@ public final class HostCalls {
                         + function.parameterNames().get(index)
                         + "') of function '" + function.name() + "' of module '" + moduleName + "' is null, but its "
                         + "type '" + parameterType.displayName() + "' is not nullable";
-                var parameterClass = entry.type().parameterType(index);
-                var nullCheck = MethodHandles.insertArguments(REQUIRE_NON_NULL_ARGUMENT, 0, message)
-                        .asType(MethodType.methodType(parameterClass, parameterClass));
-                checked = MethodHandles.filterArguments(checked, index, nullCheck);
+                checked = withNullCheck(checked, index, message);
             }
         }
         return checked;
+    }
+
+    /// Returns `target` with its argument `index`, a reference, checked for `null` first: a `null` throws a
+    /// [NullPointerException] with `message` before anything runs.
+    static MethodHandle withNullCheck(MethodHandle target, int index, String message) {
+        var parameterClass = target.type().parameterType(index);
+        var nullCheck = MethodHandles.insertArguments(REQUIRE_NON_NULL_ARGUMENT, 0, message)
+                .asType(MethodType.methodType(parameterClass, parameterClass));
+        return MethodHandles.filterArguments(target, index, nullCheck);
     }
 
     // [#requireNonNullArgument(String, Object)] is package-private, not private, because only its method handle uses

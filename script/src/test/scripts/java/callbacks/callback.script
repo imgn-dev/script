@@ -1,0 +1,21 @@
+// A function without parameters or result passes as `Callback`: a named function, a lambda that captures nothing
+// and one that captures a list, which Java runs at once.
+fn hello() {
+    print("hello");
+}
+
+fn greetAll(names: List<string>) {
+    Callbacks.runNow(fn() => print(names.length));
+    Callbacks.runNow(fn() {
+        for name in names {
+            print(name);
+        }
+    });
+}
+
+Callbacks.runNow(hello); // expect: hello
+Callbacks.runNow(fn() => print("lambda")); // expect: lambda
+greetAll(["Aria", "Brom"]);
+// expect: 2
+// expect: Aria
+// expect: Brom

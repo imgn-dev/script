@@ -126,6 +126,19 @@ public final class HostTypes {
         return structRecord.struct().type();
     }
 
+    /// Returns whether a variable the host defines can have the type `type`, so that the host can read a module's
+    /// published variable of it (milestone 6 design 7.2): `i32`, `f32`, `bool`, `string`, or a declared class, a
+    /// string or a class nullable or not. A struct is not one: a module's variable stores its fields, which no
+    /// record bridge reads.
+    public static boolean isHostVariableType(Type type) {
+        var base = type instanceof NullableType nullable ? nullable.base() : type;
+        return base instanceof JavaClassType
+                || base.equals(BuiltinType.STRING)
+                || type.equals(BuiltinType.I32)
+                || type.equals(BuiltinType.F32)
+                || type.equals(BuiltinType.BOOL);
+    }
+
     /// Returns the token of `type`; the unit type is [ScriptType#VOID].
     ///
     /// @throws IllegalArgumentException if the host API cannot name `type`, such as the error type

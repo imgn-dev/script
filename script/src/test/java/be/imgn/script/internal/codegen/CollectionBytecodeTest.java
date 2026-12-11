@@ -251,6 +251,51 @@ class CollectionBytecodeTest {
         assertThat(hashes).isNotNegative().isLessThan(equals);
     }
 
+    /// A search whose predicate is a lambda literal (milestone 6 design 4.2) is one counted loop over the hoisted
+    /// columns, with the lambda's body inlined: no call at all between the head and the back edge, so none through
+    /// a function value, and no function value made.
+    @Test
+    void anInlinedSearchIsOneLoopWithoutACall() {
+        var code = instructions(codeOf("""
+                struct P { x: f32, y: f32 }
+                fn f(ps: List<P>, limit: f32) -> bool { return ps.any(fn(p) => p.x * p.y > limit); }
+                """, false));
+
+        assertThat(code).filteredOn("IF_ICMPGE"::equals).hasSize(1);
+        var head = code.indexOf("IF_ICMPGE");
+        var backEdge = code.lastIndexOf("GOTO");
+        assertThat(backEdge).isGreaterThan(head);
+        var loop = code.subList(head, backEdge);
+        assertThat(loop).noneMatch(instruction -> instruction.startsWith("INVOKE"));
+        assertThat(loop).contains("FALOAD", "IINC");
+        assertThat(code).noneMatch(instruction -> instruction.contains("FunctionValue"));
+    }
+
+    /// `removeWhere` with an inlined predicate (milestone 6 design 4.2): the list is checked, then pinned, pass 1
+    /// writes a mark per index in a loop that calls nothing else, the pins are undone, and pass 2 removes; the
+    /// sandbox audit accepts the runtime members it calls.
+    @Test
+    void anInlinedRemoveWhereMarksInPassOneAndRemovesAfterTheUnwind() {
+        var code = instructions(codeOf("""
+                var xs = [1, 2, 3];
+                fn f(limit: i32) -> i32 { return xs.removeWhere(fn(x) => x > limit); }
+                """, false));
+
+        var check = code.indexOf("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/ColumnStorage.checkUnpinned");
+        var pin = code.indexOf("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/PinStack.pin");
+        var head = code.indexOf("IF_ICMPGE");
+        var backEdge = code.lastIndexOf("GOTO");
+        var unwind = code.indexOf("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/PinStack.unwindTo");
+        var remove = code.indexOf("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/ColumnStorage.removeMarked");
+        assertThat(check).isNotNegative().isLessThan(pin);
+        assertThat(pin).isLessThan(head);
+        assertThat(code.subList(head, backEdge))
+                .filteredOn(instruction -> instruction.startsWith("INVOKE"))
+                .containsExactly("INVOKEVIRTUAL be/imgn/script/internal/runtime/support/ColumnStorage.markForRemoval");
+        assertThat(unwind).isGreaterThan(backEdge);
+        assertThat(remove).isGreaterThan(unwind);
+    }
+
     private static CodeModel helperOf(String text, String prefix) {
         var bytes =
                 compile(text, CompilerSettings.PRODUCTION).classes().getFirst().classBytes();

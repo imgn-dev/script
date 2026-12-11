@@ -1,0 +1,7 @@
+// The whole path of the list is pinned while the predicate runs: clearing the list that holds it traps.
+struct Squad { members: List<i32> }
+var squads = [Squad { members: [1, 2] }];
+print(squads[0].members.removeWhere(fn(m) => {
+    squads.clear(); // expect trap: collection modified during iteration
+    false
+}));

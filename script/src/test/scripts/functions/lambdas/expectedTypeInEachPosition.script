@@ -1,0 +1,37 @@
+// A lambda without parameter types takes them from the function type expected where it stands (milestone 6
+// design 1.2 rule 1): a variable with a written type, an argument of a function, a method and an operator, a
+// returned value, a field's value, an element of a typed literal, a map value and an assigned value.
+struct Rule {
+    check: fn(i32) -> bool,
+
+    fn test(self, f: fn(i32) -> i32, x: i32) -> i32 {
+        return f(x);
+    }
+
+    operator +(self, f: fn(i32) -> bool) -> bool {
+        return f(1);
+    }
+}
+fn apply(f: fn(i32) -> i32, x: i32) -> i32 {
+    return f(x);
+}
+fn make() -> fn(i32) -> i32 {
+    return fn(x) => x * 10;
+}
+{
+    let typed: fn(i32) -> i32 = fn(x) => x + 1;
+    print(typed(1)); // expect: 2
+    print(apply(fn(x) => x - 1, 1)); // expect: 0
+    let rule = Rule { check: fn(x) => x > 2 };
+    print(rule.check(3)); // expect: true
+    print(rule.test(fn(x) => x * x, 4)); // expect: 16
+    print(rule + fn(x) => x == 1); // expect: true
+    print(make()(2)); // expect: 20
+    let list: List<fn(i32) -> i32> = [fn(x) => x, fn(x) => -x];
+    print(list[1](5)); // expect: -5
+    let map: Map<string, fn(i32) -> i32> = ["twice": fn(x) => x * 2];
+    print(map["twice"](7)); // expect: 14
+    var assigned: fn(i32) -> i32 = typed;
+    assigned = fn(x) => x + 100;
+    print(assigned(1)); // expect: 101
+}

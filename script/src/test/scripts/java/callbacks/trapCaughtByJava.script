@@ -1,0 +1,10 @@
+// A callback that traps ends the nested entry Java made into the VM; Java catches the trap, and the script goes on.
+let ok = Callbacks.runCatching(fn() => print(1 / 0));
+print(ok); // expect: false
+print(Callbacks.runCatching(fn() => print("fine")));
+// expect: fine
+// expect: true
+var items = [1, 2, 3];
+print(Callbacks.runCatching(fn() => print(items[5]))); // expect: false
+items.add(4);
+print(items.length); // expect: 4

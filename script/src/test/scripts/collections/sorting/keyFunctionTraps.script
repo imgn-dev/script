@@ -1,0 +1,4 @@
+// A key function that traps: the runner checks the counts and the pin stack after the trap; no element moved (a
+// Java test checks the list).
+var values = [3, 0, 1];
+values.sortBy(fn(v) => 6 / v); // expect trap: integer division by zero

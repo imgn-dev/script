@@ -8,19 +8,28 @@ import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.compiler.BatchCompiler;
+import be.imgn.script.internal.compiler.BatchCompiler.BatchSource;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
+import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.EventRegistry;
+import be.imgn.script.internal.runtime.support.EventSubscriber;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
+import be.imgn.script.internal.runtime.support.JavaAdapter;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.MapStorage;
@@ -37,6 +46,7 @@ import be.imgn.script.internal.runtime.support.VmServices;
 import be.imgn.script.internal.runtime.support.WarmUpTarget;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
@@ -44,8 +54,10 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 import org.jspecify.annotations.Nullable;
@@ -398,6 +410,75 @@ final class RuntimeWarmUp {
             let texts: List<string?> = ["a\\\"\\n", null, "\\u{1}"];
             print(texts);
             print("${[Shown { n: 1 }]} ${keyed.length} ${[1: [true]]} ${string([vec2(1.0, 2.0)])} ${[0.5]}");
+            // warm-up: function-constant
+            // warm-up: function-value-call
+            // warm-up: function-value-store
+            fn warmTwice(x: i32) -> i32 { return x * 2; }
+            fn warmPoint(x: i32, label: string) -> vec2 { return vec2(f32(x), f32(label.length)); }
+            const warmPicked: fn(i32) -> i32 = warmTwice;
+            var warmFunctions: List<fn(i32) -> i32> = [warmTwice];
+            var warmCurrent: fn(i32) -> i32 = warmPicked;
+            warmFunctions.add(warmCurrent);
+            warmCurrent = warmFunctions[1];
+            let warmMade = warmPoint;
+            print(warmFunctions[0](3) + warmCurrent(1) + warmPicked(2) + i32(warmMade(4, "ab").y));
+            // warm-up: lambda-create
+            // warm-up: capture-read
+            // warm-up: lambda-release
+            {
+                let items = [1, 2];
+                let offset = 3;
+                let scale = 0.5;
+                var adder: fn(i32) -> i32 = fn(x) => x + offset + i32(scale * 2.0) + items.length;
+                let pure = fn(x: i32) => x * 2;
+                print(adder(1) + pure(2));
+                adder = pure;
+                print(adder(1));
+            }
+            // warm-up: direct-lambda
+            // warm-up: scoped-call
+            // warm-up: scoped-copy
+            fn warmApply(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+            fn warmKeep(f: fn(i32) -> i32) -> i32 {
+                warmCurrent = f;
+                return f(1);
+            }
+            {
+                let items = [1, 2];
+                let offset = 3;
+                let direct = fn(x: i32) => x + offset + items.length;
+                print(direct(1) + warmApply(fn(x) => x * offset + items.length, 2) + warmKeep(fn(x) => x + offset));
+                print(warmCurrent(2));
+            }
+            // warm-up: search-called
+            // warm-up: remove-where
+            // warm-up: sort-elements
+            // warm-up: sort-by
+            fn warmOdd(x: i32) -> bool { return x % 2 == 1; }
+            {
+                var pool = [5, 2, 7, 4];
+                var labels = ["b", "c", "a"];
+                var weights = [0.5, -1.0];
+                let firstOdd = match pool.find(warmOdd) { Some(x) => x, None => 0 };
+                let at = match pool.indexWhere(fn(x) => x > firstOdd) { Some(i) => i, None => 0 };
+                print(pool.any(warmOdd) && labels.any(fn(s) => s == "a"));
+                print(pool.removeWhere(warmOdd) + labels.removeWhere(fn(s) => s == "c") + at);
+                pool.sort();
+                labels.sortDescending();
+                weights.sort();
+                pool.sortBy(fn(x) => 0 - x);
+                labels.sortByDescending(fn(s) => s);
+                weights.sortBy(fn(w) => w);
+                print(f32(pool[0] + labels.length) + weights[0]);
+            }
+            """;
+
+    /// A module whose `removeWhere` predicate traps (milestone 6 design 4.2), so that the cleanup handler and the
+    /// host entry unwind the pins of its first pass.
+    private static final String REMOVE_WHERE_TRAP_MODULE = """
+            var doomed = [1, 0];
+            // warm-up: trap-in-remove-where
+            print(doomed.removeWhere(fn(x) => 10 / x > 1));
             """;
 
     /// A module that traps inside a `for var` loop, so that its cleanup handler and the host entry unwind the pin.
@@ -407,9 +488,82 @@ final class RuntimeWarmUp {
             for var item in items { item += 10 / (item - 1); }
             """;
 
+    /// A module whose lambda traps, so that the cleanup handlers of the lambda's frame and of the frame that
+    /// created it release their counted locals.
+    private static final String LAMBDA_TRAP_MODULE = """
+            {
+                let items = [1, 2];
+                let divisor = items.length - 2;
+                // warm-up: trap-in-lambda
+                var divide = fn(x: i32) => x / divisor + items.length;
+                print(divide(1));
+            }
+            """;
+
+    /// A module whose scoped lambda traps (milestone 6 design F11 rule 7), so that the unwind pops its arena
+    /// entry with the pin stack.
+    private static final String SCOPED_LAMBDA_TRAP_MODULE = """
+            fn warmApply(f: fn(i32) -> i32, x: i32) -> i32 { return f(x); }
+            {
+                let items = [1, 2];
+                let divisor = items.length - 2;
+                // warm-up: trap-in-scoped-lambda
+                print(warmApply(fn(x) => x / divisor + items.length, 1));
+            }
+            """;
+
     /// A module whose host function throws a [StackOverflowError], which no handler of the adapter or of the
     /// module catches: the host entry turns it into a `call depth exceeded` trap and marks the counts dirty.
     private static final String OVERFLOWING_HOST_FUNCTION_MODULE = "print(warm.overflow(0));";
+
+    /// A module whose initialiser gives `warm.target` a function to keep, then traps: its installation fails and
+    /// retires its slots (milestone 6 design 2.5).
+    private static final String FAILED_INSTALLATION_MODULE = """
+            warm.target.keepAction(fn() => print("never"));
+            print(1 / warm.zero);
+            """;
+
+    /// A module that has `warm.target` run the function of [#FAILED_INSTALLATION_MODULE], which traps with
+    /// `function unavailable`.
+    private static final String UNAVAILABLE_FUNCTION_MODULE = """
+            // warm-up: function-unavailable
+            warm.target.runAction();
+            """;
+
+    /// A module of declared handlers (milestone 6 design 9.2) of the events `warm.hit`, of an `i32`, and
+    /// `warm.spotted`, of the struct of [WarmUpTarget.Spot], whose exported function raises both (design 9.4):
+    /// the second and third handlers of `warm.hit` trap when it is raised with 1, so that its dispatch takes
+    /// the trap path twice, the second trap suppressed by the first (design 9.5). Its other exported function
+    /// subscribes a handler that cancels a later subscription, of a counted handler, during the dispatch that
+    /// skips it (design 9.3).
+    private static final String EVENTS_MODULE = """
+            // warm-up: event-handler
+            on warm.hit(n) { print(n); }
+            on warm.hit(n) { print(10 / (n - 1)); }
+            on warm.hit(n) { print(n / (n - 1)); }
+            on warm.spotted(spot) { print(spot.x + spot.y); }
+            export fn fire(n: i32) {
+                // warm-up: event-raise
+                events.warm.hit.raise(n);
+                // warm-up: event-record-raise
+                events.warm.spotted.raise(Spot { x: f32(n), y: 0.5 });
+            }
+            var victim: Option<Subscription> = None;
+            export fn churn(n: i32) {
+                let items = [n];
+                // warm-up: subscribe
+                let canceller = events.warm.hit.subscribe(fn(m) {
+                    if let Some(s) = victim {
+                        // warm-up: cancel
+                        s.cancel();
+                    }
+                });
+                victim = Some(events.warm.hit.subscribe(fn(m) => print(m + items[0])));
+                // warm-up: dispatch-skips-cancelled
+                events.warm.hit.raise(n);
+                canceller.cancel();
+            }
+            """;
 
     /// A module whose host function throws: the adapter's exception path creates a `java exception` trap.
     private static final String THROWING_HOST_FUNCTION_MODULE = "warm.fail();";
@@ -488,6 +642,14 @@ final class RuntimeWarmUp {
             warm.place.x += spot.y;
             warm.place = Spot { x: warm.place.y, y: warm.place.x };
             print(warm.place.x + warm.place.y);
+            // warm-up: java-conversion
+            // warm-up: proxy-call
+            fn warmTriple(x: i32) -> i32 { return x * 3; }
+            {
+                let items = [1, 2];
+                print(WarmUpTarget.applyTo(warmTriple, 2) + WarmUpTarget.applyTo(fn(x) => x + items.length, 1));
+                WarmUpTarget.runNow(fn() => print(items.length));
+            }
             export fn fail() {
                 target.fail();
             }
@@ -507,16 +669,56 @@ final class RuntimeWarmUp {
 
     /// A module that installs, so that the host can call its exported functions through a typed entry point and
     /// through a boxed call: one of scalars, called through its own method, and one taking and returning the struct
-    /// of [WarmUpTarget.Spot], called through its host bridge (milestone 4 design 8.3, 10.4).
+    /// of [WarmUpTarget.Spot], called through its host bridge (milestone 4 design 8.3, 10.4). It publishes a
+    /// function, and replaces the host function `warmRoll` with the host's permission (milestone 6 design 7.2,
+    /// 7.3). [#IMPORTER_MODULE] imports it.
     private static final String ENTRIES_MODULE = """
             export fn identity(n: i32) -> i32 { return n; }
+            export global fn spread(n: i32) -> i32 { return n; }
+            export global fn warmRoll(sides: i32) -> i32 { return sides; }
             export fn flipped(spot: Spot) -> Spot { return Spot { x: spot.y, y: spot.x }; }
+            export var factor = 2;
+            export var names = ["a", "b"];
+            export const picked: fn(i32) -> i32 = identity;
+            export struct Pair {
+                left: i32, right: i32 = 1
+                fn sum(self) -> i32 { return self.left + self.right; }
+            }
+            export fn pair(left: i32) -> Option<Pair> { return Some(Pair { left: left }); }
+            """;
+
+    /// A module that imports [#ENTRIES_MODULE]: it calls its functions through script call sites, one of them
+    /// returning a struct, takes one as a value, and reads its variables and its constant holding a function
+    /// (milestone 6 design 6.6); it calls a method of a type of [#ENTRIES_MODULE] it reaches through an
+    /// `Option`, so that installing it checks the fingerprints of a method and of a layout (design 6.5). It calls
+    /// the published function through its path, and through the path's value, and calls the replaced host
+    /// function, whose call site reaches the module's function (design 7.2, 7.3).
+    private static final String IMPORTER_MODULE = """
+            import warmUpEntries;
+            // warm-up: cross-module-call
+            // warm-up: imported-variable
+            // warm-up: imported-function-value
+            let taken = warmUpEntries.identity;
+            // warm-up: path-value-call
+            let spreading = spread;
+            // warm-up: replaced-host-function
+            print(spreading(1) + spread(2) + warmRoll(3));
+            let moved = warmUpEntries.flipped(Spot { x: f32(warmUpEntries.factor), y: 0.5 });
+            print(taken(1) + warmUpEntries.picked(2) + warmUpEntries.names.length + i32(moved.y));
+            if let Some(pair) = warmUpEntries.pair(1) {
+                print(pair.sum());
+            }
             """;
 
     private static final String MODULE_NAME = "warmUp";
 
     /// The host array of [WarmUpTarget.Spot] the warm-up's engine declares and its module iterates, writes and copies.
     private static final String SPOTS = "warm.spots";
+
+    /// The events the warm-up's engine declares and [#EVENTS_MODULE] handles and raises.
+    private static final String HIT_EVENT = "warm.hit";
+
+    private static final String SPOTTED_EVENT = "warm.spotted";
 
     /// The shape descriptor of the storages of [#warmUpStorages(List)]: a column of every kind, the last one holding
     /// storages of [#ELEMENT_DESCRIPTOR].
@@ -529,8 +731,18 @@ final class RuntimeWarmUp {
     /// The shape descriptor of a list of `i32`.
     private static final String ELEMENT_DESCRIPTOR = "I//i32";
 
+    /// The shape descriptor of a list of function values.
+    private static final String FUNCTIONS_DESCRIPTOR = "V//fn(i32) -> i32";
+
     /// The elements [#warmUpStorages(List)] appends to a storage of capacity 1: it grows to 8, then doubles.
     private static final int GROWN_LENGTH = 8;
+
+    /// The length of the storages [#warmUpFunctionMembers(ColumnShape, List)] sorts and compacts: enough for
+    /// several merge passes and permutation cycles.
+    private static final int WARM_SORT_LENGTH = 5;
+
+    /// The shape descriptors of lists of `i32`, `f32` and `string`, the elements `sort` sorts.
+    private static final List<String> SORTED_ELEMENT_DESCRIPTORS = List.of(ELEMENT_DESCRIPTOR, "F//f32", "R//string");
 
     /// More linkage constants than the JDK resolves through one bootstrap method handle before it customizes the
     /// handle, spinning a `LambdaForm` class (`java.lang.invoke.MethodHandle.CUSTOMIZE_THRESHOLD`, 127 by default),
@@ -578,6 +790,11 @@ final class RuntimeWarmUp {
         defineHostFunction(runtime, "warm.fail", lookUp("fail", MethodType.methodType(void.class)));
         defineHostFunction(runtime, "warm.overflow", lookUp("overflow", MethodType.methodType(int.class, int.class)));
         defineHostFunction(runtime, "warm.nothing", lookUp("nothing", MethodType.methodType(String.class)));
+        // A host function the entries module replaces (milestone 6 design 7.3), which the importer calls.
+        defineHostFunction(runtime, "warmRoll", lookUp("twice", MethodType.methodType(int.class, int.class)));
+        runtime.globals().permitReplacement("warmRoll", MODULE_NAME + "Entries");
+        runtime.globals().defineConstant("warm.zero", BuiltinType.I32, 0);
+        defineWarmTarget(runtime);
         defineHostFunction(runtime, "warm.spot", lookUp("spot", MethodType.methodType(WarmUpTarget.Spot.class)));
         defineHostFunction(
                 runtime,
@@ -588,6 +805,9 @@ final class RuntimeWarmUp {
         var frames = new ArrayList<ScriptStackFrame>();
         frames.add(installToTrap(runtime, MODULE_NAME, MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "ForVar", FOR_VAR_TRAP_MODULE));
+        frames.add(installToTrap(runtime, MODULE_NAME + "Lambda", LAMBDA_TRAP_MODULE));
+        frames.add(installToTrap(runtime, MODULE_NAME + "ScopedLambda", SCOPED_LAMBDA_TRAP_MODULE));
+        frames.add(installToTrap(runtime, MODULE_NAME + "RemoveWhere", REMOVE_WHERE_TRAP_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "Overflowing", OVERFLOWING_HOST_FUNCTION_MODULE));
         // The `call depth exceeded` trap above marked the counts dirty: installing the next module recounts them
         // first.
@@ -595,11 +815,24 @@ final class RuntimeWarmUp {
         frames.add(installToTrap(runtime, MODULE_NAME + "Throwing", THROWING_HOST_FUNCTION_MODULE));
         frames.add(installToTrap(runtime, MODULE_NAME + "NullResult", NULL_RESULT_MODULE));
         frames.addAll(runJavaModule(runtime));
+        frames.add(installToTrap(runtime, MODULE_NAME + "Failed", FAILED_INSTALLATION_MODULE));
+        frames.add(installToTrap(runtime, MODULE_NAME + "Unavailable", UNAVAILABLE_FUNCTION_MODULE));
         resolveLinkageConstants(runtime);
+        frames.addAll(warmUpEvents(runtime, results));
         warmUpHostCalls(runtime, results);
         warmUpSnippets(runtime, results);
         warmUpStructGlobal(structGlobal, results);
         return frames;
+    }
+
+    /// Defines the read-only global variable `warm.target`, a [WarmUpTarget] that keeps the function of
+    /// [#FAILED_INSTALLATION_MODULE].
+    private static void defineWarmTarget(VmRuntime runtime) {
+        var declared = runtime.engineState()
+                .javaClasses()
+                .declaredClassOf(WarmUpTarget.class)
+                .orElseThrow();
+        runtime.globals().defineVariable("warm.target", new JavaClassType(declared), true, new WarmUpTarget(0));
     }
 
     /// Binds the host array [#SPOTS] to two spots, as a host binds arrays to a new VM, and sets its length; then
@@ -652,8 +885,12 @@ final class RuntimeWarmUp {
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Mode.class, _ -> {});
         api.declareRuntimeSupportClass(builder, WarmUpTarget.Sight.class, _ -> {});
         api.declareRuntimeSupportStruct(builder, WarmUpTarget.Spot.class);
+        builder.declareClass(Runnable.class);
+        builder.declareClass(IntUnaryOperator.class);
         // warm-up: host-array
         builder.declareHostArray(SPOTS, ScriptType.of(WarmUpTarget.Spot.class));
+        builder.declareEvent(HIT_EVENT, ScriptType.I32);
+        builder.declareEvent(SPOTTED_EVENT, ScriptType.of(WarmUpTarget.Spot.class));
         api.declareRuntimeSupportClass(
                 builder,
                 WarmUpTarget.class,
@@ -693,6 +930,77 @@ final class RuntimeWarmUp {
         runtime.install(compile(runtime, MODULE_NAME + "Linkage", text.toString()));
     }
 
+    /// Installs [#EVENTS_MODULE], which registers its handlers, then raises its events (milestone 6 design 9):
+    /// from the module's functions, without a trap, one of them subscribing and cancelling; then with the traps
+    /// of two handlers, which the dispatch throws once every handler ran, then passes to a listener that
+    /// returns, then to one that throws, which leaves the raise as a `java exception` trap; then from the host,
+    /// through an interface and boxed. Then calls each member of the event bridge on the registry of
+    /// `warm.hit`, as the bridge does, and subscribes and cancels there. Returns the innermost frame of each trap
+    /// that left a raise.
+    private static List<ScriptStackFrame> warmUpEvents(VmRuntime runtime, List<Object> results) {
+        var moduleName = MODULE_NAME + "Events";
+        runtime.install(compile(runtime, moduleName, EVENTS_MODULE));
+        runtime.call(moduleName, "fire", new Object[] {2});
+        runtime.call(moduleName, "churn", new Object[] {2});
+        var frames = new ArrayList<ScriptStackFrame>();
+        // warm-up: handler-trap
+        frames.add(callToTrap(runtime, moduleName, "fire", 1));
+        var events = runtime.events();
+        // warm-up: trap-listener
+        events.setListener((path, trap) -> results.add(path + trap.kind()));
+        runtime.call(moduleName, "fire", new Object[] {1});
+        // warm-up: listener-throw
+        events.setListener((path, trap) -> {
+            throw new IllegalStateException(path, trap);
+        });
+        frames.add(callToTrap(runtime, moduleName, "fire", 1));
+        events.setListener(null);
+        // warm-up: host-raise
+        events.event(HIT_EVENT, IntConsumer.class).accept(2);
+        events.raise(SPOTTED_EVENT, new Object[] {new WarmUpTarget.Spot(1, 2)});
+        warmUpEventRegistry(events.registry(HIT_EVENT), results);
+        return frames;
+    }
+
+    /// Calls the exported function `functionName` of the module `moduleName` with `argument`, which must trap;
+    /// returns the innermost frame of its trap.
+    private static ScriptStackFrame callToTrap(
+            VmRuntime runtime, String moduleName, String functionName, int argument) {
+        try {
+            runtime.call(moduleName, functionName, new Object[] {argument});
+        } catch (ScriptTrap trap) {
+            return trap.scriptStackTrace().getFirst();
+        }
+        throw new IllegalStateException("the warm-up function " + functionName + " did not trap");
+    }
+
+    /// Calls each member of the event bridge on `registry`, which holds a handler, as a dispatch does
+    /// (milestone 6 design 9.5): enters and leaves the call of its last handler, subscribes that handler again
+    /// and cancels it (design 9.3), as a module's code does, then applies the trap policy to a trap, which ends
+    /// the dispatch.
+    private static void warmUpEventRegistry(EventRegistry registry, List<Object> results) {
+        var snapshot = registry.snapshot();
+        var value = EventRegistry.activeValue(snapshot, EventRegistry.size(snapshot) - 1);
+        if (value == null) {
+            throw new IllegalStateException("the warm-up's handler is not active");
+        }
+        var depth = registry.enter(value);
+        registry.leave(depth);
+        new EventSubscriber(registry, MODULE_NAME, Long.MAX_VALUE)
+                .subscribe(value)
+                .cancel();
+        EventRegistry.finish(null);
+        try {
+            results.add(IntegerArithmetic.divide(1, 0));
+        } catch (ScriptTrap trap) {
+            try {
+                EventRegistry.finish(registry.trapped(trap, depth, null));
+            } catch (ScriptTrap thrown) {
+                results.add(thrown.kind());
+            }
+        }
+    }
+
     /// Compiles and installs the module `text`, which must trap; returns the innermost frame of its trap.
     private static ScriptStackFrame installToTrap(VmRuntime runtime, String moduleName, String text) {
         try {
@@ -714,11 +1022,25 @@ final class RuntimeWarmUp {
         return compiled;
     }
 
-    /// Calls each exported function of [#ENTRIES_MODULE] through a typed entry point and through a boxed call, as a
-    /// host function deep in a script's recursion may (design 5.3).
+    /// Compiles [#ENTRIES_MODULE] and [#IMPORTER_MODULE] together, listed importer first, as a host's batch is
+    /// (milestone 6 design 6.4); installs the first, calls each of its exported functions through a typed entry
+    /// point and through a boxed call, as a host function deep in a script's recursion may (design 5.3), then
+    /// installs [#IMPORTER_MODULE], whose interface fingerprints are checked.
     private static void warmUpHostCalls(VmRuntime runtime, List<Object> results) {
         var moduleName = MODULE_NAME + "Entries";
-        runtime.install(compile(runtime, moduleName, ENTRIES_MODULE));
+        var importerName = MODULE_NAME + "Importer";
+        var modules = BatchCompiler.compileAll(
+                List.of(
+                        new BatchSource(Source.of(importerName + ".script", IMPORTER_MODULE), importerName),
+                        new BatchSource(Source.of(moduleName + ".script", ENTRIES_MODULE), moduleName)),
+                runtime.globals().scope(),
+                CompilerSettings.PRODUCTION);
+        for (var compiled : modules) {
+            if (compiled.hasErrors()) {
+                throw new IllegalStateException("the warm-up module does not compile: " + compiled.diagnostics());
+            }
+        }
+        runtime.install(modules.getFirst());
         results.add(
                 runtime.function(moduleName, "identity", IntUnaryOperator.class).applyAsInt(1));
         results.add(String.valueOf(runtime.call(moduleName, "identity", new Object[] {1})));
@@ -728,6 +1050,7 @@ final class RuntimeWarmUp {
         results.add(flipped.apply(spot));
         // warm-up: bridge-call
         results.add(String.valueOf(runtime.call(moduleName, "flipped", new Object[] {spot})));
+        runtime.install(modules.getLast());
     }
 
     /// Calls a snippet handle of each result shape, and evaluates a snippet of each, through the proxies and the
@@ -825,6 +1148,12 @@ final class RuntimeWarmUp {
 
     static int negated(int value) {
         return -value;
+    }
+
+    /// The target of the function values of [#warmUpFunctionValues(ColumnShape, List)]: their `int` capture
+    /// plus `argument`.
+    static int capturedSum(FunctionValue value, int argument) {
+        return value.intCapture(0) + argument;
     }
 
     /// The host function `warm.retarget`: redefines `warm.twice` with the same signature, which retargets its call
@@ -929,6 +1258,53 @@ final class RuntimeWarmUp {
         warmUpPins(shape, elementShape, results);
         warmUpBorrowChecks(elementShape, results);
         warmUpMaps(elementShape, results);
+        warmUpFunctionValues(elementShape, results);
+        warmUpFunctionMembers(shape, results);
+    }
+
+    /// Calls the members of `removeWhere` and the sorts on every path (milestone 6 design 4.2), on storages of
+    /// `shape`, which has a column of every kind: the marks made, then reused, every mark set and cleared, a
+    /// compaction that keeps, moves and removes elements holding storages; each kind of key made, then reused, and
+    /// sorted both ways, the string keys cleared; the sort of each kind of element; and the sorts of nothing.
+    private static void warmUpFunctionMembers(ColumnShape shape, List<Object> results) {
+        var storage = ColumnStorage.create(shape, WARM_SORT_LENGTH);
+        for (var index = 0; index < WARM_SORT_LENGTH; index++) {
+            storage.intColumn(0)[index] = WARM_SORT_LENGTH - index;
+            storage.referenceColumn(1)[index] = ColumnStorage.create(new ColumnShape(ELEMENT_DESCRIPTOR), 0);
+        }
+        storage.checkUnpinned();
+        for (var pass = 0; pass < 2; pass++) {
+            for (var index = 0; index < WARM_SORT_LENGTH; index++) {
+                storage.setIntKey(index, storage.intColumn(0)[index]);
+                storage.setFloatKey(index, index);
+                storage.setReferenceKey(index, String.valueOf(index));
+            }
+            storage.setIntKey(0, 0);
+            storage.sortByKeys(pass == 0);
+        }
+        storage.setFloatKey(0, Float.NaN);
+        storage.sortByKeys(false);
+        for (var pass = 0; pass < 2; pass++) {
+            for (var index = 0; index < WARM_SORT_LENGTH; index++) {
+                storage.markForRemoval(index, index % 2 == pass);
+            }
+        }
+        results.add(storage.removeMarked());
+        results.add(ColumnStorage.create(shape, 0).removeMarked());
+        results.add(ColumnStorage.create(shape, 1).removeMarked());
+        storage.sortByKeys(true);
+        ColumnStorage.create(shape, 0).sortByKeys(false);
+        for (var descriptor : SORTED_ELEMENT_DESCRIPTORS) {
+            var sorted = ColumnStorage.create(new ColumnShape(descriptor), WARM_SORT_LENGTH);
+            if (sorted.shape().referenceColumns() > 0) {
+                Arrays.fill(sorted.referenceColumn(0), "s");
+            }
+            sorted.sortElements(false);
+            sorted.sortElements(true);
+            ColumnStorage.create(sorted.shape(), 0).sortElements(false);
+        }
+        results.add(storage.length());
+        ColumnStorage.release(storage);
     }
 
     /// Calls each check of a storage that traps, so that it traps.
@@ -1052,8 +1428,8 @@ final class RuntimeWarmUp {
         ColumnStorage.release(storage);
     }
 
-    /// Calls each check that traps for `storage`, pinned or lent: each method that changes its length, and the
-    /// replacement check.
+    /// Calls each check that traps for `storage`, pinned or lent: each method that changes its length or its order,
+    /// the check of `removeWhere` and `sortBy`, and the replacement check.
     private static void warmUpPinnedTraps(ColumnStorage storage, List<Object> results) {
         try {
             storage.reserveSlot();
@@ -1077,6 +1453,26 @@ final class RuntimeWarmUp {
         }
         try {
             storage.removeLast();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.checkUnpinned();
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            results.add(storage.removeMarked());
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.sortByKeys(false);
+        } catch (ScriptTrap trap) {
+            results.add(trap.kind());
+        }
+        try {
+            storage.sortElements(false);
         } catch (ScriptTrap trap) {
             results.add(trap.kind());
         }
@@ -1161,6 +1557,186 @@ final class RuntimeWarmUp {
         results.add(MapStorage.release(copy) == null);
         warmUpMapCounting(shape, results);
         warmUpMapPins(shape, elementShape, results);
+    }
+
+    /// Runs the runtime of function values (milestone 6 design 2, 3) on every path: values of a slot without
+    /// captures (an installation's immortal value) and of one with every kind of capture, two of them counted;
+    /// their capture accessors and target; retains, releases and protections of `null`, immortal and mortal
+    /// values, and a retain that would saturate, which copies; a release to 0 holders releasing a captured list
+    /// and function value; a list of function values copied, filled, recounted and cleared; the borrow
+    /// checker's checks of values and captures, passing and failing; and the arena, reusing its objects and in
+    /// checking mode.
+    private static void warmUpFunctionValues(ColumnShape elementShape, List<Object> results) {
+        var target = lookUp("capturedSum", MethodType.methodType(int.class, FunctionValue.class, int.class));
+        var plain = new FunctionSlot(FunctionIdentity.function(MODULE_NAME, "plain"), CaptureLayout.none(), target);
+        var layout = new CaptureLayout(List.of("i"), List.of("x"), List.of("text", "list", "inner"), 1, 2);
+        var enclosing = FunctionIdentity.function(MODULE_NAME, "enclosing");
+        var slot = new FunctionSlot(FunctionIdentity.lambda(enclosing, 0, 0), layout, target);
+        var constant = plain.immortalValue();
+        results.add(FunctionValue.retain(constant) == constant);
+        results.add(FunctionValue.release(constant) == null);
+        results.add(FunctionValue.retain(null) == null);
+        results.add(FunctionValue.release(null) == null);
+        var inner = warmFunctionValue(slot, elementShape, null);
+        var value = warmFunctionValue(slot, elementShape, inner);
+        results.add(value.target());
+        results.add(value.intCapture(0) + value.floatCapture(0));
+        results.add(value.referenceCapture(0));
+        results.add(FunctionValue.retain(value) == value);
+        FunctionValue.release(value);
+        value.resetHolders(Integer.MAX_VALUE - 1);
+        var saturatedCopy = FunctionValue.retain(value);
+        value.resetHolders(1);
+        results.add(saturatedCopy != value);
+        FunctionValue.release(saturatedCopy);
+        warmUpFunctionProtections(constant, value, results);
+        warmUpFunctionBorrowChecks(value, results);
+        warmUpFunctionColumns(value, results);
+        warmUpArena(slot, value, results);
+        warmUpPoisonedArena(slot, value, results);
+        warmUpJavaConversion(constant, value, results);
+        results.add(FunctionValue.release(value) == null);
+    }
+
+    /// Converts the immortal `constant` and the mortal `value`, which captures a list and another value holding
+    /// one, to Java as [IntUnaryOperator]s, then calls each proxy (milestone 6 design 5.2): the constant twice, the
+    /// second time from its slot's cache, through an entry that ignores it, and the value through a frozen copy
+    /// of it and of what it reaches, whose entry is its slot's target.
+    private static void warmUpJavaConversion(FunctionValue constant, FunctionValue value, List<Object> results) {
+        var ignoring = MethodHandles.dropArguments(
+                lookUp("twice", MethodType.methodType(int.class, int.class)), 0, FunctionValue.class);
+        var constantConverter = new JavaAdapter(IntUnaryOperator.class, ignoring);
+        var cached = (IntUnaryOperator) constantConverter.toJava(constant);
+        results.add(cached.applyAsInt(1));
+        results.add(constantConverter.toJava(constant));
+        var converter = new JavaAdapter(IntUnaryOperator.class, value.slot().target());
+        var frozen = (IntUnaryOperator) converter.toJava(value);
+        results.add(frozen.applyAsInt(2));
+    }
+
+    /// Returns a mortal value of `slot`, a slot of [#warmUpFunctionValues], with a new list of `elementShape`
+    /// and `inner` as its counted captures.
+    private static FunctionValue warmFunctionValue(
+            FunctionSlot slot, ColumnShape elementShape, @Nullable FunctionValue inner) {
+        var value = slot.newValue();
+        value.initInt(0, 1);
+        value.initFloat(0, 1);
+        value.initReference(0, "a");
+        value.initReference(1, ColumnStorage.create(elementShape, 0));
+        value.initReference(2, inner);
+        return value;
+    }
+
+    /// Protects `null`, the immortal `constant` and the mortal `value`, then unwinds.
+    private static void warmUpFunctionProtections(FunctionValue constant, FunctionValue value, List<Object> results) {
+        var pinStack = new PinStack();
+        pinStack.protect((FunctionValue) null);
+        pinStack.protect(constant);
+        pinStack.protect(value);
+        results.add(pinStack.depth());
+        pinStack.unwindTo(0);
+    }
+
+    /// Runs each check of the borrow checker on function values and their captures, passing, then failing for a
+    /// released value and a changed capture.
+    private static void warmUpFunctionBorrowChecks(FunctionValue value, List<Object> results) {
+        results.add(BorrowChecks.read((FunctionValue) null));
+        BorrowChecks.check(value, BorrowChecks.read(value), 1, 1);
+        BorrowChecks.held(value, 1);
+        BorrowChecks.recordCaptures(value);
+        BorrowChecks.checkCapture(value, 1, 1);
+        BorrowChecks.changed((ColumnStorage) value.referenceCapture(1));
+        try {
+            BorrowChecks.checkCapture(value, 1, 1);
+        } catch (AssertionError changed) {
+            results.add(changed);
+        }
+        var released = value.slot().newValue();
+        released.initReference(2, null);
+        FunctionValue.release(released);
+        try {
+            BorrowChecks.check(released, 0, 1, 1);
+        } catch (AssertionError releasedError) {
+            results.add(releasedError);
+        }
+        try {
+            BorrowChecks.held(released, 1);
+        } catch (AssertionError releasedError) {
+            results.add(releasedError);
+        }
+    }
+
+    /// Makes a list of function values filled with `value`, copies it, recounts it from a root, and clears and
+    /// releases both, releasing their holders of `value`.
+    private static void warmUpFunctionColumns(FunctionValue value, List<Object> results) {
+        var list = ColumnStorage.create(new ColumnShape(FUNCTIONS_DESCRIPTOR), 2);
+        list.referenceColumn(0)[0] = value;
+        list.fill();
+        var copy = list.detach();
+        var roots = List.of(new VmCounts.Root("warm.functions", copy));
+        results.add(VmCounts.count(roots).getLast().path());
+        copy.clear();
+        ColumnStorage.release(copy);
+        ColumnStorage.release(list);
+    }
+
+    /// Pushes more scoped values than the arena holds at first, the last two of slots with more captures, so
+    /// that the arena and an object's captures grow; retains the innermost, which captures the one below it,
+    /// copying both
+    /// to the heap; then pops them all, and pushes again, reusing an object.
+    private static void warmUpArena(FunctionSlot slot, FunctionValue value, List<Object> results) {
+        var pinStack = new PinStack();
+        var plain = new FunctionSlot(slot.identity(), CaptureLayout.none(), slot.target());
+        for (var index = 0; index < PROTECTIONS; index++) {
+            pinStack.pushScoped(plain);
+        }
+        var outer = pinStack.pushScoped(slot);
+        outer.initReference(1, value.referenceCapture(1));
+        var inner = pinStack.pushScoped(slot);
+        inner.initReference(1, value.referenceCapture(1));
+        inner.initReference(2, outer);
+        var copy = requireNonNull(FunctionValue.retain(inner));
+        results.add(pinStack.arenaTop());
+        pinStack.unwindTo(0);
+        results.add(pinStack.pushScoped(plain));
+        pinStack.unwindTo(0);
+        results.add(FunctionValue.release(copy) == null);
+    }
+
+    /// Pushes a scoped value on an arena in checking mode, then pops it, which poisons it: a capture read, a
+    /// retain, a protection, a release and a borrow check of it throw the poison error.
+    private static void warmUpPoisonedArena(FunctionSlot slot, FunctionValue value, List<Object> results) {
+        var pinStack = new PinStack(true);
+        var scoped = pinStack.pushScoped(slot);
+        scoped.initReference(1, value.referenceCapture(1));
+        results.add(pinStack.isChecking());
+        pinStack.unwindTo(0);
+        results.add(scoped.target());
+        try {
+            results.add(scoped.intCapture(0));
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            results.add(requireNonNull(FunctionValue.retain(scoped)));
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            pinStack.protect(scoped);
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            FunctionValue.release(scoped);
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            BorrowChecks.check(scoped, 0, 1, 1);
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
     }
 
     /// Inserts the key `key` into `map`, a map of [#MAP_DESCRIPTOR], as generated code does: reserves its entry,

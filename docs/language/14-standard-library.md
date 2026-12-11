@@ -28,8 +28,8 @@ and there is no bit-level conversion.
 
 ### 14.3 Deterministic math *(M1)*
 
-The `math` namespace, called as `math.sqrt(x)`. `math` is not a value, and its functions are not function values
-(M6). Every function returns the same bits on every machine:
+The `math` namespace, called as `math.sqrt(x)`. `math` is not a value, and its functions are not function
+values: wrap one in a lambda (6.11). Every function returns the same bits on every machine:
 
 | Function                        | Types                          | Definition and guaranteed precision                                    |
 |---------------------------------|--------------------------------|------------------------------------------------------------------------|
@@ -134,7 +134,7 @@ The `random` namespace draws from the VM's deterministic generator:
 | `random.range(min, max)` | `f32`  | `min + (max - min) * random.nextF32()` in `f32` arithmetic, but at most `max`, so in `[min, max]`; traps with `invalid argument` unless `min <= max` and `max - min` is finite (so if either is NaN) |
 
 The form of `range` is chosen by the argument types, as for `math`; mixing `i32` and `f32` is a compile error. `random`
-is not a value, and its functions are not function values (M6).
+is not a value, and its functions are not function values: wrap one in a lambda (6.11).
 
 The generator is **PCG32** (PCG-XSH-RR with a 64-bit state, on PCG's default stream), with Lemire's method for the
 bounded draws ([design 5.14](../design/05-14-determinism.md)): its results are a function of its seed and of the draws made, in order, the same on

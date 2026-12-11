@@ -32,15 +32,19 @@ final class JavaValueChecks {
 
     /// Returns `value`, checked by [#requireJavaValue(BoundExpression)], as the value of a parameter or field of
     /// type `expected`: unchanged if it is assignable to it, widened if it widens to it, wrapped in `Some` if it is
-    /// the struct of an `Option` it expects ([#isWrappedInSome]), or an erroneous expression after reporting
-    /// that it is none of them. A Java call or field read that does not fit is reported as a Java primitive value
-    /// to convert (E0245); any other value as a type mismatch (E0210).
+    /// the struct of an `Option` it expects ([#isWrappedInSome]), converted to the host functional interface it
+    /// expects if it is a function value ([#toCallback]), or an erroneous expression after reporting that it is
+    /// none of them. A Java call or field read that does not fit is reported as a Java primitive value to convert
+    /// (E0245); any other value as a type mismatch (E0210).
     BoundExpression requireAccepted(BoundExpression value, Type expected) {
         var type = value.type();
         if (type.isError() || expected.isError() || Assignability.isAssignable(type, expected)) {
             return value;
         }
         var converted = convertedTo(value, expected);
+        if (converted == null && type instanceof FunctionType function) {
+            converted = toCallback(value, function, expected);
+        }
         if (converted != null) {
             return converted;
         }
@@ -49,6 +53,37 @@ final class JavaValueChecks {
         }
         context.report(DiagnosticCode.TYPE_MISMATCH, value.span(), expected.displayName(), type.displayName());
         return new BoundExpression.ErrorExpression(value.span());
+    }
+
+    /// Returns `value`, a function value of type `function`, converted to the host functional interface `expected`
+    /// names, nullable or not (milestone 6 design 5.1), or an erroneous expression after reporting that the
+    /// interface cannot be implemented (E0292) or that the function is not of its mapped type (E0210); `null` if
+    /// `expected` names no declared interface.
+    @Nullable
+    BoundExpression toCallback(BoundExpression value, FunctionType function, Type expected) {
+        var target = CallbackInterfaces.interfaceOf(expected);
+        if (target == null) {
+            return null;
+        }
+        return switch (CallbackInterfaces.mappingOf(target.declaredClass(), context.javaClasses())) {
+            case null -> null;
+            case CallbackInterfaces.Mapping.Refused(var reason) -> {
+                context.report(
+                        DiagnosticCode.NOT_A_CALLBACK_INTERFACE,
+                        value.span(),
+                        function.displayName(),
+                        target.displayName(),
+                        reason);
+                yield new BoundExpression.ErrorExpression(value.span());
+            }
+            case CallbackInterfaces.Mapping.Mapped(var _, var mapped)
+            when mapped.equals(function) -> new BoundExpression.JavaCallback(value, target, value.span());
+            case CallbackInterfaces.Mapping.Mapped(var _, var mapped) -> {
+                context.report(
+                        DiagnosticCode.TYPE_MISMATCH, value.span(), mapped.displayName(), function.displayName());
+                yield new BoundExpression.ErrorExpression(value.span());
+            }
+        };
     }
 
     /// Returns `value` converted to `expected` by an implicit widening or by the boundary conversion to `Some`, or

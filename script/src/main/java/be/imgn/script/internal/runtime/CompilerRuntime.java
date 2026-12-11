@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import static java.lang.constant.ConstantDescs.CD_CallSite;
 import static java.lang.constant.ConstantDescs.CD_Class;
+import static java.lang.constant.ConstantDescs.CD_MethodHandle;
 import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
 import static java.lang.constant.ConstantDescs.CD_MethodType;
 import static java.lang.constant.ConstantDescs.CD_Object;
@@ -15,17 +16,23 @@ import static java.lang.constant.ConstantDescs.CD_long;
 import static java.lang.constant.ConstantDescs.CD_short;
 import static java.lang.constant.ConstantDescs.CD_void;
 
+import be.imgn.script.ScriptTrap;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
+import be.imgn.script.internal.runtime.support.EventRegistry;
+import be.imgn.script.internal.runtime.support.EventSubscriber;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
+import be.imgn.script.internal.runtime.support.JavaAdapter;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
 import be.imgn.script.internal.runtime.support.JavaConversions;
 import be.imgn.script.internal.runtime.support.Linkage;
@@ -37,12 +44,14 @@ import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.StringCell;
 import be.imgn.script.internal.runtime.support.Strings;
+import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.runtime.support.VectorMath;
 import be.imgn.script.internal.runtime.support.VmServices;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.CallSite;
+import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
@@ -88,6 +97,26 @@ public final class CompilerRuntime {
     public static final ClassDesc MAP_STORAGE = describe(MapStorage.class);
     public static final ClassDesc PIN_STACK = describe(PinStack.class);
     public static final ClassDesc BORROW_CHECKS = describe(BorrowChecks.class);
+    public static final ClassDesc FUNCTION_VALUE = describe(FunctionValue.class);
+    public static final ClassDesc FUNCTION_SLOT = describe(FunctionSlot.class);
+    public static final ClassDesc JAVA_ADAPTER = describe(JavaAdapter.class);
+    public static final ClassDesc EVENT_REGISTRY = describe(EventRegistry.class);
+    public static final ClassDesc EVENT_SUBSCRIBER = describe(EventSubscriber.class);
+    public static final ClassDesc SUBSCRIPTION = describe(Subscription.class);
+
+    /// The type of a trap, which only the event bridge unit names: the catch type of its one handler (milestone
+    /// 6 design 9.5, 12).
+    public static final ClassDesc SCRIPT_TRAP = describe(ScriptTrap.class);
+
+    /// The name of the method through which generated code calls a function value's target (milestone 6 design
+    /// 2.3): `MethodHandle.invokeExact`, with the descriptor `(FunctionValue, P...)R` of the call.
+    public static final String INVOKE_EXACT = "invokeExact";
+
+    /// The prefix of the name of each `invokedynamic` through which generated code calls a function of another
+    /// module, through its script call site (milestone 6 design 6.6): `$script$combat$applyHit`. A host
+    /// function's call is named after its path, which never starts with `$`, so the name tells the two apart:
+    /// a script call site's target writes the return registers, as a direct call does.
+    public static final String SCRIPT_CALL_PREFIX = "$script$";
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -395,6 +424,27 @@ public final class CompilerRuntime {
     /// The copies of the first element of `filled` (milestone 5 design 1.2), counted once per element.
     public static final RuntimeMember COLUMN_STORAGE_FILL = storageMethod("fill", CD_void);
 
+    /// The members that take a function (milestone 6 design 4.2): the check made once the place of `removeWhere`
+    /// or `sortBy` is resolved, the marks of `removeWhere` and its compaction, the keys of `sortBy`, and the sorts.
+    public static final RuntimeMember COLUMN_STORAGE_CHECK_UNPINNED = storageMethod("checkUnpinned", CD_void);
+
+    public static final RuntimeMember COLUMN_STORAGE_MARK_FOR_REMOVAL =
+            storageMethod("markForRemoval", CD_void, CD_int, CD_boolean);
+
+    public static final RuntimeMember COLUMN_STORAGE_REMOVE_MARKED = storageMethod("removeMarked", CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_SET_INT_KEY = storageMethod("setIntKey", CD_void, CD_int, CD_int);
+
+    public static final RuntimeMember COLUMN_STORAGE_SET_FLOAT_KEY =
+            storageMethod("setFloatKey", CD_void, CD_int, CD_float);
+
+    public static final RuntimeMember COLUMN_STORAGE_SET_REFERENCE_KEY =
+            storageMethod("setReferenceKey", CD_void, CD_int, CD_Object);
+
+    public static final RuntimeMember COLUMN_STORAGE_SORT_BY_KEYS = storageMethod("sortByKeys", CD_void, CD_boolean);
+
+    public static final RuntimeMember COLUMN_STORAGE_SORT_ELEMENTS = storageMethod("sortElements", CD_void, CD_boolean);
+
     /// The counting of value semantics (milestone 5 design 2.3): a retain returns what to store, a release `null`.
     public static final RuntimeMember COLUMN_STORAGE_RETAIN = new RuntimeMember(
             COLUMN_STORAGE, "retain", MethodTypeDesc.of(COLUMN_STORAGE, COLUMN_STORAGE), MemberKind.STATIC_METHOD);
@@ -537,6 +587,125 @@ public final class CompilerRuntime {
     public static final RuntimeMember BORROW_CHECKS_CHANGED_MAP = new RuntimeMember(
             BORROW_CHECKS, "changed", MethodTypeDesc.of(CD_void, MAP_STORAGE), MemberKind.STATIC_METHOD);
 
+    /// The creation of a lambda's value (milestone 6 design F4): a new value of a slot, a linkage entry, whose
+    /// captures generated code then writes.
+    public static final RuntimeMember FUNCTION_SLOT_NEW_VALUE =
+            new RuntimeMember(FUNCTION_SLOT, "newValue", MethodTypeDesc.of(FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    /// The target of a function value, which a call through it invokes (milestone 6 design 2.3).
+    public static final RuntimeMember FUNCTION_VALUE_TARGET = functionValueMethod("target", CD_MethodHandle);
+
+    /// The accessors of a function value's captures (milestone 6 design 2.1): the reads of a lambda's prologue,
+    /// and the writes of a value being created.
+    public static final RuntimeMember FUNCTION_VALUE_INT_CAPTURE = functionValueMethod("intCapture", CD_int, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_FLOAT_CAPTURE =
+            functionValueMethod("floatCapture", CD_float, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_REFERENCE_CAPTURE =
+            functionValueMethod("referenceCapture", CD_Object, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_INT = functionValueMethod("initInt", CD_void, CD_int, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_FLOAT =
+            functionValueMethod("initFloat", CD_void, CD_int, CD_float);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_REFERENCE =
+            functionValueMethod("initReference", CD_void, CD_int, CD_Object);
+
+    /// The counting of function values (milestone 6 design 3): a retain returns what to store, a release
+    /// `null`.
+    public static final RuntimeMember FUNCTION_VALUE_RETAIN = new RuntimeMember(
+            FUNCTION_VALUE, "retain", MethodTypeDesc.of(FUNCTION_VALUE, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember FUNCTION_VALUE_RELEASE = new RuntimeMember(
+            FUNCTION_VALUE, "release", MethodTypeDesc.of(FUNCTION_VALUE, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    /// The protection of a function value (milestone 6 design F2, F6).
+    public static final RuntimeMember PIN_STACK_PROTECT_FUNCTION = new RuntimeMember(
+            PIN_STACK, "protect", MethodTypeDesc.of(CD_void, FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    /// The creation of a scoped value on the arena (milestone 6 design F11), which the pin stack's `unwindTo`
+    /// pops.
+    public static final RuntimeMember PIN_STACK_PUSH_SCOPED = new RuntimeMember(
+            PIN_STACK, "pushScoped", MethodTypeDesc.of(FUNCTION_VALUE, FUNCTION_SLOT), MemberKind.INSTANCE_METHOD);
+
+    /// The borrow checker's checks of function values and of their captures (milestone 6 design 3, plan
+    /// refinement 10).
+    public static final RuntimeMember BORROW_CHECKS_READ_FUNCTION = new RuntimeMember(
+            BORROW_CHECKS, "read", MethodTypeDesc.of(CD_int, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHECK_FUNCTION = new RuntimeMember(
+            BORROW_CHECKS,
+            "check",
+            MethodTypeDesc.of(CD_void, FUNCTION_VALUE, CD_int, CD_int, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_HELD_FUNCTION = new RuntimeMember(
+            BORROW_CHECKS, "held", MethodTypeDesc.of(CD_void, FUNCTION_VALUE, CD_int), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_RECORD_CAPTURES = new RuntimeMember(
+            BORROW_CHECKS, "recordCaptures", MethodTypeDesc.of(CD_void, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHECK_CAPTURE = new RuntimeMember(
+            BORROW_CHECKS,
+            "checkCapture",
+            MethodTypeDesc.of(CD_void, FUNCTION_VALUE, CD_int, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    /// The conversion of a function value passed to Java where a host functional interface is expected
+    /// (milestone 6 design 5.2), on the converter of the interface, a linkage entry: generated code casts the
+    /// result to the interface.
+    public static final RuntimeMember JAVA_ADAPTER_TO_JAVA = new RuntimeMember(
+            JAVA_ADAPTER, "toJava", MethodTypeDesc.of(CD_Object, FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    /// The subscription of a handler to an event (milestone 6 design 9.3), on the subscriber of the event of the
+    /// unit's installation, a linkage entry, which retains the handler (F9) and returns the new subscription.
+    public static final RuntimeMember EVENT_SUBSCRIBER_SUBSCRIBE = new RuntimeMember(
+            EVENT_SUBSCRIBER, "subscribe", MethodTypeDesc.of(SUBSCRIPTION, FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    /// The cancellation of a subscription (milestone 6 design 9.3), which releases its handler (F9).
+    public static final RuntimeMember SUBSCRIPTION_CANCEL =
+            new RuntimeMember(SUBSCRIPTION, "cancel", MethodTypeDesc.of(CD_void), MemberKind.INSTANCE_METHOD);
+
+    /// The members of an event's registry that the event bridge unit's dispatch methods call (milestone 6
+    /// design 9.5): only the bridge unit may call them, not a module's code ([#findEventBridgeMember]).
+    public static final RuntimeMember EVENT_REGISTRY_SNAPSHOT = new RuntimeMember(
+            EVENT_REGISTRY, "snapshot", MethodTypeDesc.of(SUBSCRIPTION.arrayType()), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember EVENT_REGISTRY_SIZE = new RuntimeMember(
+            EVENT_REGISTRY, "size", MethodTypeDesc.of(CD_int, SUBSCRIPTION.arrayType()), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember EVENT_REGISTRY_ACTIVE_VALUE = new RuntimeMember(
+            EVENT_REGISTRY,
+            "activeValue",
+            MethodTypeDesc.of(FUNCTION_VALUE, SUBSCRIPTION.arrayType(), CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember EVENT_REGISTRY_ENTER = new RuntimeMember(
+            EVENT_REGISTRY, "enter", MethodTypeDesc.of(CD_int, FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember EVENT_REGISTRY_TRAPPED = new RuntimeMember(
+            EVENT_REGISTRY,
+            "trapped",
+            MethodTypeDesc.of(SCRIPT_TRAP, SCRIPT_TRAP, CD_int, SCRIPT_TRAP),
+            MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember EVENT_REGISTRY_LEAVE =
+            new RuntimeMember(EVENT_REGISTRY, "leave", MethodTypeDesc.of(CD_void, CD_int), MemberKind.INSTANCE_METHOD);
+
+    public static final RuntimeMember EVENT_REGISTRY_FINISH = new RuntimeMember(
+            EVENT_REGISTRY, "finish", MethodTypeDesc.of(CD_void, SCRIPT_TRAP), MemberKind.STATIC_METHOD);
+
+    private static final List<RuntimeMember> EVENT_BRIDGE_MEMBERS = List.of(
+            EVENT_REGISTRY_SNAPSHOT,
+            EVENT_REGISTRY_SIZE,
+            EVENT_REGISTRY_ACTIVE_VALUE,
+            EVENT_REGISTRY_ENTER,
+            EVENT_REGISTRY_TRAPPED,
+            EVENT_REGISTRY_LEAVE,
+            EVENT_REGISTRY_FINISH);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -655,6 +824,14 @@ public final class CompilerRuntime {
                             COLUMN_STORAGE_REMOVE_LAST,
                             COLUMN_STORAGE_CLEAR,
                             COLUMN_STORAGE_FILL,
+                            COLUMN_STORAGE_CHECK_UNPINNED,
+                            COLUMN_STORAGE_MARK_FOR_REMOVAL,
+                            COLUMN_STORAGE_REMOVE_MARKED,
+                            COLUMN_STORAGE_SET_INT_KEY,
+                            COLUMN_STORAGE_SET_FLOAT_KEY,
+                            COLUMN_STORAGE_SET_REFERENCE_KEY,
+                            COLUMN_STORAGE_SORT_BY_KEYS,
+                            COLUMN_STORAGE_SORT_ELEMENTS,
                             COLUMN_STORAGE_RETAIN,
                             COLUMN_STORAGE_RELEASE,
                             COLUMN_STORAGE_REQUIRE_REPLACEABLE,
@@ -694,7 +871,27 @@ public final class CompilerRuntime {
                             BORROW_CHECKS_READ_MAP,
                             BORROW_CHECKS_CHECK_MAP,
                             BORROW_CHECKS_HELD_MAP,
-                            BORROW_CHECKS_CHANGED_MAP),
+                            BORROW_CHECKS_CHANGED_MAP,
+                            FUNCTION_SLOT_NEW_VALUE,
+                            FUNCTION_VALUE_TARGET,
+                            FUNCTION_VALUE_INT_CAPTURE,
+                            FUNCTION_VALUE_FLOAT_CAPTURE,
+                            FUNCTION_VALUE_REFERENCE_CAPTURE,
+                            FUNCTION_VALUE_INIT_INT,
+                            FUNCTION_VALUE_INIT_FLOAT,
+                            FUNCTION_VALUE_INIT_REFERENCE,
+                            FUNCTION_VALUE_RETAIN,
+                            FUNCTION_VALUE_RELEASE,
+                            PIN_STACK_PROTECT_FUNCTION,
+                            PIN_STACK_PUSH_SCOPED,
+                            BORROW_CHECKS_READ_FUNCTION,
+                            BORROW_CHECKS_CHECK_FUNCTION,
+                            BORROW_CHECKS_HELD_FUNCTION,
+                            BORROW_CHECKS_RECORD_CAPTURES,
+                            BORROW_CHECKS_CHECK_CAPTURE,
+                            JAVA_ADAPTER_TO_JAVA,
+                            EVENT_SUBSCRIBER_SUBSCRIBE,
+                            SUBSCRIPTION_CANCEL),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -739,6 +936,23 @@ public final class CompilerRuntime {
             BORROW_CHECKS_CHANGED,
             BORROW_CHECKS_CHANGED_MAP);
 
+    /// Each member that has a counterpart for function values, followed by that counterpart ([#forStorage]):
+    /// the counting, the protection and the borrow checks, all a function value needs, since it is never
+    /// changed, pinned or replaced (milestone 6 design F2).
+    private static final List<RuntimeMember> FUNCTION_COUNTERPARTS = List.of(
+            COLUMN_STORAGE_RETAIN,
+            FUNCTION_VALUE_RETAIN,
+            COLUMN_STORAGE_RELEASE,
+            FUNCTION_VALUE_RELEASE,
+            PIN_STACK_PROTECT,
+            PIN_STACK_PROTECT_FUNCTION,
+            BORROW_CHECKS_READ,
+            BORROW_CHECKS_READ_FUNCTION,
+            BORROW_CHECKS_CHECK,
+            BORROW_CHECKS_CHECK_FUNCTION,
+            BORROW_CHECKS_HELD,
+            BORROW_CHECKS_HELD_FUNCTION);
+
     /// Classes generated code may use as types: in class entries and in any descriptor.
     private static final List<Class<?>> OPERAND_CLASSES = List.of(
             Object.class,
@@ -769,7 +983,14 @@ public final class CompilerRuntime {
             ColumnStorage.class,
             MapStorage.class,
             PinStack.class,
-            BorrowChecks.class);
+            BorrowChecks.class,
+            FunctionValue.class,
+            FunctionSlot.class,
+            JavaAdapter.class,
+            EventRegistry.class,
+            EventSubscriber.class,
+            Subscription.class,
+            MethodHandle.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
@@ -811,6 +1032,12 @@ public final class CompilerRuntime {
         return new RuntimeMember(MAP_STORAGE, name, MethodTypeDesc.of(result, parameters), MemberKind.INSTANCE_METHOD);
     }
 
+    /// Returns the `FunctionValue` instance method `name`, of this result and these parameter types.
+    private static RuntimeMember functionValueMethod(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(
+                FUNCTION_VALUE, name, MethodTypeDesc.of(result, parameters), MemberKind.INSTANCE_METHOD);
+    }
+
     /// Returns the `JavaConversions` method `name`, of this result and parameter type.
     private static RuntimeMember javaConversion(String name, ClassDesc result, ClassDesc parameter) {
         return new RuntimeMember(
@@ -827,25 +1054,48 @@ public final class CompilerRuntime {
         return new RuntimeMember(cell, "set", MethodTypeDesc.of(CD_void, valueType), MemberKind.INSTANCE_METHOD);
     }
 
-    /// Returns the member that does for a storage of class `storageClass` what `member`, a member taking or returning
-    /// a `ColumnStorage`, does for arrays and lists: `member` itself for `ColumnStorage`, its counterpart for
-    /// `MapStorage` (the storage's creation, length, column accessors, detach, `clear`, counting, replacement
-    /// check, pin, protection and borrow checks).
+    /// Returns the member that does for a counted object of class `countedClass` what `member`, a member taking
+    /// or returning a `ColumnStorage`, does for arrays and lists: `member` itself for `ColumnStorage`, its
+    /// counterpart for `MapStorage` (the storage's creation, length, column accessors, detach, `clear`,
+    /// counting, replacement check, pin, protection and borrow checks) or for `FunctionValue` (counting,
+    /// protection and borrow checks).
     ///
-    /// @throws IllegalArgumentException if `storageClass` is neither storage class, or `member` has no counterpart
-    public static RuntimeMember forStorage(RuntimeMember member, ClassDesc storageClass) {
-        if (storageClass.equals(COLUMN_STORAGE)) {
+    /// @throws IllegalArgumentException if `countedClass` is no counted class, or `member` has no counterpart
+    public static RuntimeMember forStorage(RuntimeMember member, ClassDesc countedClass) {
+        if (countedClass.equals(COLUMN_STORAGE)) {
             return member;
         }
-        if (!storageClass.equals(MAP_STORAGE)) {
-            throw new IllegalArgumentException("not a storage class: " + storageClass.displayName());
+        List<RuntimeMember> counterparts;
+        if (countedClass.equals(MAP_STORAGE)) {
+            counterparts = MAP_COUNTERPARTS;
+        } else if (countedClass.equals(FUNCTION_VALUE)) {
+            counterparts = FUNCTION_COUNTERPARTS;
+        } else {
+            throw new IllegalArgumentException("not a counted class: " + countedClass.displayName());
         }
-        for (var index = 0; index < MAP_COUNTERPARTS.size(); index += 2) {
-            if (MAP_COUNTERPARTS.get(index).equals(member)) {
-                return MAP_COUNTERPARTS.get(index + 1);
+        for (var index = 0; index < counterparts.size(); index += 2) {
+            if (counterparts.get(index).equals(member)) {
+                return counterparts.get(index + 1);
             }
         }
-        throw new IllegalArgumentException("no map counterpart of " + member.name());
+        throw new IllegalArgumentException("no counterpart of " + member.name() + " for " + countedClass.displayName());
+    }
+
+    /// Returns whether a call of `owner`.`name` with the descriptor `type` is a call through a function value
+    /// (milestone 6 design 2.3, 12): `MethodHandle.invokeExact` whose first parameter is a `FunctionValue`. The
+    /// handle comes from [FunctionValue#target()], the only way generated code obtains one, and a slot's target
+    /// always takes its function value first, so no other handle can be invoked.
+    public static boolean isFunctionValueCall(ClassDesc owner, String name, MethodTypeDesc type) {
+        return owner.equals(CD_MethodHandle)
+                && name.equals(INVOKE_EXACT)
+                && type.parameterCount() > 0
+                && type.parameterType(0).equals(FUNCTION_VALUE);
+    }
+
+    /// Returns whether `callName`, the name of an `invokedynamic` of generated code, is that of a call of a
+    /// function of another module through its script call site.
+    public static boolean isScriptCall(String callName) {
+        return callName.startsWith(SCRIPT_CALL_PREFIX);
     }
 
     /// Returns every listed member.
@@ -866,6 +1116,20 @@ public final class CompilerRuntime {
                 .findFirst();
     }
 
+    /// Returns the members only the event bridge unit may call (milestone 6 design 9.5, 12).
+    public static List<RuntimeMember> eventBridgeMembers() {
+        return EVENT_BRIDGE_MEMBERS;
+    }
+
+    /// Returns the member only the event bridge unit may call with this owner, name and descriptor, if there is
+    /// one.
+    public static Optional<RuntimeMember> findEventBridgeMember(ClassDesc owner, String name, MethodTypeDesc type) {
+        return EVENT_BRIDGE_MEMBERS.stream()
+                .filter(member -> member.owner().equals(owner) && member.name().equals(name))
+                .filter(member -> member.type().descriptorString().equals(type.descriptorString()))
+                .findFirst();
+    }
+
     /// Returns the classes a script class loader may resolve, by binary name: the operand, bootstrap-only and
     /// verifier-only classes.
     public static Map<String, Class<?>> loadableClasses() {
@@ -873,7 +1137,8 @@ public final class CompilerRuntime {
     }
 
     /// Returns the classes generated code may use as types, in class entries and in any descriptor: [Object],
-    /// [String], [Exception] (the catch type of the handlers of Java calls) and the runtime support classes.
+    /// [String], [Exception] (the catch type of the handlers of Java calls), [MethodHandle] (the target of a
+    /// function value, which only [#isFunctionValueCall] may invoke) and the runtime support classes.
     public static List<Class<?>> operandClasses() {
         return OPERAND_CLASSES;
     }

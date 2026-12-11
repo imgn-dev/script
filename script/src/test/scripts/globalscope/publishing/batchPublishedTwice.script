@@ -1,0 +1,11 @@
+// setup: load together
+// Two sources of a batch that publish the same path conflict, each naming the other.
+// module: waves
+export global fn spawnWave(size: i32) -> i32 { // expect error E0306: 'spawnWave' is already defined in the global scope by module 'mod2'; a module cannot replace another's definition unless the host permits it
+    return size;
+}
+
+// module: mod2
+export global fn spawnWave(size: i32) -> i32 { // expect error E0306: 'spawnWave' is already defined in the global scope by module 'waves'; a module cannot replace another's definition unless the host permits it
+    return size * 2;
+}

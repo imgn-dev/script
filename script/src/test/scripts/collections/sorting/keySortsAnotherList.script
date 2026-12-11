@@ -1,0 +1,11 @@
+// A key function that sorts another list: each sort has its own keys.
+// setup: function check as invariants.check
+var first = [3, 1, 2];
+var second = [9, 7, 8];
+first.sortBy(fn(x) => {
+    second.sortBy(fn(y) => 0 - y);
+    x
+});
+print("${first[0]}${first[1]}${first[2]}"); // expect: 123
+print("${second[0]}${second[1]}${second[2]}"); // expect: 987
+invariants.check();

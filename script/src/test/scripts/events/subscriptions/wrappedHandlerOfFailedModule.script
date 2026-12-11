@@ -1,0 +1,24 @@
+// A module that subscribes a lambda of its own wrapping a function it was given keeps that entry when the module
+// that gave the function fails: the entry's handler is its own, and each later raise traps in it with 'function
+// unavailable', which the listener receives while the other handlers run.
+// setup: event traps continue
+// module: registry
+export fn register(f: fn(Creature, i32)) {
+    events.entityHit.subscribe(fn(target, damage) => f(target, damage));
+}
+on entityHit(target, damage) { print("registry declared ${damage}"); }
+// module: failing
+import registry;
+registry.register(fn(target, damage) => print("failing ${damage}"));
+let broken = 1 / 0; // expect install trap: integer division by zero
+// module: last
+on entityHit(target, damage) { print("last ${damage}"); }
+// snippet: void
+events.entityHit.raise(new Creature("orc"), 2);
+// expect: registry declared 2
+// expect: event entityHit: function unavailable (module registry, line 7)
+// expect: last 2
+events.entityHit.raise(new Creature("orc"), 3);
+// expect: registry declared 3
+// expect: event entityHit: function unavailable (module registry, line 7)
+// expect: last 3

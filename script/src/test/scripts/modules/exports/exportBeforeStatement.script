@@ -1,0 +1,2 @@
+// Only declarations can be exported; the statement after the 'export' is checked as without it.
+export print("x"); // expect error E0108: only declarations of functions, types, constants and variables can be exported

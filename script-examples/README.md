@@ -164,6 +164,44 @@ while it keeps its own data in lists and a map, which are values.
 [`transcript.txt`](src/test/resources/be/imgn/script/examples/particles/transcript.txt), and checks that a script
 cannot assign the host array itself.
 
+## The events example
+
+Four monsters fight in a dungeon. The host deals the blows and announces what happens as **events**; three script
+modules follow the fight, each on its own, and share their rules through imports.
+
+- [`EventsExample`](src/main/java/be/imgn/script/examples/events/EventsExample.java) is the host. Its engine
+  **declares the events** `entityHit(Monster, i32)` and `entityDied(Monster)`
+  (`Engine.Builder.declareEvent`), after the classes they carry:
+  [`Monster`](src/main/java/be/imgn/script/examples/events/Monster.java), whose damage only the host deals, the
+  host's clock [`Timer`](src/main/java/be/imgn/script/examples/events/Timer.java), which the VM defines as the
+  read-only global `timer`, and the interface [`Alarm`](src/main/java/be/imgn/script/examples/events/Alarm.java), so
+  that a script function converts to it.
+  - It **loads the modules together** with `vm.loadAll`, listed as `loot`, `achievements`, `combat`: the VM installs
+    each module after the ones it imports, so `combat` comes first whatever the order of the list.
+  - Each turn, it computes a blow's damage with the exported `combat.damage`, called through an
+    `IntBinaryOperator` from `vm.function`, then **raises the events** through
+    [`EntityHit`](src/main/java/be/imgn/script/examples/events/EntityHit.java) and
+    [`EntityDied`](src/main/java/be/imgn/script/examples/events/EntityDied.java), implementations that `vm.event`
+    returns, and advances its clock, which rings the alarms that are due.
+- [`combat.script`](src/main/resources/events/combat.script) **exports** the damage rules (`damage`, `isCritical`,
+  the constant `CRITICAL_ROLL`) and the struct `Drop`, which the other modules import.
+- [`achievements.script`](src/main/resources/events/achievements.script) imports `combat` and handles both events
+  with **declared handlers** (`on entityHit(monster: Monster, damage: i32) { ... }`). It also **subscribes** a
+  lambda that captures the name of the monster it hunts (`events.entityDied.subscribe(fn(monster) { ... })`) and
+  keeps the `Subscription` in a module variable of type `Option<Subscription>`; when that monster dies, the lambda
+  cancels its own subscription, and later deaths no longer reach it.
+- [`loot.script`](src/main/resources/events/loot.script) imports `combat` and adds a `combat.Drop` for each monster
+  that dies. It **passes callbacks to the host's timer**: a named function, `decay`, that sets the next alarm itself
+  each turn, and, for each drop, a lambda that captures the drop; the host keeps a frozen copy of each, with the
+  values it captured. `decay` removes the expired drops with `removeWhere`, and `report` lists the others with
+  `sortBy`, cheapest first.
+
+The VM runs the handlers of an event in the order the modules were installed, and each module's handlers in their
+order, so `loot` reacts to a death before `achievements`, whose declared handler runs before the subscribed lambda.
+
+`EventsExampleTest` runs the example and compares the story with
+[`transcript.txt`](src/test/resources/be/imgn/script/examples/events/transcript.txt).
+
 ## Running an example
 
 From the repository's root:
@@ -176,8 +214,8 @@ java -cp script/target/classes:script-examples/target/classes be.imgn.script.exa
 The argument is the seed of the VM's random generator (42 without one): with the seed 1, Brom fails the persuasion
 check and the elder pays no bonus.
 
-The guards, turrets and particles examples need JSpecify at run time (see the guards example), here from the local
-Maven repository:
+The guards, turrets, particles and events examples need JSpecify at run time (see the guards example), here from the
+local Maven repository:
 
 ```
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
@@ -186,4 +224,6 @@ java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/reposito
     be.imgn.script.examples.turrets.TurretsExample
 java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
     be.imgn.script.examples.particles.ParticlesExample
+java -cp script/target/classes:script-examples/target/classes:$HOME/.m2/repository/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar \
+    be.imgn.script.examples.events.EventsExample
 ```

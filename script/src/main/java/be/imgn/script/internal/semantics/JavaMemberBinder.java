@@ -217,7 +217,7 @@ final class JavaMemberBinder {
         if (field.writability() == JavaField.Writability.FINAL) {
             context.reportNotAssignable(access.span(), name, "final");
         } else {
-            context.report(DiagnosticCode.READ_ONLY_ASSIGNED, access.span(), name);
+            context.reportReadOnly(access.span(), name);
         }
         return null;
     }

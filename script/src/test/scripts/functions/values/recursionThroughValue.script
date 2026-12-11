@@ -1,0 +1,12 @@
+// Recursion through a function value ends with the call depth trap.
+fn stop(n: i32) -> i32 {
+    return n;
+}
+var again: fn(i32) -> i32 = stop;
+fn descend(n: i32) -> i32 {
+    return again(n + 1); // expect trap: call depth exceeded
+}
+{
+    again = descend;
+    print(descend(0));
+}

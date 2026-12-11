@@ -23,6 +23,7 @@ final class EmissionContext {
     private static final int NO_LINE = -1;
 
     private final CodeBuilder code;
+    private final String moduleName;
     private final SourceText source;
     private final ClassDesc moduleClass;
     private final LocalSlots slots;
@@ -36,25 +37,26 @@ final class EmissionContext {
     private final Map<LocalVariable, Map<BoundExpression.ColumnAccess, Integer>> hoistedColumns = new HashMap<>();
     private int currentLine = NO_LINE;
 
-    EmissionContext(
-            CodeBuilder code,
-            SourceText source,
-            ClassDesc moduleClass,
-            LinkageTable linkage,
-            MethodDescriptors descriptors,
-            CollectionHelpers collectionHelpers,
-            int firstFreeSlot) {
+    /// Creates the context of a method of the class `shared` describes, whose code `code` builds and whose first
+    /// free local slot is `firstFreeSlot`.
+    EmissionContext(CodeBuilder code, ClassContext shared, int firstFreeSlot) {
         this.code = code;
-        this.source = source;
-        this.moduleClass = moduleClass;
+        this.moduleName = shared.moduleName();
+        this.source = shared.source();
+        this.moduleClass = shared.moduleClass();
         this.slots = new LocalSlots(code, firstFreeSlot);
-        this.linkage = linkage;
-        this.descriptors = descriptors;
-        this.collectionHelpers = collectionHelpers;
+        this.linkage = shared.linkage();
+        this.descriptors = shared.descriptors();
+        this.collectionHelpers = shared.collectionHelpers();
     }
 
     CodeBuilder code() {
         return code;
+    }
+
+    /// Returns the name of the module being generated, which the identities of its lambdas name.
+    String moduleName() {
+        return moduleName;
     }
 
     /// Returns the class being generated, which declares the module's functions.

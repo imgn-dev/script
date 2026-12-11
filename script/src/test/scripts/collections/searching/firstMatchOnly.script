@@ -1,0 +1,14 @@
+// A search stops at its first match: the predicate is not called for the elements after it.
+var calls = 0;
+let values = [4, 7, 9, 7];
+print(match values.indexWhere(fn(v) => {
+    calls += 1;
+    v == 7
+}) { Some(i) => i, None => -1 }); // expect: 1
+print(calls); // expect: 2
+calls = 0;
+print(values.any(fn(v) => {
+    calls += 1;
+    v > 100
+})); // expect: false
+print(calls); // expect: 4

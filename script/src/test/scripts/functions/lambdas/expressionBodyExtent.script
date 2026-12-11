@@ -1,0 +1,9 @@
+// An expression body extends as far to the right as possible, like a `match` arm's (milestone 6 design 1.2 rule
+// 3): `fn(x: i32) => x == 1 || x == 2` is one lambda.
+{
+    let oneOrTwo = fn(x: i32) => x == 1 || x == 2;
+    print(oneOrTwo(2)); // expect: true
+    print(oneOrTwo(3)); // expect: false
+    let nested = fn(x: i32) => fn(y: i32) => x + y;
+    print(nested(1)(2)); // expect: 3
+}

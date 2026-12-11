@@ -1,0 +1,11 @@
+// A handler whose scoped call traps: the trap leaves through the dispatcher, which unwinds the lambda's arena entry
+// with the pin stack (the state after it is EventsTest's).
+fn apply(f: fn(i32) -> i32, x: i32) -> i32 {
+    return f(x);
+}
+on tick(dt) {
+    let items = [1, 2];
+    print(apply(fn(x) => x / (i32(dt) - 1) + items.length, 1)); // expect trap: integer division by zero
+}
+// snippet: void
+events.tick.raise(1.0);

@@ -1,0 +1,7 @@
+// A module the host permits must replace a function with one of the same signature.
+// setup: function rollDie as roll
+// setup: permit replacement roll by loadedDice
+// module: loadedDice
+export global fn roll(sides: i32) -> f32 { // expect error E0306: 'roll' can be replaced only by a function of type 'fn(i32) -> i32'
+    return 6.0;
+}

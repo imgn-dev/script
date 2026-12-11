@@ -173,6 +173,165 @@ final class Columns {
         }
     }
 
+    /// Exchanges entries `first` and `second` of every column: the compaction of `removeWhere` (milestone 6 design
+    /// 4.2), which moves each kept element down over a removed one and the removed one up, so that the counted
+    /// objects of the removed elements stay in the columns, counted, until they are released.
+    void swapEntries(int first, int second) {
+        for (var column : tags) {
+            var held = column[first];
+            column[first] = column[second];
+            column[second] = held;
+        }
+        for (var column : bools) {
+            var held = column[first];
+            column[first] = column[second];
+            column[second] = held;
+        }
+        for (var column : ints) {
+            var held = column[first];
+            column[first] = column[second];
+            column[second] = held;
+        }
+        for (var column : floats) {
+            var held = column[first];
+            column[first] = column[second];
+            column[second] = held;
+        }
+        for (var column : references) {
+            var held = column[first];
+            column[first] = column[second];
+            column[second] = held;
+        }
+    }
+
+    /// Permutes entries `0` to `length - 1` of every column in place (milestone 6 design 4.2): entry `i` receives
+    /// what entry `order[i]` held. Each column follows the permutation's cycles, with one entry held aside per
+    /// cycle; the entries of `order` are marked as visited by complementing them, and restored after each column.
+    void permute(int[] order, int length) {
+        for (var column : tags) {
+            permuteTags(column, order, length);
+        }
+        for (var column : bools) {
+            permuteBools(column, order, length);
+        }
+        for (var column : ints) {
+            permuteInts(column, order, length);
+        }
+        for (var column : floats) {
+            permuteFloats(column, order, length);
+        }
+        for (var column : references) {
+            permuteReferences(column, order, length);
+        }
+    }
+
+    private static void permuteTags(byte[] column, int[] order, int length) {
+        for (var start = 0; start < length; start++) {
+            if (order[start] < 0) {
+                continue;
+            }
+            var held = column[start];
+            var current = start;
+            var next = order[current];
+            while (next != start) {
+                column[current] = column[next];
+                order[current] = ~next;
+                current = next;
+                next = order[current];
+            }
+            column[current] = held;
+            order[current] = ~next;
+        }
+        restore(order, length);
+    }
+
+    private static void permuteBools(boolean[] column, int[] order, int length) {
+        for (var start = 0; start < length; start++) {
+            if (order[start] < 0) {
+                continue;
+            }
+            var held = column[start];
+            var current = start;
+            var next = order[current];
+            while (next != start) {
+                column[current] = column[next];
+                order[current] = ~next;
+                current = next;
+                next = order[current];
+            }
+            column[current] = held;
+            order[current] = ~next;
+        }
+        restore(order, length);
+    }
+
+    private static void permuteInts(int[] column, int[] order, int length) {
+        for (var start = 0; start < length; start++) {
+            if (order[start] < 0) {
+                continue;
+            }
+            var held = column[start];
+            var current = start;
+            var next = order[current];
+            while (next != start) {
+                column[current] = column[next];
+                order[current] = ~next;
+                current = next;
+                next = order[current];
+            }
+            column[current] = held;
+            order[current] = ~next;
+        }
+        restore(order, length);
+    }
+
+    private static void permuteFloats(float[] column, int[] order, int length) {
+        for (var start = 0; start < length; start++) {
+            if (order[start] < 0) {
+                continue;
+            }
+            var held = column[start];
+            var current = start;
+            var next = order[current];
+            while (next != start) {
+                column[current] = column[next];
+                order[current] = ~next;
+                current = next;
+                next = order[current];
+            }
+            column[current] = held;
+            order[current] = ~next;
+        }
+        restore(order, length);
+    }
+
+    private static void permuteReferences(@Nullable Object[] column, int[] order, int length) {
+        for (var start = 0; start < length; start++) {
+            if (order[start] < 0) {
+                continue;
+            }
+            var held = column[start];
+            var current = start;
+            var next = order[current];
+            while (next != start) {
+                column[current] = column[next];
+                order[current] = ~next;
+                current = next;
+                next = order[current];
+            }
+            column[current] = held;
+            order[current] = ~next;
+        }
+        restore(order, length);
+    }
+
+    /// Restores the entries of `order` that a permutation of one column complemented to mark them visited.
+    private static void restore(int[] order, int length) {
+        for (var index = 0; index < length; index++) {
+            order[index] = ~order[index];
+        }
+    }
+
     private static void shiftEach(Object[] columns, int from, int to, int count) {
         for (var column : columns) {
             System.arraycopy(column, from, column, to, count);

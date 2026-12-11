@@ -1,0 +1,9 @@
+// Nothing after 'events' is a value: an event, the namespace, or an event's 'raise'.
+{
+    let e = events.entityHit; // expect error E0231: 'events.entityHit' is an event, not a value
+    let n = events; // expect error E0231: 'events' is a namespace, not a value
+    let r = events.tick.raise; // expect error E0231: 'events.tick.raise' is a method, not a value
+    events.tick(1.0); // expect error E0231: 'events.tick' is an event, not a value
+}
+// Nor can any of them be assigned.
+events.tick = 1; // expect error E0231: 'events.tick' is an event, not a value

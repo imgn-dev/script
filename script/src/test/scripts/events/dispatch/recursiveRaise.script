@@ -1,0 +1,6 @@
+// A handler that raises its own event recurses until the call depth is exceeded.
+on tick(dt) {
+    events.tick.raise(dt + 1.0); // expect trap: call depth exceeded
+}
+// snippet: void
+events.tick.raise(0.0);

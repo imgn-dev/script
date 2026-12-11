@@ -1,0 +1,6 @@
+// Recursion through a lambda stored in a module variable runs until the call depth is exceeded.
+var countdown: fn(i32) -> i32 = fn(n: i32) => n;
+countdown = fn(n: i32) -> i32 {
+    return countdown(n + 1); // expect trap: call depth exceeded
+};
+print(countdown(0));

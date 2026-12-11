@@ -6,6 +6,7 @@ import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BuiltinFunction;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
 import java.lang.constant.ConstantDescs;
 import java.util.List;
 
@@ -69,7 +70,7 @@ final class ExpressionEmitter {
                     BoundExpression.HostArrayRead _ -> variableEmitter.emitVariableRead(expression);
             case BoundExpression.JavaFieldRead read -> javaEmitter.emitFieldRead(read);
             case BoundExpression.Lowered lowered -> emitLowered(lowered);
-            case BoundExpression.Compound _, BoundExpression.CollectionExpression _ ->
+            case BoundExpression.Compound _, BoundExpression.CollectionExpression _, BoundExpression.Lambda _ ->
                 throw new IllegalStateException(
                         "code generation reached an expression lowering removes: " + expression);
             case BoundExpression.ErrorExpression error ->
@@ -90,6 +91,8 @@ final class ExpressionEmitter {
             case BoundExpression.HelperCall call -> collectionEmitter.emitHelperCall(call);
             case BoundExpression.NewStorage storage -> collectionEmitter.emitNewStorage(storage);
             case BoundExpression.ColumnRead read -> collectionEmitter.emitColumnRead(read);
+            case BoundExpression.NewFunctionValue _, BoundExpression.CaptureRead _ ->
+                LambdaEmitter.emit(context, this, lowered);
         }
     }
 
@@ -99,6 +102,7 @@ final class ExpressionEmitter {
             case BoundExpression.Binary binary -> emitBinary(binary);
             case BoundExpression.Conversion conversion -> emitConversion(conversion);
             case BoundExpression.JavaWidening widening -> javaEmitter.emitWidening(widening);
+            case BoundExpression.JavaCallback callback -> javaEmitter.emitCallback(callback);
             case BoundExpression.Interpolation interpolation ->
                 throw new IllegalStateException("an interpolation is lowered before emission: " + interpolation);
         }
@@ -108,8 +112,10 @@ final class ExpressionEmitter {
         switch (invocation) {
             case BoundExpression.Print print -> printEmitter.emitPrint(print);
             case BoundExpression.Call call -> emitCall(call);
+            case BoundExpression.ValueCall call -> emitValueCall(call);
             case BoundExpression.BuiltinCall call -> emitBuiltinCall(call);
             case BoundExpression.HostFunctionCall call -> emitHostFunctionCall(call);
+            case BoundExpression.SubscriptionCall call -> emitSubscriptionCall(call);
             case BoundExpression.JavaNew construction -> javaEmitter.emitNew(construction);
             case BoundExpression.JavaCall call -> javaEmitter.emitCall(call);
             case BoundExpression.OperatorCall _, BoundExpression.UnaryOperatorCall _ ->
@@ -117,32 +123,98 @@ final class ExpressionEmitter {
         }
     }
 
-    /// Emits a call of a host function: the arguments, left to right, then an `invokedynamic` through the function's
-    /// call site, attributed to the line of the call so that a trap raised by the function reports it. The
-    /// instruction is named after the function's path, with each `.` replaced by `$` (plan amendment 1).
+    /// Emits a call of a host function: the arguments, left to right, then an `invokedynamic` through the
+    /// function's call site, attributed to the line of the call so that a trap raised by the function reports
+    /// it. The instruction is named after the function's path, with each `.` replaced by `$` (plan amendment
+    /// 1). A raise of an event is one through the VM's call site of the event (milestone 6 design 9.4), named
+    /// `events$` and the event's path.
     private void emitHostFunctionCall(BoundExpression.HostFunctionCall call) {
         for (var argument : call.arguments()) {
             emit(argument);
         }
         context.markLine(call.span());
-        var request = new LinkageRequest.GlobalFunction(call.path(), call.signature());
+        LinkageRequest request = call.isRaise()
+                ? new LinkageRequest.Event(call.eventPath(), call.signature())
+                : new LinkageRequest.GlobalFunction(call.path(), call.signature());
         RuntimeReferences.invokeHostFunction(
                 context, request, VariableEmitter.constantNameOf(call.path()), JvmTypes.methodTypeOf(call.signature()));
     }
 
-    /// Emits a call of a function of the module: the arguments, left to right, then a static call of its method,
-    /// attributed to the line of the call.
+    /// Emits a subscription or a cancellation (milestone 6 design 9.3), attributed to the line of the call: the
+    /// installation's subscriber of the event, then the handler, and its `subscribe`; or the subscription and its
+    /// `cancel`. Neither runs script code nor traps.
+    private void emitSubscriptionCall(BoundExpression.SubscriptionCall call) {
+        if (call.member() == BoundExpression.SubscriptionMember.SUBSCRIBE) {
+            RuntimeReferences.loadEventSubscriber(context, new LinkageRequest.EventSubscriber(call.eventPath()));
+        }
+        // Stack: [subscriber].
+        emit(call.operand());
+        // Stack: [subscriber,] handler or subscription.
+        context.markLine(call.span());
+        var member = call.member() == BoundExpression.SubscriptionMember.SUBSCRIBE
+                ? CompilerRuntime.EVENT_SUBSCRIBER_SUBSCRIBE
+                : CompilerRuntime.SUBSCRIPTION_CANCEL;
+        RuntimeReferences.invokeVirtual(context.code(), member);
+    }
+
+    /// Emits a call of a function: the arguments, left to right, then a static call of its method, or for a
+    /// function of another module an `invokedynamic` of its script call site, or for a function another module
+    /// published, one of the call site of its global path (milestone 6 design 7.2), attributed to the line of the
+    /// call.
     private void emitCall(BoundExpression.Call call) {
         for (var argument : call.arguments()) {
             emit(argument);
         }
         context.markLine(call.span());
         var function = call.function();
+        var path = function.globalPath();
+        if (path != null) {
+            var signature = new ScriptFunctionSignature(function.parameterTypes(), function.returnType());
+            RuntimeReferences.invokePublishedFunction(
+                    context,
+                    new LinkageRequest.GlobalFunction(path, signature),
+                    context.descriptors().of(function));
+            return;
+        }
+        var module = function.module();
+        if (module != null && !module.equals(context.moduleName())) {
+            // A function of another module: through its script call site, never by its class (milestone 6
+            // design 6.6).
+            var request = new LinkageRequest.ImportedFunction(
+                    module,
+                    FunctionEmitter.methodNameOf(function),
+                    context.descriptors().of(function));
+            RuntimeReferences.invokeScriptFunction(context, request);
+            return;
+        }
         context.code()
                 .invokestatic(
                         context.moduleClass(),
                         FunctionEmitter.methodNameOf(function),
                         context.descriptors().of(function));
+    }
+
+    /// Emits a call through a function value (milestone 6 design 2.3): the callee, whose target is read while
+    /// the value stays under it as the call's first argument, then the arguments, left to right, then
+    /// `invokeExact` of the target, attributed to the line of the call. A compound result's other scalars come
+    /// back through the return registers, read by the caller after the call, as for a call of a function of the
+    /// module.
+    private void emitValueCall(BoundExpression.ValueCall call) {
+        var code = context.code();
+        emit(call.callee());
+        // Stack: function value, function value.
+        code.dup();
+        RuntimeReferences.invokeVirtual(code, CompilerRuntime.FUNCTION_VALUE_TARGET);
+        // Stack: function value, method handle.
+        code.swap();
+        // Stack: method handle, function value.
+        for (var argument : call.arguments()) {
+            emit(argument);
+        }
+        context.markLine(call.span());
+        var type = context.descriptors().ofValueCall(call.functionType());
+        context.linkage().recordValueCall(type);
+        RuntimeReferences.invokeFunctionValue(code, type);
     }
 
     /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,

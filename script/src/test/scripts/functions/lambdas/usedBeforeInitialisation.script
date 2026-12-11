@@ -1,0 +1,12 @@
+// A function uses the module variables the lambdas written in it use, at any depth (milestone 6 design 1.4): `make`
+// reads nothing itself, but its lambda reads `items`, which is not yet initialised when top-level code calls it.
+fn make() -> fn() -> List<i32> {
+    return fn() => items;
+}
+fn nested() -> fn() -> fn() -> i32 {
+    return fn() => fn() => count;
+}
+let f = make(); // expect error E0239: 'items' is used before its initialiser runs (through the call of 'make')
+let g = nested(); // expect error E0239: 'count' is used before its initialiser runs (through the call of 'nested')
+var items: List<i32> = [1];
+var count = 2;

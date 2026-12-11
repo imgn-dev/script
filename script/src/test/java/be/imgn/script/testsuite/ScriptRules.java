@@ -21,6 +21,8 @@ final class ScriptRules {
             throw new TestScriptException("a test can expect at most one trap");
         }
         script.expectedTrap().ifPresent(trap -> validateTrap(script, trap));
+        validateInstallTraps(script);
+        validateLoadTogether(script);
         validateOutputBeforeErrors(script);
     }
 
@@ -35,6 +37,36 @@ final class ScriptRules {
         if (outputAfterTrap) {
             throw new TestScriptException(
                     "nothing can be printed after the expected trap on line " + trap.commentLine());
+        }
+    }
+
+    /// An install trap ends no run, so output may follow it, but the file's one `expect trap` comes after every install
+    /// trap, and compile errors stop the run before any installation (milestone 6 plan, refinement 3).
+    private static void validateInstallTraps(TestScript script) {
+        var installTraps = script.expectedInstallTraps();
+        if (installTraps.isEmpty()) {
+            return;
+        }
+        var expectsErrors = script.expectedDiagnostics().stream()
+                .anyMatch(diagnostic -> diagnostic.severity() == Diagnostic.Severity.ERROR);
+        if (expectsErrors) {
+            throw new TestScriptException("a test that expects compile errors cannot expect an install trap");
+        }
+        var trap = script.expectedTrap().orElse(null);
+        var last = installTraps.getLast();
+        if (trap != null && trap.commentLine() < last.commentLine()) {
+            throw new TestScriptException("line " + trap.commentLine() + ": the expected trap must come after "
+                    + "every expected install trap, the last on line " + last.commentLine());
+        }
+    }
+
+    /// A batch has at least two modules (milestone 6 design 13).
+    private static void validateLoadTogether(TestScript script) {
+        var modules = script.sections().stream()
+                .filter(TestScript.ModuleSection.class::isInstance)
+                .count();
+        if (script.loadTogether() && modules < 2) {
+            throw new TestScriptException("a file that loads its modules together needs at least two module sections");
         }
     }
 

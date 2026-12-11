@@ -46,7 +46,7 @@ final class Protections {
             case BoundExpression.ModuleVariableRead _,
                     BoundExpression.GlobalVariableRead _,
                     BoundExpression.HostArrayRead _ -> Source.SHARED;
-            case BoundExpression.EmptyCollection _ -> Source.STABLE;
+            case BoundExpression.EmptyCollection _, BoundExpression.FunctionConstant _ -> Source.STABLE;
             default -> Source.OWNED;
         };
     }
@@ -142,9 +142,10 @@ final class Protections {
     /// Returns whether `body`, the body of a loop, may have an effect on a place that is not one of its function's
     /// locals (milestone 4 design 7.5 rule 1): a call of any kind, which may run script code, a changing method, an
     /// interpolation or an equality that may call script code, a collection's text form whose elements have a
-    /// script `toString`, or a store into a module, global or Java variable or field, or into a field or an
-    /// element of one. A write through a `for var` alias, which changes an element of a collection, and a `for var`
-    /// loop over a place that is not a local, count too.
+    /// script `toString`, a collection member that takes a function, which may run script code (milestone 6 design
+    /// 4.2), or a store into a module, global or Java variable or field, or into a field or an element of one. A
+    /// write through a `for var` alias, which changes an element of a collection, and a `for var` loop over a
+    /// place that is not a local, count too.
     static boolean bodyHasEffect(BoundBlock body) {
         var finder = new EffectFinder();
         finder.walker.walk(new BoundStatement.BlockStatement(body));
@@ -232,7 +233,8 @@ final class Protections {
                         BoundExpression.Interpolation _,
                         BoundExpression.CompoundEquality _ -> true;
                 case BoundExpression.CollectionChange change ->
-                    changesShared(change.place().root());
+                    changesShared(change.place().root()) || change.member().takesFunction();
+                case BoundExpression.CollectionCall call -> call.member().takesFunction();
                 case BoundExpression.CollectionText text -> CollectionForms.textRunsScriptCode(text.collectionType());
                 default -> false;
             };

@@ -1,0 +1,23 @@
+// A module only reads the variables another module exports: assigning them, changing their collections in place
+// or their fields, and iterating them with 'for var' are E0240.
+// module: a
+export struct Slot { hp: i32 }
+export var count = 0;
+export var items: List<Slot> = [Slot { hp: 1 }];
+export var best = Slot { hp: 3 };
+
+// module: b
+import a;
+from a import count, items, best;
+
+a.count = 1; // expect error E0240: cannot assign to 'a.count' because it belongs to module 'a'
+count = 2; // expect error E0240: cannot assign to 'count' because it belongs to module 'a'
+count += 1; // expect error E0240: cannot assign to 'count' because it belongs to module 'a'
+a.items.add(a.Slot { hp: 2 }); // expect error E0240: cannot assign to 'a.items' because it belongs to module 'a'
+a.items[0].hp = 5; // expect error E0240: cannot assign to 'a.items[0].hp' because it belongs to module 'a'
+items[0] = a.Slot { hp: 4 }; // expect error E0240: cannot assign to 'items[0]' because it belongs to module 'a'
+a.best.hp = 4; // expect error E0240: cannot assign to 'a.best.hp' because it belongs to module 'a'
+best.hp = 4; // expect error E0240: cannot assign to 'best.hp' because it belongs to module 'a'
+for var slot in a.items { // expect error E0240: cannot assign to 'a.items' because it belongs to module 'a'
+    slot.hp = 0;
+}

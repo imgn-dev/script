@@ -15,17 +15,26 @@ import be.imgn.script.internal.lowering.Lowerer;
 import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.Checker;
+import be.imgn.script.internal.semantics.CompilingModule;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.LocalVariable;
+import be.imgn.script.internal.semantics.ModulePublications;
 import be.imgn.script.internal.syntax.Lexer;
 import be.imgn.script.internal.syntax.Parser;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.SourceText;
+import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.GlobalScope;
+import be.imgn.script.internal.vm.ModuleInterface;
+import be.imgn.script.internal.vm.Publication;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /// Runs the compiler stages on one module or snippet: lexer, parser, checker and, when there is no error, lowering
 /// and code generation.
@@ -45,6 +54,12 @@ public final class Compiler {
     /// Compiles `source` as the module `moduleName` with the settings `settings`, resolving global names against
     /// `globals`: a VM's live definitions on its own thread, or a snapshot of them on any thread (design 7).
     public static CompilationResult compile(
+            Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
+        // The types of other modules are named with their module in every diagnostic (milestone 6 design 6.2).
+        return CompilingModule.compile(moduleName, () -> compileModule(source, moduleName, globals, settings));
+    }
+
+    private static CompilationResult compileModule(
             Source source, String moduleName, GlobalScope globals, CompilerSettings settings) {
         var sourceText = new SourceText(source.name(), source.text());
         var diagnostics = new DiagnosticBag(sourceText);
@@ -67,7 +82,13 @@ public final class Compiler {
                 new UnitFacts(
                         boundModule.dependencies(),
                         exportedFunctionsOf(boundModule, structRecords),
-                        layoutsOf(boundModule)),
+                        layoutsOf(boundModule),
+                        interfaceOf(moduleName, boundModule),
+                        boundModule.imports(),
+                        boundModule.interfaceUses(),
+                        publicationsOf(boundModule.publications()),
+                        boundModule.publications().uses(),
+                        globals),
                 0);
     }
 
@@ -101,7 +122,16 @@ public final class Compiler {
                 source.name(),
                 diagnostics,
                 () -> SnippetClassEmitter.emit(loweredSnippet, globals.javaClasses()),
-                new UnitFacts(boundSnippet.dependencies(), List.of(), List.of()),
+                new UnitFacts(
+                        boundSnippet.dependencies(),
+                        List.of(),
+                        List.of(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        globals),
                 syntax.body().span().start());
     }
 
@@ -117,6 +147,30 @@ public final class Compiler {
                         function.symbol().returnType(),
                         HostBridges.typeWithoutRecord(function.symbol(), structRecords)))
                 .toList();
+    }
+
+    /// Returns the interface of `module`, the module `moduleName` checked: its exports with their fingerprints,
+    /// and the fingerprints of its publications (milestone 6 design 6.5, 7.2).
+    private static ModuleInterface interfaceOf(String moduleName, BoundModule module) {
+        return ModuleInterface.of(
+                moduleName,
+                module.exports(),
+                InterfaceFingerprints.of(moduleName, module.exports()),
+                InterfaceFingerprints.ofPublications(
+                        moduleName, module.publications().published()));
+    }
+
+    /// Returns what installation needs of the publications of a module (milestone 6 design 7.2, 7.3): each
+    /// path, in source order, with a function's method type and the signature of the function it replaces.
+    private static List<Publication> publicationsOf(ModulePublications publications) {
+        var result = new ArrayList<Publication>();
+        for (var symbol : publications.published()) {
+            var path = symbol.name();
+            var descriptor =
+                    symbol instanceof FunctionSymbol function ? ModuleClassEmitter.methodTypeOf(function) : null;
+            result.add(new Publication(path, descriptor, publications.replaced().get(path)));
+        }
+        return result;
     }
 
     /// Returns the layouts of the types `module` declares, in declaration order.
@@ -149,7 +203,13 @@ public final class Compiler {
                     emitted.linkage(),
                     facts.dependencies(),
                     facts.exportedFunctions(),
-                    facts.layouts());
+                    facts.layouts(),
+                    emitted.valueCallTypes(),
+                    facts.moduleInterface(),
+                    linkedModules(unitName, facts.imports(), emitted.linkage()),
+                    interfaceUses(facts.interfaceUses(), emitted.linkage(), facts.globals()),
+                    facts.publications(),
+                    facts.publicationUses());
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with
             // this exception, and a script must get a diagnostic, never a JVM error.
@@ -159,8 +219,74 @@ public final class Compiler {
         }
     }
 
-    /// What a compilation result records about a checked unit besides its classes: the global definitions it uses, and
-    /// for a module, its exported functions and the layouts of its types.
+    /// Returns the names of the modules a unit links, as [CompilationResult#linkedModules()] lists them: those
+    /// of `imports`, the modules it imports, then each other module one of `linkage` names.
+    private static List<String> linkedModules(
+            String unitName, List<ModuleInterface> imports, List<LinkageRequest> linkage) {
+        var modules = new LinkedHashSet<String>();
+        for (var imported : imports) {
+            modules.add(imported.moduleName());
+        }
+        for (var request : linkage) {
+            var module = switch (request) {
+                case LinkageRequest.ImportedFunction function -> function.module();
+                case LinkageRequest.ImportedVariable variable -> variable.module();
+                case LinkageRequest.FunctionConstant function -> function.module();
+                case LinkageRequest.LambdaConstant lambda -> lambda.identity().module();
+                default -> null;
+            };
+            if (module != null && !module.equals(unitName)) {
+                modules.add(module);
+            }
+        }
+        return List.copyOf(modules);
+    }
+
+    /// Returns the fingerprints of the definitions of other modules a unit uses, as
+    /// [CompilationResult#interfaceUses()] lists them: `namedUses`, the exports it names, then those that
+    /// `linkage` reaches without a name, each once: the methods and operators it calls. A variable it links is
+    /// always named. A function a folded constant holds needs no use of its own: the constant's fingerprint
+    /// names it by its identity and its type, which the exporting module, compiled against the same
+    /// definitions, resolved.
+    private static List<DefinitionFingerprint> interfaceUses(
+            List<DefinitionFingerprint> namedUses, List<LinkageRequest> linkage, GlobalScope globals) {
+        var uses = new LinkedHashMap<String, DefinitionFingerprint>();
+        for (var use : namedUses) {
+            uses.putIfAbsent(use.module() + "." + use.key(), use);
+        }
+        for (var request : linkage) {
+            if (request instanceof LinkageRequest.ImportedFunction function) {
+                var use = fingerprintIn(globals, function.module(), function.methodName());
+                uses.putIfAbsent(use.module() + "." + use.key(), use);
+            }
+        }
+        return List.copyOf(uses.values());
+    }
+
+    /// Returns the fingerprint of the definition `key` of the module `module`, whose interface `globals` holds,
+    /// since the unit was compiled against it.
+    private static DefinitionFingerprint fingerprintIn(GlobalScope globals, String module, String key) {
+        var moduleInterface = globals.moduleInterface(module);
+        var fingerprint = moduleInterface == null ? null : moduleInterface.fingerprint(key);
+        if (fingerprint == null) {
+            throw new IllegalStateException(
+                    "the unit links '" + module + "." + key + "', which its definitions do not export");
+        }
+        return fingerprint;
+    }
+
+    /// What a compilation result records about a checked unit besides its classes: the global definitions it
+    /// uses; for a module, its exported functions, the layouts of its types, its interface, the interfaces of
+    /// the modules it imports and the fingerprints of the exports of other modules it names; and the
+    /// definitions it was compiled against.
     private record UnitFacts(
-            List<Dependency> dependencies, List<ExportedFunction> exportedFunctions, List<LayoutDescription> layouts) {}
+            List<Dependency> dependencies,
+            List<ExportedFunction> exportedFunctions,
+            List<LayoutDescription> layouts,
+            @Nullable ModuleInterface moduleInterface,
+            List<ModuleInterface> imports,
+            List<DefinitionFingerprint> interfaceUses,
+            List<Publication> publications,
+            List<DefinitionFingerprint> publicationUses,
+            GlobalScope globals) {}
 }

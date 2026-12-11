@@ -97,5 +97,49 @@
   against the real code, at least it and at most 1.5 times it, and for every function of the script suite at least its
   real code) and `CompilerLimitsTest` (each kind at the limit), `RegisterDisciplineTest` (no release or unwinding
   between a register write and its reads), `LocalVariableTableTest` and `ScriptStacksTest` (helper frames left out).
-- **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4) and `ParticlesExampleTest` (M5) compare the
-  turrets and particles examples' output with their transcripts.
+- *(M6)* **Modules, function values and events in the suite.** `// module: name` lines split a file into module
+  sections, installed one by one in file order, or as one batch with `loadAll` under `// setup: load together`; `//
+  expect install trap: DESCRIPTION` expects the installation of its module section to trap at its line, after which
+  the file goes on with the next section, so that state after a failed installation is testable (`VmInvariants` runs
+  after it); `// setup: permit replacement PATH by MODULE` calls `vm.permitReplacement`; `// setup: event traps
+  continue` and `stop` set a listener of event handler traps that prints each and returns, or rethrows it. Every test
+  engine declares the events `entityHit(Creature, i32)`, `tick(f32)`, `named(string)` and `moved(Position)`, the
+  host functional interfaces of `be.imgn.script.CallbackFixtures` (`IntCheck`, `Callback`, `PositionVisitor`,
+  `PositionShift`, `Producer`), the JDK's `LongUnaryOperator` and `Predicate`, and the fixture classes `Creature` (a
+  class whose field holds a callback) and `Callbacks`, whose instances, defined with `// setup: object`, store a
+  callback per file rather than in a static field, since test classes run concurrently. The arena (5.2) of an engine
+  compiled with the borrow checker, every test engine's, takes a fresh object per push and poisons it at its pop, and
+  `VmInvariants` checks that no root reaches a scoped value and that the arena matches the pin stack; code compiled
+  with the checker also records the versions of the storages a lambda's value captures at its creation and checks them
+  at each read of a counted capture (`BorrowChecks.recordCaptures`, `checkCapture`), so a capture that changed under
+  its value fails at once.
+- *(M6)* **Java tests of function values, modules and events.** Five systematic tables, each generated over every
+  combination and run with `VmInvariants`, the borrow checker and class verification: `FunctionHolderCoverageTest`
+  (function scalars in every holder × every replacement form), `CalleeCoverageTest` (a call through a value read from
+  each kind of place × each effect that can replace it during the call: a later argument, the callee's body, a callback
+  from Java, a handler of a nested raise), `CaptureCoverageTest` (each capture source × each later change × the
+  lambda's form), `FunctionMemberCoverageTest` (the actions a function can take × the receiver's form × inlined or
+  not, for `removeWhere`, `sortBy`, `sortByDescending` and each search) and `ScopedValueCoverageTest` (a scoped value ×
+  each site that retains it, and every file of `functions/scoped/`, run with the checker on and off, the outputs
+  compared, so that real arena reuse is tested too). Tables 1 and 2 also run each row with a **mortal value injected
+  from Java** (a slot whose layout counts a captured list, stored into a module variable's cell through a test hook), so
+  a missing retain, release or protection shows as a wrong count even where scripts would only make immortal values.
+  `FunctionValueRandomTest` stores, calls, subscribes, cancels and releases lambdas capturing nested collections in
+  random steps and checks the recount after each. `FunctionIdentityTest` pins identities and the golden fingerprint;
+  `FunctionValueTest` and `FunctionValueBytecodeTest` the runtime class and the call's bytecode; `JavaCallbacksTest`
+  proxies, their cache, freezing (shared data frozen once), failed installations and the proxy that outlives an evicted
+  snippet; `ModulesTest`, `ModuleBatchesTest`, `InterfaceFingerprintTest`, `GlobalPublishingTest` and `EventsTest` the
+  public API of 5.8 and 5.12; `ParameterSlotLimitsTest` every parameter-slot limit (section 2) from the host and from
+  callbacks generated with the Class-File API. `NoAllocationTest` adds inlined, direct and scoped lambdas, calls through
+  values, `removeWhere`, `sortBy` and the searches at steady capacity, a cross-module call and a host raise to ten
+  handlers: no allocating instruction or call in their bytecode, and less than 1 KiB for 100,000 calls of each, while a
+  stored capturing lambda allocates what Java allocates for as many values of its layout; `SandboxAuditTest` the rules
+  of 5.4 for function values, adapter units and the event bridge unit; `WarmUpCoverageTest` a first call through a
+  value, a first raise, a first conversion and a first proxy call, each deep in a recursion. `ModuleSizeCheckTest`
+  weighs the boundary code of modules and events (cross-module calls and values, imported variables, path calls and
+  values, raises, subscriptions) at N and 2N repetitions, within 1.5 times the real code; conversions of functions to
+  Java interfaces it only checks for coverage, since their estimate is 1.6 to 2.7 times the real code: the generic
+  weight of a Java call (`JAVA_CALL_ALLOWANCE`), which covers the largest call and its handler, is about twice a small
+  call's real code.
+- **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4), `ParticlesExampleTest` (M5) and
+  `EventsExampleTest` (M6) compare the turrets, particles and events examples' output with their transcripts.

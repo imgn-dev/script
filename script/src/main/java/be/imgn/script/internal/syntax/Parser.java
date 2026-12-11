@@ -6,6 +6,7 @@ import be.imgn.script.internal.syntax.Expression.BlockExpression;
 import be.imgn.script.internal.syntax.Expression.ErrorExpression;
 import be.imgn.script.internal.syntax.Expression.IfArm;
 import be.imgn.script.internal.syntax.Expression.IfExpression;
+import be.imgn.script.internal.syntax.Expression.LambdaParameter;
 import be.imgn.script.internal.syntax.Expression.MatchArm;
 import be.imgn.script.internal.syntax.Expression.MatchExpression;
 import be.imgn.script.internal.syntax.Expression.NameExpression;
@@ -32,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -54,6 +56,9 @@ public final class Parser {
 
     /// How E0102 names what may follow `operator`.
     private static final String DEFINABLE_OPERATORS_DESCRIPTION = "'+', '-', '*', '/', '%' or '<'";
+
+    /// How many tokens `export global` takes (milestone 6 design 7.2), against 1 for `export`.
+    private static final int PUBLISHING_EXPORT_LENGTH = 2;
 
     private final SourceText source;
     private final TokenStream tokens;
@@ -80,9 +85,12 @@ public final class Parser {
 
     private ModuleSyntax parseModule() {
         var items = new ArrayList<TopLevelItem>();
+        // Whether an item other than an import was met, after which an import is misplaced (E0117).
+        var otherItemMet = false;
         while (!tokens.at(TokenKind.END_OF_FILE)) {
             var itemStart = tokens.position();
-            var item = parseTopLevelItem();
+            var item = parseTopLevelItem(otherItemMet);
+            otherItemMet |= !(item instanceof ImportDeclaration);
             if (tokens.abandoned()) {
                 tokens.skipAbandonedItem(itemStart);
                 // A function or type stays declared, so that its uses report nothing more.
@@ -131,35 +139,158 @@ public final class Parser {
         return new SnippetSyntax(source, new Block(statements, trailingExpression, span));
     }
 
-    /// Parses a function or type declaration, or a statement; returns `null` for an item dropped because of a
-    /// syntax error.
-    private @Nullable TopLevelItem parseTopLevelItem() {
-        if (startsFunction()) {
-            return parseFunction();
+    /// Parses an import, a function, type, constant or variable declaration, exported or not, an event handler,
+    /// or a statement; returns `null` for an item dropped because of a syntax error. An import is reported if
+    /// `afterOtherItems` (E0117) and kept, so that the names it binds report nothing more.
+    private @Nullable TopLevelItem parseTopLevelItem(boolean afterOtherItems) {
+        skipMisplacedExports();
+        if (startsImport()) {
+            return parseImportWithRecovery(afterOtherItems);
         }
-        if (startsTypeDeclaration(TokenKind.STRUCT_KEYWORD)) {
-            return parseStruct();
+        if (startsFunction() || tokens.at(TokenKind.ON_KEYWORD)) {
+            return startsFunction() ? parseFunction() : parseEventHandler();
         }
-        if (startsTypeDeclaration(TokenKind.ENUM_KEYWORD)) {
-            return parseEnum();
+        if (startsTypeDeclaration(TokenKind.STRUCT_KEYWORD) || startsTypeDeclaration(TokenKind.ENUM_KEYWORD)) {
+            return startsTypeDeclaration(TokenKind.STRUCT_KEYWORD) ? parseStruct() : parseEnum();
         }
-        return parseStatementWithRecovery(null);
+        // After an export, a constant or a variable follows: skipMisplacedExports left no other export.
+        return tokens.at(TokenKind.EXPORT_KEYWORD)
+                ? parseWithRecovery(this::parseExportedDeclaration)
+                : parseStatementWithRecovery(null);
+    }
+
+    /// Reports each `export` before something that cannot be exported (E0108, milestone 6 design 6.1), such as
+    /// a statement, and skips it: the item after it is parsed as if it were not there, since only the `export`
+    /// is wrong. `export global` is reported and skipped as a whole.
+    private void skipMisplacedExports() {
+        while (tokens.at(TokenKind.EXPORT_KEYWORD) && !startsExportableDeclaration()) {
+            var enclosingState = tokens.beginStatement();
+            try {
+                var global = tokens.peek(1).kind() == TokenKind.GLOBAL_KEYWORD;
+                var span = global
+                        ? tokens.current().span().to(tokens.peek(1).span())
+                        : tokens.current().span();
+                tokens.report(DiagnosticCode.ONLY_DECLARATIONS_EXPORTED, span);
+                tokens.advance();
+                if (global) {
+                    tokens.advance();
+                }
+            } finally {
+                tokens.endStatement(enclosingState);
+            }
+        }
+    }
+
+    /// Returns whether the current `export` or `export global` is followed by a declaration that can be exported:
+    /// `fn`, `struct`, `enum`, `const`, `let` or `var`, but not `let _`, which declares nothing.
+    private boolean startsExportableDeclaration() {
+        var length = exportLength();
+        return switch (tokens.peek(length).kind()) {
+            case FN_KEYWORD, STRUCT_KEYWORD, ENUM_KEYWORD, CONST_KEYWORD, VAR_KEYWORD -> true;
+            case LET_KEYWORD -> tokens.peek(length + 1).kind() != TokenKind.UNDERSCORE;
+            default -> false;
+        };
+    }
+
+    /// Parses an exported or published constant or module variable, `export const`, `export let`, `export var`,
+    /// or the same after `export global` (milestone 6 design 7.2), from its `export`.
+    private Statement parseExportedDeclaration() {
+        var published = exportLength() == PUBLISHING_EXPORT_LENGTH;
+        var export = tokens.advance();
+        if (published) {
+            tokens.advance();
+        }
+        return parseDeclaration(export, published);
+    }
+
+    /// Returns how many tokens the `export` or `export global` at the current token takes: 0 if there is none.
+    private int exportLength() {
+        if (!tokens.at(TokenKind.EXPORT_KEYWORD)) {
+            return 0;
+        }
+        return tokens.peek(1).kind() == TokenKind.GLOBAL_KEYWORD ? PUBLISHING_EXPORT_LENGTH : 1;
+    }
+
+    /// Returns whether the current token starts an import (milestone 6 design 6.2): `import` or `from`.
+    private boolean startsImport() {
+        return tokens.at(TokenKind.IMPORT_KEYWORD) || tokens.at(TokenKind.FROM_KEYWORD);
+    }
+
+    /// Parses an import with its own error state, skipping the rest of it after a syntax error; returns `null` for
+    /// an import dropped because of one. An import that parses is reported if `misplaced` (E0117): after another
+    /// item of a module, or in a block or a snippet.
+    private @Nullable ImportDeclaration parseImportWithRecovery(boolean misplaced) {
+        var enclosingState = tokens.beginStatement();
+        try {
+            var start = tokens.position();
+            var item = parseImport();
+            if (tokens.statementHasError()) {
+                if (!tokens.abandoned() && !endedStatement(start)) {
+                    tokens.skipToStatementEnd();
+                }
+                return null;
+            }
+            if (misplaced) {
+                tokens.report(DiagnosticCode.IMPORT_AFTER_OTHER_ITEMS, item.span());
+            }
+            return item;
+        } finally {
+            tokens.endStatement(enclosingState);
+        }
+    }
+
+    /// Parses `import m;`, `import m as n;` or `from m import a, b;` from its first keyword.
+    private ImportDeclaration parseImport() {
+        var keyword = tokens.advance();
+        var module = tokens.expect(TokenKind.IDENTIFIER);
+        if (keyword.kind() == TokenKind.FROM_KEYWORD) {
+            tokens.expect(TokenKind.IMPORT_KEYWORD);
+            var names = new ArrayList<ImportDeclaration.ImportedName>();
+            do {
+                if (!names.isEmpty()) {
+                    tokens.advance();
+                }
+                var name = tokens.expect(TokenKind.IDENTIFIER);
+                names.add(new ImportDeclaration.ImportedName(name.text(), name.span()));
+            } while (tokens.at(TokenKind.COMMA) && !tokens.statementHasError());
+            var end = expectStatementEnd();
+            return new ImportDeclaration.FromImport(
+                    module.text(), module.span(), names, keyword.span().to(end));
+        }
+        String alias = null;
+        SourceSpan aliasSpan = null;
+        if (tokens.at(TokenKind.AS_KEYWORD)) {
+            tokens.advance();
+            var aliasToken = tokens.expect(TokenKind.IDENTIFIER);
+            alias = aliasToken.text();
+            aliasSpan = aliasToken.span();
+        }
+        var end = expectStatementEnd();
+        return new ImportDeclaration.ModuleImport(
+                module.text(), module.span(), alias, aliasSpan, keyword.span().to(end));
     }
 
     /// Returns whether the current token starts a type declaration introduced by `keyword`: `keyword`, or `export`
-    /// then `keyword`.
+    /// or `export global` then `keyword`.
     private boolean startsTypeDeclaration(TokenKind keyword) {
         return tokens.at(keyword)
-                || (tokens.at(TokenKind.EXPORT_KEYWORD) && tokens.peek(1).kind() == keyword);
+                || (tokens.at(TokenKind.EXPORT_KEYWORD)
+                        && tokens.peek(exportLength()).kind() == keyword);
     }
 
-    /// Parses a struct declaration at the top level (milestone 4 design 1.1), with its own error state. `export`
-    /// before it is reported and ignored. A declaration whose body has a syntax error is kept, marked as
-    /// broken, with the fields parsed before the error; a declaration without a name is skipped and dropped.
+    /// Parses a struct declaration at the top level (milestone 4 design 1.1), exported or not, with its own
+    /// error state. A declaration whose body has a syntax error is kept, marked as broken, with the fields
+    /// parsed before the error; a declaration without a name is skipped and dropped.
     private @Nullable StructDeclaration parseStruct() {
         var enclosingState = tokens.beginStatement();
         try {
-            var keyword = parseTypeDeclarationStart();
+            var exportLength = exportLength();
+            var exported = exportLength > 0;
+            var published = exportLength == PUBLISHING_EXPORT_LENGTH;
+            var first = tokens.current();
+            for (var skipped = 0; skipped <= exportLength; skipped++) {
+                tokens.advance();
+            }
             var name = tokens.expect(TokenKind.IDENTIFIER);
             if (name.kind() != TokenKind.IDENTIFIER) {
                 tokens.skipBracedDeclaration();
@@ -174,13 +305,15 @@ public final class Parser {
                 tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "field");
             }
             return new StructDeclaration(
+                    exported,
+                    published,
                     name.text(),
                     name.span(),
                     fields,
                     methods,
                     operators,
                     broken,
-                    keyword.span().to(end));
+                    first.span().to(end));
         } finally {
             tokens.endStatement(enclosingState);
         }
@@ -191,7 +324,13 @@ public final class Parser {
     private @Nullable EnumDeclaration parseEnum() {
         var enclosingState = tokens.beginStatement();
         try {
-            var keyword = parseTypeDeclarationStart();
+            var exportLength = exportLength();
+            var exported = exportLength > 0;
+            var published = exportLength == PUBLISHING_EXPORT_LENGTH;
+            var first = tokens.current();
+            for (var skipped = 0; skipped <= exportLength; skipped++) {
+                tokens.advance();
+            }
             var name = tokens.expect(TokenKind.IDENTIFIER);
             if (name.kind() != TokenKind.IDENTIFIER) {
                 tokens.skipBracedDeclaration();
@@ -206,28 +345,18 @@ public final class Parser {
                 tokens.report(DiagnosticCode.TYPE_WITHOUT_MEMBERS, name.span(), name.text(), "variant");
             }
             return new EnumDeclaration(
+                    exported,
+                    published,
                     name.text(),
                     name.span(),
                     variants,
                     methods,
                     operators,
                     broken,
-                    keyword.span().to(end));
+                    first.span().to(end));
         } finally {
             tokens.endStatement(enclosingState);
         }
-    }
-
-    /// Reports and skips an `export` before a type declaration, and returns the declaration's keyword, which it
-    /// skips too.
-    private Token parseTypeDeclarationStart() {
-        if (tokens.at(TokenKind.EXPORT_KEYWORD)) {
-            tokens.report(
-                    DiagnosticCode.ONLY_FUNCTIONS_EXPORTED, tokens.advance().span());
-            // Only the 'export' is wrong: the rest of the declaration reports its own errors.
-            tokens.clearStatementError();
-        }
-        return tokens.advance();
     }
 
     /// Parses the body of a type declaration, `{ members fn method(self) { ... } operator +(...) -> T { ... } }`:
@@ -488,10 +617,56 @@ public final class Parser {
         return tokens.statementHasError() ? null : new FieldDeclaration(name.text(), name.span(), type, defaultValue);
     }
 
-    /// Returns whether the current token starts a function declaration: `fn`, or `export fn`.
+    /// Parses an event handler, `on path(parameters) { body }` (milestone 6 design 9.2), with its own error
+    /// state. A header with a syntax error after the path keeps the handler, marked as broken, as a function's
+    /// does; a handler without a path is dropped.
+    private @Nullable EventHandler parseEventHandler() {
+        var enclosingState = tokens.beginStatement();
+        try {
+            var keyword = tokens.advance();
+            var first = tokens.expect(TokenKind.IDENTIFIER);
+            if (first.kind() != TokenKind.IDENTIFIER) {
+                return null;
+            }
+            var path = new StringBuilder(first.text());
+            var pathSpan = first.span();
+            while (tokens.at(TokenKind.DOT) && !tokens.statementHasError()) {
+                tokens.advance();
+                var segment = tokens.expect(TokenKind.IDENTIFIER);
+                path.append('.').append(segment.text());
+                pathSpan = pathSpan.to(segment.span());
+            }
+            List<LambdaParameter> parameters = List.of();
+            if (!tokens.statementHasError()
+                    && tokens.expect(TokenKind.LEFT_PARENTHESIS).kind() == TokenKind.LEFT_PARENTHESIS) {
+                var parsed = expressions.parseLambdaParameters();
+                parameters = parsed == null ? List.of() : parsed;
+            }
+            var broken = tokens.statementHasError();
+            var body = parseBodyAfterHeader(broken);
+            return new EventHandler(
+                    path.toString(),
+                    pathSpan,
+                    parameters,
+                    body,
+                    broken,
+                    keyword.span().to(body.span()));
+        } finally {
+            tokens.endStatement(enclosingState);
+        }
+    }
+
+    /// Returns whether the current token starts a function declaration: `fn` not followed by `(`, which starts a
+    /// lambda, or `export fn` or `export global fn`.
     private boolean startsFunction() {
-        return tokens.at(TokenKind.FN_KEYWORD)
-                || (tokens.at(TokenKind.EXPORT_KEYWORD) && tokens.peek(1).kind() == TokenKind.FN_KEYWORD);
+        return (tokens.at(TokenKind.FN_KEYWORD) && !startsLambda())
+                || (tokens.at(TokenKind.EXPORT_KEYWORD)
+                        && tokens.peek(exportLength()).kind() == TokenKind.FN_KEYWORD);
+    }
+
+    /// Returns whether the current token is the `fn` of a lambda: `fn(` (milestone 6 design 1.2 rule 4).
+    boolean startsLambda() {
+        return tokens.at(TokenKind.FN_KEYWORD) && tokens.peek(1).kind() == TokenKind.LEFT_PARENTHESIS;
     }
 
     /// Parses a function declaration at the top level, with its own error state. A header with a syntax error after
@@ -501,11 +676,12 @@ public final class Parser {
         var enclosingState = tokens.beginStatement();
         try {
             var first = tokens.current();
-            var exported = tokens.at(TokenKind.EXPORT_KEYWORD);
-            if (exported) {
+            var exportLength = exportLength();
+            var exported = exportLength > 0;
+            var published = exportLength == PUBLISHING_EXPORT_LENGTH;
+            for (var skipped = 0; skipped <= exportLength; skipped++) {
                 tokens.advance();
             }
-            tokens.advance();
             var name = tokens.expect(TokenKind.IDENTIFIER);
             var parameters = name.kind() == TokenKind.IDENTIFIER ? parseParameters() : List.<Parameter>of();
             TypeSyntax returnType = null;
@@ -520,6 +696,7 @@ public final class Parser {
             }
             return new FunctionDeclaration(
                     exported,
+                    published,
                     name.text(),
                     name.span(),
                     parameters,
@@ -577,10 +754,17 @@ public final class Parser {
     ///     which an expression without `;` is the block's trailing expression rather than a statement missing its
     ///     `;`; `null` at the top level of a module
     private @Nullable Statement parseStatementWithRecovery(@Nullable TokenKind blockEnd) {
+        return parseWithRecovery(() -> parseStatement(blockEnd));
+    }
+
+    /// Parses a statement with `parser` and its own error state, recovering as
+    /// [#parseStatementWithRecovery(TokenKind)] does; returns `null` for a statement dropped because of a
+    /// syntax error.
+    private @Nullable Statement parseWithRecovery(Supplier<Statement> parser) {
         var enclosingState = tokens.beginStatement();
         try {
             var start = tokens.position();
-            var statement = parseStatement(blockEnd);
+            var statement = parser.get();
             var hasError = tokens.statementHasError();
             if (hasError && !tokens.abandoned() && !endedStatement(start)) {
                 tokens.skipToStatementEnd();
@@ -615,7 +799,7 @@ public final class Parser {
 
     private Statement parseStatement(@Nullable TokenKind blockEnd) {
         return switch (tokens.currentKind()) {
-            case CONST_KEYWORD, LET_KEYWORD, VAR_KEYWORD -> parseDeclaration();
+            case CONST_KEYWORD, LET_KEYWORD, VAR_KEYWORD -> parseDeclaration(null, false);
             case IF_KEYWORD -> new IfStatement(parseIf());
             case MATCH_KEYWORD -> new MatchStatement(parseMatch());
             case WHILE_KEYWORD -> parseWhile();
@@ -623,22 +807,36 @@ public final class Parser {
             case BREAK_KEYWORD -> new BreakStatement(parseJump());
             case CONTINUE_KEYWORD -> new ContinueStatement(parseJump());
             case RETURN_KEYWORD -> parseReturn();
-            case FN_KEYWORD, EXPORT_KEYWORD -> parseMisplacedDeclaration();
-            case STRUCT_KEYWORD, ENUM_KEYWORD -> parseMisplacedType();
+            case FN_KEYWORD, EXPORT_KEYWORD -> parseStatementStartingWithFn(blockEnd);
+            case STRUCT_KEYWORD, ENUM_KEYWORD, IMPORT_KEYWORD, FROM_KEYWORD, ON_KEYWORD -> parseMisplacedItem();
             case LEFT_BRACE -> new BlockStatement(parseBlock());
             default -> parseExpressionOrAssignment(blockEnd);
         };
     }
 
-    /// Parses a `const`, `let` or `var` declaration, or `let _ = value;`.
-    private Statement parseDeclaration() {
+    /// Parses a type declaration, an event handler or an import where only a statement can stand, and reports
+    /// it.
+    private Statement parseMisplacedItem() {
+        if (tokens.at(TokenKind.ON_KEYWORD)) {
+            return parseMisplacedHandler();
+        }
+        return tokens.at(TokenKind.STRUCT_KEYWORD) || tokens.at(TokenKind.ENUM_KEYWORD)
+                ? parseMisplacedType()
+                : parseMisplacedImport();
+    }
+
+    /// Parses a `const`, `let` or `var` declaration, or `let _ = value;`, from its keyword; `export` is the
+    /// `export` before it, `null` if there is none, and `published` whether `global` followed it.
+    private Statement parseDeclaration(@Nullable Token export, boolean published) {
         var keyword = tokens.advance();
+        var first = export == null ? keyword : export;
+        var exported = export != null;
         if (keyword.kind() == TokenKind.LET_KEYWORD && tokens.at(TokenKind.UNDERSCORE)) {
             return parseDiscard(keyword);
         }
         var name = tokens.expect(TokenKind.IDENTIFIER);
         if (name.kind() != TokenKind.IDENTIFIER) {
-            return erroneousStatement(keyword.span());
+            return erroneousStatement(first.span());
         }
         TypeSyntax type = null;
         if (tokens.at(TokenKind.COLON)) {
@@ -651,12 +849,12 @@ public final class Parser {
         if (tokens.statementHasError()) {
             initializer = new ErrorExpression(initializer.span());
         }
-        var span = keyword.span().to(end);
+        var span = first.span().to(end);
         if (keyword.kind() == TokenKind.CONST_KEYWORD) {
-            return new ConstantDeclaration(name.text(), name.span(), type, initializer, span);
+            return new ConstantDeclaration(exported, published, name.text(), name.span(), type, initializer, span);
         }
         var mutable = keyword.kind() == TokenKind.VAR_KEYWORD;
-        return new VariableDeclaration(mutable, name.text(), name.span(), type, initializer, span);
+        return new VariableDeclaration(exported, published, mutable, name.text(), name.span(), type, initializer, span);
     }
 
     /// Parses `let _ = value;` after its `let` (milestone 4 design 3.3): `_` names no variable and takes no type.
@@ -671,10 +869,16 @@ public final class Parser {
         return new DiscardStatement(value, keyword.span().to(end));
     }
 
-    /// Parses a type (milestone 4 design 1.1): `()`, or a name with optional type arguments between `<` and `>`,
-    /// optionally followed by `?`. Returns `null` after a syntax error. Type arguments nest at most as deeply as
-    /// the nesting limit allows.
-    private @Nullable TypeSyntax parseType() {
+    /// Parses a type (milestone 4 design 1.1): `()`, a function type (milestone 6 design 1.1), whose `fn` is
+    /// followed by `(`, so that a declaration after a broken header still starts a declaration, or a name
+    /// with optional type arguments between `<` and `>`, optionally followed by `?`. Returns `null` after a
+    /// syntax error. Type arguments and the parameters of function types nest at most as deeply as the nesting
+    /// limit allows.
+    @Nullable
+    TypeSyntax parseType() {
+        if (tokens.at(TokenKind.FN_KEYWORD) && tokens.peek(1).kind() == TokenKind.LEFT_PARENTHESIS) {
+            return parseFunctionType();
+        }
         if (tokens.at(TokenKind.LEFT_PARENTHESIS)) {
             var opening = tokens.advance();
             var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
@@ -682,9 +886,25 @@ public final class Parser {
                     ? new TypeSyntax.Empty(opening.span().to(closing.span()))
                     : null;
         }
-        var name = tokens.expect(TokenKind.IDENTIFIER);
-        if (name.kind() != TokenKind.IDENTIFIER) {
+        return parseNamedType();
+    }
+
+    /// Parses a named type, alone or after the name of a module and a `.` (milestone 6 design 6.2), with optional
+    /// type arguments, optionally followed by `?`, or returns `null` after a syntax error.
+    private @Nullable TypeSyntax parseNamedType() {
+        var first = tokens.expect(TokenKind.IDENTIFIER);
+        if (first.kind() != TokenKind.IDENTIFIER) {
             return null;
+        }
+        String module = null;
+        var name = first;
+        if (tokens.at(TokenKind.DOT)) {
+            tokens.advance();
+            name = tokens.expect(TokenKind.IDENTIFIER);
+            if (name.kind() != TokenKind.IDENTIFIER) {
+                return null;
+            }
+            module = first.text();
         }
         var arguments = new ArrayList<TypeSyntax>();
         var end = name.span();
@@ -700,7 +920,59 @@ public final class Parser {
             end = tokens.advance().span();
         }
         return new TypeSyntax.Named(
-                name.text(), arguments, nullable, name.span().to(end));
+                module, name.text(), arguments, nullable, first.span().to(end));
+    }
+
+    /// Parses `fn(type, ...)`, then an optional `?`, which the resolver rejects (E0253), then an optional `->
+    /// type`, which binds to the right since its type may itself be a function type. Returns `null` after a
+    /// syntax error.
+    private @Nullable TypeSyntax parseFunctionType() {
+        var keyword = tokens.advance();
+        var parameters = new ArrayList<TypeSyntax>();
+        // The caller saw `(` after `fn`.
+        tokens.advance();
+        var closing = parseFunctionTypeParameters(parameters);
+        if (closing == null) {
+            return null;
+        }
+        var nullable = tokens.at(TokenKind.QUESTION);
+        var end = nullable ? tokens.advance().span() : closing;
+        if (!tokens.at(TokenKind.ARROW)) {
+            return new TypeSyntax.Function(
+                    parameters, null, nullable, keyword.span().to(end));
+        }
+        tokens.advance();
+        var result = parseType();
+        return result == null
+                ? null
+                : new TypeSyntax.Function(
+                        parameters, result, nullable, keyword.span().to(result.span()));
+    }
+
+    /// Parses the parameter types of a function type, after its `(`, into `parameters`, and returns the span of
+    /// its `)`, or `null` after a syntax error.
+    private @Nullable SourceSpan parseFunctionTypeParameters(List<TypeSyntax> parameters) {
+        if (!tokens.enterNesting()) {
+            tokens.reportNestedTooDeeply();
+            return null;
+        }
+        try {
+            while (!tokens.at(TokenKind.RIGHT_PARENTHESIS)) {
+                var parameter = parseType();
+                if (parameter == null) {
+                    return null;
+                }
+                parameters.add(parameter);
+                if (!tokens.at(TokenKind.COMMA)) {
+                    break;
+                }
+                tokens.advance();
+            }
+            var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
+            return closing.kind() == TokenKind.RIGHT_PARENTHESIS ? closing.span() : null;
+        } finally {
+            tokens.exitNesting();
+        }
     }
 
     /// Parses `<type, ...>` into `arguments` and returns the span of its `>`, or `null` after a syntax error. A token
@@ -794,17 +1066,26 @@ public final class Parser {
         return new ReturnStatement(value, span);
     }
 
-    /// Reports `fn` inside a block, or `export` before anything but a top-level `fn`, `struct` or `enum`, and skips
-    /// the declaration: a function or type by matching its braces, `let` or `var` as a declaration without the
-    /// `export`, anything else as an erroneous statement.
+    /// Parses a statement starting with `fn` or `export`: `fn(` starts a lambda, the start of an expression
+    /// (milestone 6 design 1.2 rule 4); anything else is a misplaced declaration.
+    private Statement parseStatementStartingWithFn(@Nullable TokenKind blockEnd) {
+        return startsLambda() ? parseExpressionOrAssignment(blockEnd) : parseMisplacedDeclaration();
+    }
+
+    /// Reports `fn` or `export` inside a block or a snippet, where nothing is exported, and skips the
+    /// declaration, after `export` and an optional `global`: a function or type by matching its braces, `let` or
+    /// `var` as a declaration without the `export`, anything else as an erroneous statement.
     private Statement parseMisplacedDeclaration() {
         var first = tokens.current();
         if (!startsFunction()) {
-            tokens.report(DiagnosticCode.ONLY_FUNCTIONS_EXPORTED, first.span());
+            tokens.report(DiagnosticCode.ONLY_DECLARATIONS_EXPORTED, first.span());
             tokens.advance();
+            if (tokens.at(TokenKind.GLOBAL_KEYWORD)) {
+                tokens.advance();
+            }
             if (tokens.at(TokenKind.LET_KEYWORD) || tokens.at(TokenKind.VAR_KEYWORD)) {
                 // The variable stays declared, so that its uses report nothing more.
-                return parseDeclaration();
+                return parseDeclaration(null, false);
             }
             if (tokens.at(TokenKind.STRUCT_KEYWORD) || tokens.at(TokenKind.ENUM_KEYWORD)) {
                 tokens.skipBracedDeclaration();
@@ -816,11 +1097,28 @@ public final class Parser {
         return erroneousStatement(first.span());
     }
 
+    /// Reports an import inside a block or a snippet, where imports cannot stand: a snippet's names come from the
+    /// global scope (milestone 6 design 6.2, E0117), and skips it.
+    private Statement parseMisplacedImport() {
+        var item = parseImport();
+        tokens.report(DiagnosticCode.IMPORT_AFTER_OTHER_ITEMS, item.span());
+        return erroneousStatement(item.span());
+    }
+
     /// Reports `struct` or `enum` inside a block or a snippet (milestone 4 design 1.1) and skips the declaration by
     /// matching its braces.
     private Statement parseMisplacedType() {
         var keyword = tokens.current();
         tokens.report(DiagnosticCode.TYPE_NOT_AT_TOP_LEVEL, keyword.span());
+        tokens.skipBracedDeclaration();
+        return erroneousStatement(keyword.span());
+    }
+
+    /// Reports `on` inside a block or a snippet, where no handler can be declared (milestone 6 design 9.2,
+    /// E0118), and skips the handler by matching its braces.
+    private Statement parseMisplacedHandler() {
+        var keyword = tokens.current();
+        tokens.report(DiagnosticCode.HANDLER_NOT_AT_TOP_LEVEL, keyword.span());
         tokens.skipBracedDeclaration();
         return erroneousStatement(keyword.span());
     }

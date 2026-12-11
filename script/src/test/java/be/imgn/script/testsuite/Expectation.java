@@ -38,4 +38,9 @@ sealed interface Expectation {
 
     /// `// expect trap: description`: running the program traps here.
     record ExpectedTrap(int commentLine, String description) implements Expectation {}
+
+    /// `// expect install trap: description` (milestone 6 plan, refinement 3): the installation of the module section
+    /// the comment is in traps with this description, its innermost script frame on the comment's line, and the
+    /// file goes on with the next section.
+    record ExpectedInstallTrap(int commentLine, String description) implements Expectation {}
 }

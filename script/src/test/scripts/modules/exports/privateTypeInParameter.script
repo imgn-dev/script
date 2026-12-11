@@ -1,0 +1,4 @@
+// An exported function cannot take a private type: an importer could not name it.
+struct Hit { damage: i32 }
+
+export fn apply(hit: Hit) { } // expect error E0305: exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep 'apply' private

@@ -1,0 +1,3 @@
+// A lambda without written parameter types takes them from the parameter every candidate of the call's arity
+// shares; `choose(IntCheck)` and `choose(Callback)` share none.
+print(Callbacks.choose(fn(x) => x > 0)); // expect error E0290: the parameter types of this lambda cannot be inferred; write them, as in 'fn(x: i32) => ...'

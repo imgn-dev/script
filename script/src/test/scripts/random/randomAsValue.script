@@ -1,5 +1,5 @@
 // `random` and its functions are not values.
 {
     let generator = random; // expect error E0231: 'random' is a namespace, not a value
-    let draw = random.nextF32; // expect error E0207: 'random.nextF32' is a function and must be called
+    let draw = random.nextF32; // expect error E0207: 'random.nextF32' is a function and must be called; to use it as a value, wrap it in a lambda
 }

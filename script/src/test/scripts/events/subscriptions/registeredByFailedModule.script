@@ -1,0 +1,22 @@
+// A module whose initialiser hands one of its lambdas to an installed module, which subscribes it, then traps:
+// the entry is cancelled with the failed installation, though the other module owns it, so later raises run that
+// module's other handlers and never call a function that no longer exists.
+// module: registry
+export fn register(f: fn(Creature, i32)) {
+    events.entityHit.subscribe(f);
+}
+on entityHit(target, damage) { print("registry declared ${damage}"); }
+let own = events.entityHit.subscribe(fn(target, damage) => print("registry subscribed ${damage}"));
+// module: failing
+import registry;
+let bonus = [10];
+registry.register(fn(target, damage) => print("failing ${damage + bonus[0]}"));
+events.entityHit.raise(new Creature("orc"), 1);
+// expect: registry declared 1
+// expect: registry subscribed 1
+// expect: failing 11
+let broken = 1 / 0; // expect install trap: integer division by zero
+// snippet: void
+events.entityHit.raise(new Creature("orc"), 2);
+// expect: registry declared 2
+// expect: registry subscribed 2

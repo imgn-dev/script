@@ -1,0 +1,26 @@
+// A handle can be held anywhere a value can: a module variable, a struct field, an element, an Option, a capture.
+struct Tracker {
+    label: string,
+    subscription: Subscription,
+}
+var trackers: List<Tracker> = [];
+var kept: Option<Subscription> = None;
+fn track(label: string) {
+    let s = events.named.subscribe(fn(name) => print("${label} ${name}"));
+    trackers.add(Tracker { label: label, subscription: s });
+}
+track("one");
+track("two");
+let handles = [trackers[0].subscription, trackers[1].subscription];
+kept = Some(handles[1]);
+let cancelFirst = fn() => handles[0].cancel();
+events.named.raise("a");
+// expect: one a
+// expect: two a
+cancelFirst();
+events.named.raise("b"); // expect: two b
+if let Some(s) = kept {
+    s.cancel();
+}
+events.named.raise("c");
+print("${trackers.length}"); // expect: 2

@@ -1,0 +1,25 @@
+// Java calls a callback that passes a scoped lambda of its own to a helper that traps; Java catches the trap, which
+// unwound only the nested entry's arena objects, so the helper's own scoped argument is still callable.
+fn trapIn(f: fn()) {
+    f();
+    print(1 / 0);
+}
+
+fn helper(first: fn()) {
+    let ok = Callbacks.runCatching(fn() {
+        let label = "inner";
+        trapIn(fn() => print(label));
+    });
+    print(ok);
+    first();
+}
+
+fn main() {
+    let word = "first";
+    helper(fn() => print(word));
+}
+
+main();
+// expect: inner
+// expect: false
+// expect: first

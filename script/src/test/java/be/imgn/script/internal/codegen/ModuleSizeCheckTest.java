@@ -43,6 +43,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.IntBinaryOperator;
+import java.util.function.IntPredicate;
+import java.util.function.IntSupplier;
+import java.util.function.IntUnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -53,6 +57,10 @@ class ModuleSizeCheckTest {
     /// The constant-pool entries of a Java member referenced (its reference, name and type, name, descriptor and one
     /// more) and of its owner class (the class and its name), as `ModuleSizeCheck` counts them.
     private static final int ENTRIES_OF_A_MEMBER_AND_ITS_OWNER = 7;
+
+    /// The constant-pool entry of the type of a kind of linkage constant, its descriptor, which every constant of the
+    /// kind shares and `ModuleSizeCheck` counts in its fixed entries.
+    private static final int ENTRIES_OF_A_LINKAGE_TYPE = 1;
 
     /// How many times the cases that measure a kind of code repeat it, and twice as many.
     private static final int MEASURED_REPETITIONS = 8;
@@ -68,6 +76,19 @@ class ModuleSizeCheckTest {
     /// Fewer functions than the script suite holds that compile without an engine.
     private static final int MINIMUM_SUITE_FUNCTIONS = 500;
 
+    /// The scope the script suite's functions are compiled in: no definitions, but the events of the suite's
+    /// engines whose types it declares, `moved` taking the record [RecordFixtures.Mark] mapped to `vec3`.
+    private static final GlobalScope SUITE_SCOPE = ApiAccess.factory()
+            .runtimeOf(Engine.builder()
+                    .mapRecord(RecordFixtures.Mark.class, "vec3")
+                    .declareEvent("tick", ScriptType.F32)
+                    .declareEvent("named", ScriptType.STRING)
+                    .declareEvent("moved", ScriptType.of(RecordFixtures.Mark.class))
+                    .build()
+                    .newVm(_ -> {}))
+            .globals()
+            .scope();
+
     /// The types and the function the struct and sum type cases use: a struct of every register kind, and a sum
     /// type whose variants share the pools.
     private static final String STRUCT_DECLARATIONS = """
@@ -76,11 +97,20 @@ class ModuleSizeCheckTest {
             fn made(n: i32) -> Wide { return Wide { a: n, b: f32(n), c: "${n}", d: n > 0 }; }
             """;
 
-    /// What the loop cases iterate besides parameters: a module variable a function changes, and fresh lists.
+    /// What the loop cases iterate besides parameters: a module variable a function changes, and fresh lists;
+    /// and the functions, values and holders of the function cases.
     private static final String LOOP_DECLARATIONS = """
             var cells = [1, 2];
             fn grow() -> i32 { cells.add(3); return 0; }
             fn grid() -> List<List<i32>> { return [[1, 2], [3]]; }
+            fn twice(x: i32) -> i32 { return x * 2; }
+            fn applied(f: fn(i32) -> i32) -> i32 { return f(1); }
+            fn positive(x: i32) -> bool { return x > 0; }
+            const picked: fn(i32) -> i32 = twice;
+            var current: fn(i32) -> i32 = twice;
+            var handlers: List<fn(i32) -> i32> = [twice];
+            var maker: fn(i32) -> Wide = made;
+            struct Hook { f: fn(i32) -> i32 }
             """;
 
     /// The nodes with the largest code: the estimate must still cover the real code of each.
@@ -266,6 +296,163 @@ class ModuleSizeCheckTest {
         }
     }
 
+    /// Each kind of function code (milestone 6 design 2.2, 2.3), measured as
+    /// [#theEstimateOfEachKindOfCollectionCodeIsCloseToItsRealCode(String, String)] measures collection code:
+    /// calls through values read from each kind of place, one returning a struct through the registers, named
+    /// functions and constants of function type as values, stores of function values into locals, module
+    /// variables, elements and fields, and the creation of lambdas without captures, with scalar ones, with
+    /// counted ones and with a struct's, each allocating, direct (a method and its calls) and scoped (an arena
+    /// push and its uncounted writes); and the members that take a function (design 4.2), their function inlined
+    /// or called through its value: the search loops, the two passes, the sort calls and inlined bodies.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "value calls           | s += current(#) + handlers[0](s);",
+                "struct results        | let w# = maker(#); s += w#.a;",
+                "field calls           | let h# = Hook { f: twice }; s += h#.f(#);",
+                "function constants    | let f# = twice; s += f#(#) + picked(s);",
+                "function stores       | current = twice; handlers[0] = current; handlers.add(picked); s += #;",
+                "capture-free lambdas  | current = fn(x: i32) => x * #; s += current(s);",
+                "lambda creation       | current = fn(x: i32) => x + s + #; s += current(1);",
+                "capturing collections | handlers[0] = fn(x: i32) => rs[0].length + vs.length + x + #;"
+                        + " s += handlers[0](1);",
+                "capturing structs     | let w# = made(#);"
+                        + " current = fn(x: i32) => w#.a + i32(w#.b) + w#.c.length + x; s += current(1);",
+                "direct lambdas        | let l# = fn(x: i32) => x + s + #; s += l#(1);",
+                "direct capture-free   | let l# = fn(x: i32) => x * #; s += l#(s);",
+                "direct collections    | let l# = fn() => rs[0].length + vs.length + #; s += l#();",
+                "direct structs        | let w# = made(#); let l# = fn() => w#.a + i32(w#.b) + w#.c.length; s += l#();",
+                "called where written  | s += (fn(x: i32) => x + s + #)(1);",
+                "scoped lambdas        | s += applied(fn(x: i32) => x + s + #);",
+                "scoped collections    | s += applied(fn(x: i32) => rs[0].length + vs.length + x + #);",
+                "scoped structs        | let w# = made(#);"
+                        + " s += applied(fn(x: i32) => w#.a + i32(w#.b) + w#.c.length + x);",
+                "inlined searches      | s += match rs[0].find(fn(x) => x > s + #) { Some(v) => v, None => 0 };",
+                "inlined any           | if vs.any(fn(w) => w.a > # && w.c.length > s) { s += 1; }",
+                "called searches       | s += match rs[1].indexWhere(positive) { Some(i) => i, None => # };",
+                "inlined removeWhere   | s += rs[# % 2].removeWhere(fn(x) => x > s);",
+                "called removeWhere    | s += rs[0].removeWhere(positive) + #;",
+                "inlined sortBy        | vs.sortBy(fn(w) => w.a + #);",
+                "string keys           | vs.sortByDescending(fn(w) => w.c); s += #;",
+                "called sortBy         | rs[# % 2].sortBy(twice);",
+                "element sorts         | rs[# % 2].sort(); rs[0].sortDescending();",
+                "inlined returns       | s += vs.removeWhere(fn(w) => { if w.a > # { return true; }"
+                        + " for var c in cells { if c > s { return false; } } w.d });",
+            })
+    void theEstimateOfEachKindOfFunctionCodeIsCloseToItsRealCode(String kind, String statement) {
+        theEstimateOfEachKindOfCollectionCodeIsCloseToItsRealCode(kind, statement);
+    }
+
+    /// The methods of lambdas (milestone 6 design 2.1): a prologue copying many captures of each kind, from
+    /// scalars, collections and structs, then a body reading them, nested lambdas included. The estimate must
+    /// cover the real code of each method (`f`, `made` and the three lambdas), with and without the borrow
+    /// checker, whose capture checks guard the counted reads.
+    /// Each kind of function code that crosses a boundary (milestone 6 design 5.2, 6.6, 7.2, 9.3 and 9.4),
+    /// measured as [#theEstimateOfEachKindOfFunctionCodeIsCloseToItsRealCode(String, String)] measures the others,
+    /// in a VM whose engine declares an event and in which a module `a` exports and publishes functions: calls of
+    /// another module's functions, one returning a struct, its function taken as a value and its variable read,
+    /// calls of a published function by its path and through the path's value, raises, and subscriptions of a
+    /// capturing lambda and of a named function, each cancelled.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "cross-module calls    | s += a.damage(s, #) + i32(a.make(#).x);",
+                "cross-module values   | let d# = a.damage; s += d#(s, #);",
+                "cross-module reads    | s += a.count; t = a.name;",
+                "path calls            | s += spread(s, #);",
+                "path values           | let p# = spread; s += p#(s, #);",
+                "raises                | events.struck.raise(s + #);",
+                "subscriptions         | events.struck.subscribe(fn(n) => print(n + s + #)).cancel();",
+                "named subscriptions   | let k# = events.struck.subscribe(handled); k#.cancel(); s += #;",
+            })
+    void theEstimateOfEachKindOfBoundaryCodeIsCloseToItsRealCode(String kind, String statement) {
+        var vm = Engine.builder().declareEvent("struck", ScriptType.I32).build().newVm(_ -> {});
+        vm.load(Source.of("a.script", """
+                export struct P { x: f32, y: f32, z: f32 }
+                export fn damage(base: i32, bonus: i32) -> i32 { return base + bonus; }
+                export fn make(n: i32) -> P { let x = f32(n); return P { x: x, y: x, z: x }; }
+                export var count = 0;
+                export var name = "a";
+                export global fn spread(base: i32, by: i32) -> i32 { return base * by; }
+                """));
+        var globals = ApiAccess.factory().runtimeOf(vm).globals().scope();
+        var withImport = "import a;\nfn handled(n: i32) { print(n); }\nvar t = \"\";\n";
+        assertTheEstimateIsCloseToTheRealCode(kind, withImport + statement, globals);
+    }
+
+    /// Conversions of a named function and of capturing lambdas to Java interfaces (milestone 6 design 5.2): the
+    /// estimate covers their real code at N and 2N repetitions, with the borrow checker on and off. It is not
+    /// within three halves of it: each conversion is an argument of a Java call, whose generic weight covers the
+    /// largest call and its handler and is about twice the real code of a small call (plan amendment 107).
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "named conversions     | s += Hooks.apply(twice) + #;",
+                "lambda conversions    | s += Hooks.apply(fn(x) => x + s + #);",
+                "collection captures   | Hooks.run(fn() => print(rs[0].length + s + #));",
+            })
+    void theEstimateOfEachKindOfConversionCoversItsRealCode(String kind, String statement) {
+        assertTheEstimateCoversTheRealCode(kind, statement, conversionScope(), false);
+    }
+
+    /// Asserts what [#theEstimateOfEachKindOfCollectionCodeIsCloseToItsRealCode(String, String)] asserts, compiled
+    /// in `globals`: the last line of `statement` is the statement repeated, and the lines before it are items
+    /// put first in the module.
+    private static void assertTheEstimateIsCloseToTheRealCode(String kind, String statement, GlobalScope globals) {
+        assertTheEstimateCoversTheRealCode(kind, statement, globals, true);
+    }
+
+    /// Asserts that the estimate of `statement`, as
+    /// [#assertTheEstimateIsCloseToTheRealCode(String, String, GlobalScope)] takes it, covers its real code at N
+    /// and 2N repetitions with the borrow checker on and off, and if `close`, that the estimate of the N more
+    /// repetitions is at most three halves of their real code.
+    private static void assertTheEstimateCoversTheRealCode(
+            String kind, String statement, GlobalScope globals, boolean close) {
+        var items = statement.substring(0, statement.lastIndexOf('\n') + 1);
+        var repeated = statement.substring(items.length());
+        for (var borrowChecks : List.of(false, true)) {
+            var settings = borrowChecks ? CompilerSettings.PRODUCTION.withBorrowChecks() : CompilerSettings.PRODUCTION;
+            var once = measure(items + repeated(repeated, MEASURED_REPETITIONS), globals, settings);
+            var twice = measure(items + repeated(repeated, 2 * MEASURED_REPETITIONS), globals, settings);
+            var estimated = twice.estimate() - once.estimate();
+            var real = twice.real() - once.real();
+
+            assertThat(once.estimate()).as("%s", kind).isGreaterThanOrEqualTo(once.real());
+            assertThat(twice.estimate()).as("%s", kind).isGreaterThanOrEqualTo(twice.real());
+            assertThat(estimated).as("%s", kind).isGreaterThanOrEqualTo(real);
+            if (close) {
+                assertThat(estimated * MAXIMUM_RATIO_DENOMINATOR)
+                        .as("%s: estimated %d, real %d", kind, estimated, real)
+                        .isLessThanOrEqualTo(real * MAXIMUM_RATIO_NUMERATOR);
+            }
+        }
+    }
+
+    @Test
+    void theEstimateCoversTheRealCodeOfLambdaMethods() {
+        var text = new StringBuilder(STRUCT_DECLARATIONS);
+        text.append("fn f(ws: List<Wide>, rows: List<List<i32>>) -> i32 {\n    var s = 0;\n");
+        var body = new StringBuilder();
+        for (var index = 0; index < MANY_LOCALS; index++) {
+            text.append("    let a%d = s + %d;\n    let b%d = f32(a%d);\n".formatted(index, index, index, index));
+            body.append("        t += a%d + i32(b%d);\n".formatted(index, index));
+        }
+        text.append("    let l = fn() -> i32 {\n        var t = 0;\n").append(body);
+        text.append("        return t + ws.length + rows[0].length + made(1).a;\n    };\n");
+        text.append("    let m = fn(x: i32) => fn() => x + ws[0].a + rows.length;\n");
+        text.append("    return l() + m(1)();\n}\n");
+        for (var settings : List.of(CompilerSettings.PRODUCTION, CompilerSettings.PRODUCTION.withBorrowChecks())) {
+            var result =
+                    Compiler.compile(Source.of("lambdas.script", text.toString()), "test", GlobalScope.EMPTY, settings);
+            assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+            assertThat(checkFunctionsOf("lambdas.script", text.toString(), settings))
+                    .isEqualTo(5);
+        }
+    }
+
     /// Locals beyond what a one-byte index reaches: a function whose block holds them all is estimated with
     /// wide local accesses, and one whose blocks free their slots again with narrow ones. The estimate must
     /// cover the real code of both.
@@ -277,9 +464,9 @@ class ModuleSizeCheckTest {
         assertThat(measure.estimate()).isGreaterThanOrEqualTo(measure.real());
     }
 
-    /// Every function of the script suite that compiles without an engine, with and without the borrow checker:
-    /// the estimate the check weighs it by, with the `return` that may end it, must cover its real code (plan
-    /// amendment 85).
+    /// Every function of the script suite that compiles without an engine but the events [#SUITE_SCOPE]
+    /// declares, with and without the borrow checker: the estimate the check weighs it by, with the `return`
+    /// that may end it, must cover its real code (plan amendment 85), a declared handler's too.
     @Test
     void theEstimateCoversTheRealCodeOfEveryFunctionOfTheScriptSuite() throws IOException {
         var root = Path.of(Objects.requireNonNull(System.getProperty("script.suite.root")));
@@ -301,17 +488,16 @@ class ModuleSizeCheckTest {
     }
 
     /// Checks the estimate of each function of `text` against its real code; returns how many it checked, none
-    /// if the module does not compile without an engine.
+    /// if the module does not compile in [#SUITE_SCOPE].
     private static int checkFunctionsOf(String name, String text, CompilerSettings settings) {
         var source = new SourceText(name, text);
         var bag = new DiagnosticBag(source);
-        var module =
-                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
-        var result = Compiler.compile(Source.of(name, text), "test", GlobalScope.EMPTY, settings);
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", SUITE_SCOPE, bag);
+        var result = Compiler.compile(Source.of(name, text), "test", SUITE_SCOPE, settings);
         if (bag.hasErrors() || result.hasErrors()) {
             return 0;
         }
-        var lowered = Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), settings);
+        var lowered = Lowerer.lower(module, SUITE_SCOPE.javaClasses().structRecords(), settings);
         var checked = 0;
         for (var function : lowered.functions()) {
             var methodName = FunctionEmitter.methodNameOf(function.symbol());
@@ -348,17 +534,21 @@ class ModuleSizeCheckTest {
 
     /// Returns the estimate and the real size of the code of the function `f` of `text`.
     private static Measure measure(String text, CompilerSettings settings) {
+        return measure(text, GlobalScope.EMPTY, settings);
+    }
+
+    /// Returns the estimate and the real size of the code of the function `f` of `text`, compiled in `globals`.
+    private static Measure measure(String text, GlobalScope globals, CompilerSettings settings) {
         var source = new SourceText("test.script", text);
         var bag = new DiagnosticBag(source);
-        var module =
-                Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", GlobalScope.EMPTY, bag);
+        var module = Checker.check(Parser.parse(source, Lexer.tokenize(source, bag), bag), "test", globals, bag);
         assertThat(bag.hasErrors()).as("%s", bag.diagnostics()).isFalse();
-        var lowered = Lowerer.lower(module, GlobalScope.EMPTY.javaClasses().structRecords(), settings);
+        var lowered = Lowerer.lower(module, globals.javaClasses().structRecords(), settings);
         var function = lowered.functions().stream()
                 .filter(candidate -> candidate.symbol().name().equals("f"))
                 .findFirst()
                 .orElseThrow();
-        var result = Compiler.compile(Source.of("test.script", text), "test", GlobalScope.EMPTY, settings);
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals, settings);
         assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
         var model = ClassFile.of().parse(result.classes().getFirst().classBytes());
         return new Measure(ModuleSizeCheck.estimateOf(function).shortJumpBytes(), codeLength(model, "f"));
@@ -411,6 +601,201 @@ class ModuleSizeCheckTest {
 
         assertThat(estimate(text.toString(), globals.scope()))
                 .isGreaterThanOrEqualTo(model.constantPool().size());
+    }
+
+    /// Each event a module raises adds a call site of its own, as a host function does, and each handler a
+    /// method and a linkage entry (milestone 6 design 9.2, 9.4): the estimate must still cover the real
+    /// constant pool and code, with a distinct method type per event.
+    @Test
+    void theEstimateCoversTheRealCodeAndConstantPoolOfRaisesAndHandlers() {
+        var types = List.of(ScriptType.I32, ScriptType.F32, ScriptType.BOOL, ScriptType.STRING);
+        var builtins = List.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
+        var builder = Engine.builder().mapRecord(RecordFixtures.Mark.class, "vec3");
+        var text = new StringBuilder();
+        for (var index = 0; index < 64; index++) {
+            var parameterTypes = new ArrayList<ScriptType>();
+            var parameters = new ArrayList<String>();
+            var arguments = new ArrayList<String>();
+            for (var bit = 0; bit < 3; bit++) {
+                var kind = (index >> (2 * bit)) & 3;
+                parameterTypes.add(types.get(kind));
+                parameters.add("p" + bit);
+                arguments.add(literalOf(builtins.get(kind)));
+            }
+            parameterTypes.add(ScriptType.of(RecordFixtures.Mark.class));
+            parameters.add("at");
+            arguments.add("vec3(1.0, 2.0, 3.0)");
+            var path = "e" + (index % 8) + ".raised" + index;
+            builder.declareEvent(path, parameterTypes.toArray(ScriptType[]::new));
+            text.append("on ")
+                    .append(path)
+                    .append('(')
+                    .append(String.join(", ", parameters))
+                    .append(") { print(\"${at.x}\"); }\n");
+            text.append("events.")
+                    .append(path)
+                    .append(".raise(")
+                    .append(String.join(", ", arguments))
+                    .append(");\n");
+        }
+        var globals = ApiAccess.factory()
+                .runtimeOf(builder.build().newVm(_ -> {}))
+                .globals()
+                .scope();
+        var estimatedBytes = lower(text.toString(), globals).statements().stream()
+                .mapToInt(ModuleSizeCheck::estimateBytes)
+                .sum();
+
+        assertThat(estimate(text.toString(), globals))
+                .isGreaterThanOrEqualTo(constantPoolSize(text.toString(), globals));
+        assertThat(estimatedBytes).isGreaterThanOrEqualTo(initializerCodeLength(text.toString(), globals));
+    }
+
+    /// Each event a module subscribes to adds a linkage constant, its installation's subscriber, and each
+    /// subscription and cancellation a call (milestone 6 design 9.3): the estimate must still cover the real
+    /// constant pool and code, of handlers that are lambdas of distinct types, and of one named function
+    /// subscribed to many events, whose subscribers then make most of the pool.
+    @Test
+    void theEstimateCoversTheRealCodeAndConstantPoolOfSubscriptionsAndCancellations() {
+        var types = List.of(ScriptType.I32, ScriptType.F32, ScriptType.BOOL, ScriptType.STRING);
+        var builder = Engine.builder();
+        var lambdas = new StringBuilder();
+        var named = new StringBuilder("fn handle() {}\n");
+        for (var index = 0; index < 64; index++) {
+            var parameterTypes = new ArrayList<ScriptType>();
+            var parameters = new ArrayList<String>();
+            for (var bit = 0; bit < 3; bit++) {
+                parameterTypes.add(types.get((index >> (2 * bit)) & 3));
+                parameters.add("p" + bit);
+            }
+            var path = "e" + (index % 8) + ".subscribed" + index;
+            builder.declareEvent(path, parameterTypes.toArray(ScriptType[]::new));
+            lambdas.append("let s")
+                    .append(index)
+                    .append(" = events.")
+                    .append(path)
+                    .append(".subscribe(fn(")
+                    .append(String.join(", ", parameters))
+                    .append(") => print(\"${p0}\"));\n");
+            lambdas.append("s").append(index).append(".cancel();\n");
+        }
+        for (var index = 0; index < 256; index++) {
+            var path = "plain" + (index % 8) + ".subscribed" + index;
+            builder.declareEvent(path);
+            named.append("events.").append(path).append(".subscribe(handle).cancel();\n");
+        }
+        var globals = ApiAccess.factory()
+                .runtimeOf(builder.build().newVm(_ -> {}))
+                .globals()
+                .scope();
+
+        for (var text : List.of(lambdas.toString(), named.toString())) {
+            var estimatedBytes = lower(text, globals).statements().stream()
+                    .mapToInt(ModuleSizeCheck::estimateBytes)
+                    .sum();
+            assertThat(estimate(text, globals)).isGreaterThanOrEqualTo(constantPoolSize(text, globals));
+            assertThat(estimatedBytes).isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+        }
+    }
+
+    /// Each function of another module the code calls adds a script call site of its own, an `invokedynamic` with
+    /// its type, and each variable of another module it reads a linkage constant (milestone 6 design 6.6): the
+    /// estimate must still cover the real constant pool, with a distinct method type per function.
+    @Test
+    void theEstimateCoversTheConstantPoolOfCrossModuleCallsAndReads() {
+        var types = List.of(BuiltinType.I32, BuiltinType.F32, BuiltinType.BOOL, BuiltinType.STRING);
+        var exporter = new StringBuilder();
+        var importer = new StringBuilder("import a;\n");
+        for (var index = 0; index < 256; index++) {
+            var parameters = new ArrayList<String>();
+            var arguments = new ArrayList<String>();
+            for (var bit = 0; bit < 4; bit++) {
+                var type = types.get((index >> (2 * bit)) & 3);
+                parameters.add("p" + bit + ": " + type.displayName());
+                arguments.add(literalOf(type));
+            }
+            exporter.append("export fn call")
+                    .append(index)
+                    .append('(')
+                    .append(String.join(", ", parameters))
+                    .append(") -> i32 { return ")
+                    .append(index)
+                    .append("; }\n");
+            exporter.append("export var v")
+                    .append(index)
+                    .append(" = ")
+                    .append(index)
+                    .append(";\n");
+            importer.append("print(a.call")
+                    .append(index)
+                    .append('(')
+                    .append(String.join(", ", arguments))
+                    .append(") + a.v")
+                    .append(index)
+                    .append(");\n");
+        }
+        var globals = scopeWithModule("a", exporter.toString());
+
+        assertThat(estimate(importer.toString(), globals))
+                .isGreaterThanOrEqualTo(constantPoolSize(importer.toString(), globals));
+    }
+
+    /// A call of another module's function through its script call site, with compound arguments and result, and
+    /// reads of its variables, compound or not (milestone 6 design 6.6): the estimate must still cover their real
+    /// code.
+    @Test
+    void theEstimateCoversTheRealCodeOfCrossModuleCallsAndReads() {
+        var globals = scopeWithModule("a", """
+                export struct P { x: f32, y: f32, z: f32 }
+                export fn make(x: f32) -> P { return P { x: x, y: x, z: x }; }
+                export fn length(p: P) -> f32 { return p.x + p.y + p.z; }
+                export var origin = P { x: 1.0, y: 2.0, z: 3.0 };
+                export var count = 0;
+                """);
+        var text = "import a;\nprint(a.length(a.make(a.origin.x + f32(a.count))) + a.length(a.origin));";
+        var statement = lower(text, globals).statements().getFirst();
+
+        assertThat(ModuleSizeCheck.estimateBytes(statement))
+                .isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// Calls of functions another module published, through their paths' call sites, and the VM's values of the
+    /// paths, linkage constants (milestone 6 design 1.4, 7.2), with compound arguments and results, and reads of
+    /// published variables: the estimate must still cover their real code and constant pool.
+    @Test
+    void theEstimateCoversTheRealCodeAndConstantPoolOfPathValuesAndPathCalls() {
+        var globals = scopeWithModule("a", """
+                export global struct P { x: f32, y: f32, z: f32 }
+                export global fn make(x: f32) -> P { return P { x: x, y: x, z: x }; }
+                export global fn length(p: P) -> f32 { return p.x + p.y + p.z; }
+                export global var count = 0;
+                """);
+        var text = """
+                let measure = length;
+                let build = make;
+                print(length(make(f32(count))) + measure(build(1.0)) + measure(make(2.0)));
+                """;
+        var estimatedBytes = lower(text, globals).statements().stream()
+                .mapToInt(ModuleSizeCheck::estimateBytes)
+                .sum();
+
+        assertThat(estimate(text, globals)).isGreaterThanOrEqualTo(constantPoolSize(text, globals));
+        assertThat(estimatedBytes).isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// A path value adds one linkage constant, as a function constant does (milestone 6 design 2.1): what taking
+    /// a published function as a value and calling the value add to the estimate, compared with a module that
+    /// already calls it and a value of its type, must cover what they add to the real constant pool.
+    @Test
+    void aPathValueCountsItsLinkageConstant() {
+        var globals = scopeWithModule("a", "export global fn twice(x: i32) -> i32 { return x * 2; }");
+        var calling = "fn own(x: i32) -> i32 { return x; }\nlet g = own;\nprint(g(1) + twice(1));\n";
+        var taking = calling + "let f = twice;\nprint(f(2));\n";
+
+        var estimated = estimate(taking, globals) - estimate(calling, globals);
+        var real = constantPoolSize(taking, globals) - constantPoolSize(calling, globals);
+
+        assertThat(estimated).as("estimated %d, real %d", estimated, real).isGreaterThanOrEqualTo(real);
     }
 
     /// A module variable of a Java or nullable type is read with a cast to its class (milestone 3 design 7.3), which
@@ -859,6 +1244,49 @@ class ModuleSizeCheckTest {
                 .isGreaterThanOrEqualTo(model.constantPool().size());
     }
 
+    /// Conversions of functions to host functional interfaces (milestone 6 design 5.2): a named function and
+    /// lambdas, capturing and not, to five interfaces, one of them twice. Each conversion loads its interface's
+    /// converter, a linkage constant, calls `toJava` and casts to the interface: the estimate must still cover
+    /// the real constant pool and the real code of the initialiser.
+    @Test
+    void theEstimateCoversTheRealCodeAndConstantPoolOfConversions() {
+        var globals = conversionScope();
+        var text = """
+                fn twice(x: i32) -> i32 { return x * 2; }
+                let items = [1, 2];
+                print(Hooks.apply(twice) + Hooks.apply(fn(x) => x + items.length));
+                Hooks.run(fn() => print(items.length));
+                print(Hooks.test(fn(x) => x > 1) && Hooks.get(fn() => 3) > 0);
+                print(Hooks.combine(fn(a, b) => a + b + items[0]));
+                """;
+
+        var estimatedBytes = lower(text, globals).statements().stream()
+                .mapToInt(ModuleSizeCheck::estimateBytes)
+                .sum();
+
+        assertThat(estimate(text, globals)).isGreaterThanOrEqualTo(constantPoolSize(text, globals));
+        assertThat(estimatedBytes).isGreaterThanOrEqualTo(initializerCodeLength(text, globals));
+    }
+
+    /// A conversion adds its converter's linkage constant, `toJava` and the interface's class (milestone 6 design
+    /// 5.2): what a call passing a function adds to the estimate, compared with a call of the same class passing a
+    /// `bool`, must cover what it adds to the real constant pool, but the type of the first converter, which every
+    /// converter shares and the fixed entries cover.
+    @Test
+    void aConversionCountsItsConverterInTheConstantPool() {
+        var globals = conversionScope();
+        var base = "fn twice(x: i32) -> i32 { return x * 2; }\nlet f = twice;\n";
+        var passingAnInteger = base + "print(Hooks.count(true));\n";
+        var passingAFunction = base + "print(Hooks.apply(twice));\n";
+
+        var estimated = estimate(passingAFunction, globals) - estimate(passingAnInteger, globals);
+        var real = constantPoolSize(passingAFunction, globals) - constantPoolSize(passingAnInteger, globals);
+
+        assertThat(estimated + ENTRIES_OF_A_LINKAGE_TYPE)
+                .as("estimated %d, real %d", estimated, real)
+                .isGreaterThanOrEqualTo(real);
+    }
+
     /// `match` over calls that map exceptions to results (milestone 4 design 7.8): both outcomes bound, an unread
     /// error, a declared error, a method without a result, a constructor, and guards, one of which several leaves
     /// share. The estimate must still cover their real code.
@@ -1195,9 +1623,10 @@ class ModuleSizeCheckTest {
     /// The code that scalar expansion multiplies, which `CodeSizeEstimate` weighs exactly (milestone 4 design 7.11):
     /// local declarations, assignments and whole-value assignments; literals, local, cell and register reads,
     /// arithmetic, comparisons, the equality of structs, conversions, calls and block values as their operands;
-    /// cell writes; and the switches, range tests, leaves and trivial arms of decision trees. Each statement is
-    /// repeated after 300 constants and 300 locals, so that its constants need an `ldc_w` and its local accesses a
-    /// `wide`: the estimate of the repetitions must cover their real code.
+    /// cell writes, of a scalar of a struct or of a whole module or global variable; and the switches, range
+    /// tests, leaves and trivial arms of decision trees. Each statement is repeated after 300 constants and 300
+    /// locals, so that its constants need an `ldc_w` and its local accesses a `wide`: the estimate of the
+    /// repetitions must cover their real code.
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -1214,6 +1643,9 @@ class ModuleSizeCheckTest {
                 "x = i32(y) + cell + wcell.a + g.count + i32(g.pos.x);",
                 "w = made(x + #);",
                 "wcell = w;",
+                "cell = x + #;",
+                "ncell = t;",
+                "g.count = x;",
                 "q = q + q * y;",
                 "x = { let b# = x + 1; b# * 2 };",
                 "let r# = ncell;",
@@ -1354,6 +1786,13 @@ class ModuleSizeCheckTest {
                 TypeFixtures.COMPASS);
     }
 
+    /// Returns the definitions of a VM in which the module `name` of source `text` is installed.
+    private static GlobalScope scopeWithModule(String name, String text) {
+        var vm = Engine.create().newVm(_ -> {});
+        vm.load(Source.of(name + ".script", text));
+        return ApiAccess.factory().runtimeOf(vm).globals().scope();
+    }
+
     /// Returns a scope with a host function `host.twice`, an `i32` global `g.count` and a `vec3` global `g.pos`.
     private static GlobalScope exactlyWeighedScope() {
         var engine = Engine.builder()
@@ -1410,6 +1849,27 @@ class ModuleSizeCheckTest {
             }
         }
         throw new AssertionError("no function " + name);
+    }
+
+    /// Returns the definitions of an engine that declares [Hooks] and the JDK interfaces its methods take.
+    private static GlobalScope conversionScope() {
+        return TypeFixtures.scopeDeclaring(
+                new DeclaredClass(IntUnaryOperator.class, "IntUnaryOperator"),
+                new DeclaredClass(Runnable.class, "Runnable"),
+                new DeclaredClass(IntPredicate.class, "IntPredicate"),
+                new DeclaredClass(IntSupplier.class, "IntSupplier"),
+                new DeclaredClass(IntBinaryOperator.class, "IntBinaryOperator"),
+                new DeclaredClass(Hooks.class, "Hooks"));
+    }
+
+    /// Returns the size of the constant pool of the class of the module `text` compiles to.
+    private static int constantPoolSize(String text, GlobalScope globals) {
+        var result = Compiler.compile(Source.of("test.script", text), "test", globals);
+        assertThat(result.hasErrors()).as("%s", result.diagnostics()).isFalse();
+        return ClassFile.of()
+                .parse(result.classes().getFirst().classBytes())
+                .constantPool()
+                .size();
     }
 
     private static int estimate(String text, GlobalScope globals) {
@@ -1477,4 +1937,40 @@ class ModuleSizeCheckTest {
 
     /// The estimate of a function's code and its real size.
     private record Measure(int estimate, int real) {}
+
+    /// A declared class whose static methods take host functional interfaces of the JDK, for conversions.
+    public static final class Hooks {
+
+        private Hooks() {}
+
+        /// Returns 1 if `value`, else 0.
+        public static int count(boolean value) {
+            return value ? 1 : 0;
+        }
+
+        /// Returns what `operator` gives for 1.
+        public static int apply(IntUnaryOperator operator) {
+            return operator.applyAsInt(1);
+        }
+
+        /// Runs `runnable`.
+        public static void run(Runnable runnable) {
+            runnable.run();
+        }
+
+        /// Returns what `predicate` says of 1.
+        public static boolean test(IntPredicate predicate) {
+            return predicate.test(1);
+        }
+
+        /// Returns what `supplier` gives.
+        public static int get(IntSupplier supplier) {
+            return supplier.getAsInt();
+        }
+
+        /// Returns what `operator` gives for 1 and 2.
+        public static int combine(IntBinaryOperator operator) {
+            return operator.applyAsInt(1, 2);
+        }
+    }
 }

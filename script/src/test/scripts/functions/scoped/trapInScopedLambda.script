@@ -1,0 +1,10 @@
+// A trap inside a scoped lambda's body: the unwind pops the arena entry with the call's pin-stack entries (milestone
+// 6 design F11 rule 7).
+fn apply(f: fn(i32) -> i32, x: i32) -> i32 {
+    return f(x);
+}
+{
+    let items = [1, 2];
+    print(apply(fn(x) => items[x], 1)); // expect: 2
+    print(apply(fn(x) => items[x], 5)); // expect trap: index out of bounds
+}

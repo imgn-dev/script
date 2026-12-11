@@ -54,6 +54,11 @@ public final class EngineDefinitions {
         return hostArrays;
     }
 
+    /// Returns the events the engine declares (milestone 6 design 9.1).
+    public EngineEvents events() {
+        return table.events();
+    }
+
     /// Returns the call site of the host function `path`.
     ///
     /// @throws IllegalStateException if the engine defines no host function `path`
@@ -88,6 +93,12 @@ public final class EngineDefinitions {
         /// The script names of the engine struct types declared so far, whose definitions are made when the engine
         /// is built, once their fields are known.
         private final Set<String> structNames = new HashSet<>();
+
+        /// The paths of the events declared so far, in their own namespace (milestone 6 design 9.1).
+        private final EngineEvents.Builder events = new EngineEvents.Builder();
+
+        /// How [#build(JavaClasses)] computes the signature of each event, in declaration order.
+        private final List<Function<JavaClasses, EventSignature>> pendingEvents = new ArrayList<>();
 
         /// Defines a constant.
         ///
@@ -128,6 +139,16 @@ public final class EngineDefinitions {
             add(DefinitionRecord.newEngineDefinition(declaredClass.scriptName(), new ClassSignature(declaredClass)));
         }
 
+        /// Declares an event (milestone 6 design 9.1) at `path`, in the namespace of events, whose signature
+        /// [#build(JavaClasses)] computes with `signature` from the engine's Java classes.
+        ///
+        /// @throws IllegalStateException if the path is declared already, is a namespace of events, or extends
+        ///     an event's path
+        public void declareEvent(String path, Function<JavaClasses, EventSignature> signature) {
+            events.declare(path);
+            pendingEvents.add(signature);
+        }
+
         /// Reserves the path of the script name of an engine struct type (milestone 4 design 8.1), which
         /// [#build(JavaClasses)] defines from the engine's struct records.
         ///
@@ -161,6 +182,11 @@ public final class EngineDefinitions {
                 }
                 snapshot = withStructs.snapshot();
             }
+            var eventSignatures = new ArrayList<EventSignature>();
+            for (var signature : pendingEvents) {
+                eventSignatures.add(signature.apply(javaClasses));
+            }
+            snapshot = snapshot.withEvents(events.build(eventSignatures));
             return new EngineDefinitions(snapshot, callSites);
         }
 

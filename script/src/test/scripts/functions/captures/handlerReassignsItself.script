@@ -1,0 +1,14 @@
+// A module variable holding a lambda that captures a list and whose body first assigns the variable a new lambda,
+// then reads its captured list: the callee is protected and keeps its captures alive (milestone 6 design F6, 3.3).
+var handler: fn() = fn() {};
+fn install(items: List<i32>) {
+    handler = fn() {
+        handler = fn() => print("replaced");
+        print(items.length);
+    };
+}
+{
+    install([1, 2, 3]);
+    handler(); // expect: 3
+    handler(); // expect: replaced
+}

@@ -1,0 +1,10 @@
+// A lambda that captures nothing is a constant expression (milestone 6 design 1.2 rule 5), at the top level and
+// in a block, and so is a constant naming one; each use calls the installation's value.
+const DOUBLE = fn(x: i32) => x * 2;
+const ALSO = DOUBLE;
+fn use() -> i32 {
+    const TRIPLE: fn(i32) -> i32 = fn(x) => x * 3;
+    return TRIPLE(ALSO(1));
+}
+print(DOUBLE(4)); // expect: 8
+print(use()); // expect: 6

@@ -1,6 +1,7 @@
 package be.imgn.script.internal.runtime;
 
 import static be.imgn.script.internal.runtime.ColumnStorageTest.INTEGERS;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -13,7 +14,9 @@ import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.PinStack;
 import java.util.function.IntSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -285,5 +288,109 @@ class BorrowChecksTest {
         var vm = builder.build().newVm(_ -> {});
         vm.load(Source.of("loans.script", text));
         return vm;
+    }
+    /// The overloads for function values check holders as those for collections do (milestone 6 plan refinement
+    /// 10): a scoped value on the arena is held, a released one fails, and `null` passes.
+    @Test
+    void theFunctionValueOverloadsCheckHolders() {
+        var value = FunctionValueTest.countingValue(null, null);
+        var version = BorrowChecks.read(value);
+        var pinStack = new PinStack();
+        var scoped = pinStack.pushScoped(FunctionValueTest.countingSlot());
+
+        assertThatCode(() -> {
+                    BorrowChecks.check(value, version, 1, 2);
+                    BorrowChecks.held(value, 2);
+                    BorrowChecks.check(scoped, BorrowChecks.read(scoped), 1, 2);
+                    BorrowChecks.held(scoped, 2);
+                    BorrowChecks.check((FunctionValue) null, 1, 1, 2);
+                    BorrowChecks.held((FunctionValue) null, 2);
+                })
+                .doesNotThrowAnyException();
+        assertThat(BorrowChecks.read((FunctionValue) null)).isZero();
+        FunctionValue.release(value);
+        assertThatThrownBy(() -> BorrowChecks.check(value, version, 3, 5))
+                .isInstanceOf(AssertionError.class)
+                .hasMessage("borrow check: the function value read on line 3 was released before its use on line 5");
+        assertThatThrownBy(() -> BorrowChecks.held(value, 7))
+                .isInstanceOf(AssertionError.class)
+                .hasMessage("borrow check: the function value used on line 7 was released before that use");
+        pinStack.unwindTo(0);
+    }
+
+    /// Generated code compiled with the checker that uses a scoped value after its arena entry was popped fails
+    /// with the poison error, naming the lambda (milestone 6 design F11 rule 8): here a host function pops the
+    /// entry from under the helper, as a missed retain would leave a reference to it, and the helper then calls
+    /// its parameter.
+    @Test
+    void aGeneratedUseOfAScopedValueAfterItsPopFailsWithThePoisonError() {
+        var builder = Engine.builder();
+        ApiAccess.factory().enableBorrowChecks(builder);
+        var vm = builder.build().newVm(_ -> {});
+        var pinStack = ApiAccess.factory().runtimeOf(vm).entryState().pinStack();
+        vm.defineFunction("host.popArena", Runnable.class, () -> {
+            var depth = pinStack.depth();
+            while (depth > 0 && pinStack.kindAt(depth - 1) != PinStack.SCOPED) {
+                depth--;
+            }
+            pinStack.unwindTo(depth - 1);
+        });
+        vm.load(Source.of("scoped.script", """
+                fn apply(f: fn() -> i32) -> i32 {
+                    host.popArena();
+                    return f();
+                }
+                export fn run() -> i32 {
+                    let items = [1, 2];
+                    return apply(fn() => items.length);
+                }
+                """));
+        var run = vm.function("scoped", "run", IntSupplier.class);
+
+        assertThatThrownBy(run::getAsInt)
+                .isInstanceOf(AssertionError.class)
+                .hasMessage("borrow check: a scoped value of run.<lambda> was used after its arena entry was popped "
+                        + "on line 2");
+    }
+
+    /// Captures are immutable: a capture read checks that the captured collection is still held and at the
+    /// version recorded when the value was created (plan refinement 10), and that the versions were recorded at
+    /// all.
+    @Test
+    void aCaptureReadFailsOnceTheCapturedCollectionChanged() {
+        var list = ColumnStorage.create(INTEGERS, 0);
+        ColumnStorage.retain(list);
+        var value = FunctionValueTest.countingValue(list, null);
+        var unrecorded = FunctionValueTest.countingValue(null, null);
+
+        BorrowChecks.recordCaptures(value);
+
+        assertThatCode(() -> BorrowChecks.checkCapture(value, 1, 4)).doesNotThrowAnyException();
+        BorrowChecks.changed(list);
+        assertThatThrownBy(() -> BorrowChecks.checkCapture(value, 1, 6))
+                .isInstanceOf(AssertionError.class)
+                .hasMessage("borrow check: capture 'list' of update.<lambda> was released or changed before its read "
+                        + "on line 6");
+        assertThatThrownBy(() -> BorrowChecks.checkCapture(unrecorded, 1, 6))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("were not recorded");
+    }
+
+    /// A heap copy of a value keeps its recorded versions, so that its capture reads are checked as the
+    /// original's.
+    @Test
+    void aHeapCopyKeepsTheRecordedVersions() {
+        var list = ColumnStorage.create(INTEGERS, 0);
+        var pinStack = new PinStack();
+        var scoped = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        scoped.initReference(1, list);
+        BorrowChecks.recordCaptures(scoped);
+
+        var copy = requireNonNull(FunctionValue.retain(scoped));
+        pinStack.unwindTo(0);
+
+        assertThatCode(() -> BorrowChecks.checkCapture(copy, 1, 2)).doesNotThrowAnyException();
+        BorrowChecks.changed(list);
+        assertThatThrownBy(() -> BorrowChecks.checkCapture(copy, 1, 3)).isInstanceOf(AssertionError.class);
     }
 }

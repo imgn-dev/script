@@ -1,0 +1,27 @@
+// A helper that subscribes its scoped argument makes the registry hold a heap copy (milestone 6 design F9, F11
+// rules 5 and 6): raised after another scoped call, of a lambda with more captures, has reused the arena object,
+// the handler still prints its own captures; cancelled, it releases them.
+var kept: Option<Subscription> = None;
+fn keep(f: fn(string)) {
+    kept = Some(events.named.subscribe(f));
+}
+fn call(f: fn() -> string) -> string {
+    return f();
+}
+{
+    let items = [1, 2];
+    let name = "a";
+    keep(fn(who) => print("${who} ${name}:${items.length}:${items[0]}"));
+    let other = [7, 8, 9];
+    let n = 5;
+    let ratio = 0.5;
+    let flag = true;
+    print(call(fn() => "${other.length}:${n}:${ratio}:${flag}:${items[1]}")); // expect: 3:5:0.5:true:2
+    events.named.raise("first"); // expect: first a:2:1
+}
+events.named.raise("second"); // expect: second a:2:1
+if let Some(s) = kept {
+    s.cancel();
+}
+events.named.raise("third");
+print("end"); // expect: end

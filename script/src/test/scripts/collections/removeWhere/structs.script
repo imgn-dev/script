@@ -1,0 +1,24 @@
+// 'removeWhere' over structs holding lists: none, some or all removed, the order of the others kept, and the
+// lists of the removed elements released.
+// setup: function check as invariants.check
+struct Enemy { name: string, hp: i32, loot: List<i32> }
+
+var enemies = [
+    Enemy { name: "orc", hp: 0, loot: [1] },
+    Enemy { name: "elf", hp: 4, loot: [2, 3] },
+    Enemy { name: "imp", hp: 0, loot: [] },
+    Enemy { name: "ent", hp: 9, loot: [4] },
+];
+print(enemies.removeWhere(fn(e) => e.hp > 100)); // expect: 0
+invariants.check();
+print(enemies.removeWhere(fn(e) => e.hp <= 0)); // expect: 2
+invariants.check();
+for e in enemies {
+    print("${e.name}:${e.loot.length}");
+} // expect: elf:2
+// expect: ent:1
+print(enemies.removeWhere(fn(e) => true)); // expect: 2
+print(enemies.length); // expect: 0
+invariants.check();
+enemies.add(Enemy { name: "bat", hp: 1, loot: [5] });
+print(enemies[0].loot[0]); // expect: 5

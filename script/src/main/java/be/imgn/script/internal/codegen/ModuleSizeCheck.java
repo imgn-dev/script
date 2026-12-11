@@ -14,6 +14,8 @@ import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundSnippet;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BoundTreeWalker;
+import be.imgn.script.internal.semantics.FunctionSymbol;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.GlobalScalar;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.LocalVariable;
@@ -23,6 +25,7 @@ import be.imgn.script.internal.semantics.ModuleVariableSymbol;
 import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.semantics.ValueFunction;
 import be.imgn.script.internal.syntax.ModifiedUtf8;
 import be.imgn.script.internal.syntax.SourceSpan;
 import java.lang.classfile.TypeKind;
@@ -81,6 +84,16 @@ public final class ModuleSizeCheck {
     /// Pool entries of the calls of one host function (design 3.3): the `invokedynamic` entry, its name-and-type, its
     /// name, its descriptor and the integer of its linkage index. Every host function shares its bootstrap method.
     private static final int ENTRIES_PER_HOST_FUNCTION = 5;
+
+    /// Pool entries of the calls of one function of another module through its script call site (milestone 6
+    /// design 6.6), as for a host function: the `invokedynamic` entry, its name-and-type, its name, its descriptor
+    /// and the integer of its linkage index.
+    private static final int ENTRIES_PER_SCRIPT_CALL_SITE = 5;
+
+    /// Pool entries of the calls through values of one function type (milestone 6 design 2.3): the method
+    /// reference of `invokeExact` with the type's descriptor, its name-and-type, its descriptor and one more.
+    /// The name `invokeExact`, the class `MethodHandle` and `FunctionValue.target()` are shared by every type.
+    private static final int ENTRIES_PER_VALUE_CALL_TYPE = 4;
 
     /// Pool entries of a named local or parameter: its name and its descriptor in the `LocalVariableTable`, which a
     /// parameter's `MethodParameters` entry shares.
@@ -176,9 +189,18 @@ public final class ModuleSizeCheck {
                         diagnostics);
     }
 
-    /// Reports a snippet that cannot fit in a class file (milestone 2 design 6.2, plan amendment 26): its one method
-    /// is estimated like a function's, and the diagnostics are at the snippet's start; returns whether it fits.
+    /// Reports a snippet that cannot fit in a class file (milestone 2 design 6.2, plan amendment 26): its
+    /// method is estimated like a function's, and the diagnostics are at the snippet's start, and each method
+    /// of its direct lambdas as a function (milestone 6 design 2.2); returns whether it fits.
     public static boolean check(BoundSnippet snippet, JavaClasses javaClasses, DiagnosticBag diagnostics) {
+        for (var function : snippet.functions()) {
+            var reason = whyTooLarge(function);
+            if (reason != null) {
+                diagnostics.report(
+                        DiagnosticCode.MODULE_TOO_LARGE, function.symbol().nameSpan(), reason);
+                return false;
+            }
+        }
         var body = bodyOf(snippet);
         var start = SourceSpan.emptyAt(snippet.body().span().start());
         var slots = localSlots(List.of(), body);
@@ -191,7 +213,7 @@ public final class ModuleSizeCheck {
             diagnostics.report(DiagnosticCode.MODULE_TOO_LARGE, start, "the snippet generates too much code");
             return false;
         }
-        return checkConstants(List.of(body), estimateConstantPoolEntries(snippet, javaClasses), start, diagnostics);
+        return checkConstants(rootsOf(snippet), estimateConstantPoolEntries(snippet, javaClasses), start, diagnostics);
     }
 
     /// Returns why the method of `function` cannot fit in a class file, or `null` if it can: too many local slots
@@ -214,11 +236,15 @@ public final class ModuleSizeCheck {
         return CodeSizeEstimate.of(body, peakSlots(function.parameters(), body));
     }
 
-    /// Returns how a diagnostic names the method of `function`: `function 'f'`, or `this statement` for the initialiser
-    /// of a compound module variable, which lowering made a function of its own (milestone 4 design 7.6) and whose
-    /// diagnostics are at its declaration, as for the initialiser of a scalar variable.
+    /// Returns how a diagnostic names the method of `function`: `function 'f'`; `this statement` for the
+    /// initialiser of a compound module variable, which lowering made a function of its own (milestone 4 design
+    /// 7.6) and whose diagnostics are at its declaration, as for the initialiser of a scalar variable; `this
+    /// lambda` for the method of a lambda (milestone 6 design 2.1), whose diagnostics are at its `fn`.
     private static String describe(BoundFunction function) {
         var name = function.symbol().qualifiedName();
+        if (name.contains(ScriptStacks.LAMBDA_METHOD_INFIX)) {
+            return "this lambda";
+        }
         return name.startsWith(ScriptStacks.VARIABLE_INITIALIZER_PREFIX) ? "this statement" : "function '" + name + "'";
     }
 
@@ -350,20 +376,33 @@ public final class ModuleSizeCheck {
         var methodEntries = (long) ENTRIES_PER_METHOD
                         * splitIntoMethods(module.statements()).size()
                 + (long) ENTRIES_PER_FUNCTION * module.functions().size();
-        return estimateConstantPoolEntries(rootsOf(module), methodEntries, parameters, javaClasses);
+        return estimateConstantPoolEntries(
+                rootsOf(module), module.moduleName(), methodEntries, parameters, javaClasses);
     }
 
     /// Returns the estimated number of constant-pool entries of the class of `snippet`, never less than the real
-    /// number: its one method counts like a function's.
+    /// number: its method and those of its direct lambdas count like functions'.
     static int estimateConstantPoolEntries(BoundSnippet snippet, JavaClasses javaClasses) {
-        return estimateConstantPoolEntries(List.of(bodyOf(snippet)), ENTRIES_PER_FUNCTION, List.of(), javaClasses);
+        var parameters = new ArrayList<LocalVariable>();
+        for (var function : snippet.functions()) {
+            parameters.addAll(function.parameters());
+        }
+        var methodEntries =
+                (long) ENTRIES_PER_FUNCTION * (1 + snippet.functions().size());
+        return estimateConstantPoolEntries(
+                rootsOf(snippet), ScriptStacks.SNIPPET_NAME, methodEntries, parameters, javaClasses);
     }
 
-    /// Returns the estimated number of constant-pool entries of a class whose code is `roots`, with `methodEntries`
-    /// entries for its methods besides the module variables' initialisers, and the parameters of its functions.
+    /// Returns the estimated number of constant-pool entries of the class of the unit `unitName` whose code is
+    /// `roots`, with `methodEntries` entries for its methods besides the module variables' initialisers, and the
+    /// parameters of its functions.
     private static int estimateConstantPoolEntries(
-            List<BoundStatement> roots, long methodEntries, List<LocalVariable> parameters, JavaClasses javaClasses) {
-        var uses = new ConstantPoolUses(parameters, javaClasses);
+            List<BoundStatement> roots,
+            String unitName,
+            long methodEntries,
+            List<LocalVariable> parameters,
+            JavaClasses javaClasses) {
+        var uses = new ConstantPoolUses(unitName, parameters, javaClasses);
         var collector = new BoundTreeWalker(uses::collect, uses::collect);
         roots.forEach(collector::walk);
         return Math.toIntExact(FIXED_CONSTANT_ENTRIES + methodEntries + uses.entries());
@@ -418,6 +457,16 @@ public final class ModuleSizeCheck {
         return roots;
     }
 
+    /// Returns the code of `snippet`: its body, then its direct lambdas' bodies.
+    private static List<BoundStatement> rootsOf(BoundSnippet snippet) {
+        var roots = new ArrayList<BoundStatement>();
+        roots.add(bodyOf(snippet));
+        for (var function : snippet.functions()) {
+            roots.add(bodyOf(function));
+        }
+        return roots;
+    }
+
     private static BoundStatement bodyOf(BoundFunction function) {
         return new BoundStatement.BlockStatement(function.body());
     }
@@ -455,6 +504,21 @@ public final class ModuleSizeCheck {
         private final Set<GlobalScalar> linkedGlobalScalars = new HashSet<>();
 
         private final Set<String> calledHostFunctions = new HashSet<>();
+
+        /// The functions of other modules the code calls, each through a script call site of its own.
+        private final Set<FunctionSymbol> calledScriptFunctions =
+                Collections.newSetFromMap(new IdentityHashMap<FunctionSymbol, Boolean>());
+
+        /// The functions of the module taken as values, each a linkage constant (milestone 6 design 2.2).
+        private final Set<ValueFunction> linkedFunctions = new HashSet<>();
+
+        private final Set<Class<?>> linkedAdapters = new HashSet<>();
+
+        /// The paths of the events the unit subscribes to, each the linkage constant of its subscriber.
+        private final Set<String> linkedSubscribers = new HashSet<>();
+
+        /// The function types of the calls through values, each an `invokeExact` descriptor.
+        private final Set<FunctionType> calledFunctionTypes = new HashSet<>();
         private final Set<JavaMember> javaMembers = new HashSet<>();
 
         /// The record components whose accessors the code calls (milestone 4 design 8.2), each a member reference.
@@ -479,7 +543,12 @@ public final class ModuleSizeCheck {
 
         private final JavaClasses javaClasses;
 
-        ConstantPoolUses(List<LocalVariable> parameters, JavaClasses javaClasses) {
+        /// The name of the unit whose class it is, which calls the functions of other modules through script call
+        /// sites.
+        private final String unitName;
+
+        ConstantPoolUses(String unitName, List<LocalVariable> parameters, JavaClasses javaClasses) {
+            this.unitName = unitName;
             this.javaClasses = javaClasses;
             parameters.forEach(this::addLocal);
         }
@@ -515,7 +584,13 @@ public final class ModuleSizeCheck {
                     linkedGlobalScalars.add(read.scalar());
                     addClass(VariableEmitter.castClassOf(read.type()));
                 }
-                case BoundExpression.HostFunctionCall call -> calledHostFunctions.add(call.path());
+                case BoundExpression.HostFunctionCall _, BoundExpression.Call _, BoundExpression.SubscriptionCall _ ->
+                    collectCall(expression);
+                case BoundExpression.FunctionConstant _,
+                        BoundExpression.ValueCall _,
+                        BoundExpression.NewFunctionValue _,
+                        BoundExpression.CaptureRead _,
+                        BoundExpression.JavaCallback _ -> collectFunctionUse(expression);
                 case BoundExpression.HelperCall call -> collectHelper(call);
                 case BoundExpression.RegisterRead _ -> usesRegisters = true;
                 case BoundExpression.JavaNew construction -> addJavaMember(construction.constructor());
@@ -540,6 +615,74 @@ public final class ModuleSizeCheck {
                     classes.add(construction.recordClass().describeConstable().orElseThrow());
                 }
                 default -> collectConstant(expression, constants);
+            }
+        }
+
+        /// Collects the call site of a call of a host function or of a function of another module, which each
+        /// function has one of however often it is called, or what a subscription or a cancellation uses; a
+        /// call of the module's own function adds nothing.
+        private void collectCall(BoundExpression call) {
+            if (call instanceof BoundExpression.SubscriptionCall subscription) {
+                collectSubscriptionCall(subscription);
+            } else if (call instanceof BoundExpression.HostFunctionCall hostCall) {
+                calledHostFunctions.add(hostCall.path());
+            } else if (call instanceof BoundExpression.Call scriptCall && isOtherModules(scriptCall.function())) {
+                calledScriptFunctions.add(scriptCall.function());
+            }
+        }
+
+        /// Collects the subscriber of the event a subscription names, a linkage constant per event, with
+        /// `subscribe`, or the `cancel` of a cancellation (milestone 6 design 9.3).
+        private void collectSubscriptionCall(BoundExpression.SubscriptionCall call) {
+            if (call.member() == BoundExpression.SubscriptionMember.SUBSCRIBE) {
+                linkedSubscribers.add(call.eventPath());
+                runtimeMembers.add(CompilerRuntime.EVENT_SUBSCRIBER_SUBSCRIBE);
+            } else {
+                runtimeMembers.add(CompilerRuntime.SUBSCRIPTION_CANCEL);
+            }
+        }
+
+        /// Returns whether `function` is one of another module than the unit's.
+        private boolean isOtherModules(FunctionSymbol function) {
+            var module = function.module();
+            return module != null && !module.equals(unitName);
+        }
+
+        /// Collects the linkage constant of a function taken as a value, the `invokeExact` of a call through a
+        /// value of its function type, with `FunctionValue.target()` and the class `MethodHandle` (milestone 6
+        /// design 2.2, 2.3), the slot of a lambda that captures with `newValue`, the `init` writes and the
+        /// borrow checker's record of its captures, the accessor of a capture read with the borrow checker's
+        /// check (design 2.1), or the converter of a conversion to a host functional interface, a linkage
+        /// constant, with `toJava`, the interface being the expression's class (design 5.2).
+        private void collectFunctionUse(BoundExpression expression) {
+            switch (expression) {
+                case BoundExpression.FunctionConstant constant -> linkedFunctions.add(constant.function());
+                case BoundExpression.ValueCall call -> {
+                    calledFunctionTypes.add(call.functionType());
+                    runtimeMembers.add(CompilerRuntime.FUNCTION_VALUE_TARGET);
+                    classes.add(ConstantDescs.CD_MethodHandle);
+                }
+                case BoundExpression.NewFunctionValue value -> {
+                    linkedFunctions.add(value.lambda());
+                    classes.add(CompilerRuntime.FUNCTION_SLOT);
+                    runtimeMembers.addAll(List.of(
+                            value.scoped()
+                                    ? CompilerRuntime.PIN_STACK_PUSH_SCOPED
+                                    : CompilerRuntime.FUNCTION_SLOT_NEW_VALUE,
+                            CompilerRuntime.FUNCTION_VALUE_INIT_INT,
+                            CompilerRuntime.FUNCTION_VALUE_INIT_FLOAT,
+                            CompilerRuntime.FUNCTION_VALUE_INIT_REFERENCE,
+                            CompilerRuntime.BORROW_CHECKS_RECORD_CAPTURES));
+                }
+                case BoundExpression.CaptureRead read -> {
+                    runtimeMembers.add(LambdaEmitter.accessorOf(read.kind()));
+                    runtimeMembers.add(CompilerRuntime.BORROW_CHECKS_CHECK_CAPTURE);
+                }
+                case BoundExpression.JavaCallback callback -> {
+                    linkedAdapters.add(callback.type().declaredClass().javaClass());
+                    runtimeMembers.add(CompilerRuntime.JAVA_ADAPTER_TO_JAVA);
+                }
+                default -> throw new IllegalArgumentException("not a use of a function: " + expression);
             }
         }
 
@@ -721,8 +864,13 @@ public final class ModuleSizeCheck {
                             * (linkedVariables.size()
                                     + linkedGlobals.size()
                                     + linkedGlobalScalars.size()
-                                    + mappingConstants.size())
+                                    + mappingConstants.size()
+                                    + linkedFunctions.size()
+                                    + linkedAdapters.size()
+                                    + linkedSubscribers.size())
                     + (long) ENTRIES_PER_HOST_FUNCTION * calledHostFunctions.size()
+                    + (long) ENTRIES_PER_SCRIPT_CALL_SITE * calledScriptFunctions.size()
+                    + (long) ENTRIES_PER_VALUE_CALL_TYPE * calledFunctionTypes.size()
                     + (long) ENTRIES_PER_JAVA_MEMBER
                             * (javaMembers.size() + recordAccessors.size() + recordConstructors.size())
                     + (long) ENTRIES_PER_RUNTIME_MEMBER * runtimeMembers.size()

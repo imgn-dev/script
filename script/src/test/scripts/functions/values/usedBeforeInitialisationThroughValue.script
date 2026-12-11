@@ -1,0 +1,6 @@
+// Taking a named function as a value in top-level code counts as calling it (E0239): the value may run at any time.
+fn total() -> i32 {
+    return score;
+}
+let f = total; // expect error E0239: 'score' is used before its initialiser runs (through the call of 'total')
+var score = 3;

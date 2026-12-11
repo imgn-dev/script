@@ -1,0 +1,42 @@
+// A module the host permits replaces another module's published function: every call through the path and every
+// value taken through it, from code compiled before the replacement, run the replacing module's function, while the
+// publishing module still runs its own by name.
+// module: waves
+export global fn spawnWave(size: i32) -> i32 {
+    return size;
+}
+export fn ownWave(size: i32) -> i32 {
+    return spawnWave(size);
+}
+
+// module: ui
+export let f = spawnWave;
+export let handlers = [spawnWave];
+export fn direct(size: i32) -> i32 {
+    return spawnWave(size);
+}
+print(direct(3)); // expect: 3
+
+// setup: permit replacement spawnWave by mod2
+// module: mod2
+export global fn spawnWave(size: i32) -> i32 {
+    return size * 100;
+}
+
+// module: after
+import ui;
+import waves;
+print(ui.direct(3)); // expect: 300
+print(ui.f(3)); // expect: 300
+print(ui.handlers[0](3)); // expect: 300
+print(spawnWave(3)); // expect: 300
+print(waves.ownWave(3)); // expect: 3
+
+// snippet: i32
+spawnWave(4)
+// expect: 400
+
+// snippet: i32
+let g = spawnWave;
+g(5)
+// expect: 500

@@ -18,6 +18,7 @@ final class OutcomeComparison {
         var mismatches = new ArrayList<String>(outcome.classProblems());
         compareOutput(script, outcome, mismatches);
         compareDiagnostics(script.expectedDiagnostics(), outcome.diagnostics(), mismatches);
+        compareInstallTraps(script, outcome, mismatches);
         compareTrap(script.expectedTrap().orElse(null), outcome.trap(), mismatches);
         return mismatches;
     }
@@ -81,6 +82,30 @@ final class OutcomeComparison {
                 || expectedTrap.commentLine() != trapLine(actual)) {
             mismatches.add("expected trap at line " + expectedTrap.commentLine() + ": " + expectedTrap.description()
                     + ", but it trapped at line " + trapLine(actual) + ": " + actual.getMessage());
+        }
+    }
+
+    /// Compares the install trap each module section expects with the trap its installation raised, by module.
+    private static void compareInstallTraps(TestScript script, Outcome outcome, List<String> mismatches) {
+        for (var section : script.sections()) {
+            if (!(section instanceof TestScript.ModuleSection module) || module.installTrap() == null) {
+                continue;
+            }
+            var expected = module.installTrap();
+            var actual = outcome.installTraps().stream()
+                    .filter(installTrap -> installTrap.moduleName().equals(module.moduleName()))
+                    .map(Outcome.InstallTrap::trap)
+                    .findFirst()
+                    .orElse(null);
+            if (actual == null) {
+                mismatches.add("expected install trap at line " + expected.commentLine() + ": " + expected.description()
+                        + ", but module '" + module.moduleName() + "' did not trap");
+            } else if (!expected.description().equals(actual.getMessage())
+                    || expected.commentLine() != trapLine(actual)) {
+                mismatches.add("expected install trap at line " + expected.commentLine() + ": "
+                        + expected.description() + ", but it trapped at line " + trapLine(actual) + ": "
+                        + actual.getMessage());
+            }
         }
     }
 

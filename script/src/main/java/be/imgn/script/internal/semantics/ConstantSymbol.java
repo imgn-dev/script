@@ -1,6 +1,7 @@
 package be.imgn.script.internal.semantics;
 
 import be.imgn.script.internal.syntax.SourceSpan;
+import be.imgn.script.internal.vm.ModuleExport;
 import org.jspecify.annotations.Nullable;
 
 /// A constant declared with `const` (design 3.2). Its type and value are set once its initialiser has been folded;
@@ -8,6 +9,9 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A constant has no storage: each use becomes a literal of its value, or a [BoundExpression.CompoundConstant].
 public final class ConstantSymbol implements Symbol {
+
+    /// Where an imported constant counts as declared: before every use, since its module is installed.
+    private static final SourceSpan IMPORTED_DECLARATION = SourceSpan.emptyAt(0);
 
     private final String name;
     private final SourceSpan declarationSpan;
@@ -17,6 +21,20 @@ public final class ConstantSymbol implements Symbol {
     ConstantSymbol(String name, SourceSpan declarationSpan) {
         this.name = name;
         this.declarationSpan = declarationSpan;
+    }
+
+    /// Returns the constant another module exports as `export`, as a module importing it sees it: folded,
+    /// with its value as the exporting module folded it (milestone 6 design 6.1), and declared before every use.
+    static ConstantSymbol imported(ModuleExport.ConstantExport export) {
+        var symbol = new ConstantSymbol(export.name(), IMPORTED_DECLARATION);
+        symbol.resolve(export.type(), export.value());
+        return symbol;
+    }
+
+    /// Returns a constant of the error type named `name`, which an import that was reported binds, so that its
+    /// uses report nothing more.
+    static ConstantSymbol erroneous(String name) {
+        return new ConstantSymbol(name, IMPORTED_DECLARATION);
     }
 
     @Override

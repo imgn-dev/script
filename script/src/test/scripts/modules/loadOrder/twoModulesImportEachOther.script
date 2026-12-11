@@ -1,0 +1,11 @@
+// Modules loaded together that import each other have no load order: each import of the cycle is an error, and
+// nothing is compiled, not even a module outside the cycle.
+// setup: load together
+// module: a
+import b; // expect error E0304: modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module
+export fn f() -> i32 { return b.g(); }
+// module: b
+import a; // expect error E0304: modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module
+export fn g() -> i32 { return 1; }
+// module: outside
+print(1);

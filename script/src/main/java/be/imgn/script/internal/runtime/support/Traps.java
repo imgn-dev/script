@@ -56,4 +56,11 @@ final class Traps {
     static ScriptTrap javaReturnedNull() {
         return ApiAccess.factory().newScriptTrap(TrapKind.JAVA_RETURNED_NULL);
     }
+
+    /// Returns the `function unavailable` trap of a call through a function value of the module `moduleName`, whose
+    /// installation failed (milestone 6 design 2.5): its script frames are those of the stack where it is created,
+    /// the caller's, but it names that module. A retired slot's target calls it.
+    static ScriptTrap functionUnavailable(String moduleName) {
+        return ApiAccess.factory().newScriptTrap(TrapKind.FUNCTION_UNAVAILABLE, moduleName);
+    }
 }

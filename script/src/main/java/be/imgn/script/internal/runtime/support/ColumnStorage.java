@@ -1,5 +1,6 @@
 package be.imgn.script.internal.runtime.support;
 
+import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
 /// The storage of an array or a list (milestone 5 design 4.2): structure-of-arrays columns ([Columns]) described by
@@ -24,9 +25,31 @@ public final class ColumnStorage extends Storage {
     /// How many times larger a full list grows.
     private static final int GROWTH_FACTOR = 2;
 
+    /// The shift that gives the word of [#marks] holding an index's mark: a `long` holds 2^6 marks.
+    private static final int WORD_SHIFT = 6;
+
+    /// The number of marks a word of [#marks] holds.
+    private static final int MARKS_PER_WORD = 1 << WORD_SHIFT;
+
     private Columns columns;
     private int length;
     private int capacity;
+
+    /// The marks of `removeWhere` (milestone 6 design 4.2): bit `i` is set when element `i` is to be removed. Made
+    /// at the storage's first `removeWhere`, for its capacity, and made again for a larger capacity; never copied
+    /// by a detach and never saved. Only [#removeMarked()] reads it, after a pass that wrote every index's mark.
+    private long @Nullable [] marks;
+
+    /// The keys of `sortBy` of the kind its last pass wrote (design 4.2), made as [#marks] is: the `i32` keys,
+    /// the `f32` keys, or the `string` keys, which [#sortByKeys(boolean)] clears once it is done.
+    private int @Nullable [] intKeys;
+
+    private float @Nullable [] floatKeys;
+
+    private @Nullable Object @Nullable [] stringKeys;
+
+    /// Which keys `sortBy`'s last pass wrote: [#intKeys], [#floatKeys] or [#stringKeys].
+    private @Nullable Object writtenKeys;
 
     private ColumnStorage(ColumnShape shape, Columns columns, int length, int capacity, int holders) {
         super(shape, holders);
@@ -144,10 +167,10 @@ public final class ColumnStorage extends Storage {
         return shared();
     }
 
-    /// Returns a copy of this storage, held once, with the same capacity (design 2.4): each collection entry is
-    /// retained for the copy (R6). This storage keeps its holders: the caller stores the copy in the place being
-    /// changed, then releases this storage (R8). Traps with `collection is borrowed`, before anything changes, if
-    /// the storage is lent (3.1 rule 5).
+    /// Returns a copy of this storage, held once, with the same capacity (design 2.4): each counted entry is
+    /// retained for the copy (R6). This storage keeps its holders: the caller stores the copy in the place
+    /// being changed, then releases this storage (R8). Traps with `collection is borrowed`, before anything
+    /// changes, if the storage is lent (3.1 rule 5).
     public ColumnStorage detach() {
         requireNotLent();
         return copy();
@@ -165,10 +188,16 @@ public final class ColumnStorage extends Storage {
     @Override
     ColumnStorage copy() {
         RuntimeHooks.reach(RuntimeHooks.COPY);
+        var copy = unretainedCopy();
+        retainCountedEntries(copy.columns, length);
+        return copy;
+    }
+
+    @Override
+    ColumnStorage unretainedCopy() {
         var copiedColumns = Columns.allocate(shape(), capacity);
         var copy = new ColumnStorage(shape(), copiedColumns, length, capacity, 1);
         columns.copyInto(copiedColumns, length);
-        retainCollectionEntries(copiedColumns, length);
         return copy;
     }
 
@@ -199,19 +228,23 @@ public final class ColumnStorage extends Storage {
         capacity = grownCapacity;
     }
 
-    /// Makes every element a copy of element 0, which generated code wrote, and counts each collection that
+    /// Makes every element a copy of element 0, which generated code wrote, and counts each counted object that
     /// element holds once per element (R1): the storage of `filled(n, v)`, created with length `n`, whose `v`
     /// generated code owns, writes at entry 0 without moving it, and releases after this call (design 1.2,
-    /// 2.3). Does nothing to a storage without elements. Allocates nothing.
+    /// 2.3). Does nothing to a storage without elements. Allocates nothing, unless a function value would
+    /// saturate, in which case the elements its holders cannot count hold heap copies of it (F3).
     public void fill() {
         if (length == 0) {
             return;
         }
         columns.fillFromFirst(length);
         var shape = shape();
-        for (var index = 0; index < shape.collectionColumnCount(); index++) {
-            if (columns.reference(shape.collectionColumn(index))[0] instanceof Storage held) {
+        for (var index = 0; index < shape.countedColumnCount(); index++) {
+            var column = columns.reference(shape.countedColumn(index));
+            if (column[0] instanceof Storage held) {
                 held.addHolders(length);
+            } else if (column[0] instanceof FunctionValue) {
+                FunctionValue.addFilledHolders(column, length);
             }
         }
     }
@@ -230,8 +263,8 @@ public final class ColumnStorage extends Storage {
     }
 
     /// Removes element `index`, moving the later ones down by one; traps with `index out of bounds` before any
-    /// change unless `0 <= index < length`. The collections the element held are not released: they move to the
-    /// owned value the removal returns, which generated code read before the call (plan refinement 13).
+    /// change unless `0 <= index < length`. The counted objects the element held are not released: they move to
+    /// the owned value the removal returns, which generated code read before the call (plan refinement 13).
     public void removeAt(int index) {
         requireUnpinned();
         checkIndex(index);
@@ -239,8 +272,9 @@ public final class ColumnStorage extends Storage {
         length--;
     }
 
-    /// Removes element `index`, moving the last element into its place; traps with `index out of bounds` before any
-    /// change unless `0 <= index < length`. As for [#removeAt(int)], the element's collections move to its result.
+    /// Removes element `index`, moving the last element into its place; traps with `index out of bounds` before
+    /// any change unless `0 <= index < length`. As for [#removeAt(int)], the element's counted objects move to
+    /// its result.
     public void swapRemove(int index) {
         requireUnpinned();
         checkIndex(index);
@@ -253,8 +287,8 @@ public final class ColumnStorage extends Storage {
         length--;
     }
 
-    /// Removes the last element; traps with `index out of bounds` if there is none. As for [#removeAt(int)], the
-    /// element's collections move to its result.
+    /// Removes the last element; traps with `index out of bounds` if there is none. As for [#removeAt(int)],
+    /// the element's counted objects move to its result.
     public void removeLast() {
         requireUnpinned();
         if (length == 0) {
@@ -265,15 +299,149 @@ public final class ColumnStorage extends Storage {
         length = last;
     }
 
-    /// Removes every element, releasing the collections they held (R6), without shrinking the capacity (design 4.3).
-    /// The length becomes 0 first, so that an `Error` in a release leaves the remaining entries beyond the length,
-    /// where no count includes them: counts too high, never too low (R8).
+    /// Removes every element, releasing the counted objects they held (R6), without shrinking the capacity
+    /// (design 4.3). The length becomes 0 first, so that an `Error` in a release leaves the remaining entries
+    /// beyond the length, where no count includes them: counts too high, never too low (R8).
     public void clear() {
         requireUnpinned();
         var oldLength = length;
         length = 0;
-        releaseCollectionEntries(columns, oldLength);
+        releaseCountedEntries(columns, oldLength);
         columns.neutraliseReferences(0, oldLength);
+    }
+
+    /// Traps with `collection is borrowed` if the storage is lent, or with `collection modified during iteration`
+    /// if it is pinned (design 3.1 rules 3 and 5): the check `removeWhere` and `sortBy` make once their place is
+    /// resolved, before they run any script code (milestone 6 design 4.2, step 2).
+    public void checkUnpinned() {
+        requireUnpinned();
+    }
+
+    /// Writes the mark of element `index`, `removed` or not, for [#removeMarked()] (milestone 6 design 4.2, step
+    /// 4): `removeWhere`'s first pass writes every index's mark, set or cleared, so that no mark of an earlier,
+    /// abandoned pass survives. The marks are made at the first call, for the capacity, and again when the
+    /// capacity grew past them: an allocation point, before the mark changes.
+    public void markForRemoval(int index, boolean removed) {
+        var words = marks;
+        if (words == null || (long) words.length * MARKS_PER_WORD < length) {
+            RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+            words = new long[(capacity + MARKS_PER_WORD - 1) >>> WORD_SHIFT];
+            marks = words;
+        }
+        var word = index >>> WORD_SHIFT;
+        var bit = 1L << index;
+        words[word] = removed ? words[word] | bit : words[word] & ~bit;
+    }
+
+    /// Removes the elements whose mark is set, keeping the order of the others, and returns how many it removed
+    /// (milestone 6 design 4.2, step 6): runs no script code. Each kept element moves down over the removed ones
+    /// before it, which move up; then the length becomes the number kept, and only then are the counted objects of
+    /// the removed elements released (R6) and their entries made neutral, so that an `Error` in a release leaves
+    /// counts too high, never too low (R8). Traps, before any change, if the storage is pinned or lent.
+    public int removeMarked() {
+        requireUnpinned();
+        var words = marks;
+        var oldLength = length;
+        if (words == null || oldLength == 0) {
+            return 0;
+        }
+        var kept = 0;
+        for (var index = 0; index < oldLength; index++) {
+            if ((words[index >>> WORD_SHIFT] & (1L << index)) == 0) {
+                if (kept != index) {
+                    columns.swapEntries(kept, index);
+                }
+                kept++;
+            }
+        }
+        length = kept;
+        releaseCountedEntries(columns, kept, oldLength);
+        columns.neutraliseRange(kept, oldLength);
+        return oldLength - kept;
+    }
+
+    /// Writes the `i32` key of element `index` for [#sortByKeys(boolean)] (milestone 6 design 4.2): `sortBy`'s
+    /// first pass writes every index's key. The keys are made as the marks are.
+    public void setIntKey(int index, int key) {
+        var keys = intKeys;
+        if (keys == null || keys.length < length) {
+            RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+            keys = new int[capacity];
+            intKeys = keys;
+        }
+        keys[index] = key;
+        writtenKeys = keys;
+    }
+
+    /// Writes the `f32` key of element `index`, as [#setIntKey(int, int)] does.
+    public void setFloatKey(int index, float key) {
+        var keys = floatKeys;
+        if (keys == null || keys.length < length) {
+            RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+            keys = new float[capacity];
+            floatKeys = keys;
+        }
+        keys[index] = key;
+        writtenKeys = keys;
+    }
+
+    /// Writes the `string` key of element `index`, as [#setIntKey(int, int)] does.
+    public void setReferenceKey(int index, Object key) {
+        var keys = stringKeys;
+        if (keys == null || keys.length < length) {
+            RuntimeHooks.reach(RuntimeHooks.ALLOCATION);
+            keys = new Object[capacity];
+            stringKeys = keys;
+        }
+        keys[index] = key;
+        writtenKeys = keys;
+    }
+
+    /// Sorts the elements stably by the keys `sortBy`'s first pass wrote, ascending or, when `descending`,
+    /// descending (milestone 6 design 4.2): runs no script code. The order is computed first, in the shape's
+    /// scratch arrays, which grow first when shorter (an allocation point); then every column is permuted in
+    /// place; then the `string` keys are cleared, so that the scratch keeps no string alive. Traps, before any
+    /// change, if the storage is pinned or lent.
+    public void sortByKeys(boolean descending) {
+        requireUnpinned();
+        var keys = writtenKeys;
+        if (length > 1 && keys != null) {
+            permuteBy(keys, descending);
+        }
+        if (keys instanceof Object[] strings) {
+            Arrays.fill(strings, 0, length, null);
+        }
+    }
+
+    /// Sorts the elements, of type `i32`, `f32` or `string`, by their value, ascending or, when `descending`,
+    /// descending (milestone 6 design 4.2): `sort()` and `sortDescending()`. The same stable merge sort as
+    /// [#sortByKeys(boolean)], whose keys are the element column itself. Traps, before any change, if the storage
+    /// is pinned or lent.
+    public void sortElements(boolean descending) {
+        requireUnpinned();
+        if (length > 1) {
+            permuteBy(elementColumn(), descending);
+        }
+    }
+
+    /// Returns the one column of an element of type `i32`, `f32` or `string`.
+    private Object elementColumn() {
+        var shape = shape();
+        if (shape.intColumns() > 0) {
+            return columns.integer(0);
+        }
+        if (shape.floatColumns() > 0) {
+            return columns.floating(0);
+        }
+        return columns.reference(0);
+    }
+
+    /// Orders the elements by `keys` and permutes every column into that order.
+    private void permuteBy(Object keys, boolean descending) {
+        var shape = shape();
+        var order = shape.sortOrder(length);
+        KeySort.sort(keys, descending, order, shape.sortScratch(), length);
+        columns.permute(order, length);
     }
 
     /// Retains `storage`, which a store is about to put into a counted reference (R1), and returns what to store:
@@ -293,9 +461,9 @@ public final class ColumnStorage extends Storage {
         return storage;
     }
 
-    /// Releases `storage`, a counted reference that is dropped (R4, R5, R6), and returns `null`, which generated code
-    /// stores into the reference's slot. A storage whose `holders` reaches 0 releases its collection entries
-    /// in turn. An immortal storage, and `null`, are left as they are.
+    /// Releases `storage`, a counted reference that is dropped (R4, R5, R6), and returns `null`, which
+    /// generated code stores into the reference's slot. A storage whose `holders` reaches 0 releases its
+    /// counted entries in turn. An immortal storage, and `null`, are left as they are.
     public static @Nullable ColumnStorage release(@Nullable ColumnStorage storage) {
         RuntimeHooks.reach(RuntimeHooks.RELEASE);
         if (storage != null) {

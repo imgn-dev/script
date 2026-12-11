@@ -8,10 +8,11 @@ import org.jspecify.annotations.Nullable;
 /// A runtime fault in script code, such as an integer division by zero. A trap ends the current call from the host
 /// into the VM; scripts cannot catch it. The VM stays usable afterwards.
 ///
-/// Every trap names its kind, the module at fault (the module of the innermost script frame), and the script stack
-/// trace. Its Java stack trace also contains the script frames, with script source names and lines. The frames of a
-/// snippet name `<snippet>` as their module and function, and those of a module's top-level statements name the
-/// function `<module initialiser>`.
+/// Every trap names its kind, the module at fault (the module of the innermost script frame, or for a
+/// [TrapKind#FUNCTION_UNAVAILABLE] trap the module whose installation failed), and the script stack trace. Its Java
+/// stack trace also contains the script frames, with script source names and lines. The frames of a snippet name
+/// `<snippet>` as their module and function, and those of a module's top-level statements name the function
+/// `<module initialiser>`.
 ///
 /// @since 0.1.0
 public final class ScriptTrap extends RuntimeException {
@@ -28,7 +29,17 @@ public final class ScriptTrap extends RuntimeException {
     private final String moduleName;
 
     ScriptTrap(TrapKind kind) {
-        this(kind, null);
+        this(kind, (Throwable) null);
+    }
+
+    /// Creates a trap whose script frames come from the stack where it is created, but which names `moduleName` as
+    /// the module at fault: a call through a function value of a failed installation, whose innermost frame is the
+    /// caller's (milestone 6 design 2.5, 8).
+    ScriptTrap(TrapKind kind, String moduleName) {
+        super(kind.description());
+        this.kind = kind;
+        this.scriptStackTrace = ScriptStacks.scriptFrames(getStackTrace());
+        this.moduleName = moduleName;
     }
 
     /// Creates a trap caused by `cause`, a JVM error raised where the fault happened, such as a stack overflow: the
@@ -73,7 +84,9 @@ public final class ScriptTrap extends RuntimeException {
         return scriptStackTrace == null ? List.of() : scriptStackTrace;
     }
 
-    /// Returns the module at fault: the module of the innermost script frame.
+    /// Returns the module at fault: the module of the innermost script frame, except for a
+    /// [TrapKind#FUNCTION_UNAVAILABLE] trap, which names the module whose installation failed, whose function
+    /// was called.
     ///
     /// @return the name of the module whose code trapped, or the empty string if the trap has no script frame
     /// @since 0.1.0

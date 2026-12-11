@@ -1,11 +1,17 @@
-### 5.10 Snippets *(M2, M4, M5)*
+### 5.10 Snippets *(M2, M4, M5, M6)*
 
 A snippet ([language 11.2](../language/11-scopes-snippets-and-modules.md)) is compiled in the global scope against the
 VM's definitions, with an expected result (`ExpectedResult`: a type, `()` for `void`, any, or a struct record), into a
 unit of its own: a class `script.$snippet` with one public static method `$snippet` returning the result's JVM type,
 defined in its own unit loader `script:<snippet>` and initialised when it is installed (5.3). Snippets in a module's
-scope, seeing its private names, need access to another unit's cells and private functions, which M6 builds for imports;
-the console path of M9 adds them.
+scope, seeing its private names, need access to another unit's cells and private functions, which the console path of
+M9 adds, extending the linkage kinds M6 built for imports (5.2). *(M6)* A snippet sees what modules publish into the
+global scope and no module's exports: published functions are callable and are values, published variables readable,
+and `events.e.raise(...)` works. It depends on each publication it uses as on a host definition, but by
+the publication's fingerprint (its signature's text and the layouts it reaches, 5.8), so the engine's cache never gives a
+VM a snippet compiled against a different publication, and gives it one compiled in another VM with the same module. A snippet owns
+no subscription (E0309 for `subscribe`), and a lambda written in one must be inlined or direct (E0294), since a
+function value would keep alive the snippet's class, which the cache evicts, and would have no stable identity.
 
 *(M4)* A typed snippet whose expected type is the token of a record declared or mapped as a struct returns an instance
 of that record: its expected result is `ExpectedResult.AsRecord(struct, record)`, so the record class is part of the
@@ -62,5 +68,9 @@ global variables unload the same way once their definition is retired (5.3).
 
 **Cold cost.** Milestone 2 measured a new dialogue condition at about 80 µs (median) to compile, define and run once
 the JIT has compiled the compiler, and about 1 ms for the first one in a fresh JVM; a cached handle costs 0.7 ns more
-than the same condition in Java (milestone 2 benchmarks). M9 decides from these numbers whether a direct evaluator is
+than the same condition in Java (milestone 2 benchmarks). *(M6)* `vm.evaluate` of a cached text measures about 2 ns
+slower than in M5 (29.2 against 26.1 ns; about 2 ns of the difference remain when both are measured in one session),
+although its code path is unchanged: the JIT no longer removes the cache key's 24-byte allocation in any fork, which
+points to inlining around the larger classes the path reaches; a cached handle costs what it did (milestone 6
+benchmarks). M9 decides from these numbers whether a direct evaluator is
 needed (brief).

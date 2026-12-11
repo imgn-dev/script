@@ -1,0 +1,4 @@
+// The fields of an exported enum's variants cannot have a private type.
+struct Hit { damage: i32 }
+
+export enum Outcome { Struck(Hit), Missed } // expect error E0305: exported enum 'Outcome' uses 'Hit', which is private to this module; export 'Hit' or keep 'Outcome' private

@@ -77,7 +77,31 @@ class AssignabilityTest {
                 .isNull();
     }
 
-    /// The element types of arrays and lists are invariant (milestone 5 design 1.1), and an array is not a list.
+    /// The element types of arrays and lists are invariant (milestone 5 design 1.1), and an array is not a
+    /// list. Function types are equal structurally and invariant (milestone 6 design 1.1): no parameter or
+    /// result type converts, not even to a nullable or a supertype.
+    @Test
+    void functionTypesAreAssignableOnlyToTheSameFunctionType() {
+        var heroToString = new FunctionType(List.of(HERO_TYPE), BuiltinType.STRING);
+
+        assertThat(Assignability.isAssignable(heroToString, new FunctionType(List.of(HERO_TYPE), BuiltinType.STRING)))
+                .isTrue();
+        assertThat(Assignability.isAssignable(heroToString, new FunctionType(List.of(ENTITY_TYPE), BuiltinType.STRING)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(heroToString, new FunctionType(List.of(HERO_TYPE), NULLABLE_STRING)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(heroToString, new FunctionType(List.of(), BuiltinType.STRING)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(
+                        new FunctionType(List.of(), BuiltinType.UNIT), new FunctionType(List.of(), BuiltinType.I32)))
+                .isFalse();
+        assertThat(Assignability.isAssignable(NeverType.NEVER, heroToString)).isTrue();
+        assertThat(Assignability.isAssignable(heroToString, new ListType(heroToString)))
+                .isFalse();
+        assertThat(Assignability.widerOf(heroToString, new FunctionType(List.of(ENTITY_TYPE), BuiltinType.STRING)))
+                .isNull();
+    }
+
     @Test
     void collectionsAreAssignableOnlyToTheSameCollectionType() {
         assertThat(Assignability.isAssignable(new ListType(HERO_TYPE), new ListType(HERO_TYPE)))

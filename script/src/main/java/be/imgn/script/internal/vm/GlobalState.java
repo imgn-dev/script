@@ -3,10 +3,13 @@ package be.imgn.script.internal.vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.vm.Signature.CallableSignature;
 import be.imgn.script.internal.vm.Signature.ClassSignature;
 import be.imgn.script.internal.vm.Signature.ConstantSignature;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
+import be.imgn.script.internal.vm.Signature.PublishedSignature;
+import be.imgn.script.internal.vm.Signature.ScriptFunctionSignature;
 import be.imgn.script.internal.vm.Signature.StructSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.CallSite;
@@ -19,19 +22,22 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/// The global definitions of one VM and their state (design 3, 4, 7): the definition table compilations read, and
-/// for each definition of the VM its entry: cell or call site, and dependants. Used on the VM's thread only.
+/// The global definitions of one VM and their state (design 3, 4, 7): the definition table compilations read,
+/// with the interfaces of the installed modules (milestone 6 design 6.4), and for each definition of the VM its
+/// entry: cell or call site, and dependants. Used on the VM's thread only.
 ///
-/// The table starts with the engine's definitions (design 1.3), which have no entry here: they cannot be redefined,
-/// no module registers as their dependant, and the engine holds their call sites.
+/// The table starts with the engine's definitions (design 1.3), which have no entry here: they cannot be
+/// redefined, no module registers as their dependant, and the engine holds their call sites.
 ///
-/// It applies the redefinition rules of design 4.1. Its callers have checked the arguments: paths are valid, types
-/// can hold a value, values have the type's exact boxed class, a function's target has the JVM type of its signature.
+/// It applies the redefinition rules of design 4.1. Its callers have checked the arguments: paths are valid,
+/// types can hold a value, values have the type's exact boxed class, a function's target has the JVM type of
+/// its signature.
 public final class GlobalState {
 
     private final EngineDefinitions engineDefinitions;
     private final DefinitionTable table;
     private final Map<String, GlobalEntry> entries = new HashMap<>();
+    private final GlobalPublications globalPublications;
 
     /// Valid until the next incompatible redefinition; snippet handles guard their target with it (design 6.4).
     private SwitchPoint redefinitionSwitchPoint = new SwitchPoint();
@@ -45,6 +51,7 @@ public final class GlobalState {
     public GlobalState(EngineDefinitions engineDefinitions) {
         this.engineDefinitions = engineDefinitions;
         this.table = new DefinitionTable(engineDefinitions.table());
+        this.globalPublications = new GlobalPublications(table, entries);
     }
 
     /// Returns the live definitions, for compilations on the VM's thread.
@@ -55,6 +62,85 @@ public final class GlobalState {
     /// Returns an immutable snapshot of the definitions, for compilations on any thread.
     public GlobalScope snapshot() {
         return table.snapshot();
+    }
+
+    /// Adds the interface of a module whose initialiser has just returned, so that compilations from now on may
+    /// import it (milestone 6 design 6.4).
+    ///
+    /// @throws IllegalStateException if a module of that name is installed
+    public void addModuleInterface(ModuleInterface moduleInterface) {
+        table.addModuleInterface(moduleInterface);
+    }
+
+    /// Permits the module `moduleName` to replace the function at `path` with a published function of the same
+    /// signature (milestone 6 design 7.3), in place of any module permitted before. The permission is part of
+    /// the definitions snapshot, since compilations check it.
+    ///
+    /// @throws IllegalArgumentException if `path` names no function this VM defines: it is not defined, is a
+    ///     namespace, is a definition of the engine, or is not a function
+    public void permitReplacement(String path, String moduleName) {
+        globalPublications.permitReplacement(path, moduleName);
+    }
+
+    /// Returns the name of the module that owns the definition `path`, which published it or replaced it
+    /// (milestone 6 design 8), or `null` for a definition of the host or the engine and for a namespace.
+    ///
+    /// @throws IllegalArgumentException if `path` is neither defined nor a namespace
+    public @Nullable String definingModule(String path) {
+        var record = table.lookup(path);
+        if (record == null && !table.isNamespace(path)) {
+            throw new IllegalArgumentException("'" + path + "' is not defined in the global scope");
+        }
+        return record == null ? null : record.module();
+    }
+
+    /// Checks that the module `moduleName` may publish `publications` now (milestone 6 design 7.2, 7.3): each
+    /// new path is still free, each replaced function still permitted to it with the signature it was compiled
+    /// against.
+    ///
+    /// @throws be.imgn.script.DefinitionsChangedException naming the first path, in `publications`' order, that
+    ///     was defined or reserved since, or whose permission or signature changed
+    public void validatePublications(String moduleName, List<Publication> publications) {
+        globalPublications.validate(moduleName, publications);
+    }
+
+    /// Reserves the paths of `publications` for the module `moduleName` while its initialiser runs: neither the
+    /// host nor another module can define them meanwhile.
+    public void reservePublications(String moduleName, List<Publication> publications) {
+        globalPublications.reserve(moduleName, publications);
+    }
+
+    /// Frees the paths the module `moduleName` reserved, whose installation failed (milestone 6 design 2.5 rule
+    /// 4).
+    public void releasePublications(String moduleName) {
+        globalPublications.release(moduleName);
+    }
+
+    /// Defines the publications of a module whose initialiser has returned and whose interface is
+    /// `moduleInterface` (milestone 6 design 7.2, 7.3), with the targets and cells `links` gives: they are
+    /// visible to the compilations that start from now on.
+    public void publish(ModuleInterface moduleInterface, List<Publication> publications, PublicationLinks links) {
+        globalPublications.publish(moduleInterface, publications, links);
+    }
+
+    /// Checks that each of `uses`, the fingerprints of the publications of other modules a module uses as it was
+    /// compiled against them, by path (milestone 6 design 6.5, 7.2), is still a publication with an equal
+    /// fingerprint: a function's path may have changed owner by a replacement, which keeps its signature; any
+    /// other definition must still be its module's, whose cell or type the module links.
+    ///
+    /// @throws be.imgn.script.DefinitionsChangedException naming the first path, in `uses`' order, that is no
+    ///     longer published, changed owner, or whose fingerprint changed
+    public void validatePublicationUses(List<DefinitionFingerprint> uses) {
+        for (var use : uses) {
+            throwIfChanged(PublicationUses.differenceFrom(use, table, "module"));
+        }
+    }
+
+    /// Throws the `DefinitionsChangedException` that `difference` describes, if there is one.
+    private static void throwIfChanged(DefinitionFingerprint.@Nullable Difference difference) {
+        if (difference != null) {
+            throw ApiAccess.factory().newDefinitionsChangedException(difference.name(), difference.message());
+        }
     }
 
     /// Defines a global variable, or redefines one, and sets its value to `initialValue`, a value of `type` checked by
@@ -135,9 +221,10 @@ public final class GlobalState {
             throw new IllegalArgumentException("'" + path + "' is not a global variable: " + reason);
         }
         var kind = switch (record.signature()) {
-            case VariableSignature _ -> "";
-            case ConstantSignature _ -> "a constant";
-            case FunctionSignature _ -> "a function";
+            case VariableSignature _, PublishedSignature(ModuleExport.VariableExport _) -> "";
+            case PublishedSignature(ModuleExport.TypeExport _) -> "a type";
+            case PublishedSignature _, ConstantSignature _ -> "a constant";
+            case FunctionSignature _, ScriptFunctionSignature _ -> "a function";
             case ClassSignature _ -> "a class";
             case StructSignature _ -> "a struct";
             case HostArraySignature _ -> "a host array";
@@ -148,14 +235,49 @@ public final class GlobalState {
         return entryOf(path);
     }
 
-    /// Checks that each dependency of a unit has a current definition with the signature it was compiled against
-    /// (design 7.3).
+    /// Checks that a module compiled against the interfaces of other modules may link against the modules
+    /// installed now (milestone 6 design 6.5): each of `modules`, those it imports or links, is installed, and
+    /// each of `uses`, the fingerprints of the definitions of other modules it uses as it was compiled against
+    /// them, is equal to the installed module's fingerprint of the same definition, the layouts of the types it
+    /// reaches included. A module compiled against another installation, or another VM, with the same interface
+    /// passes; any change of a signature or a reachable layout is refused before anything is linked.
+    ///
+    /// @throws be.imgn.script.DefinitionsChangedException naming the first module, in `modules`' order, that is
+    ///     not installed, or else the first definition, in `uses`' order, that is no longer exported or
+    ///     changed, or the first type it reaches whose layout changed
+    public void validateInterfaces(List<String> modules, List<DefinitionFingerprint> uses) {
+        for (var module : modules) {
+            if (table.moduleInterface(module) == null) {
+                throw ApiAccess.factory()
+                        .newDefinitionsChangedException(module, "module '" + module + "' is not installed");
+            }
+        }
+        for (var use : uses) {
+            var installedModule = table.moduleInterface(use.module());
+            var installed = installedModule == null ? null : installedModule.fingerprint(use.key());
+            if (installed == null) {
+                var message = "'" + use.name() + "' is no longer exported by module '" + use.module() + "'";
+                throw ApiAccess.factory().newDefinitionsChangedException(use.name(), message);
+            }
+            throwIfChanged(use.differenceFrom(installed, "module"));
+        }
+    }
+
+    /// Checks that each dependency of a unit has a current definition with the signature it was compiled
+    /// against (design 7.3). A snippet's dependency on a module's publication is checked by the publication's
+    /// fingerprint, as a module's use of one is (milestone 6 design 6.8): the same module installed in another
+    /// VM passes, though its types are not the ones the signature names.
     ///
     /// @param unit how messages name the unit: `module` or `snippet`
-    /// @throws be.imgn.script.DefinitionsChangedException naming the first dependency, in `dependencies`' order,
-    ///     that changed
+    /// @throws be.imgn.script.DefinitionsChangedException naming the first dependency, in `dependencies`'
+    ///     order, that changed, or the first type a publication it uses reaches whose layout changed
     public void validate(List<Dependency> dependencies, String unit) {
         for (var dependency : dependencies) {
+            var publication = dependency.publication();
+            if (publication != null) {
+                throwIfChanged(PublicationUses.differenceFrom(publication, table, unit));
+                continue;
+            }
             var current = table.lookup(dependency.path());
             if (current == null || !current.signature().equals(dependency.signature())) {
                 var was = "'" + dependency.signature().describe() + "'";
@@ -222,13 +344,19 @@ public final class GlobalState {
         return entry.scalarCells().get(scalar);
     }
 
-    /// Returns the call site of the host function a unit's linkage entry names: the VM's own for a function of the
-    /// VM, the engine's shared one for a function of the engine. The unit was validated against the current
-    /// definitions, and was compiled by this VM's engine.
-    public CallSite callSiteOf(String path, FunctionSignature signature) {
+    /// Returns the call site of the host function or published function a unit's linkage entry names: the VM's own
+    /// for a function of the VM or of a module (milestone 6 design 7.2), the engine's shared one for a function of
+    /// the engine. The unit was validated against the current definitions, and was compiled by this VM's engine.
+    public CallSite callSiteOf(String path, CallableSignature signature) {
         var record = table.lookup(path);
-        if (record == null || !record.signature().equals(signature)) {
-            throw new IllegalStateException("host function '" + path + "' does not match the validated unit");
+        // A module may be compiled against another VM's publication, whose types are other objects with the same
+        // fingerprint, which its installation checked; a snippet depends on the publication's signature itself.
+        var matches = record != null
+                && (signature instanceof ScriptFunctionSignature
+                        ? record.signature() instanceof ScriptFunctionSignature
+                        : record.signature().equals(signature));
+        if (record == null || !matches) {
+            throw new IllegalStateException("global function '" + path + "' does not match the validated unit");
         }
         return record.engineLevel()
                 ? engineDefinitions.callSite(path)
@@ -279,6 +407,10 @@ public final class GlobalState {
         if (existing != null && existing.engineLevel()) {
             throw new IllegalStateException("cannot define '" + path + "': the engine defines it, and a VM cannot "
                     + "redefine the engine's definitions");
+        }
+        var moduleConflict = globalPublications.hostConflict(path);
+        if (moduleConflict != null) {
+            throw new IllegalStateException("cannot define '" + path + "': " + moduleConflict);
         }
         var current = entries.get(path);
         if (current != null && !current.record().signature().equals(signature)) {

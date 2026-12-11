@@ -89,7 +89,8 @@ public sealed interface Signature {
     /// @param methodType the JVM type of a function of this signature (design 1.2): the type of its call sites and
     ///     of its adapted implementation. A declared class is its class (milestone 3 design 1.3), and a struct the
     ///     record class of its implementation's type
-    record FunctionSignature(List<Type> parameterTypes, Type returnType, MethodType methodType) implements Signature {
+    record FunctionSignature(List<Type> parameterTypes, Type returnType, MethodType methodType)
+            implements CallableSignature {
 
         public FunctionSignature {
             parameterTypes = List.copyOf(parameterTypes);
@@ -141,6 +142,76 @@ public sealed interface Signature {
                 case JavaClassType classType -> classType.declaredClass().javaClass();
                 case BuiltinType.ERROR -> throw new IllegalStateException("no JVM type for the error type");
                 default -> throw new IllegalStateException("no host function has the type " + type.displayName());
+            };
+        }
+    }
+
+    /// The signature of a function scripts call through the call site of its global path (design 3.3): a host
+    /// function, or a function a module published (milestone 6 design 7.2).
+    sealed interface CallableSignature extends Signature {
+
+        /// Returns the types of its parameters, each with a value.
+        List<Type> parameterTypes();
+
+        /// Returns its return type; the unit type for a function without a value.
+        Type returnType();
+    }
+
+    /// The signature of a function a module published into the global scope (milestone 6 design 7.2): its
+    /// parameter and return types, which may be any script types, structs, sum types, collections and function
+    /// types included, since scripts call it through a call site of its scalarised type (milestone 4 design 4.1),
+    /// which takes no records. Two published functions with equal signatures are interchangeable for compiled
+    /// code, so a module permitted to replace one (design 7.3) must declare an equal signature.
+    ///
+    /// @param parameterTypes the types of its parameters, each with a value
+    /// @param returnType its return type; the unit type for a function without a value
+    record ScriptFunctionSignature(List<Type> parameterTypes, Type returnType) implements CallableSignature {
+
+        public ScriptFunctionSignature {
+            parameterTypes = List.copyOf(parameterTypes);
+        }
+
+        /// Returns how messages show the signature: `fn(i32, Wave) -> bool`, as a function type is written.
+        @Override
+        public String describe() {
+            var parameters = new StringJoiner(", ", "fn(", ")");
+            for (var type : parameterTypes) {
+                parameters.add(type.displayName());
+            }
+            return returnType == BuiltinType.UNIT
+                    ? parameters.toString()
+                    : parameters + " -> " + returnType.displayName();
+        }
+    }
+
+    /// The signature of a type, a constant or a module variable a module published into the global scope
+    /// (milestone 6 design 7.2): its export, through which other modules and snippets name, construct and match
+    /// the type, fold the constant's value, or read the variable's cell, as an import of it would.
+    ///
+    /// @param export the export the module publishes; never a function, whose signature is a
+    ///     [ScriptFunctionSignature]
+    record PublishedSignature(ModuleExport export) implements Signature {
+
+        public PublishedSignature {
+            if (export instanceof ModuleExport.FunctionExport function) {
+                throw new IllegalArgumentException(
+                        "a published function has a script function signature: " + function.name());
+            }
+        }
+
+        /// Returns how messages show the signature: `struct waves.Wave`, `enum waves.Outcome`, `const i32`,
+        /// `let i32` or `var i32`.
+        @Override
+        public String describe() {
+            return switch (export) {
+                case ModuleExport.TypeExport type ->
+                    (type.type() instanceof StructSymbol ? "struct " : "enum ")
+                            + type.type().displayName();
+                case ModuleExport.ConstantExport constant ->
+                    "const " + constant.type().displayName();
+                case ModuleExport.VariableExport variable ->
+                    (variable.mutable() ? "var " : "let ") + variable.type().displayName();
+                case ModuleExport.FunctionExport function -> "fn " + function.name();
             };
         }
     }

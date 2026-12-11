@@ -2,10 +2,11 @@
 
 A script source is UTF-8 text. By convention script files use the extension `.script`. Each source is compiled as one
 **module**; the host gives the module its name when it loads the source (the file name has no meaning to the
-language). A module body is a sequence of declarations and statements:
+language). A module's name is a single identifier that is not a keyword: it is the name other modules import it by
+(11.3). A module body is a sequence of imports, then declarations and statements:
 
 ```
-module-body = { declaration | statement } ;
+module-body = { import-declaration } , { top-level-item } ;
 ```
 
 Top-level statements form the module's **initialiser**. It runs once, in source order, when the module is first
@@ -15,7 +16,7 @@ and in top-level code (top-level statements and the initialisers of top-level va
 their declaration: using one earlier is a compile error (`'limit' is used before its declaration`).
 
 *(M1, M2)* A module body holds functions (5.3), constants (5.2), module variables (5.1), *(M4)* structs and sum types
-(5.4, 5.5), and statements:
+(5.4, 5.5), *(M6)* imports (11.3) and event handlers (12), and statements:
 
 ```
 const rounds = 3;
@@ -31,15 +32,36 @@ for i in 0..rounds {
 print(total);
 ```
 
+*(M6)* A module's top-level names are private to it unless a declaration is marked `export`, which lets other modules
+import it (11.3), or `export global`, which also publishes it into the global scope (11.1). Imports come before every
+other item.
+
 *(M2)* Installation is all or nothing. If the initialiser traps, the module is not installed: its variables are
 dropped, its functions were never callable, and the host can load it again, with fresh variables. What the
 initialiser did to state outside the module, such as assigning a global variable (11.1) or calling a host function,
-is not undone.
+is not undone. *(M6)* What the initialiser gave away of the module does not survive it either:
+
+- a function value of the module held elsewhere (stored into another module's variable, captured by another value,
+  or held by Java as a callback, 10.11) stays a value, but calling it traps with `function unavailable` (15), at the
+  line of the call;
+- the collections and function values the module's variables held are released, so another module that was given one
+  keeps its own copy and nothing else;
+- the subscriptions the module made (12) are cancelled, and so is every subscription of another module whose handler
+  is a function value of the failed module; a subscription whose handler is a lambda of another module that calls such
+  a value stays, and traps with `function unavailable` at each raise;
+- the global paths the module would have published (11.1) are free again, and its declared handlers were never
+  registered.
 
 The initialiser runs **only on first installation**. When a module is hot-reloaded (M7) or its state is restored from
 a save (M7), top-level statements do not run again; only the initialisers of module variables that did not exist
-before are evaluated, each on its own ([design 5.13](../design/05-13-serialization-and-hot-reload.md)). Effects that must happen on every load belong in an exported
-function the host calls.
+before are evaluated, each on its own ([design 5.13](../design/05-13-serialization-and-hot-reload.md)). Effects that
+must happen on every load belong in an exported function the host calls.
+
+*(M6)* **Loading order.** A module can import only modules already installed in its VM (11.3), so a host that loads
+modules one at a time loads each after the modules it imports. A host that loads several sources at once uses
+`vm.loadAll`, which orders them so that each comes after the ones it imports and installs them in that order,
+stopping at the first initialiser that traps: the modules before it stay installed, and it and the ones after it are
+not ([design 2](../design/02-public-api.md)). Imports form no cycle: a cycle in such a batch is a compile error (11.3).
 
 **No read before initialisation** *(M2)*. A module variable may be used by a function declared anywhere, but the
 initialiser must not reach a variable before its declaration has run. The compiler checks this conservatively over the
@@ -57,6 +79,19 @@ print(total());   // error: 'score' is used before its initialiser runs (through
 var score = 1;
 ```
 
-A call on a path that never runs (inside `if false { ... }`) still counts. When functions become values (M6), taking
-a function as a value counts as calling it. Imported modules are always fully initialised first (11.3), so only the
-module's own variables matter.
+A call on a path that never runs (inside `if false { ... }`) still counts. *(M6)* Since a function value may run at any
+time, a function also uses every module variable used by the lambdas written in it, at any depth, and by every
+function of the module it takes as a value (6.11); top-level code is such a body too, so taking a function as a value
+there counts as calling it:
+
+```
+fn make() -> fn() -> List<i32> {
+    return fn() => items;
+}
+
+let f = make();   // error: 'items' is used before its initialiser runs (through the call of 'make')
+var items: List<i32> = [1];
+```
+
+Event handlers run after the initialiser has returned (12), so their bodies are not top-level code. Imported modules
+are always fully initialised first (11.3), so only the module's own variables matter.

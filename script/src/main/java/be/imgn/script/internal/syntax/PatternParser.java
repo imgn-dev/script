@@ -174,8 +174,8 @@ final class PatternParser {
             }
             typeEnd = closing;
         }
-        var type =
-                new TypeSyntax.Named(name.text(), arguments, false, name.span().to(typeEnd));
+        var type = new TypeSyntax.Named(
+                null, name.text(), arguments, false, name.span().to(typeEnd));
         if (tokens.at(TokenKind.UNDERSCORE)) {
             return new TypePattern(type, null, name.span().to(tokens.advance().span()));
         }

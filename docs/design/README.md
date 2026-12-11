@@ -19,7 +19,7 @@ subsection instead; the introduction of each is in the file of its first subsect
   - 1.2 Maven
   - 1.3 Consequences of the parent's static analysis for compiler code
   - 1.4 Benchmarks and examples
-- [2. Public API *(M0 subset, M2, M3, M4, M5; shape for all milestones)*](02-public-api.md)
+- [2. Public API *(M0 subset, M2, M3, M4, M5, M6; shape for all milestones)*](02-public-api.md)
 - [3. Compiler pipeline](03-01-pipeline-lexer-and-parser.md)
   - [3.1 Lexer *(M0)*](03-01-pipeline-lexer-and-parser.md)
   - [3.2 Parser *(M0)*](03-01-pipeline-lexer-and-parser.md)
@@ -28,23 +28,23 @@ subsection instead; the introduction of each is in the file of its first subsect
   - [3.5 Emitter *(M0, functions and locals M1, Java calls M3, data types M4, collections M5)*](03-05-emitter.md)
   - [3.6 Diagnostics *(M0, rendering M1, source order M2)*](03-06-diagnostics.md)
   - [3.7 Pattern analysis *(M4)*](03-07-pattern-analysis.md)
-- [4. Data layout *(M4, M5)*](04-data-layout.md)
+- [4. Data layout *(M4, M5, M6)*](04-data-layout.md)
   - 4.1 Scalarisation of structs and sum types *(M4)*
-  - 4.2 Structure-of-arrays storage *(M5)*
-  - 4.3 Value semantics, pins and loans *(M5)*
+  - 4.2 Structure-of-arrays storage *(M5, M6)*
+  - 4.3 Value semantics, pins and loans *(M5, M6)*
   - 4.4 Match compilation *(M4)*
 - [5. Runtime model](05-01-engine-and-vm.md)
-  - [5.1 Engine and VM *(M0 minimal, M2, M3, M4, M5)*](05-01-engine-and-vm.md)
-  - [5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5)*](05-02-generated-code-and-vm-state.md)
-  - [5.3 Class definition, loading and unloading *(M0, M2, M3, M4)*](05-03-class-loading.md)
+  - [5.1 Engine and VM *(M0 minimal, M2, M3, M4, M5, M6)*](05-01-engine-and-vm.md)
+  - [5.2 How generated code reaches VM state *(M0, M2, M3, M4, M5, M6)*](05-02-generated-code-and-vm-state.md)
+  - [5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6)*](05-03-class-loading.md)
   - [5.4 The compiler-runtime allowlist *(M0, grows; enforced from M0)*](05-04-compiler-runtime-allowlist.md)
   - [5.5 Calls *(M1, M2, M3, M4, M5, M6)*](05-05-calls.md)
-  - [5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M8)*](05-06-traps.md)
+  - [5.6 Traps *(M0 minimal, M1, M2, M3, M4, M5, M6, M8)*](05-06-traps.md)
   - [5.7 Resource limits *(M8)*](05-07-resource-limits.md)
   - [5.8 Modules, global scope, attribution *(M2, M6)*](05-08-modules-and-global-scope.md)
-  - [5.9 Incremental definition and redefinition *(M2, M4)*](05-09-redefinition.md)
-  - [5.10 Snippets *(M2, M4, M5)*](05-10-snippets.md)
-  - [5.11 Threading, snapshots and installation *(M2, M4, M5)*](05-11-threading-and-snapshots.md)
+  - [5.9 Incremental definition and redefinition *(M2, M4, M6)*](05-09-redefinition.md)
+  - [5.10 Snippets *(M2, M4, M5, M6)*](05-10-snippets.md)
+  - [5.11 Threading, snapshots and installation *(M2, M4, M5, M6)*](05-11-threading-and-snapshots.md)
   - [5.12 Function values, events, coroutines *(M6, M10)*](05-12-function-values-events-coroutines.md)
   - [5.13 Serialization and hot reload *(M7)*](05-13-serialization-and-hot-reload.md)
   - [5.14 Determinism](05-14-determinism.md)

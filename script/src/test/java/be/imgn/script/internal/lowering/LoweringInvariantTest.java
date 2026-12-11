@@ -398,8 +398,8 @@ class LoweringInvariantTest {
             Operands.of(invocation).forEach(this::operand);
         }
 
-        private void children(BoundExpression expression) {
-            switch (expression) {
+        private void operation(BoundExpression.Operation operation) {
+            switch (operation) {
                 case BoundExpression.Unary unary -> operand(unary.operand());
                 case BoundExpression.Binary binary -> {
                     operand(binary.left());
@@ -407,15 +407,23 @@ class LoweringInvariantTest {
                 }
                 case BoundExpression.Conversion conversion -> operand(conversion.operand());
                 case BoundExpression.JavaWidening widening -> operand(widening.operand());
+                case BoundExpression.JavaCallback callback -> operand(callback.function());
+                case BoundExpression.Interpolation _ -> violations.add("not lowered: " + operation);
+            }
+        }
+
+        private void children(BoundExpression expression) {
+            switch (expression) {
+                case BoundExpression.Operation operation -> operation(operation);
                 case BoundExpression.Invocation invocation -> invocation(invocation);
                 case BoundExpression.JavaFieldRead read -> Operands.of(read).forEach(this::operand);
                 case BoundExpression.BlockValue block -> block(block.block());
                 case BoundExpression.IfValue ifValue -> arms(ifValue.arms(), ifValue.elseBlock());
                 case BoundExpression.Lowered lowered -> Operands.of(lowered).forEach(this::operand);
-                case BoundExpression.Interpolation _,
-                        BoundExpression.Compound _,
+                case BoundExpression.Compound _,
                         BoundExpression.MatchValue _,
-                        BoundExpression.CollectionExpression _ -> violations.add("not lowered: " + expression);
+                        BoundExpression.CollectionExpression _,
+                        BoundExpression.Lambda _ -> violations.add("not lowered: " + expression);
                 case BoundExpression.Literal _,
                         BoundExpression.LocalRead _,
                         BoundExpression.ModuleVariableRead _,

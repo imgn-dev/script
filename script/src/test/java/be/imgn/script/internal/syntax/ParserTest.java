@@ -12,6 +12,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ParserTest {
 
@@ -380,6 +381,89 @@ class ParserTest {
         assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
     }
 
+    /// Function types (milestone 6 design 1.1): `->` binds to the right, a `?` after the parameters makes the
+    /// function type nullable, and one after the result makes the result nullable.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "let f: fn(i32) -> i32 = g; ~ let f: fn(i32) -> i32 = g;",
+                "let f: fn() = g; ~ let f: fn() = g;",
+                "let f: fn(i32, string?,) -> bool = g; ~ let f: fn(i32, string?) -> bool = g;",
+                "let f: fn(i32) -> fn(f32) -> bool = g; ~ let f: fn(i32) -> (fn(f32) -> bool) = g;",
+                "let f: fn(fn(i32) -> i32) -> i32 = g; ~ let f: fn(fn(i32) -> i32) -> i32 = g;",
+                "let f: fn()? = g; ~ let f: fn()? = g;",
+                "let f: fn(i32)? -> i32 = g; ~ let f: fn(i32)? -> i32 = g;",
+                "let f: fn() -> i32? = g; ~ let f: fn() -> i32? = g;",
+                "let f: List<fn(i32) -> i32> = g; ~ let f: List<fn(i32) -> i32> = g;",
+                "let f: Map<string, fn()>= g; ~ let f: Map<string, fn()> = g;"
+            })
+    void functionTypesHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(expectedTree);
+    }
+
+    /// A lambda is a primary expression (milestone 6 design 1.2): parameters with optional types, an optional
+    /// result, and a block body.
+    @Test
+    void aLambdaWithABlockBodyIsAnExpression() {
+        var module = parse("let f = fn(x: i32, y) -> i32 { return x; };");
+
+        assertThat(diagnostics).isEmpty();
+        var declaration = (Statement.VariableDeclaration) module.items().getFirst();
+        var lambda = (Expression.Lambda) declaration.initializer();
+        assertThat(lambda.parameters())
+                .extracting(Expression.LambdaParameter::name)
+                .containsExactly("x", "y");
+        assertThat(lambda.parameters().get(1).type()).isNull();
+        assertThat(lambda.resultType()).isNotNull();
+        assertThat(lambda.blockBody()).isTrue();
+        assertThat(lambda.span()).isEqualTo(new SourceSpan(8, 42));
+    }
+
+    /// An expression body extends as far to the right as possible (milestone 6 design 1.2 rule 3).
+    @Test
+    void anExpressionBodyExtendsAsFarAsPossible() {
+        var lambda = (Expression.Lambda) parseExpression("fn(x: i32) => x == 1 || x == 2");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(lambda.blockBody()).isFalse();
+        assertThat(lambda.body()).isInstanceOf(BinaryExpression.class);
+        assertThat(((BinaryExpression) lambda.body()).operator()).isEqualTo(BinaryOperator.OR);
+    }
+
+    /// A lambda in parentheses can be called where it is written.
+    @Test
+    void aParenthesizedLambdaCanBeCalled() {
+        var call = (Expression.CallExpression) parseExpression("(fn() => 1)()");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(((Expression.ParenthesizedExpression) call.callee()).inner()).isInstanceOf(Expression.Lambda.class);
+    }
+
+    /// At the start of a statement, `fn name(` is a misplaced declaration (E0106), while `fn(` starts a lambda
+    /// (milestone 6 design 1.2 rule 4).
+    @Test
+    void fnFollowedByANameInABlockIsStillAMisplacedDeclaration() {
+        parse("{ fn(x: i32) => x; fn g() {} }");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0106");
+    }
+
+    /// A lambda without `=>` or a block is a syntax error.
+    @Test
+    void aLambdaNeedsABody() {
+        parse("let f = fn(x: i32) x;");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .first()
+                .asString()
+                .contains("'=>' or '{'");
+    }
+
     @Test
     void aSplitTokenKeepsTheSpansOfItsPieces() {
         var module = parse("let x: A<B<i32>>= y;");
@@ -406,7 +490,8 @@ class ParserTest {
             value = {
                 "{ struct P { x: i32 } print(1); } ~ {print(1);}",
                 "fn f() { struct P { x: i32 } print(1); } ~ fn f() {print(1);}",
-                "{ export struct P { x: i32 } print(1); } ~ {print(1);}"
+                "{ export struct P { x: i32 } print(1); } ~ {print(1);}",
+                "{ export global struct P { x: i32 } print(1); } ~ {print(1);}"
             })
     void aStructInsideABlockIsReportedAndSkipped(String source, String expectedTree) {
         var module = parse(source);
@@ -504,11 +589,11 @@ class ParserTest {
     }
 
     @Test
-    void anExportedEnumIsReportedAndKept() {
+    void anExportedEnumIsKeptAsExported() {
         var module = parse("export enum E { A }");
 
-        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
-        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("enum E {A}");
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("export enum E {A}");
     }
 
     @Test
@@ -519,6 +604,72 @@ class ParserTest {
                 .extracting(Diagnostic::message)
                 .containsExactly("types can only be declared at the top level of a module");
         assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("{print(1);}");
+    }
+
+    /// A declared handler (milestone 6 design 9.2): `on`, a dotted path, lambda parameters, each type optional,
+    /// and a block.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "on tick(dt) { print(dt); } ~ on tick(dt) {print(dt);}",
+                "on entityHit(target, damage: i32) { } ~ on entityHit(target, damage: i32) {}",
+                "on player.enteredArea(area: string,) { return; } ~ on player.enteredArea(area: string) {return;}",
+                "on started() { } ~ on started() {}"
+            })
+    void handlersHaveTheExpectedShape(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    /// A handler with a syntax error in its parameters is kept broken, so that its parameter count reports
+    /// nothing.
+    @Test
+    void aHandlerWithASyntaxErrorInItsParametersIsKeptBroken() {
+        var module = parse("on tick(dt i32) { }\nprint(1);");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0102");
+        assertThat(module.items()).hasSize(2);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("on tick() <broken> {}");
+    }
+
+    /// A handler in a block, a function or a snippet is reported (E0118) and skipped up to its closing brace.
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "{ on tick(dt) { print(dt); } print(1); } ~ {print(1);}",
+                "fn f() { on tick(dt) { } print(1); } ~ fn f() {print(1);}"
+            })
+    void aHandlerInsideABlockIsReportedAndSkipped(String source, String expectedTree) {
+        var module = parse(source);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("event handlers can only be declared at the top level of a module");
+        assertThat(module.items())
+                .singleElement()
+                .satisfies(item -> assertThat(SyntaxPrinter.print(item)).isEqualTo(expectedTree));
+    }
+
+    @Test
+    void aHandlerInASnippetIsReportedAndSkipped() {
+        var snippet = parseSnippet("on tick(dt) { }\n1");
+
+        assertThat(diagnostics).extracting(Diagnostic::code).containsExactly("E0118");
+        assertThat(snippet.body().trailingExpression()).isNotNull();
+    }
+
+    /// `on` is a keyword: no name can be `on`.
+    @Test
+    void onIsAKeyword() {
+        parse("let on = 1;");
+
+        assertThat(diagnostics).isNotEmpty();
     }
 
     @Test
@@ -625,11 +776,11 @@ class ParserTest {
     }
 
     @Test
-    void anExportedStructIsReportedAndKept() {
+    void anExportedStructIsKeptAsExported() {
         var module = parse("export struct P { a: i32 }");
 
-        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
-        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("struct P {a: i32}");
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("export struct P {a: i32}");
     }
 
     @Test
@@ -659,15 +810,172 @@ class ParserTest {
         assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("{print(1);}");
     }
 
-    @Test
-    void onlyFunctionsCanBeExported() {
-        var module = parse("export let x = 1;\nprint(2);");
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "export fn f() { } ~ export fn f() {}",
+                "export struct P { a: i32 } ~ export struct P {a: i32}",
+                "export enum E { A, B } ~ export enum E {A, B}",
+                "export const c = 1; ~ export const c = 1;",
+                "export let x: i32 = 1; ~ export let x: i32 = 1;",
+                "export var y = 2; ~ export var y = 2;",
+                "export global fn f() { } ~ export global fn f() {}",
+                "export global struct P { a: i32 } ~ export global struct P {a: i32}",
+                "export global enum E { A, B } ~ export global enum E {A, B}",
+                "export global const c = 1; ~ export global const c = 1;",
+                "export global let x: i32 = 1; ~ export global let x: i32 = 1;",
+                "export global var y = 2; ~ export global var y = 2;",
+                "fn g() { } ~ fn g() {}",
+                "struct Q { a: i32 } ~ struct Q {a: i32}",
+                "const d = 1; ~ const d = 1;",
+                "var z = 2; ~ var z = 2;"
+            })
+    void everyKindOfDeclarationCanBeExported(String text, String printed) {
+        var module = parse(text);
 
-        assertThat(diagnostics).extracting(Diagnostic::message).containsExactly("only functions can be exported");
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(1);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(printed);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "import combat; ~ import combat;",
+                "import inventory as inv; ~ import inventory as inv;",
+                "from combat import hit; ~ from combat import hit;",
+                "from combat import hit, Damage; ~ from combat import hit, Damage;"
+            })
+    void everyFormOfImportParses(String text, String printed) {
+        var module = parse(text);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(1);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(printed);
+    }
+
+    @Test
+    void importsBeforeEveryOtherItemAreNotReported() {
+        var module = parse("import a;\nfrom b import c;\nimport d as e;\nprint(1);");
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(module.items()).hasSize(4);
+    }
+
+    /// An import after another item is reported and kept, so that the names it binds report nothing more.
+    @ParameterizedTest
+    @ValueSource(strings = {"let x = 1;\nimport a;", "fn f() { }\nfrom a import b;", "struct P { a: i32 }\nimport a;"})
+    void anImportAfterAnotherItemIsReportedAndKept(String text) {
+        var module = parse(text);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("imports must come before every other item of a module");
+        assertThat(diagnostics.getFirst().location().line()).isEqualTo(2);
         assertThat(module.items()).hasSize(2);
+        assertThat(module.items().getLast()).isInstanceOf(ImportDeclaration.class);
+    }
+
+    @Test
+    void anImportInABlockIsReportedAndSkipped() {
+        var module = parse("{\n    import a;\n    print(1);\n}");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("imports must come before every other item of a module");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("{print(1);}");
+    }
+
+    @Test
+    void anImportInASnippetIsReported() {
+        var snippet = parseSnippet("import a;");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("imports must come before every other item of a module");
+        assertThat(snippet.body().statements()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "let s: inv.Slot = x; ~ let s: inv.Slot = x;",
+                "let s: List<inv.Slot> = x; ~ let s: List<inv.Slot> = x;",
+                "let s: Option<a.Pair<i32>> = x; ~ let s: Option<a.Pair<i32>> = x;",
+                "let f: fn(a.Hit) -> b.Outcome = x; ~ let f: fn(a.Hit) -> b.Outcome = x;"
+            })
+    void aTypeNamedWithItsModuleParses(String text, String printed) {
+        var module = parse(text);
+
+        assertThat(diagnostics).isEmpty();
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(printed);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "import;",
+                "import a.b;",
+                "from a import;",
+                "from a hit;",
+                "import a as;",
+                "from a import b as c;"
+            })
+    void aBrokenImportIsReported(String text) {
+        parse(text);
+
+        assertThat(diagnostics).isNotEmpty();
+    }
+
+    @Test
+    void anExportedDeclarationSpansFromItsExport() {
+        var module = parse("export var y = 2;");
+
+        assertThat(module.items().getFirst().span()).isEqualTo(new SourceSpan(0, 17));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiterString = " ~ ",
+            value = {
+                "export print(2); ~ print(2);",
+                "export x = 1; ~ x = 1;",
+                "export let _ = 1; ~ let _ = 1;",
+                "export if true { print(1); } ~ if true {print(1);}",
+                "export global print(2); ~ print(2);",
+                "export export fn f() { } ~ export fn f() {}"
+            })
+    void anExportedStatementIsReportedAndKept(String text, String printed) {
+        var module = parse(text);
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("only declarations of functions, types, constants and variables can be exported");
+        assertThat(diagnostics.getFirst().location().column()).isEqualTo(1);
+        assertThat(module.items()).hasSize(1);
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo(printed);
+    }
+
+    @Test
+    void anExportedStatementReportsNothingMoreAndTheNextItemParses() {
+        var module = parse("export print(1);\nprint(2);");
+
+        assertThat(diagnostics).hasSize(1);
+        assertThat(module.items()).hasSize(2);
+    }
+
+    @Test
+    void anExportInABlockIsReportedAndItsVariableStaysDeclared() {
+        var module = parse("{\n    export let x = 1;\n    print(x);\n}");
+
+        assertThat(diagnostics)
+                .extracting(Diagnostic::message)
+                .containsExactly("only declarations of functions, types, constants and variables can be exported");
         // The variable stays declared, so that its uses report nothing more.
-        assertThat(((Statement.VariableDeclaration) module.items().getFirst()).name())
-                .isEqualTo("x");
+        assertThat(SyntaxPrinter.print(module.items().getFirst())).isEqualTo("{let x = <error>; print(x);}");
     }
 
     @Test
