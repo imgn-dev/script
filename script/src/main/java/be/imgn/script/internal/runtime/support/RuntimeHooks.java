@@ -14,10 +14,13 @@ import org.jspecify.annotations.Nullable;
 /// hooks. Generated code never calls this class: it is not on the allowlist, and runtime code reaches its points.
 public final class RuntimeHooks {
 
-    /// Reached before every allocation of a storage, of a storage's columns, and of the pin stack's arrays.
+    /// Reached before every allocation of a storage, of a storage's columns, of the pin stack's and the arena's
+    /// arrays, of a function value and of an arena object's capture arrays.
     public static final String ALLOCATION = "allocation";
 
-    /// Reached when a storage is copied (a detach), right before the copy is allocated.
+    /// Reached when a storage is copied (a detach), right before the copy is allocated, and when a function
+    /// value is copied to the heap (a retain of a scoped value or of one that would saturate), before anything
+    /// is allocated.
     public static final String COPY = "copy";
 
     /// Reached when a retain is called, before it changes anything.
@@ -34,6 +37,9 @@ public final class RuntimeHooks {
 
     /// Reached when the pin stack is unwound, before it changes anything.
     public static final String UNWIND = "unwind";
+
+    /// Reached when a scoped function value is pushed on the arena, before anything changes.
+    public static final String SCOPED = "scoped";
 
     /// The hook of each thread that installed one; `null` while none is installed, which is always the case in
     /// production. Written only under the class's lock; [#reach(String)] reads it without the lock, which is safe:

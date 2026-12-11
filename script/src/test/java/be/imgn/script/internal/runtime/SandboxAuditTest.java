@@ -17,6 +17,7 @@ import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.java.DeclarationOptions;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.java.StructDeclaration;
+import be.imgn.script.internal.runtime.support.Counted;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.semantics.MemberFixtures;
 import be.imgn.script.internal.semantics.TypeFixtures;
@@ -136,6 +137,39 @@ class SandboxAuditTest {
                 .pop());
         assertAccepted(code -> code.aconst_null()
                 .invokestatic(storage, "release", MethodTypeDesc.of(storage, storage))
+                .pop());
+    }
+
+    /// The runtime's own members of function values and of the arena are not for generated code (milestone 6
+    /// design 12): a class taking a slot's immortal value, reading a value's slot, resetting its holders or
+    /// reading the arena is rejected, while the listed members are accepted.
+    @Test
+    void rejectsTheRuntimesOwnMembersOfFunctionValuesAndTheArena() {
+        var value = CompilerRuntime.FUNCTION_VALUE;
+        var slot = CompilerRuntime.FUNCTION_SLOT;
+        var pinStack = CompilerRuntime.PIN_STACK;
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(slot, "immortalValue", MethodTypeDesc.of(value))
+                .pop());
+        assertRejected(code ->
+                code.aconst_null().iconst_1().invokevirtual(value, "resetHolders", MethodTypeDesc.of(CD_void, CD_int)));
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(value, "slot", MethodTypeDesc.of(slot))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .invokevirtual(pinStack, "arenaTop", MethodTypeDesc.of(CD_int))
+                .pop());
+        assertRejected(code -> code.aconst_null()
+                .iconst_0()
+                .invokevirtual(pinStack, "entryAt", MethodTypeDesc.of(describe(Counted.class), CD_int))
+                .pop());
+        assertAccepted(code -> code.aconst_null()
+                .invokevirtual(slot, "newValue", MethodTypeDesc.of(value))
+                .invokestatic(value, "release", MethodTypeDesc.of(value, value))
+                .pop());
+        assertAccepted(code -> code.aconst_null()
+                .aconst_null()
+                .invokevirtual(pinStack, "pushScoped", MethodTypeDesc.of(value, slot))
                 .pop());
     }
 

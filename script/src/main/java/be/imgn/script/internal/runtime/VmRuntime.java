@@ -78,7 +78,9 @@ public final class VmRuntime {
         this.random = new DeterministicRandom(DEFAULT_SEED);
         this.registers = new ReturnRegisters();
         this.hostArrays = new HostArrayBindings(engineState.definitions());
-        this.entryState = new HostEntryState(registers, new PinStack(), this::countRoots);
+        // The arena of a VM whose code calls the borrow checker never reuses an object and poisons popped ones.
+        var pinStack = new PinStack(engineState.compilerSettings().borrowChecks());
+        this.entryState = new HostEntryState(registers, pinStack, this::countRoots);
         this.unitDefiner = unitDefiner;
         this.dependantRegistrar = dependantRegistrar;
         this.globals = new GlobalState(engineState.definitions());

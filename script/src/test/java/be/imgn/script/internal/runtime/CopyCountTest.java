@@ -227,7 +227,7 @@ class CopyCountTest {
                 .filter(found -> found.path().equals("copies.kept"))
                 .findFirst()
                 .orElseThrow();
-        assertThat(((ColumnStorage) kept.storage()).capacity()).isEqualTo(3);
+        assertThat(((ColumnStorage) kept.object()).capacity()).isEqualTo(3);
         VmInvariants.check(hostVm);
     }
 

@@ -8,6 +8,8 @@ import be.imgn.script.internal.runtime.support.BorrowChecks;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.PinStack;
@@ -160,14 +162,58 @@ class CompilerRuntimeTest {
                         "release",
                         "requireReplaceable");
         assertThat(namesOf(CompilerRuntime.PIN_STACK))
-                .containsExactlyInAnyOrder("depth", "pin", "protect", "pin", "protect", "unwindTo");
+                .containsExactlyInAnyOrder(
+                        "depth", "pin", "protect", "pin", "protect", "unwindTo", "protect", "pushScoped");
         assertThat(namesOf(CompilerRuntime.BORROW_CHECKS))
-                .containsExactlyInAnyOrder("read", "check", "held", "changed", "read", "check", "held", "changed");
+                .containsExactlyInAnyOrder(
+                        "read",
+                        "check",
+                        "held",
+                        "changed",
+                        "read",
+                        "check",
+                        "held",
+                        "changed",
+                        "read",
+                        "check",
+                        "held",
+                        "recordCaptures",
+                        "checkCapture");
         assertThat(CompilerRuntime.operandClasses())
                 .contains(ColumnShape.class, ColumnStorage.class, MapStorage.class, PinStack.class, BorrowChecks.class);
         assertThat(CompilerRuntime.READ_ONLY_COLUMN_ACCESSORS)
                 .extracting(CompilerRuntime.RuntimeMember::name)
                 .containsExactly("removedColumn", "hashColumn", "indexColumn");
+    }
+
+    /// Generated code creates function values, reads and writes their captures, calls through their target and
+    /// counts them through the members of milestone 6 design 12; what only the runtime does (the recount, the
+    /// states of the arena, poisoning, an installation's immortal value) is not listed, and function values
+    /// never change, so the borrow checker has no `changed` for them.
+    @Test
+    void theFunctionValueMembersAreListedButNotTheRuntimes() {
+        assertThat(namesOf(CompilerRuntime.FUNCTION_SLOT)).containsExactly("newValue");
+        assertThat(namesOf(CompilerRuntime.FUNCTION_VALUE))
+                .containsExactlyInAnyOrder(
+                        "target",
+                        "intCapture",
+                        "floatCapture",
+                        "referenceCapture",
+                        "initInt",
+                        "initFloat",
+                        "initReference",
+                        "retain",
+                        "release");
+        assertThat(CompilerRuntime.members())
+                .contains(
+                        CompilerRuntime.PIN_STACK_PROTECT_FUNCTION,
+                        CompilerRuntime.PIN_STACK_PUSH_SCOPED,
+                        CompilerRuntime.BORROW_CHECKS_READ_FUNCTION,
+                        CompilerRuntime.BORROW_CHECKS_CHECK_FUNCTION,
+                        CompilerRuntime.BORROW_CHECKS_HELD_FUNCTION,
+                        CompilerRuntime.BORROW_CHECKS_RECORD_CAPTURES,
+                        CompilerRuntime.BORROW_CHECKS_CHECK_CAPTURE);
+        assertThat(CompilerRuntime.operandClasses()).contains(FunctionValue.class, FunctionSlot.class);
     }
 
     /// Each member of arrays and lists that maps share has its map counterpart, of the same name, owned by

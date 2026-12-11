@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import static java.lang.constant.ConstantDescs.CD_CallSite;
 import static java.lang.constant.ConstantDescs.CD_Class;
+import static java.lang.constant.ConstantDescs.CD_MethodHandle;
 import static java.lang.constant.ConstantDescs.CD_MethodHandles_Lookup;
 import static java.lang.constant.ConstantDescs.CD_MethodType;
 import static java.lang.constant.ConstantDescs.CD_Object;
@@ -24,6 +25,8 @@ import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
@@ -88,6 +91,8 @@ public final class CompilerRuntime {
     public static final ClassDesc MAP_STORAGE = describe(MapStorage.class);
     public static final ClassDesc PIN_STACK = describe(PinStack.class);
     public static final ClassDesc BORROW_CHECKS = describe(BorrowChecks.class);
+    public static final ClassDesc FUNCTION_VALUE = describe(FunctionValue.class);
+    public static final ClassDesc FUNCTION_SLOT = describe(FunctionSlot.class);
 
     /// The bootstrap of the dynamic constants that load linkage entries; only valid as a bootstrap method.
     public static final RuntimeMember LINKAGE_ENTRY = new RuntimeMember(
@@ -537,6 +542,72 @@ public final class CompilerRuntime {
     public static final RuntimeMember BORROW_CHECKS_CHANGED_MAP = new RuntimeMember(
             BORROW_CHECKS, "changed", MethodTypeDesc.of(CD_void, MAP_STORAGE), MemberKind.STATIC_METHOD);
 
+    /// The creation of a lambda's value (milestone 6 design F4): a new value of a slot, a linkage entry, whose
+    /// captures generated code then writes.
+    public static final RuntimeMember FUNCTION_SLOT_NEW_VALUE =
+            new RuntimeMember(FUNCTION_SLOT, "newValue", MethodTypeDesc.of(FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    /// The target of a function value, which a call through it invokes (milestone 6 design 2.3).
+    public static final RuntimeMember FUNCTION_VALUE_TARGET = functionValueMethod("target", CD_MethodHandle);
+
+    /// The accessors of a function value's captures (milestone 6 design 2.1): the reads of a lambda's prologue,
+    /// and the writes of a value being created.
+    public static final RuntimeMember FUNCTION_VALUE_INT_CAPTURE = functionValueMethod("intCapture", CD_int, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_FLOAT_CAPTURE =
+            functionValueMethod("floatCapture", CD_float, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_REFERENCE_CAPTURE =
+            functionValueMethod("referenceCapture", CD_Object, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_INT = functionValueMethod("initInt", CD_void, CD_int, CD_int);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_FLOAT =
+            functionValueMethod("initFloat", CD_void, CD_int, CD_float);
+
+    public static final RuntimeMember FUNCTION_VALUE_INIT_REFERENCE =
+            functionValueMethod("initReference", CD_void, CD_int, CD_Object);
+
+    /// The counting of function values (milestone 6 design 3): a retain returns what to store, a release
+    /// `null`.
+    public static final RuntimeMember FUNCTION_VALUE_RETAIN = new RuntimeMember(
+            FUNCTION_VALUE, "retain", MethodTypeDesc.of(FUNCTION_VALUE, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember FUNCTION_VALUE_RELEASE = new RuntimeMember(
+            FUNCTION_VALUE, "release", MethodTypeDesc.of(FUNCTION_VALUE, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    /// The protection of a function value (milestone 6 design F2, F6).
+    public static final RuntimeMember PIN_STACK_PROTECT_FUNCTION = new RuntimeMember(
+            PIN_STACK, "protect", MethodTypeDesc.of(CD_void, FUNCTION_VALUE), MemberKind.INSTANCE_METHOD);
+
+    /// The creation of a scoped value on the arena (milestone 6 design F11), which the pin stack's `unwindTo`
+    /// pops.
+    public static final RuntimeMember PIN_STACK_PUSH_SCOPED = new RuntimeMember(
+            PIN_STACK, "pushScoped", MethodTypeDesc.of(FUNCTION_VALUE, FUNCTION_SLOT), MemberKind.INSTANCE_METHOD);
+
+    /// The borrow checker's checks of function values and of their captures (milestone 6 design 3, plan
+    /// refinement 10).
+    public static final RuntimeMember BORROW_CHECKS_READ_FUNCTION = new RuntimeMember(
+            BORROW_CHECKS, "read", MethodTypeDesc.of(CD_int, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHECK_FUNCTION = new RuntimeMember(
+            BORROW_CHECKS,
+            "check",
+            MethodTypeDesc.of(CD_void, FUNCTION_VALUE, CD_int, CD_int, CD_int),
+            MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_HELD_FUNCTION = new RuntimeMember(
+            BORROW_CHECKS, "held", MethodTypeDesc.of(CD_void, FUNCTION_VALUE, CD_int), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_RECORD_CAPTURES = new RuntimeMember(
+            BORROW_CHECKS, "recordCaptures", MethodTypeDesc.of(CD_void, FUNCTION_VALUE), MemberKind.STATIC_METHOD);
+
+    public static final RuntimeMember BORROW_CHECKS_CHECK_CAPTURE = new RuntimeMember(
+            BORROW_CHECKS,
+            "checkCapture",
+            MethodTypeDesc.of(CD_void, FUNCTION_VALUE, CD_int, CD_int),
+            MemberKind.STATIC_METHOD);
+
     /// The functions of the namespace `math` (design 7), every form of each: static methods of `DeterministicMath`
     /// whose parameters and results are `int` (`i32`) or `float` (`f32`).
     public static final List<RuntimeMember> MATH_FUNCTIONS = List.of(
@@ -694,7 +765,24 @@ public final class CompilerRuntime {
                             BORROW_CHECKS_READ_MAP,
                             BORROW_CHECKS_CHECK_MAP,
                             BORROW_CHECKS_HELD_MAP,
-                            BORROW_CHECKS_CHANGED_MAP),
+                            BORROW_CHECKS_CHANGED_MAP,
+                            FUNCTION_SLOT_NEW_VALUE,
+                            FUNCTION_VALUE_TARGET,
+                            FUNCTION_VALUE_INT_CAPTURE,
+                            FUNCTION_VALUE_FLOAT_CAPTURE,
+                            FUNCTION_VALUE_REFERENCE_CAPTURE,
+                            FUNCTION_VALUE_INIT_INT,
+                            FUNCTION_VALUE_INIT_FLOAT,
+                            FUNCTION_VALUE_INIT_REFERENCE,
+                            FUNCTION_VALUE_RETAIN,
+                            FUNCTION_VALUE_RELEASE,
+                            PIN_STACK_PROTECT_FUNCTION,
+                            PIN_STACK_PUSH_SCOPED,
+                            BORROW_CHECKS_READ_FUNCTION,
+                            BORROW_CHECKS_CHECK_FUNCTION,
+                            BORROW_CHECKS_HELD_FUNCTION,
+                            BORROW_CHECKS_RECORD_CAPTURES,
+                            BORROW_CHECKS_CHECK_CAPTURE),
                     MATH_FUNCTIONS.stream())
             .toList();
 
@@ -769,7 +857,9 @@ public final class CompilerRuntime {
             ColumnStorage.class,
             MapStorage.class,
             PinStack.class,
-            BorrowChecks.class);
+            BorrowChecks.class,
+            FunctionValue.class,
+            FunctionSlot.class);
 
     /// Classes that may appear only in the descriptor of a listed bootstrap method, never in generated code itself.
     private static final List<Class<?>> BOOTSTRAP_ONLY_CLASSES =
@@ -809,6 +899,12 @@ public final class CompilerRuntime {
     /// Returns the `MapStorage` instance method `name`, of this result and these parameter types.
     private static RuntimeMember mapMethod(String name, ClassDesc result, ClassDesc... parameters) {
         return new RuntimeMember(MAP_STORAGE, name, MethodTypeDesc.of(result, parameters), MemberKind.INSTANCE_METHOD);
+    }
+
+    /// Returns the `FunctionValue` instance method `name`, of this result and these parameter types.
+    private static RuntimeMember functionValueMethod(String name, ClassDesc result, ClassDesc... parameters) {
+        return new RuntimeMember(
+                FUNCTION_VALUE, name, MethodTypeDesc.of(result, parameters), MemberKind.INSTANCE_METHOD);
     }
 
     /// Returns the `JavaConversions` method `name`, of this result and parameter type.

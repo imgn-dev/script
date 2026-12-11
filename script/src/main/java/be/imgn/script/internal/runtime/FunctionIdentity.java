@@ -1,0 +1,60 @@
+package be.imgn.script.internal.runtime;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import org.jspecify.annotations.Nullable;
+
+/// The identity of a function a value can denote (milestone 6 design 1.6): what the VM keys its function slots
+/// by, and what M7 binds saved values with. A named function is its module and name, a declared handler its
+/// module and `on` with the event's path and its ordinal, a lambda its module, its enclosing function's
+/// identity, its ordinal among the lambdas written directly in that body and its fingerprint, and a value taken
+/// through a global path the path.
+///
+/// @param module the module that defines the function; for a global path, `global`
+/// @param kind what kind of function it is
+/// @param name how a stack frame names this part of the identity: the function's name (`update`,
+///     `Money.dollars`, `<module initialiser>`), `on entityHit`, `<lambda>` or the global path
+/// @param enclosing the identity of the function whose body contains a lambda directly; `null` for any other
+///     kind
+/// @param ordinal the lambda's or handler's ordinal; 0 for a named function or a path
+/// @param fingerprint the lambda's fingerprint (design 1.6); 0 for any other kind
+public record FunctionIdentity(
+        String module, Kind kind, String name, @Nullable FunctionIdentity enclosing, int ordinal, long fingerprint) {
+
+    /// How a stack frame names a lambda.
+    public static final String LAMBDA_NAME = "<lambda>";
+
+    /// Returns the identity of the named function `name` of module `module`.
+    public static FunctionIdentity function(String module, String name) {
+        return new FunctionIdentity(module, Kind.FUNCTION, name, null, 0, 0);
+    }
+
+    /// Returns the identity of the lambda of ordinal `ordinal` and fingerprint `fingerprint` written directly
+    /// in the body of the function `enclosing`, in that function's module.
+    public static FunctionIdentity lambda(FunctionIdentity enclosing, int ordinal, long fingerprint) {
+        return new FunctionIdentity(enclosing.module(), Kind.LAMBDA, LAMBDA_NAME, enclosing, ordinal, fingerprint);
+    }
+
+    /// Returns how a stack frame and a check name the function: the names of its enclosing functions, outermost
+    /// first, and its own, joined by `.`, as in `update.<lambda>.<lambda>`.
+    public String displayText() {
+        var names = new ArrayList<String>();
+        for (@Nullable FunctionIdentity part = this; part != null; part = part.enclosing()) {
+            names.add(part.name());
+        }
+        Collections.reverse(names);
+        return String.join(".", names);
+    }
+
+    /// The kinds of functions a value can denote.
+    public enum Kind {
+        /// A function, method or operator declared by name, or the module initialiser as an enclosing function.
+        FUNCTION,
+        /// A declared event handler (design 9.2).
+        HANDLER,
+        /// A lambda (design 1.2).
+        LAMBDA,
+        /// A function taken through a published global path (design 1.4, 7.2).
+        GLOBAL_PATH
+    }
+}

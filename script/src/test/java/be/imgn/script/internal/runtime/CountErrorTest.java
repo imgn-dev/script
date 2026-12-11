@@ -11,6 +11,7 @@ import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
@@ -39,6 +40,9 @@ import org.junit.jupiter.api.Test;
 class CountErrorTest {
 
     private static final int THROWABLES = 4;
+
+    /// More scoped values than the arena holds at first, so that it grows.
+    private static final int ARENA_PUSHES = 17;
 
     private int entriesRun;
     private IntConsumer nestedEntry = _ -> {};
@@ -490,6 +494,61 @@ class CountErrorTest {
         });
     }
 
+    /// An `Error` at each step of pushes on the arena, past its first capacity, and of their unwinding leaves
+    /// the counts never too low and the arena empty once the host entry unwound the stack (milestone 6 F11 rule
+    /// 2).
+    @Test
+    void anErrorInArenaPushesAndTheirGrowthLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> {
+            var pinStack = fixture.pinStack();
+            var depth = pinStack.depth();
+            var slot = FunctionValueTest.countingSlot();
+            for (var index = 0; index < ARENA_PUSHES; index++) {
+                var scoped = pinStack.pushScoped(slot);
+                scoped.initReference(1, fixture.ownList());
+            }
+            pinStack.unwindTo(depth);
+        });
+    }
+
+    /// An `Error` at each step of a retain of a scoped value capturing another, which copies both to the heap
+    /// and retains their captures, leaves the counts never too low (F11 rule 5, R8).
+    @Test
+    void anErrorInAHeapCopyLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> {
+            var pinStack = fixture.pinStack();
+            var depth = pinStack.depth();
+            var slot = FunctionValueTest.countingSlot();
+            var outer = pinStack.pushScoped(slot);
+            outer.initReference(1, fixture.ownList());
+            var inner = pinStack.pushScoped(slot);
+            inner.initReference(1, fixture.ownFunction());
+            inner.initReference(2, outer);
+            var old = fixture.element();
+            fixture.spare().set(FunctionValue.retain(inner));
+            ColumnStorage.release(old);
+            pinStack.unwindTo(depth);
+        });
+    }
+
+    /// An `Error` at each step of a protection of a function value, a store of it, and the release of what it
+    /// held, leaves the counts never too low (F2, F5, R8).
+    @Test
+    void anErrorInAFunctionValueReleaseLeavesCountsNeverTooLow() {
+        checkEveryInjection(fixture -> {
+            var pinStack = fixture.pinStack();
+            var depth = pinStack.depth();
+            var function = fixture.ownFunction();
+            pinStack.protect(function);
+            var old = fixture.element();
+            fixture.spare().set(FunctionValue.retain(function));
+            ColumnStorage.release(old);
+            fixture.function().set(null);
+            FunctionValue.release(function);
+            pinStack.unwindTo(depth);
+        });
+    }
+
     /// An ordinary trap leaves the counts clean, since the cleanup handlers of the script frames it crossed released
     /// their counted references; any other throwable, and the `call depth exceeded` trap made from a
     /// [StackOverflowError], which no handler catches, marks them dirty, and the next outermost entry recounts them
@@ -623,14 +682,15 @@ class CountErrorTest {
 
     /// The VM state of a sequence: a module variable `list` holding a list of two lists, which `copy` shares; a
     /// variable `own` holding a list of one list nested twice, which nothing shares; a list `element` held by
-    /// `spare` only; and a variable `map` holding a full map of two entries, each a list of one list, which nothing
-    /// shares.
+    /// `spare` only; and a variable `map` holding a full map of two entries, each a list of one list, which
+    /// nothing shares; and a variable `function` holding a function value that captures a list of one list.
     private record Fixture(
             ReferenceCell list,
             ReferenceCell copy,
             ReferenceCell own,
             ReferenceCell spare,
             ReferenceCell map,
+            ReferenceCell function,
             PinStack pinStack) {
 
         static Fixture create() {
@@ -647,6 +707,7 @@ class CountErrorTest {
                     cellOf(own),
                     cellOf(null),
                     cellOf(map),
+                    cellOf(FunctionValueTest.countingValue(ColumnStorageTest.listOfLists(1), null)),
                     new PinStack());
             fixture.spare().set(ColumnStorage.create(INTEGERS, 0));
             return fixture;
@@ -666,6 +727,10 @@ class CountErrorTest {
             return (ColumnStorage) Objects.requireNonNull(spare.get());
         }
 
+        FunctionValue ownFunction() {
+            return (FunctionValue) Objects.requireNonNull(function.get());
+        }
+
         MapStorage ownMap() {
             return (MapStorage) Objects.requireNonNull(map.get());
         }
@@ -676,7 +741,8 @@ class CountErrorTest {
                     new VmCounts.Root("game.copy", copy.get()),
                     new VmCounts.Root("game.own", own.get()),
                     new VmCounts.Root("game.spare", spare.get()),
-                    new VmCounts.Root("game.map", map.get()));
+                    new VmCounts.Root("game.map", map.get()),
+                    new VmCounts.Root("game.function", function.get()));
         }
 
         VmInvariants.State state(boolean countsDirty) {
@@ -692,12 +758,15 @@ class CountErrorTest {
         /// capacity, and that each map's length is at most its number of entries, itself within its capacity.
         void checkConsistent() {
             for (var counted : VmCounts.count(roots())) {
-                if (counted.storage() instanceof MapStorage map) {
+                if (counted.object() instanceof FunctionValue) {
+                    continue;
+                }
+                if (counted.object() instanceof MapStorage map) {
                     assertThat(map.length()).as(counted.path()).isBetween(0, map.entryCount());
                     assertThat(map.entryCount()).as(counted.path()).isBetween(0, map.capacity());
                     continue;
                 }
-                var storage = (ColumnStorage) counted.storage();
+                var storage = (ColumnStorage) counted.object();
                 assertThat(storage.length()).as(counted.path()).isBetween(0, storage.capacity());
                 var columnLength = storage.shape().referenceColumns() > 0
                         ? storage.referenceColumn(0).length

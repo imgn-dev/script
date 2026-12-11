@@ -4,7 +4,9 @@ import static be.imgn.script.internal.runtime.ColumnStorageTest.INTEGERS;
 import static be.imgn.script.internal.runtime.ColumnStorageTest.LISTS;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -27,9 +29,9 @@ class VmCountsTest {
 
         var counted = VmCounts.count(roots);
 
-        assertThat(counted).extracting(VmCounts.CountedStorage::storage).containsExactly(shared, list);
-        assertThat(counted).extracting(VmCounts.CountedStorage::references).containsExactly(3, 1);
-        assertThat(counted).extracting(VmCounts.CountedStorage::path).containsExactly("game.first", "game.list");
+        assertThat(counted).extracting(VmCounts.CountedObject::object).containsExactly(shared, list);
+        assertThat(counted).extracting(VmCounts.CountedObject::references).containsExactly(3, 1);
+        assertThat(counted).extracting(VmCounts.CountedObject::path).containsExactly("game.first", "game.list");
     }
 
     @Test
@@ -43,7 +45,7 @@ class VmCountsTest {
         var counted = VmCounts.count(List.of(new VmCounts.Root("game.grid", outer)));
 
         assertThat(counted)
-                .extracting(VmCounts.CountedStorage::path)
+                .extracting(VmCounts.CountedObject::path)
                 .containsExactly("game.grid", "game.grid[1]", "game.grid[1][2]");
     }
 
@@ -60,7 +62,7 @@ class VmCountsTest {
         var counted = VmCounts.count(List.of(new VmCounts.Root("game.chain", outer)));
 
         assertThat(counted).hasSize(CHAIN_DEPTH + 1);
-        assertThat(counted.getLast().storage()).isSameAs(innermost);
+        assertThat(counted.getLast().object()).isSameAs(innermost);
         assertThat(counted.getLast().references()).isOne();
     }
 
@@ -74,7 +76,7 @@ class VmCountsTest {
 
         var counted = VmCounts.count(List.of(new VmCounts.Root("game.list", list)));
 
-        assertThat(counted).extracting(VmCounts.CountedStorage::storage).containsExactly(list);
+        assertThat(counted).extracting(VmCounts.CountedObject::object).containsExactly(list);
     }
 
     @Test
@@ -128,5 +130,35 @@ class VmCountsTest {
         assertThat(saturated.isImmortal()).isTrue();
         assertThat(saturated.holders()).isEqualTo(Integer.MAX_VALUE);
         assertThat(element.holders()).isOne();
+    }
+    /// The count descends into the counted captures of function values (milestone 6 design 3), naming each by
+    /// its capture, and the recount resets a mortal value's holders and leaves an immortal one as it is.
+    @Test
+    void aFunctionValuesCapturesAreCountedAndNamedByTheirNames() {
+        var list = ColumnStorage.create(INTEGERS, 0);
+        var inner = FunctionValueTest.countingValue(list, null);
+        var value = FunctionValueTest.countingValue(null, inner);
+        var holder = ColumnStorage.create(ColumnStorageTest.FUNCTIONS, 1);
+        holder.referenceColumn(0)[0] = value;
+        value.resetHolders(4);
+        list.resetCounts(6);
+        var constant = new FunctionSlot(FunctionValueTest.LAMBDA, CaptureLayout.none(), FunctionValueTest.target())
+                .immortalValue();
+
+        var counted = VmCounts.count(
+                List.of(new VmCounts.Root("game.handlers", holder), new VmCounts.Root("game.constant", constant)));
+        VmCounts.recount(
+                List.of(new VmCounts.Root("game.handlers", holder), new VmCounts.Root("game.constant", constant)));
+
+        assertThat(counted)
+                .extracting(VmCounts.CountedObject::path)
+                .containsExactly(
+                        "game.handlers",
+                        "game.constant",
+                        "game.handlers[0]",
+                        "game.handlers[0].inner",
+                        "game.handlers[0].inner.list");
+        assertThat(List.of(value.holders(), inner.holders(), list.holders())).containsExactly(1, 1, 1);
+        assertThat(constant.holders()).isEqualTo(Integer.MAX_VALUE);
     }
 }

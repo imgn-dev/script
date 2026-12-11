@@ -354,6 +354,29 @@ class MapStorageTest {
         assertThat(lists).allSatisfy(list -> assertThat(list.holders()).isZero());
     }
 
+    /// A map's function values are counted as its lists are (milestone 6 design 2.4): a retain of the pinned
+    /// map copies it and retains the value, and the last releases release it.
+    @Test
+    void aMapOfFunctionValuesCountsItsValues() {
+        var map = MapStorage.create(new ColumnShape("I:V//i32: fn(i32) -> i32"), 1);
+        var value = FunctionValueTest.countingValue(null, null);
+        map.reserveEntry(4);
+        map.intColumn(0)[map.entryCount()] = 4;
+        map.referenceColumn(0)[map.entryCount()] = value;
+        map.appendEntry();
+        var pinStack = new PinStack();
+        pinStack.pin(map);
+
+        var copy = requireNonNull(MapStorage.retain(map));
+        pinStack.unwindTo(0);
+
+        assertThat(copy.referenceColumn(0)[0]).isSameAs(value);
+        assertThat(value.holders()).isEqualTo(2);
+        MapStorage.release(copy);
+        MapStorage.release(map);
+        assertThat(value.holders()).isZero();
+    }
+
     @Test
     void aRetainOfAPinnedMapCopiesItAndItsPinnedLists() {
         var map = mapOfLists(1);
@@ -447,10 +470,10 @@ class MapStorageTest {
         var counted = VmCounts.count(List.of(new VmCounts.Root("game.stock", map)));
 
         assertThat(counted)
-                .extracting(VmCounts.CountedStorage::path)
+                .extracting(VmCounts.CountedObject::path)
                 .containsExactly("game.stock", "game.stock[(\"sword\", 3)]");
-        assertThat(counted.get(1).storage()).isSameAs(live);
-        assertThat(counted).noneMatch(storage -> storage.storage() == removed);
+        assertThat(counted.get(1).object()).isSameAs(live);
+        assertThat(counted).noneMatch(found -> found.object() == removed);
     }
 
     /// Returns a map of `length` lists of `i32`, keyed by `0` to `length - 1`, each list empty and held by the map

@@ -2,6 +2,8 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.runtime.support.Counted;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.Storage;
 import java.util.ArrayDeque;
@@ -15,20 +17,24 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/// The test oracle of value semantics (milestone 5 design 13, plan refinements 4 and 7): it recounts a VM's storages
-/// from its roots with [VmCounts#count(List)] and checks the counters against what it found.
+/// The test oracle of value semantics (milestone 5 design 13, plan refinements 4 and 7; milestone 6 design 3,
+/// F11 rule 8): it recounts a VM's counted objects, storages and function values, from its roots with
+/// [VmCounts#count(List)] and checks the counters against what it found.
 ///
-/// - [#check(Vm)], after a call from the host: each reachable mortal storage's `holders` equals its counted
-///   references, each immortal one's is [Integer#MAX_VALUE], `pins` is 0 (1 for a host array's storage, its
-///   permanent pin) and `lends` 0, the pin stack is empty, each installation's empty storage is immortal and empty,
-///   and no storage reaches itself. When the counts are dirty (an `Error` or a trap left them too high, until the
-///   next host entry recounts), `holders` need only be at least the references found.
-/// - [#checkMidCall(Vm)], between statements of a running script: each storage's `holders` is at least its
-///   references from the roots plus the pin stack's counting protections of it (counted locals are invisible from
-///   here), `pins` and `lends` are the numbers of the pin stack's pins (plus a host array's permanent pin) and
-///   loans of it, and no storage reaches itself.
+/// - [#check(Vm)], after a call from the host: each reachable mortal storage's or function value's `holders`
+///   equals its counted references, each immortal storage's is [Integer#MAX_VALUE], `pins` is 0 (1 for a host
+///   array's storage, its permanent pin) and `lends` 0, no reachable function value is scoped or popped, the
+///   pin stack and the arena are empty, each installation's empty storage is immortal and empty, and no counted
+///   object reaches itself. When the counts are dirty (an `Error` or a trap left them too high, until the next
+///   host entry recounts), `holders` need only be at least the references found.
+/// - [#checkMidCall(Vm)], between statements of a running script: each counted object's `holders` is at least
+///   its references from the roots plus the pin stack's counting protections of it (counted locals are
+///   invisible from here), `pins` and `lends` are the numbers of the pin stack's pins (plus a host array's
+///   permanent pin) and loans of it, the arena's top is the number of scoped entries on the pin stack, each of
+///   which holds a scoped value, no function value reachable from the roots is scoped or popped, and no counted
+///   object reaches itself.
 ///
-/// A failure throws an [AssertionError] that names each storage by its path from its root.
+/// A failure throws an [AssertionError] that names each object by its path from its root.
 public final class VmInvariants {
 
     private VmInvariants() {}
@@ -55,13 +61,19 @@ public final class VmInvariants {
     /// Checks `state` as [#check(Vm)] checks a VM's.
     static void checkState(State state) {
         var violations = new ArrayList<String>();
-        if (state.pinStack().depth() != 0) {
-            violations.add("the pin stack holds " + state.pinStack().depth() + " entries between host calls");
+        var pinStack = state.pinStack();
+        if (pinStack.depth() != 0) {
+            violations.add("the pin stack holds " + pinStack.depth() + " entries between host calls");
+        }
+        if (pinStack.arenaTop() != 0) {
+            violations.add("the arena holds " + pinStack.arenaTop() + " scoped values between host calls");
         }
         var counted = VmCounts.count(state.roots());
         for (var found : counted) {
-            checkHolders(found.storage(), found.references(), state.countsDirty(), found::path, violations);
-            checkPinsAndLends(found.storage(), found.permanentPins(), 0, found::path, violations);
+            checkHolders(found.object(), found.references(), state.countsDirty(), found::path, violations);
+            if (found.object() instanceof Storage storage) {
+                checkPinsAndLends(storage, found.permanentPins(), 0, found::path, violations);
+            }
         }
         for (var empty : state.emptyStorages()) {
             if (!empty.isImmortal() || empty.entryCount() != 0 || empty.holders() != Integer.MAX_VALUE) {
@@ -69,7 +81,7 @@ public final class VmInvariants {
                         + "storage: length " + empty.entryCount() + ", holders " + empty.holders());
             }
         }
-        checkAcyclic(startsOf(counted, state.pinStack()), pathsOf(counted), violations);
+        checkAcyclic(startsOf(counted, pinStack), pathsOf(counted), violations);
         failOn(violations);
     }
 
@@ -77,54 +89,96 @@ public final class VmInvariants {
     static void checkStateMidCall(State state) {
         var violations = new ArrayList<String>();
         var counted = VmCounts.count(state.roots());
-        var references = new LinkedHashMap<Storage, Integer>();
+        var references = new LinkedHashMap<Counted, Integer>();
         var paths = pathsOf(counted);
-        var pins = new HashMap<Storage, Integer>();
+        var pins = new HashMap<Counted, Integer>();
         for (var found : counted) {
-            references.put(found.storage(), found.references());
-            pins.merge(found.storage(), found.permanentPins(), Integer::sum);
+            references.put(found.object(), found.references());
+            pins.merge(found.object(), found.permanentPins(), Integer::sum);
         }
-        var pinStack = state.pinStack();
-        var lends = new HashMap<Storage, Integer>();
-        for (var index = 0; index < pinStack.depth(); index++) {
-            var storage = pinStack.storageAt(index);
-            if (storage != null) {
-                var kind = pinStack.kindAt(index);
-                switch (kind) {
-                    case PinStack.COUNTING -> references.merge(storage, 1, Integer::sum);
-                    case PinStack.LENDING -> lends.merge(storage, 1, Integer::sum);
-                    case PinStack.PINNING -> pins.merge(storage, 1, Integer::sum);
-                    default -> violations.add("entry " + index + " of the pin stack has the unknown kind " + kind);
-                }
-                references.putIfAbsent(storage, 0);
-                var path = "the storage of entry " + index + " of the pin stack";
-                paths.putIfAbsent(storage, () -> path);
-            }
-        }
+        var lends = new HashMap<Counted, Integer>();
+        countPinStack(state.pinStack(), new PinStackCounts(references, pins, lends, paths), violations);
         for (var entry : references.entrySet()) {
-            var storage = entry.getKey();
-            Supplier<String> path = paths.getOrDefault(storage, () -> "?");
-            checkHolders(storage, entry.getValue(), true, path, violations);
-            checkPinsAndLends(storage, pins.getOrDefault(storage, 0), lends.getOrDefault(storage, 0), path, violations);
+            var object = entry.getKey();
+            Supplier<String> path = paths.getOrDefault(object, () -> "?");
+            checkHolders(object, entry.getValue(), true, path, violations);
+            if (object instanceof Storage storage) {
+                var expectedPins = pins.getOrDefault(storage, 0);
+                checkPinsAndLends(storage, expectedPins, lends.getOrDefault(storage, 0), path, violations);
+            }
         }
         checkAcyclic(List.copyOf(references.keySet()), paths, violations);
         failOn(violations);
     }
 
-    /// Checks the holders of `storage`, which `references` counted references hold: exactly, or at least that many if
-    /// `atLeast`; [Integer#MAX_VALUE] if it is immortal.
-    private static void checkHolders(
-            Storage storage, int references, boolean atLeast, Supplier<String> path, List<String> violations) {
-        if (storage.isImmortal()) {
-            if (storage.holders() != Integer.MAX_VALUE) {
-                violations.add(path.get() + ": immortal with holders " + storage.holders());
+    /// Adds each entry of `pinStack` to `counts`: a counting protection as a reference, a loan and a pin to the
+    /// storage's; and checks that the scoped entries hold scoped values, as many as the arena's top.
+    private static void countPinStack(PinStack pinStack, PinStackCounts counts, List<String> violations) {
+        var scopedEntries = 0;
+        for (var index = 0; index < pinStack.depth(); index++) {
+            var object = pinStack.entryAt(index);
+            if (object == null) {
+                continue;
             }
-            return;
+            var kind = pinStack.kindAt(index);
+            switch (kind) {
+                case PinStack.COUNTING -> counts.references().merge(object, 1, Integer::sum);
+                case PinStack.LENDING -> counts.lends().merge(object, 1, Integer::sum);
+                case PinStack.PINNING -> counts.pins().merge(object, 1, Integer::sum);
+                case PinStack.SCOPED -> scopedEntries += checkScopedEntry(object, index, violations);
+                default -> violations.add("entry " + index + " of the pin stack has the unknown kind " + kind);
+            }
+            if (kind != PinStack.SCOPED) {
+                counts.references().putIfAbsent(object, 0);
+                var kindName = object instanceof Storage ? "storage" : "function value";
+                var path = "the " + kindName + " of entry " + index + " of the pin stack";
+                counts.paths().putIfAbsent(object, () -> path);
+            }
         }
-        var wrong = atLeast ? storage.holders() < references : storage.holders() != references;
+        if (scopedEntries != pinStack.arenaTop()) {
+            violations.add("the arena's top is " + pinStack.arenaTop() + ", but the pin stack holds " + scopedEntries
+                    + " scoped entries");
+        }
+    }
+
+    /// Checks that `object`, the object of the scoped entry `index` of the pin stack, is a scoped value;
+    /// returns 1.
+    private static int checkScopedEntry(Counted object, int index, List<String> violations) {
+        if (!(object instanceof FunctionValue value) || !value.isScoped()) {
+            violations.add("the scoped entry " + index + " of the pin stack holds no scoped value");
+        }
+        return 1;
+    }
+
+    /// Checks the holders of `object`, which `references` counted references hold: exactly, or at least that
+    /// many if `atLeast`; [Integer#MAX_VALUE] if it is an immortal storage. A function value must be mortal or
+    /// immortal: a scoped or popped one must not be reachable (design F11 rule 8).
+    private static void checkHolders(
+            Counted object, int references, boolean atLeast, Supplier<String> path, List<String> violations) {
+        switch (object) {
+            case Storage storage
+            when storage.isImmortal() -> {
+                if (storage.holders() != Integer.MAX_VALUE) {
+                    violations.add(path.get() + ": immortal with holders " + storage.holders());
+                }
+            }
+            case FunctionValue value when value.isImmortal() -> {
+                // Its state is its holders: immortal values have exactly Integer.MAX_VALUE (F3).
+            }
+            case FunctionValue value
+            when value.isScoped() -> violations.add(path.get() + ": a scoped function value is held outside the arena");
+            case FunctionValue value
+            when value.isPopped() -> violations.add(path.get() + ": a function value popped from the arena is held");
+            default -> checkMortalHolders(object, references, atLeast, path, violations);
+        }
+    }
+
+    private static void checkMortalHolders(
+            Counted object, int references, boolean atLeast, Supplier<String> path, List<String> violations) {
+        var wrong = atLeast ? object.holders() < references : object.holders() != references;
         if (wrong) {
             var expected = atLeast ? "at least " + references : String.valueOf(references);
-            violations.add(path.get() + ": holders " + storage.holders() + ", expected " + expected);
+            violations.add(path.get() + ": holders " + object.holders() + ", expected " + expected);
         }
     }
 
@@ -136,13 +190,13 @@ public final class VmInvariants {
         }
     }
 
-    /// Adds a violation for each storage reachable from `starts` that reaches itself: a depth-first walk with an
-    /// explicit stack, which finds an element on the path it is walking.
+    /// Adds a violation for each counted object reachable from `starts` that reaches itself: a depth-first walk
+    /// with an explicit stack, which finds an object on the path it is walking.
     private static void checkAcyclic(
-            List<Storage> starts, Map<Storage, Supplier<String>> paths, List<String> violations) {
+            List<Counted> starts, Map<Counted, Supplier<String>> paths, List<String> violations) {
         // Looked up only, never iterated.
-        var finished = new HashSet<Storage>();
-        var onPath = new HashSet<Storage>();
+        var finished = new HashSet<Counted>();
+        var onPath = new HashSet<Counted>();
         for (var start : starts) {
             if (!finished.contains(start)) {
                 walkFrom(start, finished, onPath, paths, violations);
@@ -151,10 +205,10 @@ public final class VmInvariants {
     }
 
     private static void walkFrom(
-            Storage start,
-            Set<Storage> finished,
-            Set<Storage> onPath,
-            Map<Storage, Supplier<String>> paths,
+            Counted start,
+            Set<Counted> finished,
+            Set<Counted> onPath,
+            Map<Counted, Supplier<String>> paths,
             List<String> violations) {
         var stack = new ArrayDeque<Visit>();
         stack.push(new Visit(start, childrenOf(start).iterator()));
@@ -163,13 +217,14 @@ public final class VmInvariants {
             var visit = stack.peek();
             if (!visit.children().hasNext()) {
                 stack.pop();
-                onPath.remove(visit.storage());
-                finished.add(visit.storage());
+                onPath.remove(visit.object());
+                finished.add(visit.object());
                 continue;
             }
             var child = visit.children().next();
             if (onPath.contains(child)) {
-                violations.add(paths.getOrDefault(child, () -> "a storage").get() + ": reaches itself");
+                violations.add(
+                        paths.getOrDefault(child, () -> "a counted object").get() + ": reaches itself");
             } else if (!finished.contains(child)) {
                 stack.push(new Visit(child, childrenOf(child).iterator()));
                 onPath.add(child);
@@ -177,14 +232,24 @@ public final class VmInvariants {
         }
     }
 
-    /// Returns the storages the live entries of the collection columns of `storage` hold.
-    private static List<Storage> childrenOf(Storage storage) {
-        var children = new ArrayList<Storage>();
-        var shape = storage.shape();
-        for (var index = 0; index < shape.collectionColumnCount(); index++) {
-            var column = storage.referenceColumn(shape.collectionColumn(index));
-            for (var entry = 0; entry < storage.entryCount(); entry++) {
-                if (storage.isLive(entry) && column[entry] instanceof Storage child) {
+    /// Returns the counted objects `object` holds: those of the live entries of a storage's counted columns, or
+    /// the counted captures of a function value neither scoped nor popped.
+    private static List<Counted> childrenOf(Counted object) {
+        var children = new ArrayList<Counted>();
+        if (object instanceof Storage storage) {
+            var shape = storage.shape();
+            for (var index = 0; index < shape.countedColumnCount(); index++) {
+                var column = storage.referenceColumn(shape.countedColumn(index));
+                for (var entry = 0; entry < storage.entryCount(); entry++) {
+                    if (storage.isLive(entry) && column[entry] instanceof Counted child) {
+                        children.add(child);
+                    }
+                }
+            }
+        } else if (object instanceof FunctionValue value && !value.isScoped() && !value.isPopped()) {
+            var layout = value.slot().layout();
+            for (var index = 0; index < layout.countedReferenceCount(); index++) {
+                if (value.referenceCapture(layout.countedReference(index)) instanceof Counted child) {
                     children.add(child);
                 }
             }
@@ -192,27 +257,28 @@ public final class VmInvariants {
         return children;
     }
 
-    private static List<Storage> startsOf(List<VmCounts.CountedStorage> counted, PinStack pinStack) {
-        var starts = new ArrayList<Storage>();
+    private static List<Counted> startsOf(List<VmCounts.CountedObject> counted, PinStack pinStack) {
+        var starts = new ArrayList<Counted>();
         for (var found : counted) {
-            starts.add(found.storage());
+            starts.add(found.object());
         }
         for (var index = 0; index < pinStack.depth(); index++) {
-            var storage = pinStack.storageAt(index);
-            if (storage != null) {
-                starts.add(storage);
+            var object = pinStack.entryAt(index);
+            if (object != null) {
+                starts.add(object);
             }
         }
         return starts;
     }
 
-    /// Returns the paths of the `counted` storages, each computed only when a violation names it: computing one walks
-    /// back to its root, so computing all of them would take a time quadratic in the depth of nested data.
-    private static Map<Storage, Supplier<String>> pathsOf(List<VmCounts.CountedStorage> counted) {
+    /// Returns the paths of the `counted` objects, each computed only when a violation names it: computing one
+    /// walks back to its root, so computing all of them would take a time quadratic in the depth of nested
+    /// data.
+    private static Map<Counted, Supplier<String>> pathsOf(List<VmCounts.CountedObject> counted) {
         // Looked up only, never iterated.
-        var paths = new HashMap<Storage, Supplier<String>>();
+        var paths = new HashMap<Counted, Supplier<String>>();
         for (var found : counted) {
-            paths.put(found.storage(), found::path);
+            paths.put(found.object(), found::path);
         }
         return paths;
     }
@@ -241,8 +307,8 @@ public final class VmInvariants {
 
     /// What the checks read of a VM.
     ///
-    /// @param roots the counted references outside storages
-    /// @param pinStack the VM's pin stack
+    /// @param roots the counted references outside counted objects
+    /// @param pinStack the VM's pin stack, with its arena
     /// @param countsDirty whether the counts may be too high until the next host entry
     /// @param emptyStorages the empty storages of the installed units
     record State(List<VmCounts.Root> roots, PinStack pinStack, boolean countsDirty, List<Storage> emptyStorages) {
@@ -253,6 +319,14 @@ public final class VmInvariants {
         }
     }
 
-    /// A storage the walk of [#checkAcyclic] is in, and its children not yet walked.
-    private record Visit(Storage storage, Iterator<Storage> children) {}
+    /// What the mid-call check counts per object: references from the roots and counting protections, pins
+    /// (with the permanent ones), loans, and the path naming each object.
+    private record PinStackCounts(
+            Map<Counted, Integer> references,
+            Map<Counted, Integer> pins,
+            Map<Counted, Integer> lends,
+            Map<Counted, Supplier<String>> paths) {}
+
+    /// A counted object the walk of [#checkAcyclic] is in, and its children not yet walked.
+    private record Visit(Counted object, Iterator<Counted> children) {}
 }

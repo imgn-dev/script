@@ -466,8 +466,8 @@ class LayoutTest {
         assertThat(shape.intColumns()).isOne();
         assertThat(shape.floatColumns()).isOne();
         assertThat(shape.referenceColumns()).isEqualTo(2);
-        assertThat(shape.collectionColumnCount()).isOne();
-        assertThat(shape.collectionColumn(0)).isZero();
+        assertThat(shape.countedColumnCount()).isOne();
+        assertThat(shape.countedColumn(0)).isZero();
         assertThat(shape.displayName()).isEqualTo("Mixed");
     }
 

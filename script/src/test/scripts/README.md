@@ -143,7 +143,7 @@ test. The fixtures are:
 | `hostArrays.setX(i32, f32)`  | writes the `f32` at the index of the first `f32` column of each host array the file binds, as the host writes its own arrays |
 | `resetSpawn()`               | sets the global variable `world.spawn` to `Position(0, 0, 0)` through `vm.variable`'s handle, while the script runs |
 | `spawnText() -> string`      | the text form of the record the global variable `world.spawn` holds, read through `vm.variable`'s handle while the script runs, as `Record.toString` gives it: `Position[x=1.0, y=2.0, z=3.0]` |
-| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each storage's holders at least what the VM's roots and the pin stack's protections hold, its pins and loans as the pin stack says, and no storage reaching itself; the scripts that change collections define it as `invariants.check` and call it between statements |
+| `check()`                    | runs `VmInvariants`' mid-call checks from inside the script calling it: each counted object's holders at least what the VM's roots and the pin stack's protections hold, a storage's pins and loans as the pin stack says, the arena's top as many as the pin stack's scoped entries, no reachable function value scoped or popped, and no counted object reaching itself; the scripts that change collections define it as `invariants.check` and call it between statements |
 
 **Fixture classes.** Every test engine declares these classes of the package `be.imgn.script.testsuite.fixtures`,
 under their simple names, except those marked as declared only on request, which an engine declares only when a
@@ -247,10 +247,13 @@ loads, constants and write accessors lie between a register write and the return
 fails the test.
 
 Every file also runs with the borrow checker on, and after each module's installation and each snippet's run, traps
-included, `VmInvariants` recounts the VM's storages from its roots and checks their counters, the empty pin stack,
-the empty storages and that no storage reaches itself (milestone 5 design 13). An ordinary trap leaves the counts
-exact, so a file whose trap other than `call depth exceeded` left them dirty fails too. A failure of any of these is a
-bug of the implementation, never of the file: fix the compiler or the runtime, not the expectations.
+included, `VmInvariants` recounts the VM's counted objects (storages and function values) from its roots and checks
+their counters, the empty pin stack and arena, the empty storages, that no function value it reaches is scoped or
+popped, and that no counted object reaches itself (milestone 5 design 13, milestone 6 design 3). Under the borrow
+checker the arena never reuses an object and poisons each popped one, so a use of a scoped value after its call
+returned fails with the line where it was popped. An ordinary trap leaves the counts exact, so a file whose trap
+other than `call depth exceeded` left them dirty fails too. A failure of any of these is a bug of the implementation,
+never of the file: fix the compiler or the runtime, not the expectations.
 
 ## Java tests
 

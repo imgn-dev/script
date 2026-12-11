@@ -372,10 +372,9 @@ Each refinement is decided in the step named; step 15 carries them into the chap
    the explicit module of `function unavailable`, in step 6; a trap in another module's function in step 8;
    `definingModule` and replacements in step 10; handler frames and listener attribution in step 11.
 9. **The arena's checking mode** (F11 rule 8): each VM's `PinStack` is created in checking mode when its engine was
-   built with the borrow checker. Today that flag is only a compiler setting (`Engine.Builder.enableBorrowChecks` into
-   the compiler settings), so step 1 adds a field to `EngineState` that `VmRuntime` reads (set through
-   `ApiAccess.Factory.enableBorrowChecks`); the arena then takes a fresh object per push and poisons popped ones in
-   tests, and reuses objects in production.
+   built with the borrow checker. That flag is a compiler setting (`Engine.Builder.enableBorrowChecks` into the
+   compiler settings), which `VmRuntime` reads from the engine's state (amendment 3); the arena then takes a fresh
+   object per push and poisons popped ones in tests, and reuses objects in production.
 10. **The capture-version check** (design 3, "the borrow checker"): generated code compiled with the borrow checker
     calls two added members, `BorrowChecks.recordCaptures(FunctionValue)` after a lambda's value is created (it
     records the version of each storage the value captures) and `BorrowChecks.checkCapture(FunctionValue, int, int)`
@@ -447,14 +446,16 @@ test classes `VmInvariants`, `PinStackTest`, `ColumnStorageTest`, `CountErrorTes
   `initReference(ILjava/lang/Object;)`; static `retain` (returns what to store: the value itself, or a heap copy of a
   scoped value or of a value that would saturate, F3, F11 rule 5, made through a work list so that a scoped value
   capturing scoped values is copied without recursion), `release` (a release reaching 0 holders releases the counted
-  captures through R6's work list, out of line) and the test used by both; one slot of proxy cache (5.2), unused until
-  step 6.
+  captures through R6's work list, out of line) and the test used by both. A protection that would saturate makes the
+  value immortal (amendment 1); a release of a scoped value always fails an assertion (amendment 2). The slot of proxy
+  cache (5.2) is step 6's (amendment 4).
 - `support.FunctionSlot` (new, final): the identity (as a display text for frames and poison messages, and an
-  identity object the VM keys slots by: `internal.runtime.FunctionIdentity` *(proposal)*, a record of module, kind,
-  enclosing identity, ordinal and fingerprint, filled in by steps 2 and 3), the capture layout (counts per scalar kind,
-  names, which reference captures are counted), the current target (a `MethodHandle` of type `(FunctionValue, P...)R`),
-  `newValue()` (a mortal value with one holder, or an immortal one when the layout holds no counted scalar, F3),
-  `immortalValue()` for installation constants, and `retire(MethodHandle)` for step 6.
+  identity object the VM keys slots by: `internal.runtime.FunctionIdentity`, a record of module, kind, name,
+  enclosing identity, ordinal and fingerprint, filled in by steps 2 and 3, amendment 5), the capture layout
+  (`support.CaptureLayout`: names per kind, which reference captures are counted), the current target (a
+  `MethodHandle` of type `(FunctionValue, P...)R`), `newValue()` (a mortal value with one holder, or an immortal one
+  when the layout holds no counted scalar, F3), and `immortalValue()` for installation constants, of slots without
+  captures. `retire(MethodHandle)` is step 6's (amendment 4).
 - `support.PinStack`: entries become `Counted`; `protect(FunctionValue)` (counting for a mortal value, nothing for an
   immortal or scoped one, F2); the arena of scoped values: a new kind `SCOPED`, `pushScoped(FunctionSlot)` returning
   the arena object in F11 rule 2's order (grow, push, take), `unwindTo` popping `SCOPED` entries by setting the arena's
@@ -462,20 +463,22 @@ test classes `VmInvariants`, `PinStackTest`, `ColumnStorageTest`, `CountErrorTes
   object per push, and a popped object marked popped and given a poison slot whose target, like its capture
   accessors, throws an `AssertionError` naming the lambda and the line where it was popped. `retain`, `protect` and
   (step 6) `JavaAdapter.toJava` test the popped state first. `RuntimeHooks` points in the arena's growth and the heap
-  copy, for `CountErrorTest`.
-- `support.ColumnShape`: a column code for counted function-value columns beside the collection codes, so that a copy
-  retains function entries and a release releases them (R6); `Columns` and the walks follow.
+  copy, for `CountErrorTest`: a new point `SCOPED` at each push, and the existing `ALLOCATION` and `COPY` (amendment 7).
+- `support.ColumnShape`: a column code `V` for counted function-value columns beside the collection codes, so that a
+  copy retains function entries and a release releases them (R6); the walks follow, over the "counted columns"
+  (amendment 6).
 - `support.BorrowChecks`: the `FunctionValue` overloads of `read`, `check` and `held` (a function value's version
   never advances), and `recordCaptures` and `checkCapture` (refinement 10).
-- `internal.runtime.VmCounts`: descends into the counted captures of mortal function values as into counted columns;
-  immortal values are neither counted nor descended into (F3); a root kind for registries, unused until step 12.
-- `VmRuntime`: the `PinStack` in checking mode per refinement 9.
+- `internal.runtime.VmCounts`: descends into the counted captures of function values as into counted columns, immortal
+  ones included (amendment 1), never into scoped or popped ones; the recount resets mortal values only. The root kind
+  for registries is step 12's (amendment 4).
+- `VmRuntime`: the `PinStack` in checking mode per refinement 9, read from the compiler settings (amendment 3).
 - `CompilerRuntime`: the new members and operand classes; `RuntimeWarmUp` calls each directly on every path,
   including a push, a pop, a heap copy and the poisoned paths in checking mode.
 - Test code: `VmInvariants` checks each reachable mortal function value's `holders` against the recount, immortal ones
   at `Integer.MAX_VALUE`, none scoped or popped, no counted object reachable from itself (function values included),
-  and the arena's top equal to the number of `SCOPED` entries on the pin stack, both 0 at depth 0; its mid-call mode
-  (M5 refinement 7) learns function values.
+  and the arena's top equal to the number of `SCOPED` entries on the pin stack, both 0 at depth 0, each holding a scoped
+  value; its mid-call mode (M5 refinement 7) learns function values.
 
 **Tests.**
 
@@ -490,8 +493,8 @@ test classes `VmInvariants`, `PinStackTest`, `ColumnStorageTest`, `CountErrorTes
 - `ColumnStorageTest`, `MapStorageTest`: function entries in counted columns, retained by a copy, released by a
   release, recounted.
 - `VmCountsTest`, `VmInvariantsTest`: hand-built states with function values (a wrong count named by its path, a
-  scoped value reachable from a root, a function value reaching itself through a captured list, an arena top that
-  disagrees with the pin stack).
+  scoped value reachable from a root, a function value reaching itself through a captured list, a scoped entry whose
+  value left the scoped state; amendment 8).
 - `CountErrorTest`: an `Error` injected in the arena's growth, the heap copy and a release of a function value leaves
   counts never too low and the arena consistent.
 - `BorrowChecksTest`: the `FunctionValue` overloads; `checkCapture` after a captured storage's version advanced.
@@ -499,7 +502,9 @@ test classes `VmInvariants`, `PinStackTest`, `ColumnStorageTest`, `CountErrorTes
   arena's internals is rejected).
 
 **Existing tests that change.** `PinStackTest` and `VmInvariantsTest` where they read entries as `Storage` (now
-`Counted`), with the same assertions.
+`Counted`), with the same assertions; the renames of amendment 6 in `LayoutTest`, `ColumnStorageTest`,
+`VmCountsTest`, `MapStorageTest`, `CountErrorTest` and `CopyCountTest`; `CompilerRuntimeTest`'s lists of the
+pin stack's and the borrow checker's members.
 
 **Diagnostics, traps:** none. **Still rejected:** everything a script could write about functions, as before.
 **Warm-up:** members called directly by `RuntimeWarmUp`; no generated path yet. **Size weights:** none.
@@ -1710,3 +1715,37 @@ E0310, E0240 (published) | 10 | | E0309, E0237 (`Subscription`) | 12 | | `Engine
 | Script functions as Java functional interfaces | 6 |
 | Stable identity for saved functions (brief, "Functions as values") | 2, 3, 11 (computed; saving is M7's) |
 | A trap in one handler does not stop the others (brief, "Event dispatch") | 11 |
+
+## Amendments during implementation
+
+1. **Step 1: a protection that would saturate makes a function value immortal.** A protection returns nothing, so it
+   cannot hand back F3's heap copy: a protection of a mortal value with `Integer.MAX_VALUE - 1` holders makes it
+   immortal, as R7 makes a storage, and the unwinding's release then changes nothing. A retain, and `fill`, still
+   copy instead. Such a value may hold mortal captures, so `VmCounts` and `VmInvariants` descend into the captures
+   of immortal values too (an installation constant has none), and design F3 says so.
+2. **Step 1: a release of a scoped value always fails.** Design F11 rule 5 makes it fail under the borrow checker;
+   the release's slow path, which a scoped value reaches anyway, throws the `AssertionError` in production too, at
+   no cost to the fast path. A release of a released or popped value fails the same way.
+3. **Step 1: the arena's checking mode reads the compiler settings.** Refinement 9 planned a field of `EngineState`;
+   the engine already keeps the borrow checker's flag in its compiler settings, which `VmRuntime` reads
+   (`compilerSettings().borrowChecks()`), so no field and no `ApiAccess` member were added.
+4. **Step 1: three members move to the steps that use them.** The slot of proxy cache in `FunctionValue` and
+   `FunctionSlot.retire(MethodHandle)` are step 6's, the registry root kind of `VmCounts` step 12's (`VmCounts.Root`
+   may already name any root): unused members would be untested and unwarmed.
+5. **Step 1: `FunctionIdentity` has a name.** The record is `FunctionIdentity(module, kind, name, enclosing, ordinal,
+   fingerprint)` with the kinds `FUNCTION`, `HANDLER`, `LAMBDA` and `GLOBAL_PATH`: the name is what a frame shows
+   (`update`, `on entityHit`, `<lambda>` or the path), and `displayText()` joins the enclosing names, as in
+   `update.<lambda>`. The capture layout is a class of its own, `support.CaptureLayout`.
+6. **Step 1: "collection columns" become "counted columns".** `ColumnShape.collectionColumnCount()` and
+   `collectionColumn(int)` are renamed `countedColumnCount()` and `countedColumn(int)`, `isCountedCode(char)` is public,
+   `VmCounts.CountedStorage` is `VmCounts.CountedObject` (`object()` for `storage()`), and `PinStack.storageAt` is
+   `entryAt`; the tests that used the old names follow.
+7. **Step 1: the hook points of the arena and the heap copy.** A new point `RuntimeHooks.SCOPED` is reached at each
+   push; the arena's growth and each arena object or capture array reach `ALLOCATION`, and a heap copy reaches
+   `COPY` before its allocations, as a storage's copy does.
+8. **Step 1: the arena's top is checked, not forged.** `PinStack` keeps its top and its scoped entries in step, and no
+   test API can make them disagree, so `VmInvariantsTest` checks the hand-built state it can make instead: a scoped
+   entry whose value left the scoped state. The top check stands in `VmInvariants`, run after every suite file.
+9. **Step 1: the poison target is not called by the warm-up.** The warm-up creates poisoned values and runs every
+   other poisoned path, but calls no target: no main code invokes a `MethodHandle` before step 2 emits the calls, and
+   checking mode runs only under the borrow checker, in tests. `PinStackTest` calls it.

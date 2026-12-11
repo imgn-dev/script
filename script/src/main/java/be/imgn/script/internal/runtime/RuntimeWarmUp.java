@@ -12,6 +12,7 @@ import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
@@ -19,6 +20,8 @@ import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.ExceptionMapping;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.I32Cell;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.JavaBoundary;
@@ -529,6 +532,9 @@ final class RuntimeWarmUp {
     /// The shape descriptor of a list of `i32`.
     private static final String ELEMENT_DESCRIPTOR = "I//i32";
 
+    /// The shape descriptor of a list of function values.
+    private static final String FUNCTIONS_DESCRIPTOR = "V//fn(i32) -> i32";
+
     /// The elements [#warmUpStorages(List)] appends to a storage of capacity 1: it grows to 8, then doubles.
     private static final int GROWN_LENGTH = 8;
 
@@ -827,6 +833,12 @@ final class RuntimeWarmUp {
         return -value;
     }
 
+    /// The target of the function values of [#warmUpFunctionValues(ColumnShape, List)]: their `int` capture
+    /// plus `argument`.
+    static int capturedSum(FunctionValue value, int argument) {
+        return value.intCapture(0) + argument;
+    }
+
     /// The host function `warm.retarget`: redefines `warm.twice` with the same signature, which retargets its call
     /// site while the module that calls it runs.
     static void retarget(VmRuntime runtime) {
@@ -929,6 +941,7 @@ final class RuntimeWarmUp {
         warmUpPins(shape, elementShape, results);
         warmUpBorrowChecks(elementShape, results);
         warmUpMaps(elementShape, results);
+        warmUpFunctionValues(elementShape, results);
     }
 
     /// Calls each check of a storage that traps, so that it traps.
@@ -1161,6 +1174,169 @@ final class RuntimeWarmUp {
         results.add(MapStorage.release(copy) == null);
         warmUpMapCounting(shape, results);
         warmUpMapPins(shape, elementShape, results);
+    }
+
+    /// Runs the runtime of function values (milestone 6 design 2, 3) on every path: values of a slot without
+    /// captures (an installation's immortal value) and of one with every kind of capture, two of them counted;
+    /// their capture accessors and target; retains, releases and protections of `null`, immortal and mortal
+    /// values, and a retain that would saturate, which copies; a release to 0 holders releasing a captured list
+    /// and function value; a list of function values copied, filled, recounted and cleared; the borrow
+    /// checker's checks of values and captures, passing and failing; and the arena, reusing its objects and in
+    /// checking mode.
+    private static void warmUpFunctionValues(ColumnShape elementShape, List<Object> results) {
+        var target = lookUp("capturedSum", MethodType.methodType(int.class, FunctionValue.class, int.class));
+        var plain = new FunctionSlot(FunctionIdentity.function(MODULE_NAME, "plain"), CaptureLayout.none(), target);
+        var layout = new CaptureLayout(List.of("i"), List.of("x"), List.of("text", "list", "inner"), 1, 2);
+        var enclosing = FunctionIdentity.function(MODULE_NAME, "enclosing");
+        var slot = new FunctionSlot(FunctionIdentity.lambda(enclosing, 0, 0), layout, target);
+        var constant = plain.immortalValue();
+        results.add(FunctionValue.retain(constant) == constant);
+        results.add(FunctionValue.release(constant) == null);
+        results.add(FunctionValue.retain(null) == null);
+        results.add(FunctionValue.release(null) == null);
+        var inner = warmFunctionValue(slot, elementShape, null);
+        var value = warmFunctionValue(slot, elementShape, inner);
+        results.add(value.target());
+        results.add(value.intCapture(0) + value.floatCapture(0));
+        results.add(value.referenceCapture(0));
+        results.add(FunctionValue.retain(value) == value);
+        FunctionValue.release(value);
+        value.resetHolders(Integer.MAX_VALUE - 1);
+        var saturatedCopy = FunctionValue.retain(value);
+        value.resetHolders(1);
+        results.add(saturatedCopy != value);
+        FunctionValue.release(saturatedCopy);
+        warmUpFunctionProtections(constant, value, results);
+        warmUpFunctionBorrowChecks(value, results);
+        warmUpFunctionColumns(value, results);
+        warmUpArena(slot, value, results);
+        warmUpPoisonedArena(slot, value, results);
+        results.add(FunctionValue.release(value) == null);
+    }
+
+    /// Returns a mortal value of `slot`, a slot of [#warmUpFunctionValues], with a new list of `elementShape`
+    /// and `inner` as its counted captures.
+    private static FunctionValue warmFunctionValue(
+            FunctionSlot slot, ColumnShape elementShape, @Nullable FunctionValue inner) {
+        var value = slot.newValue();
+        value.initInt(0, 1);
+        value.initFloat(0, 1);
+        value.initReference(0, "a");
+        value.initReference(1, ColumnStorage.create(elementShape, 0));
+        value.initReference(2, inner);
+        return value;
+    }
+
+    /// Protects `null`, the immortal `constant` and the mortal `value`, then unwinds.
+    private static void warmUpFunctionProtections(FunctionValue constant, FunctionValue value, List<Object> results) {
+        var pinStack = new PinStack();
+        pinStack.protect((FunctionValue) null);
+        pinStack.protect(constant);
+        pinStack.protect(value);
+        results.add(pinStack.depth());
+        pinStack.unwindTo(0);
+    }
+
+    /// Runs each check of the borrow checker on function values and their captures, passing, then failing for a
+    /// released value and a changed capture.
+    private static void warmUpFunctionBorrowChecks(FunctionValue value, List<Object> results) {
+        results.add(BorrowChecks.read((FunctionValue) null));
+        BorrowChecks.check(value, BorrowChecks.read(value), 1, 1);
+        BorrowChecks.held(value, 1);
+        BorrowChecks.recordCaptures(value);
+        BorrowChecks.checkCapture(value, 1, 1);
+        BorrowChecks.changed((ColumnStorage) value.referenceCapture(1));
+        try {
+            BorrowChecks.checkCapture(value, 1, 1);
+        } catch (AssertionError changed) {
+            results.add(changed);
+        }
+        var released = value.slot().newValue();
+        released.initReference(2, null);
+        FunctionValue.release(released);
+        try {
+            BorrowChecks.check(released, 0, 1, 1);
+        } catch (AssertionError releasedError) {
+            results.add(releasedError);
+        }
+        try {
+            BorrowChecks.held(released, 1);
+        } catch (AssertionError releasedError) {
+            results.add(releasedError);
+        }
+    }
+
+    /// Makes a list of function values filled with `value`, copies it, recounts it from a root, and clears and
+    /// releases both, releasing their holders of `value`.
+    private static void warmUpFunctionColumns(FunctionValue value, List<Object> results) {
+        var list = ColumnStorage.create(new ColumnShape(FUNCTIONS_DESCRIPTOR), 2);
+        list.referenceColumn(0)[0] = value;
+        list.fill();
+        var copy = list.detach();
+        var roots = List.of(new VmCounts.Root("warm.functions", copy));
+        results.add(VmCounts.count(roots).getLast().path());
+        copy.clear();
+        ColumnStorage.release(copy);
+        ColumnStorage.release(list);
+    }
+
+    /// Pushes more scoped values than the arena holds at first, the last two of slots with more captures, so
+    /// that the arena and an object's captures grow; retains the innermost, which captures the one below it,
+    /// copying both
+    /// to the heap; then pops them all, and pushes again, reusing an object.
+    private static void warmUpArena(FunctionSlot slot, FunctionValue value, List<Object> results) {
+        var pinStack = new PinStack();
+        var plain = new FunctionSlot(slot.identity(), CaptureLayout.none(), slot.target());
+        for (var index = 0; index < PROTECTIONS; index++) {
+            pinStack.pushScoped(plain);
+        }
+        var outer = pinStack.pushScoped(slot);
+        outer.initReference(1, value.referenceCapture(1));
+        var inner = pinStack.pushScoped(slot);
+        inner.initReference(1, value.referenceCapture(1));
+        inner.initReference(2, outer);
+        var copy = requireNonNull(FunctionValue.retain(inner));
+        results.add(pinStack.arenaTop());
+        pinStack.unwindTo(0);
+        results.add(pinStack.pushScoped(plain));
+        pinStack.unwindTo(0);
+        results.add(FunctionValue.release(copy) == null);
+    }
+
+    /// Pushes a scoped value on an arena in checking mode, then pops it, which poisons it: a capture read, a
+    /// retain, a protection, a release and a borrow check of it throw the poison error.
+    private static void warmUpPoisonedArena(FunctionSlot slot, FunctionValue value, List<Object> results) {
+        var pinStack = new PinStack(true);
+        var scoped = pinStack.pushScoped(slot);
+        scoped.initReference(1, value.referenceCapture(1));
+        results.add(pinStack.isChecking());
+        pinStack.unwindTo(0);
+        results.add(scoped.target());
+        try {
+            results.add(scoped.intCapture(0));
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            results.add(requireNonNull(FunctionValue.retain(scoped)));
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            pinStack.protect(scoped);
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            FunctionValue.release(scoped);
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
+        try {
+            BorrowChecks.check(scoped, 0, 1, 1);
+        } catch (AssertionError poisoned) {
+            results.add(poisoned);
+        }
     }
 
     /// Inserts the key `key` into `map`, a map of [#MAP_DESCRIPTOR], as generated code does: reserves its entry,

@@ -102,6 +102,59 @@ class VmInvariantsTest {
                 .hasMessageContaining("the storage of entry 1 of the pin stack: holders 0, expected at least 1");
     }
 
+    /// A function value's holders are checked as a storage's, and the violation names it by its capture path.
+    @Test
+    void aFunctionValueHolderTooManyFailsNamingThePath() {
+        var inner = FunctionValueTest.countingValue(null, null);
+        var value = FunctionValueTest.countingValue(null, inner);
+        inner.resetHolders(2);
+
+        assertThatThrownBy(() -> VmInvariants.checkState(state(List.of(new VmCounts.Root("game.f", value)), false)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("game.f.inner: holders 2, expected 1");
+    }
+
+    /// A scoped value is borrowed from the arena: held by a root, it fails (F11 rule 8), and the arena must be
+    /// empty between host calls.
+    @Test
+    void aScopedValueHeldByARootFails() {
+        var scoped = pinStack.pushScoped(FunctionValueTest.countingSlot());
+
+        assertThatThrownBy(() -> VmInvariants.checkState(state(List.of(new VmCounts.Root("game.f", scoped)), false)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("game.f: a scoped function value is held outside the arena")
+                .hasMessageContaining("the arena holds 1 scoped values between host calls");
+        assertThatCode(() -> VmInvariants.checkStateMidCall(state(List.of(), false)))
+                .doesNotThrowAnyException();
+        pinStack.unwindTo(0);
+    }
+
+    /// A function value that reaches itself through a captured list fails as a storage does.
+    @Test
+    void aFunctionValueThatReachesItselfThroughACapturedListFails() {
+        var list = ColumnStorage.create(ColumnStorageTest.FUNCTIONS, 1);
+        var value = FunctionValueTest.countingValue(list, null);
+        list.referenceColumn(0)[0] = value;
+        value.resetHolders(2);
+
+        assertThatThrownBy(() -> VmInvariants.checkState(state(List.of(new VmCounts.Root("game.f", value)), false)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("game.f: reaches itself");
+    }
+
+    /// Each scoped entry of the pin stack must hold a scoped value: one that left that state is a broken arena.
+    @Test
+    void aScopedEntryWhoseValueIsNoLongerScopedFails() {
+        var scoped = pinStack.pushScoped(FunctionValueTest.countingSlot());
+        scoped.resetHolders(1);
+
+        assertThatThrownBy(() -> VmInvariants.checkStateMidCall(state(List.of(), false)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("the scoped entry 0 of the pin stack holds no scoped value");
+        scoped.resetHolders(Integer.MIN_VALUE);
+        pinStack.unwindTo(0);
+    }
+
     private VmInvariants.State state(List<VmCounts.Root> roots, boolean countsDirty) {
         return new VmInvariants.State(roots, pinStack, countsDirty, List.of());
     }

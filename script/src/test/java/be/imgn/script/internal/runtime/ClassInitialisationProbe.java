@@ -12,11 +12,14 @@ import be.imgn.script.Source;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.BorrowChecks;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.DeterministicMath;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 import be.imgn.script.internal.runtime.support.Floats;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.IntegerArithmetic;
 import be.imgn.script.internal.runtime.support.Numbers;
 import be.imgn.script.internal.runtime.support.PinStack;
@@ -24,6 +27,7 @@ import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.Strings;
 import be.imgn.script.internal.runtime.support.TextForms;
 import be.imgn.script.internal.runtime.support.VectorMath;
+import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
@@ -540,6 +544,9 @@ public final class ClassInitialisationProbe {
         -Float.MAX_VALUE
     };
 
+    /// More scoped values than the arena holds at first, so that it grows.
+    private static final int ARENA_PUSHES = 17;
+
     private static final int[] INTEGERS = {Integer.MIN_VALUE, -7, -1, 0, 1, 7, Integer.MAX_VALUE};
 
     private static final List<String> STRINGS = List.of("", " ", "a", " ab ", " éā ", "😀", "\u0000");
@@ -619,6 +626,7 @@ public final class ClassInitialisationProbe {
         }
         numbers(results, registers);
         storages(results);
+        functionValues(results);
         for (var s : STRINGS) {
             for (var t : STRINGS) {
                 strings(results, s, t);
@@ -893,6 +901,56 @@ public final class ClassInitialisationProbe {
         ColumnStorage.release(storage);
     }
 
+    /// Runs the function values' methods (milestone 6 design 3, F11): values created with each capture
+    /// kind, a retain that saturates and copies, protections, scoped values past the arena's first capacity, a
+    /// retain of one, which copies it, an unwinding, the borrow checker's checks of values and captures, and a
+    /// popped value of an arena in checking mode, whose uses throw the poison error.
+    private static void functionValues(List<Object> results) {
+        MethodHandle target;
+        try {
+            target = MethodHandles.lookup()
+                    .findStatic(
+                            ClassInitialisationProbe.class,
+                            "functionTarget",
+                            MethodType.methodType(int.class, FunctionValue.class, int.class));
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException(exception);
+        }
+        var layout = new CaptureLayout(List.of("i"), List.of("x"), List.of("list", "inner"), 0, 1);
+        var slot = new FunctionSlot(FunctionIdentity.function("probe", "f"), layout, target);
+        var value = slot.newValue();
+        value.initInt(0, Integer.MIN_VALUE);
+        value.initFloat(0, Float.NaN);
+        value.initReference(0, ColumnStorage.create(new ColumnShape("I//i32"), 0));
+        value.initReference(1, null);
+        results.add(value.intCapture(0) + value.floatCapture(0));
+        value.resetHolders(Integer.MAX_VALUE - 1);
+        var copy = FunctionValue.retain(value);
+        value.resetHolders(1);
+        var pinStack = new PinStack();
+        pinStack.protect(value);
+        for (var index = 0; index < ARENA_PUSHES; index++) {
+            var scoped = pinStack.pushScoped(slot);
+            scoped.initReference(1, value);
+        }
+        var scopedCopy = FunctionValue.retain(pinStack.pushScoped(slot));
+        BorrowChecks.recordCaptures(value);
+        BorrowChecks.checkCapture(value, 0, 1);
+        BorrowChecks.check(value, BorrowChecks.read(value), 1, 2);
+        BorrowChecks.held(value, 2);
+        pinStack.unwindTo(0);
+        results.add(FunctionValue.release(scopedCopy) == FunctionValue.release(copy));
+        var checking = new PinStack(true);
+        var popped = checking.pushScoped(slot);
+        checking.unwindTo(0);
+        try {
+            results.add(popped.intCapture(0));
+        } catch (AssertionError poisoned) {
+            results.add(poisoned.getMessage());
+        }
+        FunctionValue.release(value);
+    }
+
     /// Pins `storage` and lends it, then runs each check that traps, a retain that copies, and replacement checks.
     private static void pins(ColumnStorage storage, List<Object> results) {
         var pinStack = new PinStack();
@@ -920,6 +978,11 @@ public final class ClassInitialisationProbe {
         }
         BorrowChecks.check(storage, BorrowChecks.LIVE_VERSION, 1, 2);
         pinStack.unwindTo(depth);
+    }
+
+    /// The target of [#functionValues(List)]'s slot: the value's `int` capture plus `argument`.
+    static int functionTarget(FunctionValue value, int argument) {
+        return value.intCapture(0) + argument;
     }
 
     private static void strings(List<Object> results, String s, String t) {

@@ -144,10 +144,10 @@ public final class ColumnStorage extends Storage {
         return shared();
     }
 
-    /// Returns a copy of this storage, held once, with the same capacity (design 2.4): each collection entry is
-    /// retained for the copy (R6). This storage keeps its holders: the caller stores the copy in the place being
-    /// changed, then releases this storage (R8). Traps with `collection is borrowed`, before anything changes, if
-    /// the storage is lent (3.1 rule 5).
+    /// Returns a copy of this storage, held once, with the same capacity (design 2.4): each counted entry is
+    /// retained for the copy (R6). This storage keeps its holders: the caller stores the copy in the place
+    /// being changed, then releases this storage (R8). Traps with `collection is borrowed`, before anything
+    /// changes, if the storage is lent (3.1 rule 5).
     public ColumnStorage detach() {
         requireNotLent();
         return copy();
@@ -168,7 +168,7 @@ public final class ColumnStorage extends Storage {
         var copiedColumns = Columns.allocate(shape(), capacity);
         var copy = new ColumnStorage(shape(), copiedColumns, length, capacity, 1);
         columns.copyInto(copiedColumns, length);
-        retainCollectionEntries(copiedColumns, length);
+        retainCountedEntries(copiedColumns, length);
         return copy;
     }
 
@@ -199,19 +199,23 @@ public final class ColumnStorage extends Storage {
         capacity = grownCapacity;
     }
 
-    /// Makes every element a copy of element 0, which generated code wrote, and counts each collection that
+    /// Makes every element a copy of element 0, which generated code wrote, and counts each counted object that
     /// element holds once per element (R1): the storage of `filled(n, v)`, created with length `n`, whose `v`
     /// generated code owns, writes at entry 0 without moving it, and releases after this call (design 1.2,
-    /// 2.3). Does nothing to a storage without elements. Allocates nothing.
+    /// 2.3). Does nothing to a storage without elements. Allocates nothing, unless a function value would
+    /// saturate, in which case the elements its holders cannot count hold heap copies of it (F3).
     public void fill() {
         if (length == 0) {
             return;
         }
         columns.fillFromFirst(length);
         var shape = shape();
-        for (var index = 0; index < shape.collectionColumnCount(); index++) {
-            if (columns.reference(shape.collectionColumn(index))[0] instanceof Storage held) {
+        for (var index = 0; index < shape.countedColumnCount(); index++) {
+            var column = columns.reference(shape.countedColumn(index));
+            if (column[0] instanceof Storage held) {
                 held.addHolders(length);
+            } else if (column[0] instanceof FunctionValue) {
+                FunctionValue.addFilledHolders(column, length);
             }
         }
     }
@@ -230,8 +234,8 @@ public final class ColumnStorage extends Storage {
     }
 
     /// Removes element `index`, moving the later ones down by one; traps with `index out of bounds` before any
-    /// change unless `0 <= index < length`. The collections the element held are not released: they move to the
-    /// owned value the removal returns, which generated code read before the call (plan refinement 13).
+    /// change unless `0 <= index < length`. The counted objects the element held are not released: they move to
+    /// the owned value the removal returns, which generated code read before the call (plan refinement 13).
     public void removeAt(int index) {
         requireUnpinned();
         checkIndex(index);
@@ -239,8 +243,9 @@ public final class ColumnStorage extends Storage {
         length--;
     }
 
-    /// Removes element `index`, moving the last element into its place; traps with `index out of bounds` before any
-    /// change unless `0 <= index < length`. As for [#removeAt(int)], the element's collections move to its result.
+    /// Removes element `index`, moving the last element into its place; traps with `index out of bounds` before
+    /// any change unless `0 <= index < length`. As for [#removeAt(int)], the element's counted objects move to
+    /// its result.
     public void swapRemove(int index) {
         requireUnpinned();
         checkIndex(index);
@@ -253,8 +258,8 @@ public final class ColumnStorage extends Storage {
         length--;
     }
 
-    /// Removes the last element; traps with `index out of bounds` if there is none. As for [#removeAt(int)], the
-    /// element's collections move to its result.
+    /// Removes the last element; traps with `index out of bounds` if there is none. As for [#removeAt(int)],
+    /// the element's counted objects move to its result.
     public void removeLast() {
         requireUnpinned();
         if (length == 0) {
@@ -265,14 +270,14 @@ public final class ColumnStorage extends Storage {
         length = last;
     }
 
-    /// Removes every element, releasing the collections they held (R6), without shrinking the capacity (design 4.3).
-    /// The length becomes 0 first, so that an `Error` in a release leaves the remaining entries beyond the length,
-    /// where no count includes them: counts too high, never too low (R8).
+    /// Removes every element, releasing the counted objects they held (R6), without shrinking the capacity
+    /// (design 4.3). The length becomes 0 first, so that an `Error` in a release leaves the remaining entries
+    /// beyond the length, where no count includes them: counts too high, never too low (R8).
     public void clear() {
         requireUnpinned();
         var oldLength = length;
         length = 0;
-        releaseCollectionEntries(columns, oldLength);
+        releaseCountedEntries(columns, oldLength);
         columns.neutraliseReferences(0, oldLength);
     }
 
@@ -293,9 +298,9 @@ public final class ColumnStorage extends Storage {
         return storage;
     }
 
-    /// Releases `storage`, a counted reference that is dropped (R4, R5, R6), and returns `null`, which generated code
-    /// stores into the reference's slot. A storage whose `holders` reaches 0 releases its collection entries
-    /// in turn. An immortal storage, and `null`, are left as they are.
+    /// Releases `storage`, a counted reference that is dropped (R4, R5, R6), and returns `null`, which
+    /// generated code stores into the reference's slot. A storage whose `holders` reaches 0 releases its
+    /// counted entries in turn. An immortal storage, and `null`, are left as they are.
     public static @Nullable ColumnStorage release(@Nullable ColumnStorage storage) {
         RuntimeHooks.reach(RuntimeHooks.RELEASE);
         if (storage != null) {

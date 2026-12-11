@@ -401,10 +401,11 @@ about places, pins and loans keep concerning storages only (F2).
   (as an installation's empty storages are, M5 2.4) and denoted by their identity; and **immortal run-time values**,
   created by evaluating a lambda that captures only uncounted scalars (`fn() => print(i)`), and the frozen copies of F8,
   which carry data. Retaining, releasing or protecting an immortal value changes nothing; a protection of one pushes no
-  pin-stack entry. An immortal value holds no mortal object, so the recount neither counts it nor descends into it.
-  A mortal function value never becomes immortal by saturation, as a storage does under R7: a retain that would bring
-  its `holders` to the immortal value returns a heap copy instead (F11 rule 5's copy), which nothing can tell apart,
-  since values are immutable; so the claim above holds for every immortal function value.
+  pin-stack entry. The recount never changes an immortal value's holders. A retain that would bring a mortal value's
+  `holders` to the immortal value returns a heap copy instead (F11 rule 5's copy), which nothing can tell apart, since
+  values are immutable. A protection cannot return a copy: one that would saturate makes the value immortal, as R7
+  makes a storage (plan amendment 1). Such a value may hold mortal captures, so the recount descends into the captures
+  of immortal values as into those of mortal ones.
 - **F4. Creation is a construction** (M5 2.6, "Constructions and literals"). The captured values are the operands of
   the lambda expression, in the order of the capture layout (the order of their first mention in the body). Each
   counted capture read from a borrowed source is **retained at its read** (R1: a count, or a copy of a pinned storage),
@@ -471,7 +472,7 @@ about places, pins and loans keep concerning storages only (F2).
      recursively, a heap copy of a scoped value a scoped lambda captured under rule 3), mortal with one holder or
      immortal by F3: F4's creation from borrowed captures. This is R1's rule for a pinned storage applied to function
      values. A protection of a scoped value does nothing. A release of one cannot happen (rule 4) and fails an
-     assertion under the borrow checker.
+     assertion, with or without the borrow checker (plan amendment 2).
   6. *Every retain site.* A reference outlives the call only if it is written into a location that outlives the call.
      These are all the locations that can hold a function value (2.4), with the operation that writes each:
      - a counted local, named or hidden (a declaration, an assignment, a block, `if` or `match` result, a binding, a

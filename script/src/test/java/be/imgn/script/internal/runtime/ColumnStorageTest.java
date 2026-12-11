@@ -6,8 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.TrapKind;
+import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.ColumnShape;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.RuntimeHooks;
@@ -27,6 +30,9 @@ class ColumnStorageTest {
     /// The shape of a list of lists: one column holding storages.
     static final ColumnShape LISTS = new ColumnShape("C//List<i32>");
 
+    /// The shape of a list of function values: one column holding them (milestone 6 design 2.4).
+    static final ColumnShape FUNCTIONS = new ColumnShape("V//fn(i32) -> i32");
+
     /// The shape of a list of maps: one column holding map storages.
     static final ColumnShape MAPS = new ColumnShape("M//Map<i32, List<i32>>");
 
@@ -41,9 +47,9 @@ class ColumnStorageTest {
         assertThat(shape.intColumns()).isOne();
         assertThat(shape.floatColumns()).isOne();
         assertThat(shape.referenceColumns()).isEqualTo(4);
-        assertThat(shape.collectionColumnCount()).isEqualTo(2);
-        assertThat(shape.collectionColumn(0)).isOne();
-        assertThat(shape.collectionColumn(1)).isEqualTo(3);
+        assertThat(shape.countedColumnCount()).isEqualTo(2);
+        assertThat(shape.countedColumn(0)).isOne();
+        assertThat(shape.countedColumn(1)).isEqualTo(3);
         assertThat(shape.displayName()).isEqualTo("Mixed");
         assertThat(shape.descriptor()).isEqualTo("RCTIRCZF/{a:0}/Mixed");
     }
@@ -181,6 +187,56 @@ class ColumnStorageTest {
         assertThat(nested.isImmortal()).isTrue();
         assertThat(nested.holders()).isEqualTo(Integer.MAX_VALUE);
         assertThat(empty.holders()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    /// A list of function values holds them in a counted column (milestone 6 design 2.4): `fill` counts element
+    /// 0 once per element, a detach retains them, and a clear and the last release release them.
+    @Test
+    void aListOfFunctionValuesCountsItsElements() {
+        var list = ColumnStorage.create(INTEGERS, 0);
+        var value = FunctionValueTest.countingValue(list, null);
+        var storage = ColumnStorage.create(FUNCTIONS, 3);
+        storage.referenceColumn(0)[0] = value;
+
+        storage.fill();
+        var copy = storage.detach();
+
+        assertThat(FUNCTIONS.countedColumnCount()).isOne();
+        assertThat(copy.referenceColumn(0)).containsExactly(value, value, value);
+        assertThat(value.holders()).isEqualTo(7);
+        copy.clear();
+        assertThat(value.holders()).isEqualTo(4);
+        ColumnStorage.release(storage);
+        assertThat(value.holders()).isOne();
+        FunctionValue.release(value);
+        assertThat(value.holders()).isZero();
+        assertThat(list.holders()).isZero();
+    }
+
+    /// `fill` leaves an immortal value as it is, and gives the elements past the most holders a mortal value
+    /// has heap copies of element 0 instead (F3).
+    @Test
+    void fillCopiesAFunctionValueWhoseHoldersWouldSaturate() {
+        var value = FunctionValueTest.countingValue(null, null);
+        value.resetHolders(Integer.MAX_VALUE - 2);
+        var storage = ColumnStorage.create(FUNCTIONS, 3);
+        storage.referenceColumn(0)[0] = value;
+        var constant = new FunctionSlot(FunctionValueTest.LAMBDA, CaptureLayout.none(), FunctionValueTest.target())
+                .immortalValue();
+        var other = ColumnStorage.create(FUNCTIONS, 2);
+        other.referenceColumn(0)[0] = constant;
+
+        storage.fill();
+        other.fill();
+
+        var elements = storage.referenceColumn(0);
+        assertThat(value.holders()).isEqualTo(Integer.MAX_VALUE - 1);
+        assertThat(elements[0]).isSameAs(value);
+        assertThat(List.of(requireNonNull(elements[1]), requireNonNull(elements[2])))
+                .doesNotContain(value)
+                .doesNotHaveDuplicates()
+                .allSatisfy(copy -> assertThat(((FunctionValue) copy).holders()).isOne());
+        assertThat(constant.holders()).isEqualTo(Integer.MAX_VALUE);
     }
 
     /// An element written beyond the length is unseen until its publication (design 4.3).
@@ -464,9 +520,9 @@ class ColumnStorageTest {
         assertThat(shape.intColumns()).isOne();
         assertThat(shape.floatColumns()).isOne();
         assertThat(shape.referenceColumns()).isEqualTo(3);
-        assertThat(shape.collectionColumnCount()).isEqualTo(2);
-        assertThat(shape.collectionColumn(0)).isOne();
-        assertThat(shape.collectionColumn(1)).isEqualTo(2);
+        assertThat(shape.countedColumnCount()).isEqualTo(2);
+        assertThat(shape.countedColumn(0)).isOne();
+        assertThat(shape.countedColumn(1)).isEqualTo(2);
         assertThat(INTEGERS.isMap()).isFalse();
         assertThat(INTEGERS.keyCodes()).isEmpty();
         assertThat(new ColumnShape(":I//x").keyCodes()).isEmpty();
