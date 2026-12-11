@@ -1556,8 +1556,9 @@ modified during iteration` and `collection is borrowed`; event handlers raise wh
 - the `FunctionValue` overloads of the retain, release and protect members and of `BorrowChecks` (3);
 - `MethodHandle.invokeExact`, already listed for M6, now admitted only with a descriptor whose first parameter is
   `FunctionValue`, the one way generated code obtains a method handle (`FunctionValue.target()`);
-- `ColumnStorage.markForRemoval(I)`, `.removeMarked()`, `.setIntKey(II)`, `.setFloatKey(IF)`,
-  `.setReferenceKey(ILObject;)`, `.sortByKeys(Z)`, `.sortElements(Z)` (4.2);
+- `ColumnStorage.markForRemoval(IZ)` (the index and whether it is removed: pass 1 writes every index's mark, set or
+  cleared, 4.2), `.removeMarked()`, `.setIntKey(II)`, `.setFloatKey(IF)`, `.setReferenceKey(ILObject;)`,
+  `.sortByKeys(Z)`, `.sortElements(Z)` (4.2);
 - `JavaAdapter.toJava(FunctionValue)` (5.2); the `checkcast` to the interface names a declared class;
 - `EventRegistry.subscribe(FunctionValue)`, `Subscription.cancel()` (9.3), and for the event bridge unit only, the
   dispatcher's runtime methods (9.5);
@@ -1581,7 +1582,9 @@ checked cases of 3.3, 4.3, 6.9 and 9.7, and every row of the tables of 3.2, 4.2 
 - **Fixtures.** The test engine declares the events `entityHit(Monster, i32)`, `tick(f32)`, `named(string)` and
   `moved(Position)` (a record), the functional interfaces `IntCheck` (`boolean test(int)`), `Callback` (`void run()`),
   `PositionVisitor` (`void visit(Position)`) and `Producer` (`String get()`), and a class `Callbacks` whose static
-  methods call a callback at once, store it and call it on request, and call it once per element of a Java array.
+  methods call a callback at once and call it once per element of a Java array, and whose instances (a file's
+  `// setup: object`) store a callback and call it on request: a static store would be shared by test files that run
+  concurrently and keep their VMs alive.
 - **Directives.** `// setup: load together` loads the file's `// module:` sections with `loadAll` instead of one by
   one; `// setup: event traps continue` and `// setup: event traps stop` install a listener that returns or rethrows,
   and print each trap it receives; `// setup: permit replacement <path> by <module>`.
