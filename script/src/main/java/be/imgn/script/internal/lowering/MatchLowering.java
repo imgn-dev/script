@@ -381,7 +381,7 @@ final class MatchLowering {
     /// `tree` tests them. When `guarded`, a borrowed `var` local or module variable holding collections is
     /// protected, since a guard may change it before a later arm binds it (milestone 5 design 2.6, scrutinees).
     private StoredScrutinee storeScrutinee(BoundExpression scrutinee, DecisionTree tree, boolean guarded) {
-        if (guarded && lowerer.ownership().holdsCollection(scrutinee.type())) {
+        if (guarded && layouts.holdsCounted(scrutinee.type())) {
             var source = Protections.sourceOf(scrutinee);
             if (source == Protections.Source.VAR_LOCAL || source == Protections.Source.SHARED) {
                 frames().markProtected(scrutinee);

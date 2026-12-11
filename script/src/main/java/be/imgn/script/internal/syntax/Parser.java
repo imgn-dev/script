@@ -671,10 +671,14 @@ public final class Parser {
         return new DiscardStatement(value, keyword.span().to(end));
     }
 
-    /// Parses a type (milestone 4 design 1.1): `()`, or a name with optional type arguments between `<` and `>`,
-    /// optionally followed by `?`. Returns `null` after a syntax error. Type arguments nest at most as deeply as
-    /// the nesting limit allows.
+    /// Parses a type (milestone 4 design 1.1): `()`, a function type (milestone 6 design 1.1), or a name
+    /// with optional type arguments between `<` and `>`, optionally followed by `?`. Returns `null` after a
+    /// syntax error. Type arguments and the parameters of function types nest at most as deeply as the nesting
+    /// limit allows.
     private @Nullable TypeSyntax parseType() {
+        if (tokens.at(TokenKind.FN_KEYWORD)) {
+            return parseFunctionType();
+        }
         if (tokens.at(TokenKind.LEFT_PARENTHESIS)) {
             var opening = tokens.advance();
             var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
@@ -701,6 +705,62 @@ public final class Parser {
         }
         return new TypeSyntax.Named(
                 name.text(), arguments, nullable, name.span().to(end));
+    }
+
+    /// Parses `fn(type, ...)`, then an optional `?`, which the resolver rejects (E0253), then an optional `->
+    /// type`, which binds to the right since its type may itself be a function type. Returns `null` after a
+    /// syntax error.
+    private @Nullable TypeSyntax parseFunctionType() {
+        var keyword = tokens.advance();
+        if (tokens.expect(TokenKind.LEFT_PARENTHESIS).kind() != TokenKind.LEFT_PARENTHESIS) {
+            return null;
+        }
+        var parameters = new ArrayList<TypeSyntax>();
+        var end = parseFunctionTypeParameters(parameters);
+        if (end == null) {
+            return null;
+        }
+        var nullable = tokens.at(TokenKind.QUESTION);
+        if (nullable) {
+            end = tokens.advance().span();
+        }
+        TypeSyntax result = null;
+        if (tokens.at(TokenKind.ARROW)) {
+            tokens.advance();
+            result = parseType();
+            if (result == null) {
+                return null;
+            }
+            end = result.span();
+        }
+        return new TypeSyntax.Function(
+                parameters, result, nullable, keyword.span().to(end));
+    }
+
+    /// Parses the parameter types of a function type, after its `(`, into `parameters`, and returns the span of
+    /// its `)`, or `null` after a syntax error.
+    private @Nullable SourceSpan parseFunctionTypeParameters(List<TypeSyntax> parameters) {
+        if (!tokens.enterNesting()) {
+            tokens.reportNestedTooDeeply();
+            return null;
+        }
+        try {
+            while (!tokens.at(TokenKind.RIGHT_PARENTHESIS)) {
+                var parameter = parseType();
+                if (parameter == null) {
+                    return null;
+                }
+                parameters.add(parameter);
+                if (!tokens.at(TokenKind.COMMA)) {
+                    break;
+                }
+                tokens.advance();
+            }
+            var closing = tokens.expect(TokenKind.RIGHT_PARENTHESIS);
+            return closing.kind() == TokenKind.RIGHT_PARENTHESIS ? closing.span() : null;
+        } finally {
+            tokens.exitNesting();
+        }
     }
 
     /// Parses `<type, ...>` into `arguments` and returns the span of its `>`, or `null` after a syntax error. A token

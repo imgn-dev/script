@@ -5,15 +5,18 @@ import be.imgn.script.internal.runtime.CompilerRuntime.RuntimeMember;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.LocalVariable;
 import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.syntax.SourceSpan;
+import java.lang.constant.ClassDesc;
 import java.util.List;
 
-/// The lowered nodes of the calls generated code makes into the runtime of collections (milestone 5 design 8.2): the
-/// counting operations of design 2.3, the pin stack's methods, and the storages' methods, each on the storage class
-/// of its operand's type: `ColumnStorage` for arrays and lists, `MapStorage` for maps.
+/// The lowered nodes of the calls generated code makes into the runtime of collections (milestone 5 design
+/// 8.2): the counting operations of design 2.3, the pin stack's methods, and the storages' methods, each on the
+/// counted class of its operand's type: `ColumnStorage` for arrays and lists, `MapStorage` for maps,
+/// `FunctionValue` for functions (milestone 6 design F1).
 final class RuntimeCalls {
 
     private RuntimeCalls() {}
@@ -39,11 +42,20 @@ final class RuntimeCalls {
         return new BoundStatement.ExpressionStatement(expression, expression.span());
     }
 
-    /// Returns `member`, a member of `ColumnStorage`, the pin stack or the borrow checker on a `ColumnStorage`, or its
-    /// counterpart on a `MapStorage` when `type` is a map type (milestone 5 design 8.2).
+    /// Returns `member`, a member of `ColumnStorage`, the pin stack or the borrow checker on a `ColumnStorage`,
+    /// or its counterpart on a `MapStorage` when `type` is a map type (milestone 5 design 8.2), or on a
+    /// `FunctionValue` when it is a function type (milestone 6 design F1).
     static RuntimeMember storageMember(RuntimeMember member, Type type) {
-        var storageClass = type instanceof MapType ? CompilerRuntime.MAP_STORAGE : CompilerRuntime.COLUMN_STORAGE;
-        return CompilerRuntime.forStorage(member, storageClass);
+        return CompilerRuntime.forStorage(member, countedClassOf(type));
+    }
+
+    /// Returns the runtime class of the counted objects of `type`, a counted type.
+    private static ClassDesc countedClassOf(Type type) {
+        return switch (type) {
+            case MapType _ -> CompilerRuntime.MAP_STORAGE;
+            case FunctionType _ -> CompilerRuntime.FUNCTION_VALUE;
+            default -> CompilerRuntime.COLUMN_STORAGE;
+        };
     }
 
     /// Returns the call of `member`, or of its counterpart on a `MapStorage` when `storage`, its first operand, is a
@@ -111,14 +123,18 @@ final class RuntimeCalls {
                 storage));
     }
 
-    /// Returns `ColumnStorage.requireReplaceable(storage)`, the check before a store overwrites a place holding
-    /// `storage` (design 5.4 rule 3).
-    static BoundStatement requireReplaceable(BoundExpression storage) {
-        return statement(call(
-                storageMember(CompilerRuntime.COLUMN_STORAGE_REQUIRE_REPLACEABLE, storage.type()),
+    /// Adds to `statements` `ColumnStorage.requireReplaceable(old)`, the check before a store overwrites a
+    /// place holding `old` (design 5.4 rule 3), unless `old` is a function value, which is never pinned or lent
+    /// (milestone 6 design F2).
+    static void addReplaceableCheck(List<BoundStatement> statements, BoundExpression old) {
+        if (old.type() instanceof FunctionType) {
+            return;
+        }
+        statements.add(statement(call(
+                storageMember(CompilerRuntime.COLUMN_STORAGE_REQUIRE_REPLACEABLE, old.type()),
                 BuiltinType.UNIT,
-                storage.span(),
-                storage));
+                old.span(),
+                old)));
     }
 
     /// Returns an integer literal: a line, a column number or an index.

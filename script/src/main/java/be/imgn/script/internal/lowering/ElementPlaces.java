@@ -458,7 +458,7 @@ final class ElementPlaces {
     /// a collection owned; or `null` when it cannot complete normally.
     private @Nullable Evaluated evaluate(BoundExpression value, List<BoundStatement> statements) {
         var span = value.span();
-        if (lowerer.ownership().holdsCollection(value.type())) {
+        if (layouts.holdsCounted(value.type())) {
             return evaluateOwned(value, statements);
         }
         if (Layouts.isCompound(value.type())) {
@@ -680,7 +680,7 @@ final class ElementPlaces {
             olds.add(CollectionLowering.hidden(OLD_NAME, oldType, statements, old, span));
         }
         for (var old : olds) {
-            statements.add(RuntimeCalls.requireReplaceable(old));
+            RuntimeCalls.addReplaceableCheck(statements, old);
         }
         writeScalars(holder, value, statements, span);
         clearOwners(value, statements, span);

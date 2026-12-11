@@ -46,10 +46,6 @@ final class CompoundOwnership {
     }
 
     /// Returns whether a value of `type` holds a collection scalar.
-    boolean holdsCollection(Type type) {
-        return layouts.holdsCollection(type);
-    }
-
     /// Returns the positions of the collection scalars in the layout of `type`.
     List<Integer> collectionPositions(Type type) {
         var positions = new ArrayList<Integer>();
@@ -123,7 +119,7 @@ final class CompoundOwnership {
     /// collection scalar moved into an owned local of the innermost frame: a call's result is owned (design 2.6,
     /// return registers).
     Expansion adoptResult(Expansion value, Type type) {
-        if (!value.completes() || !holdsCollection(type)) {
+        if (!value.completes() || !layouts.holdsCounted(type)) {
             return value;
         }
         var prelude = new ArrayList<>(value.prelude());
@@ -185,7 +181,7 @@ final class CompoundOwnership {
             var old = CollectionLowering.hidden(OLD_NAME, targetRead.type(), statements, targetRead, span);
             olds.add(old);
             if (!(target instanceof ScalarPlace.LocalPlace)) {
-                statements.add(RuntimeCalls.requireReplaceable(old));
+                RuntimeCalls.addReplaceableCheck(statements, old);
             }
         }
         statements.add(new BoundStatement.ScalarAssignment(targets, owned.scalars(), span));
@@ -250,7 +246,7 @@ final class CompoundOwnership {
         }
         var kind = variable.kind();
         var countedKind = kind == LocalKind.LET || kind == LocalKind.VAR || kind == LocalKind.OWNED;
-        return countedKind && Layouts.isCompound(variable.type()) && holdsCollection(variable.type());
+        return countedKind && Layouts.isCompound(variable.type()) && layouts.holdsCounted(variable.type());
     }
 
     private static BoundExpression readOf(ScalarPlace place, SourceSpan span) {

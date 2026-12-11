@@ -3,6 +3,8 @@ package be.imgn.script.internal.codegen;
 import be.imgn.script.internal.runtime.CompilerRuntime;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.CollectionType;
+import be.imgn.script.internal.semantics.CountedType;
+import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.JavaPrimitiveType;
 import be.imgn.script.internal.semantics.MapType;
@@ -22,11 +24,11 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.Map;
 
-/// The JVM types of script types: `i32` is `int`, `f32` is `float`, `bool` is `boolean`, `string` is `String`, and
-/// unit is `void` as a return type. A Java class type is its class, a nullable type its base's JVM type, an opaque
-/// type its class, a Java primitive type its primitive, and the type of `null` is `Object` (milestone 3 design 7.3).
-/// An array or a list is a `ColumnStorage`, a map a `MapStorage` (milestone 5 design 2.2). An expression of type
-/// `never` leaves nothing on
+/// The JVM types of script types: `i32` is `int`, `f32` is `float`, `bool` is `boolean`, `string` is `String`,
+/// and unit is `void` as a return type. A Java class type is its class, a nullable type its base's JVM type, an
+/// opaque type its class, a Java primitive type its primitive, and the type of `null` is `Object` (milestone 3
+/// design 7.3). An array or a list is a `ColumnStorage`, a map a `MapStorage` (milestone 5 design 2.2), a
+/// function type a `FunctionValue` (milestone 6 design 2.1). An expression of type `never` leaves nothing on
 /// the stack, as its end is never reached: its JVM type is `void`.
 final class JvmTypes {
 
@@ -47,6 +49,7 @@ final class JvmTypes {
             case OpaqueType(var opaqueClass) -> describe(opaqueClass);
             case MapType _ -> CompilerRuntime.MAP_STORAGE;
             case CollectionType _ -> CompilerRuntime.COLUMN_STORAGE;
+            case FunctionType _ -> CompilerRuntime.FUNCTION_VALUE;
             case JavaPrimitiveType(var kind) -> describe(kind.javaClass());
             case NullType _ -> ConstantDescs.CD_Object;
             case NeverType _ -> ConstantDescs.CD_void;
@@ -86,7 +89,7 @@ final class JvmTypes {
             case BuiltinType.STRING -> TypeKind.REFERENCE;
             case BuiltinType _ -> TypeKind.INT;
             case JavaPrimitiveType(var kind) -> TypeKind.from(describe(kind.javaClass()));
-            case JavaClassType _, NullableType _, OpaqueType _, NullType _, CollectionType _ -> TypeKind.REFERENCE;
+            case JavaClassType _, NullableType _, OpaqueType _, NullType _, CountedType _ -> TypeKind.REFERENCE;
             case NeverType _ -> TypeKind.VOID;
             case StructType _, SumType _, OptionType _, ResultType _ -> throw notLowered(type);
         };

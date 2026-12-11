@@ -36,12 +36,13 @@ public final class LocalVariable implements Symbol {
         return declarationSpan;
     }
 
-    /// Returns whether the variable is a counted reference to a collection (milestone 5 design 2.3, 5.4 rule 6): a
-    /// `let` or `var` local, a pattern binding, or a hidden variable holding an owned value, of a collection type;
-    /// the scalars of a compound local of these kinds take its kind, so its collection scalars are counted too. Its
-    /// JVM local is a slot of the method's pool of counted references, which the cleanup handler releases.
+    /// Returns whether the variable is a counted reference (milestone 5 design 2.3, 5.4 rule 6; milestone 6
+    /// design F1): a `let` or `var` local, a pattern binding, or a hidden variable holding an owned value, of a
+    /// counted type, a collection or a function; the scalars of a compound local of these kinds take its kind,
+    /// so its counted scalars are counted too. Its JVM local is a slot of the method's pool of counted
+    /// references, which the cleanup handler releases.
     public boolean isCounted() {
-        return type instanceof CollectionType
+        return type instanceof CountedType
                 && (kind == LocalKind.LET || kind == LocalKind.VAR || kind == LocalKind.OWNED);
     }
 
@@ -69,8 +70,8 @@ public final class LocalVariable implements Symbol {
         /// A variable that the compiler introduces, such as the end of a `for` range; it has no name in the script.
         HIDDEN("a hidden variable"),
 
-        /// A variable that the compiler introduces to hold an owned collection value, which counts as one of its
-        /// storage's holders (milestone 5 design 2.3, 5.4 rule 6); it has no name in the script.
+        /// A variable that the compiler introduces to hold an owned counted value, which counts as one of its
+        /// counted object's holders (milestone 5 design 2.3, 5.4 rule 6); it has no name in the script.
         OWNED("a hidden variable"),
 
         /// A variable that the compiler introduces to hold the depth of the VM's pin stack before an operation's

@@ -140,7 +140,7 @@ final class CollectionLowering {
     /// Returns whether one of `operands` is of a type that holds a collection.
     boolean anyCollection(List<BoundExpression> operands) {
         for (var operand : operands) {
-            if (layouts.holdsCollection(operand.type())) {
+            if (layouts.holdsCounted(operand.type())) {
                 return true;
             }
         }
@@ -372,7 +372,7 @@ final class CollectionLowering {
     private @Nullable List<BoundExpression> filledValue(BoundExpression value, List<BoundStatement> statements) {
         var span = value.span();
         Expansion scalars;
-        if (lowerer.ownership().holdsCollection(value.type())) {
+        if (layouts.holdsCounted(value.type())) {
             scalars = lowerer.ownership().owned(value);
         } else if (Layouts.isCompound(value.type())) {
             scalars = expansion.expand(value);
@@ -451,7 +451,7 @@ final class CollectionLowering {
         var old = new LocalVariable(OLD_NAME, variable.type(), LocalKind.HIDDEN, span);
         statements.add(new BoundStatement.VariableDeclaration(
                 old, new BoundExpression.ModuleVariableRead(variable, span), span));
-        statements.add(RuntimeCalls.requireReplaceable(RuntimeCalls.read(old, span)));
+        RuntimeCalls.addReplaceableCheck(statements, RuntimeCalls.read(old, span));
         statements.add(new BoundStatement.ModuleVariableAssignment(variable, owned.read(), span));
         addClear(statements, owned, span);
         statements.add(RuntimeCalls.releaseValue(RuntimeCalls.read(old, span)));
@@ -628,7 +628,7 @@ final class CollectionLowering {
             return statements;
         }
         if (Layouts.isCompound(elementType)) {
-            var holdsCollection = lowerer.ownership().holdsCollection(elementType);
+            var holdsCollection = layouts.holdsCounted(elementType);
             var scalars = holdsCollection ? lowerer.ownership().owned(element) : expansion.expand(element);
             statements.addAll(scalars.prelude());
             if (scalars.completes()) {
@@ -985,7 +985,7 @@ final class CollectionLowering {
         }
 
         private void visit(BoundExpression expression) {
-            found |= handles(expression) || layouts.holdsCollection(expression.type());
+            found |= handles(expression) || layouts.holdsCounted(expression.type());
         }
     }
 

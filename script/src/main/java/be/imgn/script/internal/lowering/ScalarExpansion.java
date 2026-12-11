@@ -492,7 +492,7 @@ final class ScalarExpansion {
     /// assignment, which reads every scalar before it writes any. A value holding collections is owned, and the
     /// collections the places held are released after the store (milestone 5 design 2.6, R2).
     List<BoundStatement> assignWhole(List<ScalarPlace> targets, BoundExpression value, SourceSpan span) {
-        if (lowerer.ownership().holdsCollection(value.type())) {
+        if (layouts.holdsCounted(value.type())) {
             return lowerer.ownership().replace(targets, value, span);
         }
         var expansion = expand(value);
@@ -506,7 +506,7 @@ final class ScalarExpansion {
     /// Stores the compound `value` in the scalar places `targets`, which hold no counted reference yet: as
     /// [#assignWhole], but with nothing to release.
     List<BoundStatement> initialiseWhole(List<ScalarPlace> targets, BoundExpression value, SourceSpan span) {
-        if (lowerer.ownership().holdsCollection(value.type())) {
+        if (layouts.holdsCounted(value.type())) {
             return lowerer.ownership().initialise(targets, value, span);
         }
         return assignWhole(targets, value, span);
@@ -527,7 +527,7 @@ final class ScalarExpansion {
     private List<BoundStatement> lowerDeclaration(BoundStatement.VariableDeclaration declaration) {
         var initializer = declaration.initializer();
         var ownership = lowerer.ownership();
-        var counted = ownership.holdsCollection(initializer.type());
+        var counted = layouts.holdsCounted(initializer.type());
         var value = counted ? ownership.owned(initializer) : expand(initializer);
         var statements = new ArrayList<>(value.prelude());
         if (value.completes()) {
@@ -597,7 +597,7 @@ final class ScalarExpansion {
     /// its counted locals, which the return's exit releases (milestone 5 design 2.6).
     private Expansion returnedValue(BoundExpression value) {
         var ownership = lowerer.ownership();
-        if (!ownership.holdsCollection(value.type())) {
+        if (!layouts.holdsCounted(value.type())) {
             return expand(value);
         }
         return CompoundOwnership.movedOut(ownership.owned(value), value.span());
@@ -859,7 +859,7 @@ final class ScalarExpansion {
         if (equality.left().type() instanceof CollectionType) {
             return lowerer.collections().helperCalls().equality(equality);
         }
-        if (!lowerer.ownership().holdsCollection(equality.left().type())) {
+        if (!layouts.holdsCounted(equality.left().type())) {
             return lowerScalarEquality(equality);
         }
         var frames = lowerer.collections().frames();
@@ -885,7 +885,7 @@ final class ScalarExpansion {
         var pairs = new ScalarPairs(scalarTypes, expansion.scalars(), span);
         var variants = layouts.layoutOf(type).variants();
         BoundExpression result;
-        if (lowerer.ownership().holdsCollection(type)) {
+        if (layouts.holdsCounted(type)) {
             result = pairs.typedEqual(type, layouts);
         } else {
             result = variants.isEmpty() ? pairs.allEqual(allSlots(scalarTypes.size())) : pairs.sumEqual(variants);
@@ -918,7 +918,7 @@ final class ScalarExpansion {
     /// collections owned, each borrowed collection retained at its read, so that later initialisers cannot change
     /// it (milestone 5 design 2.6, constructions).
     private void addFieldValue(ScalarOperands operands, BoundExpression value, Type type) {
-        if (lowerer.ownership().holdsCollection(type)) {
+        if (layouts.holdsCounted(type)) {
             operands.add(lowerer.ownership().owned(value), scalarTypesOf(type));
         } else {
             addOperand(operands, value, type);

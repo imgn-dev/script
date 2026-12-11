@@ -88,7 +88,7 @@ final class OwnershipFrames {
         var frame = open(span);
         for (var index = 0; index < operands.size(); index++) {
             var operand = operands.get(index);
-            if (!layouts.holdsCollection(operand.type())) {
+            if (!layouts.holdsCounted(operand.type())) {
                 continue;
             }
             if (Protections.needsProtection(operands, index, runsScriptCode)) {

@@ -7,18 +7,23 @@ import org.jspecify.annotations.Nullable;
 
 /// Which collection types have `==` and a text form (milestone 5 design 1.6), and what their text forms run.
 ///
-/// A collection has `==` when its element type does (a map's keys always do), and a struct, a sum type, an `Option`
-/// or a `Result` holding collections has it when each collection it holds by value does: so `a == b` binds exactly
-/// when it binds on two values of each element type. A collection has a text form when every element type (keys and
-/// values for maps) has one: the scalar types but `()`, `string?` (whose `null` is written `null`), the built-in
-/// structs, the structs and sum types that declare `toString`, and collections of those.
+/// A collection has `==` when its element type does (a map's keys always do), and a struct, a sum type, an
+/// `Option` or a `Result` holding collections has it when each collection it holds by value does: so `a == b`
+/// binds exactly when it binds on two values of each element type. A collection has a text form when every
+/// element type (keys and values for maps) has one: the scalar types but `()`, `string?` (whose `null` is
+/// written `null`), the built-in structs, the structs and sum types that declare `toString`, and collections of
+/// those.
+///
+/// A function value has neither (milestone 6 design 1.1), so no collection, struct, sum type, `Option` or
+/// `Result` that holds one has `==`, and no collection that holds one has a text form.
 public final class CollectionForms {
 
     private CollectionForms() {}
 
-    /// Returns whether two values of `type`, both valid, can be compared with `==` and `!=` (milestone 4 design 1.3,
-    /// milestone 5 design 1.6). A type that is neither a collection nor holds one has `==` when the operator table
-    /// says so, which this does not decide: it returns `true` for any such type.
+    /// Returns whether two values of `type`, both valid, can be compared with `==` and `!=` (milestone 4 design
+    /// 1.3, milestone 5 design 1.6). A type that is neither a collection nor holds one has `==` when the
+    /// operator table says so, which this does not decide: it returns `true` for any such type. A type that
+    /// holds a function type, at any depth, has no `==`.
     public static boolean hasEquality(Type type) {
         // A walk with a work list: recursive data reaches its own types again, each seen once in each position.
         var pending = new ArrayDeque<Position>();
@@ -29,7 +34,8 @@ public final class CollectionForms {
             if (!seen.add(position)) {
                 continue;
             }
-            if (position.element() && !elementHasEquality(position.type())) {
+            if (position.type() instanceof FunctionType
+                    || (position.element() && !elementHasEquality(position.type()))) {
                 return false;
             }
             addParts(position.type(), pending);

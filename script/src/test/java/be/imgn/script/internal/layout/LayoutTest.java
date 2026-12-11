@@ -435,7 +435,7 @@ class LayoutTest {
         assertThat(columns.keyLayout().columns())
                 .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 0, null));
         assertThat(columns.valueLayout().columns())
-                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 1, CollectionStorage.COLUMN_STORAGE));
+                .containsExactly(new ColumnLayout.Column(ColumnKind.REFERENCE, 1, CountedClass.COLUMN_STORAGE));
         assertThat(ColumnLayout.ofMap(
                                 new MapType(BuiltinType.I32, new MapType(BuiltinType.I32, BuiltinType.F32)), layouts)
                         .descriptor())
@@ -449,7 +449,7 @@ class LayoutTest {
         var columns = new ColumnLayout(
                 List.of(
                         new ColumnLayout.Column(ColumnKind.TAG, 0, null),
-                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE),
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CountedClass.COLUMN_STORAGE),
                         new ColumnLayout.Column(ColumnKind.BOOL, 0, null),
                         new ColumnLayout.Column(ColumnKind.REFERENCE, 1, null),
                         new ColumnLayout.Column(ColumnKind.FLOAT, 0, null),
@@ -522,7 +522,7 @@ class LayoutTest {
         assertThat(ColumnLayout.of(bag, layouts).columns())
                 .containsExactly(
                         new ColumnLayout.Column(ColumnKind.INT, 0, null),
-                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CollectionStorage.COLUMN_STORAGE));
+                        new ColumnLayout.Column(ColumnKind.REFERENCE, 0, CountedClass.COLUMN_STORAGE));
         assertThat(ColumnLayout.of(bag, layouts).descriptor()).isEqualTo("IC/{count:0;items:1}/Bag");
         assertThat(ColumnLayout.of(holder, layouts).descriptor())
                 .isEqualTo("TC/[Some#0{0:1}|None#1{}]/Option<Array<f32>>");

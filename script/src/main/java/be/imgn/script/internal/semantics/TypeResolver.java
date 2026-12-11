@@ -103,11 +103,36 @@ final class TypeResolver {
     Type resolve(TypeSyntax type) {
         return switch (type) {
             case TypeSyntax.Named named -> resolveNamed(named);
+            case TypeSyntax.Function function -> resolveFunction(function);
             case TypeSyntax.Empty empty -> {
                 diagnostics.report(DiagnosticCode.EMPTY_TYPE_MISPLACED, empty.span());
                 yield BuiltinType.ERROR;
             }
         };
+    }
+
+    /// Resolves a function type (milestone 6 design 1.1): its parameter types and its result type, each as a
+    /// parameter's or a result's type is resolved. No function type can be nullable (E0253): `Option<fn()>` is
+    /// written instead.
+    private Type resolveFunction(TypeSyntax.Function type) {
+        var parameterTypes = new ArrayList<Type>();
+        var valid = true;
+        for (var parameter : type.parameters()) {
+            var parameterType = resolve(parameter);
+            valid &= !parameterType.isError();
+            parameterTypes.add(parameterType);
+        }
+        var resultSyntax = type.result();
+        var resultType = resultSyntax == null ? BuiltinType.UNIT : resolve(resultSyntax);
+        if (!valid || resultType.isError()) {
+            return BuiltinType.ERROR;
+        }
+        if (type.nullable()) {
+            diagnostics.report(DiagnosticCode.NOT_NULLABLE_TYPE, type.span());
+            return BuiltinType.ERROR;
+        }
+        var formed = new FunctionType(parameterTypes, resultType);
+        return fitsLimits(formed, type.span()) ? formed : BuiltinType.ERROR;
     }
 
     /// Resolves a named type: `Option`, `Result`, `Array`, `List` or `Map` with their type arguments, or another name

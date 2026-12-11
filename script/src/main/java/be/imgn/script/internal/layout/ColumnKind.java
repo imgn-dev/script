@@ -22,8 +22,8 @@ public enum ColumnKind {
         this.code = code;
     }
 
-    /// Returns the column's code in a shape descriptor: for a reference column holding collections, the storage
-    /// class's code replaces it.
+    /// Returns the column's code in a shape descriptor: for a reference column holding counted scalars, the
+    /// counted class's code replaces it.
     public char code() {
         return code;
     }

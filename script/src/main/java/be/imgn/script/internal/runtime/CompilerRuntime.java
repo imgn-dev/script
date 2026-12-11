@@ -827,6 +827,23 @@ public final class CompilerRuntime {
             BORROW_CHECKS_CHANGED,
             BORROW_CHECKS_CHANGED_MAP);
 
+    /// Each member that has a counterpart for function values, followed by that counterpart ([#forStorage]):
+    /// the counting, the protection and the borrow checks, all a function value needs, since it is never
+    /// changed, pinned or replaced (milestone 6 design F2).
+    private static final List<RuntimeMember> FUNCTION_COUNTERPARTS = List.of(
+            COLUMN_STORAGE_RETAIN,
+            FUNCTION_VALUE_RETAIN,
+            COLUMN_STORAGE_RELEASE,
+            FUNCTION_VALUE_RELEASE,
+            PIN_STACK_PROTECT,
+            PIN_STACK_PROTECT_FUNCTION,
+            BORROW_CHECKS_READ,
+            BORROW_CHECKS_READ_FUNCTION,
+            BORROW_CHECKS_CHECK,
+            BORROW_CHECKS_CHECK_FUNCTION,
+            BORROW_CHECKS_HELD,
+            BORROW_CHECKS_HELD_FUNCTION);
+
     /// Classes generated code may use as types: in class entries and in any descriptor.
     private static final List<Class<?>> OPERAND_CLASSES = List.of(
             Object.class,
@@ -923,25 +940,31 @@ public final class CompilerRuntime {
         return new RuntimeMember(cell, "set", MethodTypeDesc.of(CD_void, valueType), MemberKind.INSTANCE_METHOD);
     }
 
-    /// Returns the member that does for a storage of class `storageClass` what `member`, a member taking or returning
-    /// a `ColumnStorage`, does for arrays and lists: `member` itself for `ColumnStorage`, its counterpart for
-    /// `MapStorage` (the storage's creation, length, column accessors, detach, `clear`, counting, replacement
-    /// check, pin, protection and borrow checks).
+    /// Returns the member that does for a counted object of class `countedClass` what `member`, a member taking
+    /// or returning a `ColumnStorage`, does for arrays and lists: `member` itself for `ColumnStorage`, its
+    /// counterpart for `MapStorage` (the storage's creation, length, column accessors, detach, `clear`,
+    /// counting, replacement check, pin, protection and borrow checks) or for `FunctionValue` (counting,
+    /// protection and borrow checks).
     ///
-    /// @throws IllegalArgumentException if `storageClass` is neither storage class, or `member` has no counterpart
-    public static RuntimeMember forStorage(RuntimeMember member, ClassDesc storageClass) {
-        if (storageClass.equals(COLUMN_STORAGE)) {
+    /// @throws IllegalArgumentException if `countedClass` is no counted class, or `member` has no counterpart
+    public static RuntimeMember forStorage(RuntimeMember member, ClassDesc countedClass) {
+        if (countedClass.equals(COLUMN_STORAGE)) {
             return member;
         }
-        if (!storageClass.equals(MAP_STORAGE)) {
-            throw new IllegalArgumentException("not a storage class: " + storageClass.displayName());
+        List<RuntimeMember> counterparts;
+        if (countedClass.equals(MAP_STORAGE)) {
+            counterparts = MAP_COUNTERPARTS;
+        } else if (countedClass.equals(FUNCTION_VALUE)) {
+            counterparts = FUNCTION_COUNTERPARTS;
+        } else {
+            throw new IllegalArgumentException("not a counted class: " + countedClass.displayName());
         }
-        for (var index = 0; index < MAP_COUNTERPARTS.size(); index += 2) {
-            if (MAP_COUNTERPARTS.get(index).equals(member)) {
-                return MAP_COUNTERPARTS.get(index + 1);
+        for (var index = 0; index < counterparts.size(); index += 2) {
+            if (counterparts.get(index).equals(member)) {
+                return counterparts.get(index + 1);
             }
         }
-        throw new IllegalArgumentException("no map counterpart of " + member.name());
+        throw new IllegalArgumentException("no counterpart of " + member.name() + " for " + countedClass.displayName());
     }
 
     /// Returns every listed member.
