@@ -354,7 +354,7 @@ class CheckerTest {
                 "fn f() { } fn f() { } ~ 'f' is already defined in this scope",
                 "fn f(x: i32) { } f(); ~ 'f' expects 1 argument but got 0",
                 "fn f(x: i32) { } f(true); ~ expected a value of type 'i32', found 'bool'",
-                "fn f() { } { let g = f; } ~ 'f' is a function and must be called",
+                "struct S { x: i32, fn m(self) { } } { let g = S { x: 1 }.m; } ~ 'm' is a function and must be called",
                 "fn f() { } f = 1; ~ cannot assign to 'f' because it is a function",
                 "fn f(x: i32) { x = 1; } ~ cannot assign to 'x' because it is a parameter",
                 "fn f(x: vec) { } ~ unknown type 'vec'",

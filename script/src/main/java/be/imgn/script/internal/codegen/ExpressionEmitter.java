@@ -164,7 +164,9 @@ final class ExpressionEmitter {
             emit(argument);
         }
         context.markLine(call.span());
-        RuntimeReferences.invokeFunctionValue(code, context.descriptors().ofValueCall(call.functionType()));
+        var type = context.descriptors().ofValueCall(call.functionType());
+        context.linkage().recordValueCall(type);
+        RuntimeReferences.invokeFunctionValue(code, type);
     }
 
     /// Emits a call of a built-in: the receiver and arguments, left to right, then the helper or the inline code,

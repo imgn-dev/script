@@ -30,7 +30,8 @@ public final class SnippetClassEmitter {
         var linkage = new LinkageTable();
         var classBytes = ModuleClassEmitter.build(
                 CLASS_NAME, "a snippet", javaClasses, classBuilder -> emitClass(classBuilder, snippet, linkage));
-        return new EmittedModule(new GeneratedClass(CLASS_NAME, classBytes), linkage.requests());
+        return new EmittedModule(
+                new GeneratedClass(CLASS_NAME, classBytes), linkage.requests(), linkage.valueCallTypes());
     }
 
     private static void emitClass(ClassBuilder classBuilder, BoundSnippet snippet, LinkageTable linkage) {

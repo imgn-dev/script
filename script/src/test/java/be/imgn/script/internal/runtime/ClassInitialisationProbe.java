@@ -272,6 +272,20 @@ public final class ClassInitialisationProbe {
                 refilled.clear();
                 return refilled.length;
             }
+            // warm-up: function-constant
+            // warm-up: function-value-call
+            // warm-up: function-value-store
+            fn probeScale(x: f32, label: string, n: i32) -> vec2 { return vec2(x * f32(n), f32(label.length)); }
+            fn probeCount(n: i32) -> i32 { return n + 1; }
+            const probeScaler: fn(f32, string, i32) -> vec2 = probeScale;
+            var probeCounters: List<fn(i32) -> i32> = [probeCount];
+            var probeCurrent: fn(i32) -> i32 = probeCount;
+            fn functionPaths() -> f32 {
+                probeCounters.add(probeCurrent);
+                probeCurrent = probeCounters[0];
+                let scaled = probeScaler(0.5, "ab", probeCurrent(1));
+                return scaled.x + scaled.y + f32(probeCounters[1](2));
+            }
             export fn deep(depth: i32, path: i32) -> i32 {
                 if depth > 0 { return deep(depth - 1, path) + 1; }
                 if path == 1 {
@@ -378,6 +392,7 @@ public final class ClassInitialisationProbe {
                     print(looped > 0);
                     print(mapPaths());
                     print(collectionForms());
+                    print(functionPaths());
                 }
                 if path == 2 { print(holding(grid)); }
                 // warm-up: trap-in-for-var

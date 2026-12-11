@@ -78,6 +78,10 @@ class WarmUpCoverageTest {
             "collection-text",
             "host-array");
 
+    /// The paths of milestone 6 built so far (plan, "Warm-up"), marked as those of milestone 4 are.
+    private static final List<String> MILESTONE_6_PATHS =
+            List.of("function-value-call", "function-constant", "function-value-store");
+
     private static final String SOURCE_ROOT_PROPERTY = "script.source.root";
 
     @Test
@@ -113,7 +117,8 @@ class WarmUpCoverageTest {
         var warmUp = Files.readString(root.resolve(sourcePath("main", RuntimeWarmUp.class)));
         var probe = Files.readString(root.resolve(sourcePath("test", ClassInitialisationProbe.class)));
 
-        for (var path : Stream.concat(MILESTONE_4_PATHS.stream(), MILESTONE_5_PATHS.stream())
+        for (var path : Stream.of(MILESTONE_4_PATHS, MILESTONE_5_PATHS, MILESTONE_6_PATHS)
+                .flatMap(List::stream)
                 .toList()) {
             var marker = "(?m)^\\s*// warm-up: " + Pattern.quote(path) + "\\s*$";
             assertThat(warmUp).as("RuntimeWarmUp marks %s", path).containsPattern(marker);

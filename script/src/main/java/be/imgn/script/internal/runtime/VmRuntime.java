@@ -358,8 +358,13 @@ public final class VmRuntime {
     }
 
     /// Defines a compiled unit in a new class loader whose linkage table is `linkageTable`, then links the
-    /// slots of the functions the unit takes as values to their methods, before any of its code runs.
+    /// slots of the functions the unit takes as values to their methods, before any of its code runs. The shape
+    /// of each call through a function value it makes is pre-linked first, at the host's depth
+    /// ([HostCallShapes]).
     private ScriptClassLoader defineAndLink(CompilationResult compiled, List<Object> linkageTable) {
+        for (var type : compiled.valueCallTypes()) {
+            HostCallShapes.ensureValueCallLinked(type);
+        }
         var loader = unitDefiner.define(compiled, linkageTable);
         FunctionConstants.link(loader, compiled.moduleName(), compiled.linkage(), linkageTable);
         return loader;

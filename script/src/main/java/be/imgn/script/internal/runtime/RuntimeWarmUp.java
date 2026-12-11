@@ -401,6 +401,18 @@ final class RuntimeWarmUp {
             let texts: List<string?> = ["a\\\"\\n", null, "\\u{1}"];
             print(texts);
             print("${[Shown { n: 1 }]} ${keyed.length} ${[1: [true]]} ${string([vec2(1.0, 2.0)])} ${[0.5]}");
+            // warm-up: function-constant
+            // warm-up: function-value-call
+            // warm-up: function-value-store
+            fn warmTwice(x: i32) -> i32 { return x * 2; }
+            fn warmPoint(x: i32, label: string) -> vec2 { return vec2(f32(x), f32(label.length)); }
+            const warmPicked: fn(i32) -> i32 = warmTwice;
+            var warmFunctions: List<fn(i32) -> i32> = [warmTwice];
+            var warmCurrent: fn(i32) -> i32 = warmPicked;
+            warmFunctions.add(warmCurrent);
+            warmCurrent = warmFunctions[1];
+            let warmMade = warmPoint;
+            print(warmFunctions[0](3) + warmCurrent(1) + warmPicked(2) + i32(warmMade(4, "ab").y));
             """;
 
     /// A module that traps inside a `for var` loop, so that its cleanup handler and the host entry unwind the pin.

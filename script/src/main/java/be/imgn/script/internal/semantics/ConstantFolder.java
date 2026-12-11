@@ -12,20 +12,20 @@ import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/// Folds constant expressions of the bound tree to their values (design 3.2), with exactly the run-time semantics:
-/// wrapping `i32` arithmetic, IEEE `f32` arithmetic in Java `float`, and short-circuit `&&` and `||`, whose right
-/// operand is checked for constness but not evaluated when the left one decides.
+/// Folds constant expressions of the bound tree to their values (design 3.2), with exactly the run-time
+/// semantics: wrapping `i32` arithmetic, IEEE `f32` arithmetic in Java `float`, and short-circuit `&&` and
+/// `||`, whose right operand is checked for constness but not evaluated when the left one decides.
 ///
 /// A constant expression is made of literals (a use of a constant is bound as the literal of its value) and
-/// operators; from milestone 4 (design 1.8), also of constructions of structs whose values are constant expressions
-/// or `null` (for a nullable field), of variants of sum types whose values are constant expressions, and of field
-/// reads of constant structs; from milestone 6 (design 1.2 rule 5), also of named functions of the module, whose
-/// value is their [BoundExpression.FunctionConstant]. A struct or sum type value folds into a
-/// [BoundExpression.CompoundConstant], one value per scalar. Operators, methods and `==` on structs and sum types
-/// are not constant.
+/// operators; from milestone 4 (design 1.8), also of constructions of structs whose values are constant
+/// expressions or `null` (for a nullable field), of variants of sum types whose values are constant
+/// expressions, and of field reads of constant structs; from milestone 6 (design 1.2 rule 5), also of named
+/// functions of the module, whose value is their [BoundExpression.FunctionConstant]. A struct or sum type value
+/// folds into a [BoundExpression.CompoundConstant], one value per scalar. Operators, methods and `==` on
+/// structs and sum types are not constant.
 ///
-/// All string work, and every scalar of a struct value it builds or copies, is charged to one [FoldingBudget] per
-/// compilation, shared by every fold.
+/// All string work, and every scalar of a struct value it builds or copies, is charged to one [FoldingBudget]
+/// per compilation, shared by every fold.
 final class ConstantFolder {
 
     /// The scalar types a constant can have, and so a field read used as a value on its own.
@@ -71,8 +71,8 @@ final class ConstantFolder {
         return operations;
     }
 
-    /// Returns the node of a folded value, for a use of a constant at `span`: a literal, a struct value, an empty
-    /// collection, or a named function.
+    /// Returns the node of a folded value, for a use of a constant at `span`: a literal, a struct value, an
+    /// empty collection, or a named function.
     static BoundExpression expressionOf(Object value, SourceSpan span) {
         return switch (value) {
             case BoundExpression.CompoundConstant compound -> compound.at(span);
@@ -282,8 +282,8 @@ final class ConstantFolder {
         return value;
     }
 
-    /// Returns whether a constant can have the scalar type `type`: `i32`, `f32`, `bool`, `string`, or a function
-    /// type (milestone 6 design 1.2 rule 5), whose value is a named function of the module.
+    /// Returns whether a constant can have the scalar type `type`: `i32`, `f32`, `bool`, `string`, or a
+    /// function type (milestone 6 design 1.2 rule 5), whose value is a named function of the module.
     private static boolean isScalarConstantType(Type type) {
         return SCALAR_CONSTANT_TYPES.contains(type) || type instanceof FunctionType;
     }

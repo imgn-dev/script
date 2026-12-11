@@ -170,8 +170,9 @@ class HostCallsTest {
         }
     }
 
-    /// An exported function whose signature holds a function type, as a parameter, as its result or in a struct,
-    /// is rejected by `vm.function` and `vm.call` (milestone 6 design 10.1): no Java type stands for it.
+    /// An exported function whose signature holds a function type, as a parameter, as its result or in a
+    /// struct, is rejected by `vm.function` and `vm.call` (milestone 6 design 10.1): no Java type stands for
+    /// it.
     @Test
     void aFunctionWhoseSignatureHoldsAFunctionTypeCannotBeCalledFromTheHost() {
         load("""

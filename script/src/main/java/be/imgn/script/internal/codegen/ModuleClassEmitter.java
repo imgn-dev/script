@@ -53,7 +53,8 @@ public final class ModuleClassEmitter {
                 "module '" + module.moduleName() + "'",
                 javaClasses,
                 classBuilder -> emitClass(classBuilder, module, linkage));
-        return new EmittedModule(new GeneratedClass(className, classBytes), linkage.requests());
+        return new EmittedModule(
+                new GeneratedClass(className, classBytes), linkage.requests(), linkage.valueCallTypes());
     }
 
     /// Builds the class `className` of a unit, which `unit` describes in messages, with `classBody`, for an engine
@@ -181,10 +182,13 @@ public final class ModuleClassEmitter {
     ///
     /// @param moduleClass the class
     /// @param linkage the VM objects its code uses, in the order of the indices its linkage constants hold
-    public record EmittedModule(GeneratedClass moduleClass, List<LinkageRequest> linkage) {
+    /// @param valueCallTypes the method types of its calls through function values (milestone 6 design 2.3)
+    public record EmittedModule(
+            GeneratedClass moduleClass, List<LinkageRequest> linkage, List<MethodTypeDesc> valueCallTypes) {
 
         public EmittedModule {
             linkage = List.copyOf(linkage);
+            valueCallTypes = List.copyOf(valueCallTypes);
         }
     }
 }

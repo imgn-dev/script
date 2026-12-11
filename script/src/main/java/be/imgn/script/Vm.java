@@ -287,39 +287,37 @@ public final class Vm {
         return hostArray;
     }
 
-    /// Returns an entry point into an exported function of an installed module: an instance of a host functional
-    /// interface whose method calls the function. Arguments and results are passed unboxed.
+    /// Returns an entry point into an exported function of an installed module: an instance of a host
+    /// functional interface whose method calls the function. Arguments and results are passed unboxed.
     ///
-    /// ```java
-    /// public interface Update { void update(float dt); }
-    /// Update update = vm.function("game", "update", Update.class);
-    /// update.update(0.016f); // calls `export fn update(dt: f32)` of the module `game`
+    /// ```java public interface Update { void update(float dt); } Update update = vm.function("game", "update",
+    /// Update.class); update.update(0.016f); // calls `export fn update(dt: f32)` of the module `game`
     /// ```
     ///
-    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take exactly
-    /// the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`, `String` for
-    /// `string` and `string?`, the class for the type of a Java class, nullable or not, the primary record for a
-    /// struct), and return the function's type, or `void` to discard the result. JDK interfaces fit where their
-    /// types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an interface of its own, since
-    /// the JDK has no `float` functional interfaces.
+    /// The interface follows the rules of [#defineFunction(String, Class, Object)]. Its method must take
+    /// exactly the function's parameter types (`int` for `i32`, `float` for `f32`, `boolean` for `bool`,
+    /// `String` for `string` and `string?`, the class for the type of a Java class, nullable or not, the
+    /// primary record for a struct), and return the function's type, or `void` to discard the result. JDK
+    /// interfaces fit where their types do (`IntBinaryOperator`, `BooleanSupplier`, `Runnable`); `f32` needs an
+    /// interface of its own, since the JDK has no `float` functional interfaces.
     ///
     /// A struct crosses as a record: its **primary record**, the record of
     /// [Engine.Builder#declareStruct(Class)], or for a built-in vector type or `quat` the first record
     /// [Engine.Builder#mapRecord(Class, String)] maps to it. The call reads every component of each record
     /// argument, then runs the function, then builds a new record of its result. The components are read inside
-    /// the call: an accessor of a record argument that throws makes the call trap
-    /// ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared, before any of its statements runs.
-    /// A function whose signature has a sum type, an `Option`, a `Result`, a collection, a function type, a struct
-    /// the module declares, or a struct without a record cannot be called from the host.
+    /// the call: an accessor of a record argument that throws makes the call trap ([TrapKind#JAVA_EXCEPTION])
+    /// at the line where the function is declared, before any of its statements runs. A function whose
+    /// signature has a sum type, an `Option`, a `Result`, a collection, a function type, a struct the module
+    /// declares, or a struct without a record cannot be called from the host.
     ///
     /// An argument passed as `null` for a parameter of a type that is not nullable, such as `string`, throws a
     /// [NullPointerException] naming the parameter, before the call enters script code.
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
-    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. Its first call may
-    /// make the JVM generate classes for its method type at the depth of that call; so, as for loading a module, a
-    /// host function should not create an entry point, nor call a new one for the first time, deep in a script's
-    /// recursion.
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. The entry point stays valid for the life of the VM. Its first call
+    /// may make the JVM generate classes for its method type at the depth of that call; so, as for loading a
+    /// module, a host function should not create an entry point, nor call a new one for the first time, deep in
+    /// a script's recursion.
     ///
     /// @param <F> the interface's type
     /// @param moduleName the name of the installed module
@@ -327,13 +325,13 @@ public final class Vm {
     /// @param functionalInterface the host interface
     /// @return an implementation of `functionalInterface` that calls the function
     /// @throws NullPointerException if an argument is `null`
-    /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a host
-    ///     interface, no module of that name is installed (a module whose top-level statements are running is not
-    ///     installed yet), the module exports no function of that name, the function's signature has a type
-    ///     the host cannot pass or receive (a sum type, an `Option`, a `Result`, a collection, a function type,
-    ///     or a struct without a primary record), or the interface's method does not match the function's
-    ///     signature, such as a record that is not the primary record of its struct; the message then shows both
-    /// @since 0.1.0
+    /// @throws IllegalArgumentException if `functionName` is not an identifier, `functionalInterface` is not a
+    ///     host interface, no module of that name is installed (a module whose top-level statements are running
+    ///     is not installed yet), the module exports no function of that name, the function's signature has a
+    ///     type the host cannot pass or receive (a sum type, an `Option`, a `Result`, a collection, a function
+    ///     type, or a struct without a primary record), or the interface's method does not match the function's
+    ///     signature, such as a record that is not the primary record of its struct; the message then shows
+    ///     both @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
         requireNonNull(moduleName, "moduleName");
         requireNonNull(functionName, "functionName");
@@ -345,22 +343,21 @@ public final class Vm {
     /// Calls an exported function of an installed module with boxed arguments: the convenient form of
     /// [#function(String, String, Class)] for occasional calls.
     ///
-    /// ```java
-    /// var total = (Integer) vm.call("game", "add", 2, 3); // calls `export fn add(a: i32, b: i32) -> i32`
+    /// ```java var total = (Integer) vm.call("game", "add", 2, 3); // calls `export fn add(a: i32, b: i32) ->
+    /// i32`
     /// ```
     ///
     /// A trap in the call is thrown as a [ScriptTrap], and a stack overflow becomes a
-    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for
-    /// [#function(String, String, Class)]: the components of a record argument are read inside the call, so an
-    /// accessor that throws makes the call trap ([TrapKind#JAVA_EXCEPTION]) at the line where the function is
-    /// declared.
+    /// [TrapKind#CALL_DEPTH_EXCEEDED] trap. A struct crosses as its primary record, as for [#function(String,
+    /// String, Class)]: the components of a record argument are read inside the call, so an accessor that
+    /// throws makes the call trap ([TrapKind#JAVA_EXCEPTION]) at the line where the function is declared.
     ///
     /// @param moduleName the name of the installed module
     /// @param functionName the name of the exported function
     /// @param arguments the arguments, one per parameter, boxed: an `Integer` for `i32`, a `Float` for `f32`, a
-    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java class,
-    ///     an instance of the primary record for a struct; `null` only for a parameter of a nullable type, such
-    ///     as `string?`
+    ///     `Boolean` for `bool`, a `String` for `string`, an instance of the class for the type of a Java
+    ///     class, an instance of the primary record for a struct; `null` only for a parameter of a nullable
+    ///     type, such as `string?`
     /// @return the result, boxed the same way (an object as it is, a new record for a struct), or `null` for a
     ///     function without a return type or a `null` result of a nullable type
     /// @throws NullPointerException if `moduleName`, `functionName` or `arguments` is `null`, or an element of
@@ -372,8 +369,7 @@ public final class Vm {
     ///     `arguments` has not one element per parameter, or an argument is not of its parameter's type: of the
     ///     exact class of a built-in type, an instance of a Java class, or of exactly the primary record of a
     ///     struct
-    /// @throws ScriptTrap if the call traps
-    /// @since 0.1.0
+    /// @throws ScriptTrap if the call traps @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
         requireNonNull(moduleName, "moduleName");
         requireNonNull(functionName, "functionName");

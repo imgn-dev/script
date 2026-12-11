@@ -422,10 +422,10 @@ public sealed interface BoundExpression {
 
     /// The folded value of a constant of a compound type (milestone 4 design 1.8): one value per scalar of its
     /// layout, in layout order, each an `Integer`, `Float`, `Boolean` or `String`, an [EmptyCollection] for a
-    /// collection field holding `[]` (milestone 5 design 1.2), a [FunctionConstant] for a function field (milestone
-    /// 6 design 1.2 rule 5), or `null` for a nullable field holding `null` and
-    /// for a reference slot a variant does not use. Each use of a struct or sum type constant is one, which
-    /// lowering turns into a literal per scalar, and the empty storage for an empty collection.
+    /// collection field holding `[]` (milestone 5 design 1.2), a [FunctionConstant] for a function field
+    /// (milestone 6 design 1.2 rule 5), or `null` for a nullable field holding `null` and for a reference slot
+    /// a variant does not use. Each use of a struct or sum type constant is one, which lowering turns into a
+    /// literal per scalar, and the empty storage for an empty collection.
     ///
     /// @param scalars the values, unmodifiable
     record CompoundConstant(Type type, List<@Nullable Object> scalars, SourceSpan span) implements Compound {

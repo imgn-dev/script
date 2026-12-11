@@ -671,12 +671,13 @@ public final class Parser {
         return new DiscardStatement(value, keyword.span().to(end));
     }
 
-    /// Parses a type (milestone 4 design 1.1): `()`, a function type (milestone 6 design 1.1), or a name
+    /// Parses a type (milestone 4 design 1.1): `()`, a function type (milestone 6 design 1.1), whose `fn` is
+    /// followed by `(`, so that a declaration after a broken header still starts a declaration, or a name
     /// with optional type arguments between `<` and `>`, optionally followed by `?`. Returns `null` after a
     /// syntax error. Type arguments and the parameters of function types nest at most as deeply as the nesting
     /// limit allows.
     private @Nullable TypeSyntax parseType() {
-        if (tokens.at(TokenKind.FN_KEYWORD)) {
+        if (tokens.at(TokenKind.FN_KEYWORD) && tokens.peek(1).kind() == TokenKind.LEFT_PARENTHESIS) {
             return parseFunctionType();
         }
         if (tokens.at(TokenKind.LEFT_PARENTHESIS)) {
@@ -719,8 +720,9 @@ public final class Parser {
     private @Nullable TypeSyntax parseFunctionType() {
         var keyword = tokens.advance();
         var parameters = new ArrayList<TypeSyntax>();
-        var opened = tokens.expect(TokenKind.LEFT_PARENTHESIS).kind() == TokenKind.LEFT_PARENTHESIS;
-        var closing = opened ? parseFunctionTypeParameters(parameters) : null;
+        // The caller saw `(` after `fn`.
+        tokens.advance();
+        var closing = parseFunctionTypeParameters(parameters);
         if (closing == null) {
             return null;
         }

@@ -149,7 +149,8 @@ public final class Compiler {
                     emitted.linkage(),
                     facts.dependencies(),
                     facts.exportedFunctions(),
-                    facts.layouts());
+                    facts.layouts(),
+                    emitted.valueCallTypes());
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with
             // this exception, and a script must get a diagnostic, never a JVM error.
