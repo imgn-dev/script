@@ -1,0 +1,418 @@
+package be.imgn.script.internal.save;
+
+import static java.util.Objects.requireNonNull;
+
+import be.imgn.script.internal.runtime.FunctionIdentity;
+import be.imgn.script.internal.semantics.ArrayType;
+import be.imgn.script.internal.semantics.BuiltinType;
+import be.imgn.script.internal.semantics.CompilingModule;
+import be.imgn.script.internal.semantics.FunctionType;
+import be.imgn.script.internal.semantics.JavaClassType;
+import be.imgn.script.internal.semantics.ListType;
+import be.imgn.script.internal.semantics.MapType;
+import be.imgn.script.internal.semantics.NullableType;
+import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.OptionType;
+import be.imgn.script.internal.semantics.ResultType;
+import be.imgn.script.internal.semantics.StructType;
+import be.imgn.script.internal.semantics.SubscriptionType;
+import be.imgn.script.internal.semantics.SumType;
+import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.syntax.VariantForm;
+import be.imgn.script.internal.vm.ModuleStateSchema;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/// The `SCHEMA` section of a save (milestone 7 design 4.4): every type, function, event, codec and enum class
+/// the data refers to, each numbered as the writer's walk first needs it.
+///
+/// - **Types** are numbered in pre-order (S13): a type gets its index when first needed, before its components,
+///   which follow in field, variant and parameter order. Each type appears once (FMT6): a named type once per
+///   qualified name, a structural type once per form, so two indices are equal exactly when the types are.
+/// - **Functions** are numbered when first needed, each after its enclosing functions, outermost first, so that
+///   the index of an entry's enclosing function is always below its own.
+/// - **Events** are numbered in the engine's declaration order (R2-m4); **codecs** and **enum classes** when
+///   first needed.
+final class SaveSchema {
+
+    private final FunctionDirectory functions;
+
+    private final List<Type> types = new ArrayList<>();
+
+    /// Each type's index, by its name outside every module, which tells types apart exactly. Looked up only.
+    private final Map<String, Integer> typeIndices = new HashMap<>();
+
+    /// Each type's index, by the type itself: a cache in front of [#typeIndices]. Looked up only.
+    private final Map<Type, Integer> knownTypes = new HashMap<>();
+
+    private final List<SavedFunction> functionEntries = new ArrayList<>();
+
+    /// Each function's index, by identity. Looked up only, never iterated.
+    private final Map<FunctionIdentity, Integer> functionIndices = new HashMap<>();
+
+    private final List<VmStateView.RegistryState> events = new ArrayList<>();
+
+    /// Each event's index, by path. Looked up only, never iterated.
+    private final Map<String, Integer> eventIndices = new HashMap<>();
+
+    private final List<String> codecNames = new ArrayList<>();
+
+    /// Each codec's index, by name. Looked up only, never iterated.
+    private final Map<String, Integer> codecIndices = new HashMap<>();
+
+    private final List<String> enumClasses = new ArrayList<>();
+
+    /// Each enum class's index, by script name. Looked up only, never iterated.
+    private final Map<String, Integer> enumIndices = new HashMap<>();
+
+    /// Whether the section is written: nothing may be numbered any more.
+    private boolean sealed;
+
+    SaveSchema(FunctionDirectory functions) {
+        this.functions = functions;
+    }
+
+    /// Returns the index of `type`, numbering it and the types it is made of first if it is new.
+    int typeIndex(Type type) {
+        var known = knownTypes.get(type);
+        if (known != null) {
+            return known;
+        }
+        var pending = new ArrayDeque<Type>();
+        pending.push(type);
+        while (!pending.isEmpty()) {
+            var next = pending.pop();
+            if (knownTypes.containsKey(next)) {
+                continue;
+            }
+            var name = CompilingModule.nameOutsideEveryModule(next);
+            var index = typeIndices.get(name);
+            if (index == null) {
+                requireOpen(next.displayName());
+                index = types.size();
+                types.add(next);
+                typeIndices.put(name, index);
+                var components = componentsOf(next);
+                for (var position = components.size() - 1; position >= 0; position--) {
+                    pending.push(components.get(position));
+                }
+            }
+            knownTypes.put(next, index);
+        }
+        return requireNonNull(knownTypes.get(type), "type index");
+    }
+
+    /// Returns the types `type` refers to by index, in the order its entry lists them.
+    private static List<Type> componentsOf(Type type) {
+        var components = new ArrayList<Type>();
+        switch (type) {
+            case StructType struct -> struct.symbol().fields().forEach(field -> components.add(field.type()));
+            case SumType sum -> {
+                for (var variant : sum.symbol().variants()) {
+                    variant.fields().forEach(field -> components.add(field.type()));
+                }
+            }
+            case OptionType(var valueType) -> components.add(valueType);
+            case ResultType(var valueType, var errorType) -> {
+                components.add(valueType);
+                components.add(errorType);
+            }
+            case ArrayType(var elementType) -> components.add(elementType);
+            case ListType(var elementType) -> components.add(elementType);
+            case MapType(var keyType, var valueType) -> {
+                components.add(keyType);
+                components.add(valueType);
+            }
+            case FunctionType function -> {
+                components.addAll(function.parameterTypes());
+                if (function.hasResult()) {
+                    components.add(function.resultType());
+                }
+            }
+            default -> {
+                // A scalar type, a Java type or Subscription: no component.
+            }
+        }
+        return components;
+    }
+
+    /// Returns the index of the function `identity`, which a holder of type `holderType` refers to, numbering
+    /// it, after its enclosing functions, if it is new; `retired` says whether its slot was retired.
+    ///
+    /// @throws IllegalStateException if no schema the VM knows defines it, or its type is not `holderType`
+    int functionIndex(FunctionIdentity identity, FunctionType holderType, boolean retired) {
+        var known = functionIndices.get(identity);
+        if (known == null) {
+            var chain = new ArrayDeque<FunctionIdentity>();
+            for (var enclosing = identity.enclosing(); enclosing != null; enclosing = enclosing.enclosing()) {
+                if (functionIndices.containsKey(enclosing)) {
+                    break;
+                }
+                chain.push(enclosing);
+            }
+            while (!chain.isEmpty()) {
+                addFunction(functions.describe(chain.pop(), null, retired));
+            }
+            known = addFunction(functions.describe(identity, holderType, retired));
+        }
+        if (typeIndex(functionEntries.get(known).type()) != typeIndex(holderType)) {
+            throw new IllegalStateException("cannot save: the function '" + identity.displayText() + "' is of type "
+                    + functionEntries.get(known).type().displayName() + ", but its holder is of type "
+                    + holderType.displayName());
+        }
+        return known;
+    }
+
+    private int addFunction(SavedFunction function) {
+        requireOpen(function.identity().displayText());
+        var index = functionEntries.size();
+        functionEntries.add(function);
+        functionIndices.put(function.identity(), index);
+        typeIndex(function.type());
+        for (var capture : function.captures()) {
+            typeIndex(capture.type());
+        }
+        return index;
+    }
+
+    /// Numbers `used`, the registries of the events the data refers to, in the engine's declaration order.
+    void numberEvents(List<VmStateView.RegistryState> used) {
+        for (var registry : used) {
+            eventIndices.put(registry.path(), events.size());
+            events.add(registry);
+            for (var parameterType : registry.parameterTypes()) {
+                typeIndex(parameterType);
+            }
+        }
+    }
+
+    /// Returns the index of the event `path`, numbered by [#numberEvents(List)].
+    int eventIndex(String path) {
+        var index = eventIndices.get(path);
+        if (index == null) {
+            throw new IllegalStateException("cannot save: the event '" + path + "' is not in the schema");
+        }
+        return index;
+    }
+
+    /// Returns the index of the codec `name`, numbering it if it is new.
+    int codecIndex(String name) {
+        return indexOf(name, codecNames, codecIndices);
+    }
+
+    /// Returns the index of the enum class whose script name is `scriptName`, numbering it if it is new.
+    int enumClassIndex(String scriptName) {
+        return indexOf(scriptName, enumClasses, enumIndices);
+    }
+
+    private int indexOf(String name, List<String> names, Map<String, Integer> indices) {
+        var index = indices.get(name);
+        if (index == null) {
+            requireOpen(name);
+            index = names.size();
+            names.add(name);
+            indices.put(name, index);
+        }
+        return index;
+    }
+
+    /// Writes the section's content: the types, the functions, the events, the codecs and the enum classes,
+    /// each a count followed by its entries in index order.
+    void write(SaveOutput output) {
+        output.writeCount(types.size());
+        for (var type : types) {
+            writeType(output, type);
+        }
+        output.writeCount(functionEntries.size());
+        for (var function : functionEntries) {
+            writeFunction(output, function);
+        }
+        output.writeCount(events.size());
+        for (var event : events) {
+            output.writeString(event.path());
+            output.writeCount(event.parameterTypes().size());
+            for (var parameterType : event.parameterTypes()) {
+                output.writeCount(typeIndex(parameterType));
+            }
+        }
+        writeNames(output, codecNames);
+        writeNames(output, enumClasses);
+    }
+
+    private static void writeNames(SaveOutput output, List<String> names) {
+        output.writeCount(names.size());
+        for (var name : names) {
+            output.writeString(name);
+        }
+    }
+
+    private void writeType(SaveOutput output, Type type) {
+        switch (type) {
+            case BuiltinType.I32 -> output.writeByte(SaveFormat.TYPE_I32);
+            case BuiltinType.F32 -> output.writeByte(SaveFormat.TYPE_F32);
+            case BuiltinType.BOOL -> output.writeByte(SaveFormat.TYPE_BOOL);
+            case BuiltinType.STRING -> output.writeByte(SaveFormat.TYPE_STRING);
+            case JavaClassType _, OpaqueType _, NullableType _ -> writeReferenceType(output, type);
+            case StructType struct -> writeStruct(output, struct);
+            case SumType sum -> writeSum(output, sum);
+            case SubscriptionType _ -> output.writeByte(SaveFormat.TYPE_SUBSCRIPTION);
+            case FunctionType function -> writeFunctionType(output, function);
+            default -> writeGenericType(output, type);
+        }
+    }
+
+    /// Writes `string?`, a declared Java class or an opaque one, nullable or not.
+    private static void writeReferenceType(SaveOutput output, Type type) {
+        var nullable = type instanceof NullableType;
+        switch (NullableType.nonNullBase(type)) {
+            case BuiltinType.STRING -> output.writeByte(SaveFormat.TYPE_NULLABLE_STRING);
+            case JavaClassType(var declaredClass) -> {
+                output.writeByte(SaveFormat.TYPE_DECLARED_CLASS);
+                output.writeString(declaredClass.scriptName());
+                output.writeBoolean(nullable);
+            }
+            case OpaqueType(var javaClass) -> {
+                output.writeByte(SaveFormat.TYPE_OPAQUE_CLASS);
+                output.writeString(javaClass.getName());
+                output.writeBoolean(nullable);
+            }
+            default -> throw noEntryFor(type);
+        }
+    }
+
+    private void writeStruct(SaveOutput output, StructType struct) {
+        output.writeByte(SaveFormat.TYPE_STRUCT);
+        output.writeString(CompilingModule.nameOutsideEveryModule(struct));
+        var fields = struct.symbol().fields();
+        output.writeCount(fields.size());
+        for (var field : fields) {
+            output.writeString(field.name());
+            output.writeCount(typeIndex(field.type()));
+        }
+    }
+
+    private void writeSum(SaveOutput output, SumType sum) {
+        output.writeByte(SaveFormat.TYPE_SUM);
+        output.writeString(CompilingModule.nameOutsideEveryModule(sum));
+        var variants = sum.symbol().variants();
+        output.writeCount(variants.size());
+        for (var variant : variants) {
+            output.writeString(variant.name());
+            var form = variant.form();
+            output.writeByte(formOf(form));
+            if (form == VariantForm.UNIT) {
+                continue;
+            }
+            output.writeCount(variant.fields().size());
+            for (var field : variant.fields()) {
+                if (form == VariantForm.NAMED) {
+                    output.writeString(field.name());
+                }
+                output.writeCount(typeIndex(field.type()));
+            }
+        }
+    }
+
+    private static int formOf(VariantForm form) {
+        return switch (form) {
+            case UNIT -> SaveFormat.VARIANT_UNIT;
+            case POSITIONAL -> SaveFormat.VARIANT_POSITIONAL;
+            case NAMED -> SaveFormat.VARIANT_NAMED;
+        };
+    }
+
+    private void writeFunctionType(SaveOutput output, FunctionType function) {
+        output.writeByte(SaveFormat.TYPE_FUNCTION);
+        output.writeCount(function.parameterTypes().size());
+        for (var parameterType : function.parameterTypes()) {
+            output.writeCount(typeIndex(parameterType));
+        }
+        output.writeBoolean(function.hasResult());
+        if (function.hasResult()) {
+            output.writeCount(typeIndex(function.resultType()));
+        }
+    }
+
+    /// Writes `Option`, `Result`, `Array`, `List` or `Map`: its kind, then its components' indices.
+    private void writeGenericType(SaveOutput output, Type type) {
+        var kind = switch (type) {
+            case OptionType _ -> SaveFormat.TYPE_OPTION;
+            case ResultType _ -> SaveFormat.TYPE_RESULT;
+            case ArrayType _ -> SaveFormat.TYPE_ARRAY;
+            case ListType _ -> SaveFormat.TYPE_LIST;
+            case MapType _ -> SaveFormat.TYPE_MAP;
+            default -> throw noEntryFor(type);
+        };
+        output.writeByte(kind);
+        for (var component : componentsOf(type)) {
+            output.writeCount(typeIndex(component));
+        }
+    }
+
+    private static IllegalStateException noEntryFor(Type type) {
+        return new IllegalStateException("cannot save: a value of type " + type.displayName() + " in VM state");
+    }
+
+    private void writeFunction(SaveOutput output, SavedFunction function) {
+        var identity = function.identity();
+        output.writeByte(kindOf(identity.kind()));
+        output.writeString(identity.module());
+        output.writeString(identity.name());
+        var enclosing = identity.enclosing();
+        output.writeCount(enclosing == null ? 0 : enclosingIndex(enclosing) + 1);
+        output.writeCount(identity.ordinal());
+        output.writeLong(identity.fingerprint());
+        output.writeCount(typeIndex(function.type()));
+        if (identity.kind() == FunctionIdentity.Kind.LAMBDA) {
+            writeCaptures(output, function.captures());
+        } else if (identity.kind() == FunctionIdentity.Kind.HANDLER) {
+            output.writeLong(function.bodyFingerprint());
+        }
+    }
+
+    private int enclosingIndex(FunctionIdentity enclosing) {
+        var index = functionIndices.get(enclosing);
+        if (index == null) {
+            throw new IllegalStateException(
+                    "cannot save: the enclosing function '" + enclosing.displayText() + "' is not in the schema");
+        }
+        return index;
+    }
+
+    private void writeCaptures(SaveOutput output, List<ModuleStateSchema.Capture> captures) {
+        output.writeCount(captures.size());
+        for (var capture : captures) {
+            output.writeString(capture.name());
+            output.writeCount(typeIndex(capture.type()));
+        }
+    }
+
+    private static int kindOf(FunctionIdentity.Kind kind) {
+        return switch (kind) {
+            case FUNCTION -> SaveFormat.FUNCTION_NAMED;
+            case HANDLER -> SaveFormat.FUNCTION_HANDLER;
+            case LAMBDA -> SaveFormat.FUNCTION_LAMBDA;
+            case GLOBAL_PATH -> SaveFormat.FUNCTION_GLOBAL_PATH;
+        };
+    }
+
+    /// Returns the function of index `index`.
+    SavedFunction function(int index) {
+        return functionEntries.get(index);
+    }
+
+    /// Marks the section written: numbering anything new from now on is a bug of the writer, whose second pass
+    /// must meet only what its first pass numbered.
+    void seal() {
+        sealed = true;
+    }
+
+    private void requireOpen(String what) {
+        if (sealed) {
+            throw new IllegalStateException("cannot save: '" + what + "' was not met by the walk");
+        }
+    }
+}

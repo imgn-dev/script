@@ -88,6 +88,23 @@ public final class DeclarableClasses {
         }
     }
 
+    /// Returns why no codec may be registered for `type` (milestone 7 design 8.1, K1): it is a primitive type,
+    /// [String], a boxed primitive class or a forbidden type, whose values are no Java objects of VM state or
+    /// must not be built from a save; `null` if one may.
+    public static @Nullable String whyNoCodec(Class<?> type) {
+        String reason = null;
+        if (type.isPrimitive()) {
+            reason = "it is a primitive type";
+        } else if (type == String.class) {
+            reason = "it is the script type 'string'";
+        } else if (BOXED_CLASSES.contains(type)) {
+            reason = "it is a boxed primitive class";
+        } else if (ForbiddenTypes.isForbidden(type)) {
+            reason = "it leads to reflection, class loading or method handles";
+        }
+        return reason;
+    }
+
     private static @Nullable String whyNotNamable(Class<?> type) {
         String reason = null;
         if (type.isPrimitive()) {

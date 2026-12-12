@@ -7,13 +7,13 @@ import java.util.List;
 
 /// The supertypes of a Java class in the order in which the class model looks for the nearest declared one
 /// (milestone 3 design 2.4): the superclass chain, nearest first, then the interfaces breadth first.
-final class Supertypes {
+public final class Supertypes {
 
     private Supertypes() {}
 
     /// Returns every supertype of `type`, without `type` itself: [#superclassChain(Class)], then
     /// [#interfacesBreadthFirst(Class)].
-    static List<Class<?>> of(Class<?> type) {
+    public static List<Class<?>> of(Class<?> type) {
         var supertypes = new ArrayList<Class<?>>(superclassChain(type));
         supertypes.addAll(interfacesBreadthFirst(type));
         return supertypes;

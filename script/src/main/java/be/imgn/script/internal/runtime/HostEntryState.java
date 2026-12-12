@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /// The state of one VM that its host entries ([HostEntry]) keep consistent (milestone 4 design 7.4, milestone 5
-/// design 8.6): its return registers, its pin stack, whether its counts are dirty, and how deeply host entries are
-/// nested on its thread.
+/// design 8.6): its return registers, its pin stack, whether its counts are dirty, how deeply host entries are
+/// nested on its thread, and whether a save is using the VM (milestone 7 design 3.2).
 ///
 /// A throwable leaving a host entry may have crossed script frames without running their cleanup, leaving counts too
 /// high (design 2.3, R8): the entry marks the counts **dirty**, and the next outermost entry recounts them from the
@@ -22,6 +22,9 @@ final class HostEntryState {
     private final Supplier<List<VmCounts.Root>> roots;
     private boolean countsDirty;
     private int nesting;
+
+    /// Whether the VM is being saved (milestone 7 design 3.2, SP3): every use of the VM is refused meanwhile.
+    private boolean exclusive;
 
     /// Creates the state of a VM whose return registers are `registers`, whose pin stack is `pinStack`, and whose
     /// counted references outside storages `roots` lists when a recount asks.
@@ -53,12 +56,47 @@ final class HostEntryState {
     /// entry. Returns the depth of the pin stack, to which the entry unwinds if a throwable leaves it. The entry is
     /// counted last, so that a recount that fails leaves nothing to undo.
     int enter() {
+        requireUsable();
         if (nesting == 0 && countsDirty) {
             VmCounts.recount(roots.get());
             countsDirty = false;
         }
         nesting++;
         return pinStack.depth();
+    }
+
+    /// Checks that the VM may be used: that it is not being saved (milestone 7 design 3.2, SP3), when codecs
+    /// run, which may not call it.
+    ///
+    /// @throws IllegalStateException if it is
+    void requireUsable() {
+        if (exclusive) {
+            throw new IllegalStateException("the VM cannot be used while it is saved, restored or reloaded");
+        }
+    }
+
+    /// Checks that the VM is between calls (milestone 7 design 3.2, SP1): that no host entry runs on its thread
+    /// and it is not being saved.
+    ///
+    /// @throws IllegalStateException with `message` if it is not
+    void requireBetweenCalls(String message) {
+        if (nesting > 0 || exclusive) {
+            throw new IllegalStateException(message);
+        }
+    }
+
+    /// Recounts the counts if they are dirty, as the next outermost host entry would (milestone 5 design 2.3,
+    /// R8).
+    void recountIfDirty() {
+        if (countsDirty) {
+            VmCounts.recount(roots.get());
+            countsDirty = false;
+        }
+    }
+
+    /// Marks the VM in use by a save, or no longer, `inUse` saying which: while it is, every use is refused.
+    void setExclusive(boolean inUse) {
+        exclusive = inUse;
     }
 
     /// Leaves a host entry, however it ends.

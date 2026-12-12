@@ -1,0 +1,161 @@
+package be.imgn.script.internal.save;
+
+/// The constants of the save format, version 1 (milestone 7 design 4): its magic, its version, the kinds of its
+/// sections, of its types, of its function identities, of its objects and of its Java table entries, and the
+/// flags of its references.
+public final class SaveFormat {
+
+    /// The version of the format this writer writes (FMT9).
+    public static final int VERSION = 1;
+
+    /// The section of types, functions, events, codecs and enum classes the data refers to.
+    public static final int SECTION_SCHEMA = 1;
+
+    /// The section of the installed modules and their variables.
+    public static final int SECTION_MODULES = 2;
+
+    /// The section of the writable host variables.
+    public static final int SECTION_HOST = 3;
+
+    /// The section of the Java object table.
+    public static final int SECTION_JAVA = 4;
+
+    /// The section of the counted objects and subscriptions, in post-order.
+    public static final int SECTION_OBJECTS = 5;
+
+    /// The section of the values of the roots and of the registry lists.
+    public static final int SECTION_ROOTS = 6;
+
+    /// The section of the random generator's state.
+    public static final int SECTION_GENERATOR = 7;
+
+    /// The section of the host arrays the engine opted into saves.
+    public static final int SECTION_HOST_ARRAYS = 8;
+
+    /// The section reserved for coroutines: a count of 0 in version 1.
+    public static final int SECTION_COROUTINES = 9;
+
+    /// The type `i32`.
+    public static final int TYPE_I32 = 0;
+
+    /// The type `f32`.
+    public static final int TYPE_F32 = 1;
+
+    /// The type `bool`.
+    public static final int TYPE_BOOL = 2;
+
+    /// The type `string`.
+    public static final int TYPE_STRING = 3;
+
+    /// The type `string?`.
+    public static final int TYPE_NULLABLE_STRING = 4;
+
+    /// A declared Java class: its script name, then a nullable byte.
+    public static final int TYPE_DECLARED_CLASS = 5;
+
+    /// An opaque Java class: its binary name, then a nullable byte.
+    public static final int TYPE_OPAQUE_CLASS = 6;
+
+    /// A struct: its qualified name and its fields.
+    public static final int TYPE_STRUCT = 7;
+
+    /// A sum type: its qualified name and its variants.
+    public static final int TYPE_SUM = 8;
+
+    /// `Option` of a type.
+    public static final int TYPE_OPTION = 9;
+
+    /// `Result` of two types.
+    public static final int TYPE_RESULT = 10;
+
+    /// `Array` of a type.
+    public static final int TYPE_ARRAY = 11;
+
+    /// `List` of a type.
+    public static final int TYPE_LIST = 12;
+
+    /// `Map` of a key type and a value type.
+    public static final int TYPE_MAP = 13;
+
+    /// A function type: its parameter types and its result type, if it has one.
+    public static final int TYPE_FUNCTION = 14;
+
+    /// `Subscription`.
+    public static final int TYPE_SUBSCRIPTION = 15;
+
+    /// A variant without fields.
+    public static final int VARIANT_UNIT = 0;
+
+    /// A variant with positional fields, `0`, `1`, ...
+    public static final int VARIANT_POSITIONAL = 1;
+
+    /// A variant with named fields.
+    public static final int VARIANT_NAMED = 2;
+
+    /// A named function, method or operator, or the module initialiser.
+    public static final int FUNCTION_NAMED = 0;
+
+    /// A declared event handler.
+    public static final int FUNCTION_HANDLER = 1;
+
+    /// A lambda.
+    public static final int FUNCTION_LAMBDA = 2;
+
+    /// A function taken through a published global path.
+    public static final int FUNCTION_GLOBAL_PATH = 3;
+
+    /// An array or a list.
+    public static final int OBJECT_LIST = 0;
+
+    /// A map.
+    public static final int OBJECT_MAP = 1;
+
+    /// A function value with its captures.
+    public static final int OBJECT_FUNCTION = 2;
+
+    /// A subscription.
+    public static final int OBJECT_SUBSCRIPTION = 3;
+
+    /// A Java object written by its codec.
+    public static final int JAVA_CODEC = 0;
+
+    /// A constant of a declared enum class without a codec.
+    public static final int JAVA_ENUM = 1;
+
+    /// A function value reference to an object.
+    public static final int REFERENCE_OBJECT = 0;
+
+    /// A function value reference to the installation constant of a function.
+    public static final int REFERENCE_CONSTANT = 1;
+
+    /// A function value reference to an unavailable value of a function.
+    public static final int REFERENCE_UNAVAILABLE = 2;
+
+    /// The number of low bits of a function value reference that hold its flag.
+    public static final int REFERENCE_FLAG_BITS = 2;
+
+    /// The low bit of a string header: 1 for a new string, 0 for a back-reference or `null`.
+    public static final int STRING_NEW = 1;
+
+    /// The second bit of a new string's header: 1 for UTF-16LE units, 0 for Latin-1 bytes.
+    public static final int STRING_UTF16 = 2;
+
+    /// The number of low bits of a new string's header before its length.
+    public static final int STRING_LENGTH_SHIFT = 2;
+
+    /// The header of a `null` string.
+    public static final int STRING_NULL = 0;
+
+    /// The most UTF-16 units a string may have, so that its header fits a varint of 32 bits.
+    public static final long MAXIMUM_STRING_UNITS = (1L << (Integer.SIZE - STRING_LENGTH_SHIFT)) - 1;
+
+    /// The magic every save starts with: `0x89`, `SCR`, CR LF, SUB, LF (FMT2).
+    private static final byte[] MAGIC = {(byte) 0x89, 'S', 'C', 'R', '\r', '\n', 0x1A, '\n'};
+
+    private SaveFormat() {}
+
+    /// Returns a copy of the magic.
+    public static byte[] magic() {
+        return MAGIC.clone();
+    }
+}

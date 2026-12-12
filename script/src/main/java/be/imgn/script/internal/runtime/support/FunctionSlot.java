@@ -47,6 +47,9 @@ public final class FunctionSlot {
     /// function or capture-free lambda to Java again gives the same object.
     private @Nullable Object cachedProxy;
 
+    /// Whether the slot was retired: its target traps with `function unavailable`.
+    private boolean retired;
+
     /// Creates the slot of the function `identity`, whose values have captures of `layout` and whose calls
     /// invoke `target`.
     ///
@@ -150,6 +153,12 @@ public final class FunctionSlot {
         return value;
     }
 
+    /// Returns whether the slot was retired ([#retire(String)]): its values are unavailable (milestone 7 design
+    /// 4.2). For the runtime.
+    public boolean isRetired() {
+        return retired;
+    }
+
     /// Returns whether `value` is the installation's immortal value of this slot, the one constant of a function
     /// without captures (F3).
     boolean isInstallationConstant(FunctionValue value) {
@@ -186,6 +195,7 @@ public final class FunctionSlot {
     /// @throws IllegalStateException if the slot is not linked
     public void retire(String moduleName) {
         target = createUnavailableTarget(target().type(), moduleName);
+        retired = true;
     }
 
     /// Returns whether this is the poison slot of a popped scoped value.

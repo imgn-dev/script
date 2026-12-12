@@ -159,7 +159,7 @@ crc      = u32                              (CRC32C of every byte before it)
 | Java value            | a varint: the index + 1 in the Java table (0 for `null` where nullable)               |
 | collection            | a varint: 0 for the empty constant of the type (m19), `n` for object `n - 1`          |
 | function value        | a varint `(n << 2) | f`: `f` = 0 object `n`; 1 the installation constant of function `n`, only for a function that has one; 2 an unavailable value of function `n` (m23); 3 malformed |
-| `Subscription`        | a varint: object `n`                                                                  |
+| `Subscription`        | a varint: object `n` itself (never null; there is no empty constant)                  |
 
 Strings are written exactly, unpaired surrogates included, in the JDK's compact-string choice: Latin-1 when every unit
 is at most `0xFF`, UTF-16LE otherwise. Each distinct string is written once per file, at its first occurrence in file
@@ -219,10 +219,22 @@ index.
   the whole chain from a lambda to its named function.
 - **Events** each subscription refers to (path and parameter types); **codec names** and **enum classes** (script
   names) the Java table uses.
+- **Entries** (step 2, plan amendment 5). A type is its kind byte (4.4's order: 0 `i32`, 1 `f32`, 2 `bool`, 3 `string`,
+  4 `string?`, 5 a declared class, 6 an opaque class, 7 a struct, 8 a sum type, 9 `Option`, 10 `Result`, 11 `Array`,
+  12 `List`, 13 `Map`, 14 a function type, 15 `Subscription`), then: a class's name and a nullable byte; a struct's
+  qualified name, field count, and each field's name and type; a sum type's qualified name, variant count, and per
+  variant its name, its form byte (0 unit, 1 positional, 2 named) and, unless unit, its field count and each field's
+  name (named form only) and type; a function type's parameter count, parameter types, a result byte and the result
+  type if any; the components of the generic types. A function is its kind byte (0 named, 1 handler, 2 lambda, 3
+  published path), module, name, enclosing index + 1 (0 for none), ordinal, fingerprint (8 bytes), type, then a
+  lambda's captures (count, then name and type) or a handler's body fingerprint (8 bytes). **An enclosing function is
+  numbered before the functions it encloses**, outermost first, so an enclosing index is always smaller; the types a
+  function's entry needs are numbered with it. An event is its path, parameter count and parameter types.
 
 The `MODULES` section lists the installed modules in position order, each with its variables in declaration order
-(name, `let` or `var`, type index). The `HOST` section lists the writable host variables sorted by path (UTF-16 order,
-not definition order: D1), each with its type and a flag: value saved (script-value types) or binding (3.1).
+(name, a byte 1 for `var` and 0 for `let`, type index). The `HOST` section lists the writable host variables sorted by
+path (UTF-16 order, not definition order: D1), each with its type and a flag: value saved (script-value types) or
+binding (3.1).
 
 ### 4.5 Kinds of counted objects
 
@@ -284,8 +296,8 @@ table entries (K3).
 
 `GENERATOR` holds the PCG32 state as 8 bytes (design 5.14; `DeterministicRandom` gains `state()` and
 `restoreState(long)`, runtime code outside the allowlist). `HOST_ARRAYS` holds, for each host array the engine opted
-in (K8), **sorted by name** (S13): its name, its length, then each column by name (`position.x`) with its kind and its
-`length` entries.
+in (K8), **sorted by name** (S13): its name, its length, its column count, then each column by name (`position.x`) with
+its kind (the type kind of its scalars: 0, 1 or 2) and its `length` entries.
 
 ### 4.10 Canonical writer
 

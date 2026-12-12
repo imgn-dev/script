@@ -436,30 +436,33 @@ refinement 3 (`VmStateView`), 14. **Read:** `docs/design/05-01-engine-and-vm.md`
 
 **Tests.**
 
-- `internal.save.SaveWriterTest` *(proposal)*: exact bytes (hex) of a VM with no module, one `i32` variable, a string
-  repeated (back-reference), a `-0.0` and a NaN (canonical), a struct, a three-variant enum where only one variant is
-  selected (nothing written for the others), a fieldless engine struct (one 0 byte per value), a `List<i32>` shared by
-  two variables (one object, two references), a map with removed and re-inserted keys (live entries in insertion
-  order), a capturing lambda, a cancelled subscription shared by two handles, a declared enum constant, a codec value
-  written once for two holders, and two events declared `b` then `a` met only in registry lists (numbered `b`, `a`:
-  engine declaration order, R2-m4).
-- `SaveDeterminismTest` *(proposal)*: saving twice gives the same bytes; two VMs built by the same script give the same
-  bytes; the `x = [x, x]` 40-times case gives 41 objects; 31 nested two-variant enums in a `List` of 1,000 elements
-  save in linear time and size.
-- `SaveRefusalTest` *(proposal)*: W1 for a Java object without codec (message with path through a field, a variant
-  field, an element, a map value with its key text, a capture, a subscription's handler), a codec that throws (cause
+- `internal.save.SaveWriterTest`: exact bytes (hex) of a VM with no module, one `i32` variable, a string repeated
+  (back-reference), a `-0.0` and a NaN (canonical), a struct, a three-variant enum where only one variant is selected
+  (nothing written for the others), a fieldless engine struct (one 0 byte per value, as a field and as elements:
+  amendment 9), a `List<i32>` shared by two variables (one object, two references), a map with removed and
+  re-inserted keys (live entries in insertion order), a capturing lambda, a cancelled subscription shared by two
+  handles, a declared enum constant, a codec value written once for two holders, and two events declared `b` then
+  `a` met only in registry lists (numbered `b`, `a`: engine declaration order, R2-m4); as built also strings in both
+  encodings, host variables with an opted-in host array, and an unavailable value of a failed installation.
+- `SaveDeterminismTest`: saving twice gives the same bytes; two VMs built by the same script give the same bytes,
+  also when objects, strings and Java objects are created in another order and a map has holes; every value kind of
+  16.1 the writer meets saves alike from two VMs; 200 Java objects are numbered in walk order; the `x = [x, x]`
+  40-times case (as `Node` lists, amendment 9) gives 41 objects; 31 nested two-variant enums in a `List` of 1,000
+  elements save in linear time and size.
+- `SaveRefusalTest`: W1 for a Java object without codec (message with path through a field, a variant field,
+  an element, a map value with its key text, a capture, a subscription's handler), a codec that throws (cause
   kept), a Java proxy stored back; SP1 from a host function, a callback, a trap listener and a codec; SP3: a codec
   calling the VM; SP2: dirty counts recounted by save (the bytes equal those after an explicit recount), and a broken
   invariant (a pin left on the stack through a `RuntimeHooks` test hook) refused with its message.
-- `CodecRegistrationTest` *(proposal)*: K1's rejections (duplicate name, two codecs for a class, `String`, a record
-  mapped as a struct, a forbidden type), K4's choice (class, superclass, interface breadth first), `saveHostArray` of
-  an undeclared array.
+- `CodecRegistrationTest`: K1's rejections (duplicate name, two codecs for a class, `String`, a record mapped as a
+  struct, a forbidden type), K4's choice (class, superclass, interface breadth first), `saveHostArray` of an
+  undeclared array.
 
 **Deliberate break.** Number Java objects by iterating a `HashMap` instead of the walk order; report which test caught
 it (expected: `SaveDeterminismTest` or `SaveWriterTest`).
 
 **Done when** every value kind of 16.1 can be saved, the bytes are those of the design, and every refusal names its
-path.
+path. **As built:** amendments 4 to 9.
 
 ### Step 3 — The decoder and hostile input (about 3,800 lines)
 
@@ -1155,3 +1158,71 @@ amendment carried into the documents; the build time against the budget, reporte
    treated every public method but `seed` as a drawing method; it now excludes `state` and `restoreState` too, and
    still requires every drawing method in the golden table. `VmInvariants` now also requires each installation's empty
    storage to be an empty constant. `VmRuntimeTest.withLinkage` passes the schema through.
+
+### Step 2
+
+4. **The boundary as built** (refinement 3). `VmStateView` gives the writer the installed modules in position order
+   (name, `ModuleStateSchema`, a lookup of the root cells by cell name), the schema of each module's last failed
+   installation (for unavailable values, amendment 6), the writable host variables sorted by path (path, type, saved
+   flag, cells), the registries in event declaration order (path, parameter types, the snapshot in dispatch order),
+   the generator's state, the opted-in host arrays sorted by name (name, element type, columns, storage), `keyText`,
+   the codecs and the script names of declared enum classes. The between-calls state is not in the view:
+   `VmRuntime.save` checks it before it builds the view (SP1 through `HostEntryState.requireBetweenCalls`, SP2's empty
+   pin stack and arena, then the recount if the counts are dirty), and sets the flag beside `HostEntryState`'s
+   nesting while the writer runs. An empty constant is recognised by `Storage.isEmptyConstant()` on the storage itself.
+   The engine's codecs and opted-in host arrays reach the runtime as a `SaveConfiguration` in `EngineState`. The
+   writer is `SaveWriter` (two passes) over `SaveSchema`, `JavaTable`, `ObjectGraph` (post-order with an explicit
+   stack), `SequenceWalker` (FMT4 and FMT5 with a work list), `ObjectContents`, the sinks `ReferenceCollector` (walk)
+   and `ValueEncoder` (encode), and `SaveOutput`, whose sections share the file's one string table. Codecs run through
+   a method handle that returns the exception they throw, so no Java code catches `Exception`
+   (`CodecTable.GuardedWrite`). `internal.java.Supertypes` became public for K4.
+5. **Encodings the design left open** (design 4.4 to 4.9 updated). A type entry is its kind byte, then: for a declared
+   class its script name and a nullable byte, for an opaque class its binary name and a nullable byte; for a struct its
+   qualified name, its field count and each field's name and type; for a sum type its qualified name, its variant count
+   and per variant its name, its form byte (0 unit, 1 positional, 2 named) and, unless unit, its field count and per
+   field its name (named form only) and type; for a function type its parameter count, the parameter types, a result
+   byte and the result type if any; components of `Option`, `Result`, `Array`, `List` and `Map` in that order. A
+   function entry is kind, module, name, enclosing index + 1 (0 for none), ordinal, fingerprint (8 bytes), type, then
+   a lambda's captures (count, then name and type) or a handler's body fingerprint (8 bytes); named functions and the
+   module initialiser have the fingerprint 0 that step 1 gives them. **Enclosing functions are numbered first**,
+   outermost first, so an enclosing index is always smaller than the index of the function it encloses (step 3 can
+   check it). The types a function's entry needs are numbered with it, which may come before its holder's type. An
+   event entry is path, parameter count, parameter types. A module entry is name, variable count, and per variable its
+   name, a byte 1 for `var`, and its type; a host variable entry is path, type, saved byte. A `Subscription` leaf is
+   the object index itself (never null, no empty constant). A host array is name, length, column count, then per
+   column its name, its kind as a type kind (0 `i32`, 1 `f32`, 2 `bool`) and its entries.
+6. **Unavailable values** (m23). A function value whose slot a failed installation retired (`FunctionSlot.isRetired`,
+   set by `retire`) is written as `(n << 2) | 2`; its function entry comes from the schema of that module's last
+   failed installation, which `VmRuntime` keeps by module name. Open: a value retired by an earlier failed
+   installation of the same module, when a later one failed too, is described by the later schema if that defines its
+   identity, and refused with `cannot save: no installed module defines the function '<identity>' of module '<m>'`
+   otherwise; one identity also cannot carry both an unavailable value and a live one of a module installed again
+   under that name. Step 8, whose reloads retire slots too, decides how to keep every retired schema.
+7. **SP3's reach.** Every public method of `Vm` and of `VmRandom`, the reads and writes of `GlobalVariable`, `bind`,
+   `setLength` and `length` of `HostArray`, and every host entry (entry-point and callback proxies, snippet handles,
+   event raise proxies, through `HostEntryState.enter`) throw while a save runs; the descriptive accessors of the
+   handles (`name`, `type`, `isReadOnly`, `elementType`, `columns`) read no VM state and stay usable. `Vm.save` from
+   a codec gives SP1's message, as the exception table says. The SP2 messages are `cannot save: the pin stack is not
+   empty between calls: its depth is <n>` and `cannot save: the arena is not empty between calls: its top is <n>`.
+8. **K1 and K8 as built.** `declareCodec` checks the name with the module-name rule (an identifier, not a keyword),
+   refuses primitive types, `String`, boxed classes and forbidden types (`DeclarableClasses.whyNoCodec`) and a record
+   the builder declares or maps as a struct, at the call and again at `build()` for a later struct declaration;
+   `Object` and interfaces may have codecs. A second codec of one name or for one class is an
+   `IllegalStateException`, as is opting a host array in twice; `saveHostArray` checks the path at the call and that
+   the engine declares the array at `build()` (`IllegalArgumentException`). W2's map-key text is `VmCounts.keyText`'s,
+   cut to 40 UTF-16 units and `…`; a saved host variable's path is `global <path>`; a subscription only its registry
+   holds is `events.<path>[<i>]`, `i` counting the event's active subscriptions, and its handler `.handler`.
+9. **Tests as built.** The fieldless-struct case writes the struct as a field and as list elements: a module variable
+   of a fieldless engine struct (`var m = Marker {};`) does not compile (a lowering bug of an earlier milestone:
+   `RegisterTransfers.returnOf` reads the first scalar of a value that has none and throws `NoSuchElementException`),
+   which this step leaves alone and reports. The `x = [x, x]` case is `struct Node { kids: List<Node> }` with
+   `x = [Node { kids: x }, Node { kids: x }]` 40 times, since the design's form does not type-check (M6 amendment 55).
+   The 31 nested enums have both variants hold the next enum, so the type has 2^31 logical leaves, and the test checks
+   that 1,000 more values add exactly 35,000 bytes (31 tags and an `i32` each). `SaveFixtures` (in `be.imgn.script`,
+   where script class loaders reach host types) holds the fixtures. The deliberate break (Java objects renumbered by
+   iterating a `HashMap` before the table is written) was caught by `SaveDeterminismTest`
+   (`javaObjectsAreNumberedInWalkOrder`, `twoVmsBuiltByTheSameScriptGiveTheSameBytes`) and by `CodecRegistrationTest`
+   (the order in which codecs run); `SaveWriterTest` has one Java object per save and did not catch it. The four
+   classes add 50 tests and about 0.9 s of class time (`SaveWriterTest` 0.3 s, `SaveDeterminismTest` 0.5 s,
+   `SaveRefusalTest` 0.1 s, `CodecRegistrationTest` under 0.1 s), outside the shares of the budget table; the full
+   build stays at about 80 s.

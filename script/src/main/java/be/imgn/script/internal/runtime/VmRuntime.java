@@ -17,11 +17,13 @@ import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.ReturnRegisters;
 import be.imgn.script.internal.runtime.support.VmServices;
+import be.imgn.script.internal.save.SaveWriter;
 import be.imgn.script.internal.vm.Cells;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.EngineState;
 import be.imgn.script.internal.vm.GlobalEntry;
 import be.imgn.script.internal.vm.GlobalState;
+import be.imgn.script.internal.vm.ModuleStateSchema;
 import be.imgn.script.internal.vm.Signature.FunctionSignature;
 import be.imgn.script.internal.vm.Signature.VariableSignature;
 import java.lang.invoke.MethodHandle;
@@ -78,6 +80,11 @@ public final class VmRuntime {
     /// The VM's installation constant of each published function's path a unit took as a value, by path
     /// (milestone 6 design 2.1). Looked up only, never iterated.
     private final Map<String, FunctionValue> pathValues = new HashMap<>();
+
+    /// The state schema of the last installation of each module that failed and retired its function slots
+    /// (milestone 6 design 2.5), whose values VM state may still hold as unavailable values, which a save names
+    /// by their functions (milestone 7 design 4.2). Looked up only, never iterated.
+    private final Map<String, ModuleStateSchema> retiredSchemas = new HashMap<>();
 
     public VmRuntime(EngineState engineState, PrintSink printSink) {
         this(
@@ -252,6 +259,7 @@ public final class VmRuntime {
                 events.cancelInstallation(
                         installation, FunctionConstants.slotsOf(moduleName, compiled.linkage(), linkageTable));
                 FunctionConstants.retire(moduleName, compiled.linkage(), linkageTable);
+                retiredSchemas.put(moduleName, schema);
                 releaseCells(module.rootCells());
                 globals.removeDependant(moduleName, dependencies);
                 globals.releasePublications(moduleName);
@@ -296,6 +304,39 @@ public final class VmRuntime {
             }
             cell.set(null);
         }
+    }
+
+    /// Returns the save of the VM's state (milestone 7 design 3 to 5), which it takes between calls only (SP1):
+    /// the pin stack and the arena are empty then (SP2), and the counts are recounted first if they are dirty,
+    /// as the next host entry would. While the codecs run, every use of the VM is refused (SP3).
+    ///
+    /// @throws IllegalStateException if a host entry runs or the VM is being saved, if the pin stack or the
+    ///     arena holds an entry (a runtime bug), if a Java object has no codec or a codec throws (W1)
+    public byte[] save() {
+        entryState.requireBetweenCalls("a VM can be saved only between calls into it");
+        var pinStack = entryState.pinStack();
+        if (pinStack.depth() != 0) {
+            throw new IllegalStateException(
+                    "cannot save: the pin stack is not empty between calls: its depth is " + pinStack.depth());
+        }
+        if (pinStack.arenaTop() != 0) {
+            throw new IllegalStateException(
+                    "cannot save: the arena is not empty between calls: its top is " + pinStack.arenaTop());
+        }
+        entryState.recountIfDirty();
+        entryState.setExclusive(true);
+        try {
+            return SaveWriter.write(new VmSaveView(this, modulesByName, retiredSchemas));
+        } finally {
+            entryState.setExclusive(false);
+        }
+    }
+
+    /// Checks that the VM may be used: that it is not being saved (milestone 7 design 3.2, SP3).
+    ///
+    /// @throws IllegalStateException if it is
+    public void requireUsable() {
+        entryState.requireUsable();
     }
 
     /// Returns an instance of the host interface `functionalInterface` whose method calls the exported function

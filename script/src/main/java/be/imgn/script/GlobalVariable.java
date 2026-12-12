@@ -3,6 +3,7 @@ package be.imgn.script;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.runtime.HostTypes;
+import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.BoolCell;
 import be.imgn.script.internal.runtime.support.F32Cell;
 import be.imgn.script.internal.runtime.support.I32Cell;
@@ -48,6 +49,7 @@ import org.jspecify.annotations.Nullable;
 public final class GlobalVariable {
 
     private final GlobalEntry entry;
+    private final VmRuntime runtime;
 
     /// The variable's script type.
     private final Type scriptType;
@@ -65,8 +67,9 @@ public final class GlobalVariable {
     /// host variable can have (milestone 6 design 7.2).
     ///
     /// @throws IllegalArgumentException if `entry` is a published variable of another type
-    GlobalVariable(GlobalEntry entry) {
+    GlobalVariable(GlobalEntry entry, VmRuntime runtime) {
         this.entry = entry;
+        this.runtime = runtime;
         var definition = entry.record();
         if (definition.signature() instanceof PublishedSignature(ModuleExport.VariableExport variable)) {
             var publisher = requireNonNull(definition.module(), "module");
@@ -129,6 +132,7 @@ public final class GlobalVariable {
     /// @throws IllegalStateException if the variable is not of type `i32`, or its definition was retired
     /// @since 0.1.0
     public int getInt() {
+        runtime.requireUsable();
         return ((I32Cell) cellOfType(ScriptType.I32)).get();
     }
 
@@ -139,6 +143,7 @@ public final class GlobalVariable {
     ///     definition was retired
     /// @since 0.1.0
     public void setInt(int value) {
+        runtime.requireUsable();
         ((I32Cell) writableCellOfType(ScriptType.I32)).set(value);
     }
 
@@ -148,6 +153,7 @@ public final class GlobalVariable {
     /// @throws IllegalStateException if the variable is not of type `f32`, or its definition was retired
     /// @since 0.1.0
     public float getFloat() {
+        runtime.requireUsable();
         return ((F32Cell) cellOfType(ScriptType.F32)).get();
     }
 
@@ -158,6 +164,7 @@ public final class GlobalVariable {
     ///     definition was retired
     /// @since 0.1.0
     public void setFloat(float value) {
+        runtime.requireUsable();
         ((F32Cell) writableCellOfType(ScriptType.F32)).set(value);
     }
 
@@ -167,6 +174,7 @@ public final class GlobalVariable {
     /// @throws IllegalStateException if the variable is not of type `bool`, or its definition was retired
     /// @since 0.1.0
     public boolean getBoolean() {
+        runtime.requireUsable();
         return ((BoolCell) cellOfType(ScriptType.BOOL)).get();
     }
 
@@ -177,6 +185,7 @@ public final class GlobalVariable {
     ///     definition was retired
     /// @since 0.1.0
     public void setBoolean(boolean value) {
+        runtime.requireUsable();
         ((BoolCell) writableCellOfType(ScriptType.BOOL)).set(value);
     }
 
@@ -190,6 +199,7 @@ public final class GlobalVariable {
     /// @throws RuntimeException any exception the record's constructor throws, unchanged
     /// @since 0.1.0
     public @Nullable Object get() {
+        runtime.requireUsable();
         requireLive();
         var bridge = entry.structBridge();
         return bridge == null ? Cells.get(entry.cell()) : bridge.getter().get();
@@ -211,6 +221,7 @@ public final class GlobalVariable {
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged
     /// @since 0.1.0
     public void set(@Nullable Object value) {
+        runtime.requireUsable();
         requireLive();
         requireWritable();
         HostTypes.requireValue(scriptType, record, value, "value", "the value of '" + name() + "'");

@@ -3,6 +3,7 @@ package be.imgn.script;
 import static java.util.Objects.requireNonNull;
 
 import be.imgn.script.internal.runtime.HostArrayBinding;
+import be.imgn.script.internal.runtime.VmRuntime;
 import java.util.List;
 
 /// The host's handle on a host array of a [Vm]: an `Array<T>` global that scripts read and write in place, whose
@@ -32,10 +33,12 @@ public final class HostArray {
 
     private final HostArrayBinding binding;
     private final ScriptType elementType;
+    private final VmRuntime runtime;
 
-    HostArray(HostArrayBinding binding, ScriptType elementType) {
+    HostArray(HostArrayBinding binding, ScriptType elementType, VmRuntime runtime) {
         this.binding = binding;
         this.elementType = elementType;
+        this.runtime = runtime;
     }
 
     /// Returns the host array's path, such as `particles`.
@@ -69,6 +72,7 @@ public final class HostArray {
     /// @return the length
     /// @since 0.1.0
     public int length() {
+        runtime.requireUsable();
         return binding.length();
     }
 
@@ -85,6 +89,7 @@ public final class HostArray {
     /// @throws IllegalStateException if a script loop iterates the host array or a script has borrowed it
     /// @since 0.1.0
     public void bind(int length, Object... columns) {
+        runtime.requireUsable();
         requireNonNull(columns, "columns");
         binding.bind(length, columns.clone());
     }
@@ -97,6 +102,7 @@ public final class HostArray {
     /// @throws IllegalStateException if a script loop iterates the host array or a script has borrowed it
     /// @since 0.1.0
     public void setLength(int length) {
+        runtime.requireUsable();
         binding.setLength(length);
     }
 }

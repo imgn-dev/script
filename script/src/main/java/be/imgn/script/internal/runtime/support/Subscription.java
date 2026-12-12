@@ -79,6 +79,11 @@ public final class Subscription {
         return value;
     }
 
+    /// Returns the path of the event whose registry holds the entry. For the runtime.
+    public String eventPath() {
+        return registry.path();
+    }
+
     /// Returns the name of the module that owns the entry.
     public String owner() {
         return owner;

@@ -19,6 +19,8 @@ import be.imgn.script.internal.runtime.HostEvents;
 import be.imgn.script.internal.runtime.HostFunctions;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.runtime.SnippetCompiler;
+import be.imgn.script.internal.save.CodecTable;
+import be.imgn.script.internal.save.SaveConfiguration;
 import be.imgn.script.internal.semantics.ExpectedResult;
 import be.imgn.script.internal.vm.EngineDefinitions;
 import be.imgn.script.internal.vm.EngineState;
@@ -62,12 +64,14 @@ public final class Engine {
     private Engine(Builder builder) {
         var javaClasses = JavaClasses.of(builder.classes.declarations(), List.copyOf(builder.structs));
         var definitions = builder.definitions.build(javaClasses);
+        var saveConfiguration = builder.saveConfiguration(definitions);
         this.state = new EngineState(
                 builder.snippetCacheCapacity,
                 definitions,
                 javaClasses,
                 builder.compilerSettings,
-                EventBridgeCompiler.compile(definitions.events(), javaClasses));
+                EventBridgeCompiler.compile(definitions.events(), javaClasses),
+                saveConfiguration);
         AdapterUnits.warmUp(javaClasses);
     }
 
@@ -274,6 +278,8 @@ public final class Engine {
         private final EngineDefinitions.Builder definitions = new EngineDefinitions.Builder();
         private final ClassDeclarations classes = new ClassDeclarations();
         private final List<StructDeclaration> structs = new ArrayList<>();
+        private final List<CodecTable.Codec> codecs = new ArrayList<>();
+        private final List<String> savedHostArrays = new ArrayList<>();
         private int snippetCacheCapacity = DEFAULT_SNIPPET_CACHE_CAPACITY;
         private CompilerSettings compilerSettings = CompilerSettings.PRODUCTION;
 
@@ -646,6 +652,102 @@ public final class Engine {
             }
         }
 
+        /// Registers `codec` under `name` for the Java objects of class `type`, so that [Vm#save()] can
+        /// save VM state that holds them, in cells, elements, fields and captures. The name, not the class,
+        /// goes into the save: a host can rename the class and keep reading its saves.
+        ///
+        /// A save writes an object with the codec of its class, else of its nearest superclass that has
+        /// one, else of its first interface that has one, superinterfaces breadth first. Each distinct
+        /// object (by identity) is written once, so two holders of one object hold one object again after
+        /// a restore. A constant of a declared enum class without a codec is saved by its class's script
+        /// name and its own name, without one.
+        ///
+        /// @param <T> the class of the objects
+        /// @param name the codec's name: an identifier, not a keyword, unique on this builder
+        /// @param type the class it writes; at most one codec per class
+        /// @param codec the codec
+        /// @return this builder
+        /// @throws NullPointerException if an argument is `null`
+        /// @throws IllegalArgumentException if `name` is not an identifier or is a keyword, or `type` is a
+        ///     primitive type, [String], a boxed primitive class, a type that leads to reflection, class
+        ///     loading or method handles, or a record this builder declares or maps as a struct, whose
+        ///     values are struct values; [#build()] throws it too if a record with a codec is declared or
+        ///     mapped as a struct later
+        /// @throws IllegalStateException if this builder registers a codec of that name, or for that class,
+        ///     already
+        /// @since 0.1.0
+        public <T> Builder declareCodec(String name, Class<T> type, ValueCodec<? super T> codec) {
+            requireNonNull(name, "name");
+            requireNonNull(type, "type");
+            requireNonNull(codec, "codec");
+            if (!ModuleNames.isValid(name)) {
+                throw new IllegalArgumentException(
+                        "'" + name + "' is not a valid codec name: it must be an identifier and not a keyword");
+            }
+            var reason = DeclarableClasses.whyNoCodec(type);
+            if (reason == null && declaresStructRecord(type)) {
+                reason = "it is declared or mapped as a struct";
+            }
+            if (reason != null) {
+                throw new IllegalArgumentException("cannot register a codec for " + type.getName() + ": " + reason);
+            }
+            for (var registered : codecs) {
+                if (registered.name().equals(name)) {
+                    throw new IllegalStateException("a codec named '" + name + "' is registered already");
+                }
+                if (registered.type() == type) {
+                    throw new IllegalStateException(
+                            "a codec for " + type.getName() + " is registered already: '" + registered.name() + "'");
+                }
+            }
+            codecs.add(CodecTable.Codec.of(name, type, codec));
+            return this;
+        }
+
+        /// Opts the host array `name` into saves: [Vm#save()] then saves its length and the contents of
+        /// its columns, which are otherwise the host's and not saved. A restore copies them into the arrays
+        /// the host bound to the VM's host array before it, which must be long enough.
+        ///
+        /// @param name the path of a host array this builder declares, before or after this call
+        /// @return this builder
+        /// @throws NullPointerException if `name` is `null`
+        /// @throws IllegalArgumentException if `name` is not a valid path; [#build()] throws it too if this
+        ///     builder declares no host array `name`
+        /// @throws IllegalStateException if this builder opts the host array in already
+        /// @since 0.1.0
+        public Builder saveHostArray(String name) {
+            requireNonNull(name, "name");
+            GlobalPaths.validate(name);
+            if (savedHostArrays.contains(name)) {
+                throw new IllegalStateException("host array '" + name + "' is opted into saves already");
+            }
+            savedHostArrays.add(name);
+            return this;
+        }
+
+        /// Returns what saving the VMs of the engine needs, once `definitions` are built: its codecs and the
+        /// host arrays it opts in.
+        ///
+        /// @throws IllegalArgumentException if a codec's class is a record declared or mapped as a struct, or a
+        ///     host array opted in is not declared
+        private SaveConfiguration saveConfiguration(EngineDefinitions definitions) {
+            for (var codec : codecs) {
+                if (declaresStructRecord(codec.type())) {
+                    throw new IllegalArgumentException("cannot register a codec for "
+                            + codec.type().getName() + ": it is declared or mapped as a struct");
+                }
+            }
+            for (var name : savedHostArrays) {
+                var declared = definitions.hostArrays().stream()
+                        .anyMatch(hostArray -> hostArray.name().equals(name));
+                if (!declared) {
+                    throw new IllegalArgumentException(
+                            "cannot save host array '" + name + "': the engine declares no host array of that name");
+                }
+            }
+            return new SaveConfiguration(new CodecTable(codecs), savedHostArrays);
+        }
+
         /// Sets how many compiled snippets the engine keeps, and how many installed snippets each of its VMs keeps;
         /// the least recently used ones are dropped first. The default is 1024.
         ///
@@ -671,7 +773,10 @@ public final class Engine {
         ///
         /// @return a new engine
         /// @throws IllegalArgumentException if a record declared or mapped as a struct fails a check of
-        ///     [#declareStruct(Class, String)] or [#mapRecord(Class, String)], naming the record and the reason
+        ///     [#declareStruct(Class, String)] or [#mapRecord(Class, String)], naming the record and the
+        ///     reason; if a record with a codec ([#declareCodec(String, Class, ValueCodec)]) is declared or
+        ///     mapped as a struct; or if a host array opted into saves ([#saveHostArray(String)]) is not
+        ///     declared
         /// @throws IllegalStateException if a declaration maps exceptions of a method or constructor that
         ///     scripts cannot see through its class (it is hidden, has a parameter of an unsafe generic type,
         ///     mentions a forbidden or inaccessible type, or is declared by a class that is not declared); or

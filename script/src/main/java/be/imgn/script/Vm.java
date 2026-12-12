@@ -68,9 +68,9 @@ public final class Vm {
     Vm(Engine engine, PrintSink printSink) {
         this.engine = engine;
         this.runtime = new VmRuntime(engine.state(), printSink);
-        this.random = new VmRandom(runtime.random());
+        this.random = new VmRandom(runtime.random(), runtime);
         for (var binding : runtime.hostArrays().all()) {
-            hostArrays.put(binding.name(), new HostArray(binding, elementTypeOf(binding.signature())));
+            hostArrays.put(binding.name(), new HostArray(binding, elementTypeOf(binding.signature()), runtime));
         }
     }
 
@@ -91,6 +91,7 @@ public final class Vm {
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
     public CompiledModule load(Source source) {
+        runtime.requireUsable();
         requireNonNull(source, "source");
         var moduleName = Engine.moduleNameOf(source);
         runtime.requireNameIsFree(moduleName);
@@ -121,6 +122,7 @@ public final class Vm {
     /// @throws ScriptTrap if the top-level statements of a module trap; the modules before it stay installed
     /// @since 0.1.0
     public List<CompiledModule> loadAll(List<Source> sources) {
+        runtime.requireUsable();
         var modules = engine.compileAll(sources, definitions());
         for (var module : modules) {
             runtime.install(module.compilationResult());
@@ -134,6 +136,7 @@ public final class Vm {
     /// @return a snapshot of the current definitions
     /// @since 0.1.0
     public VmDefinitions definitions() {
+        runtime.requireUsable();
         return new VmDefinitions(engine, runtime.globals().snapshot());
     }
 
@@ -159,6 +162,7 @@ public final class Vm {
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
     public void install(CompiledModule module) {
+        runtime.requireUsable();
         requireNonNull(module, "module");
         if (module.engine() != engine) {
             throw new IllegalArgumentException(
@@ -190,6 +194,7 @@ public final class Vm {
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineVariable(String name, ScriptType type, @Nullable Object initialValue) {
+        runtime.requireUsable();
         return define(name, type, initialValue, false);
     }
 
@@ -217,6 +222,7 @@ public final class Vm {
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, @Nullable Object initialValue) {
+        runtime.requireUsable();
         return define(name, type, initialValue, true);
     }
 
@@ -239,6 +245,7 @@ public final class Vm {
     ///     module uses it
     /// @since 0.1.0
     public void defineConstant(String name, ScriptType type, Object value) {
+        runtime.requireUsable();
         DefinitionChecks.checkConstant(name, type, value);
         runtime.globals().defineConstant(name, HostTypes.toType(type), value);
     }
@@ -279,6 +286,7 @@ public final class Vm {
     ///     while an installed module uses it
     /// @since 0.1.0
     public void defineFunction(String name, MethodHandle implementation) {
+        runtime.requireUsable();
         var signature = DefinitionChecks.functionSignature(
                 name, implementation, engine.state().javaClasses());
         runtime.defineFunction(name, signature, implementation);
@@ -311,6 +319,7 @@ public final class Vm {
     ///     while an installed module uses it
     /// @since 0.1.0
     public <F> void defineFunction(String name, Class<F> functionalInterface, F implementation) {
+        runtime.requireUsable();
         defineFunction(name, DefinitionChecks.boundImplementation(name, functionalInterface, implementation));
     }
 
@@ -339,6 +348,7 @@ public final class Vm {
     ///     function; or if `moduleName` is not a valid module name
     /// @since 0.1.0
     public void permitReplacement(String path, String moduleName) {
+        runtime.requireUsable();
         requireNonNull(path, "path");
         requireNonNull(moduleName, "moduleName");
         GlobalPaths.validate(path);
@@ -358,6 +368,7 @@ public final class Vm {
     /// @throws IllegalArgumentException if `path` is not a valid path, or is neither defined nor a namespace
     /// @since 0.1.0
     public Optional<String> definingModule(String path) {
+        runtime.requireUsable();
         requireNonNull(path, "path");
         GlobalPaths.validate(path);
         return Optional.ofNullable(runtime.globals().definingModule(path));
@@ -376,9 +387,10 @@ public final class Vm {
     ///     `bool`, `string` and the declared classes, nullable or not
     /// @since 0.1.0
     public GlobalVariable variable(String name) {
+        runtime.requireUsable();
         requireNonNull(name, "name");
         GlobalPaths.validate(name);
-        return new GlobalVariable(runtime.globals().variable(name));
+        return new GlobalVariable(runtime.globals().variable(name), runtime);
     }
 
     /// Returns the host array `name` that this VM's engine declares
@@ -391,6 +403,7 @@ public final class Vm {
     /// @throws IllegalArgumentException if the engine declares no host array `name`
     /// @since 0.1.0
     public HostArray hostArray(String name) {
+        runtime.requireUsable();
         requireNonNull(name, "name");
         var hostArray = hostArrays.get(name);
         if (hostArray == null) {
@@ -448,6 +461,7 @@ public final class Vm {
     ///     message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(moduleName, "moduleName");
         requireNonNull(functionName, "functionName");
         requireNonNull(functionalInterface, "functionalInterface");
@@ -487,6 +501,7 @@ public final class Vm {
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
+        runtime.requireUsable();
         requireNonNull(moduleName, "moduleName");
         requireNonNull(functionName, "functionName");
         requireNonNull(arguments, "arguments");
@@ -529,6 +544,7 @@ public final class Vm {
     ///     `void`; the message then shows both
     /// @since 0.1.0
     public <F> F event(String path, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(path, "path");
         requireNonNull(functionalInterface, "functionalInterface");
         return runtime.events().event(path, functionalInterface);
@@ -547,6 +563,7 @@ public final class Vm {
     /// @throws ScriptTrap if a handler traps and there is no listener, or the listener throws it
     /// @since 0.1.0
     public void raise(String path, @Nullable Object... arguments) {
+        runtime.requireUsable();
         requireNonNull(path, "path");
         requireNonNull(arguments, "arguments");
         runtime.events().raise(path, arguments);
@@ -561,6 +578,7 @@ public final class Vm {
     /// @param listener the listener, or `null` for none
     /// @since 0.1.0
     public void setEventTrapListener(@Nullable EventTrapListener listener) {
+        runtime.requireUsable();
         runtime.events().setListener(listener);
     }
 
@@ -602,6 +620,7 @@ public final class Vm {
     ///     interface's return type; it carries every diagnostic
     /// @since 0.1.0
     public <F> F snippet(String text, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(text, "text");
         requireNonNull(functionalInterface, "functionalInterface");
         var javaClasses = engine.state().javaClasses();
@@ -635,6 +654,7 @@ public final class Vm {
     ///     this VM; it names the first such definition, in the order the snippet first uses them
     /// @since 0.1.0
     public <F> F snippet(CompiledSnippet snippet, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(snippet, "snippet");
         requireNonNull(functionalInterface, "functionalInterface");
         if (snippet.engine() != engine) {
@@ -678,8 +698,35 @@ public final class Vm {
     /// @throws ScriptTrap if the snippet traps
     /// @since 0.1.0
     public @Nullable Object evaluate(String text) {
+        runtime.requireUsable();
         requireNonNull(text, "text");
         return runtime.snippets().evaluate(text);
+    }
+
+    /// Saves this VM's state: the values of the variables of its installed modules, of its writable host
+    /// variables of script-value types (`i32`, `f32`, `bool`, `string`, their nullable forms, and structs whose
+    /// fields are of such types), the collections, function values and subscriptions they reach, the
+    /// subscriptions of its events, its random generator, the host arrays the engine opts into saves
+    /// ([Engine.Builder#saveHostArray(String)]), and the Java objects all of these hold, through the engine's
+    /// codecs ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names
+    /// and the types and identities of their functions are, so that the state can be matched to the code it is
+    /// restored with. `let` and `var` module variables are state; their initialisers do not run again on a
+    /// restore. Host variables of Java types are the host's: a save records their paths and types only.
+    ///
+    /// The same state always saves to the same bytes, provided the codecs are deterministic. A VM is saved only
+    /// between calls into it: never from a host function, a callback, an event handler's trap listener or a
+    /// codec. While it saves, every method of the VM and of its handles ([GlobalVariable], [HostArray],
+    /// [VmRandom], entry points, snippet handles) throws an [IllegalStateException], so a codec cannot call it.
+    /// Saving changes nothing in the VM.
+    ///
+    /// @return the save, a new array
+    /// @throws IllegalStateException if a call into the VM is running or the VM is being saved; if VM state
+    ///     holds a Java object whose class has no codec and which is no constant of a declared enum class, or a
+    ///     codec throws, naming the value's path (`combat.target`, `global player.gold`,
+    ///     `game.items[3].owner`), with the codec's exception as the cause
+    /// @since 0.1.0
+    public byte[] save() {
+        return runtime.save();
     }
 
     /// Returns this VM's random generator: the one scripts draw from with `random`, so that host functions, such as
@@ -689,6 +736,7 @@ public final class Vm {
     /// @return the generator of this VM, always the same object
     /// @since 0.1.0
     public VmRandom random() {
+        runtime.requireUsable();
         return random;
     }
 
@@ -718,6 +766,6 @@ public final class Vm {
     private GlobalVariable define(String name, ScriptType type, @Nullable Object initialValue, boolean readOnly) {
         var signature = DefinitionChecks.checkVariable(
                 name, type, readOnly, initialValue, engine.state().javaClasses());
-        return new GlobalVariable(runtime.defineVariable(name, signature, initialValue));
+        return new GlobalVariable(runtime.defineVariable(name, signature, initialValue), runtime);
     }
 }

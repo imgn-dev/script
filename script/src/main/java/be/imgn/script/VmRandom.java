@@ -1,5 +1,6 @@
 package be.imgn.script;
 
+import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.DeterministicRandom;
 
 /// The random generator of a [Vm], returned by [Vm#random()]: the generator scripts draw from with `random.nextI32`,
@@ -22,9 +23,11 @@ import be.imgn.script.internal.runtime.support.DeterministicRandom;
 public final class VmRandom {
 
     private final DeterministicRandom generator;
+    private final VmRuntime runtime;
 
-    VmRandom(DeterministicRandom generator) {
+    VmRandom(DeterministicRandom generator, VmRuntime runtime) {
         this.generator = generator;
+        this.runtime = runtime;
     }
 
     /// Restarts the sequence from `seed`: every later result is the same as after any other call of `seed` with
@@ -33,6 +36,7 @@ public final class VmRandom {
     /// @param seed the seed; every `long` is valid
     /// @since 0.1.0
     public void seed(long seed) {
+        runtime.requireUsable();
         generator.seed(seed);
     }
 
@@ -44,6 +48,7 @@ public final class VmRandom {
     /// @throws IllegalArgumentException if `bound <= 0`
     /// @since 0.1.0
     public int nextI32(int bound) {
+        runtime.requireUsable();
         if (bound <= 0) {
             throw new IllegalArgumentException("the bound must be positive: " + bound);
         }
@@ -55,6 +60,7 @@ public final class VmRandom {
     /// @return a value at least `0` and less than `1`
     /// @since 0.1.0
     public float nextF32() {
+        runtime.requireUsable();
         return generator.nextF32();
     }
 
@@ -67,6 +73,7 @@ public final class VmRandom {
     /// @throws IllegalArgumentException if `min > max`
     /// @since 0.1.0
     public int rangeI32(int min, int max) {
+        runtime.requireUsable();
         if (min > max) {
             throw new IllegalArgumentException("the minimum " + min + " is greater than the maximum " + max);
         }
@@ -82,6 +89,7 @@ public final class VmRandom {
     /// @throws IllegalArgumentException unless `min <= max` and `max - min` is finite (so if either is NaN)
     /// @since 0.1.0
     public float rangeF32(float min, float max) {
+        runtime.requireUsable();
         // False when either is NaN.
         var ordered = min <= max;
         if (!ordered) {

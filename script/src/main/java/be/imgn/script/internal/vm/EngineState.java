@@ -2,6 +2,7 @@ package be.imgn.script.internal.vm;
 
 import be.imgn.script.internal.compiler.CompilerSettings;
 import be.imgn.script.internal.java.JavaClasses;
+import be.imgn.script.internal.save.SaveConfiguration;
 import java.lang.invoke.MethodHandle;
 import java.util.HashMap;
 import java.util.Map;
@@ -10,7 +11,7 @@ import java.util.function.Function;
 /// What an engine shares with every VM created from it (design 1.1): its settings, the internal settings of its
 /// compilations, its global definitions, the Java classes it declares, its cache of compiled snippets (design
 /// 6.5), the adapters of its host functional interfaces (milestone 6 design 5.2), and the raisers of its events
-/// (milestone 6 design 9.5). Thread-safe.
+/// (milestone 6 design 9.5), and what saving its VMs needs (milestone 7 design 8). Thread-safe.
 public final class EngineState {
 
     private final int snippetCacheCapacity;
@@ -27,6 +28,8 @@ public final class EngineState {
     /// bridge unit, `(EventRegistry, P...)V`, which a VM binds to its registry of the event. Looked up only.
     private final Map<String, MethodHandle> eventRaisers;
 
+    private final SaveConfiguration saveConfiguration;
+
     /// Creates the state of an engine.
     ///
     /// @param snippetCacheCapacity how many snippets the engine's cache, and each VM's cache, keep; positive
@@ -41,6 +44,26 @@ public final class EngineState {
             JavaClasses javaClasses,
             CompilerSettings compilerSettings,
             Map<String, MethodHandle> eventRaisers) {
+        this(snippetCacheCapacity, definitions, javaClasses, compilerSettings, eventRaisers, SaveConfiguration.NONE);
+    }
+
+    /// Creates the state of an engine.
+    ///
+    /// @param snippetCacheCapacity how many snippets the engine's cache, and each VM's cache, keep; positive
+    /// @param definitions the constants, host functions and classes every VM of the engine starts with
+    /// @param javaClasses the Java classes the engine declares, with their members
+    /// @param compilerSettings the settings of every compilation of the engine: its modules, snippets and
+    ///     background compilations
+    /// @param eventRaisers the raiser of each event the engine declares, by path (milestone 6 design 9.5)
+    /// @param saveConfiguration its codecs and the host arrays it opts into saves (milestone 7 design 8)
+    public EngineState(
+            int snippetCacheCapacity,
+            EngineDefinitions definitions,
+            JavaClasses javaClasses,
+            CompilerSettings compilerSettings,
+            Map<String, MethodHandle> eventRaisers,
+            SaveConfiguration saveConfiguration) {
+        this.saveConfiguration = saveConfiguration;
         this.snippetCacheCapacity = snippetCacheCapacity;
         this.definitions = definitions;
         this.javaClasses = javaClasses;
@@ -77,6 +100,11 @@ public final class EngineState {
     /// Returns the settings of every compilation of the engine.
     public CompilerSettings compilerSettings() {
         return compilerSettings;
+    }
+
+    /// Returns its codecs and the host arrays it opts into saves (milestone 7 design 8).
+    public SaveConfiguration saveConfiguration() {
+        return saveConfiguration;
     }
 
     /// Returns the raiser of the event `path` (milestone 6 design 9.5), `(EventRegistry, P...)V`.

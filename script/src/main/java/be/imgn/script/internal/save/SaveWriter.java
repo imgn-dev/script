@@ -1,0 +1,281 @@
+package be.imgn.script.internal.save;
+
+import be.imgn.script.internal.layout.ColumnLayout;
+import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.runtime.support.ColumnStorage;
+import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.runtime.support.MapStorage;
+import be.imgn.script.internal.runtime.support.Storage;
+import be.imgn.script.internal.runtime.support.Subscription;
+import be.imgn.script.internal.semantics.FunctionType;
+import be.imgn.script.internal.semantics.Type;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.CRC32C;
+
+/// Writes the save of a VM (milestone 7 design 4, 5): two passes over its state, both with explicit work lists.
+/// The first walks the roots in the order of design 4.7 (module variables, saved host variables, registry
+/// lists), numbering the types, functions, Java objects, codecs and enum classes the data needs as it first
+/// needs them, and the counted objects and subscriptions in post-order; the events the registry lists use are
+/// then numbered in the engine's declaration order. The second writes the sections in order into one buffer,
+/// running the codecs in the order of the Java table, and ends with the CRC32C of every byte before it.
+///
+/// The order of everything written follows from the VM's state alone (D1): modules by position, variables by
+/// declaration, host variables and host arrays by name, registry lists by event, subscriptions in dispatch
+/// order, elements by index, map entries in insertion order, everything else by the walk's first meeting.
+/// Identity maps only answer whether an object was met before; nothing iterates a hash structure.
+public final class SaveWriter {
+
+    private final VmStateView view;
+    private final Layouts layouts = new Layouts();
+    private final SaveSchema schema;
+    private final JavaTable javaTable;
+    private final ObjectContents contents;
+    private final ObjectGraph graph;
+    private final List<SaveRoot> roots = new ArrayList<>();
+    private final List<RegistryList> registryLists = new ArrayList<>();
+
+    /// Each installed module's position, by name. Looked up only, never iterated.
+    private final Map<String, Integer> modulePositions = new HashMap<>();
+
+    private SaveWriter(VmStateView view) {
+        this.view = view;
+        this.schema = new SaveSchema(new FunctionDirectory(view));
+        this.javaTable = new JavaTable(view, schema);
+        this.contents = new ObjectContents(view, schema, layouts);
+        this.graph = new ObjectGraph(contents, schema, javaTable);
+    }
+
+    /// Returns the save of the VM `view` shows, between calls.
+    ///
+    /// @throws IllegalStateException if a Java object has no codec or a codec throws (W1), naming its path, or
+    ///     VM state breaks an invariant only a runtime bug breaks
+    public static byte[] write(VmStateView view) {
+        var writer = new SaveWriter(view);
+        writer.walk();
+        return writer.encode();
+    }
+
+    private void walk() {
+        var modules = view.modules();
+        for (var position = 0; position < modules.size(); position++) {
+            var module = modules.get(position);
+            modulePositions.put(module.name(), position);
+            for (var variable : module.schema().variables()) {
+                schema.typeIndex(variable.type());
+                var cells = new ArrayList<Object>();
+                for (var cellName : variable.cellNames()) {
+                    cells.add(module.cells().apply(cellName));
+                }
+                var path = module.name() + "." + variable.name();
+                walkRoot(rootOf(variable.type(), cells, path));
+            }
+        }
+        for (var host : view.hostVariables()) {
+            schema.typeIndex(host.type());
+            if (host.saved()) {
+                walkRoot(rootOf(host.type(), host.cells(), "global " + host.path()));
+            }
+        }
+        var usedEvents = new ArrayList<VmStateView.RegistryState>();
+        for (var registry : view.registries()) {
+            var listed = new ArrayList<Subscription>();
+            for (var entry : registry.entries()) {
+                if (entry.isSubscribed() && !entry.isCancelled()) {
+                    graph.walkRegistryEntry(entry, "events." + registry.path() + "[" + listed.size() + "]");
+                    listed.add(entry);
+                }
+            }
+            if (!listed.isEmpty()) {
+                usedEvents.add(registry);
+                registryLists.add(new RegistryList(registry.path(), listed));
+            }
+        }
+        schema.numberEvents(usedEvents);
+    }
+
+    private SaveRoot rootOf(Type type, List<Object> cells, String path) {
+        var field = SequenceWalker.Field.whole(type, layouts.layoutOf(type).scalarCount());
+        return new SaveRoot(List.of(field), new CellScalars(cells), _ -> path);
+    }
+
+    private void walkRoot(SaveRoot root) {
+        roots.add(root);
+        graph.walkRoot(root);
+    }
+
+    private byte[] encode() {
+        var file = new SaveOutput();
+        var magic = SaveFormat.magic();
+        file.writeBytes(magic, 0, magic.length);
+        file.writeInt(SaveFormat.VERSION);
+        var section = file.section();
+        schema.write(section);
+        schema.seal();
+        file.writeSection(SaveFormat.SECTION_SCHEMA, section);
+        section = file.section();
+        writeModules(section);
+        file.writeSection(SaveFormat.SECTION_MODULES, section);
+        section = file.section();
+        writeHostVariables(section);
+        file.writeSection(SaveFormat.SECTION_HOST, section);
+        section = file.section();
+        javaTable.write(section);
+        file.writeSection(SaveFormat.SECTION_JAVA, section);
+        section = file.section();
+        writeObjects(section);
+        file.writeSection(SaveFormat.SECTION_OBJECTS, section);
+        section = file.section();
+        writeRoots(section);
+        file.writeSection(SaveFormat.SECTION_ROOTS, section);
+        section = file.section();
+        section.writeLong(view.generatorState());
+        file.writeSection(SaveFormat.SECTION_GENERATOR, section);
+        section = file.section();
+        writeHostArrays(section);
+        file.writeSection(SaveFormat.SECTION_HOST_ARRAYS, section);
+        section = file.section();
+        section.writeCount(0);
+        file.writeSection(SaveFormat.SECTION_COROUTINES, section);
+        var bytes = file.toByteArray();
+        var crc = new CRC32C();
+        crc.update(bytes, 0, bytes.length);
+        file.writeInt((int) crc.getValue());
+        return file.toByteArray();
+    }
+
+    private void writeModules(SaveOutput output) {
+        var modules = view.modules();
+        output.writeCount(modules.size());
+        for (var module : modules) {
+            output.writeString(module.name());
+            var variables = module.schema().variables();
+            output.writeCount(variables.size());
+            for (var variable : variables) {
+                output.writeString(variable.name());
+                output.writeBoolean(variable.mutable());
+                output.writeCount(schema.typeIndex(variable.type()));
+            }
+        }
+    }
+
+    private void writeHostVariables(SaveOutput output) {
+        var hosts = view.hostVariables();
+        output.writeCount(hosts.size());
+        for (var host : hosts) {
+            output.writeString(host.path());
+            output.writeCount(schema.typeIndex(host.type()));
+            output.writeBoolean(host.saved());
+        }
+    }
+
+    private void writeObjects(SaveOutput output) {
+        var objects = graph.objects();
+        output.writeCount(objects.size());
+        var encoder = new ValueEncoder(output, schema, javaTable, graph.walked());
+        for (var object : objects) {
+            switch (object.object()) {
+                case ColumnStorage list -> writeStorage(output, object, list, SaveFormat.OBJECT_LIST, list.length());
+                case MapStorage map -> writeStorage(output, object, map, SaveFormat.OBJECT_MAP, map.length());
+                case FunctionValue value -> {
+                    output.writeByte(SaveFormat.OBJECT_FUNCTION);
+                    var type = (FunctionType) object.type();
+                    output.writeCount(schema.functionIndex(value.slot().identity(), type, false));
+                }
+                case Subscription subscription -> writeSubscription(output, subscription);
+                default ->
+                    throw new IllegalStateException(
+                            "cannot save: an object of " + object.object().getClass());
+            }
+            contents.walk(object, encoder);
+        }
+    }
+
+    private void writeStorage(SaveOutput output, WalkedObject object, Storage storage, int kind, int length) {
+        output.writeByte(kind);
+        output.writeCount(schema.typeIndex(object.type()));
+        output.writeBoolean(storage.isImmortal());
+        output.writeCount(length);
+    }
+
+    private void writeSubscription(SaveOutput output, Subscription subscription) {
+        output.writeByte(SaveFormat.OBJECT_SUBSCRIPTION);
+        output.writeBoolean(!subscription.isCancelled());
+        if (!subscription.isCancelled()) {
+            output.writeCount(schema.eventIndex(subscription.eventPath()));
+            output.writeCount(positionOf(subscription.owner()));
+        }
+    }
+
+    private int positionOf(String moduleName) {
+        var position = modulePositions.get(moduleName);
+        if (position == null) {
+            throw new IllegalStateException(
+                    "cannot save: a subscription of module '" + moduleName + "', which is not installed");
+        }
+        return position;
+    }
+
+    private void writeRoots(SaveOutput output) {
+        var encoder = new ValueEncoder(output, schema, javaTable, graph.walked());
+        for (var root : roots) {
+            contents.walker().walk(root.fields(), root.source(), root.entries(), root.holder(), encoder);
+        }
+        output.writeCount(registryLists.size());
+        for (var list : registryLists) {
+            output.writeCount(schema.eventIndex(list.path()));
+            output.writeCount(list.subscriptions().size());
+            for (var subscription : list.subscriptions()) {
+                var walked = graph.walked().get(subscription);
+                if (walked == null) {
+                    throw new IllegalStateException("cannot save: a subscription was not met by the walk");
+                }
+                output.writeCount(walked.index());
+            }
+        }
+    }
+
+    private void writeHostArrays(SaveOutput output) {
+        var hostArrays = view.savedHostArrays();
+        output.writeCount(hostArrays.size());
+        for (var hostArray : hostArrays) {
+            output.writeString(hostArray.name());
+            var storage = hostArray.storage();
+            var length = storage.length();
+            output.writeCount(length);
+            var columns = hostArray.columns();
+            output.writeCount(columns.size());
+            var source = new StorageScalars(storage, ColumnLayout.of(hostArray.elementType(), layouts));
+            for (var slot = 0; slot < columns.size(); slot++) {
+                var column = columns.get(slot);
+                output.writeString(column.name());
+                writeHostColumn(output, column.arrayClass(), source, slot, length);
+            }
+        }
+    }
+
+    private static void writeHostColumn(
+            SaveOutput output, Class<?> arrayClass, ScalarSource source, int slot, int length) {
+        if (arrayClass == int[].class) {
+            output.writeByte(SaveFormat.TYPE_I32);
+            for (var entry = 0; entry < length; entry++) {
+                output.writeInt(source.intAt(slot, entry));
+            }
+        } else if (arrayClass == float[].class) {
+            output.writeByte(SaveFormat.TYPE_F32);
+            for (var entry = 0; entry < length; entry++) {
+                output.writeFloat(source.floatAt(slot, entry));
+            }
+        } else {
+            output.writeByte(SaveFormat.TYPE_BOOL);
+            for (var entry = 0; entry < length; entry++) {
+                output.writeBoolean(source.boolAt(slot, entry));
+            }
+        }
+    }
+
+    /// The active subscriptions of one event that a registry list holds, in dispatch order.
+    private record RegistryList(String path, List<Subscription> subscriptions) {}
+}

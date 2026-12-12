@@ -17,6 +17,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MutableCallSite;
 import java.lang.invoke.SwitchPoint;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -316,6 +317,24 @@ public final class GlobalState {
             }
         }
         return true;
+    }
+
+    /// Returns the entries of the writable variables the host defined, sorted by path in UTF-16 order
+    /// (milestone 7 design 4.4): what a save holds of the host's variables. The entries are collected, then
+    /// sorted, so the order of the map they are kept in never shows.
+    public List<GlobalEntry> writableHostVariables() {
+        var variables = new ArrayList<GlobalEntry>();
+        for (var entry : entries.values()) {
+            var record = entry.record();
+            if (record.module() == null
+                    && !entry.retired()
+                    && record.signature() instanceof VariableSignature variable
+                    && !variable.readOnly()) {
+                variables.add(entry);
+            }
+        }
+        variables.sort(Comparator.comparing(entry -> entry.record().path()));
+        return variables;
     }
 
     /// Returns the VM's redefinition switch point (design 6.4): it is valid until the next incompatible redefinition,
