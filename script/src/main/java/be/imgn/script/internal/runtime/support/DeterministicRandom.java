@@ -55,6 +55,18 @@ public final class DeterministicRandom {
         next();
     }
 
+    /// Returns the generator's state, from which [#restoreState(long)] continues the same sequence (milestone 7
+    /// design 4.9). For the runtime.
+    public long state() {
+        return state;
+    }
+
+    /// Sets the generator's state to `savedState`, one [#state()] returned, so that the sequence continues as
+    /// it would have from there. Every `long` is a valid state. For the runtime.
+    public void restoreState(long savedState) {
+        state = savedState;
+    }
+
     /// Implements `random.nextI32(bound)`: uniform in `0..bound` (exclusive). Traps with `invalid argument` if
     /// `bound <= 0`.
     public int nextI32(int bound) {

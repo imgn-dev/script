@@ -5,7 +5,9 @@ import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.CompilingModule;
 import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.LambdaSymbol;
+import be.imgn.script.internal.semantics.OverloadableOperator;
 import be.imgn.script.internal.semantics.Type;
+import be.imgn.script.internal.syntax.EventHandler;
 import be.imgn.script.internal.syntax.SourceSpan;
 import be.imgn.script.internal.syntax.TypeSyntax;
 import java.lang.reflect.InvocationTargetException;
@@ -42,19 +44,55 @@ public final class CanonicalSyntax {
     }
 
     /// Returns the identity of the function `function` of the module `moduleName` (milestone 6 design 1.6): a
-    /// declared handler's is its event's path and its ordinal, any other function's its qualified name.
+    /// declared handler's is its event's path and its ordinal, an operator's its qualified name and its
+    /// parameter types (`Meters.operator -(Meters,Meters)`), since a type may define one operator several
+    /// times, and any other function's its qualified name.
     public static FunctionIdentity identityOf(String moduleName, FunctionSymbol function) {
         var eventPath = function.eventPath();
-        return eventPath == null
-                ? FunctionIdentity.function(moduleName, function.qualifiedName())
-                : FunctionIdentity.handler(moduleName, eventPath, function.handlerOrdinal());
+        if (eventPath != null) {
+            return FunctionIdentity.handler(moduleName, eventPath, function.handlerOrdinal());
+        }
+        if (function.owner() != null && OverloadableOperator.isOperatorFunction(function.name())) {
+            return FunctionIdentity.function(moduleName, operatorNameOf(moduleName, function));
+        }
+        return FunctionIdentity.function(moduleName, function.qualifiedName());
+    }
+
+    /// Returns the name of the operator `function` of the module `moduleName` in its identity: its qualified
+    /// name and its parameter types, named as its own module names them, wherever the identity is computed.
+    private static String operatorNameOf(String moduleName, FunctionSymbol function) {
+        return CompilingModule.compile(moduleName, () -> {
+            var text = new StringBuilder(function.qualifiedName()).append('(');
+            appendTypes(text, function.parameterTypes());
+            return text.append(')').toString();
+        });
     }
 
     /// Returns the fingerprint of `lambda`: the first 64 bits of the SHA-256 of [#textOf(LambdaSymbol)], with
     /// the types written as its own module names them, so that the fingerprint is the same in every module that
     /// links its value (milestone 6 design 6.6).
     public static long fingerprintOf(LambdaSymbol lambda) {
-        var canonicalText = CompilingModule.compile(lambda.module(), () -> textOf(lambda));
+        return hashOf(CompilingModule.compile(lambda.module(), () -> textOf(lambda)));
+    }
+
+    /// Returns the body fingerprint of the declared handler written as `handler` in the module `moduleName`,
+    /// whose parameters are of `parameterTypes` (milestone 7 design 7.3): computed as a lambda's is, from its
+    /// parameter types, its captures (a handler has none) and its syntax, so that only a change to the
+    /// handler's own code changes it.
+    public static long handlerFingerprintOf(String moduleName, List<Type> parameterTypes, EventHandler handler) {
+        return hashOf(CompilingModule.compile(moduleName, () -> handlerTextOf(parameterTypes, handler)));
+    }
+
+    private static String handlerTextOf(List<Type> parameterTypes, EventHandler handler) {
+        var text = new StringBuilder("parameters(");
+        appendTypes(text, parameterTypes);
+        text.append(") captures() ");
+        appendSyntax(text, handler);
+        return text.toString();
+    }
+
+    /// Returns the first 64 bits of the SHA-256 of `canonicalText`, in UTF-8.
+    private static long hashOf(String canonicalText) {
         try {
             var digest = MessageDigest.getInstance(DIGEST).digest(canonicalText.getBytes(StandardCharsets.UTF_8));
             return ByteBuffer.wrap(digest).getLong();

@@ -353,38 +353,54 @@ design.md`); classes `internal/compiler/CompilationResult`, `Compiler`, `Interfa
 `support/CaptureLayout`, `support/Storage`, `support/DeterministicRandom`, `CompiledModule`; the test
 `testsuite/ScriptSuiteTest` (where `VmInvariants` runs).
 
-**Classes.**
+**Classes** (as built; amendments 1 to 3).
 
-- `internal.vm.ModuleStateSchema` *(proposal)*, immutable, built by the compiler and held by `CompilationResult` and
-  by `InstalledModule`: variables in declaration order (name, script type, `let`/`var`, has `$init$`, cell linkage
-  names); the module's struct and sum layouts with **field defaults** as constant values; the **function table**
-  (named functions, methods, operators with identity, function type, method name and descriptor; **every lambda
-  literal**, inlined and direct ones included, with identity, fingerprint, function type, logical captures and, with a
-  value form, its method; declared handlers with identity, event and **body fingerprint**, computed as a lambda's is).
-- **Deep layout fingerprints** *(class `DeepLayoutFingerprint`, proposal, in `internal.vm`)*: per function (parameters,
-  result, and the **physical capture layout**: per kind the ordered names, their types' deep layouts, the counted
-  flags) and per variable type, over every struct and sum type reached through fields, variants, `Option`, `Result`,
-  collections and function types; reuse `TypeFingerprint`'s per-type parts. 64-bit SHA-256 prefix, computed once per
-  type per module.
-- `Storage.isEmptyConstant()` and the flag set on every installation's immortal empty storages (`VmRuntime`); runtime
-  only.
+- `internal.vm.ModuleStateSchema`, an immutable record computed by the compiler (`internal.compiler.StateSchemas`,
+  with `FunctionTable` for the function table) and held by `CompilationResult.stateSchema()` (`null` for a snippet)
+  and by `InstalledModule.schema()`: `variables()` in declaration order (`Variable`: name, script type, `let`/`var`,
+  `hasInitializer` for a `$init$name` method, cell linkage names in layout order, deep fingerprint); `types()` in
+  declaration order (`TypeLayout`: the type, its `LayoutDescription`, the **field defaults** of a struct as their
+  folded `BoundExpression`s, deep fingerprint); the **function table**: `functions()` (`NamedFunction`: identity,
+  function type, `exported`, `MethodRef` name and descriptor, deep fingerprint), the module initialiser first
+  (`<module initialiser>`, `$initialize()V`), then named functions, methods and operators in source order;
+  `lambdas()`, **every lambda literal**, inlined and direct ones included, in source order (`Lambda`: identity with
+  its fingerprint, function type, logical captures in capture order, the physical capture layout as a
+  `CaptureShape`, the value method `(FunctionValue, P...)R` or `null` for an inlined or direct lambda, deep
+  fingerprint); `handlers()` (`Handler`: identity, event path, function type, **body fingerprint**
+  (`CanonicalSyntax.handlerFingerprintOf`, computed as a lambda's is), method, deep fingerprint). Types are the
+  checker's: two compilations compare by names and fingerprints, never by `equals`.
+- **Deep layout fingerprints**: `internal.vm.DeepLayoutFingerprint`, one instance per compilation, which memoises
+  each type's layout text and each type's fingerprint; `ofType(Type)` and `ofFunction(FunctionType, captures,
+  CaptureShape)` return a `long`, the 64-bit SHA-256 prefix of a canonical text: the type (or the function type),
+  for a function its captures by name with their types (sorted by name) and its **physical capture layout** (per
+  kind the scalar names in array order, and the counted reference captures), then the layout of every struct and sum
+  type of a module reached through fields, variants, `Option`, `Result`, collections and function types, each as
+  `TypeFingerprint.of(symbol, field text)` writes it without defaults (`TypeFingerprint` now holds the per-type parts
+  and `typeArgumentsOf`, which `InterfaceFingerprints` also uses, unchanged in output).
+- `Storage.isEmptyConstant()`, set by `ColumnStorage.createEmpty` and `MapStorage.createEmpty`, which only an
+  installation's empty storages (`VmRuntime`), and the warm-up, use; runtime only.
 - `DeterministicRandom.state()` and `restoreState(long)`; runtime only.
-- Test code: a schema agreement check *(class `StateSchemaAgreement`, proposal, beside `VmInvariants`)* that the suite
-  runner calls after each module section, as it calls `VmInvariants`.
+- Test code: `internal.runtime.StateSchemaAgreement`, beside `VmInvariants`, which the suite runner calls after each
+  module section it installs; test accessors `VmRuntime.module(String)`, `ModuleLinks.hasCell` and `cellCount`.
 
 **Tests.**
 
-- `internal.vm.ModuleStateSchemaTest` *(proposal)*: schemas of modules with every kind of variable, type, default,
+- `internal.vm.ModuleStateSchemaTest`: schemas of modules with every kind of variable, type, default,
   method, operator, nested lambda (curried factory, a value lambda inside an inlined one, a direct lambda) and handler;
   equal for two compilations; ordinals as M6 1.6 counts them.
-- The agreement check, in the suite run: each schema variable against its cells (kind and number, linkage names), each
-  function-table entry with a value form against the method the module class defines (risk 4); and
-  `StateSchemaAgreementTest` *(proposal)* showing that it reports a deliberately wrong schema.
-- `DeepLayoutFingerprintTest` *(proposal)*: equal for unchanged code; changed by a field reordered, retyped, added or
+- The agreement check, in the suite run: each schema variable against its cells (kind and number, linkage names, in
+  layout order), its initialiser method, each function-table entry with a method against the module class, each
+  function constant, lambda constant, lambda slot (with its capture layout) and handler of the module's own linkage
+  against the table, and unique identities (risk 4); and `StateSchemaAgreementTest` showing that it reports each kind
+  of wrong schema.
+- `DeepLayoutFingerprintTest`: equal for unchanged code; changed by a field reordered, retyped, added or
   removed at any depth (through `List<Damage>`, `Option`, a function type), by a variant added, by two reference
   captures swapped, by a counted flag; unchanged by a body edit, a default change (defaults are not layout), a method
   added.
 - `DeterministicRandomTest`: `restoreState(state())` continues the sequence.
+- `ColumnStorageTest`, `MapStorageTest`: only the empty storages are empty constants; `VmInvariants` checks that each
+  installation's empty storage is one.
+- `operators/lambdasInOverloadedOperators.script` (amendment 1).
 
 **Deliberate break.** Compute the capture part from the sorted capture names instead of the physical order; report
 which test fails (expected: the swapped-captures case).
@@ -1112,3 +1128,30 @@ amendment carried into the documents; the build time against the budget, reporte
 | Schema-evolution cases. | 4, 5, 6, 8, 9 |
 | Corrupted or truncated inputs that must fail cleanly. | 3, 5 |
 | (Architecture) hot reload: old script classes unloadable; script state across a reload. | 8, 9, 10 |
+
+## Amendments during implementation
+
+### Step 1
+
+1. **Operator identities name their parameter types** (a bug of milestone 6, found by the agreement check). Two
+   definitions of one operator on a type (unary and binary `-`, `T * f32` and `T * T`) had one identity,
+   `T.operator -`, so the identities of the function table were not unique, and equal lambdas written in each overload
+   had one identity too: installing such a module threw `IllegalStateException: the slot is linked already`. An
+   operator's identity is now its qualified name followed by its parameter types as its own module names them,
+   `Meters.operator -(Meters,Meters)` (`CanonicalSyntax.identityOf`); functions, methods and handlers are unchanged,
+   and stack frames, which name methods, are unchanged. Test first: `operators/lambdasInOverloadedOperators.script`
+   failed with that exception, then passed; `ModuleStateSchemaTest` pins the names. Design 7.1 and B1 updated: B1
+   binds an operator by this name, so an operator whose parameter types change is `FunctionMissing`.
+2. **The schema as built** (the proposals named): `ModuleStateSchema` has three lists for the function table
+   (`functions()` with the module initialiser first, `lambdas()`, `handlers()`), keeps field defaults as their folded
+   `BoundExpression`s (literals, compound constants, empty collections, function constants), and records each
+   lambda's physical capture layout as a `CaptureShape`, which the agreement check compares with the slot's linkage;
+   `DeepLayoutFingerprint` is the per-compilation calculator, its fingerprints plain `long`s, its function text the
+   captures sorted by name plus the physical layout in array order (so the order of captures enters through the
+   physical layout alone, which the deliberate break exercises). `Storage.isEmptyConstant()` is set by `createEmpty`,
+   which only installations (and the warm-up) call, so the VM-wide empty constants of design 4.2 that restore creates
+   with `createEmpty` carry it too. The compiler-side builders are `internal.compiler.StateSchemas` and `FunctionTable`.
+3. **Existing tests changed on purpose.** `DeterministicRandomTest.theGoldenTableCoversEveryDrawingMethodForEachSeed`
+   treated every public method but `seed` as a drawing method; it now excludes `state` and `restoreState` too, and
+   still requires every drawing method in the golden table. `VmInvariants` now also requires each installation's empty
+   storage to be an empty constant. `VmRuntimeTest.withLinkage` passes the schema through.

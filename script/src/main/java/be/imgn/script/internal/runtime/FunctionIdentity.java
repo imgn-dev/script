@@ -13,7 +13,9 @@ import org.jspecify.annotations.Nullable;
 /// @param module the module that defines the function; for a global path, `global`
 /// @param kind what kind of function it is
 /// @param name how a stack frame names this part of the identity: the function's name (`update`,
-///     `Money.dollars`, `<module initialiser>`), `on entityHit`, `<lambda>` or the global path
+///     `Money.dollars`, `<module initialiser>`), an operator's followed by its parameter types, which tell a
+///     type's definitions of one operator apart (`Money.operator +(Money,Money)`), `on entityHit`, `<lambda>`
+///     or the global path
 /// @param enclosing the identity of the function whose body contains a lambda directly; `null` for any other
 ///     kind
 /// @param ordinal the lambda's or handler's ordinal; 0 for a named function or a path

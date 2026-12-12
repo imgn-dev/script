@@ -420,11 +420,12 @@ round trip (11.4) uses the same decoder on bytes the writer produced. One code p
 ### 7.1 What M7 relies on from M6
 
 M6 1.6 gives every function a value can denote an identity: a named function (function, method `T.m`, operator
-`T.operator +`) its module and name; a declared handler its module, event and ordinal; a lambda its module,
-enclosing identity, ordinal among the lambdas written directly in that body (every lambda literal counts, inlined ones
-included), and **fingerprint** (a SHA-256 prefix of its parameter types, its captures' names and types and its body's
-canonical syntax tree); a path value `global` and the path. Slots key on identities (M6 2.1); values reach code only
-through slots, which the VM owns, so M7 retargets them; old units unload once no slot targets them.
+`T.operator +(T,T)`, whose parameter types tell a type's definitions of one operator apart: plan amendment 1) its
+module and name; a declared handler its module, event and ordinal; a lambda its module, enclosing identity, ordinal
+among the lambdas written directly in that body (every lambda literal counts, inlined ones included), and
+**fingerprint** (a SHA-256 prefix of its parameter types, its captures' names and types and its body's canonical
+syntax tree); a path value `global` and the path. Slots key on identities (M6 2.1); values reach code only through
+slots, which the VM owns, so M7 retargets them; old units unload once no slot targets them.
 
 ### 7.2 Binding rules
 
@@ -433,7 +434,8 @@ A saved or live function value is **bound** to a slot of the current code by its
 - **B1. Named functions.** By module (after renames, 9.4) and name; the current function's type must equal the saved
   one (by name, 9.1). Otherwise `FunctionMissing` (9.5), asked also for a named function no value refers to when saved
   lambdas inside it need it as their enclosing function (R2-S5). Renaming a type renames its methods' and operators'
-  identities (`T.m` becomes `U.m`).
+  identities (`T.m` becomes `U.m`, `T.operator -(T,T)` becomes `U.operator -(U,U)`, the parameter types renamed
+  too); an operator whose parameter types changed is `FunctionMissing`.
 - **B2. Lambdas and handlers, as one assignment per enclosing function (B4).** An ordinal shifts whenever a lambda
   literal is inserted before it, so ordinals never decide alone. For each bound enclosing function `E` (outermost first:
   a named function or the module initialiser binds by B1; lambdas inside lambdas follow their enclosing lambda's

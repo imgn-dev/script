@@ -28,6 +28,7 @@ import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.GlobalScope;
 import be.imgn.script.internal.vm.ModuleInterface;
+import be.imgn.script.internal.vm.ModuleStateSchema;
 import be.imgn.script.internal.vm.Publication;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -74,6 +75,8 @@ public final class Compiler {
         if (!ModuleSizeCheck.check(loweredModule, globals.javaClasses(), diagnostics)) {
             return CompilationResult.failed(moduleName, source.name(), diagnostics.diagnostics());
         }
+        var layouts = layoutsOf(boundModule);
+        var stateSchema = StateSchemas.of(moduleName, boundModule, syntax, loweredModule, layouts);
         return generate(
                 moduleName,
                 source.name(),
@@ -82,12 +85,13 @@ public final class Compiler {
                 new UnitFacts(
                         boundModule.dependencies(),
                         exportedFunctionsOf(boundModule, structRecords),
-                        layoutsOf(boundModule),
+                        layouts,
                         interfaceOf(moduleName, boundModule),
                         boundModule.imports(),
                         boundModule.interfaceUses(),
                         publicationsOf(boundModule.publications()),
                         boundModule.publications().uses(),
+                        stateSchema,
                         globals),
                 0);
     }
@@ -131,6 +135,7 @@ public final class Compiler {
                         List.of(),
                         List.of(),
                         List.of(),
+                        null,
                         globals),
                 syntax.body().span().start());
     }
@@ -209,7 +214,8 @@ public final class Compiler {
                     linkedModules(unitName, facts.imports(), emitted.linkage()),
                     interfaceUses(facts.interfaceUses(), emitted.linkage(), facts.globals()),
                     facts.publications(),
-                    facts.publicationUses());
+                    facts.publicationUses(),
+                    facts.stateSchema());
         } catch (IllegalArgumentException classFileLimitExceeded) {
             // A safety net behind ModuleSizeCheck: the Class-File API rejects a class that exceeds a JVM limit with
             // this exception, and a script must get a diagnostic, never a JVM error.
@@ -277,8 +283,8 @@ public final class Compiler {
 
     /// What a compilation result records about a checked unit besides its classes: the global definitions it
     /// uses; for a module, its exported functions, the layouts of its types, its interface, the interfaces of
-    /// the modules it imports and the fingerprints of the exports of other modules it names; and the
-    /// definitions it was compiled against.
+    /// the modules it imports, the fingerprints of the exports of other modules it names and its state schema;
+    /// and the definitions it was compiled against.
     private record UnitFacts(
             List<Dependency> dependencies,
             List<ExportedFunction> exportedFunctions,
@@ -288,5 +294,6 @@ public final class Compiler {
             List<DefinitionFingerprint> interfaceUses,
             List<Publication> publications,
             List<DefinitionFingerprint> publicationUses,
+            @Nullable ModuleStateSchema stateSchema,
             GlobalScope globals) {}
 }

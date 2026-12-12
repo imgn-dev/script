@@ -50,6 +50,11 @@ public enum OverloadableOperator {
         return FUNCTION_PREFIX + functionPart + SEPARATOR + index;
     }
 
+    /// Returns whether `functionName`, the name of a function of a type, is an operator's: `operator$add$0`.
+    public static boolean isOperatorFunction(String functionName) {
+        return functionName.startsWith(FUNCTION_PREFIX);
+    }
+
     /// Returns the operator a definition of `token` with `parameterCount` parameters defines: unary `-` with one
     /// parameter, binary `-` otherwise.
     public static OverloadableOperator declaredAs(TokenKind token, int parameterCount) {

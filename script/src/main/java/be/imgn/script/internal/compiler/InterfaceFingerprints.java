@@ -1,30 +1,21 @@
 package be.imgn.script.internal.compiler;
 
 import be.imgn.script.internal.runtime.FunctionIdentity;
-import be.imgn.script.internal.semantics.ArrayType;
 import be.imgn.script.internal.semantics.BoundExpression;
 import be.imgn.script.internal.semantics.CompilingModule;
 import be.imgn.script.internal.semantics.ConstantSymbol;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.FunctionSymbol;
-import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.LambdaSymbol;
-import be.imgn.script.internal.semantics.ListType;
 import be.imgn.script.internal.semantics.LocalVariable;
-import be.imgn.script.internal.semantics.MapType;
 import be.imgn.script.internal.semantics.ModuleSymbol;
 import be.imgn.script.internal.semantics.ModuleVariableSymbol;
-import be.imgn.script.internal.semantics.OptionType;
-import be.imgn.script.internal.semantics.ResultType;
 import be.imgn.script.internal.semantics.StructSymbol;
-import be.imgn.script.internal.semantics.SumTypeSymbol;
 import be.imgn.script.internal.semantics.Symbol;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.semantics.TypeOrigin;
 import be.imgn.script.internal.semantics.TypeSymbol;
 import be.imgn.script.internal.semantics.ValueFunction;
-import be.imgn.script.internal.semantics.VariantSymbol;
-import be.imgn.script.internal.syntax.VariantForm;
 import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.TypeFingerprint;
 import java.util.ArrayDeque;
@@ -167,28 +158,9 @@ public final class InterfaceFingerprints {
                 reached.add(layout.fingerprint());
                 pending.addAll(layout.fieldTypes());
             }
-            pending.addAll(typeArgumentsOf(type));
+            pending.addAll(TypeFingerprint.typeArgumentsOf(type));
         }
         return reached;
-    }
-
-    /// Returns the types `type` is built from besides its fields: the payloads of an `Option` or a `Result`,
-    /// the elements, keys and values of a collection, the parameters and result of a function type. A nullable
-    /// type's base is never a type of a module.
-    private static List<Type> typeArgumentsOf(Type type) {
-        return switch (type) {
-            case OptionType(var valueType) -> List.of(valueType);
-            case ResultType(var valueType, var errorType) -> List.of(valueType, errorType);
-            case ListType(var elementType) -> List.of(elementType);
-            case ArrayType(var elementType) -> List.of(elementType);
-            case MapType(var keyType, var valueType) -> List.of(keyType, valueType);
-            case FunctionType(var parameterTypes, var resultType) -> {
-                var types = new ArrayList<>(parameterTypes);
-                types.add(resultType);
-                yield types;
-            }
-            default -> List.of();
-        };
     }
 
     private Layout layoutOf(TypeSymbol symbol) {
@@ -196,42 +168,10 @@ public final class InterfaceFingerprints {
         if (known != null) {
             return known;
         }
-        var parts = new ArrayList<String>();
-        var fieldTypes = new ArrayList<Type>();
-        switch (symbol) {
-            case StructSymbol struct -> {
-                for (var field : struct.fields()) {
-                    parts.add("field " + fieldText(field));
-                    fieldTypes.add(field.type());
-                }
-            }
-            case SumTypeSymbol sum -> {
-                for (var variant : sum.variants()) {
-                    for (var field : variant.fields()) {
-                        fieldTypes.add(field.type());
-                    }
-                    parts.add("variant " + variantText(variant));
-                }
-            }
-        }
-        var layout = new Layout(new TypeFingerprint(symbol.type().displayName(), parts), fieldTypes);
+        var layout = new Layout(
+                TypeFingerprint.of(symbol, InterfaceFingerprints::fieldText), TypeFingerprint.fieldTypesOf(symbol));
         layouts.put(symbol, layout);
         return layout;
-    }
-
-    /// Returns `variant` as it is declared, its form told by its punctuation: `Hit { amount: i32 }`,
-    /// `Hit(i32)` or `Miss`.
-    private static String variantText(VariantSymbol variant) {
-        var named = variant.form() == VariantForm.NAMED;
-        var fields = new ArrayList<String>();
-        for (var field : variant.fields()) {
-            fields.add(named ? fieldText(field) : field.type().displayName());
-        }
-        return switch (variant.form()) {
-            case NAMED -> variant.name() + " { " + String.join(", ", fields) + " }";
-            case POSITIONAL -> variant.name() + "(" + String.join(", ", fields) + ")";
-            case UNIT -> variant.name();
-        };
     }
 
     /// Returns `amount: i32`, or `amount: i32 = 3` for a field with a default, which importers fold into their

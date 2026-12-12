@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.StringJoiner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -38,6 +39,9 @@ class DeterministicRandomTest {
     private static final long DEFAULT_INCREMENT = 1442695040888963407L;
 
     private static final long DEFAULT_SEQUENCE = DEFAULT_INCREMENT >>> 1;
+
+    /// The public methods of the generator that draw nothing: seeding, and saving and restoring its state.
+    private static final Set<String> NOT_DRAWING = Set.of("seed", "state", "restoreState");
 
     private static final long[] SEEDS = {0, 1, 42, -1, 7, Long.MIN_VALUE, Long.MAX_VALUE, 0x853c49e6748fea9bL};
 
@@ -111,6 +115,30 @@ class DeterministicRandomTest {
         for (var draw = 0; draw < 20; draw++) {
             assertThat(generator.nextI32(1000)).isEqualTo(fresh.nextI32(1000));
         }
+    }
+
+    /// A saved state restored continues the sequence where it was saved (milestone 7 design 4.9), in this
+    /// generator or in another.
+    @Test
+    void aRestoredStateContinuesTheSequence() {
+        var generator = new DeterministicRandom(7);
+        generator.nextI32(10);
+        generator.rangeF32(0.0f, 2.0f);
+        var saved = generator.state();
+        var expected = new ArrayList<Integer>();
+        for (var draw = 0; draw < 20; draw++) {
+            expected.add(generator.rangeI32(-50, 50));
+        }
+
+        var restored = new DeterministicRandom(99);
+        restored.restoreState(saved);
+        generator.restoreState(saved);
+
+        for (var draw = 0; draw < 20; draw++) {
+            assertThat(restored.rangeI32(-50, 50)).isEqualTo(expected.get(draw));
+            assertThat(generator.rangeI32(-50, 50)).isEqualTo(expected.get(draw));
+        }
+        assertThat(restored.state()).isEqualTo(generator.state());
     }
 
     @Test
@@ -255,7 +283,7 @@ class DeterministicRandomTest {
         var drawingMethods = Arrays.stream(DeterministicRandom.class.getDeclaredMethods())
                 .filter(method -> Modifier.isPublic(method.getModifiers()))
                 .map(Method::getName)
-                .filter(name -> !name.equals("seed"))
+                .filter(name -> !NOT_DRAWING.contains(name))
                 .distinct()
                 .toList();
         var lines = goldenLines();

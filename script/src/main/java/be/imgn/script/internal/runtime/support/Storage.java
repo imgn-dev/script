@@ -26,6 +26,9 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
     private int lends;
     private boolean immortal;
 
+    /// Whether the storage is an installation's immortal empty storage, never one made immortal otherwise.
+    private boolean emptyConstant;
+
     Storage(ColumnShape shape, int holders) {
         super(holders);
         this.shape = shape;
@@ -89,6 +92,20 @@ public abstract sealed class Storage extends Counted permits ColumnStorage, MapS
     final void makeImmortal() {
         setHolders(IMMORTAL_HOLDERS);
         immortal = true;
+    }
+
+    /// Returns whether the storage is an installation's immortal empty storage (R7), the storage of an empty
+    /// literal: not a value of the VM's state, but a constant of the installation, which a save writes as a
+    /// reference to the empty constant of its shape (milestone 7 design 4.2). A storage made immortal by
+    /// retains or by freezing is none. For the runtime.
+    public final boolean isEmptyConstant() {
+        return emptyConstant;
+    }
+
+    /// Makes the storage an installation's immortal empty storage ([#isEmptyConstant()]).
+    final void makeEmptyConstant() {
+        makeImmortal();
+        emptyConstant = true;
     }
 
     /// Returns whether a change must detach the storage first: whether another counted reference holds it, or a

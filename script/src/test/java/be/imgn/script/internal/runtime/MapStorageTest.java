@@ -417,6 +417,13 @@ class MapStorageTest {
         MapStorage.requireReplaceable(null);
     }
 
+    /// The empty map is an empty constant (milestone 7 design 4.2); a new map is not.
+    @Test
+    void onlyTheEmptyMapIsAnEmptyConstant() {
+        assertThat(MapStorage.createEmpty(INTS_BY_INT).isEmptyConstant()).isTrue();
+        assertThat(MapStorage.create(INTS_BY_INT, 0).isEmptyConstant()).isFalse();
+    }
+
     @Test
     void theEmptyMapIsImmortalWhateverItsRetainsAndReleases() {
         var empty = MapStorage.createEmpty(INTS_BY_INT);

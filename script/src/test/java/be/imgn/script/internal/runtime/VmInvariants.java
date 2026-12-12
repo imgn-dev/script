@@ -24,10 +24,10 @@ import java.util.function.Supplier;
 /// - [#check(Vm)], after a call from the host: each reachable mortal storage's or function value's `holders`
 ///   equals its counted references, each immortal storage's is [Integer#MAX_VALUE], `pins` is 0 (1 for a host
 ///   array's storage, its permanent pin) and `lends` 0, no reachable function value is scoped or popped, the
-///   pin stack and the arena are empty, each installation's empty storage is immortal and empty, the value
-///   behind each proxy an installation constant caches reaches immortal objects only, and no counted object
-///   reaches itself. When the counts are dirty (an `Error` or a trap left them too high, until the next
-///   host entry recounts), `holders` need only be at least the references found.
+///   pin stack and the arena are empty, each installation's empty storage is immortal, empty and an empty
+///   constant, the value behind each proxy an installation constant caches reaches immortal objects only, and
+///   no counted object reaches itself. When the counts are dirty (an `Error` or a trap left them too high,
+///   until the next host entry recounts), `holders` need only be at least the references found.
 /// - [#checkMidCall(Vm)], between statements of a running script: each counted object's `holders` is at least
 ///   its references from the roots plus the pin stack's counting protections of it (counted locals are
 ///   invisible from here), `pins` and `lends` are the numbers of the pin stack's pins (plus a host array's
@@ -77,9 +77,11 @@ public final class VmInvariants {
             }
         }
         for (var empty : state.emptyStorages()) {
-            if (!empty.isImmortal() || empty.entryCount() != 0 || empty.holders() != Integer.MAX_VALUE) {
+            var intact = empty.isImmortal() && empty.entryCount() == 0 && empty.holders() == Integer.MAX_VALUE;
+            if (!intact || !empty.isEmptyConstant()) {
                 violations.add("an empty storage of shape " + empty.shape().descriptor() + " is no longer the empty "
-                        + "storage: length " + empty.entryCount() + ", holders " + empty.holders());
+                        + "storage: length " + empty.entryCount() + ", holders " + empty.holders()
+                        + ", empty constant " + empty.isEmptyConstant());
             }
         }
         for (var proxied : state.proxiedValues()) {

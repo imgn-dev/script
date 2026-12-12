@@ -49,17 +49,19 @@ threshold (1.25); the remedy, an inline cache keyed on the slot, is not implemen
 name, and a lambda inlined into `removeWhere`, `sortBy` or a search, pay none of this.
 
 **Identity** *(M6)*. Every function a value can denote has an identity, which keys its slot and names its frames:
-a named function's is its module and name; a declared handler's its module, `on`, the event's path and its ordinal
-among the module's handlers of it; a lambda's its module, its enclosing function's identity, its ordinal among the
-lambda literals written directly in that body (whatever form each takes, so that a change in how the compiler treats
-one never shifts another's) and its **fingerprint**, the first 64 bits of the SHA-256 of a canonical text of its
-parameter types, its captures' names and types, and its body's syntax tree (node kinds, names, literals and types; not
-positions or comments), so the same source gives the same identity in every compilation. A value taken through a
-global path has the identity `global` and the path. M6 never compares fingerprints. **M7** binds a saved or reloaded
-function value to the current code by identity: an exact match binds; otherwise, if exactly one lambda in the same
-enclosing function has the same parameter and capture signature, it binds to that one and the VM reports the
-substitution to the host; otherwise binding fails with an error naming the function, unless a host migration hook
-supplies a replacement or removes the value. A named function whose signature changed fails the same way.
+a named function's is its module and name (an operator's name followed by its parameter types,
+`Money.operator +(Money,Money)`, since a type may define one operator several times); a declared handler's its
+module, `on`, the event's path and its ordinal among the module's handlers of it; a lambda's its module, its enclosing
+function's identity, its ordinal among the lambda literals written directly in that body (whatever form each takes,
+so that a change in how the compiler treats one never shifts another's) and its **fingerprint**, the first 64 bits of
+the SHA-256 of a canonical text of its parameter types, its captures' names and types, and its body's syntax tree
+(node kinds, names, literals and types; not positions or comments), so the same source gives the same identity in
+every compilation. A value taken through a global path has the identity `global` and the path. M6 never compares
+fingerprints. **M7** binds a saved or reloaded function value to the current code by identity: an exact match binds;
+otherwise, if exactly one lambda in the same enclosing function has the same parameter and capture signature, it
+binds to that one and the VM reports the substitution to the host; otherwise binding fails with an error naming the
+function, unless a host migration hook supplies a replacement or removes the value. A named function whose signature
+changed fails the same way.
 
 **Functions as Java callbacks** *(M6)* ([language 10.11](../language/10-java-integration.md)). A function crosses to
 Java where a declared class `I` is expected and `I` is a host functional interface whose method's types map exactly to

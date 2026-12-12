@@ -49,6 +49,16 @@ final class ModuleLinks {
         cells.put(name, cell);
     }
 
+    /// Returns whether the installation has a cell named `name`; for tests.
+    boolean hasCell(String name) {
+        return cells.containsKey(name);
+    }
+
+    /// Returns the number of cells of the installation; for tests.
+    int cellCount() {
+        return cells.size();
+    }
+
     /// Returns the cell of the module variable, or of the scalar of one, named `name`, which the module exports.
     ///
     /// @throws IllegalStateException if the module has no such cell, which a unit compiled against its interface

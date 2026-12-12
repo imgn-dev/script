@@ -73,12 +73,12 @@ public final class MapStorage extends Storage {
         return new MapStorage(shape, columns, capacity, 1);
     }
 
-    /// Returns a new immortal empty map of shape `shape` (design 2.4): the storage of `[:]`, one per entry layout
-    /// per installed unit.
+    /// Returns a new immortal empty map of shape `shape` (design 2.4): the storage of `[:]`, one per entry
+    /// layout per installed unit. It is an empty constant ([#isEmptyConstant()]).
     public static MapStorage createEmpty(ColumnShape shape) {
         var columns = Columns.allocate(shape, 0);
         var storage = new MapStorage(shape, columns, 0, 1);
-        storage.makeImmortal();
+        storage.makeEmptyConstant();
         return storage;
     }
 

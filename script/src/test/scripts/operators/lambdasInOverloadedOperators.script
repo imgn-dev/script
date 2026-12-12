@@ -1,0 +1,17 @@
+// The overloads of one operator are distinct functions: equal lambdas written in each are distinct lambdas, each
+// with its own value, so that each overload runs its own.
+fn apply(f: fn(f32) -> f32, x: f32) -> f32 {
+    return f(x);
+}
+struct Meters {
+    value: f32
+    operator -(self) -> Meters {
+        return Meters { value: apply(fn(x: f32) => 0.0 - x, self.value) };
+    }
+    operator -(self, other: Meters) -> Meters {
+        return Meters { value: self.value + apply(fn(x: f32) => 0.0 - x, other.value) };
+    }
+}
+let m = Meters { value: 2.5 };
+print((-m).value); // expect: -2.5
+print((m - Meters { value: 1.0 }).value); // expect: 1.5

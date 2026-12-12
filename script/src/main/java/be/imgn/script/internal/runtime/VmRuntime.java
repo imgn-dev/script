@@ -199,6 +199,7 @@ public final class VmRuntime {
             throw new IllegalArgumentException("cannot install a module that has errors: " + compiled.moduleName());
         }
         var moduleInterface = Objects.requireNonNull(compiled.moduleInterface(), "moduleInterface");
+        var schema = Objects.requireNonNull(compiled.stateSchema(), "stateSchema");
         var moduleName = compiled.moduleName();
         requireNameIsFree(moduleName);
         globals.validateInterfaces(compiled.linkedModules(), compiled.interfaceUses());
@@ -223,6 +224,7 @@ public final class VmRuntime {
                 HostCalls.exportedCalls(loader, moduleName, compiled.exportedFunctions()),
                 rootCellsOf(compiled.linkage(), linkageTable),
                 links,
+                schema,
                 State.INSTALLING);
         // Reserving the name and registering as a dependant before the initialiser runs keep code it calls from
         // installing a module of that name, and from redefining a global the module uses incompatibly. They run inside
@@ -567,6 +569,13 @@ public final class VmRuntime {
         var loader = unitDefiner.define(compiled, linkageTable);
         FunctionConstants.link(loader, links, compiled.linkage(), linkageTable);
         return loader;
+    }
+
+    /// Returns the module named `moduleName`, installed or being installed, or `null` if there is none; for
+    /// tests.
+    @Nullable
+    InstalledModule module(String moduleName) {
+        return modulesByName.get(moduleName);
     }
 
     /// Returns the class loaders of the installed units; for tests.

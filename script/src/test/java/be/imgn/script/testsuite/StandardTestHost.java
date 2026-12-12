@@ -13,6 +13,7 @@ import be.imgn.script.internal.compiler.BatchCompiler;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.SandboxAudit;
+import be.imgn.script.internal.runtime.StateSchemaAgreement;
 import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.TextForms;
@@ -30,11 +31,12 @@ import org.jspecify.annotations.Nullable;
 /// file's name and its line numbers, against the VM's live definitions, and installed into the VM's runtime (plan
 /// amendment 5); snippets bypass the snippet caches.
 ///
-/// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the engine's
-/// Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before it is
-/// installed. After every call into the VM, a module's installation or a snippet's run, traps included, the VM's counts
-/// are checked by [VmInvariants] (milestone 5 design 13). Host functions come from [TestFixtures] and declared classes
-/// from [FixtureClasses], selected by `// setup:` directives.
+/// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the
+/// engine's Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before
+/// it is installed. After every call into the VM, a module's installation or a snippet's run, traps included,
+/// the VM's counts are checked by [VmInvariants] (milestone 5 design 13), and each installed module's state
+/// schema against its installation by [StateSchemaAgreement] (milestone 7 design 7.3). Host functions come from
+/// [TestFixtures] and declared classes from [FixtureClasses], selected by `// setup:` directives.
 final class StandardTestHost {
 
     private final List<String> output = new ArrayList<>();
@@ -186,10 +188,12 @@ final class StandardTestHost {
     }
 
     /// Installs the module of `section`, checking the counts after, and records an install trap the section
-    /// expects (milestone 6 plan, refinement 3) or the trap that ends the file.
+    /// expects (milestone 6 plan, refinement 3) or the trap that ends the file. An installed module's state
+    /// schema is checked against its installation ([StateSchemaAgreement]).
     private Installation install(TestScript.ModuleSection section, CompilationResult compiled) {
         try {
             runtime.install(compiled);
+            StateSchemaAgreement.check(runtime, compiled);
             return Installation.INSTALLED;
         } catch (ScriptTrap raised) {
             if (section.installTrap() == null) {
