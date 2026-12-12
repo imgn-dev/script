@@ -457,7 +457,10 @@ A saved or live function value is **bound** to a slot of the current code by its
   one (by name, 9.1). Otherwise `FunctionMissing` (9.5), asked also for a named function no value refers to when saved
   lambdas inside it need it as their enclosing function (R2-S5). Renaming a type renames its methods' and operators'
   identities (`T.m` becomes `U.m`, `T.operator -(T,T)` becomes `U.operator -(U,U)`, the parameter types renamed
-  too); an operator whose parameter types changed is `FunctionMissing`.
+  too); an operator whose parameter types changed is `FunctionMissing`. No value denotes the module initialiser or a
+  declared handler, so a value naming one (a forged file) is `FunctionMissing` (`is not in the current code`). The type
+  of a named function no value refers to is compared by name without asking about the types it mentions: it only
+  encloses saved lambdas, which are asked about themselves.
 - **B2. Lambdas and handlers, as one assignment per enclosing function (B4).** An ordinal shifts whenever a lambda
   literal is inserted before it, so ordinals never decide alone. For each bound enclosing function `E` (outermost first:
   a named function or the module initialiser binds by B1; lambdas inside lambdas follow their enclosing lambda's
@@ -467,19 +470,25 @@ A saved or live function value is **bound** to a slot of the current code by its
   1. **Exact**: a saved lambda and a current one with equal fingerprints and equal whole function types (the
      fingerprint does not include the result type). Several of equal fingerprint pair by rank in source order: the
      first saved with the first current. Ranks count only the saved lambdas the file lists, so they may differ from
-     the saved VM's; equal fingerprints mean identical code, so the pairing is harmless (R2-m11).
+     the saved VM's; equal fingerprints mean identical code, so the pairing is harmless (R2-m11). The saved lambdas
+     values refer to pair first, each with a current one that has a slot; the enclosing identities no value refers to
+     pair second, with what is left, so that one of them never takes the twin a value needs.
   2. **Substitution**: among the current lambdas no saved one matched exactly, those with the same function type and the
-     same logical captures (names and types). A saved lambda with exactly one such candidate, claimed by no other saved
-     lambda, is a **unique** substitution; otherwise the saved and current lambdas of that signature left unmatched
-     pair by relative source order, an **ambiguous** substitution (R2-m11). Two saved lambdas never bind to one current
-     lambda.
+     same logical captures (names and types), with a slot if a value refers to the saved lambda. A saved lambda with
+     exactly one such candidate, claimed by no other saved lambda, is a **unique** substitution; otherwise the saved
+     and current lambdas of that signature left unmatched pair by relative source order, an **ambiguous** substitution
+     (R2-m11). Two saved lambdas never bind to one current lambda.
   3. Anything left is `FunctionMissing`.
 
   A **value** binds only to a matched lambda that has a slot (a value form); an inlined or direct lambda matters only
   as the enclosing function of the lambdas inside it. Declared handlers of one event in one module, as roots of
   lambdas inside them, are matched the same way: exact by their body fingerprint (7.3), then by relative order among
-  the unmatched. Every substitution is a `LambdaSubstituted` mismatch (9.5) that `Migration.DEFAULT` accepts when
-  unique and refuses when ambiguous; `restore` and the reload return every accepted one in their report (13.1).
+  the unmatched, so that a handler matched by order is a substitution too. Every substitution is a `LambdaSubstituted`
+  mismatch (9.5) that `Migration.DEFAULT` accepts when unique and refuses when ambiguous; `restore` and the reload
+  return every accepted one in their report (13.1). It names both sides as a stack frame does, with the ordinal of
+  each lambda and handler among its siblings (`combat.make.<lambda>#2`, `combat.on hit#1`), since an edited lambda's
+  name alone does not say which one it is. A handler, and a lambda no value refers to, is never asked
+  `FunctionMissing`: with no partner, the saved lambdas inside it are asked about themselves.
 - **B3. Path values** (identity `global`, path) bind to the VM's path value if a module publishes, or replaced, a
   function at the path with the saved function type; otherwise `FunctionMissing`.
 - **B4. Captures (R2-S3).** Only lambdas have captures (V11). Binding requires the saved and current logical captures to
@@ -489,11 +498,15 @@ A saved or live function value is **bound** to a slot of the current code by its
 - **B5. Unavailable values** stay unavailable: they bind to an **unavailable slot** of their identity and type, whose
   target traps with `function unavailable` naming their module (M6 2.5). The matcher binds none of them and asks
   nothing for them; the VM keeps the saved description of each (its identity, type, captures whose types it still has,
-  and its enclosing functions), which a later save writes again for the slot's values.
+  and its enclosing functions), which a later save writes again for the slot's values, even where the current code
+  defines a function of the same identity and another type.
 - **B6. Resolutions** of `FunctionMissing` (9.5): `rename(name)` for a named function, method or operator, which the
-  lambdas inside it follow (R2-S5); `rebind(module, function)` to a named function of the same type (captures dropped);
-  `unavailable()` (B5); `cancel()` (subscriptions whose handler it is are cancelled; other holders get B5); or `fail()`,
-  the default.
+  lambdas inside it follow (R2-S5); `rebind(module, function)` to a named function of the same type (captures dropped),
+  which the lambdas inside it do not follow; `unavailable()` (B5); `cancel()` (subscriptions whose handler it is are
+  cancelled; other holders get B5); or `fail()`, the default. Neither `rename` nor `rebind` may name the module
+  initialiser, and `rename` may not name a function the save also has, or one another function is renamed to (9.4).
+  For an enclosing named function no value refers to, `rebind`, `unavailable` and `cancel` resolve the mismatch and
+  change nothing: the lambdas inside it are asked about themselves.
 - **B7. No widening.** A value binds only to a function the current code defines, of exactly the holder's type
   (section 14).
 

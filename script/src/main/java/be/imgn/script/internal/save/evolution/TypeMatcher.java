@@ -395,6 +395,14 @@ final class TypeMatcher {
         return true;
     }
 
+    /// Returns whether the saved type `saved` names the current type `current` without asking anything
+    /// ([#currentOf(int)]): what the type of a function that no value holds is compared with, as the enclosing
+    /// function of saved lambdas (B1, B2), so that a type only such a function mentions is never asked about.
+    boolean namesWithoutAsking(int saved, Type current) {
+        var resolved = currentOf(saved);
+        return resolved != null && currentName(resolved).equals(currentName(current));
+    }
+
     /// Checks the kind and name of a pair of a structural comparison, and pushes its component pairs.
     private boolean pushComponents(int saved, Type current, ArrayDeque<Object[]> pending) {
         return switch (schema.type(saved)) {

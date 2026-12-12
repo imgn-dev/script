@@ -294,11 +294,13 @@ public sealed interface Mismatch {
         }
     }
 
-    /// A saved lambda is bound to an edited lambda of the current code. Accepts `accept` and `unavailable`.
+    /// A saved lambda or declared handler is bound to an edited one of the current code: one whose code differs.
+    /// Accepts `accept` and `unavailable`. Both are named by module and enclosing functions, as a stack frame names
+    /// them, with the ordinal of each lambda and handler among its siblings: `combat.make.<lambda>#2`.
     ///
-    /// @param saved the saved lambda, as a stack frame names it
-    /// @param current the current lambda
-    /// @param unique whether it was the only candidate
+    /// @param saved the saved lambda or handler
+    /// @param current the current one
+    /// @param unique whether it was the only candidate, which no other saved one claimed
     /// @since 0.1.0
     record LambdaSubstituted(String saved, String current, boolean unique) implements Mismatch {
 

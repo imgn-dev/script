@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 /// bits, and set to zero. With the checksum as written, every change is rejected; with the checksum recomputed,
 /// the reader meets the change, and each result either parses or is rejected with [be.imgn.script
 /// .InvalidSaveException] alone, within the allocation bound of [ParseOracle]; a seeded sample of those that
-/// parse is restored under [RestoreOracle].
+/// parse is restored under [RestoreOracle], every other one under its migration that resolves functions.
 class SaveMutationTest {
 
     private static final int LOW_BIT = 0x01;
@@ -65,7 +65,10 @@ class SaveMutationTest {
                 }
             }
             for (var input : sample(parsed, random)) {
-                if (RestoreOracle.restore(RestoreOracle.targetOf(seed), input) != null) {
+                var migration = RestoreOracle.sampleMigration(restored);
+                if (RestoreOracle.restored(RestoreOracle.targetOf(seed), input, migration)
+                                .failure()
+                        != null) {
                     restoredRejected++;
                 }
                 restored++;

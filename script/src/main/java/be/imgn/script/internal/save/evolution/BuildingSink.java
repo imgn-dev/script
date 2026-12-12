@@ -273,11 +273,17 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         indexer.publish();
     }
 
+    /// Returns the value of a saved function value object of the function `function`: a value of the lambda it
+    /// binds to, with its converted captures, else a value without captures (a rebound, unavailable or cancelled
+    /// one, B6); `null` if it has no binding, which leaves a mismatch unresolved.
     private @Nullable FunctionValue functionValue(int function) {
         var bound = context.binding().bound(function);
-        var lambda = bound == null ? null : bound.lambda();
-        if (bound == null || lambda == null) {
+        if (bound == null) {
             return null;
+        }
+        var lambda = bound.lambda();
+        if (lambda == null) {
+            return context.binding().valueWithoutCaptures(function, null);
         }
         var slot = context.code().provider().lambdaSlot(bound.identity(), lambda.captureLayout());
         var value = slot.newValue();
@@ -308,13 +314,30 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         };
     }
 
+    /// Returns whether the handler of the active subscription `subscription` is of a function a `cancel`
+    /// answered (B6), so that the subscription loads cancelled. An unavailable handler has no reference.
+    private boolean handlerCancelled(SaveSkeleton.SavedObject subscription) {
+        var references = subscription.references();
+        if (references.size() == 0) {
+            return false;
+        }
+        var target = references.target(0);
+        var function = references.kind(0) == References.FUNCTION
+                ? target
+                : context.skeleton().objects().get(target).function();
+        return context.binding().isCancelled(function);
+    }
+
     private Subscription subscription(int index, SaveSkeleton.SavedObject object) {
         var decisions = context.decisions();
         var box = handlerBox;
         // A cancelled subscription has no event, and no box.
         var path = box == null ? null : decisions.eventPaths()[object.event()];
         var handler = box == null ? null : box.scalars()[0];
-        if (path == null || !(handler instanceof FunctionValue value) || !decisions.keepsModule(object.owner())) {
+        if (path == null
+                || !(handler instanceof FunctionValue value)
+                || !decisions.keepsModule(object.owner())
+                || handlerCancelled(object)) {
             return Subscription.cancelledMarker();
         }
         return context.code()
@@ -606,7 +629,7 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
             case SaveFormat.REFERENCE_CONSTANT ->
                 context.binding().bound(function) == null
                         ? null
-                        : context.binding().constantValue(function);
+                        : context.binding().valueWithoutCaptures(function, type);
             default -> context.binding().unavailableValue(function, type);
         };
     }

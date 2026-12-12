@@ -1,5 +1,6 @@
 package be.imgn.script.internal.save.evolution;
 
+import be.imgn.script.internal.runtime.FunctionIdentity;
 import be.imgn.script.internal.save.SlotProvider;
 import be.imgn.script.internal.semantics.CollectionType;
 import be.imgn.script.internal.semantics.CompilingModule;
@@ -13,17 +14,21 @@ import be.imgn.script.internal.semantics.SumType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// The current code a save is matched to (milestone 7 design 9): the restoring modules in list order, by name,
 /// with their variables and functions, and every struct and sum type they or the engine's structs reach, by
-/// qualified name. Every map is looked up only, never iterated, but [#modules], which keeps the list order.
+/// qualified name, and, built the first time it is asked for, the lambda literals of each enclosing function in
+/// source order. Every map is looked up only, never iterated, but [#modules], which keeps the list order.
 final class CurrentCode {
 
     private final Map<String, ModuleStateSchema> modules = new LinkedHashMap<>();
@@ -32,6 +37,10 @@ final class CurrentCode {
     private final Map<String, Type> namedTypes = new HashMap<>();
 
     private final SlotProvider provider;
+
+    /// The current lambdas by the identity of their enclosing function, each list in source order; built on
+    /// first use. Looked up only, but to sort each list.
+    private @Nullable Map<FunctionIdentity, List<ModuleStateSchema.Lambda>> lambdasByEnclosing;
 
     /// The module that publishes a function at each global path, by path. Looked up only.
     private final Map<String, String> publishers;
@@ -149,6 +158,43 @@ final class CurrentCode {
             }
         }
         return null;
+    }
+
+    /// Returns the current lambda literals written directly in the body of the current function `enclosing`, in
+    /// source order: inlined and direct ones included (milestone 7 design B2).
+    List<ModuleStateSchema.Lambda> lambdasIn(FunctionIdentity enclosing) {
+        var known = lambdasByEnclosing;
+        if (known == null) {
+            known = new HashMap<>();
+            for (var schema : modules.values()) {
+                for (var lambda : schema.lambdas()) {
+                    var outer = Objects.requireNonNull(lambda.identity().enclosing(), "a lambda's enclosing function");
+                    known.computeIfAbsent(outer, _ -> new ArrayList<>()).add(lambda);
+                }
+            }
+            known.values()
+                    .forEach(list -> list.sort(
+                            Comparator.comparingInt(lambda -> lambda.identity().ordinal())));
+            lambdasByEnclosing = known;
+        }
+        return known.getOrDefault(enclosing, List.of());
+    }
+
+    /// Returns the current declared handlers of the restoring module `module` that a frame names `name` (`on`
+    /// and the event's path), in source order.
+    List<ModuleStateSchema.Handler> handlers(String module, String name) {
+        var schema = modules.get(module);
+        if (schema == null) {
+            return List.of();
+        }
+        var handlers = new ArrayList<ModuleStateSchema.Handler>();
+        for (var handler : schema.handlers()) {
+            if (handler.identity().name().equals(name)) {
+                handlers.add(handler);
+            }
+        }
+        handlers.sort(Comparator.comparingInt(handler -> handler.identity().ordinal()));
+        return handlers;
     }
 
     /// Returns the type of the function at the global path `path` once the modules are installed: one a restoring

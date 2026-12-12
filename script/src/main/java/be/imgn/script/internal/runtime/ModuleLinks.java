@@ -4,6 +4,7 @@ import be.imgn.script.internal.compiler.LinkageRequest;
 import be.imgn.script.internal.runtime.support.CaptureLayout;
 import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
+import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -125,6 +126,36 @@ final class ModuleLinks {
             case LinkageRequest.FunctionSlotEntry slot -> method(slot.methodName(), slot.descriptor());
             default -> throw new IllegalArgumentException("not the request of a function slot: " + request);
         };
+    }
+
+    /// Links `slot`, the slot of a value of the module's function or lambda without captures that a restore
+    /// made, if the module's own linkage did not: its code never takes the function as a value (milestone 7
+    /// design 7.3). The method is the one `schema`, the module's state schema, names for it, reached as
+    /// [#targetOf(LinkageRequest)] reaches a constant's.
+    ///
+    /// @throws IllegalStateException if `schema` has no such function with a value form, which a restore that
+    ///     matched the state to the module never causes
+    void linkFromTable(FunctionSlot slot, ModuleStateSchema schema) {
+        var identity = slot.identity();
+        for (var function : schema.functions()) {
+            if (function.identity().equals(identity)) {
+                var method = function.method();
+                var target = function.exported()
+                        ? callSite(method.name(), method.descriptor()).dynamicInvoker()
+                        : method(method.name(), method.descriptor());
+                slot.link(MethodHandles.dropArguments(target, 0, FunctionValue.class));
+                return;
+            }
+        }
+        for (var lambda : schema.lambdas()) {
+            var method = lambda.valueMethod();
+            if (lambda.identity().equals(identity) && method != null) {
+                slot.link(method(method.name(), method.descriptor()));
+                return;
+            }
+        }
+        throw new IllegalStateException(
+                "module '" + moduleName + "' has no function " + identity.displayText() + " with a value form");
     }
 
     /// Returns the immortal value that `request`, a function or lambda constant of a unit of another module,

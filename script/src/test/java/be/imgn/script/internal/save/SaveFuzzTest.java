@@ -11,7 +11,8 @@ import org.junit.jupiter.api.Test;
 /// with a few bytes changed, inserted, removed or copied from elsewhere, and its checksum recomputed so that
 /// the reader meets every change. Each parses or is rejected with [be.imgn.script.InvalidSaveException] alone,
 /// within the allocation bound of [ParseOracle]; a seeded sample of those that parse is restored under
-/// [RestoreOracle]. The properties `save.fuzz.count` and `save.fuzz.restored` set the counts, for longer runs.
+/// [RestoreOracle], every other one under its migration that resolves functions. The properties
+/// `save.fuzz.count` and `save.fuzz.restored` set the counts, for longer runs.
 class SaveFuzzTest {
 
     private static final int COUNT = Integer.getInteger("save.fuzz.count", 20_000);
@@ -48,8 +49,12 @@ class SaveFuzzTest {
         Collections.shuffle(parsed, random);
         var restored = parsed.subList(0, Math.min(RESTORED, parsed.size()));
         var restoredRejected = 0;
-        for (var input : restored) {
-            if (RestoreOracle.restore(RestoreOracle.targetOf(input.seed), input.bytes) != null) {
+        for (var index = 0; index < restored.size(); index++) {
+            var input = restored.get(index);
+            var migration = RestoreOracle.sampleMigration(index);
+            if (RestoreOracle.restored(RestoreOracle.targetOf(input.seed), input.bytes, migration)
+                            .failure()
+                    != null) {
                 restoredRejected++;
             }
         }

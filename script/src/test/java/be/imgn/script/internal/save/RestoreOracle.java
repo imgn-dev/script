@@ -6,6 +6,7 @@ import be.imgn.script.CompiledModule;
 import be.imgn.script.Engine;
 import be.imgn.script.InvalidSaveException;
 import be.imgn.script.Migration;
+import be.imgn.script.Mismatch;
 import be.imgn.script.Resolution;
 import be.imgn.script.SavedVm;
 import be.imgn.script.Source;
@@ -18,16 +19,26 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /// The oracle of the hostile-input tests for `restore` (milestone 7 design 16.5, plan refinement 11): restoring
-/// a save that parses into a new VM, with a migration that fails on everything, either throws
-/// [InvalidSaveException] or [StateMismatchException], nothing else, or succeeds; then the VM's invariants
-/// hold, and its save, restored into another new VM, saves the same bytes again. The restore allocates at most
-/// 64 bytes per byte of input plus a constant of the target: what restoring the target's own seed allocates,
-/// which counts the installation of its modules, plus the constant of [ParseOracle]. Any other throwable
-/// escapes to the test, which fails.
+/// a save that parses into a new VM, with a migration that fails on everything or one that resolves functions
+/// ([#FUNCTIONS_RESOLVED]), either throws [InvalidSaveException] or [StateMismatchException], nothing else, or
+/// succeeds; then the VM's invariants hold, and its save, restored into another new VM, saves the same bytes
+/// again. The restore allocates at most 64 bytes per byte of input plus a constant of the target: what restoring
+/// the target's own seed allocates, which counts the installation of its modules, plus the constant of
+/// [ParseOracle]. Any other throwable escapes to the test, which fails.
 final class RestoreOracle {
 
-    /// The migration of every hostile restore (m26).
+    /// The migration of the hostile restores (m26).
     static final Migration FAIL_EVERYTHING = _ -> Resolution.fail();
+
+    /// The migration of every other sampled hostile restore: it binds what it can of the functions a changed
+    /// save names (milestone 7 design B2, B6), accepting every substitution and making every missing function
+    /// unavailable, and fails everything else, so that a forged fingerprint, kind, enclosing chain or capture
+    /// list also reaches the bound and unavailable values of a restored VM.
+    static final Migration FUNCTIONS_RESOLVED = mismatch -> switch (mismatch) {
+        case Mismatch.LambdaSubstituted _ -> Resolution.accept();
+        case Mismatch.FunctionMissing _ -> Resolution.unavailable();
+        default -> Resolution.fail();
+    };
 
     /// Looked up only, never iterated.
     private static final IdentityHashMap<SaveSeeds.Seed, Target> TARGETS = new IdentityHashMap<>();
@@ -35,6 +46,12 @@ final class RestoreOracle {
     private static @Nullable Target empty;
 
     private RestoreOracle() {}
+
+    /// Returns the migration of the `index`th sampled hostile restore: alternately [#FAIL_EVERYTHING] and
+    /// [#FUNCTIONS_RESOLVED].
+    static Migration sampleMigration(int index) {
+        return index % 2 == 0 ? FAIL_EVERYTHING : FUNCTIONS_RESOLVED;
+    }
 
     /// Returns the target of `seed`, made the first time: its modules compiled once, and its constant measured.
     static synchronized Target targetOf(SaveSeeds.Seed seed) {

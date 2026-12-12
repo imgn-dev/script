@@ -67,8 +67,10 @@ public final class Resolution {
         return RESET;
     }
 
-    /// Renames what is missing: the saved module, variable, host variable, type, field, variant or event goes to
-    /// the current one named `currentName`. A type is named as outside every module (`combat.Hit`).
+    /// Renames what is missing: the saved module, variable, host variable, type, field, variant, event or named
+    /// function goes to the current one named `currentName`. A type is named as outside every module
+    /// (`combat.Hit`); a function by its name in its module (`heal`, `Hit.total`), of the same type, and the
+    /// lambdas inside it follow it.
     ///
     /// @param currentName the current name
     /// @return the resolution
@@ -103,7 +105,7 @@ public final class Resolution {
     }
 
     /// Rebinds the values of a missing function to the named function `function` of the module `module`, of the
-    /// same type; their captures are dropped.
+    /// same type; their captures are dropped, and the lambdas inside the missing function do not follow.
     ///
     /// @param module the current module's name
     /// @param function the function's name

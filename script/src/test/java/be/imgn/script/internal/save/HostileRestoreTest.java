@@ -2,6 +2,7 @@ package be.imgn.script.internal.save;
 
 import static be.imgn.script.internal.save.SaveParts.function;
 import static be.imgn.script.internal.save.SaveParts.i32;
+import static be.imgn.script.internal.save.SaveParts.lambda;
 import static be.imgn.script.internal.save.SaveParts.list;
 import static be.imgn.script.internal.save.SaveParts.module;
 import static be.imgn.script.internal.save.SaveParts.namedFunction;
@@ -12,6 +13,7 @@ import static be.imgn.script.internal.save.SaveParts.struct;
 import static be.imgn.script.internal.save.SaveParts.types;
 import static be.imgn.script.internal.save.SaveParts.withRoots;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.Engine;
 import be.imgn.script.InvalidSaveException;
@@ -19,9 +21,11 @@ import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
 import be.imgn.script.Resolution;
 import be.imgn.script.SaveFixtures;
+import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.StateMismatchException;
+import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import java.time.Duration;
@@ -218,6 +222,92 @@ class HostileRestoreTest {
         assertThat(dropped.hostArray("h").length()).isEqualTo(4);
         assertThat(shorter.hostArray("h").length()).isEqualTo(3);
         assertThat(shorter.evaluate("h[2]")).isEqualTo(7);
+    }
+
+    /// A save of one module variable `v0` of type `fn(i32)`, holding the installation constant of the single
+    /// function `entry` describes, whose type is entry 1.
+    private static byte[] holdingConstant(SaveBytes entry) {
+        var schemaTypes = types(i32(), function(-1, 0));
+        var functions = new SaveBytes().u8(1).append(entry);
+        return save(
+                schema(schemaTypes, functions, new SaveBytes().u8(0)),
+                module(1),
+                new SaveBytes().u8(0),
+                new SaveBytes()
+                        .varint((0L << SaveFormat.REFERENCE_FLAG_BITS) | SaveFormat.REFERENCE_CONSTANT)
+                        .u8(0));
+    }
+
+    /// No value denotes a declared handler or the module initialiser, though a forged save may say so: each is
+    /// a missing function, which `unavailable` resolves (milestone 7 design B1, B2).
+    @Test
+    void aValueOfAHandlerOrOfTheModuleInitialiserIsAMissingFunction() {
+        var engine = Engine.builder().declareEvent("tick", ScriptType.I32).build();
+        var target = target(engine, _ -> {}, """
+                fn noop(n: i32) {}
+                on tick(n: i32) {}
+                var v0: fn(i32) = noop;
+                export fn call() { v0(1); }
+                """);
+        var handler = new SaveBytes()
+                .u8(SaveFormat.FUNCTION_HANDLER)
+                .string("m")
+                .string("on tick")
+                .u8(0, 1)
+                .i64(0)
+                .varint(1)
+                .i64(0);
+        var initialiser = namedFunction("m", "<module initialiser>", 1);
+
+        assertRefused(
+                target,
+                holdingConstant(handler),
+                StateMismatchException.class,
+                "function 'm.on tick' of type 'fn(i32)' is not in the current code, held at 'm.v0'");
+        assertRefused(
+                target,
+                holdingConstant(initialiser),
+                StateMismatchException.class,
+                "function 'm.<module initialiser>' of type 'fn(i32)' is not in the current code, held at 'm.v0'");
+        for (var entry : List.of(handler, initialiser)) {
+            var vm = assertRestored(target, holdingConstant(entry), _ -> Resolution.unavailable());
+            assertThatThrownBy(() -> vm.call("m", "call"))
+                    .isInstanceOfSatisfying(
+                            ScriptTrap.class, trap -> assertThat(trap.kind()).isEqualTo(TrapKind.FUNCTION_UNAVAILABLE));
+        }
+    }
+
+    /// A forged enclosing chain and fingerprint name a lambda of another function: it binds only to a lambda of
+    /// that function of the same type and captures, a substitution the migration is asked about (B2, B7).
+    @Test
+    void aForgedEnclosingChainBindsOnlyToALambdaOfTheSameTypeAndCaptures() {
+        var target = target("""
+                fn other() -> fn(i32) { return fn(n: i32) { print("other ${n}"); }; }
+                fn wide() -> fn(f32) { return fn(n: f32) {}; }
+                var v0: fn(i32) = other();
+                """);
+        var schemaTypes = types(i32(), function(-1, 0), function(1));
+        var save = save(
+                schema(
+                        schemaTypes,
+                        new SaveBytes()
+                                .u8(2)
+                                .append(namedFunction("m", "other", 2))
+                                .append(lambda("m", 0, 1)),
+                        new SaveBytes().u8(0)),
+                module(1),
+                new SaveBytes().u8(0),
+                new SaveBytes()
+                        .varint((1L << SaveFormat.REFERENCE_FLAG_BITS) | SaveFormat.REFERENCE_CONSTANT)
+                        .u8(0));
+
+        assertRefused(
+                target,
+                save,
+                StateMismatchException.class,
+                "lambda 'm.other.<lambda>#0' is bound to the edited lambda 'm.other.<lambda>#1'");
+        var outcome = restored(target, save, Migration.DEFAULT);
+        assertThat(outcome.failure()).isNull();
     }
 
     private static byte[] hostArrayWithoutColumns(int length) {

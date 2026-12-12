@@ -683,13 +683,14 @@ assignment by fingerprint, unique and ambiguous substitutions, function renames,
 
 **Classes.**
 
-- `internal.save.evolution.FunctionBinder` *(proposal)*: per bound enclosing function, outermost first, one assignment
+- `internal.save.evolution.FunctionBinding` (built as `SiblingAssignment`, `SavedFunctions` and `NamedFunctions`
+  around it, amendment 41): per bound enclosing function, outermost first, one assignment
   over the saved lambdas (referenced ones and every enclosing identity the schema lists) and all current lambda
   literals: exact by fingerprint and whole function type with ranks; substitution among unmatched lambdas of the same
   type and logical captures (unique when one candidate claimed by no other saved lambda; otherwise ambiguous, paired by
-  source order); handlers by body fingerprint then order; a value binds only to a lambda with a slot; B4 as in step 4.
-  B1 asks `FunctionMissing` for enclosing named functions saved lambdas need; type renames rename methods and
-  operators.
+  source order); handlers by body fingerprint then order; a value binds only to a lambda with a slot, and the saved
+  lambdas values hold pair first (amendment 42); B4 as in step 4. B1 asks `FunctionMissing` for enclosing named
+  functions saved lambdas need; type renames rename methods and operators.
 - Resolutions: `rename` (named functions, methods, operators; the lambdas inside follow), `rebind`, `unavailable`
   (unavailable slots, B5), `cancel` (subscriptions cancelled; other holders unavailable), `accept`.
 - The success report of `restore` lists every resolution other than `fail`, accepted substitutions included.
@@ -706,7 +707,8 @@ assignment by fingerprint, unique and ambiguous substitutions, function renames,
 - `SchemaEvolutionTest`: the function rows of 9.2 added, with `DEFAULT` and each resolution.
 
 **Deliberate break.** Bind lambdas by ordinal first; then, separately, skip B4's name-set check; report which tests
-caught each (expected: the insertion case; `CaptureCheckTest` and `HostileSaveTest`'s capture files).
+caught each (expected: the insertion case; `CaptureCheckTest` and `HostileSaveTest`'s capture files; as run:
+amendment 49).
 
 **Done when** every binding case of 7.2 and every row of 9.2 pass through `restore`, and the interim rule is gone.
 
@@ -1529,3 +1531,98 @@ amendment carried into the documents; the build time against the budget, reporte
     `HostileRestoreTest` restores 2^14 natural keys instead of 2^17, which brings them to 2.2 s and 0.4 s in the loaded
     run: above the share, for the orchestrator to decide. `SchemaEvolutionTest` takes 0.6 to 0.8 s and
     `CaptureCheckTest` 0.2 s of the 4.5 s that steps 4 to 11 share.
+
+### Step 6
+
+41. **Classes as built.** `FunctionBinding` resolves each saved function a restored value needs, enclosing chain
+    first, outermost first, over the same walks as `StateMatcher` (no reset holder, no dropped module's
+    subscription); `SiblingAssignment` is the assignment of B2, pure and computed once per bound enclosing function
+    (or once per event and module for handlers); `SavedFunctions` indexes the saved entries (lambdas by enclosing
+    entry, handlers by module and event) and names them; `NamedFunctions` is B1's lookup with type renames, and the
+    refusals of `rename` and `rebind`. `CurrentCode` lists the lambda literals of each enclosing function and the
+    handlers of each event, in source order.
+42. **Exact pairing in two passes** (design B2 updated): the saved lambdas values hold pair first, each with a current
+    one that has a slot; the enclosing identities no value holds pair second. In one pass, an inlined lambda that only
+    encloses values could take the slotted twin a value needs
+    (`FunctionBindingTest.aValueTakesItsTwinBeforeALambdaThatOnlyEnclosesValues`). A substitution's candidates have a
+    slot too when values hold the saved lambda. Uniqueness counts the claims on each candidate; ambiguous pairs go to
+    the first unclaimed candidate in source order, so two saved lambdas never share one.
+43. **Handlers** (design B2 updated): declared handlers of one event in one module pair exactly by body fingerprint and
+    type, then by order among the unmatched, which is reported as a `LambdaSubstituted` (unique when nothing else
+    claims the candidate; `DEFAULT` accepts it). A handler, and a lambda no value holds, is never asked
+    `FunctionMissing`: without a partner, the valued lambdas inside it are asked about themselves. No value denotes a
+    handler or the module initialiser, so a value naming one (a forged save) is a `FunctionMissing` (`is not in the
+    current code`).
+44. **`LambdaSubstituted` texts** (design B2 and `Mismatch` Javadoc updated) name both sides with the ordinal of each
+    lambda and handler part, `m.make.<lambda>#1` or `m.on tick#1`, since two lambdas of one function have the same
+    frame name. `FunctionMissing` keeps the frame name without ordinals, as step 4 built it.
+45. **Enclosing-only named functions** (design B1 and B6 updated): their type is compared by name without asking
+    (`TypeMatcher.namesWithoutAsking`), so a type only their signature mentions is never a `TypeMissing`
+    (`anEnclosingFunctionMentioningATypeNoValueHoldsBindsWithoutAskingAboutIt`). Their `FunctionMissing` accepts
+    `rename` (the lambdas inside follow, R2-S5) and `rebind`, `unavailable` and `cancel`, which change nothing (the
+    `rebind` target must exist, its type is not checked): the valued lambdas inside are asked about themselves.
+    `rebind` never makes the lambdas inside follow. Because B1 now asks about an enclosing function whose signature
+    changed, `CaptureCheckTest`'s omitted-capture and retyped-capture cases keep `make`'s signature and change only its
+    body, and `StateMatcherTest`'s removed-function case pins a `rename` to a function of the saved type.
+46. **Refusals.** `rename(name)`: `names the module initialiser`, `names no function of module '<m>'`, `names a function
+    the save also has, or one another function is renamed to`, `names a function of another type`. `rebind(module,
+    name)`: `names no module of the current code`, `names the module initialiser`, `names no function of module '<m>'`,
+    `names a function of another type` (only for a function values hold). Each is the report's "not accepted" note.
+47. **Type renames** (B1): a method or operator of a renamed type is looked up under the type's current name, through
+    the saved type's resolved target; an operator matches by its name up to `(` and then by type, which also covers
+    its renamed parameter types. **Gap:** an event rename is not followed for declared handlers: the handlers of a
+    renamed event find no partner, so the valued lambdas inside them are asked `FunctionMissing`.
+48. **Bugs of earlier steps fixed**, each with a test that failed first:
+    - Design 7.3's on-demand slot was never linked: a restored value of a function the current code never takes as a
+      value threw `the slot is not linked yet` when called
+      (`FunctionBindingTest.aFunctionTheCurrentCodeNeverTakesAsAValueIsLinkedFromItsTable`). `RestoreSlots` records the
+      constant values it made; `RestoredLinks.linkFromTables` links those the linkage left unlinked through
+      `ModuleLinks.linkFromTable` (a named function by its call site if exported, else its method; a lambda by its
+      value method).
+    - `FunctionDirectory` described an unavailable value by the installed module's function of the same identity
+      before the description the restore kept, so a function whose type changed and was made unavailable could not
+      be saved (`cannot save: the function … is of type …, but its holder is of type …`;
+      `HostileRestoreTest.aValueOfAHandlerOrOfTheModuleInitialiserIsAMissingFunction`,
+      `SchemaEvolutionTest.aNamedFunctionWhoseTypeChangedIsMissingAndMayBeReboundOrMadeUnavailable`). A retired slot
+      now takes its failed installation's schema, else the kept description, else the installed module's.
+    A function value left without a binding while nothing is unresolved is now an `IllegalStateException` (a runtime
+    bug), rather than a value of no function.
+49. **Deliberate breaks as run** (the `internal.save` tests, `RestoreTest`, `SaveRoundTripTest`,
+    `SchemaEvolutionTest`, `FunctionBindingTest`, `VmInvariantsTest`): lambdas bound by ordinal first (seven
+    `FunctionBindingTest` cases including the insertion case, two `SchemaEvolutionTest` rows, the forged chain of
+    `HostileRestoreTest`); B4's name-set check skipped (four `CaptureCheckTest` cases, `SaveFuzzTest` and
+    `SaveMutationTest`; `HostileSaveTest`'s capture files only parse, and their restore into a VM without modules
+    binds nothing, so they cannot catch it); captures' types not compared for a substitution
+    (`aLambdaIsNeverSubstitutedByOneOfAnotherTypeOrOtherCaptures`, a `SchemaEvolutionTest` row); the slot preference
+    reversed (caught by nothing: `aValueTakesItsTwinBeforeALambdaThatOnlyEnclosesValues` added); a value allowed to
+    pair with a slotless lambda (`aValueNeverPairsWithAnIdenticalLambdaWithoutAValueForm`); uniqueness without claim
+    counts (`twoSavedLambdasClaimingOneCandidateAreAmbiguous`); `rename` not binding (two `FunctionBindingTest` cases, a
+    `SchemaEvolutionTest` row, `StateMatcherTest`); `rebind` binding nothing (two `FunctionBindingTest` cases, three
+    `SchemaEvolutionTest` rows); `rebind`'s type check off (`noResolutionBindsAValueToAFunctionOfAnotherType`);
+    `rename`'s type check off (the same and `aRemovedFunctionFails…`); the initialiser refused by neither
+    (`noResolutionBinds…`); `unavailable` ignored (eight cases, the fuzz and mutation samples); `cancel` taken as
+    `unavailable` (`cancelCancels…`, two `SchemaEvolutionTest` rows); `accept` refused (nine cases);
+    `unavailable` on a substitution ignored (two cases); a valued initialiser or handler bound
+    (`HostileRestoreTest.aValueOfAHandlerOrOfTheModuleInitialiser…`); `linkFromTables` skipped (three cases); cancelled
+    handlers' subscriptions loaded active (three cases); the kept description after the installed one (two cases);
+    types of enclosing-only functions compared by `isSame` (caught by nothing:
+    `anEnclosingFunctionMentioningATypeNoValueHoldsBindsWithoutAskingAboutIt` added); type renames of methods and
+    operators off, and operators matched by full name (`aTypeRenamedRenamesItsMethodsAndOperatorsWithTheLambdasInside`).
+    The check that every value has a binding is caught by nothing when removed alone: it is a guard, which turned the
+    `unavailable` break into errors instead of values of no function.
+50. **Hostile saves.** Every other sampled restore of `SaveFuzzTest` and `SaveMutationTest` now runs under
+    `RestoreOracle.FUNCTIONS_RESOLVED` (accept every substitution, make every missing function unavailable, fail the
+    rest), so that a forged fingerprint, kind, enclosing chain or capture list reaches bound and unavailable values, not
+    only a `StateMismatchException`; the seeds already hold lambdas, captures and handlers. `HostileRestoreTest` adds
+    a value of a handler and of the module initialiser, and a forged chain naming a lambda of another function: it
+    binds only to a lambda of that function of the same type and captures, as a reported substitution. A run of
+    200,000 fuzzed inputs with 30,000 restores found nothing. **Type safety**, tried through each resolution: `rebind`
+    and `rename` to functions of a wider and a narrower type, to an unknown function, module and the initialiser (all
+    refused, `noResolutionBindsAValueToAFunctionOfAnotherType`); `accept` to a `FunctionMissing` (no answer); a
+    substitution across function types or captures (never a candidate); a forged entry naming a lambda of another
+    enclosing function, a handler or the initialiser (bound only to a function of the holder's type, or missing).
+    The decoder already guarantees a function value's entry type is its holder's (V11).
+51. **Times** (class time in the full build, 89 s in all, 8,195 tests and 13 example tests): `FunctionBindingTest`
+    1.9 s (21 cases, each restored twice and saved again), `SchemaEvolutionTest` 0.9 s (five function rows added),
+    `CaptureCheckTest` 0.2 s, `StateMatcherTest` 0.6 s. The hostile classes: `HostileRestoreTest` 0.3 s,
+    `HostileSaveTest` 2.2 s (unchanged), `SaveFuzzTest` 1.9 s, `SaveMutationTest` 2.8 s.

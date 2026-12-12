@@ -65,6 +65,11 @@ final class MigrationLog {
         return List.copyOf(resolved);
     }
 
+    /// Returns whether a mismatch is unresolved.
+    boolean hasUnresolved() {
+        return !unresolved.isEmpty();
+    }
+
     /// Returns the mismatches left unresolved, in the order they were asked.
     List<Mismatch> unresolved() {
         return List.copyOf(unresolved);

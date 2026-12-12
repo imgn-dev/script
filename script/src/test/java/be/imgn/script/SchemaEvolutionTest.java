@@ -15,7 +15,7 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-/// Schema evolution through `vm.restore` (milestone 7 design 9.2, 16.3): each non-function row of the table,
+/// Schema evolution through `vm.restore` (milestone 7 design 9.2, 16.3): each row of the table,
 /// saved with one version of the code and restored with another, with its default outcome (the exact
 /// [StateMismatchException], several reported together, the VM left usable) and each resolution it accepts,
 /// observed in the restored VM: its values read through the modules' exported functions or the host's handles,
@@ -693,6 +693,154 @@ class SchemaEvolutionTest {
 
         assertThat(printed).containsExactly("added runs", "gone 2");
         assertThat(dropped.report()).containsExactly(new Mismatch.ModuleMissing("gone"));
+    }
+
+    // Functions: the rows of named functions, lambdas and declared handlers (FunctionBindingTest has B2's rules).
+
+    private static void assertUnavailable(Restored restored, String module, String function) {
+        assertThatThrownBy(() -> restored.call(module, function))
+                .isInstanceOfSatisfying(
+                        ScriptTrap.class, trap -> assertThat(trap.kind()).isEqualTo(TrapKind.FUNCTION_UNAVAILABLE));
+    }
+
+    /// B6: a missing named function fails by default; `rename` binds it to another function of its type, as
+    /// `rebind` does its values; `unavailable` makes its values trap; `cancel` cancels the subscriptions it
+    /// handles and makes its other values trap.
+    @Test
+    void aMissingNamedFunctionFailsByDefaultAndMayBeRenamedReboundMadeUnavailableOrCancelled() {
+        var bytes = save("""
+                m: fn onHit(n: i32) { print("hit ${n}"); }
+                var f: fn(i32) = onHit;
+                var s = events.hit.subscribe(onHit);
+                """);
+        var current = """
+                m: fn handle(n: i32) { print("handled ${n}"); }
+                fn other(n: i32) { print("other ${n}"); }
+                var f: fn(i32) = handle;
+                var s = events.hit.subscribe(handle);
+                export fn call() { f(1); }
+                """;
+        var missing = new Mismatch.FunctionMissing("m.onHit", "fn(i32)", "is not in the current code", "m.f");
+        assertUnresolved(bytes, Migration.DEFAULT, current, missing.description());
+
+        var renamed = restore(bytes, _ -> Resolution.rename("handle"), current);
+        renamed.call("m", "call");
+        renamed.vm().raise("hit", 2);
+        var rebound = restore(bytes, _ -> Resolution.rebind("m", "other"), current);
+        rebound.call("m", "call");
+        rebound.vm().raise("hit", 2);
+        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
+        var cancelled = restore(bytes, _ -> Resolution.cancel(), current);
+        cancelled.vm().raise("hit", 3);
+
+        assertThat(printed).containsExactly("handled 1", "handled 2", "other 1", "other 2");
+        assertUnavailable(unavailable, "m", "call");
+        assertUnavailable(cancelled, "m", "call");
+        for (var restored : List.of(renamed, rebound, unavailable, cancelled)) {
+            assertThat(restored.report()).containsExactly(missing);
+        }
+    }
+
+    /// B1: a named function whose type changed is missing as of another type; its values may be rebound to a
+    /// function of the saved type, or made unavailable, though a function of their identity exists.
+    @Test
+    void aNamedFunctionWhoseTypeChangedIsMissingAndMayBeReboundOrMadeUnavailable() {
+        var bytes = save("m: fn scale(n: i32) -> i32 { return n * 2; }\nvar f: fn(i32) -> i32 = scale;");
+        var current = """
+                m: fn scale(n: f32) -> f32 { return n * 2.0; }
+                fn keep(n: i32) -> i32 { return n * 3; }
+                var f: fn(i32) -> i32 = keep;
+                export fn call() -> i32 { return f(2); }
+                """;
+        assertUnresolved(
+                bytes,
+                Migration.DEFAULT,
+                current,
+                "function 'm.scale' of type 'fn(i32) -> i32' has another type, held at 'm.f'");
+
+        var rebound = restore(bytes, _ -> Resolution.rebind("m", "keep"), current);
+        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
+
+        assertThat(rebound.call("m", "call")).isEqualTo(6);
+        assertUnavailable(unavailable, "m", "call");
+    }
+
+    /// B2, B6: a lambda without a match fails by default and accepts the answers of a missing function but
+    /// `rename`, which only named functions accept.
+    @Test
+    void aMissingLambdaFailsByDefaultAndMayBeReboundMadeUnavailableOrCancelled() {
+        var bytes = save("""
+                m: fn make(k: i32) -> fn(i32) { return fn(n: i32) => print("made ${n + k}"); }
+                var f = make(1);
+                var s = events.hit.subscribe(f);
+                """);
+        var current = """
+                m: fn make(k: i32) -> fn(i32) { let j = k; return fn(n: i32) => print("new ${n + j}"); }
+                fn fallback(n: i32) { print("fallback ${n}"); }
+                var f = make(0);
+                var s = events.hit.subscribe(f);
+                export fn call() { f(1); }
+                """;
+        var missing = new Mismatch.FunctionMissing("m.make.<lambda>", "fn(i32)", "is not in the current code", "m.f");
+        assertUnresolved(bytes, Migration.DEFAULT, current, missing.description());
+        assertUnresolved(
+                bytes,
+                _ -> Resolution.rename("fallback"),
+                current,
+                missing.description() + " (not accepted: rename(\"fallback\") is no answer to it)");
+
+        var rebound = restore(bytes, _ -> Resolution.rebind("m", "fallback"), current);
+        rebound.call("m", "call");
+        rebound.vm().raise("hit", 2);
+        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
+        var cancelled = restore(bytes, _ -> Resolution.cancel(), current);
+        cancelled.vm().raise("hit", 3);
+
+        assertThat(printed).containsExactly("fallback 1", "fallback 2");
+        assertUnavailable(unavailable, "m", "call");
+        assertUnavailable(cancelled, "m", "call");
+        assertThat(rebound.report()).containsExactly(missing);
+    }
+
+    /// B2: an edited lambda is a substitution; `DEFAULT` accepts a unique one and reports it; `unavailable`
+    /// answers it too, and `fail` leaves it unresolved.
+    @Test
+    void anEditedLambdaIsAUniqueSubstitutionThatMayBeMadeUnavailable() {
+        var bytes = save("m: var s = events.hit.subscribe(fn(n: i32) => print(\"old ${n}\"));");
+        var current = """
+                m: var s = events.hit.subscribe(fn(n: i32) => print("new ${n}"));
+                var f: fn(f32) = fn(n: f32) => print("f ${n}");
+                """;
+        var substitution = new Mismatch.LambdaSubstituted(
+                "m.<module initialiser>.<lambda>#1", "m.<module initialiser>.<lambda>#1", true);
+        assertUnresolved(bytes, _ -> Resolution.fail(), current, substitution.description());
+
+        var accepted = restore(bytes, Migration.DEFAULT, current);
+        accepted.vm().raise("hit", 1);
+        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
+
+        assertThat(printed).containsExactly("new 1");
+        assertThat(accepted.report()).containsExactly(substitution);
+        assertThat(unavailable.report()).containsExactly(substitution);
+    }
+
+    /// Declared handlers are registered from the code: an added one runs, a removed one is gone, an edited one
+    /// runs its new body; nothing is asked.
+    @Test
+    void declaredHandlersAreRegisteredFromTheCode() {
+        var bytes = save("""
+                m: on hit(n: i32) { print("removed ${n}"); }
+                on hit(n: i32) { print("old ${n}"); }
+                """);
+        var restored = restore(bytes, Migration.DEFAULT, """
+                m: on hit(n: i32) { print("edited ${n}"); }
+                on hit(n: i32) { print("added ${n}"); }
+                """);
+
+        restored.vm().raise("hit", 1);
+
+        assertThat(printed).containsExactly("edited 1", "added 1");
+        assertThat(restored.report()).isEmpty();
     }
 
     // Events, codecs, enum constants.

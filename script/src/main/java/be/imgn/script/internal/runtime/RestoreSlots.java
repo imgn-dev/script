@@ -38,6 +38,10 @@ public final class RestoreSlots implements SlotProvider {
     /// The value of each global path asked for, by path, in the order they were first asked for.
     private final Map<String, FunctionValue> pathValues = new LinkedHashMap<>();
 
+    /// The immortal value of each function of a restoring module asked for, by identity, in the order they
+    /// were first asked for.
+    private final Map<FunctionIdentity, FunctionValue> constantValues = new LinkedHashMap<>();
+
     /// The unavailable slots made, by description, in the order they were made.
     private final Map<SavedFunction, UnavailableSlot> unavailableSlots = new LinkedHashMap<>();
 
@@ -60,6 +64,12 @@ public final class RestoreSlots implements SlotProvider {
         return pathValues;
     }
 
+    /// Returns the immortal values of the functions of the restoring modules made, by identity, in the order
+    /// they were made.
+    Map<FunctionIdentity, FunctionValue> constantValues() {
+        return constantValues;
+    }
+
     /// Returns the unavailable slots made, in the order they were made.
     public List<UnavailableSlot> unavailableSlots() {
         return List.copyOf(unavailableSlots.values());
@@ -67,7 +77,8 @@ public final class RestoreSlots implements SlotProvider {
 
     @Override
     public FunctionValue constantValue(FunctionIdentity identity) {
-        return links(identity.module()).ownValue(identity);
+        return constantValues.computeIfAbsent(
+                identity, _ -> links(identity.module()).ownValue(identity));
     }
 
     @Override

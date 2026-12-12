@@ -11,6 +11,7 @@ import be.imgn.script.SaveFixtures;
 import be.imgn.script.ScriptType;
 import be.imgn.script.StateMismatchException;
 import be.imgn.script.Vm;
+import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -634,18 +635,22 @@ class StateMatcherTest {
     }
 
     @Test
-    void aNamedFunctionNotInTheCurrentCodeIsAFunctionMissingThatOnlyFailAnswers() {
+    void aNamedFunctionNotInTheCurrentCodeIsAFunctionMissingThatARenameToAFunctionOfItsTypeAnswers() {
         var saved = "m: fn twice(x: i32) -> i32 { return x * 2; }\nvar f = twice;";
         var current = "m: fn double(x: i32) -> i32 { return x * 2; }\nvar f = double;";
 
         assertThatThrownBy(() -> decode(saved, Migration.DEFAULT, current))
                 .hasMessage(HEADER + "function 'm.twice' of type 'fn(i32) -> i32' is not in the current code, held at"
                         + " 'm.f'");
-        assertThatThrownBy(() -> decode(saved, _ -> Resolution.rename("double"), current))
+        assertThatThrownBy(() -> decode(saved, _ -> Resolution.rename("triple"), current))
                 .hasMessage(HEADER + "function 'm.twice' of type 'fn(i32) -> i32' is not in the current code, held at"
-                        + " 'm.f' (not accepted: rename(\"double\") is no answer to it)");
+                        + " 'm.f' (not accepted: rename(\"triple\") names no function of module 'm')");
+        var renamed = decode(saved, _ -> Resolution.rename("double"), current);
         var state = decode(saved, Migration.DEFAULT, saved);
 
+        var value = (FunctionValue)
+                renamed.modules().getFirst().variables().getFirst().scalars()[0];
+        assertThat(value.slot().identity().name()).isEqualTo("double");
         assertThat(state.modules().getFirst().variables().getFirst().scalars()[0])
                 .isNotNull();
     }

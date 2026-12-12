@@ -12,19 +12,31 @@ import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/// Binds the functions a save's values refer to (milestone 7 design 7.2) by the interim exact rules of the plan:
-/// a named function by module and name (B1, without renames of its own), a lambda by its enclosing function's
-/// name, its fingerprint and its whole function type, a declared handler by its event and body fingerprint, those
-/// of one key paired by rank in ordinal order (B2.1); a path value by B3; and always B4's capture check. Anything
-/// else is a [Mismatch.FunctionMissing] that only `fail` answers.
+/// Binds the functions a save's values refer to (milestone 7 design 7.2), each with the enclosing functions it
+/// needs, outermost first, in the order the walk of the restored values first meets them:
+///
+/// - **B1.** A named function, method or operator by module and name, its type the same; a method or operator of
+///   a renamed type under the type's new name ([NamedFunctions]). Otherwise a [Mismatch.FunctionMissing], asked
+///   also for a named function no value holds that saved lambdas need as their enclosing function.
+/// - **B2.** The lambdas of each bound enclosing function, and the declared handlers of one event in one module,
+///   as one [SiblingAssignment]; a substitution is a [Mismatch.LambdaSubstituted]; a lambda follows its
+///   enclosing function's binding, and one whose enclosing function is unbound has none.
+/// - **B3.** A path value by its path and type.
+/// - **B4.** A lambda paired by fingerprint binds only with the same capture names; a capture whose type changed
+///   converts as a field of the lambda.
+/// - **B6.** A [Mismatch.FunctionMissing] accepts `rename` (a named function, its lambdas following), `rebind`
+///   (to a named function of the same type), `unavailable` and `cancel`.
+/// - **B7.** Every binding of a value is to a function of exactly the saved type.
+///
+/// A function no value holds is asked about only if it is a named function enclosing saved lambdas; lambdas and
+/// handlers that only enclose others are never asked about, the lambdas inside them are.
 final class FunctionBinding {
 
     private static final String NOT_IN_CODE = "is not in the current code";
@@ -32,22 +44,40 @@ final class FunctionBinding {
     private static final String CAPTURES_DIFFER = "captures differ";
     private static final char KEY_SEPARATOR = '\u0000';
 
-    private final SavedSchema schema;
+    private static final Set<Answer.Kind> NAMED_ANSWERS =
+            Set.of(Answer.Kind.RENAME, Answer.Kind.REBIND, Answer.Kind.UNAVAILABLE, Answer.Kind.CANCEL);
+    private static final Set<Answer.Kind> OTHER_ANSWERS =
+            Set.of(Answer.Kind.REBIND, Answer.Kind.UNAVAILABLE, Answer.Kind.CANCEL);
+    private static final Set<Answer.Kind> SUBSTITUTION_ANSWERS = Set.of(Answer.Kind.ACCEPT, Answer.Kind.UNAVAILABLE);
+
     private final CurrentCode code;
-    private final Map<String, String> moduleNames;
     private final TypeMatcher types;
     private final ConversionPlans plans;
     private final Fillers fillers;
     private final MigrationLog log;
+    private final SavedFunctions saved;
+    private final NamedFunctions named;
 
-    /// Each saved function's binding, by index; `null` before it is bound or if it has none.
+    /// Each saved function's binding for its values, by index; `null` before it is bound or if it has none.
     private final @Nullable Bound[] bindings;
 
-    /// The current lambdas and handlers by key, in ordinal order; built on first use. Looked up only.
-    private @Nullable Map<String, List<Candidate>> currentByKey;
+    /// Each saved function's current function as the enclosing function of saved lambdas; `null` if none.
+    private final @Nullable FunctionIdentity[] enclosingTargets;
 
-    /// The saved lambdas and handlers by key, in ordinal order; built on first use. Looked up only.
-    private @Nullable Map<String, List<Integer>> savedByKey;
+    /// Whether values of the restored state hold each saved function.
+    private final boolean[] valued;
+
+    private final boolean[] visited;
+
+    /// Each saved lambda's and handler's position among its siblings, once their assignment is made.
+    private final int[] positions;
+
+    /// The assignment of the lambdas of each saved function, by its index; made on first use.
+    private final @Nullable Siblings[] lambdaAssignments;
+
+    /// The assignment of the handlers of each event of a module, by the index of the first saved one; made on
+    /// first use. Looked up only.
+    private final Map<Integer, Siblings> handlerAssignments = new HashMap<>();
 
     FunctionBinding(
             SavedSchema schema,
@@ -57,118 +87,209 @@ final class FunctionBinding {
             ConversionPlans plans,
             Fillers fillers,
             MigrationLog log) {
-        this.schema = schema;
         this.code = code;
-        this.moduleNames = Map.copyOf(moduleNames);
         this.types = types;
         this.plans = plans;
         this.fillers = fillers;
         this.log = log;
-        this.bindings = new Bound[schema.functions().size()];
+        this.saved = new SavedFunctions(schema, Map.copyOf(moduleNames));
+        var count = schema.functions().size();
+        this.bindings = new Bound[count];
+        this.enclosingTargets = new FunctionIdentity[count];
+        this.valued = new boolean[count];
+        this.visited = new boolean[count];
+        this.lambdaAssignments = new Siblings[count];
+        this.positions = new int[count];
+        this.named = new NamedFunctions(saved, code, types, this::sameType);
     }
 
-    /// Binds each function of `order`, saved indices in the order values first refer to them, `walk` naming
-    /// where.
+    /// Binds each function of `order`, saved indices in the order values first refer to them, with the enclosing
+    /// functions each needs, outermost first; `walk` names where values are held.
     void bind(List<Integer> order, ValueWalk walk) {
         for (var function : order) {
-            var entry = schema.functions().get(function);
-            var reason = bindOne(function, entry);
-            if (reason != null) {
-                log.ask(
-                        new Mismatch.FunctionMissing(
-                                savedDisplay(function),
-                                types.savedName(entry.type()),
-                                reason,
-                                walk.functionPath(function)),
-                        Set.of());
+            valued[function] = true;
+        }
+        for (var function : order) {
+            var path = walk.functionPath(function);
+            for (var link : saved.chainOf(function)) {
+                if (!visited[link]) {
+                    visited[link] = true;
+                    resolve(link, path);
+                }
+            }
+        }
+        for (var function : order) {
+            // Every function value has a binding, or the restore fails: never a value of no function.
+            if (bindings[function] == null && !log.hasUnresolved()) {
+                throw new IllegalStateException("the function '" + saved.display(function) + "' has no binding");
             }
         }
     }
 
-    /// Binds the saved function `function`, and returns `null`, or the reason it has no binding.
-    private @Nullable String bindOne(int function, SavedFunctionEntry entry) {
-        return switch (entry.kind()) {
-            case SaveFormat.FUNCTION_NAMED -> bindNamed(function, entry);
-            case SaveFormat.FUNCTION_GLOBAL_PATH -> bindPath(function, entry);
-            default -> bindRanked(function, entry);
-        };
+    private void resolve(int function, String path) {
+        switch (saved.entry(function).kind()) {
+            case SaveFormat.FUNCTION_NAMED -> resolveNamed(function, path);
+            case SaveFormat.FUNCTION_GLOBAL_PATH -> resolvePath(function, path);
+            case SaveFormat.FUNCTION_HANDLER -> resolveHandler(function, path);
+            default -> resolveLambda(function, path);
+        }
     }
 
-    private @Nullable String bindNamed(int function, SavedFunctionEntry entry) {
-        var current = code.function(moduleOf(entry), entry.name());
+    private void resolveNamed(int function, String path) {
+        // The module initialiser encloses top-level lambdas, but no value denotes it.
+        if (valued[function]
+                && NamedFunctions.isInitializer(saved.entry(function).name())) {
+            askMissing(function, NOT_IN_CODE, path);
+            return;
+        }
+        var current = named.find(function);
         if (current == null) {
-            return NOT_IN_CODE;
+            askMissing(function, named.namesake(function) == null ? NOT_IN_CODE : OTHER_TYPE, path);
+        } else {
+            bindNamed(function, current);
         }
-        if (!types.isSame(entry.type(), current.type())) {
-            return OTHER_TYPE;
-        }
-        bindings[function] =
-                new Bound(current.identity(), current.type(), false, null, new int[0], new ConversionPlan[0]);
-        return null;
     }
 
-    private @Nullable String bindPath(int function, SavedFunctionEntry entry) {
+    private void bindNamed(int function, ModuleStateSchema.NamedFunction current) {
+        enclosingTargets[function] = current.identity();
+        if (valued[function]) {
+            bindings[function] = Bound.function(current.identity());
+        }
+    }
+
+    /// B3: binds a path value to the VM's value of its path, if a function of the same type is there.
+    private void resolvePath(int function, String path) {
+        var entry = saved.entry(function);
         var type = code.globalFunctionType(entry.name());
         if (type == null) {
-            return NOT_IN_CODE;
+            askMissing(function, NOT_IN_CODE, path);
+        } else if (!sameType(function, entry.type(), type)) {
+            askMissing(function, OTHER_TYPE, path);
+        } else {
+            bindings[function] = Bound.path(FunctionIdentity.globalPath(entry.name()));
         }
-        if (!types.isSame(entry.type(), type)) {
-            return OTHER_TYPE;
-        }
-        var identity = FunctionIdentity.globalPath(entry.name());
-        bindings[function] = new Bound(identity, type, true, null, new int[0], new ConversionPlan[0]);
-        return null;
     }
 
-    /// Binds a lambda or a handler: the current one of its key and of its rank among the saved ones of its key.
-    private @Nullable String bindRanked(int function, SavedFunctionEntry entry) {
-        var key = savedKey(function);
-        var saved = savedByKey().getOrDefault(key, List.of());
-        var current = currentByKey().getOrDefault(key, List.of());
-        var rank = saved.indexOf(function);
-        if (rank < 0 || rank >= current.size()) {
-            return NOT_IN_CODE;
+    /// Binds a declared handler, which only encloses saved lambdas, among the handlers of its event and module.
+    private void resolveHandler(int function, String path) {
+        // A declared handler encloses saved lambdas, but no value denotes it.
+        if (valued[function]) {
+            askMissing(function, NOT_IN_CODE, path);
+            return;
         }
-        return bindCandidate(function, entry, current.get(rank));
+        var siblings = handlerAssignments.computeIfAbsent(
+                saved.handlersLike(function).getFirst(), _ -> handlerSiblings(function));
+        var position = positions[function];
+        var current = siblings.partnerOf(position);
+        if (current != null && accepts(function, siblings.kindOf(position), current)) {
+            enclosingTargets[function] = current;
+        }
     }
 
-    /// Binds the saved lambda or handler `function` to `candidate`, of its key and rank.
-    private @Nullable String bindCandidate(int function, SavedFunctionEntry entry, Candidate candidate) {
-        if (!types.isSame(entry.type(), candidate.type())) {
-            return OTHER_TYPE;
-        }
-        var lambda = candidate.lambda();
-        if (lambda == null) {
-            bindings[function] =
-                    new Bound(candidate.identity(), candidate.type(), false, null, new int[0], new ConversionPlan[0]);
-            return null;
-        }
-        return lambda.valueMethod() == null ? NOT_IN_CODE : bindCaptures(function, entry, candidate, lambda);
+    private Siblings handlerSiblings(int function) {
+        var entry = saved.entry(function);
+        var savedHandlers = saved.handlersLike(function);
+        var current = code.handlers(saved.moduleOf(entry), entry.name());
+        var sides = new HandlerSides(savedHandlers, current);
+        var identities = new ArrayList<FunctionIdentity>();
+        current.forEach(handler -> identities.add(handler.identity()));
+        numberPositions(savedHandlers);
+        return new Siblings(identities, List.of(), SiblingAssignment.of(sides));
     }
 
-    /// Applies B4: the saved and current captures must have equal name sets; a capture whose type changed converts
-    /// as a field of the lambda.
-    private @Nullable String bindCaptures(
-            int function, SavedFunctionEntry entry, Candidate candidate, ModuleStateSchema.Lambda lambda) {
-        var saved = entry.captures();
-        var current = lambda.captures();
-        if (saved.size() != current.size()) {
-            return CAPTURES_DIFFER;
+    /// Binds a lambda among the lambdas of the function its enclosing function binds to (B2, B4).
+    private void resolveLambda(int function, String path) {
+        var enclosing = saved.entry(function).enclosing();
+        var target = enclosingTargets[enclosing];
+        if (target == null) {
+            askIfValued(function, NOT_IN_CODE, path);
+            return;
         }
-        var captureOf = new int[saved.size()];
-        for (var index = 0; index < saved.size(); index++) {
-            captureOf[index] = captureIndex(current, saved.get(index).name());
-            if (captureOf[index] < 0) {
-                return CAPTURES_DIFFER;
+        var siblings = lambdaSiblings(enclosing, target);
+        var position = positions[function];
+        var current = siblings.partnerOf(position);
+        if (current == null) {
+            var reason = siblings.assignment().hasFingerprintOfAnotherType(position) ? OTHER_TYPE : NOT_IN_CODE;
+            askIfValued(function, reason, path);
+            return;
+        }
+        var lambda = siblings.lambdaOf(position);
+        if (!sameCaptureNames(saved.entry(function), lambda)) {
+            askIfValued(function, CAPTURES_DIFFER, path);
+        } else if (accepts(function, siblings.kindOf(position), current)) {
+            enclosingTargets[function] = current;
+            if (valued[function]) {
+                bindCaptures(function, lambda);
             }
         }
-        var capturePlans = new ConversionPlan[saved.size()];
-        for (var index = 0; index < saved.size(); index++) {
-            var capture = saved.get(index);
+    }
+
+    private Siblings lambdaSiblings(int enclosing, FunctionIdentity target) {
+        var known = lambdaAssignments[enclosing];
+        if (known != null) {
+            return known;
+        }
+        var savedLambdas = saved.lambdasIn(enclosing);
+        var current = code.lambdasIn(target);
+        var identities = new ArrayList<FunctionIdentity>();
+        current.forEach(lambda -> identities.add(lambda.identity()));
+        numberPositions(savedLambdas);
+        var siblings = new Siblings(identities, current, SiblingAssignment.of(new LambdaSides(savedLambdas, current)));
+        lambdaAssignments[enclosing] = siblings;
+        return siblings;
+    }
+
+    private void numberPositions(List<Integer> siblings) {
+        for (var position = 0; position < siblings.size(); position++) {
+            positions[siblings.get(position)] = position;
+        }
+    }
+
+    /// Returns whether the saved function `function` binds to its partner `current`: at once if they were paired
+    /// exactly, else if the migration accepts the substitution; `unavailable` makes its values unavailable.
+    private boolean accepts(int function, SiblingAssignment.Kind kind, FunctionIdentity current) {
+        if (kind == SiblingAssignment.Kind.EXACT) {
+            return true;
+        }
+        var mismatch = new Mismatch.LambdaSubstituted(
+                SavedFunctions.substitutionText(saved.identityOf(function)),
+                SavedFunctions.substitutionText(current),
+                kind == SiblingAssignment.Kind.UNIQUE);
+        var answer = log.ask(mismatch, SUBSTITUTION_ANSWERS);
+        if (answer.kind() == Answer.Kind.UNAVAILABLE && valued[function]) {
+            bindings[function] = Bound.unavailable(false);
+        }
+        return answer.kind() == Answer.Kind.ACCEPT;
+    }
+
+    /// B4: the saved and current captures must have equal name sets, whatever the fingerprints say.
+    private static boolean sameCaptureNames(SavedFunctionEntry entry, ModuleStateSchema.Lambda lambda) {
+        var saved = entry.captures();
+        if (saved.size() != lambda.captures().size()) {
+            return false;
+        }
+        for (var capture : saved) {
+            if (captureIndex(lambda.captures(), capture.name()) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Binds the values of the saved lambda `function` to `lambda`, each capture converting as a field of the
+    /// lambda whose type changed (B4).
+    private void bindCaptures(int function, ModuleStateSchema.Lambda lambda) {
+        var captures = saved.entry(function).captures();
+        var current = lambda.captures();
+        var captureOf = new int[captures.size()];
+        var capturePlans = new ConversionPlan[captures.size()];
+        for (var index = 0; index < captures.size(); index++) {
+            var capture = captures.get(index);
+            captureOf[index] = captureIndex(current, capture.name());
             var currentType = current.get(captureOf[index]).type();
             var change = new ConversionPlans.Change(
                     new Mismatch.FieldTypeChanged(
-                            savedDisplay(function),
+                            saved.display(function),
                             capture.name(),
                             types.savedName(capture.type()),
                             TypeMatcher.currentName(currentType)),
@@ -177,8 +298,7 @@ final class FunctionBinding {
                     fillers.zero(currentType));
             capturePlans[index] = plans.holder(capture.type(), currentType, change);
         }
-        bindings[function] = new Bound(candidate.identity(), candidate.type(), false, lambda, captureOf, capturePlans);
-        return null;
+        bindings[function] = Bound.ofLambda(lambda.identity(), lambda, captureOf, capturePlans);
     }
 
     private static int captureIndex(List<ModuleStateSchema.Capture> captures, String name) {
@@ -190,21 +310,103 @@ final class FunctionBinding {
         return -1;
     }
 
+    private void askIfValued(int function, String reason, String path) {
+        if (valued[function]) {
+            askMissing(function, reason, path);
+        }
+    }
+
+    /// Asks a [Mismatch.FunctionMissing] for the saved function `function`, and carries out the answer (B6).
+    private void askMissing(int function, String reason, String path) {
+        var entry = saved.entry(function);
+        var mismatch =
+                new Mismatch.FunctionMissing(saved.display(function), types.savedName(entry.type()), reason, path);
+        var answer = log.ask(mismatch, entry.kind() == SaveFormat.FUNCTION_NAMED ? NAMED_ANSWERS : OTHER_ANSWERS);
+        switch (answer.kind()) {
+            case RENAME -> rename(function, mismatch, answer);
+            case REBIND -> rebind(function, mismatch, answer);
+            case UNAVAILABLE -> bindIfValued(function, Bound.unavailable(false));
+            case CANCEL -> bindIfValued(function, Bound.unavailable(true));
+            default -> {
+                // Failed: the mismatch is unresolved.
+            }
+        }
+    }
+
+    private void bindIfValued(int function, Bound bound) {
+        if (valued[function]) {
+            bindings[function] = bound;
+        }
+    }
+
+    /// Binds the saved named function `function` to the current one of its module the answer names, which the
+    /// lambdas inside it follow (R2-S5).
+    private void rename(int function, Mismatch mismatch, Answer answer) {
+        var name = Objects.requireNonNull(answer.name());
+        var refusal = named.renameRefusal(function, name);
+        if (refusal != null) {
+            log.refuse(mismatch, answer, refusal);
+            return;
+        }
+        named.markRenamed(function, name);
+        bindNamed(function, Objects.requireNonNull(named.current(function, name)));
+    }
+
+    /// Binds the values of the saved function `function` to the named function the answer names, of the same
+    /// type; a lambda's captures are dropped. The lambdas inside it do not follow.
+    private void rebind(int function, Mismatch mismatch, Answer answer) {
+        var module = Objects.requireNonNull(answer.module());
+        var name = Objects.requireNonNull(answer.name());
+        var refusal = named.rebindRefusal(function, module, name, valued[function]);
+        if (refusal != null) {
+            log.refuse(mismatch, answer, refusal);
+            return;
+        }
+        var target = Objects.requireNonNull(code.function(module, name));
+        bindIfValued(function, Bound.function(target.identity()));
+    }
+
+    /// Returns whether the saved type `savedType` of the saved function `function` is `current`: by name, for
+    /// a function values hold, whose types the matcher resolved and asked about (B7); without asking, for one
+    /// that only encloses saved lambdas.
+    private boolean sameType(int function, int savedType, Type current) {
+        return valued[function] ? types.isSame(savedType, current) : types.namesWithoutAsking(savedType, current);
+    }
+
     /// Returns the binding of the saved function `function`, or `null` if it has none.
     @Nullable
     Bound bound(int function) {
         return bindings[function];
     }
 
-    /// Returns the installation constant, or path value, of the function the saved function `function` binds to.
-    FunctionValue constantValue(int function) {
+    /// Returns whether the values of the saved function `function` are cancelled where they are handlers of
+    /// subscriptions (B6).
+    boolean isCancelled(int function) {
+        var bound = bindings[function];
+        return bound != null && bound.outcome() == Outcome.CANCELLED;
+    }
+
+    /// Returns a value of the saved function `function`, which has a binding, without captures: the
+    /// installation constant of a named function or of a lambda without captures, a path value, or an
+    /// unavailable value of the current type `type` (B5, B6), the saved type's if `null`.
+    FunctionValue valueWithoutCaptures(int function, @Nullable Type type) {
         var bound = bindings[function];
         if (bound == null) {
-            throw new IllegalStateException("an unbound function: " + savedDisplay(function));
+            throw new IllegalStateException("an unbound function: " + saved.display(function));
         }
-        return bound.path()
-                ? code.provider().pathValue(bound.identity().name())
-                : code.provider().constantValue(bound.identity());
+        return switch (bound.outcome()) {
+            case FUNCTION -> code.provider().constantValue(bound.identity());
+            case PATH -> code.provider().pathValue(bound.identity().name());
+            default -> unavailableValue(function, type != null ? type : currentTypeOf(function));
+        };
+    }
+
+    private Type currentTypeOf(int function) {
+        var type = types.currentOf(saved.entry(function).type());
+        if (type == null) {
+            throw new IllegalStateException("the type of an unavailable function has no current type");
+        }
+        return type;
     }
 
     /// Returns an unavailable value of the saved function `function` (B5), of the current type `type`, with the
@@ -212,10 +414,10 @@ final class FunctionBinding {
     FunctionValue unavailableValue(int function, Type type) {
         var chain = new ArrayList<SavedFunction>();
         chain.add(describe(function, (FunctionType) type));
-        var entry = schema.functions().get(function);
+        var entry = saved.entry(function);
         while (entry.kind() == SaveFormat.FUNCTION_LAMBDA) {
             var enclosing = entry.enclosing();
-            entry = schema.functions().get(enclosing);
+            entry = saved.entry(enclosing);
             // An enclosing function whose type the code no longer has is described without parameters.
             var current = types.currentOf(entry.type()) instanceof FunctionType functionType
                     ? functionType
@@ -226,7 +428,7 @@ final class FunctionBinding {
     }
 
     private SavedFunction describe(int function, FunctionType type) {
-        var entry = schema.functions().get(function);
+        var entry = saved.entry(function);
         var captures = new ArrayList<ModuleStateSchema.Capture>();
         for (var capture : entry.captures()) {
             // A capture whose type the code no longer has is left out: no value holds it (B5).
@@ -235,149 +437,83 @@ final class FunctionBinding {
                 captures.add(new ModuleStateSchema.Capture(capture.name(), current));
             }
         }
-        return new SavedFunction(savedIdentity(function), type, captures, entry.bodyFingerprint());
+        return new SavedFunction(saved.identityOf(function), type, captures, entry.bodyFingerprint());
     }
 
-    /// Returns the identity of the saved function `function`, its module renamed.
-    private FunctionIdentity savedIdentity(int function) {
-        var chain = new ArrayList<SavedFunctionEntry>();
-        for (var index = function; index != SavedFunctionEntry.NO_ENCLOSING; ) {
-            var entry = schema.functions().get(index);
-            chain.add(entry);
-            index = entry.kind() == SaveFormat.FUNCTION_LAMBDA ? entry.enclosing() : SavedFunctionEntry.NO_ENCLOSING;
-        }
-        var outermost = chain.getLast();
-        var identity = switch (outermost.kind()) {
-            case SaveFormat.FUNCTION_GLOBAL_PATH -> FunctionIdentity.globalPath(outermost.name());
-            case SaveFormat.FUNCTION_HANDLER ->
-                new FunctionIdentity(
-                        moduleOf(outermost),
-                        FunctionIdentity.Kind.HANDLER,
-                        outermost.name(),
-                        null,
-                        outermost.ordinal(),
-                        0);
-            default -> FunctionIdentity.function(moduleOf(outermost), outermost.name());
-        };
-        for (var index = chain.size() - 2; index >= 0; index--) {
-            var lambda = chain.get(index);
-            identity = FunctionIdentity.lambda(identity, lambda.ordinal(), lambda.fingerprint());
-        }
-        return identity;
-    }
-
-    /// Returns how messages name the saved function `function`: its module, then its enclosing functions'
-    /// names and its own, joined by `.`.
+    /// Returns how messages name the saved function `function`.
     String savedDisplay(int function) {
-        var entry = schema.functions().get(function);
-        return entry.kind() == SaveFormat.FUNCTION_GLOBAL_PATH
-                ? entry.name()
-                : moduleOf(entry) + "." + savedIdentity(function).displayText();
+        return saved.display(function);
     }
 
-    private String moduleOf(SavedFunctionEntry entry) {
-        return moduleNames.getOrDefault(entry.module(), entry.module());
+    /// The key of a function `name` of the module `module` among renames.
+    static String key(String module, String name) {
+        return module + KEY_SEPARATOR + name;
     }
 
-    private String savedKey(int function) {
-        var entry = schema.functions().get(function);
-        if (entry.kind() == SaveFormat.FUNCTION_HANDLER) {
-            return key(moduleOf(entry), entry.name(), entry.bodyFingerprint());
-        }
-        var enclosing = savedIdentity(function).enclosing();
-        var enclosingText = enclosing == null ? "" : enclosing.displayText();
-        return key(moduleOf(entry), enclosingText, entry.fingerprint());
+    /// What a saved function's values become.
+    enum Outcome {
+        /// The installation constant or the slot of a current function.
+        FUNCTION,
+        /// The VM's value of a global path (B3).
+        PATH,
+        /// An unavailable value (B5).
+        UNAVAILABLE,
+        /// Cancelled where they are handlers of subscriptions, unavailable elsewhere (B6).
+        CANCELLED
     }
 
-    private static String key(String module, String scope, long fingerprint) {
-        return module + KEY_SEPARATOR + scope + KEY_SEPARATOR + fingerprint;
-    }
-
-    private Map<String, List<Integer>> savedByKey() {
-        var known = savedByKey;
-        if (known != null) {
-            return known;
-        }
-        // In insertion order, iterated only to sort each list.
-        var byKey = new LinkedHashMap<String, List<Integer>>();
-        for (var function = 0; function < schema.functions().size(); function++) {
-            var kind = schema.functions().get(function).kind();
-            if (kind == SaveFormat.FUNCTION_LAMBDA || kind == SaveFormat.FUNCTION_HANDLER) {
-                byKey.computeIfAbsent(savedKey(function), _ -> new ArrayList<>())
-                        .add(function);
-            }
-        }
-        for (var list : byKey.values()) {
-            list.sort(Comparator.comparingInt(
-                    function -> schema.functions().get(function).ordinal()));
-        }
-        savedByKey = byKey;
-        return byKey;
-    }
-
-    private Map<String, List<Candidate>> currentByKey() {
-        var known = currentByKey;
-        if (known != null) {
-            return known;
-        }
-        // In insertion order, iterated only to sort each list.
-        var byKey = new LinkedHashMap<String, List<Candidate>>();
-        for (var module : code.modules()) {
-            for (var lambda : module.lambdas()) {
-                var identity = lambda.identity();
-                var enclosing = Objects.requireNonNull(identity.enclosing(), "a lambda's enclosing function");
-                var key = key(identity.module(), enclosing.displayText(), identity.fingerprint());
-                byKey.computeIfAbsent(key, _ -> new ArrayList<>()).add(new Candidate(identity, lambda.type(), lambda));
-            }
-            for (var handler : module.handlers()) {
-                var identity = handler.identity();
-                var key = key(identity.module(), identity.name(), handler.bodyFingerprint());
-                byKey.computeIfAbsent(key, _ -> new ArrayList<>()).add(new Candidate(identity, handler.type(), null));
-            }
-        }
-        for (var list : byKey.values()) {
-            list.sort(Comparator.comparingInt(candidate -> candidate.identity().ordinal()));
-        }
-        currentByKey = byKey;
-        return byKey;
-    }
-
-    /// The current function a saved one binds to: its identity and function type, whether it is a path value, the
-    /// current lambda for a lambda, and per saved capture, the current capture it becomes and its plan.
+    /// The binding of a saved function's values: what they become, the current function for [Outcome#FUNCTION]
+    /// and [Outcome#PATH], the current lambda for a lambda whose values keep their captures, and per saved
+    /// capture, the current capture it becomes and its plan.
     static final class Bound {
 
-        private final FunctionIdentity identity;
-        private final FunctionType type;
-        private final boolean path;
+        private final Outcome outcome;
+        private final @Nullable FunctionIdentity identity;
         private final ModuleStateSchema.@Nullable Lambda lambda;
         private final int[] captureOf;
         private final ConversionPlan[] capturePlans;
 
-        Bound(
-                FunctionIdentity identity,
-                FunctionType type,
-                boolean path,
+        private Bound(
+                Outcome outcome,
+                @Nullable FunctionIdentity identity,
                 ModuleStateSchema.@Nullable Lambda lambda,
                 int[] captureOf,
                 ConversionPlan[] capturePlans) {
+            this.outcome = outcome;
             this.identity = identity;
-            this.type = type;
-            this.path = path;
             this.lambda = lambda;
             this.captureOf = captureOf;
             this.capturePlans = capturePlans;
         }
 
+        static Bound function(FunctionIdentity identity) {
+            return new Bound(Outcome.FUNCTION, identity, null, new int[0], new ConversionPlan[0]);
+        }
+
+        static Bound path(FunctionIdentity identity) {
+            return new Bound(Outcome.PATH, identity, null, new int[0], new ConversionPlan[0]);
+        }
+
+        static Bound ofLambda(
+                FunctionIdentity identity,
+                ModuleStateSchema.Lambda lambda,
+                int[] captureOf,
+                ConversionPlan[] capturePlans) {
+            return new Bound(Outcome.FUNCTION, identity, lambda, captureOf, capturePlans);
+        }
+
+        static Bound unavailable(boolean cancelled) {
+            return new Bound(
+                    cancelled ? Outcome.CANCELLED : Outcome.UNAVAILABLE, null, null, new int[0], new ConversionPlan[0]);
+        }
+
+        Outcome outcome() {
+            return outcome;
+        }
+
+        /// Returns the current function of a binding to one.
         FunctionIdentity identity() {
-            return identity;
-        }
-
-        FunctionType type() {
-            return type;
-        }
-
-        boolean path() {
-            return path;
+            return Objects.requireNonNull(identity, "the identity of a binding to no function");
         }
 
         ModuleStateSchema.@Nullable Lambda lambda() {
@@ -393,10 +529,152 @@ final class FunctionBinding {
         }
     }
 
-    /// A current lambda or handler that a saved one may bind to.
-    ///
-    /// @param identity its identity
-    /// @param type its function type
-    /// @param lambda the lambda; `null` for a handler
-    private record Candidate(FunctionIdentity identity, FunctionType type, ModuleStateSchema.@Nullable Lambda lambda) {}
+    /// One assignment of saved functions to current ones, which numbers the saved ones by their position: the
+    /// current ones' identities and, for lambdas, the current lambdas, in source order, and the assignment.
+    private record Siblings(
+            List<FunctionIdentity> current, List<ModuleStateSchema.Lambda> lambdas, SiblingAssignment assignment) {
+
+        @Nullable
+        FunctionIdentity partnerOf(int position) {
+            var partner = assignment.partner(position);
+            return partner < 0 ? null : current.get(partner);
+        }
+
+        SiblingAssignment.Kind kindOf(int position) {
+            return assignment.kind(position);
+        }
+
+        ModuleStateSchema.Lambda lambdaOf(int position) {
+            return lambdas.get(assignment.partner(position));
+        }
+    }
+
+    /// The sides of the assignment of the saved lambdas of one function to the current ones.
+    private final class LambdaSides implements SiblingAssignment.Sides {
+
+        private final List<Integer> savedLambdas;
+        private final List<ModuleStateSchema.Lambda> current;
+
+        LambdaSides(List<Integer> savedLambdas, List<ModuleStateSchema.Lambda> current) {
+            this.savedLambdas = savedLambdas;
+            this.current = current;
+        }
+
+        @Override
+        public int savedCount() {
+            return savedLambdas.size();
+        }
+
+        @Override
+        public int currentCount() {
+            return current.size();
+        }
+
+        @Override
+        public long savedFingerprint(int index) {
+            return saved.entry(savedLambdas.get(index)).fingerprint();
+        }
+
+        @Override
+        public long currentFingerprint(int index) {
+            return current.get(index).identity().fingerprint();
+        }
+
+        @Override
+        public boolean needsSlot(int index) {
+            return valued[savedLambdas.get(index)];
+        }
+
+        @Override
+        public boolean hasSlot(int index) {
+            return current.get(index).valueMethod() != null;
+        }
+
+        @Override
+        public boolean sameType(int savedIndex, int currentIndex) {
+            var function = savedLambdas.get(savedIndex);
+            return FunctionBinding.this.sameType(
+                    function,
+                    saved.entry(function).type(),
+                    current.get(currentIndex).type());
+        }
+
+        @Override
+        public boolean sameCaptures(int savedIndex, int currentIndex) {
+            var function = savedLambdas.get(savedIndex);
+            var captures = saved.entry(function).captures();
+            var currentCaptures = current.get(currentIndex).captures();
+            if (captures.size() != currentCaptures.size()) {
+                return false;
+            }
+            for (var capture : captures) {
+                var index = captureIndex(currentCaptures, capture.name());
+                if (index < 0
+                        || !FunctionBinding.this.sameType(
+                                function,
+                                capture.type(),
+                                currentCaptures.get(index).type())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /// The sides of the assignment of the saved declared handlers of one event in one module to the current
+    /// ones: their body fingerprints, no captures, no values.
+    private final class HandlerSides implements SiblingAssignment.Sides {
+
+        private final List<Integer> savedHandlers;
+        private final List<ModuleStateSchema.Handler> current;
+
+        HandlerSides(List<Integer> savedHandlers, List<ModuleStateSchema.Handler> current) {
+            this.savedHandlers = savedHandlers;
+            this.current = current;
+        }
+
+        @Override
+        public int savedCount() {
+            return savedHandlers.size();
+        }
+
+        @Override
+        public int currentCount() {
+            return current.size();
+        }
+
+        @Override
+        public long savedFingerprint(int index) {
+            return saved.entry(savedHandlers.get(index)).bodyFingerprint();
+        }
+
+        @Override
+        public long currentFingerprint(int index) {
+            return current.get(index).bodyFingerprint();
+        }
+
+        @Override
+        public boolean needsSlot(int index) {
+            return false;
+        }
+
+        @Override
+        public boolean hasSlot(int index) {
+            return false;
+        }
+
+        @Override
+        public boolean sameType(int savedIndex, int currentIndex) {
+            var function = savedHandlers.get(savedIndex);
+            return FunctionBinding.this.sameType(
+                    function,
+                    saved.entry(function).type(),
+                    current.get(currentIndex).type());
+        }
+
+        @Override
+        public boolean sameCaptures(int savedIndex, int currentIndex) {
+            return true;
+        }
+    }
 }

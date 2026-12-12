@@ -93,8 +93,8 @@ class CaptureCheckTest {
 
     @Test
     void aSavedValueThatOmitsACaptureIsAFunctionMissing() {
-        var current = "m:\nfn make(a: i32, b: i32, c: i32) -> fn() -> i32 { return fn() => a + b + c; }\n"
-                + "var f = make(0, 0, 0);";
+        var current = "m:\nfn make(a: i32, b: i32) -> fn() -> i32 { let c = a; return fn() => a + b + c; }\n"
+                + "var f = make(0, 0);";
 
         assertThatThrownBy(() -> Evolution.decode(engine, saveWithFingerprintOf(current), Migration.DEFAULT, current))
                 .isInstanceOf(StateMismatchException.class)
@@ -124,9 +124,11 @@ class CaptureCheckTest {
 
     @Test
     void aCaptureWhoseTypeChangedIsAskedAsAFieldOfTheLambda() {
-        var current =
-                "m:\nfn make(a: i32, b: f32) -> fn() -> i32 { return fn() => a + (if b > 0.0 { 1 } else { 0 }); }\n"
-                        + "var f = make(0, 0.0);";
+        var current = """
+                m:
+                fn make(a: i32, n: i32) -> fn() -> i32 { let b = 0.5; return fn() => if b > 0.0 { a + 1 } else { a }; }
+                var f = make(0, 0);
+                """;
         var bytes = saveWithFingerprintOf(current);
 
         assertThatThrownBy(() -> Evolution.decode(engine, bytes, Migration.DEFAULT, current))
@@ -144,8 +146,8 @@ class CaptureCheckTest {
     /// converted capture restores and is used by the restored lambda.
     @Test
     void throughRestoreDifferentCapturesAreRefusedAndAConvertedCaptureIsUsed() {
-        var omitting = "m:\nfn make(a: i32, b: i32, c: i32) -> fn() -> i32 { return fn() => a + b + c; }\n"
-                + "var f = make(0, 0, 0);";
+        var omitting = "m:\nfn make(a: i32, b: i32) -> fn() -> i32 { let c = a; return fn() => a + b + c; }\n"
+                + "var f = make(0, 0);";
         var adding = "m:\nfn make(a: i32, b: i32) -> fn() -> i32 { return fn() => a; }\nvar f = make(0, 0);";
         var renaming = "m:\nfn make(a: i32, c: i32) -> fn() -> i32 { return fn() => a + c; }\nvar f = make(0, 0);";
         for (var current : List.of(omitting, adding, renaming)) {
@@ -158,9 +160,12 @@ class CaptureCheckTest {
             VmInvariants.check(vm);
             assertThat(vm.evaluate("1 + 1")).isEqualTo(2);
         }
-        var retyped =
-                "m:\nfn make(a: i32, b: f32) -> fn() -> i32 { return fn() => a + (if b > 0.0 { 1 } else { 0 }); }\n"
-                        + "var f = make(0, 0.0);\nexport fn call() -> i32 { return f(); }";
+        var retyped = """
+                m:
+                fn make(a: i32, n: i32) -> fn() -> i32 { let b = 0.5; return fn() => if b > 0.0 { a + 1 } else { a }; }
+                var f = make(0, 0);
+                export fn call() -> i32 { return f(); }
+                """;
         var vm = engine.newVm(_ -> {});
 
         vm.restore(

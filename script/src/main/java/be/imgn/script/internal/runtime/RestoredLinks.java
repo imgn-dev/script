@@ -2,6 +2,7 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.internal.codegen.ModuleClassEmitter;
 import be.imgn.script.internal.runtime.VmRuntime.RestoredModule;
+import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
@@ -26,6 +27,7 @@ final class RestoredLinks {
             runtime.linkRestoredPathValue(path, entry.getValue(), type);
         }
         linkUnavailable(runtime, slots, restored);
+        linkFromTables(slots, restored);
         for (var links : slots.moduleLinks().values()) {
             for (var slot : links.lambdaSlots().values()) {
                 if (!slot.isLinked()) {
@@ -34,6 +36,27 @@ final class RestoredLinks {
                 }
             }
         }
+    }
+
+    /// Links the value of each function the state holds that the code of its module never takes as a value, so
+    /// that its module's linkage left it unlinked (design 7.3).
+    private static void linkFromTables(RestoreSlots slots, List<RestoredModule> restored) {
+        for (var value : slots.constantValues().values()) {
+            var slot = value.slot();
+            if (!slot.isLinked()) {
+                var moduleName = slot.identity().module();
+                slots.links(moduleName).linkFromTable(slot, schemaOf(restored, moduleName));
+            }
+        }
+    }
+
+    private static ModuleStateSchema schemaOf(List<RestoredModule> restored, String moduleName) {
+        for (var module : restored) {
+            if (module.module().name().equals(moduleName)) {
+                return Objects.requireNonNull(module.compiled().stateSchema(), "stateSchema");
+            }
+        }
+        throw new IllegalStateException("no restored module named '" + moduleName + "'");
     }
 
     private static void linkUnavailable(VmRuntime runtime, RestoreSlots slots, List<RestoredModule> restored) {
