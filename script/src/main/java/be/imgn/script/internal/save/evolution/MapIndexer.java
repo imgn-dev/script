@@ -5,6 +5,7 @@ import be.imgn.script.internal.runtime.support.Floats;
 import be.imgn.script.internal.runtime.support.KeyEquality;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.ProbeBudget;
+import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.runtime.support.Strings;
 import org.jspecify.annotations.Nullable;
 
@@ -101,6 +102,7 @@ final class MapIndexer implements KeyEquality {
     }
 
     private int hash(int entry) {
+        RuntimeHooks.reach(RuntimeHooks.SAVE_WORK);
         var hash = 0;
         for (var column : keyColumns) {
             hash = HASH_FACTOR * hash + scalarHash(column, entry);

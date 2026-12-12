@@ -4,10 +4,12 @@ import be.imgn.script.Diagnostic;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.testsuite.Expectation.ExpectedBatchError;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import be.imgn.script.testsuite.TestScript.BatchSection;
 import be.imgn.script.testsuite.TestScript.ModuleSection;
 import be.imgn.script.testsuite.TestScript.Section;
 import be.imgn.script.testsuite.TestScript.SnippetSection;
@@ -28,16 +30,20 @@ import org.jspecify.annotations.Nullable;
 /// directive; a directive that does not parse fails the test, so that a typo cannot silently drop an expectation.
 final class TestScriptParser {
 
-    private static final Pattern DIRECTIVE_START = Pattern.compile("^(expect|setup|module|snippet)[ :].*");
+    private static final Pattern DIRECTIVE_START =
+            Pattern.compile("^(expect|setup|module|snippet)[ :].*|(reload|restore):.*");
     private static final Pattern OUTPUT = Pattern.compile("^expect:(.*)$");
     private static final Pattern ESCAPED_OUTPUT = Pattern.compile("^expect escaped:(.*)$");
     private static final Pattern DIAGNOSTIC =
             Pattern.compile("^expect (error|warning) ([EW]\\d{4})(?: at (\\d+):(\\d+))?: (.+)$");
     private static final Pattern TRAP = Pattern.compile("^expect (install )?trap: (.+)$");
+    private static final Pattern BATCH_ERROR = Pattern.compile("^expect (reload|restore) error: (.+)$");
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
     private static final Pattern SNIPPET = Pattern.compile("^snippet: (\\w+)$");
+    private static final Pattern BATCH = Pattern.compile("^(reload|restore): (\\S+)( removed)?$");
     private static final Pattern LOAD_TOGETHER = Pattern.compile("^setup: load together\\s*$");
     private static final Pattern NO_ROUND_TRIP = Pattern.compile("^setup: no round trip(?:: (.*\\S))?\\s*$");
+    private static final Pattern RESTORE_ENGINE = Pattern.compile("^setup: restore engine (.*\\S)\\s*$");
     private static final String SCRIPT_EXTENSION = ".script";
 
     private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
@@ -58,6 +64,7 @@ final class TestScriptParser {
     private boolean codeSeen;
     private boolean loadTogether;
     private @Nullable String noRoundTrip;
+    private RestoreEngine restoreEngine = RestoreEngine.SAME;
 
     private TestScriptParser(String sourceName) {
         this.sourceName = sourceName;
@@ -77,6 +84,7 @@ final class TestScriptParser {
                 parser.structDirectives,
                 parser.loadTogether,
                 parser.noRoundTrip,
+                parser.restoreEngine,
                 sections,
                 parser.expectations);
         ScriptRules.validate(script);
@@ -106,8 +114,12 @@ final class TestScriptParser {
             parseModuleDirective(line, comment, lineNumber);
         } else if (comment.startsWith("snippet")) {
             parseSnippetDirective(line, comment, lineNumber);
+        } else if (comment.startsWith("reload") || comment.startsWith("restore")) {
+            parseBatchDirective(line, comment, lineNumber);
         } else if (comment.startsWith("setup")) {
             parseSetupDirective(line, comment, lineNumber);
+        } else if (BATCH_ERROR.matcher(comment).matches()) {
+            expectations.add(parseBatchError(comment, lineNumber));
         } else {
             expectations.add(parseExpectation(comment, lineNumber));
         }
@@ -133,6 +145,32 @@ final class TestScriptParser {
                     + "its line: // " + comment);
         }
         sectionStarts.add(new SnippetStart(lineNumber, expected, record));
+    }
+
+    /// Reads `// reload: name` or `// restore: name`, which starts a section of a batch (milestone 7 design
+    /// 16.6).
+    private void parseBatchDirective(String line, String comment, int lineNumber) {
+        var batch = BATCH.matcher(comment);
+        if (!batch.matches() || !line.strip().startsWith("//")) {
+            throw new TestScriptException("line " + lineNumber + ": a batch directive is '// reload: name' or "
+                    + "'// restore: name', or '// restore: name removed', alone on its line: // " + comment);
+        }
+        var route = batch.group(1).equals("reload") ? TestScript.Route.RELOAD : TestScript.Route.RESTORE;
+        var removed = batch.group(3) != null;
+        if (removed && route == TestScript.Route.RELOAD) {
+            throw new TestScriptException("line " + lineNumber + ": a reload cannot remove a module: // " + comment);
+        }
+        sectionStarts.add(new BatchStart(lineNumber, route, batch.group(2), removed));
+    }
+
+    /// Reads `// expect reload error: message` or `// expect restore error: message` (milestone 7 design 16.6).
+    private static ExpectedBatchError parseBatchError(String comment, int lineNumber) {
+        var batchError = BATCH_ERROR.matcher(comment);
+        if (!batchError.matches()) {
+            throw new IllegalStateException("not an expected batch error: " + comment);
+        }
+        var route = batchError.group(1).equals("reload") ? TestScript.Route.RELOAD : TestScript.Route.RESTORE;
+        return new ExpectedBatchError(lineNumber, route, batchError.group(2).strip());
     }
 
     private static Expectation parseExpectation(String comment, int lineNumber) {
@@ -189,6 +227,8 @@ final class TestScriptParser {
             parseLoadTogether(lineNumber);
         } else if (NO_ROUND_TRIP.matcher(comment).matches()) {
             parseNoRoundTrip(comment, lineNumber);
+        } else if (RESTORE_ENGINE.matcher(comment).matches()) {
+            parseRestoreEngine(comment, lineNumber);
         } else if (ClassDirectiveParser.isClassDirective(comment)) {
             parseClassDirective(comment, lineNumber);
         } else if (StructDirectiveParser.isStructDirective(comment)) {
@@ -222,6 +262,18 @@ final class TestScriptParser {
             throw new TestScriptException("line " + lineNumber + ": a second setup no round trip directive");
         }
         noRoundTrip = matcher.group(1);
+    }
+
+    /// Reads `// setup: restore engine EDIT`, which changes the engine of the file's restores of changed code
+    /// ([RestoreEngine]): it comes before every section, every other setup directive and all code, as a class
+    /// directive does.
+    private void parseRestoreEngine(String comment, int lineNumber) {
+        requireBeforeEverythingElse("restore engine", lineNumber);
+        var matcher = RESTORE_ENGINE.matcher(comment);
+        if (!matcher.matches()) {
+            throw new IllegalStateException("not a restore engine directive: " + comment);
+        }
+        restoreEngine = restoreEngine.with(matcher.group(1), lineNumber, classNames);
     }
 
     /// Reads a `// setup: class` directive, which configures the engine the file runs on: it must come before every
@@ -302,9 +354,70 @@ final class TestScriptParser {
                     }
                     sections.add(new SnippetSection(snippet.expected(), snippet.record(), text, setup));
                 }
+                case BatchStart batch -> {
+                    if (installTrapIn(region) != null) {
+                        throw new TestScriptException(
+                                "line " + batch.line() + ": a " + batch.route().word()
+                                        + " section cannot expect an install trap: its modules are not installed");
+                    }
+                    checkBatchName(batch);
+                    sections.add(new BatchSection(
+                            batch.route(),
+                            batch.line(),
+                            batch.moduleName(),
+                            batch.removed(),
+                            text,
+                            setup,
+                            batchErrorIn(region, batch)));
+                }
             }
         }
+        requireBatchErrorsInBatches(sections);
         return sections;
+    }
+
+    /// Returns the failure expected of the batch of `batch`'s `region`, if any: at most one, of its route.
+    private @Nullable ExpectedBatchError batchErrorIn(Region region, BatchStart batch) {
+        var errors = expectations.stream()
+                .filter(ExpectedBatchError.class::isInstance)
+                .map(ExpectedBatchError.class::cast)
+                .filter(error -> error.commentLine() >= region.first() && error.commentLine() <= region.last())
+                .toList();
+        if (errors.size() > 1) {
+            throw new TestScriptException("line " + errors.get(1).commentLine() + ": a section can expect at most "
+                    + "one " + batch.route().word() + " error");
+        }
+        var error = errors.isEmpty() ? null : errors.getFirst();
+        if (error != null && error.route() != batch.route()) {
+            throw new TestScriptException(
+                    "line " + error.commentLine() + ": a " + batch.route().word() + " section cannot expect a "
+                            + error.route().word() + " error");
+        }
+        return error;
+    }
+
+    /// Checks that every expected reload or restore error is in a section of a batch.
+    private void requireBatchErrorsInBatches(List<Section> sections) {
+        var assigned = sections.stream()
+                .filter(BatchSection.class::isInstance)
+                .map(BatchSection.class::cast)
+                .filter(section -> section.error() != null)
+                .map(BatchSection::error)
+                .toList();
+        for (var expectation : expectations) {
+            if (expectation instanceof ExpectedBatchError error && !assigned.contains(error)) {
+                throw new TestScriptException("line " + error.commentLine() + ": an expected "
+                        + error.route().word() + " error must be inside a "
+                        + error.route().word() + " section");
+            }
+        }
+    }
+
+    private static void checkBatchName(BatchStart batch) {
+        if (!ModuleNames.isValid(batch.moduleName())) {
+            throw new TestScriptException(
+                    "line " + batch.line() + ": '" + batch.moduleName() + "' is not a valid module name");
+        }
     }
 
     /// Returns the install trap expected in `region`, if any (milestone 6 plan, refinement 3).
@@ -374,6 +487,7 @@ final class TestScriptParser {
         return switch (start) {
             case ModuleStart module -> "module '" + module.moduleName() + "'";
             case SnippetStart snippet -> "the snippet of line " + snippet.line();
+            case BatchStart batch -> "the " + batch.route().word() + " section of line " + batch.line();
             case null -> "the file";
         };
     }
@@ -423,6 +537,9 @@ final class TestScriptParser {
     }
 
     private record ModuleStart(int line, String moduleName) implements SectionStart {}
+
+    private record BatchStart(int line, TestScript.Route route, String moduleName, boolean removed)
+            implements SectionStart {}
 
     private record SnippetStart(
             int line,

@@ -1,0 +1,70 @@
+// A named function a saved value holds, which the restoring code no longer has, is a FunctionMissing: unresolved,
+// the restore fails and the file goes on in the saved VM; renamed, the value calls the function of the new name;
+// rebound, another function of the same type; cancelled, the subscriptions whose handler it is are cancelled; made
+// unavailable, a call of the value traps.
+// module: moves
+fn jump() -> string {
+    return "jump";
+}
+fn run(dt: f32) {
+    print("run ${dt}");
+}
+export var move: fn() -> string = jump;
+let running = events.tick.subscribe(run);
+export global fn report() -> string {
+    return move();
+}
+// restore: moves
+// expect restore error: the save does not match the current code (2 unresolved):
+// expect: migration: function 'moves.jump' of type 'fn() -> string' is not in the current code, held at 'moves.move'
+// expect: migration: function 'moves.run' of type 'fn(f32)' is not in the current code, held at 'moves.running.handler'
+fn leap() -> string {
+    return "leap";
+}
+export var move: fn() -> string = leap;
+let running = events.tick.subscribe(fn(dt) => print("new ${dt}"));
+export global fn report() -> string {
+    return move();
+}
+// snippet: string
+report() // expect: jump
+// snippet: void
+events.tick.raise(1.0); // expect: run 1.0
+// setup: migration rename function moves.jump to leap
+// setup: migration rebind moves.run to walk
+// restore: moves
+// expect: migration: function 'moves.jump' of type 'fn() -> string' is not in the current code, held at 'moves.move'
+// expect: migration: function 'moves.run' of type 'fn(f32)' is not in the current code, held at 'moves.running.handler'
+fn leap() -> string {
+    return "leap";
+}
+fn walk(dt: f32) {
+    print("walk ${dt}");
+}
+export var move: fn() -> string = leap;
+let running = events.tick.subscribe(fn(dt) => print("new ${dt}"));
+export global fn report() -> string {
+    return move();
+}
+// snippet: string
+report() // expect: leap
+// snippet: void
+events.tick.raise(2.0); // expect: walk 2.0
+// setup: migration cancel function moves.walk
+// setup: migration unavailable moves.leap
+// restore: moves
+// expect: migration: function 'moves.leap' of type 'fn() -> string' is not in the current code, held at 'moves.move'
+// expect: migration: function 'moves.walk' of type 'fn(f32)' is not in the current code, held at 'moves.running.handler'
+export var move: fn() -> string = fn() => "new";
+let running = events.tick.subscribe(fn(dt) => print("new ${dt}"));
+export global fn report() -> string {
+    if Callbacks.runCatching(fn() { print(move()); }) {
+        return "ran";
+    }
+    return "trapped";
+}
+// snippet: void
+events.tick.raise(3.0);
+print("raised"); // expect: raised
+// snippet: string
+report() // expect: trapped

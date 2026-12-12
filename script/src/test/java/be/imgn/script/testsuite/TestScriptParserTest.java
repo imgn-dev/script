@@ -3,6 +3,7 @@ package be.imgn.script.testsuite;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.ScriptType;
@@ -666,41 +667,84 @@ class TestScriptParserTest {
                 "line 4: a file that loads its modules together cannot save and restore between them");
     }
 
-    /// Each answer of `// setup: migration` (milestone 7 design 16.6), with its target and its new name.
+    /// Each answer of `// setup: migration` (milestone 7 design 16.6), with its target and its argument: a new
+    /// name, a converter or a value. The path of a value and the name of a function may hold spaces.
     @Test
     void readsMigrationAnswers() {
         var script = parse("""
+                // setup: migration drop module m
+                // setup: migration rename module m to n
                 // setup: migration drop variable m.x
                 // setup: migration rename variable m.x to y
                 // setup: migration reset variable m.x
+                // setup: migration convert variable m.x by float
+                // setup: migration drop host variable gold
+                // setup: migration rename host variable gold to coins
+                // setup: migration reset host variable gold
+                // setup: migration convert host variable gold by text
+                // setup: migration drop type m.T
                 // setup: migration rename type m.T to U
+                // setup: migration drop field m.T.f
                 // setup: migration rename field m.T.f to g
+                // setup: migration replace field m.T.f with Direction.EAST
+                // setup: migration reset field m.T.f
+                // setup: migration convert field m.T.f by int
                 // setup: migration rename variant m.T.V to W
                 // setup: migration rebind m.f to g
                 // setup: migration rename function m.f to g
-                // setup: migration unavailable m.f
+                // setup: migration unavailable m.<module initialiser>.<lambda>
+                // setup: migration cancel function m.on tick
+                // setup: migration accept m.f.<lambda>#2
                 // setup: migration cancel event game.tick
+                // setup: migration rename event named to called
+                // setup: migration replace codec Counter with null
+                // setup: migration replace enum Direction.NORTH with Lever.UP
+                // setup: migration drop value m.cells[Key { row: 1 }]
+                // setup: migration replace value m.price with "four"
+                // setup: migration drop host array scores
                 print(1); // expect: 1""");
 
         assertThat(script.sections().getFirst().setup())
                 .containsExactly(
-                        migrate(1, MigrationAnswer.Action.DROP_VARIABLE, "m.x", null),
-                        migrate(2, MigrationAnswer.Action.RENAME_VARIABLE, "m.x", "y"),
-                        migrate(3, MigrationAnswer.Action.RESET_VARIABLE, "m.x", null),
-                        migrate(4, MigrationAnswer.Action.RENAME_TYPE, "m.T", "U"),
-                        migrate(5, MigrationAnswer.Action.RENAME_FIELD, "m.T.f", "g"),
-                        migrate(6, MigrationAnswer.Action.RENAME_VARIANT, "m.T.V", "W"),
-                        migrate(7, MigrationAnswer.Action.REBIND, "m.f", "g"),
-                        migrate(8, MigrationAnswer.Action.RENAME_FUNCTION, "m.f", "g"),
-                        migrate(9, MigrationAnswer.Action.UNAVAILABLE, "m.f", null),
-                        migrate(10, MigrationAnswer.Action.CANCEL_EVENT, "game.tick", null));
+                        migrate(1, MigrationAnswer.Action.DROP_MODULE, "m", null),
+                        migrate(2, MigrationAnswer.Action.RENAME_MODULE, "m", "n"),
+                        migrate(3, MigrationAnswer.Action.DROP_VARIABLE, "m.x", null),
+                        migrate(4, MigrationAnswer.Action.RENAME_VARIABLE, "m.x", "y"),
+                        migrate(5, MigrationAnswer.Action.RESET_VARIABLE, "m.x", null),
+                        migrate(6, MigrationAnswer.Action.CONVERT_VARIABLE, "m.x", "float"),
+                        migrate(7, MigrationAnswer.Action.DROP_HOST_VARIABLE, "gold", null),
+                        migrate(8, MigrationAnswer.Action.RENAME_HOST_VARIABLE, "gold", "coins"),
+                        migrate(9, MigrationAnswer.Action.RESET_HOST_VARIABLE, "gold", null),
+                        migrate(10, MigrationAnswer.Action.CONVERT_HOST_VARIABLE, "gold", "text"),
+                        migrate(11, MigrationAnswer.Action.DROP_TYPE, "m.T", null),
+                        migrate(12, MigrationAnswer.Action.RENAME_TYPE, "m.T", "U"),
+                        migrate(13, MigrationAnswer.Action.DROP_FIELD, "m.T.f", null),
+                        migrate(14, MigrationAnswer.Action.RENAME_FIELD, "m.T.f", "g"),
+                        migrate(15, MigrationAnswer.Action.REPLACE_FIELD, "m.T.f", "Direction.EAST"),
+                        migrate(16, MigrationAnswer.Action.RESET_FIELD, "m.T.f", null),
+                        migrate(17, MigrationAnswer.Action.CONVERT_FIELD, "m.T.f", "int"),
+                        migrate(18, MigrationAnswer.Action.RENAME_VARIANT, "m.T.V", "W"),
+                        migrate(19, MigrationAnswer.Action.REBIND, "m.f", "g"),
+                        migrate(20, MigrationAnswer.Action.RENAME_FUNCTION, "m.f", "g"),
+                        migrate(21, MigrationAnswer.Action.UNAVAILABLE, "m.<module initialiser>.<lambda>", null),
+                        migrate(22, MigrationAnswer.Action.CANCEL_FUNCTION, "m.on tick", null),
+                        migrate(23, MigrationAnswer.Action.ACCEPT, "m.f.<lambda>#2", null),
+                        migrate(24, MigrationAnswer.Action.CANCEL_EVENT, "game.tick", null),
+                        migrate(25, MigrationAnswer.Action.RENAME_EVENT, "named", "called"),
+                        migrate(26, MigrationAnswer.Action.REPLACE_CODEC, "Counter", "null"),
+                        migrate(27, MigrationAnswer.Action.REPLACE_ENUM, "Direction.NORTH", "Lever.UP"),
+                        migrate(28, MigrationAnswer.Action.DROP_VALUE, "m.cells[Key { row: 1 }]", null),
+                        migrate(29, MigrationAnswer.Action.REPLACE_VALUE, "m.price", "\"four\""),
+                        migrate(30, MigrationAnswer.Action.DROP_HOST_ARRAY, "scores", null));
     }
 
     @Test
     void malformedMigrationAnswersFail() {
-        var answers = "a migration answer is one of drop variable m.x, rename variable m.x to y, reset variable "
-                + "m.x, rename type m.T to U, rename field m.T.f to g, rename variant m.T.V to W, rebind m.f to g, "
-                + "rename function m.f to g, unavailable m.f and cancel event e: ";
+        var answers = "a migration answer is one of " + MigrationAnswerParser.forms() + ": ";
+        assertThat(answers)
+                .startsWith("a migration answer is one of drop module X, rename module X to Y, ")
+                .contains("convert variable X by CONVERTER", "replace codec X with VALUE")
+                .endsWith(", drop host array X: ");
         assertFails("// setup: migration\nprint(1); // expect: 1", "line 1: malformed setup directive");
         assertFails("// setup: migration drop m.x\nprint(1); // expect: 1", "line 1: " + answers + "drop m.x");
         assertFails(
@@ -712,6 +756,159 @@ class TestScriptParserTest {
         assertFails(
                 "// setup: migration rebind m.f as g\nprint(1); // expect: 1",
                 "line 1: " + answers + "rebind m.f as g");
+        assertFails(
+                "// setup: migration rename variable m.x to y z\nprint(1); // expect: 1",
+                "line 1: " + answers + "rename variable m.x to y z");
+        assertFails(
+                "// setup: migration convert variable m.x by\nprint(1); // expect: 1",
+                "line 1: " + answers + "convert variable m.x by");
+    }
+
+    @Test
+    void migrationAnswersNameKnownConvertersAndValues() {
+        assertFails(
+                "// setup: migration convert variable m.x by halve\nprint(1); // expect: 1",
+                "line 1: no converter named 'halve'; use one of ");
+        assertFails(
+                "// setup: migration replace field m.T.f with Direction.SIDEWAYS\nprint(1); // expect: 1",
+                "line 1: the fixture enum Direction has no constant SIDEWAYS");
+        assertFails(
+                "// setup: migration replace field m.T.f with Counter.ONE\nprint(1); // expect: 1",
+                "line 1: 'Counter' is no fixture enum");
+    }
+
+    /// `// reload: name` and `// restore: name` start the sections of batches (milestone 7 design 16.6): the
+    /// consecutive sections of one route form a batch, the setup directives before it belong to its first
+    /// section, and `// expect reload error:` or `// expect restore error:` inside it name its failure.
+    @Test
+    void readsReloadAndRestoreBatches() {
+        var script = parse("""
+                // module: a
+                print(1); // expect: 1
+                // setup: migration drop variable a.x
+                // reload: a
+                // expect reload error: the save does not match
+                var y = 0;
+                // reload: b
+                var z = 0;
+                // snippet: i32
+                1 // expect: 1
+                // restore: a
+                var y = 0;
+                // restore: b removed
+                // restore talks about code, without a colon, so it is prose
+                // snippet: i32
+                2 // expect: 2""");
+
+        var batches = script.batches();
+        assertThat(batches).hasSize(2);
+        var reload = batches.getFirst();
+        assertThat(reload)
+                .extracting(
+                        TestScript.BatchSection::route,
+                        TestScript.BatchSection::line,
+                        TestScript.BatchSection::moduleName)
+                .containsExactly(tuple(TestScript.Route.RELOAD, 4, "a"), tuple(TestScript.Route.RELOAD, 7, "b"));
+        assertThat(reload.getFirst().setup())
+                .containsExactly(migrate(3, MigrationAnswer.Action.DROP_VARIABLE, "a.x", null));
+        assertThat(reload.getFirst().error())
+                .isEqualTo(new Expectation.ExpectedBatchError(5, TestScript.Route.RELOAD, "the save does not match"));
+        assertThat(reload.get(1).error()).isNull();
+        assertThat(reload.getFirst().text().split("\n", -1)[5]).isEqualTo("var y = 0;");
+        var restore = batches.get(1);
+        assertThat(restore).extracting(TestScript.BatchSection::route).containsOnly(TestScript.Route.RESTORE);
+        assertThat(restore).extracting(TestScript.BatchSection::removed).containsExactly(false, true);
+        assertThat(restore.get(1).hasCode()).isFalse();
+    }
+
+    @Test
+    void batchRulesAreEnforced() {
+        var end = "\n// snippet: i32\n1 // expect: 1";
+        assertFails("// reload: a b\nvar x = 0;" + end, "line 1: a batch directive is '// reload: name'");
+        assertFails("// reload: a removed\nvar x = 0;" + end, "line 1: a reload cannot remove a module");
+        assertFails(
+                "// restore: a removed\nvar x = 0;" + end,
+                "line 1: a restore section that removes its module holds no code");
+        assertFails(
+                "// reload: a\n// setup: migration drop variable a.x\n// reload: b\nvar x = 0;" + end,
+                "line 2: a setup directive comes before the first section of a reload batch, not between its sections");
+        assertFails(
+                "// reload: a\nvar x = 0;\n// reload: a\nvar y = 0;" + end,
+                "line 3: a second reload section of module 'a' in one batch");
+        assertFails(
+                "// reload: a\n// expect reload error: x\n// expect reload error: y\nvar x = 0;" + end,
+                "line 3: a section can expect at most one reload error");
+        assertFails(
+                "// reload: a\n// expect reload error: x\n// reload: b\n// expect reload error: y\nvar x = 0;" + end,
+                "line 3: a batch can expect at most one reload error");
+        assertFails(
+                "// reload: a\n// expect restore error: x\nvar x = 0;" + end,
+                "line 2: a reload section cannot expect a restore error");
+        assertFails(
+                "// module: a\nprint(1); // expect: 1\n// expect reload error: x",
+                "line 3: an expected reload error must be inside a reload section");
+        assertFails(
+                "// reload: a\nprint(1 / 0); // expect install trap: integer division by zero",
+                "line 1: a reload section cannot expect an install trap: its modules are not installed");
+        assertFails(
+                "// setup: save and restore\n// restore: a\nvar x = 0;" + end,
+                "line 1: a restore batch cannot save and restore before it: it restores itself");
+        assertFails(
+                "// setup: load together\n// module: a\nprint(1); // expect: 1\n// module: b\n// reload: a\nvar x = 0;",
+                "a file that loads its modules together cannot reload or restore modules");
+        assertFails("// reload: 1a\nvar x = 0;" + end, "line 1: '1a' is not a valid module name");
+    }
+
+    /// `// setup: restore engine EDIT` changes the engine of the file's restores of changed code.
+    @Test
+    void readsRestoreEngineDirectives() {
+        var script = parse("""
+                // setup: restore engine class Lever as Direction
+                // setup: restore engine without event named
+                // setup: restore engine event called: string, Counter
+                // setup: restore engine without codec Counter
+                // setup: restore engine without hostarray scores
+                // setup: restore engine unsaved hostarray flags
+                // setup: restore engine hostarray weights: i32 = [4, 5]
+                // module: a
+                print(1); // expect: 1
+                // restore: a
+                var x = 0;
+                // snippet: i32
+                1 // expect: 1""");
+
+        var engine = script.restoreEngine();
+        assertThat(engine.isSame()).isFalse();
+        assertThat(engine.classes()).extracting(ClassDirective::line).containsExactly(1);
+        assertThat(engine.withoutEvents()).containsExactly("named");
+        assertThat(engine.events())
+                .containsExactly(
+                        new RestoreEngine.Event("called", List.of(ScriptType.STRING, ScriptType.of(Counter.class))));
+        assertThat(engine.withoutCodecs()).containsExactly("Counter");
+        assertThat(engine.withoutHostArrays()).containsExactly("scores");
+        assertThat(engine.unsavedHostArrays()).containsExactly("flags");
+        assertThat(engine.hostArrays())
+                .containsExactly(new SetupStep.DefineHostArray(7, "weights", ScriptType.I32, List.of(4, 5)));
+        assertThat(engine.hostArraysNotBoundAgain()).containsExactly("scores", "weights");
+        assertThat(parse("print(1); // expect: 1").restoreEngine().isSame()).isTrue();
+    }
+
+    @Test
+    void restoreEngineRulesAreEnforced() {
+        var restore = "\n// restore: a\nvar x = 0;\n// snippet: i32\n1 // expect: 1";
+        assertFails(
+                "// setup: restore engine without class Lever" + restore,
+                "line 1: a restore engine directive is one of class CLASS OPTIONS");
+        assertFails(
+                "// setup: restore engine event e: Nothing" + restore,
+                "line 1: unknown parameter type 'Nothing' of a restore engine event");
+        assertFails(
+                "// setup: restore engine without codec Counter\n// module: a\nprint(1); // expect: 1",
+                "a file with setup restore engine directives needs a restore section");
+        assertFails(
+                "// module: a\nprint(1); // expect: 1\n// setup: restore engine without codec Counter\n// restore: a\n"
+                        + "var x = 0;",
+                "line 3: a setup restore engine directive must come before every section");
     }
 
     /// `// setup: no round trip: REFUSAL` names how the file's end-state round trip fails (milestone 7 plan,

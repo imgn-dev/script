@@ -4,6 +4,8 @@ import be.imgn.script.Diagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import java.util.HashSet;
+import java.util.List;
 
 /// The rules a test file's expectations must follow before it can be run (README, "Rules").
 final class ScriptRules {
@@ -24,6 +26,7 @@ final class ScriptRules {
         validateInstallTraps(script);
         validateLoadTogether(script);
         validateOutputBeforeErrors(script);
+        validateBatches(script);
     }
 
     private static void validateTrap(TestScript script, ExpectedTrap trap) {
@@ -92,6 +95,58 @@ final class ScriptRules {
                 throw new TestScriptException("line " + output.commentLine() + ": no output can be expected at or "
                         + "after the first expected error, on line " + firstErrorLine.getAsInt());
             }
+        }
+    }
+
+    /// A batch of reload or restore sections (milestone 7 design 16.6) runs its setup directives before it, so
+    /// only its first section may have any, and a restore batch, which goes on in a new VM, no save and restore;
+    /// the modules of a batch have distinct names; a file that loads its modules together has no batch; and
+    /// `// setup: restore engine` is for a file with a restore section.
+    private static void validateBatches(TestScript script) {
+        var batches = script.batches();
+        if (!batches.isEmpty() && script.loadTogether()) {
+            throw new TestScriptException("a file that loads its modules together cannot reload or restore modules");
+        }
+        for (var batch : batches) {
+            validateBatch(batch);
+        }
+        var restores = batches.stream().anyMatch(batch -> batch.getFirst().route() == TestScript.Route.RESTORE);
+        if (!script.restoreEngine().isSame() && !restores) {
+            throw new TestScriptException("a file with setup restore engine directives needs a restore section");
+        }
+    }
+
+    private static void validateBatch(List<TestScript.BatchSection> batch) {
+        var names = new HashSet<String>();
+        for (var index = 0; index < batch.size(); index++) {
+            var section = batch.get(index);
+            var word = section.route().word();
+            if (index > 0 && !section.setup().isEmpty()) {
+                throw new TestScriptException(
+                        "line " + section.setup().getFirst().line() + ": a setup directive "
+                                + "comes before the first section of a " + word + " batch, not between its sections");
+            }
+            if (section.removed() && section.hasCode()) {
+                throw new TestScriptException(
+                        "line " + section.line() + ": a restore section that removes its module holds no code");
+            }
+            if (!names.add(section.moduleName())) {
+                throw new TestScriptException("line " + section.line() + ": a second " + word + " section of module '"
+                        + section.moduleName() + "' in one batch");
+            }
+        }
+        var first = batch.getFirst();
+        var saveAndRestore = first.setup().stream()
+                .filter(SetupStep.SaveAndRestore.class::isInstance)
+                .findFirst();
+        if (first.route() == TestScript.Route.RESTORE && saveAndRestore.isPresent()) {
+            throw new TestScriptException("line " + saveAndRestore.get().line()
+                    + ": a restore batch cannot save and restore before it: it restores itself");
+        }
+        var errors = batch.stream().filter(section -> section.error() != null).count();
+        if (errors > 1) {
+            throw new TestScriptException("line " + batch.getLast().line() + ": a batch can expect at most one "
+                    + first.route().word() + " error");
         }
     }
 }

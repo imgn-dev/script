@@ -1,0 +1,24 @@
+// A reload replaces a module's functions and keeps its variables: the counter keeps its value, and the next calls
+// run the new version of the function, those of an importer outside the batch included.
+// module: counter
+export var count = 0;
+export fn step() -> i32 {
+    count = count + 1;
+    return count;
+}
+// module: user
+import counter;
+export global fn tick() -> i32 {
+    return counter.step();
+}
+print(counter.step()); // expect: 1
+// snippet: i32
+tick() // expect: 2
+// reload: counter
+export var count = 0;
+export fn step() -> i32 {
+    count = count + 10;
+    return count;
+}
+// snippet: i32
+tick() // expect: 12

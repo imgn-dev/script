@@ -26,35 +26,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
 import be.imgn.script.internal.runtime.support.MapStorage;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /// Hand-written hostile saves (milestone 7 design 16.5), each built once, each breaking one rule `parse` checks
 /// (V1 to V12 as plan refinement 4 gives them to `parse`): every one is rejected with [be.imgn.script
-/// .InvalidSaveException] and its message, within the allocation bound of [ParseOracle] and within 2 seconds, the
-/// threshold of quadratic work. A few well-formed files the reader must accept stand beside the rules they
-/// border; each is also restored under [RestoreOracle], into a VM without modules (plan refinement 11).
+/// .InvalidSaveException] and its message, within the allocation bound of [ParseOracle] and within work linear in
+/// its bytes ([WorkMeter]). A few well-formed files the reader must accept stand beside the rules they border;
+/// each is also restored under [RestoreOracle], into a VM without modules (plan refinement 11). The timeout only
+/// guards against a hang.
+@Timeout(60)
 class HostileSaveTest {
 
-    /// The time a case may take: the threshold of quadratic work, not its expected time.
-    private static final Duration TIME_BOUND = Duration.ofSeconds(2);
-
     private static void assertRejected(byte[] save, String problem) {
-        var start = System.nanoTime();
-        var failure = ParseOracle.rejected(save);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(TIME_BOUND);
+        var failure =
+                WorkMeter.measure(save.length, () -> ParseOracle.rejected(save)).result();
         assertThat(failure.getMessage()).contains(problem);
     }
 
     private static void assertAccepted(byte[] save) {
-        var start = System.nanoTime();
-        assertThat(ParseOracle.parse(save)).isNull();
-        RestoreOracle.restore(RestoreOracle.emptyTarget(), save);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(TIME_BOUND);
+        var parsed = WorkMeter.measure(save.length, () -> ParseOracle.parse(save));
+        assertThat(parsed.result()).isNull();
+        WorkMeter.measure(save.length, () -> RestoreOracle.restore(RestoreOracle.emptyTarget(), save));
     }
 
     /// One module variable of type `List<i32>` (type 0; i32 is type 1), whose value is `rootValue`, and the
@@ -1107,16 +1104,15 @@ class HostileSaveTest {
     }
 
     /// 31 nested two-variant sums, each variant holding the next: a layout of slots per variant would give each
-    /// value 2^31 leaves. A list of a million of them parses in time and memory linear in its bytes (B1, FMT5),
+    /// value 2^31 leaves. A list of a million of them parses in work and memory linear in its bytes (B1, FMT5),
     /// and the same list one byte short is rejected as cheaply. The restore of such a list is shown on a thousand
     /// elements, to keep within the build's time.
     @Test
-    void thirtyOneNestedSumsWithAMillionElementsParseInLinearTimeAndMemory() {
+    void thirtyOneNestedSumsWithAMillionElementsParseInLinearWorkAndMemory() {
         var count = 1_000_000;
         var save = nestedSums(count);
-        var start = System.nanoTime();
-        assertThat(ParseOracle.parse(save)).isNull();
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(TIME_BOUND);
+        assertThat(WorkMeter.measure(save.length, () -> ParseOracle.parse(save)).result())
+                .isNull();
         assertAccepted(nestedSums(1_000));
         // The list without its last byte, behind a valid checksum.
         var cut = SaveFileBuilder.of(save);

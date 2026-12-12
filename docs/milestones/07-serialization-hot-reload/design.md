@@ -1146,7 +1146,10 @@ New directives (the suite's README documents them):
 | `// setup: save and restore`                | between sections: the runner saves, creates a new VM, performs again the setup directives that declare host bindings **with the same fixture instances** (S14), restores with the modules loaded so far, checks that saving the new VM gives the same bytes and that `VmInvariants` holds, and continues there |
 | `// reload: name`                           | starts a section holding a new version of the installed module `name`, or a new module; consecutive reload sections form one batch, reloaded with `vm.reload` |
 | `// expect reload error: message`           | the reload of the comment's section fails with this message (its first line); the runner checks that a save before and after gives the same bytes |
-| `// setup: migration ANSWER`                | the runner's migration answers a mismatch: `drop variable m.x`, `rename variable m.x to y`, `reset variable m.x`, `rename type m.T to U`, `rename field m.T.f to g`, `rename variant m.T.V to W`, `rebind m.f to g`, `rename function m.f to g`, `unavailable m.f`, `cancel event e`; every mismatch it sees, and every entry of the success report, is printed as `migration: DESCRIPTION` |
+| `// restore: name` (plan amendment 101)     | starts a section holding the version of the module `name` a restore of changed code compiles, or a new module; consecutive restore sections form one batch: the runner saves, makes a new VM of the restore engine, binds it again and restores the save into it with the batch's texts; `// restore: name removed` leaves the module out |
+| `// expect restore error: message` (101)    | the restore of the comment's batch fails with this message (its first line); the file goes on in the VM it saved |
+| `// setup: restore engine EDIT` (101)       | the engine of the file's restore batches declares a class with other options, drops or redeclares an event, drops a codec, or drops, unsaves or redeclares a host array, so that a script reaches the mismatches only a changed engine causes |
+| `// setup: migration ANSWER`                | the runner's migration answers a mismatch with any resolution the mismatch accepts (plan amendment 102): `drop`, `rename … to`, `reset`, `convert … by CONVERTER`, `replace … with VALUE`, `rebind`, `unavailable`, `accept` and `cancel` of each kind, such as `drop variable m.x`, `convert field m.T.f by float`, `replace codec C with null`, `drop host array a`; every mismatch it sees, and every entry of the success report, is printed as `migration: DESCRIPTION` |
 | `// setup: no round trip: REFUSAL`          | excludes the file from the round-trip check: `REFUSAL` is the start of the message the save or the restore fails with, which the runner checks, and a comment says why (plan amendment 56) |
 
 **Round-trip pass.** The runner runs every file a second time with a save and restore after each module and snippet
@@ -1157,8 +1160,10 @@ fixtures hold Java proxies of script functions or VM handles (`GlobalVariable`, 
 files testing failed installations whose retired values Java holds. The plan's first step measures the pass's cost; if
 it doubles the suite's time beyond what the build tolerates, the pass keeps only the end-of-file round trip (risk 23).
 
-New directories: `saves/` (round trips, sharing, subscriptions, the generator, host arrays) and `reload/` (reloads,
-evolution through `// reload:`, rollback, every `Mismatch` message reachable from a script).
+New directories: `saves/` (round trips, sharing, subscriptions, the generator, host arrays), with `saves/evolution/`
+(restores of changed code through `// restore:`, every `Mismatch` kind), and `reload/` (reloads, evolution through
+`// reload:`, rollback, every `Mismatch` kind a reload meets). `ScriptSuiteCoverageTest` requires a script showing
+each kind of mismatch on each route it occurs on and one giving each kind of resolution (plan amendment 103).
 
 ### 16.7 Example
 

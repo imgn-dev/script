@@ -6,11 +6,14 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.internal.java.JavaClasses;
 import be.imgn.script.internal.runtime.HostTypes;
 import be.imgn.script.internal.semantics.ExpectedResult;
+import be.imgn.script.testsuite.Expectation.ExpectedBatchError;
 import be.imgn.script.testsuite.Expectation.ExpectedDiagnostic;
 import be.imgn.script.testsuite.Expectation.ExpectedInstallTrap;
 import be.imgn.script.testsuite.Expectation.ExpectedOutput;
 import be.imgn.script.testsuite.Expectation.ExpectedTrap;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -27,7 +30,9 @@ import org.jspecify.annotations.Nullable;
 /// @param noRoundTrip why the file's end state cannot be saved, from `// setup: no round trip: REASON`, or
 ///     `null`: the host then saves the VM at the end of the run, restores it into a new VM and checks that it
 ///     saves the same bytes (milestone 7 plan, refinement 10)
-/// @param sections the modules to load and the snippets to evaluate, in order
+/// @param restoreEngine how the engine of the file's restores of changed code differs from the file's own,
+///     from its `// setup: restore engine` directives
+/// @param sections the modules to load, the snippets to evaluate and the modules to reload or restore, in order
 /// @param expectations every expectation, in file order
 record TestScript(
         String sourceName,
@@ -35,6 +40,7 @@ record TestScript(
         List<StructDirective> structDirectives,
         boolean loadTogether,
         @Nullable String noRoundTrip,
+        RestoreEngine restoreEngine,
         List<Section> sections,
         List<Expectation> expectations) {
 
@@ -67,6 +73,25 @@ record TestScript(
                 .filter(SetupStep.DefineHostArray.class::isInstance)
                 .map(SetupStep.DefineHostArray.class::cast)
                 .toList();
+    }
+
+    /// Returns the batches of the file: each run of consecutive reload sections, or of consecutive restore
+    /// sections, in file order (milestone 7 design 16.6).
+    List<List<BatchSection>> batches() {
+        var batches = new ArrayList<List<BatchSection>>();
+        @Nullable List<BatchSection> current = null;
+        for (var section : sections) {
+            if (!(section instanceof BatchSection batchSection)) {
+                current = null;
+                continue;
+            }
+            if (current == null || current.getFirst().route() != batchSection.route()) {
+                current = new ArrayList<>();
+                batches.add(current);
+            }
+            current.add(batchSection);
+        }
+        return batches;
     }
 
     List<ExpectedInstallTrap> expectedInstallTraps() {
@@ -140,6 +165,51 @@ record TestScript(
                 return HostTypes.expectedResultOf(ScriptType.of(record), classes);
             }
             return requireNonNull(expected);
+        }
+    }
+
+    /// The way a batch of sections replaces and adds modules (milestone 7 design 16.6).
+    enum Route {
+        /// `// reload: name`: the batch is reloaded into the VM (`vm.reload`).
+        RELOAD,
+        /// `// restore: name`: the VM is saved and the save restored into a new VM with the batch's modules
+        /// and the other installed ones (`vm.restore`), where the file goes on.
+        RESTORE;
+
+        /// Returns the word of the route in directives: `reload` or `restore`.
+        String word() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /// One module of a batch: a new version of an installed module, or a new module, which the batch reloads or
+    /// restores with the others of the batch (milestone 7 design 16.6).
+    ///
+    /// @param route how the batch replaces and adds modules
+    /// @param line the line of the section's directive
+    /// @param moduleName the module's name
+    /// @param removed whether the section is `// restore: name removed`: the restore leaves its module out
+    /// @param text the file's text with every line outside the section blanked
+    /// @param setup the setup steps the host performs before the batch, in file order: only the first section of
+    ///     a batch has any
+    /// @param error the failure of the batch the section expects, if any
+    record BatchSection(
+            Route route,
+            int line,
+            String moduleName,
+            boolean removed,
+            String text,
+            List<SetupStep> setup,
+            @Nullable ExpectedBatchError error)
+            implements Section {
+
+        BatchSection {
+            setup = List.copyOf(setup);
+        }
+
+        /// Returns whether the section holds anything besides blank lines and comments.
+        boolean hasCode() {
+            return text.lines().map(String::strip).anyMatch(line -> !line.isEmpty() && !line.startsWith("//"));
         }
     }
 }

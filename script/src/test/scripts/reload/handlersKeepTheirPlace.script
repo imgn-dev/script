@@ -1,0 +1,26 @@
+// The declared handlers of a reloaded module keep their place among the handlers of the event: a handler the new
+// version adds comes at its module's place, and a handler of a module outside the batch keeps its own.
+// module: first
+on tick(dt: f32) {
+    print("first");
+}
+// module: second
+on tick(dt: f32) {
+    print("second");
+}
+// snippet: void
+events.tick.raise(1.0);
+// expect: first
+// expect: second
+// reload: first
+on tick(dt: f32) {
+    print("first again");
+}
+on tick(dt: f32) {
+    print("first added");
+}
+// snippet: void
+events.tick.raise(1.0);
+// expect: first again
+// expect: first added
+// expect: second

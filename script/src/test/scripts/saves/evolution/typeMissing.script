@@ -1,0 +1,40 @@
+// A struct the restoring code no longer declares is a TypeMissing: unresolved, the restore fails and the file goes
+// on in the saved VM; renamed, the values flow into the struct of the new name; dropped, the type is gone and each
+// variable holding it is asked its own type change, which only a reset resolves.
+// module: shapes
+export struct Box { w: i32 }
+export var held = Box { w: 4 };
+export global fn report() -> string {
+    return "${held.w}";
+}
+// restore: shapes
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: type 'shapes.Box' is not in the current code
+export struct Crate { w: i32 }
+export var held = Crate { w: 1 };
+export global fn report() -> string {
+    return "${held.w}";
+}
+// snippet: string
+report() // expect: 4
+// setup: migration rename type shapes.Box to Crate
+// restore: shapes
+// expect: migration: type 'shapes.Box' is not in the current code
+export struct Crate { w: i32 }
+export var held = Crate { w: 1 };
+export global fn report() -> string {
+    return "${held.w}";
+}
+// snippet: string
+report() // expect: 4
+// setup: migration drop type shapes.Crate
+// setup: migration reset variable shapes.held
+// restore: shapes
+// expect: migration: type 'shapes.Crate' is not in the current code
+// expect: migration: module 'shapes': variable 'held' was of type 'shapes.Crate' and is now of type 'i32'
+export var held = 9;
+export global fn report() -> string {
+    return "${held}";
+}
+// snippet: string
+report() // expect: 9

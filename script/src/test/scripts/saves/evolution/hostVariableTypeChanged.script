@@ -1,0 +1,29 @@
+// A saved host variable whose type the restoring host changed is a HostVariableTypeChanged: unresolved, the
+// restore fails and the file goes on in the saved VM; reset, the host's value stays; converted, the converter's
+// value replaces it.
+// setup: variable score: i32 = 5
+// setup: variable bonus: i32 = 2
+// module: play
+score = score * 3;
+bonus = bonus + 1;
+// setup: variable score: f32 = 0.5
+// setup: variable bonus: string = "none"
+// restore: play
+// expect restore error: the save does not match the current code (2 unresolved):
+// expect: migration: host variable 'bonus' was of type 'i32' and is now of type 'string'
+// expect: migration: host variable 'score' was of type 'i32' and is now of type 'f32'
+score = score * 3.0;
+bonus = bonus + "!";
+// snippet: string
+"${score} ${bonus}" // expect: 15 3
+// setup: variable score: f32 = 0.5
+// setup: variable bonus: string = "none"
+// setup: migration convert host variable score by float
+// setup: migration reset host variable bonus
+// restore: play
+// expect: migration: host variable 'bonus' was of type 'i32' and is now of type 'string'
+// expect: migration: host variable 'score' was of type 'i32' and is now of type 'f32'
+score = score * 3.0;
+bonus = bonus + "!";
+// snippet: string
+"${score} ${bonus}" // expect: 15.0 none

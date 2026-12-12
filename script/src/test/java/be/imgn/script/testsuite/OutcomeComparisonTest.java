@@ -113,6 +113,48 @@ class OutcomeComparisonTest {
                 .containsExactly("script.sample leaves the sandbox");
     }
 
+    /// Each batch's result is compared with the error the batch expects, by the line of its first section; a
+    /// batch that expects an error must have run.
+    @Test
+    void comparesEachBatchWithTheErrorItExpects() {
+        var script = parse("""
+                // module: a
+                print(1); // expect: 1
+                // reload: a
+                var x = 0;
+                // snippet: i32
+                1
+                // reload: a
+                // expect reload error: refused
+                var x = 0;
+                // snippet: i32
+                2
+                // restore: a
+                // expect restore error: refused
+                var x = 0;
+                // snippet: i32
+                3 // expect: 3""");
+        var failed = new Outcome.BatchResult(3, "the save does not match");
+        var succeeded = new Outcome.BatchResult(7, null);
+
+        assertThat(compare(script, batchOutcome(failed, succeeded)))
+                .containsExactly(
+                        "the reload of line 3 failed: the save does not match",
+                        "expected reload error at line 8: refused, but the reload succeeded",
+                        "expected restore error at line 13: refused, but the restore did not run");
+        assertThat(compare(
+                        script,
+                        batchOutcome(
+                                new Outcome.BatchResult(3, null),
+                                new Outcome.BatchResult(7, "other"),
+                                new Outcome.BatchResult(12, "refused"))))
+                .containsExactly("expected reload error at line 8: refused, but it failed with: other");
+    }
+
+    private static Outcome batchOutcome(Outcome.BatchResult... results) {
+        return new Outcome(List.of("1", "3"), List.of(), List.of(), null, List.of(), List.of(), List.of(results));
+    }
+
     private static TestScript parse(String text) {
         return TestScriptParser.parse("area/sample.script", text);
     }

@@ -32,7 +32,7 @@ final class TestEngines {
     /// Returns the standard engine, building it on first use.
     static synchronized Engine standard() {
         if (standard == null) {
-            standard = declaring(List.of(), List.of(), List.of(), true);
+            standard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, true);
         }
         return standard;
     }
@@ -48,7 +48,7 @@ final class TestEngines {
             List<SetupStep.DefineHostArray> hostArrays) {
         return classDirectives.isEmpty() && structDirectives.isEmpty() && hostArrays.isEmpty()
                 ? standard()
-                : declaring(classDirectives, structDirectives, hostArrays, true);
+                : declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, true);
     }
 
     /// Returns the engine for a file with these directives as [#forDirectives(List, List, List)] does, but with
@@ -60,18 +60,45 @@ final class TestEngines {
             List<StructDirective> structDirectives,
             List<SetupStep.DefineHostArray> hostArrays) {
         if (!classDirectives.isEmpty() || !structDirectives.isEmpty() || !hostArrays.isEmpty()) {
-            return declaring(classDirectives, structDirectives, hostArrays, false);
+            return declaring(classDirectives, structDirectives, hostArrays, RestoreEngine.SAME, false);
         }
         if (uncheckedStandard == null) {
-            uncheckedStandard = declaring(List.of(), List.of(), List.of(), false);
+            uncheckedStandard = declaring(List.of(), List.of(), List.of(), RestoreEngine.SAME, false);
         }
         return uncheckedStandard;
+    }
+
+    /// Returns a new engine for the restores of changed code of `script` (`// restore:` sections): the engine of
+    /// its directives, changed as its `// setup: restore engine` directives say ([RestoreEngine]), with the
+    /// borrow checker on if `borrowChecks`.
+    ///
+    /// @throws TestScriptException if the engine rejects a declaration
+    static Engine forRestore(TestScript script, boolean borrowChecks) {
+        var edits = script.restoreEngine();
+        var classes = new ArrayList<ClassDirective>();
+        for (var directive : script.classDirectives()) {
+            var replaced =
+                    edits.classes().stream().anyMatch(edit -> edit.fixture().equals(directive.fixture()));
+            if (!replaced) {
+                classes.add(directive);
+            }
+        }
+        classes.addAll(edits.classes());
+        var hostArrays = new ArrayList<SetupStep.DefineHostArray>();
+        for (var hostArray : script.hostArrays()) {
+            if (!edits.hostArraysNotBoundAgain().contains(hostArray.path())) {
+                hostArrays.add(hostArray);
+            }
+        }
+        hostArrays.addAll(edits.hostArrays());
+        return declaring(classes, script.structDirectives(), hostArrays, edits, borrowChecks);
     }
 
     private static Engine declaring(
             List<ClassDirective> directives,
             List<StructDirective> structDirectives,
             List<SetupStep.DefineHostArray> hostArrays,
+            RestoreEngine edits,
             boolean borrowChecks) {
         var builder = Engine.builder();
         if (borrowChecks) {
@@ -93,10 +120,10 @@ final class TestEngines {
             }
         }
         declareStructs(builder, structDirectives);
-        declareHostArrays(builder, hostArrays);
-        declareCodecs(builder);
+        declareHostArrays(builder, hostArrays, edits.unsavedHostArrays());
+        declareCodecs(builder, edits);
         try {
-            declareEvents(builder);
+            declareEvents(builder, edits);
             return builder.build();
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             var failure = new TestScriptException(
@@ -132,29 +159,44 @@ final class TestEngines {
 
     /// Declares the events every engine has (milestone 6 design 13), which the suite README lists:
     /// `entityHit(Creature, i32)`, `tick(f32)`, `named(string)` and `moved(Position)`, the record that is
-    /// `vec3`'s primary record.
-    private static void declareEvents(Engine.Builder builder) {
-        builder.declareEvent("entityHit", ScriptType.of(Creature.class), ScriptType.I32)
-                .declareEvent("tick", ScriptType.F32)
-                .declareEvent("named", ScriptType.STRING)
-                .declareEvent("moved", ScriptType.of(Position.class));
+    /// `vec3`'s primary record; a restore engine leaves out those its edits remove or declare again, and
+    /// declares its own after them.
+    private static void declareEvents(Engine.Builder builder, RestoreEngine edits) {
+        var events = new ArrayList<RestoreEngine.Event>();
+        events.add(new RestoreEngine.Event("entityHit", List.of(ScriptType.of(Creature.class), ScriptType.I32)));
+        events.add(new RestoreEngine.Event("tick", List.of(ScriptType.F32)));
+        events.add(new RestoreEngine.Event("named", List.of(ScriptType.STRING)));
+        events.add(new RestoreEngine.Event("moved", List.of(ScriptType.of(Position.class))));
+        events.removeIf(event -> edits.withoutEvents().contains(event.path())
+                || edits.events().stream().anyMatch(own -> own.path().equals(event.path())));
+        events.addAll(edits.events());
+        for (var event : events) {
+            builder.declareEvent(event.path(), event.parameters().toArray(ScriptType[]::new));
+        }
     }
 
     /// Declares the codec of each fixture class whose objects scripts may hold in VM state, under the class's
     /// simple name, so that every file's state can be saved (milestone 7 design 16.6).
-    private static void declareCodecs(Engine.Builder builder) {
+    private static void declareCodecs(Engine.Builder builder, RestoreEngine edits) {
         var codec = new FixtureCodec();
         for (var fixture : FixtureClasses.codecClasses()) {
+            if (edits.withoutCodecs().contains(fixture.getSimpleName())) {
+                continue;
+            }
             builder.declareCodec(fixture.getSimpleName(), fixture, codec);
         }
     }
 
-    /// Declares the host array of each of `hostArrays`, in file order, each opted into saves, so that the
-    /// round trips save and restore its columns (milestone 7 design K8).
-    private static void declareHostArrays(Engine.Builder builder, List<SetupStep.DefineHostArray> hostArrays) {
+    /// Declares the host array of each of `hostArrays`, in file order, each opted into saves but those of
+    /// `unsaved`, so that the round trips save and restore its columns (milestone 7 design K8).
+    private static void declareHostArrays(
+            Engine.Builder builder, List<SetupStep.DefineHostArray> hostArrays, List<String> unsaved) {
         for (var hostArray : hostArrays) {
             try {
-                builder.declareHostArray(hostArray.path(), hostArray.type()).saveHostArray(hostArray.path());
+                builder.declareHostArray(hostArray.path(), hostArray.type());
+                if (!unsaved.contains(hostArray.path())) {
+                    builder.saveHostArray(hostArray.path());
+                }
             } catch (IllegalArgumentException | IllegalStateException rejected) {
                 var failure = new TestScriptException("line " + hostArray.line()
                         + ": the engine rejected the setup hostarray directive: " + rejected.getMessage());

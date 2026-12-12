@@ -43,4 +43,11 @@ sealed interface Expectation {
     /// the comment is in traps with this description, its innermost script frame on the comment's line, and the
     /// file goes on with the next section.
     record ExpectedInstallTrap(int commentLine, String description) implements Expectation {}
+
+    /// `// expect reload error: message` or `// expect restore error: message` (milestone 7 design 16.6): the
+    /// batch of the section the comment is in fails with an exception whose message's first line is `message`, and
+    /// leaves the VM as it was; the file goes on in it.
+    ///
+    /// @param route the route the comment names, which must be its section's
+    record ExpectedBatchError(int commentLine, TestScript.Route route, String message) implements Expectation {}
 }

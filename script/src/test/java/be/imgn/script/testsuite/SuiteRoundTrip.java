@@ -1,5 +1,6 @@
 package be.imgn.script.testsuite;
 
+import be.imgn.script.Migration;
 import be.imgn.script.Mismatch;
 import be.imgn.script.SavedVm;
 import be.imgn.script.StateMismatchException;
@@ -37,6 +38,37 @@ final class SuiteRoundTrip {
     /// Notes that the module `compiled` was installed.
     void recordInstalled(CompilationResult compiled) {
         installed.add(compiled);
+    }
+
+    /// Notes that the reload of `reloaded` succeeded: each replaces the installed module of its name, in its
+    /// place, or comes after the others (milestone 7 design 11.1).
+    void recordReloaded(List<CompilationResult> reloaded) {
+        for (var module : reloaded) {
+            var replaced = false;
+            for (var index = 0; index < installed.size(); index++) {
+                if (installed.get(index).moduleName().equals(module.moduleName())) {
+                    installed.set(index, module);
+                    replaced = true;
+                }
+            }
+            if (!replaced) {
+                installed.add(module);
+            }
+        }
+    }
+
+    /// Notes that the file goes on in a VM restored with `modules`, on which the host performed the steps of
+    /// `newBindings`.
+    void recordRestored(List<CompilationResult> modules, List<Binding> newBindings) {
+        installed.clear();
+        installed.addAll(modules);
+        bindings.clear();
+        bindings.addAll(newBindings);
+    }
+
+    /// Returns the migration of the reloads and restores.
+    Migration migration() {
+        return migration;
     }
 
     /// Adds `answer` to the migration of the restores.
@@ -79,6 +111,15 @@ final class SuiteRoundTrip {
                     + again.length);
         }
         return report;
+    }
+
+    /// Restores `bytes`, a save of this run, into the new VM of `runtime` with `modules`, changed code compiled
+    /// for it (milestone 7 design 10), its Java objects read by their ids, and returns the restore's report.
+    ///
+    /// @throws be.imgn.script.StateMismatchException if a mismatch is left unresolved
+    List<Mismatch> restoreChanged(VmRuntime runtime, byte[] bytes, List<CompilationResult> modules) {
+        var savedModules = SavedVm.parse(bytes).moduleNames();
+        return objects.during(() -> runtime.restore(bytes, savedModules, modules, migration));
     }
 
     /// A setup step the host performed, with the object it created for a `// setup: object` step, `null`

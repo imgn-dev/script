@@ -1,0 +1,30 @@
+// A saved host array the restoring engine declares anew is a HostArrayMismatch when the host binds it to fewer
+// elements than were saved, or when its element type has no column of a saved one's name or one of another kind:
+// unresolved, the restore fails and the file goes on in the saved VM; dropped, the restore goes on with the
+// host's new arrays.
+// setup: restore engine hostarray scores: i32 = [7, 8]
+// setup: restore engine hostarray weights: i32 = [4, 5, 6]
+// setup: restore engine hostarray particles: f32 = [9.0]
+// setup: hostarray scores: i32 = [1, 2, 3]
+// setup: hostarray weights: f32 = [1.0, 2.0, 3.0]
+// setup: hostarray particles: Particle = [((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), true)]
+// module: game
+export var rounds = 2;
+// restore: game
+// expect restore error: the save does not match the current code (3 unresolved):
+// expect: migration: host array 'particles': the current element type has no column 'position.x'
+// expect: migration: host array 'scores': it is bound to arrays of 2 elements, fewer than the 3 saved
+// expect: migration: host array 'weights': column 'value' is now of another kind
+export var rounds = 2;
+// snippet: string
+"${scores.length} ${weights[0]} ${particles[0].alive}" // expect: 3 1.0 true
+// setup: migration drop host array scores
+// setup: migration drop host array weights
+// setup: migration drop host array particles
+// restore: game
+// expect: migration: host array 'particles': the current element type has no column 'position.x'
+// expect: migration: host array 'scores': it is bound to arrays of 2 elements, fewer than the 3 saved
+// expect: migration: host array 'weights': column 'value' is now of another kind
+export var rounds = 2;
+// snippet: string
+"${scores.length} ${weights[0]} ${particles[0]}" // expect: 2 4 9.0

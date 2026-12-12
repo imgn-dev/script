@@ -1,0 +1,70 @@
+package be.imgn.script.internal.save;
+
+import be.imgn.script.internal.runtime.support.RuntimeHooks;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
+
+/// Counts the work of a save, as [RuntimeHooks#SAVE_WORK] measures it, and holds it within a bound linear in the
+/// save's size: deterministic where a time bound depends on the machine and the load of the build. Past its
+/// bound the meter throws, so that an exponential walk ends at once rather than running for hours; it also keeps
+/// the overrun, so that a caller that catches the error, as a restore does, still fails.
+final class WorkMeter implements RuntimeHooks.Hook {
+
+    /// The units of work a byte of the save may cost: a sequence takes at least a byte to describe in the type
+    /// table or the values, and a map key at least a byte.
+    static final int UNITS_PER_BYTE = 2;
+
+    /// The units of work any save may cost besides: the sequences of a schema's types with few values.
+    static final int CONSTANT_UNITS = 1_024;
+
+    private final long bound;
+    private long work;
+    private boolean exceeded;
+
+    private WorkMeter(long bound) {
+        this.bound = bound;
+    }
+
+    /// Returns the bound of the work of a save of `bytes` bytes.
+    static long boundOf(long bytes) {
+        return UNITS_PER_BYTE * bytes + CONSTANT_UNITS;
+    }
+
+    /// Runs `action` on the current thread with a meter of the bound of `bytes` bytes, and returns its result
+    /// and the work it took.
+    ///
+    /// @throws AssertionError if the work went past the bound, whatever `action` did with the meter's error
+    static <T extends @Nullable Object> Measured<T> measure(long bytes, Supplier<T> action) {
+        var meter = new WorkMeter(boundOf(bytes));
+        RuntimeHooks.install(meter);
+        T result;
+        try {
+            result = action.get();
+        } finally {
+            RuntimeHooks.remove();
+        }
+        if (meter.exceeded) {
+            throw new AssertionError("the work went past the bound of " + meter.bound + " units, linear in the " + bytes
+                    + " bytes of the save");
+        }
+        return new Measured<>(result, meter.work);
+    }
+
+    @Override
+    public void reached(String point) {
+        if (!point.equals(RuntimeHooks.SAVE_WORK)) {
+            return;
+        }
+        work++;
+        if (work > bound) {
+            exceeded = true;
+            throw new AssertionError("the work of the save went past " + bound + " units");
+        }
+    }
+
+    /// The result of a measured action, and its work.
+    ///
+    /// @param result what the action returned
+    /// @param work the units of work it took
+    record Measured<T extends @Nullable Object>(T result, long work) {}
+}

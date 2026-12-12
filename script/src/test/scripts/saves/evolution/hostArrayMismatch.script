@@ -1,0 +1,24 @@
+// A saved host array the restoring engine does not declare, or declares without opting it into saves, is a
+// HostArrayMismatch: unresolved, the restore fails and the file goes on in the saved VM; dropped, the restore goes
+// on without its saved contents, the host's arrays keeping theirs.
+// setup: restore engine without hostarray scores
+// setup: restore engine unsaved hostarray flags
+// setup: hostarray scores: i32 = [1, 2, 3]
+// setup: hostarray flags: bool = [true, false]
+// module: game
+export var rounds = 2;
+// restore: game
+// expect restore error: the save does not match the current code (2 unresolved):
+// expect: migration: host array 'flags': the engine does not save it
+// expect: migration: host array 'scores': the engine declares no such host array
+export var rounds = 2;
+// snippet: i32
+scores[2] // expect: 3
+// setup: migration drop host array scores
+// setup: migration drop host array flags
+// restore: game
+// expect: migration: host array 'flags': the engine does not save it
+// expect: migration: host array 'scores': the engine declares no such host array
+export var rounds = 2;
+// snippet: string
+"${flags[0]} ${flags[1]}" // expect: true false

@@ -1,6 +1,7 @@
 package be.imgn.script.internal.save;
 
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.FieldSymbol;
@@ -42,6 +43,7 @@ final class SequenceWalker {
         }
         while (!pending.isEmpty()) {
             var frame = pending.pop();
+            RuntimeHooks.reach(RuntimeHooks.SAVE_WORK);
             switch (frame.type()) {
                 case StructType struct -> pushStructFields(struct, frame, pending, sink);
                 case SumType _, OptionType _, ResultType _ -> pushVariants(frame, source, pending, sink);

@@ -1,0 +1,49 @@
+// A saved module the restoring code no longer has is a ModuleMissing: unresolved, the restore fails and the file
+// goes on in the saved VM; renamed, the module of the new name takes its variables; dropped, its state is gone
+// with it.
+// module: inventory
+export var items = ["rope", "lamp"];
+// module: journal
+export var pages = 3;
+// module: probe
+import inventory;
+import journal;
+export global fn report() -> string {
+    return "${inventory.items} ${journal.pages}";
+}
+// restore: inventory removed
+// restore: bag
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: module 'inventory' is not in the current code
+export var items: List<string> = [];
+// restore: probe
+import bag;
+import journal;
+export global fn report() -> string {
+    return "${bag.items} ${journal.pages}";
+}
+// snippet: string
+report() // expect: ["rope", "lamp"] 3
+// setup: migration rename module inventory to bag
+// restore: inventory removed
+// restore: bag
+// expect: migration: module 'inventory' is not in the current code
+export var items: List<string> = [];
+// restore: probe
+import bag;
+import journal;
+export global fn report() -> string {
+    return "${bag.items} ${journal.pages}";
+}
+// snippet: string
+report() // expect: ["rope", "lamp"] 3
+// setup: migration drop module journal
+// restore: journal removed
+// restore: probe
+// expect: migration: module 'journal' is not in the current code
+import bag;
+export global fn report() -> string {
+    return "${bag.items}";
+}
+// snippet: string
+report() // expect: ["rope", "lamp"]

@@ -86,9 +86,10 @@ class SchemaEvolutionTest {
     private Restored restore(Engine engine, Consumer<Vm> host, byte[] bytes, Migration migration, String... modules) {
         var vm = engine.newVm(printed::add);
         host.accept(vm);
-        var report = vm.restore(SavedVm.parse(bytes), engine.compileAll(sources(modules), vm.definitions()), migration);
+        var compiled = engine.compileAll(sources(modules), vm.definitions());
+        var report = vm.restore(SavedVm.parse(bytes), compiled, migration);
         VmInvariants.check(vm);
-        checkRestoresAgain(engine, host, vm, modules);
+        checkRestoresAgain(engine, host, vm, compiled);
         return new Restored(vm, report, List.of());
     }
 
@@ -145,13 +146,22 @@ class SchemaEvolutionTest {
     /// Checks that the save of `vm`, a VM of `engine` that `host` prepared, running `modules`, restores with
     /// the same code under a migration that fails every mismatch into a VM that saves the same bytes.
     private static void checkRestoresAgain(Engine engine, Consumer<Vm> host, Vm vm, String... modules) {
-        var saved = vm.save();
         var again = engine.newVm(_ -> {});
         host.accept(again);
-        assertThat(again.restore(
-                        SavedVm.parse(saved),
-                        engine.compileAll(sources(modules), again.definitions()),
-                        _ -> Resolution.fail()))
+        checkRestoresAgain(vm, again, engine.compileAll(sources(modules), again.definitions()));
+    }
+
+    /// Checks as [#checkRestoresAgain(Engine, Consumer, Vm, String...)] does, with the modules `compiled` for
+    /// `vm`'s restore: compiled once, they serve both VMs, whose host prepared the same definitions.
+    private static void checkRestoresAgain(Engine engine, Consumer<Vm> host, Vm vm, List<CompiledModule> compiled) {
+        var again = engine.newVm(_ -> {});
+        host.accept(again);
+        checkRestoresAgain(vm, again, compiled);
+    }
+
+    private static void checkRestoresAgain(Vm vm, Vm again, List<CompiledModule> compiled) {
+        var saved = vm.save();
+        assertThat(again.restore(SavedVm.parse(saved), compiled, _ -> Resolution.fail()))
                 .isEmpty();
         VmInvariants.check(again);
         assertThat(again.save()).as("the save of the VM restored again").isEqualTo(saved);

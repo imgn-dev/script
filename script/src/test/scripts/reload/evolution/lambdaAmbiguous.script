@@ -1,0 +1,40 @@
+// Two lambdas of one function whose bodies both changed are each a LambdaSubstituted that is not unique: the
+// default refuses them and the reload fails, the old version going on; accepted, each binds to the edited lambda
+// in its place.
+// module: pair
+fn make(name: string) -> List<fn() -> string> {
+    return [fn() => "first ${name}", fn() => "second ${name}"];
+}
+export var both = make("Bo");
+export global fn report() -> string {
+    return "${both[0]()}, ${both[1]()}";
+}
+// reload: pair
+// expect reload error: the save does not match the current code (2 unresolved):
+// expect: migration: lambda 'pair.make.<lambda>#1' is bound to the edited lambda 'pair.make.<lambda>#1' (ambiguous)
+// expect: migration: lambda 'pair.make.<lambda>#2' is bound to the edited lambda 'pair.make.<lambda>#2' (ambiguous)
+fn make(name: string) -> List<fn() -> string> {
+    return [fn() => "one ${name}", fn() => "two ${name}"];
+}
+export var both = make("nobody");
+export global fn report() -> string {
+    return "${both[0]()}, ${both[1]()}";
+}
+// snippet: string
+report() // expect: first Bo, second Bo
+// setup: migration accept pair.make.<lambda>#1
+// setup: migration accept pair.make.<lambda>#2
+// reload: pair
+// expect: migration: lambda 'pair.make.<lambda>#1' is bound to the edited lambda 'pair.make.<lambda>#1' (ambiguous)
+// expect: migration: lambda 'pair.make.<lambda>#2' is bound to the edited lambda 'pair.make.<lambda>#2' (ambiguous)
+// expect: migration: function 'pair.make.<lambda>' of type 'fn() -> string' was retired by a reload: it is not in the current code, held at '<held by Java>'
+// expect: migration: function 'pair.make.<lambda>' of type 'fn() -> string' was retired by a reload: it is not in the current code, held at '<held by Java>'
+fn make(name: string) -> List<fn() -> string> {
+    return [fn() => "one ${name}", fn() => "two ${name}"];
+}
+export var both = make("nobody");
+export global fn report() -> string {
+    return "${both[0]()}, ${both[1]()}";
+}
+// snippet: string
+report() // expect: one Bo, two Bo

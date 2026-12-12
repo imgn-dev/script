@@ -1,6 +1,7 @@
 package be.imgn.script.internal.save;
 
 import be.imgn.script.internal.layout.Limits;
+import be.imgn.script.internal.runtime.support.RuntimeHooks;
 import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -91,6 +92,7 @@ final class SequenceReader {
     /// Begins the sequence of `count` values of `type`: reads it whole if it is a leaf, a struct without fields
     /// or empty, or pushes a frame.
     private void begin(int type, int count, SequenceListener listener) {
+        RuntimeHooks.reach(RuntimeHooks.SAVE_WORK);
         listener.beginSequence(type, count);
         if (count == 0) {
             listener.endSequence();

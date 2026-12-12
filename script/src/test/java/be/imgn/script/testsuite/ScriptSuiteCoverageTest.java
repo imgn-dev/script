@@ -2,18 +2,29 @@ package be.imgn.script.testsuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import be.imgn.script.Mismatch;
 import be.imgn.script.TrapKind;
+import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.save.evolution.Answer;
+import java.lang.reflect.RecordComponent;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-/// Guards the suite itself: it must exist, and it must test every diagnostic and every kind of trap, with the
-/// diagnostics documented in `docs/DIAGNOSTICS.md` (brief, "The script test suite").
+/// Guards the suite itself: it must exist, and it must test every diagnostic, every kind of trap, every kind of
+/// mismatch on every route it occurs on and every kind of resolution, with the diagnostics documented in
+/// `docs/DIAGNOSTICS.md` (brief, "The script test suite").
 class ScriptSuiteCoverageTest {
 
     private static final Pattern EXPECTED_CODE = Pattern.compile("//\\s*expect (?:error|warning) ([EW]\\d{4})");
@@ -26,6 +37,25 @@ class ScriptSuiteCoverageTest {
     /// Diagnostics whose script would be tens of kilobytes or more (a string over 65535 bytes, a statement over 64 KiB
     /// of code). They are tested by `CompilerLimitsTest` with generated sources instead.
     private static final Set<String> CODES_TESTED_FROM_JAVA = Set.of("E0209");
+
+    private static final Pattern EXPECTED_MIGRATION = Pattern.compile("^//\\s*expect: migration: (.+)$");
+    private static final Pattern MIGRATION_ANSWER = Pattern.compile("^//\\s*setup: migration (.+)$", Pattern.MULTILINE);
+    private static final Pattern UNRESOLVED_FAILURE = Pattern.compile(
+            "^//\\s*expect (?:reload|restore) error: the save does not match the current code", Pattern.MULTILINE);
+
+    /// The kinds of mismatch only a restore of changed code meets: a reload keeps the modules it does not name,
+    /// the host's variables and the engine.
+    private static final Set<Class<?>> RESTORE_ONLY = Set.of(
+            Mismatch.ModuleMissing.class,
+            Mismatch.HostVariableMissing.class,
+            Mismatch.HostVariableTypeChanged.class,
+            Mismatch.EventMissing.class,
+            Mismatch.CodecMissing.class,
+            Mismatch.EnumConstantMissing.class,
+            Mismatch.HostArrayMismatch.class);
+
+    /// Stands for a `String` component in the description of a mismatch made to learn the description's form.
+    private static final String SENTINEL = "\u0001";
 
     @Test
     void everyDirectoryOfTheSuiteHoldsTests() {
@@ -92,6 +122,131 @@ class ScriptSuiteCoverageTest {
         for (var fixture : FixtureClasses.byName().keySet()) {
             assertThat(readme).as("README row of " + fixture).contains("\n| `" + fixture + "`");
         }
+    }
+
+    /// Every kind of [Mismatch] has a script that shows its description (`// expect: migration: ...`) in a batch of
+    /// every route it can occur on (milestone 7 plan, step 11): a restore of changed code meets them all, a reload
+    /// all but those of [#RESTORE_ONLY]. A kind added later fails here until a script shows it. Each description
+    /// a script expects is of exactly one kind, so that no kind is counted for another's text.
+    @Test
+    void everyKindOfMismatchHasAScriptOnEveryRouteItOccursOn() {
+        var patterns = mismatchPatterns();
+        var shown = new HashSet<String>();
+        for (var file : SuiteFiles.scriptFiles()) {
+            TestScript.@Nullable Route route = null;
+            for (var line : SuiteFiles.read(file).lines().toList()) {
+                route = routeAfter(line, route);
+                var expected = EXPECTED_MIGRATION.matcher(line);
+                if (route == null || !expected.matches()) {
+                    continue;
+                }
+                var kinds = kindsDescribing(expected.group(1), patterns);
+                assertThat(kinds)
+                        .as(file.getFileName() + ": the kind of " + expected.group(1))
+                        .hasSize(1);
+                shown.add(kinds.getFirst() + " on " + route.word());
+            }
+        }
+
+        var required = new HashSet<String>();
+        for (var kind : Mismatch.class.getPermittedSubclasses()) {
+            required.add(kind.getSimpleName() + " on " + TestScript.Route.RESTORE.word());
+            if (!RESTORE_ONLY.contains(kind)) {
+                required.add(kind.getSimpleName() + " on " + TestScript.Route.RELOAD.word());
+            }
+        }
+        assertThat(shown).containsAll(required);
+    }
+
+    /// Every kind of answer a [be.imgn.script.Resolution] gives has a script that answers a mismatch so, through
+    /// `// setup: migration`; `fail`, the answer of a mismatch no directive names, by a batch that expects the
+    /// failure it causes. A kind added later fails here until a script gives it.
+    @Test
+    void everyKindOfResolutionHasAScript() {
+        var given = EnumSet.noneOf(Answer.Kind.class);
+        for (var file : SuiteFiles.scriptFiles()) {
+            var text = SuiteFiles.read(file);
+            var answers = MIGRATION_ANSWER.matcher(text);
+            while (answers.find()) {
+                var resolution =
+                        MigrationAnswerParser.parse(answers.group(1).strip(), 0).resolution();
+                given.add(ApiAccess.factory().answerOf(resolution).kind());
+            }
+            if (UNRESOLVED_FAILURE.matcher(text).find()) {
+                given.add(Answer.Kind.FAIL);
+            }
+        }
+
+        assertThat(given).containsExactlyInAnyOrder(Answer.Kind.values());
+    }
+
+    /// Returns the route of the batch a line after `line` is in, given `route`, that of `line`'s: a batch
+    /// directive starts one, a module or snippet directive ends it.
+    private static TestScript.@Nullable Route routeAfter(String line, TestScript.@Nullable Route route) {
+        if (line.startsWith("// reload: ")) {
+            return TestScript.Route.RELOAD;
+        }
+        if (line.startsWith("// restore: ")) {
+            return TestScript.Route.RESTORE;
+        }
+        return line.startsWith("// module: ") || line.startsWith("// snippet: ") ? null : route;
+    }
+
+    private static List<String> kindsDescribing(String description, Map<String, List<Pattern>> patterns) {
+        var kinds = new ArrayList<String>();
+        patterns.forEach((kind, kindPatterns) -> {
+            if (kindPatterns.stream()
+                    .anyMatch(pattern -> pattern.matcher(description).matches())) {
+                kinds.add(kind);
+            }
+        });
+        return kinds;
+    }
+
+    /// Returns, for each kind of mismatch by name, the patterns of its descriptions: one per value of its
+    /// `boolean` components, with any text in place of its `String` components.
+    private static Map<String, List<Pattern>> mismatchPatterns() {
+        var patterns = new TreeMap<String, List<Pattern>>();
+        for (var kind : Mismatch.class.getPermittedSubclasses()) {
+            var components = kind.getRecordComponents();
+            var kindPatterns = new ArrayList<Pattern>();
+            for (var flag : List.of(false, true)) {
+                var arguments = new Object[components.length];
+                for (var index = 0; index < components.length; index++) {
+                    var type = components[index].getType();
+                    arguments[index] =
+                            type == String.class ? SENTINEL + index + SENTINEL : type == boolean.class ? flag : null;
+                }
+                kindPatterns.add(patternOf(describe(kind, components, arguments)));
+            }
+            patterns.put(kind.getSimpleName(), kindPatterns);
+        }
+        return patterns;
+    }
+
+    private static String describe(Class<?> kind, RecordComponent[] components, @Nullable Object[] arguments) {
+        var types = Arrays.stream(components).map(RecordComponent::getType).toArray(Class<?>[]::new);
+        try {
+            return ((Mismatch) kind.getDeclaredConstructor(types).newInstance(arguments)).description();
+        } catch (ReflectiveOperationException failure) {
+            throw new LinkageError("cannot make a " + kind.getSimpleName(), failure);
+        }
+    }
+
+    /// Returns the pattern of `description`, the description of a mismatch made of sentinels: its text, with any
+    /// text in place of each sentinel, but a quote in place of one between quotes, a name, so that the shorter
+    /// descriptions do not match the longer ones.
+    private static Pattern patternOf(String description) {
+        var pattern = new StringBuilder();
+        var parts = description.split(SENTINEL + "\\d+" + SENTINEL, -1);
+        for (var index = 0; index < parts.length; index++) {
+            if (index > 0) {
+                var quoted = parts[index - 1].endsWith("'") && parts[index].startsWith("'");
+                pattern.append(quoted ? "[^']+" : ".+");
+            }
+            pattern.append(Pattern.quote(parts[index]));
+        }
+        return Pattern.compile(pattern.toString());
     }
 
     private static Set<String> documentedCodes(String documentation) {

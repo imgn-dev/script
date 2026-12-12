@@ -1,0 +1,37 @@
+// A module variable whose type changed is a VariableTypeChanged: unresolved, the reload fails and the old version
+// goes on; reset, its new initialiser runs; converted, the converter's value is kept.
+// module: stats
+export var level = 3;
+export var ratio = 2;
+export var count = 7;
+export global fn report() -> string {
+    return "${level} ${ratio} ${count}";
+}
+// reload: stats
+// expect reload error: the save does not match the current code (3 unresolved):
+// expect: migration: module 'stats': variable 'level' was of type 'i32' and is now of type 'string'
+// expect: migration: module 'stats': variable 'ratio' was of type 'i32' and is now of type 'f32'
+// expect: migration: module 'stats': variable 'count' was of type 'i32' and is now of type 'string'
+export var level = "high";
+export var ratio = 0.5;
+export var count = "none";
+export global fn report() -> string {
+    return "${level} ${ratio} ${count}";
+}
+// snippet: string
+report() // expect: 3 2 7
+// setup: migration reset variable stats.level
+// setup: migration convert variable stats.ratio by float
+// setup: migration convert variable stats.count by text
+// reload: stats
+// expect: migration: module 'stats': variable 'level' was of type 'i32' and is now of type 'string'
+// expect: migration: module 'stats': variable 'ratio' was of type 'i32' and is now of type 'f32'
+// expect: migration: module 'stats': variable 'count' was of type 'i32' and is now of type 'string'
+export var level = "high";
+export var ratio = 0.5;
+export var count = "none";
+export global fn report() -> string {
+    return "${level} ${ratio} ${count}";
+}
+// snippet: string
+report() // expect: high 2.0 7

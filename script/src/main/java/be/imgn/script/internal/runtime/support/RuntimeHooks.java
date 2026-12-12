@@ -53,6 +53,11 @@ public final class RuntimeHooks {
     /// rollback itself.
     public static final String RELOAD_ROLLBACK = "reload rollback";
 
+    /// Reached once for each unit of the work of a save (milestone 7 design 4.3, FMT5): each sequence the reader
+    /// begins, each sequence the writer walks and each converted map key a restore hashes, so that a test bounds
+    /// that work by the size of the save rather than by the time it takes.
+    public static final String SAVE_WORK = "save work";
+
     /// The hook of each thread that installed one; `null` while none is installed, which is always the case in
     /// production. Written only under the class's lock; [#reach(String)] reads it without the lock, which is safe:
     /// a thread that installed a hook sees its own write, and a stale value seen by another thread only sends it to

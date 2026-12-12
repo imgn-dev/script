@@ -1,0 +1,29 @@
+// A Java object the codec reads back as an object of another class than the current type's is a ValueRejected:
+// the restoring engine declares `Lever` under the name `Counter`, so the saved counters come back as objects of
+// the wrong class. Unresolved, the restore fails and the file goes on in the saved VM; replaced, the value takes
+// the replacement.
+// setup: restore engine class Counter as Tally
+// setup: restore engine class Lever as Counter
+// module: tally
+export var counters: List<Counter?> = [new Counter(1)];
+export global fn report() -> string {
+    return "${counters[0] == null}";
+}
+// restore: tally
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: the value at 'tally.counters[0]' was rejected: a be.imgn.script.testsuite.fixtures.Counter is not a be.imgn.script.testsuite.fixtures.Lever
+export var counters: List<Counter?> = [];
+export global fn report() -> string {
+    return "${counters[0] == null}";
+}
+// snippet: string
+report() // expect: false
+// setup: migration replace value tally.counters[0] with null
+// restore: tally
+// expect: migration: the value at 'tally.counters[0]' was rejected: a be.imgn.script.testsuite.fixtures.Counter is not a be.imgn.script.testsuite.fixtures.Lever
+export var counters: List<Counter?> = [];
+export global fn report() -> string {
+    return "${counters[0] == null}";
+}
+// snippet: string
+report() // expect: true

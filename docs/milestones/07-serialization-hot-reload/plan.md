@@ -2084,3 +2084,75 @@ amendment carried into the documents; the build time against the budget, reporte
     that could be made cheaper without losing a case: after each restore or reload, `checkRestoresAgain` compiles the
     same sources again (`compileAll`) for a second VM; compiling them once per case and reusing the modules where
     the host definitions are the same would save one compilation per case (not measured).
+
+### Step 11
+
+101. **Restores of changed code get directives too** (design 16.6 updated). The step names reload directives only,
+     but seven kinds of `Mismatch` (`ModuleMissing`, `HostVariableMissing`, `HostVariableTypeChanged`,
+     `EventMissing`, `CodecMissing`, `EnumConstantMissing`, `HostArrayMismatch`) never occur on a reload, which keeps
+     the modules it does not name, the host's variables and the engine; the others also occur on a restore. So the
+     suite gets a second route: `// restore: name` sections, consecutive ones forming a batch, which the host runs by
+     saving the running VM, making a new VM of the restore engine, binding it again (a setup directive before the
+     batch that defines a path replaces that path's earlier binding: a changed host variable) and restoring into it
+     with the batch's texts; `// restore: name removed` leaves a module out; `// expect restore error: message` as
+     `// expect reload error:`, the file going on in the VM it saved. `// setup: restore engine EDIT`, before all
+     sections, changes the restore engine: a class's options, an event removed or redeclared, a codec removed, a host
+     array removed, unsaved, or redeclared with other elements. A batch directive needs its colon (`// reload:`,
+     `// restore:`), so prose that starts with those words stays a comment; one existing comment was reworded. A batch
+     that expects an error but never runs fails the test.
+102. **The migration answers cover every resolution** (design 16.6 updated). `// setup: migration` grew from ten
+     answers to thirty, one per mismatch kind and resolution it accepts, with `convert … by CONVERTER` (`double`,
+     `float`, `int`, `text`, `failing`) and `replace … with VALUE` (`null`, a setup literal, a fixture enum
+     constant); unknown converters and values fail when the file is read. A function's or a value path's target may
+     hold spaces (`m.<module initialiser>.<lambda>`, `m.on named.<lambda>`). `MigrationAnswerParser` and
+     `AnswerValues` hold the vocabulary apart from `SetupDirectiveParser`.
+103. **`ScriptSuiteCoverageTest` requires a script per mismatch kind per route and per resolution kind.** It derives
+     each kind's description pattern from the record by reflection (a sentinel per `String` component, both values of
+     a `boolean`), requires every `// expect: migration:` line in a batch to match exactly one kind, and requires each
+     permitted subclass of `Mismatch` on the restore route and, unless it is one of 101's seven, on the reload route;
+     and every `Answer.Kind` among the suite's migration answers, `fail` through an expected unresolved failure. A
+     kind added later fails the build until a script shows it. Deliberate breaks: the two `// expect: migration: no
+     codec …` lines of `saves/evolution/codecMissing.script` removed (`CodecMissing on restore` reported missing);
+     both `accept` answers turned into `unavailable` (`ACCEPT` reported missing).
+104. **Scripts as built** (41): `reload/` (added module, importer outside the batch, rollback of a trapping new
+     variable's initialiser, handlers keeping their place, a retired lambda held by Java, a cycle with a replaced
+     module (E0304), save and restore after a reload, a replaced function running the new code, and the known limit
+     below), `reload/evolution/` (11: the ten kinds a reload meets, the ambiguous lambda apart), `saves/evolution/`
+     (21: all seventeen kinds, every `HostArrayMismatch` and `ValueRejected` reason a script can reach, the event
+     rename limit). Known limits pinned, not fixed: a declared handler's lambdas are asked `FunctionMissing` when its
+     event is renamed (88); and one batch cannot hold both a function's publisher and its replacer, as one `loadAll`
+     cannot (E0306 on both, the permission naming only the replacer), so no reload changes a replaced function's
+     signature (`reload/definerAndReplacerKeepTheSignature.script`). A replaced module runs only its new variables'
+     initialisers (design phase 3), so the rollback script traps in a new variable. No bug in main code was found.
+105. **Deliberate breaks of the directives**, each run once on the suite and the runner's tests: reload sections
+     skipped by the host (20 reload scripts and 3 `StandardTestHostTest` cases fail); expected reload errors not
+     attached to their batch (12 scripts, `OutcomeComparisonTest`, `StandardTestHostTest`, 2 `TestScriptParserTest`
+     cases); `removed` ignored (`moduleMissing.script`, `StandardTestHostTest`, 2 parser cases); `// restore:` read as
+     `// reload:` (21 scripts and 6 runner cases); a reload batch's setup performed after it, so its answers apply to
+     the next batch (11 scripts, `StandardTestHostTest`); restore engine edits ignored (7 scripts, 3 runner cases).
+106. **Work counters replace the wall-clock bounds of this milestone's tests.** `RuntimeHooks.SAVE_WORK` is reached
+     for each sequence `SequenceReader` begins, each frame `SequenceWalker` walks and each key `MapIndexer` hashes (one
+     static `null` test in production); the test `WorkMeter` counts them on its thread, bounds them by 2 units per
+     byte plus 1,024 (the suite's worst is 0.5 per byte), and throws past the bound, so an exponential walk stops at
+     once. It replaces the 2-second bounds of `HostileSaveTest.assertRejected`, `assertAccepted` and the million
+     nested sums, of `HostileRestoreTest.restored`, and the 20-second bound of
+     `SaveDeterminismTest.deeplyNestedSumTypesSaveInLinearWorkAndSize`, which also asserts equal increments of work;
+     a class or method `@Timeout(60)` only guards against a hang. Breaks, each failing the new assertion: the reader
+     entering empty variants and empty sequences (exponential) fails the million nested sums, `assertAccepted` and
+     `assertRejected` (shown on a thousand-element list rejected for trailing bytes, an error found after the whole
+     read); `MapIndexer` hashing every kept key again for each entry (quadratic) fails `HostileRestoreTest`; the
+     writer pushing unselected variants (exponential) fails `SaveDeterminismTest`. The older milestones' `nanoTime`
+     uses, deadline waits for unloading, are left as they are: `GlobalStructVariableTest` (line 433) and
+     `SnippetUnloadingTest` (line 83).
+107. **Build time.** `SchemaEvolutionTest`'s restore route compiles its current code once per case and restores both
+     VMs with it (the reload route still compiles once for the second VM, since the reloaded VM has the modules
+     installed). `HotReloadTest`, `GlobalReloadTest` and `RestoreTest` compile different code for the save and the
+     restore, or modules a reload changed, and `ReloadRollbackTest` compiles once in its static initialiser; its
+     scenarios' cost is their snippets, compiled per VM. Times in 108.
+108. **Times.** Full build 156 s and 172 s (8,378 tests, 3 skipped as before, and 13 example tests; 1,831 suite
+     files), on a machine shared with other builds (load average 5 to 7); step 10's commit, built from an exported
+     copy between them, took 246 s at a load of 10 to 14, so the 100 s budget could not be confirmed. Measure: the sum
+     of the surefire classes' `time`, which the load dominates (284.5 s, 356.7 s here, 390.1 s for step 10's commit),
+     so the classes this step changes (the suite and its runner's tests, `SchemaEvolutionTest`, `HostileSaveTest`,
+     `HostileRestoreTest`, `SaveDeterminismTest`) were also timed alone, alternately on both trees: 27.5 s and 25.4 s
+     for step 10's commit, 24.0 s and 23.3 s here; `SchemaEvolutionTest` 3.7 s and 3.2 s against 2.7 s and 2.8 s.

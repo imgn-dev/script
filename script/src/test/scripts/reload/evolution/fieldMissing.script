@@ -1,0 +1,53 @@
+// A struct field the new version no longer declares is a FieldMissing, asked once however many values hold it:
+// unresolved, the reload fails and the old version goes on; dropped, its values are gone; renamed, the new field
+// takes them.
+// module: party
+export struct Hero { name: string, hp: i32, mana: i32 }
+export var heroes = [Hero { name: "Aria", hp: 10, mana: 3 }, Hero { name: "Bo", hp: 7, mana: 5 }];
+export global fn report() {
+    for hero in heroes {
+        print("${hero.name} ${hero.hp} ${hero.mana}");
+    }
+}
+// reload: party
+// expect reload error: the save does not match the current code (1 unresolved):
+// expect: migration: 'party.Hero' has no field 'mana' in the current code
+export struct Hero { name: string, hp: i32 }
+export var heroes: List<Hero> = [];
+export global fn report() {
+    for hero in heroes {
+        print("${hero.name} ${hero.hp}");
+    }
+}
+// snippet: void
+report();
+// expect: Aria 10 3
+// expect: Bo 7 5
+// setup: migration drop field party.Hero.mana
+// reload: party
+// expect: migration: 'party.Hero' has no field 'mana' in the current code
+export struct Hero { name: string, hp: i32 }
+export var heroes: List<Hero> = [];
+export global fn report() {
+    for hero in heroes {
+        print("${hero.name} ${hero.hp}");
+    }
+}
+// snippet: void
+report();
+// expect: Aria 10
+// expect: Bo 7
+// setup: migration rename field party.Hero.hp to health
+// reload: party
+// expect: migration: 'party.Hero' has no field 'hp' in the current code
+export struct Hero { name: string, health: i32 }
+export var heroes: List<Hero> = [];
+export global fn report() {
+    for hero in heroes {
+        print("${hero.name} health ${hero.health}");
+    }
+}
+// snippet: void
+report();
+// expect: Aria health 10
+// expect: Bo health 7

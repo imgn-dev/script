@@ -28,19 +28,19 @@ import be.imgn.script.StateMismatchException;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.support.ColumnStorage;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /// Hand-written hostile saves that `parse` accepts and only `restore` refuses, since only the restoring engine
 /// and code can tell (milestone 7 design 16.5, plan refinements 4 and 11), and the hostile saves `restore` must
-/// bound: each restored under [RestoreOracle], within 2 seconds, the threshold of quadratic work.
+/// bound: each restored under [RestoreOracle], within work linear in its bytes ([WorkMeter]). The timeout only
+/// guards against a hang.
+@Timeout(60)
 class HostileRestoreTest {
-
-    private static final Duration TIME_BOUND = Duration.ofSeconds(2);
 
     /// The parameters of the widest function type a save may hold (amendment 12).
     private static final int MAXIMUM_PARAMETERS = 253;
@@ -61,10 +61,8 @@ class HostileRestoreTest {
 
     private static RestoreOracle.Outcome restored(RestoreOracle.Target target, byte[] save, Migration migration) {
         assertThat(ParseOracle.parse(save)).as("the parse").isNull();
-        var start = System.nanoTime();
-        var outcome = RestoreOracle.restored(target, save, migration);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(TIME_BOUND);
-        return outcome;
+        return WorkMeter.measure(save.length, () -> RestoreOracle.restored(target, save, migration))
+                .result();
     }
 
     private static void assertRefused(

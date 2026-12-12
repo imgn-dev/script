@@ -1,0 +1,45 @@
+// A struct field whose type changed is a FieldTypeChanged: unresolved, the restore fails and the file goes on in
+// the saved VM; reset, every value takes the field's default, else its type's zero value; converted, the converter
+// runs once per value.
+// module: shop
+export struct Item { price: i32, stock: i32, label: i32 }
+export var items = [Item { price: 3, stock: 4, label: 5 }, Item { price: 6, stock: 7, label: 8 }];
+export global fn report() {
+    for item in items {
+        print("${item.price} ${item.stock} ${item.label}");
+    }
+}
+// restore: shop
+// expect restore error: the save does not match the current code (3 unresolved):
+// expect: migration: field 'shop.Item.price' was of type 'i32' and is now of type 'f32'
+// expect: migration: field 'shop.Item.stock' was of type 'i32' and is now of type 'string'
+// expect: migration: field 'shop.Item.label' was of type 'i32' and is now of type 'string'
+export struct Item { price: f32, stock: string = "many", label: string }
+export var items: List<Item> = [];
+export global fn report() {
+    for item in items {
+        print("${item.price} ${item.stock} '${item.label}'");
+    }
+}
+// snippet: void
+report();
+// expect: 3 4 5
+// expect: 6 7 8
+// setup: migration convert field shop.Item.price by float
+// setup: migration reset field shop.Item.stock
+// setup: migration reset field shop.Item.label
+// restore: shop
+// expect: migration: field 'shop.Item.price' was of type 'i32' and is now of type 'f32'
+// expect: migration: field 'shop.Item.stock' was of type 'i32' and is now of type 'string'
+// expect: migration: field 'shop.Item.label' was of type 'i32' and is now of type 'string'
+export struct Item { price: f32, stock: string = "many", label: string }
+export var items: List<Item> = [];
+export global fn report() {
+    for item in items {
+        print("${item.price} ${item.stock} '${item.label}'");
+    }
+}
+// snippet: void
+report();
+// expect: 3.0 many ''
+// expect: 6.0 many ''

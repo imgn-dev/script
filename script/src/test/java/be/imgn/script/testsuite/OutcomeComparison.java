@@ -7,6 +7,7 @@ import be.imgn.script.testsuite.Expectation.ExpectedTrap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// Compares what a test file expects with what happened, as a list of readable mismatches (empty when they agree).
@@ -20,6 +21,7 @@ final class OutcomeComparison {
         compareOutput(script, outcome, mismatches);
         compareDiagnostics(script.expectedDiagnostics(), outcome.diagnostics(), mismatches);
         compareInstallTraps(script, outcome, mismatches);
+        compareBatches(script, outcome, mismatches);
         compareTrap(script.expectedTrap().orElse(null), outcome.trap(), mismatches);
         return mismatches;
     }
@@ -106,6 +108,40 @@ final class OutcomeComparison {
                 mismatches.add("expected install trap at line " + expected.commentLine() + ": "
                         + expected.description() + ", but it trapped at line " + trapLine(actual) + ": "
                         + actual.getMessage());
+            }
+        }
+    }
+
+    /// Compares each batch's result with the error it expects, if any; a batch that expects an error must have
+    /// run.
+    private static void compareBatches(TestScript script, Outcome outcome, List<String> mismatches) {
+        for (var batch : script.batches()) {
+            var word = batch.getFirst().route().word();
+            var expected = batch.stream()
+                    .map(TestScript.BatchSection::error)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+            var result = outcome.batches().stream()
+                    .filter(candidate -> candidate.line() == batch.getFirst().line())
+                    .findFirst()
+                    .orElse(null);
+            if (result == null) {
+                if (expected != null) {
+                    mismatches.add("expected " + word + " error at line " + expected.commentLine() + ": "
+                            + expected.message() + ", but the " + word + " did not run");
+                }
+                continue;
+            }
+            var actual = result.failure();
+            if (expected == null && actual != null) {
+                mismatches.add("the " + word + " of line " + result.line() + " failed: " + actual);
+            } else if (expected != null && actual == null) {
+                mismatches.add("expected " + word + " error at line " + expected.commentLine() + ": "
+                        + expected.message() + ", but the " + word + " succeeded");
+            } else if (expected != null && !expected.message().equals(actual)) {
+                mismatches.add("expected " + word + " error at line " + expected.commentLine() + ": "
+                        + expected.message() + ", but it failed with: " + actual);
             }
         }
     }

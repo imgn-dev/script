@@ -1,0 +1,39 @@
+// A reload whose new version traps in the initialiser of a new variable (a replaced module runs only those) is
+// rolled back: the old version, its state and its handlers go on, and a later reload succeeds.
+// module: clock
+export var ticks = 0;
+on tick(dt: f32) {
+    ticks += 1;
+}
+export global fn ticked() -> i32 {
+    return ticks;
+}
+// snippet: void
+events.tick.raise(1.0);
+// reload: clock
+// expect reload error: integer division by zero
+export var ticks = 0;
+var zero = 0;
+var boom = 1 / zero;
+on tick(dt: f32) {
+    ticks += 100;
+}
+export global fn ticked() -> i32 {
+    return ticks;
+}
+// snippet: i32
+ticked() // expect: 1
+// snippet: void
+events.tick.raise(1.0);
+// reload: clock
+export var ticks = 0;
+on tick(dt: f32) {
+    ticks += 10;
+}
+export global fn ticked() -> i32 {
+    return ticks;
+}
+// snippet: void
+events.tick.raise(1.0);
+// snippet: i32
+ticked() // expect: 12

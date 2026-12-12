@@ -8,12 +8,12 @@ import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.runtime.VmInvariants;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /// The same VM state always saves to the same bytes (milestone 7 design 12, D1): whatever the order in which
 /// objects, strings and Java objects were created, whatever their identity hashes, and however a map's entries
@@ -245,23 +245,24 @@ class SaveDeterminismTest {
     }
 
     /// 31 nested two-variant enums, each variant holding the next, have 2^31 logical leaves; a list of them
-    /// saves in time and size linear in its values, since only selected variants are entered (FMT5).
+    /// saves in work and size linear in its values, since only selected variants are entered (FMT5): a walk of
+    /// every logical leaf would not end, and its meter stops it at the bound ([WorkMeter]). The timeout only
+    /// guards against a hang.
     @Test
-    void deeplyNestedSumTypesSaveInLinearTimeAndSize() {
-        var sizes = new ArrayList<Integer>();
-        var saving = Duration.ZERO;
-        for (var count = 1_000; count <= 3_000; count += 1_000) {
-            var vm = vmOf(nestedSums(count));
-            var start = System.nanoTime();
-            sizes.add(vm.save().length);
-            saving = saving.plusNanos(System.nanoTime() - start);
-        }
-
-        // A walk of every logical leaf would not end; a linear one takes milliseconds.
-        assertThat(saving).isLessThan(Duration.ofSeconds(20));
-
+    @Timeout(60)
+    void deeplyNestedSumTypesSaveInLinearWorkAndSize() {
         // Each value is 31 tags and an i32, whatever its variants.
         var perThousand = 1_000 * (31 + 4);
+        var sizes = new ArrayList<Integer>();
+        var works = new ArrayList<Long>();
+        for (var count = 1_000; count <= 3_000; count += 1_000) {
+            var vm = vmOf(nestedSums(count));
+            var saved = WorkMeter.measure((long) perThousand * count / 1_000, vm::save);
+            sizes.add(saved.result().length);
+            works.add(saved.work());
+        }
+
+        assertThat(works.get(2) - works.get(1)).isEqualTo(works.get(1) - works.get(0));
         assertThat(sizes.get(1) - sizes.get(0)).isEqualTo(perThousand);
         assertThat(sizes.get(2) - sizes.get(1)).isEqualTo(perThousand);
     }

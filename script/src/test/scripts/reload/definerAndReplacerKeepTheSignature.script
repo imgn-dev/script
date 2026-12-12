@@ -1,0 +1,28 @@
+// A known limit: one batch cannot hold both the module publishing a function and the module replacing it, as one
+// batch of `loadAll` cannot, since both publish the path; so no reload can change the signature of a replaced
+// function. Each of the two modules reloads alone, keeping the signature.
+// module: dice
+export global fn roll(sides: i32) -> i32 {
+    return sides;
+}
+// setup: permit replacement roll by loaded
+// module: loaded
+export global fn roll(sides: i32) -> i32 {
+    return 1;
+}
+// snippet: i32
+roll(6) // expect: 1
+// reload: loaded
+export global fn roll(sides: i32) -> i32 {
+    return 3;
+}
+// snippet: i32
+roll(6) // expect: 3
+// reload: dice
+export global fn roll(sides: i32, times: i32) -> i32 { // expect error E0306: 'roll' is already defined in the global scope by module 'loaded'; a module cannot replace another's definition unless the host permits it
+    return sides * times;
+}
+// reload: loaded
+export global fn roll(sides: i32, times: i32) -> i32 { // expect error E0306: 'roll' is already defined in the global scope by module 'dice'; a module cannot replace another's definition unless the host permits it
+    return times;
+}

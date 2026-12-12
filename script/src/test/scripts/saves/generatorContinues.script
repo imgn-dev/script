@@ -1,6 +1,6 @@
-// The VM's random generator continues after a save and restore exactly as it would have: the draws after the
-// restore are those an uninterrupted VM makes after the same draws, the values this file gives without its save
-// and restore directives.
+// The VM's random generator continues after a save and restore exactly as it would have: the draws after it
+// are those an uninterrupted VM makes after the same draws, the values this file gives without its save and
+// restore directives.
 // setup: seed 2026
 // module: before
 export var drawn = [random.range(0, 1000), random.range(0, 1000)];

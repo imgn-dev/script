@@ -36,7 +36,10 @@ listener and what a trap leaves pinned or borrowed, and `subscriptions/` for sub
 its rules, `subscribe` and `cancel`, their order among declared handlers, the changes a handler makes during a
 dispatch, and the subscriptions of a failed installation), `saves/` for saves and restores in the middle of a
 file (`// setup: save and restore`): values of every kind, sharing, subscriptions, the generator, host arrays and
-fixture objects, one behaviour per file.
+fixture objects, one behaviour per file, and `evolution/` for restores of changed code (`// restore:`): one file per
+kind of mismatch, its report when unresolved and the effect of each answer; `reload/` for reloads of modules in the
+running VM (`// reload:`): batches, additions, rollback, handlers, retired functions and cycles, with `evolution/`
+for one file per kind of mismatch a reload meets.
 A file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword), because
 the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
@@ -44,8 +47,9 @@ Only `.script` files and this README may live under this directory.
 ## Directives
 
 Directives are line comments. A comment is a directive when, after `//` and optional spaces, it starts with the word
-`expect`, `setup`, `module` or `snippet` followed by a space or a colon. A directive that does not parse fails the
-test, so a typo cannot silently drop an expectation. Ordinary comments must therefore not start with those words.
+`expect`, `setup`, `module` or `snippet` followed by a space or a colon, or with `reload` or `restore` followed by a
+colon. A directive that does not parse fails the test, so a typo cannot silently drop an expectation. Ordinary comments
+must therefore not start with those words, nor with `reload:` or `restore:`.
 
 | Comment                                    | Meaning                                                                    |
 |--------------------------------------------|----------------------------------------------------------------------------|
@@ -74,6 +78,12 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// setup: save and restore`             | the host saves the VM, restores the save into a new VM with the same bindings and fixture objects, checks it, and goes on there (see below) |
 | `// setup: migration ANSWER`             | the restores of the file answer a mismatch with `ANSWER` (see below)        |
 | `// setup: no round trip: REFUSAL`       | the round trip of the file's end state fails with `REFUSAL`, which the host checks (see below) |
+| `// reload: name`                        | starts a section holding the new version of the module `name`, or a module to add; consecutive ones form a batch the host reloads in the running VM (`vm.reload`) (see below) |
+| `// restore: name`                       | the same for a batch the host restores into a new VM from a save of the running one, with the modules' texts as the batch changes them (see below) |
+| `// restore: name removed`               | a section without code: the batch's restore leaves the module `name` out (see below) |
+| `// expect reload error: message`        | inside a reload batch: the reload fails with this message, the VM saving the same bytes before and after (see below) |
+| `// expect restore error: message`       | inside a restore batch: the restore fails with this message, and the file goes on in the VM it saved (see below) |
+| `// setup: restore engine EDIT`          | the engine of the file's restore batches differs from the file's by `EDIT` (see below) |
 
 **Output.** Each call of `print` may print several lines: the printed text is split at every `\n`, empty lines
 included. `print("a\n")` prints `a` and an empty line. The expected lines are compared, in file order, with all the
@@ -161,14 +171,69 @@ bytes it was restored from. The file goes on in the new VM. The new VM gets the 
 the same Java arrays, so host state continues across the restore. A file that loads its modules together cannot save
 and restore between them. A restore or a check that fails fails the test with the directive's line.
 
-**Migration answers.** `// setup: migration ANSWER` adds an answer to the migration of the file's restores (milestone
-7 design 16.6), as a setup directive performed as the others are: each mismatch takes the answer of the first such
-directive performed so far that names it, else `Migration.DEFAULT`'s. `ANSWER` is one of `drop variable m.x`, `rename
-variable m.x to y`, `reset variable m.x`, `rename type m.T to U` (`U` in the module of `m.T`, or `n.U`), `rename field
-m.T.f to g`, `rename variant m.T.V to W`, `rebind m.f to g` (`g` in the module of `m.f`, or `n.g`), `rename function
-m.f to g`, `unavailable m.f` (a missing function, or a lambda substituted for the saved one, named as the mismatch
-names it, such as `m.make.<lambda>#1`) and `cancel event e`. Each mismatch left unresolved and each entry of a
-restore's report is printed as `migration: DESCRIPTION`, so `expect:` lines check them.
+**Migration answers.** `// setup: migration ANSWER` adds an answer to the migration of the file's restores and reloads
+(milestone 7 design 16.6), as a setup directive performed as the others are: each mismatch takes the answer of the
+first such directive performed so far that names it, else `Migration.DEFAULT`'s. `ANSWER` is one of:
+
+| Answer                                   | Mismatch                       | Resolution                    |
+|------------------------------------------|--------------------------------|-------------------------------|
+| `drop module m`, `rename module m to n`  | `ModuleMissing`                | `drop`, `rename`              |
+| `drop variable m.x`, `rename variable m.x to y` | `VariableMissing`     | `drop`, `rename`              |
+| `reset variable m.x`, `convert variable m.x by CONVERTER` | `VariableTypeChanged` | `reset`, `convert`    |
+| `drop host variable p`, `rename host variable p to q` | `HostVariableMissing` | `drop`, `rename`          |
+| `reset host variable p`, `convert host variable p by CONVERTER` | `HostVariableTypeChanged` | `reset`, `convert` |
+| `drop type m.T`, `rename type m.T to U`  | `TypeMissing`                  | `drop`, `rename`              |
+| `drop field m.T.f`, `rename field m.T.f to g` | `FieldMissing`          | `drop`, `rename`              |
+| `replace field m.T.f with VALUE`         | `FieldAdded`                   | `replace`                     |
+| `reset field m.T.f`, `convert field m.T.f by CONVERTER` | `FieldTypeChanged` | `reset`, `convert`         |
+| `rename variant m.T.V to W`              | `VariantMissing`               | `rename`                      |
+| `rename function m.f to g`, `rebind m.f to g`, `unavailable m.f`, `cancel function m.f` | `FunctionMissing` | `rename`, `rebind`, `unavailable`, `cancel` |
+| `accept m.f.<lambda>#1`, `unavailable m.f.<lambda>#1` | `LambdaSubstituted` | `accept`, `unavailable`      |
+| `cancel event e`, `rename event e to f`  | `EventMissing`                 | `cancel`, `rename`            |
+| `replace codec C with VALUE`             | `CodecMissing`                 | `replace`                     |
+| `replace enum E.K with VALUE`            | `EnumConstantMissing`          | `replace`                     |
+| `drop value PATH`, `replace value PATH with VALUE` | `ValueRejected`    | `drop`, `replace`             |
+| `drop host array a`                      | `HostArrayMismatch`            | `drop`                        |
+
+A target is named as the mismatch names it: `rename type m.T to U` (`U` in the module of `m.T`, or `n.U`), `rebind m.f
+to g` (`g` in the module of `m.f`, or `n.g`), a lambda or handler with its ordinal (`m.make.<lambda>#1`, `m.on
+tick#1`). A target is one word, but the name of a function (`m.<module initialiser>.<lambda>`, `m.on named.<lambda>`)
+and the path of a value, which may hold spaces; the answer is split at its last `to`, `by` or `with`. `CONVERTER` is
+`double` (doubles an `i32` or an `f32`), `float` or `int` (converts a number), `text` (the text of any value) or
+`failing` (throws, so that the value is rejected). `VALUE` is `null`, a literal of the setup directives, or a constant
+of a fixture enum (`Direction.EAST`). An answer with an unknown converter or value fails the test when the file is
+read. Each mismatch left unresolved and each entry of a restore's or a reload's report is printed as `migration:
+DESCRIPTION`, so `expect:` lines check them; `ScriptSuiteCoverageTest` requires a script showing each kind of
+mismatch on each route it occurs on, and one giving each kind of resolution.
+
+**Reloads and restores of changed code.** `// reload: name` and `// restore: name` start batch sections (milestone 7
+design 16.6): each holds the new version of the module `name`, or a module the batch adds, and the consecutive ones of
+one route form a batch, which runs when the file reaches it. The setup directives before a batch's first section are
+performed before the batch (migration answers among them); none may stand between its sections, a module appears once
+in a batch, and a file that loads its modules together has no batches.
+
+- A **reload** batch compiles its modules against the VM's definitions (`Engine.compileReload`, so a cycle with a
+  replaced module is E0304) and reloads them in the running VM with the file's migration (`installReload`). Compile
+  errors are expected as in any section, and end the file. After the batch the VM keeps its invariants and every
+  module's state agrees with its schema; a reload that fails must leave the VM saving the same bytes as before, and
+  the file goes on in it.
+- A **restore** batch saves the running VM, makes a new VM of the restore engine, binds it as the file's setup
+  directives bound the first (a setup directive before the batch that defines a path replaces its earlier binding:
+  that is how a host variable changes), compiles every module with the batch's texts, a `// restore: name removed`
+  section leaving its module out, and restores the save with the file's migration. On success the file goes on in
+  the new VM; on failure, in the VM it saved, unchanged.
+- `// expect reload error: message` or `// expect restore error: message` inside a batch's section expects the
+  batch to fail with exactly that message (an unresolved migration's is its first line: `the save does not match the
+  current code (2 unresolved):`); a batch that fails without one fails the test, and so does one that expects a
+  failure but succeeds or never runs. A batch expects at most one error.
+
+**Restore engine.** `// setup: restore engine EDIT`, before every section, every other setup directive and all code,
+changes the engine of the file's restore batches, so that a restore meets what only a changed engine causes (a reload
+keeps the engine). The file needs a restore batch. `EDIT` is one of `class CLASS OPTIONS` (as `// setup: class`,
+replacing the file's directive for that fixture), `without event PATH`, `event PATH: TYPE, ...` (`i32`, `f32`,
+`bool`, `string` or a fixture class), `without codec NAME`, `without hostarray PATH`, `unsaved hostarray PATH`
+(declared but not saved) and `hostarray PATH: TYPE = [...]` (declared with this element type instead of the file's,
+and bound to these elements rather than to the running VM's arrays).
 
 **Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM
 as `// setup: save and restore` does, and checks the new VM, without running anything in it (milestone 7 plan,
