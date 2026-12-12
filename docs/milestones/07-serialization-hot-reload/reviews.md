@@ -122,3 +122,30 @@ to 20.2.
 | m8  | Plan and standing brief disagreed on width, commit range and the last step's commits. | The plan is the authority (stated in its introduction): 112 columns, `df77006..HEAD`, step 13 may make two commits. |
 | m9  | Step 5 had no cut point. | Cut after `SaveRoundTripTest`, `RestoreTest` and `FunctionBindingTest`; listed under "Large steps". |
 | m10 | Steps cite review ids an agent cannot look up. | The introduction says the ids appear inline in design.md, found with `grep`. |
+
+## Plan review, round 2
+
+Reviewer: one fresh-context agent, given the brief, the design, this file, the plan at `210fe47` and the standing agent
+brief; it checked the code a step's feasibility depends on (`Vm`, `VmRuntime.install`, `ModuleInstaller`, `ModuleLinks`,
+`HostCalls`, `EventRegistry`, `Engine.Builder`, `ScriptSuiteCoverageTest`, the `$init$` emitters); no probes. Verdict:
+**0 blockers**, 5 should fix, 7 minor; the plan phase passes once they are addressed. All are addressed in plan.md and
+none is rejected; where the reviewer offered two changes, the owner chose (S2, S3, S4, m3, m5, m6, m7). design.md 20.2
+gains two bullets: "Tests" (m3) and "Rows a reload cannot meet" (S1).
+
+Round 1's blocker: **B1** closed for restore (step 5 the non-function rows, step 6 the function rows); its last gap
+through `installReload` is S1 below.
+
+| #   | Finding | Resolution |
+|-----|---------|------------|
+| S1  | Step 8 required rows through `installReload` that a reload cannot meet (module removed or renamed, events, enum constants, Java classes and codecs, the publication row it refuses). | Step 8 names the rows a reload cannot meet (host variables, codecs and Java classes, enum constants, host arrays, events, a module removed or renamed) as "not reachable"; step 9 runs the publication row through `installReload`; traceability 9.2, 16.3 and the brief's "one mechanism" row fixed; design.md 20.2 corrects section 9's preamble. |
+| S2  | Step 8 tested `vm.function` handles whose host call sites step 9 built. | Host call-site retargeting (the per-installation `MutableCallSite`s, a bridged `f$host` included) moves to step 8, through `ReloadSwitch`, with its tests; removed from step 9; traceability 11.2 fixed. |
+| S3  | Step 7 could reach no `Mismatch` from a script nor exercise `// setup: migration`. | Step 7 adds only the directive's parser and runner support with its `TestScriptParserTest` cases; the `Mismatch` scripts stay in step 11 under `reload/`; `saves/` keeps round trips, sharing, subscriptions, the generator, host arrays and fixture objects. |
+| S4  | The cut points of steps 3, 4 and 8 sat in "Risks", which agents do not read; step 8 was underestimated. | Each of steps 3, 4 and 8 has its own **Cut point** paragraph, as step 5 has; step 8 cuts after `compileReload`, identity mode with `IdentityModeTest` and `HotReloadTest`'s core and type-safety cases, with `SchemaEvolutionTest` through reload and additions second; step 8 re-estimated at about 4,200 lines; "Risks" points to the steps. |
+| S5  | Phase 3 changes holders no `ReloadSwitch` call touches, so the journal had no place for them. | Step 8: phase 3's handler registration (and, from step 9, publication) go through `ReloadSwitch`. Step 10: at the start of phase 2 the journal records every registry's entry array and counter, the generator, the writable host variables and the `installations` counter; per-call entries cover the rest. |
+| m1  | SP1 and SP3 for reload's phase 1 were in no test. | Step 8's `HotReloadTest`: `installReload` and `reload` during a call refused; a migration hook calling the VM in phase 1 refused; traceability SP3 row fixed. |
+| m2  | Step 7's fresh-instances deliberate break cannot fail under refinement 10. | Replaced: restore skips the generator's state; the round-trip check must catch it. |
+| m3  | Refinements 10 and 11 change design 16.5, 16.6 and 23 without a record. | Both: design.md 20.2 gains a "Tests" bullet, and the plan's introduction says its refinements override the design sections they name. |
+| m4  | Step 5's restore-side oracle omitted the allocation bound. | Step 5: 64 × input + a constant over the whole restore, the module installation counted in the constant (measured with an empty save). |
+| m5  | The interim refusal did not say what happens to additions that publish. | Refused in step 8 as well; step 9 lifts both refusals. |
+| m6  | Step 5 named `ModuleInstaller` for the installation sequence; `ScriptSuiteCoverageTest` does not check directives. | Step 5 names `VmRuntime.install` (step 8 reads it too); the conventions say "directory", not "directive". |
+| m7  | `HostileSaveTest`'s 2 s share was below its own bounds, and the prefix case was a file over 130 MB. | The prefix case is 2,048 keys with a 1,000-unit common prefix (about 2 MB; the short case 2^17 keys, about 1 MB); each case's 2 s bound is a failure threshold for quadratic work, not its expected time; step 3 reports the class's time against the share. |

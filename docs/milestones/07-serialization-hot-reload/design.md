@@ -1203,6 +1203,12 @@ length checks. Measured under M6's noise rule (three forks, 5 + 5 iterations, `-
   only unique substitutions by default, refining design 5.12's per-value rule.
 - **Trap text** (plan review round 1, m1): `function unavailable` keeps its fixed description, without the function
   and reason section 15 puts in it; restore's and reload's report lists every slot a layout change retired instead.
+- **Tests** (plan review round 1, S4; the plan's refinements 10 and 11): the suite round-trip check saves, restores and
+  saves again at the end of each file instead of running the file a second time (16.6), measured in the step that
+  builds it; hostile inputs run every offset through `parse` and a seeded sample through `restore` (16.5).
+- **Rows a reload cannot meet** (plan review round 2, S1): besides host variables, codecs and host arrays (9), Java
+  classes, enum constants, events and a module removed or renamed, since a reload keeps the VM's engine and only
+  replaces and adds modules.
 
 ## 21. Traceability to the brief
 
