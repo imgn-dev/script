@@ -1,24 +1,28 @@
 # Milestone 7: Serialization and hot reload — implementation plan
 
 This plan implements [design.md](design.md) (cited as "design N.N", its rules by their ids: FMT, V, B, K, X, HR, D, SP,
-W, C). It has **12 steps**. Each step is delegated to one implementation agent with a fresh context, which reads the
+W, C). It has **13 steps**. Each step is delegated to one implementation agent with a fresh context, which reads the
 standing brief it is given, the sections of this plan before "Steps", its own step and any amendment recorded under its
 number, the design sections its step lists under **Design**, and the chapters and classes it lists under **Read** (each
 directory of `docs/design/` and `docs/language/` has a `README.md` index), plus `script/src/test/scripts/README.md` when
 it adds script tests. It works in the worktree `.claude/worktrees/milestone-7` on the branch `milestone-7`, and ends
 with `./mvnw -B clean verify` and `./mvnw -B -Pfast javadoc:javadoc` green and **one commit** whose subject says what
-now works (Conventional Commits, subject only, at most 50 characters, no body, no attribution lines); step 12 may make
-two. Steps run one at a time, in order; each builds on the commits before it (`git log --oneline 8768b8e..HEAD` lists
-them).
+now works (Conventional Commits, subject only, at most 50 characters, no body, no attribution lines); step 13 may make
+two. Steps run one at a time, in order; each builds on the commits before it (`git log --oneline df77006..HEAD` lists
+them). Where this plan and the standing brief differ (doc-comment width, commit range, step 13's two commits), this
+plan is the authority.
 
 **A step that runs out of time** stops at a green, coherent point of its own list and commits it, reporting exactly
 what remains. The orchestrator resumes **the same agent** for a second commit of the same step, recorded as an
 amendment under that step. A step is never split into a new step number.
 
 The chapters of `docs/design/` and `docs/language/` are drafts of record: where they disagree with `design.md`,
-`design.md` wins, and step 12 rewrites them. A deviation from this plan found during implementation is recorded in a
+`design.md` wins, and step 13 rewrites them. A deviation from this plan found during implementation is recorded in a
 section "Amendments during implementation" at the end of this file (the first amendment creates it), under the number
 of the step it concerns, and the step's text is changed to say what was built; never made silently.
+
+Review findings are cited by their ids (`R2-S4`, `R2-m9`, and round 1's `S6` to `S16`, `m17` to `m29`); each id
+appears inline in `design.md` beside the rule it produced, so `grep -n "R2-S4" design.md` finds what to read.
 
 ## Conventions for every step
 
@@ -35,11 +39,12 @@ of the step it concerns, and the step's text is changed to say what was built; n
 - **No weakened checks.** No `@SuppressWarnings` in main code; in test code only `@SuppressWarnings("NullAway")` on a
   local variable or a method. No Checkstyle, Error Prone or NullAway exclusion, no `@Disabled`, no skipped, loosened or
   deleted test, no test edited only to make it pass. The checkers stay on everywhere they run today and on every new
-  path: **`VmInvariants`** after every restore and reload (success and failure), **`BorrowChecks`** on the script
-  suite, **`SandboxAudit`** and `ClassFile.verify` on every generated class, **`WarmUpCoverageTest`**, the systematic
-  coverage tables of M5 and M6, and **`ScriptSuiteCoverageTest`** (every directive, fixture, diagnostic and trap kind
-  documented and tested). A failure of any of them is a bug of the step, never a reason to exempt a file. If a check
-  seems wrong, stop and record the question as an amendment.
+  path: **`VmInvariants`** after every successful restore or reload, after every phase-1 failure (the VM unchanged) and
+  after every rolled-back reload, but never on a VM marked unusable, where the test instead checks that every handle
+  kind throws; **`BorrowChecks`** on the script suite; **`SandboxAudit`** and `ClassFile.verify` on every generated
+  class, **`WarmUpCoverageTest`**, the systematic coverage tables of M5 and M6, and **`ScriptSuiteCoverageTest`** (every
+  directive, fixture, diagnostic and trap kind documented and tested). A failure of any of them is a bug of the step,
+  never a reason to exempt a file. If a check seems wrong, stop and record the question as an amendment.
 - **Existing tests changed on purpose** only where the rule they pin changes, in the step that changes it, named under
   the step; the changed test pins the new rule as strictly.
 - **Readability** (brief, "Code readability"): descriptive names, small methods named for what they produce, no dense
@@ -67,7 +72,7 @@ of the step it concerns, and the step's text is changed to say what was built; n
 - **Script tests:** one behaviour per file, lower-camel-case names, under `saves/` and `reload/` (design 16.6); new
   directives documented in the suite README and tested in `TestScriptParserTest` in the step that adds them.
 - **Documents.** Each step updates the Javadoc of the API it adds, `docs/DIAGNOSTICS.md` for what it changes and the
-  suite README for its directives and fixtures; the chapters are rewritten in step 12.
+  suite README for its directives and fixtures; the chapters are rewritten in step 13.
 
 ## Public API (complete; every step uses these names)
 
@@ -80,7 +85,7 @@ Package `be.imgn.script`, all `@since 0.1.0`:
 | `Engine.Builder saveHostArray(String name)` | 2 | K8: the host array must be declared (checked at `build()`) |
 | `byte[] Vm.save()` | 2 | sections 3–5 |
 | `final class SavedVm`: `static SavedVm parse(byte[] bytes)`, `int formatVersion()`, `List<String> moduleNames()` | 3 | immutable, thread-safe; keeps a copy of the bytes |
-| `final class InvalidSaveException extends IllegalArgumentException`: `int offset()` | 3 | V13 |
+| `final class InvalidSaveException extends IllegalArgumentException`: `int offset()` | 3 | V13; thrown by `parse`, and by `restore` for the engine-dependent checks (refinement 4) |
 | `sealed interface Mismatch` with `String description()` and 17 records (below) | 4 | X11 |
 | `final class StateMismatchException extends IllegalStateException`: `List<Mismatch> unresolved()` | 4 | 9.6 |
 | `interface Migration`: `Resolution resolve(Mismatch mismatch)`, `Migration DEFAULT` | 4 | `@FunctionalInterface` |
@@ -98,14 +103,14 @@ The 17 records of `Mismatch`, with the description each returns (the `%s` are th
 | `ModuleMissing(String module)` | `module '%s' is not in the current code` |
 | `VariableMissing(String module, String variable, String type)` | `module '%s': variable '%s' of type '%s' is not in the current code` |
 | `VariableTypeChanged(String module, String variable, String savedType, String currentType)` | `module '%s': variable '%s' was of type '%s' and is now of type '%s'` |
-| `HostVariableMissing(String path, String type, String reason)` | `host variable '%s' of type '%s' %s` (`is not defined`, `is now read-only`, `is now a constant`) |
+| `HostVariableMissing(String path, String type, String reason)` | `host variable '%s' of type '%s' %s` (`is not defined`, `is now read-only`, `is now a constant`, `is now of a Java type`) |
 | `HostVariableTypeChanged(String path, String savedType, String currentType)` | `host variable '%s' was of type '%s' and is now of type '%s'` |
 | `TypeMissing(String type)` | `type '%s' is not in the current code` |
 | `FieldMissing(String type, String field)` | `'%s' has no field '%s' in the current code` |
 | `FieldAdded(String type, String field, String fieldType)` | `'%s' has a new field '%s' of type '%s' without a default` |
 | `FieldTypeChanged(String type, String field, String savedType, String currentType)` | `field '%s.%s' was of type '%s' and is now of type '%s'` |
 | `VariantMissing(String type, String variant)` | `'%s' has no variant '%s' in the current code` |
-| `FunctionMissing(String function, String functionType, String reason, String path)` | `function '%s' of type '%s' %s, held at '%s'` (`is not in the current code`, `has another type`, `captures differ`) |
+| `FunctionMissing(String function, String functionType, String reason, String path)` | `function '%s' of type '%s' %s, held at '%s'` (`is not in the current code`, `has another type`, `captures differ`, `was retired by a reload: its layout changed`) |
 | `LambdaSubstituted(String saved, String current, boolean unique)` | `lambda '%s' is bound to the edited lambda '%s'` (+ ` (ambiguous)` when not unique) |
 | `EventMissing(String path, String reason)` | `event '%s' %s` (`is not declared`, `has other parameter types`) |
 | `CodecMissing(String codec, String path)` | `no codec named '%s' for the value at '%s'` |
@@ -125,10 +130,12 @@ The 17 records of `Mismatch`, with the description each returns (the `%s` are th
 | a change of modules or definitions in phases 2–4 (SP3) | `IllegalStateException`: `the VM's modules and definitions cannot change during a restore or reload` |
 | `restore` into a VM where a module was installed | `IllegalStateException`: `restore needs a VM in which no module was ever installed` |
 | any use after a failed restore (10.3) | `IllegalStateException`: `this VM's restore failed; create a new VM` |
+| any use after a reload that failed in phase 2 or 3, steps 8–9 only (interim rules) | `IllegalStateException`: `this VM's reload failed; create a new VM` |
 | broken between-calls invariant (SP2, a runtime bug) | `IllegalStateException`: `cannot save: <invariant>` |
 | no codec (W1) | `IllegalStateException`: `cannot save: no codec for <binary class name> at '<path>'` |
 | a codec throws during save (W1) | `IllegalStateException`: `cannot save: codec '<name>' failed at '<path>'`, cause the codec's exception |
 | malformed bytes (V13) | `InvalidSaveException`: `invalid save at byte <offset> (<context>): <problem>`; context = section, then object index, type and field or element where known |
+| file content the restoring engine refuses (a fieldless struct whose name is no componentless engine struct, V4) | `InvalidSaveException` from `restore`, phase 1, same message shape |
 | not a save | `InvalidSaveException`: `invalid save at byte 0: not a save of imgn script` |
 | later version (FMT9) | `InvalidSaveException`: `this save was written in format <n>; this engine reads formats up to 1` |
 | wrong CRC | `InvalidSaveException`: `invalid save at byte <offset of the trailer>: the checksum does not match; the file is damaged` |
@@ -152,33 +159,39 @@ The 17 records of `Mismatch`, with the description each returns (the `%s` are th
 - Limits: `Limits.MAX_NESTING` (32) for containment depth; probe budget 64 units per input byte (V9, R2-S8); lengths ≤
   `ColumnStorage.maximumLength()`, map entries ≤ `MapStorage.maximumEntries()`; string length ≤ bytes left; a codec
   block ≤ bytes left; fingerprints are 8 bytes LE.
+- **Identity mode** (refinement 9, step 8 only): Java table kind 2, an identity entry (a varint index into the
+  round trip's identity table); a subscription object (kind 3) whose flag byte is 2 (active, kept by identity),
+  followed by its event, owner and handler as usual and then a varint identity index. Bytes in this mode never leave
+  the VM: a decoder given no identity table (`parse`, `restore`) rejects Java kind 2 and subscription flag 2 with
+  `InvalidSaveException`.
 
 ## Order of the steps
 
 The format and its hostile-input defence come first, so every later step runs on a reader that already refuses
 malformed input; restore comes before the finer binding rules so that they are tested end to end; reload, the riskiest
-part, comes after restore, in two steps (the success path, then atomicity), so that rollback is built on a reload that
-already works.
+part, comes after restore, in three steps (the core, then global definitions and unloading, then atomicity), so that
+rollback is built on a reload that already works and finds every change in one place.
 
-1. **State schema and deep layout fingerprints** (compiler side; the data every later step reads).
+1. **State schema and deep layout fingerprints** (compiler side, and the schema on each installation).
 2. **Writer and codecs** (`Vm.save`, the whole format written, codecs and host arrays on the write side).
-3. **Decoder and hostile input** (`SavedVm.parse`, V1–V14 on the parse side, the hostile-input harness).
+3. **Decoder and hostile input** (`SavedVm.parse`, the file-only rules, the hostile-input harness).
 4. **Matcher and evolution API** (conversion plans, the building sink into detached state, `Migration`).
-5. **Restore** (phases, positions, registries, recount, the unusable VM; the hostile oracle extended to restore).
-6. **Function binding** (sibling assignment, substitution, captures, function renames, the success report).
-7. **Golden files, continuation and save directives** (the format pinned; `// setup: save and restore`).
-8. **Reload** (`compileReload`, checks, the round trip, kept objects; failure leaves the VM unusable until step 9).
-9. **Reload atomicity** (journal, rollback, SP3 for reload, the switch point).
-10. **Reload directives and the suite-wide round-trip pass.**
-11. **Benchmarks and the example.**
-12. **Documents and final check.**
+5. **Restore** (phases, positions, registries, recount, the unusable VM; `SchemaEvolutionTest`; the oracle on restore).
+6. **Function binding** (sibling assignment, substitution, function renames, the success report).
+7. **Golden files, continuation, save directives and the suite round-trip check.**
+8. **Reload core** (`compileReload`, checks, the round trip in identity mode, cells, slots, handlers, subscriptions).
+9. **Reload of global definitions** (publications, the switch point, snippets, host call sites, bridges, unloading).
+10. **Reload atomicity** (journal, rollback, SP3 for reload).
+11. **Reload directives** (`// reload:`, `// expect reload error:`, `reload/`).
+12. **Benchmarks and the example.**
+13. **Documents and final check.**
 
 ## Diagnostics and traps
 
 - **E0304** (step 8) gains its reload case: a replacement that imports, directly or not, an installed module outside
   the batch that imports the replaced module. Same template (`modules %s import each other: %s; move what both need
   into another module`), the chain naming the installed module; its `docs/DIAGNOSTICS.md` entry gains the case. Its
-  test is a Java test (`HotReloadTest`), and a script under `reload/` from step 10.
+  test is a Java test (`HotReloadTest`), and a script under `reload/` from step 11.
 - No new diagnostic code, no new trap kind. `function unavailable` is reached by more causes (B5, 11.2); its
   description stays `function unavailable` (refinement 2).
 
@@ -188,84 +201,131 @@ Each rule names the step that ends it; that step changes or deletes the tests th
 
 - **No restore before step 5.** Steps 2–4 test bytes (step 2), parsing (step 3) and decoding into detached state
   (step 4) through package-private entry points of `internal.save`; `Vm.restore` comes in step 5.
-- **The hostile-input oracle** is parse-only in step 3 (`InvalidSaveException`, or `parse` succeeds); step 5 extends
-  every case to restore with a migration that fails on everything (16.5), and the save–restore–save byte check.
-- **Exact binding only before step 6.** Steps 4–5 bind named functions by module and name (no rename), lambdas and
-  handlers by equal fingerprint and whole function type with ranks (B2.1 only, without the enclosing-chain rules of
-  R2-S4), path values by B3, unavailable values by B5; anything else is `FunctionMissing` (`is not in the current
-  code`). `LambdaSubstituted` is never produced, and `rename`, `rebind`, `unavailable`, `cancel` answers to
-  `FunctionMissing` count as `fail` with the report's "not accepted" note. `FunctionBindingTest` (step 5) pins this;
-  step 6 replaces it.
-- **Reload failure before step 9.** In step 8 a throwable in phase 2 or 3 of a reload marks the VM unusable, exactly as
-  a failed restore (10.3); `HotReloadTest.aFailedReloadLeavesTheVmUnusableUntilRollbackExists` pins it; step 9
-  replaces it by the rollback tests.
-- **The round-trip pass** starts in step 10; before, only files with `// setup: save and restore` (step 7) round-trip.
+- **The hostile-input oracle** is parse-only in step 3 (`InvalidSaveException`, or `parse` succeeds), and covers only
+  the cases `parse` can reject (refinement 4); step 5 adds the restore side of the oracle (16.5) and the cases only
+  `restore` rejects.
+- **Exact binding before step 6.** Steps 4–5 bind named functions by module and name (no rename), lambdas and handlers
+  by equal fingerprint and whole function type with ranks (B2.1 only, without the enclosing-chain rules of R2-S4),
+  path values by B3, unavailable values by B5, and **always apply B4's capture check** (equal capture name sets, else
+  `FunctionMissing` `captures differ`; a type difference asked as `FieldTypeChanged` on the lambda), a soundness check
+  that is never deferred. Anything else is `FunctionMissing` (`is not in the current code`). `LambdaSubstituted` is
+  never produced, and `rename`, `rebind`, `unavailable`, `cancel` answers to `FunctionMissing` count as `fail` with the
+  report's "not accepted" note. `FunctionBindingTest` (step 5) pins this; step 6 replaces it.
+- **Reload failure before step 10.** In steps 8 and 9 a throwable in phase 2 or 3 of a reload marks the VM unusable, as
+  a failed restore does (10.3), with its own message (`this VM's reload failed; create a new VM`);
+  `HotReloadTest.aFailedReloadLeavesTheVmUnusableUntilRollbackExists` pins it; step 10 replaces it by the rollback
+  tests.
+- **Reload of global definitions before step 9.** In step 8, `installReload` refuses, with `DefinitionsChangedException`
+  (`reloading a module that publishes, replaces a host function or holds a published struct variable comes later`), a
+  batch whose replaced modules publish, replace a host function or hold a published struct variable, or that a snippet
+  handle links to (`HotReloadTest.reloadOfGlobalDefinitionsIsRefusedForNow`); step 9 removes the refusal and the test.
+- **The suite round-trip check** starts in step 7; reload sections are excluded from it until step 11 adds them.
 
 ## Where the plan refines the design
 
-Each refinement is decided in the step named; step 12 carries them into the chapters.
+Each refinement is decided in the step named; step 13 carries them into the chapters.
 
-1. **Twelve steps.** The reviewer's thirteen-step cut is kept but codecs and host arrays join the writer (step 2), the
-   decoder (step 3) and the matcher (step 4) on each side, since a writer that cannot write a declared enum or an
-   opted-in host array would leave half of each section untested; the example moves to step 11 with the benchmarks.
-2. **`function unavailable` keeps its description** (design 15 wanted the function and the reason in it). A trap's
-   description is its kind's fixed text today (`ScriptTrap`, `TrapKind`) and scripts pin it; adding detail is a public
-   change to `ScriptTrap` no host asked for. The trap still names the module it is attributed to; the reason appears
-   in the success report (unavailable bindings) and in `HotReloadTest`.
-3. **Packages.** Format, writer, decoder, sinks: `be.imgn.script.internal.save`; matcher, plans, binding:
-   `be.imgn.script.internal.save.evolution`; restore and reload installation: `be.imgn.script.internal.runtime`
-   (`StateRestorer`, `ReloadInstaller`, `ReloadJournal`, proposals). `ModuleStateSchema` lives in
-   `be.imgn.script.internal.vm` beside `ModuleInterface`.
-4. **Duplicate keys are checked twice** (V9): `parse` checks the saved keys of every map with a key index charged
-   against the probe budget (`MapKeyCheck`, proposal, in `internal.save`), and the building sink checks again after
-   conversion, where X7 may make keys equal (`ValueRejected`), charging the same budget; `MapStorage`'s own index is
-   then built from keys known distinct.
-5. **The two-argument `restore`** is `restore(save, modules, Migration.DEFAULT)`; there is no two-argument
+1. **Thirteen steps.** Codecs and host arrays join the writer (step 2), the decoder (step 3) and the matcher (step 4)
+   on each side; reload is three steps (8 core, 9 global definitions, 10 atomicity); the example joins the benchmarks
+   (step 12).
+2. **`function unavailable` keeps its description** (design 15 wanted the function and the reason in it; recorded in
+   design 20.2). A trap's description is its kind's fixed text (`ScriptTrap`, `TrapKind`) and scripts pin it; adding
+   detail is a public change to `ScriptTrap` no host asked for. The trap still names its module. So that a host can
+   learn why a later call traps, the reload's success report lists every slot retired by a layout change as a
+   `FunctionMissing` with reason `was retired by a reload: its layout changed` and path `<held by Java>`; it is
+   reported, not asked, since no other outcome exists (step 8).
+3. **Packages and the boundary** (S6 of the plan review). Format, writer, decoder, sinks:
+   `be.imgn.script.internal.save`; matcher, plans, binding: `be.imgn.script.internal.save.evolution`; restore and reload
+   installation: `be.imgn.script.internal.runtime` (`StateRestorer`, `ReloadInstaller`, `ReloadSwitch`, `ReloadJournal`,
+   proposals). `ModuleStateSchema` lives in `be.imgn.script.internal.vm` beside `ModuleInterface`, and `InstalledModule`
+   holds it (step 1). The two packages meet `internal.runtime` through two public interfaces of `internal.save`,
+   implemented in `internal.runtime`, so nothing package-private there becomes public:
+   - `VmStateView` *(proposal, step 2)*: read-only, what the writer walks: modules in position order, each with its
+     name, position, `ModuleStateSchema` and root cells; registries in event declaration order with their entries;
+     the generator's state; writable host variables with their paths, types and cells; opted-in host arrays; an
+     `isEmptyConstant` test; `keyText` for paths; the between-calls state (nesting, pin stack, arena, dirty counts).
+   - `SlotProvider` *(proposal, step 4)*: what the building sink binds through: for a module name, its function table
+     and a slot for an identity (one `ModuleLinks` per module, created in phase 1 and handed to the installation in
+     phase 2), unavailable slots, the VM-wide empty constants, the declared events, codecs, enums and host variables
+     of the restoring engine and VM.
+4. **`parse` checks the file, `restore` checks the file against the engine and code** (S2 of the plan review).
+   `SavedVm.parse(bytes)` has no engine: it does V1–V3, V4 without the engine-struct rule, V5, V7–V12 and V9 on the
+   saved keys. `restore`'s phase 1 does the rest: V4's engine-struct rule (`InvalidSaveException`), V6's lookups, and
+   every X and B mismatch (`StateMismatchException`). The hostile files of 16.5 are split accordingly in steps 3 and 5.
+5. **Duplicate keys are checked with `MapStorage`'s own probing** (V9, S8 of the plan review). `MapStorage` gains a
+   runtime-only builder that builds a map's index from key columns while charging every probe (1 plus the key units it
+   compares) to a `ProbeBudget` *(proposal)* and reports a duplicate. `parse` runs it on the saved keys (and discards
+   the index); the building sink runs it again on the converted keys and keeps the index, so no index of a loaded map
+   is ever built uncharged, and both use exactly `MapStorage`'s hash and probe sequence.
+6. **The two-argument `restore`** is `restore(save, modules, Migration.DEFAULT)`; there is no two-argument
    `installReload` (design 13.1); `reload(sources)` uses `DEFAULT`.
-6. **The unusable flag** lives in `HostEntryState` (`failed`, checked in `enter`), plus explicit checks in `Vm`,
+7. **The unusable flag** lives in `HostEntryState` (`failed`, checked in `enter`), plus explicit checks in `Vm`,
    `GlobalVariable`, `HostArray` and `VmRandom` (R2-m1).
-7. **The `restoreState` benchmark** (design 17, S15) is measured as `restore` of the realistic save minus `restore` of
-   a save of the same modules with empty state (`restoreInstall`), both through the public API: a test hook that
-   pre-installs modules is not reachable from the benchmarks module.
-8. **The reload round trip's Java objects and subscriptions by identity** (11.4, R2-S2): the writer and the decoder
-   take an *identity table* argument; save uses codecs, the reload round trip passes the table, where the writer puts
-   each Java object and `Subscription` and the decoder takes them back by index. The bytes of a reload round trip are
-   never exposed.
-9. **Map key texts in paths** (W2) use `VmCounts.keyText`, truncated to 40 characters with `…`.
-10. **Golden files** live in `script/src/test/resources/saves/v1/` (design 16.3), one folder per case: `script.imgn`,
-    `state.save`, `expected.txt`; generated by `GoldenSaveTest.generateTheGoldenFiles`, which runs only when the
-    system property `saves.golden.output` names the `saves/v1` directory, as `MathGoldenTest` does.
+8. **The `restoreState` benchmark** (design 17, S15) is `parse` + `restore` of the realistic save minus `parse` +
+   `restore` of a save of the same modules with empty state (`restoreInstall`), both through the public API (a test
+   hook that pre-installs modules is not reachable from the benchmarks module). Each VM is created with its host
+   bindings in `@Setup(Level.Invocation)`; the gate compares the difference with the two scores' errors combined.
+9. **Identity mode** (11.4, R2-S2; S7 of the plan review), step 8: the writer and the decoder take an identity table.
+   Java objects go in it instead of through codecs; a subscription is written with its handler as usual **and** its
+   identity index, and the decoder pairs the rebuilt handler with the original `Subscription` object, which phase 2
+   updates. The encoding is in "Format constants"; `parse` and `restore` reject it.
+10. **The suite round-trip check replaces design 16.6's second run** (decided after the plan review measured
+    `ScriptSuiteTest` at 7 s of class time: a second run of every file would double it, against the build budget). At
+    the end of each file's normal run, and between module sections where the runner already pauses and no snippet
+    state is live, the runner saves, restores into a fresh VM with **the same `CompiledModule`s** and the same fixture
+    instances, checks `VmInvariants`, saves again and asserts byte equality. It does not continue the file in the new
+    VM. It still meets the brief: every file's end state is round-tripped and checked; continuing after a round trip is
+    proved by `ContinuationTest` and by every file with `// setup: save and restore`, which continues in the restored
+    VM. Its cost is measured in step 7 and its share set from that measurement.
+11. **Hostile tests: every offset through `parse`, a sample through `restore`.** Truncation and mutation run every
+    offset of every save of at most 2 KB through `parse`; of the inputs that parse, a seeded sample of 64 per save
+    goes through `restore`. The fuzzer runs its 20,000 inputs through `parse` and a seeded sample of 500 of those that
+    parse through `restore`. Every hand-written hostile file goes through both.
+12. **One size limit**: golden saves and the saves the every-offset tests use are at most 2 KB each.
+13. **Golden files** live in `script/src/test/resources/saves/v1/` (design 16.3) and are generated by an opt-in
+    generator that **refuses to overwrite an existing `state.save`**. Design 16.3 says a golden file is never
+    regenerated; the plan keeps that from the commit that creates it, and allows one exception while format 1 is
+    unreleased: a deliberate change of format 1 before the milestone's final commit, recorded first as an amendment the
+    orchestrator approves (the old file deleted by hand, then generated again). Before the commit of step 7, which
+    creates them, they may be regenerated freely.
+14. **Map key texts in paths** (W2) use `VmCounts.keyText`, truncated to 40 characters with `…`.
 
 ## Build-time budget
 
-`./mvnw -B clean verify` takes about 80 seconds in the dev container today. **Milestone 7 may add at most 20 seconds
-in total**; each costly test has its own share, measured by the step that adds it from the full build's wall time and
-`script/target/surefire-reports/TEST-*.xml` (`time` of the class), and reported:
+`./mvnw -B clean verify` takes about 80 seconds in the dev container today, `ScriptSuiteTest` about 7 s of it.
+**Milestone 7 may add at most 20 seconds in total**; each costly test has its own share, measured by the step that adds
+it from the full build's wall time and `script/target/surefire-reports/TEST-*.xml` (`time` of the class), and reported:
 
 | Test | Step | Share | How it keeps within it |
 |------|------|-------|------------------------|
-| truncation and mutation (`SaveTruncationTest`, `SaveMutationTest`) | 3 (parse), 5 (restore) | 4 s | every offset only for saves of at most 2 KB (three small saves and every golden, goldens kept ≤ 4 KB each); four byte changes per offset; CRC recomputed in one pass of the suite, not per variant |
-| fuzzing (`SaveFuzzTest`) | 3, 5 | 3 s | 20,000 inputs from a fixed seed over 8 seed saves ≤ 8 KB; `-Dsave.fuzz.count=N` raises the count for a manual run |
+| truncation and mutation (`SaveTruncationTest`, `SaveMutationTest`) | 3 (parse), 5 (restore sample) | 4 s | every offset through `parse` for saves ≤ 2 KB (three small saves and every golden); four byte changes per offset; 64 parsing inputs per save through `restore` (refinement 11) |
+| fuzzing (`SaveFuzzTest`) | 3, 5 | 3 s | 20,000 inputs through `parse` from a fixed seed over 8 seed saves ≤ 2 KB; 500 through `restore`; `-Dsave.fuzz.count=N` for a manual run |
 | hostile files (`HostileSaveTest`) | 3, 5 | 2 s | each case built once; the collision cases 2^17 keys with a 2 s time bound each |
-| round trips, continuation, evolution, reload tests | 4–9 | 5 s | small modules; `ContinuationTest` saves at every `k` of 50 steps, the seeded generator 200 operations × 20 seeds |
-| suite-wide round-trip pass | 10 | 6 s | save and restore after each section only for files with state (others once at the end); see step 10 |
+| state schema agreement | 1 | 0.5 s | checked inside the existing suite run, beside `VmInvariants`, not a second walk |
+| round trips, continuation, evolution, reload tests | 4–11 | 4.5 s | small modules; `ContinuationTest` saves at every `k` of 50 steps, the seeded generator 200 operations × 20 seeds |
+| suite round-trip check (refinement 10) | 7 | measured; target 6 s | compiled modules reused; only installation, save and restore are added per file |
 
-If a test exceeds its share, the step first samples (every offset becomes a seeded sample of 1 in k offsets, keeping
-the first and last 64 and every section boundary), then lowers counts, and records the measured times and the change as
-an amendment; it never removes a kind of case. If the milestone's total would exceed 20 s, the orchestrator decides
-before the next step.
+If a test exceeds its share, the step first samples (a seeded sample keeping the first and last 64 offsets and every
+section boundary), then lowers counts, and records the measured times and the change as an amendment; it never removes
+a kind of case. If the round-trip check exceeds 6 s, step 7 limits it to the end of each file, then records the share
+it measured. If the milestone's total would exceed 20 s, the orchestrator decides before the next step.
 
 ## Golden files
 
-- **Where:** `script/src/test/resources/saves/v1/<case>/` with `script.imgn` (a module or modules in the suite's
-  section format), `state.save`, `expected.txt` (the output of continuing).
+- **Where:** `script/src/test/resources/saves/v1/<case>/` with `script.imgn` (modules in the suite's section format),
+  `state.save` (≤ 2 KB) and `expected.txt` (the output of continuing).
+- **The engine is fixed in `GoldenSaveTest`**: one declared class `Monster` with a codec `monster` (by id), one
+  declared enum, one opted-in host array `particles` (`x: f32`, `alive: bool`), host variables `player.gold: i32` and
+  `player.name: string`, and the standard print sink. Changing that engine changes the bytes and is a format-affecting
+  change under the rule below.
+- **Continuing:** each case's script exports `fn resume()`, which the test calls after restoring; its prints are the
+  expected output.
 - **How generated:** `GoldenSaveTest.generateTheGoldenFiles()`, enabled only by `-Dsaves.golden.output=<absolute path
-  of saves/v1>` (`@EnabledIfSystemProperty`), runs each case's script and writes its save and expected output. It is
-  run once, in step 7, and its command is written in the class's Javadoc.
+  of saves/v1>` (`@EnabledIfSystemProperty`, as `MathGoldenTest`), writes the save and the expected output of every
+  case that has no `state.save` yet, and fails for a case that has one. Its command is in the class's Javadoc.
 - **Rule:** a step **never** regenerates a golden file to make a test pass. A failing golden test means the format or
-  the state changed: if the format changed on purpose, that is a version change (FMT9: `saves/v2/`, old folder kept);
-  before the milestone's final commit, a deliberate change of format 1 is first recorded as an amendment stating which
-  bytes change and why, approved by the orchestrator, and only then regenerated, in the same commit.
+  the state changed; a format change is a version change (FMT9: `saves/v2/`, old folder kept), except refinement 13's
+  approved change of format 1 before the milestone ends.
 - Golden scripts use literals and integer, string and collection operations only (R2-m8).
 
 ## Steps
@@ -278,24 +338,25 @@ marked *(proposal)* do not exist yet. Sizes count changed lines, tests included.
 
 **Goal.** Every compiled module carries the state schema the format and the matcher read: its variables, types with
 field defaults, its full function table and deep layout fingerprints, all deterministic and checked against the
-runtime.
+runtime; every installation holds its schema.
 
 **Design:** 7.1, 7.3, 4.4 (what the schema must be able to say), 11.2 (what the deep fingerprints decide), R2-S4,
-R2-S6. **Read:** `docs/design/05-02-generated-code-and-vm-state.md`, `05-08-modules-and-global-scope.md`,
+R2-S6; refinement 3. **Read:** `docs/design/05-02-generated-code-and-vm-state.md`, `05-08-modules-and-global-scope.md`,
 `05-12-function-values-events-coroutines.md`; M6 design 1.6, 6.5 (`docs/milestones/06-modules-functions-events/
 design.md`); classes `internal/compiler/CompilationResult`, `Compiler`, `InterfaceFingerprints`, `CanonicalSyntax`,
 `internal/vm/TypeFingerprint`, `DefinitionFingerprint`, `ModuleInterface`, `internal/layout/Layouts`,
-`LayoutDescription`, `Limits`, `internal/runtime/FunctionIdentity`, `ModuleLinks`, `InstalledModule`,
-`support/CaptureLayout`, `support/Storage`, `support/DeterministicRandom`, `CompiledModule`.
+`LayoutDescription`, `Limits`, `internal/runtime/FunctionIdentity`, `ModuleLinks`, `InstalledModule`, `ModuleInstaller`,
+`support/CaptureLayout`, `support/Storage`, `support/DeterministicRandom`, `CompiledModule`; the test
+`testsuite/ScriptSuiteTest` (where `VmInvariants` runs).
 
 **Classes.**
 
-- `internal.vm.ModuleStateSchema` *(proposal)*, immutable, built by the compiler and held by `CompilationResult`:
-  variables in declaration order (name, script type, `let`/`var`, has `$init$`, cell linkage names); the module's
-  struct and sum layouts with **field defaults** as constant values; the **function table** (named functions, methods,
-  operators with identity, function type, method name and descriptor; **every lambda literal**, inlined and direct
-  ones included, with identity, fingerprint, function type, logical captures and, with a value form, its method;
-  declared handlers with identity, event and **body fingerprint**, computed as a lambda's is).
+- `internal.vm.ModuleStateSchema` *(proposal)*, immutable, built by the compiler and held by `CompilationResult` and
+  by `InstalledModule`: variables in declaration order (name, script type, `let`/`var`, has `$init$`, cell linkage
+  names); the module's struct and sum layouts with **field defaults** as constant values; the **function table**
+  (named functions, methods, operators with identity, function type, method name and descriptor; **every lambda
+  literal**, inlined and direct ones included, with identity, fingerprint, function type, logical captures and, with a
+  value form, its method; declared handlers with identity, event and **body fingerprint**, computed as a lambda's is).
 - **Deep layout fingerprints** *(class `DeepLayoutFingerprint`, proposal, in `internal.vm`)*: per function (parameters,
   result, and the **physical capture layout**: per kind the ordered names, their types' deep layouts, the counted
   flags) and per variable type, over every struct and sum type reached through fields, variants, `Option`, `Result`,
@@ -304,15 +365,17 @@ design.md`); classes `internal/compiler/CompilationResult`, `Compiler`, `Interfa
 - `Storage.isEmptyConstant()` and the flag set on every installation's immortal empty storages (`VmRuntime`); runtime
   only.
 - `DeterministicRandom.state()` and `restoreState(long)`; runtime only.
+- Test code: a schema agreement check *(class `StateSchemaAgreement`, proposal, beside `VmInvariants`)* that the suite
+  runner calls after each module section, as it calls `VmInvariants`.
 
 **Tests.**
 
 - `internal.vm.ModuleStateSchemaTest` *(proposal)*: schemas of modules with every kind of variable, type, default,
   method, operator, nested lambda (curried factory, a value lambda inside an inlined one, a direct lambda) and handler;
   equal for two compilations; ordinals as M6 1.6 counts them.
-- `ModuleStateSchemaAgreementTest` *(proposal)*: walks every installed module of every script-suite file (through the
-  runner's hook) and checks each schema variable against its cells (kind and number of cells, linkage names) and each
-  function-table entry with a value form against the method the module class defines (risk 4).
+- The agreement check, in the suite run: each schema variable against its cells (kind and number, linkage names), each
+  function-table entry with a value form against the method the module class defines (risk 4); and
+  `StateSchemaAgreementTest` *(proposal)* showing that it reports a deliberately wrong schema.
 - `DeepLayoutFingerprintTest` *(proposal)*: equal for unchanged code; changed by a field reordered, retyped, added or
   removed at any depth (through `List<Damage>`, `Option`, a function type), by a variant added, by two reference
   captures swapped, by a counted flag; unchanged by a body edit, a default change (defaults are not layout), a method
@@ -322,29 +385,31 @@ design.md`); classes `internal/compiler/CompilationResult`, `Compiler`, `Interfa
 **Deliberate break.** Compute the capture part from the sorted capture names instead of the physical order; report
 which test fails (expected: the swapped-captures case).
 
-**Done when** every compiled module carries its schema and fingerprints, both tests above pass over the whole suite,
-and nothing else changes behaviour.
+**Done when** every compiled module and installation carries its schema and fingerprints, the agreement check passes
+over the whole suite within its share, and nothing else changes behaviour.
 
 ### Step 2 — The writer and codecs (about 3,600 lines)
 
 **Goal.** `vm.save()` writes the whole format of design 4, deterministically, with codecs, declared enums and
 opted-in host arrays, and refuses what it cannot save with the path.
 
-**Design:** 3, 4.1–4.11, 5, 8.1–8.4 (write side), 12 D1, 13.3 (save rows), SP1, SP2, SP3 (save). **Read:**
-`docs/design/05-01-engine-and-vm.md`, `05-02-generated-code-and-vm-state.md`, `05-15-declared-java-classes.md`,
-`05-17-host-arrays.md`, `docs/language/09-collections.md` (9.9), `10-java-integration.md` (10.10); classes `Vm`,
-`Engine` (`Builder`), `internal/runtime/VmRuntime`, `VmCounts` (`keyText`, `recount`), `HostEntryState`, `VmEvents`,
-`HostArrays`, `support/ColumnStorage`, `MapStorage`, `FunctionValue`, `FunctionSlot`, `Subscription`,
+**Design:** 3, 4.1–4.11, 5, 8.1–8.4 (write side), 12 D1, 13.3 (save rows), SP1, SP2, SP3 (save), R2-S1, R2-m4;
+refinement 3 (`VmStateView`), 14. **Read:** `docs/design/05-01-engine-and-vm.md`,
+`05-02-generated-code-and-vm-state.md`, `05-15-declared-java-classes.md`, `05-17-host-arrays.md`,
+`docs/language/09-collections.md` (9.9), `10-java-integration.md` (10.10); classes `Vm`, `Engine` (`Builder`),
+`internal/runtime/VmRuntime`, `VmCounts` (`keyText`, `recount`), `HostEntryState`, `VmEvents`, `HostArrays`,
+`InstalledModule`, `support/ColumnStorage`, `MapStorage`, `FunctionValue`, `FunctionSlot`, `Subscription`,
 `EventRegistry`, `ColumnShape`, `internal/vm/GlobalState` (host variables), step 1's `ModuleStateSchema`.
 
 **Classes.**
 
 - `ValueCodec`, `Engine.Builder.declareCodec`, `Engine.Builder.saveHostArray` (K1, K8), `Vm.save()`.
+- `internal.save.VmStateView` (refinement 3), implemented in `internal.runtime`.
 - `internal.save.SaveFormat` (the constants above), `SaveOutput` *(proposal: little-endian growing buffer, varints,
   strings with back-references)*, `SaveWriter` *(proposal)*: the walk of 5.1 with work lists (post-order objects,
   pre-order types, first-meeting numbering, events in engine declaration order), FMT4 sequences with pruned variants
-  and the one-byte fieldless struct, the Java table (K4 codec choice, K5 enums, K6 identity), the registry lists,
-  generator, host arrays by name, CRC32C; and the identity-table mode of refinement 8 (used from step 8).
+  and the one-byte fieldless struct, the Java table (K4 codec choice, K5 enums, K6 identity), the registry lists, the
+  generator, host arrays by name, CRC32C. (Identity mode comes in step 8.)
 - SP1 and SP3 for save: refused unless between calls; while save runs every VM method throws (a flag beside
   `HostEntryState`'s nesting). SP2: recount if dirty; assert empty pin stack and arena.
 - W1 and W2 errors with paths.
@@ -356,14 +421,16 @@ opted-in host arrays, and refuses what it cannot save with the path.
   selected (nothing written for the others), a fieldless engine struct (one 0 byte per value), a `List<i32>` shared by
   two variables (one object, two references), a map with removed and re-inserted keys (live entries in insertion
   order), a capturing lambda, a cancelled subscription shared by two handles, a declared enum constant, a codec value
-  written once for two holders.
+  written once for two holders, and two events declared `b` then `a` met only in registry lists (numbered `b`, `a`:
+  engine declaration order, R2-m4).
 - `SaveDeterminismTest` *(proposal)*: saving twice gives the same bytes; two VMs built by the same script give the same
   bytes; the `x = [x, x]` 40-times case gives 41 objects; 31 nested two-variant enums in a `List` of 1,000 elements
   save in linear time and size.
 - `SaveRefusalTest` *(proposal)*: W1 for a Java object without codec (message with path through a field, a variant
   field, an element, a map value with its key text, a capture, a subscription's handler), a codec that throws (cause
   kept), a Java proxy stored back; SP1 from a host function, a callback, a trap listener and a codec; SP3: a codec
-  calling the VM.
+  calling the VM; SP2: dirty counts recounted by save (the bytes equal those after an explicit recount), and a broken
+  invariant (a pin left on the stack through a `RuntimeHooks` test hook) refused with its message.
 - `CodecRegistrationTest` *(proposal)*: K1's rejections (duplicate name, two codecs for a class, `String`, a record
   mapped as a struct, a forbidden type), K4's choice (class, superclass, interface breadth first), `saveHostArray` of
   an undeclared array.
@@ -376,120 +443,152 @@ path.
 
 ### Step 3 — The decoder and hostile input (about 3,800 lines)
 
-**Goal.** `SavedVm.parse` validates any byte array completely, with bounded memory and time, and nothing but
-`InvalidSaveException` escapes it.
+**Goal.** `SavedVm.parse` validates any byte array against every file-only rule, with bounded memory and time, and
+nothing but `InvalidSaveException` escapes it; the decoder's sink contract is the one the building sink will use.
 
-**Design:** 6 (V1–V14), 4 (every structure the decoder reads), 14, 16.5, R2-S1, R2-S3, R2-S8, R2-m3. **Read:**
-`docs/design/05-14-determinism.md`, `06-testing.md`; classes of step 2 (`SaveFormat`, `SaveWriter`, `SaveOutput`),
-`support/MapStorage` (`emptyIndex`, `firstSlot`, `maximumEntries`), `ColumnStorage` (`maximumLength`), `Limits`,
-`Engine` (declared classes, events, struct records: what the checking sink may look up).
+**Design:** 6 (V1–V14), 4 (every structure the decoder reads), 13.2 (`parse` off-thread), 14, 16.5, R2-S1, R2-S8,
+R2-m3; refinements 4, 5, 11, 12. **Read:** `docs/design/05-14-determinism.md`, `06-testing.md`; classes of step 2
+(`SaveFormat`, `SaveWriter`, `SaveOutput`), `support/MapStorage` (`emptyIndex`, `firstSlot`, `maximumEntries`, the
+probe loop), `ColumnStorage` (`maximumLength`), `Limits`, `internal/runtime/SandboxAudit` (the scanning pattern).
 
 **Classes.**
 
 - `SavedVm`, `InvalidSaveException` (public API).
 - `internal.save.SaveInput` *(proposal)*: bounds-checked reads, varints into `long`, offsets for messages.
-- `internal.save.SaveDecoder` *(proposal)*: one decoder over the sections, writing into a `SaveSink` *(proposal,
-  interface)*; `CheckingSink`: keeps the schema, the module directory, each object's kind, type and outgoing references
-  (V7, V10, V11) and nothing else. V2 counts before allocation; V3 indices; V4 types (FMT6 each type once, no fieldless
-  struct unless an engine struct of that name has no components); V5 containment depth and cycles with a work list;
-  V6 lookups only; V7 backward and referenced; V9 duplicates with `MapKeyCheck` and the probe budget (each probe 1 plus
-  the key units compared); V10 registries; V11 references typed, captures only on lambdas, `f = 1` only for functions
-  with a constant, `f = 3` malformed; V12.
+- `internal.save.SaveDecoder` *(proposal)*: one decoder over the sections, delivering into a `SaveSink` *(proposal,
+  interface)* whose callbacks are cut for the building sink of step 4, not only the checking one:
+  - `schema(SavedSchema)` once, before anything else, with the type, function, event, codec and enum tables;
+  - `modules(...)` and `hostVariables(...)` with the directory;
+  - `javaEntry(index, codec or enum, block)` for each Java table entry, all before any object;
+  - per sequence: `beginSequence(typeIndex, count)`, `tagColumn(byte[])`, `beginVariant(variantIndex, selectedCount)`,
+    bulk column reads `intColumn(int[])`, `floatColumn(float[])`, `boolColumn(boolean[])`, `stringColumn(String[])`,
+    `referenceColumn(int[] references)`, `endSequence()`;
+  - per object: `beginObject(index, kind, typeIndex, …)`, the sequences of its content, `endObject(index)`
+    (post-order: every referenced object has ended before);
+  - `mapKeys(objectIndex, …)` where V9 runs (refinement 5);
+  - `roots(...)`, `registryList(eventIndex, objectIndices)`, `generator(long)`, `hostArray(...)`, `end()`.
+- `CheckingSink` *(proposal)*: keeps the schema, the module directory, each object's kind, type and outgoing references
+  (V7, V10, V11) and nothing else.
+- The file-only rules (refinement 4): V1; V2 counts before allocation; V3 indices; V4 types (FMT6 each type once;
+  the engine-struct rule is step 5's); V5 containment depth and cycles with a work list; V7 backward and referenced;
+  V8 (no counters read); V9 with `MapStorage`'s budgeted index builder on the saved keys (refinement 5); V10
+  registries; V11 references typed, captures only on lambdas, `f = 1` only for a function the schema marks as having
+  a constant, `f = 3` malformed; V12; identity-mode encodings rejected.
+- `MapStorage`'s runtime-only budgeted index builder and `ProbeBudget` (refinement 5).
 - Test support: `SaveFileBuilder` *(proposal, test code)*: writes arbitrary sections and recomputes the CRC, for
-  hand-written hostile files.
+  hand-written hostile files; `RecordingSink` *(proposal, test code)* recording every callback.
 
 **Tests.**
 
 - `SaveParseTest` *(proposal)*: every save step 2's tests write parses; `formatVersion()`, `moduleNames()`; non-minimal
-  varints and repeated strings are accepted (the reader does not police canonicity, 4.10).
-- `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest`, `HostileSaveTest` *(proposals)*, under the parse-only oracle
-  (interim rules), with `ThreadMXBean` allocation at most 64 × input + a constant: the cases of 16.5 (each hand-written
-  hostile file listed there, R2-S1's zero-field struct with 2^32−1 elements, R2-S3's capture cases, R2-S8's colliding
-  keys with a 1,000-unit common prefix, R2-m3's limits) and V13's "nothing else escapes" (no `OutOfMemoryError`,
-  `ArrayIndexOutOfBoundsException`, `NullPointerException`, `ClassCastException`, `AssertionError`,
-  `StackOverflowError`).
+  varints and repeated strings are accepted (the reader does not police canonicity, 4.10); `parse` on another thread
+  while the VM runs (13.2).
+- `SaveDecoderTest` *(proposal)*: the `RecordingSink`'s callbacks for a few saves, in order (schema first, Java table
+  before objects, objects in post-order, bulk columns whole), so step 4 only adds a sink.
+- `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest`, `HostileSaveTest` *(proposals)*, under the parse-only
+  oracle, with `ThreadMXBean` allocation at most 64 × input + a constant, and V13's "nothing else escapes" (no
+  `OutOfMemoryError`, `ArrayIndexOutOfBoundsException`, `NullPointerException`, `ClassCastException`,
+  `AssertionError`, `StackOverflowError`). **Rejected by `parse`** (this step): a length of 2^31; a count beyond the
+  section; a length above `maximumLength()`, a map count above `maximumEntries()` (R2-m3); a forward and a self
+  reference; an unreferenced object; 31 nested two-variant sums with a `List` of a million elements, in linear time
+  and memory; a type twice; a reference whose type differs from its object's, a list where a map is expected, a
+  function value of another function type; an active subscription missing from the lists, listed twice, under another
+  event, cancelled but listed, with a handler of another type, an owner beyond the modules, lists out of order; a type
+  containing itself without a collection; 33 levels of nesting; a `bool` of 2; a tag beyond the variants; a
+  fieldless-struct byte of 1 (R2-S1); captures on a named function, `f = 1` for a lambda with captures, `f = 3`; a
+  duplicate map key; 2^17 colliding string keys, short and with a common 1,000-unit prefix, each within 2 s (R2-S8); a
+  later format version; a coroutine object; identity-mode entries.
 - `InvalidSaveExceptionTest`: offsets and contexts of a few cases, word for word.
+- `SaveSandboxTest` *(proposal)*: scans the class files of `internal.save` and `internal.save.evolution` and fails on
+  any reference to `Class.forName`, `ClassLoader.loadClass`, `MethodHandles.Lookup.findClass` or reflection on a name
+  read from input (section 14, "no class loaded"), in the manner of `SandboxAudit`.
 
 **Deliberate break.** Remove V2's check for one kind (a map's entry count) and, separately, V11's kind check; report
 which tests caught each (expected: `HostileSaveTest` and the fuzzer).
 
 **Budget.** Measure the three costly classes against their shares and report the times.
 
-**Done when** every hostile case fails cleanly with `InvalidSaveException`, within the allocation bound and the time
-budget, and every valid save parses.
+**Done when** every case listed under "rejected by `parse`" fails cleanly with `InvalidSaveException`, within the
+allocation bound and the time budget, and every valid save parses.
 
 ### Step 4 — The matcher and the evolution API (about 4,000 lines)
 
 **Goal.** A parsed save decodes against compiled modules into detached state through conversion plans, asking a
-`Migration` for every mismatch, with the outcomes of design 9.2 for everything but function binding.
+`Migration` for every mismatch, with the outcomes of design 9.2 for everything but the finer function binding.
 
 **Design:** 9 (X1–X11, 9.2–9.6), 8.1 (read side: K2's checks), 8.2 K4, K5 (load side), 7.2 (B1 by name, B2.1, B3,
-B5 only: interim rules), 4.3 FMT5, R2-m5, R2-m7, R2-m9 (converters). **Read:** `docs/language/04-types.md`,
-`05-declarations.md` (defaults, 5.4, 5.5), `09-collections.md` (key types); classes of steps 1–3 (`ModuleStateSchema`,
-`SaveDecoder`, `SaveSink`, `CheckingSink`), `internal/layout/Layouts`, `ColumnShape`, `support/ColumnStorage`,
-`MapStorage` (building storages from columns), `FunctionValue`, `FunctionSlot`, `ModuleLinks` (slots created on
-demand).
+B4, B5 only: interim rules), 4.3 FMT5, R2-S3, R2-S9, R2-m5, R2-m7, R2-m9 (converters); refinements 3 (`SlotProvider`),
+5. **Read:** `docs/language/04-types.md`, `05-declarations.md` (defaults, 5.4, 5.5), `09-collections.md` (key types);
+classes of steps 1–3 (`ModuleStateSchema`, `SaveDecoder`, `SaveSink`, `CheckingSink`, `RecordingSink`),
+`internal/layout/Layouts`, `ColumnShape`, `support/ColumnStorage`, `MapStorage` (building storages from columns),
+`FunctionValue`, `FunctionSlot`, `internal/runtime/ModuleLinks` (slots created on demand).
 
 **Classes.**
 
 - Public: `Mismatch` (17 records), `Migration`, `Resolution`, `StateMismatchException`.
-- `internal.save.evolution.StateMatcher` *(proposal)*: matches saved modules, variables, host variables (writable,
-  script-value type, R2-S9), types (X1, X2, renames 9.4), events, codecs, enum constants, host arrays; asks each
-  mismatch once per schema element (X6) in the matcher's order (9.6); collects all before failing.
+- `internal.save.SlotProvider` (refinement 3), implemented in `internal.runtime` over one `ModuleLinks` per module.
+- `internal.save.evolution.StateMatcher` *(proposal)*: matches saved modules, variables, host variables (only to a
+  writable host variable of a script-value type; otherwise `HostVariableMissing` with the fixed reason, R2-S9), types
+  (X1, X2, renames 9.4), events, codecs, enum constants, host arrays; asks each mismatch once per schema element (X6)
+  in the matcher's order (9.6); collects all before failing.
 - `ConversionPlan` *(proposal)*: per (saved type, current type) pair, memoised, built with a work list (X5); X3
   widening, X4 defaults and zero values (only `fail` for types without one, R2-m7), X7 map keys.
 - `BuildingSink` *(proposal)*: builds every object detached from any VM through the plans (storages with their saved
-  immortal flag and capacity = length; function values with derived immortality, 4.5; subscriptions with the
-  cancelled-marker factory), runs codecs (K2's checks become `ValueRejected`; `CodecMissing`; `EnumConstantMissing`)
-  and converters (an exception becomes `ValueRejected`, R2-m9), and binds functions by the interim rules.
+  immortal flag and capacity = length; maps through `MapStorage`'s budgeted builder on the converted keys, refinement
+  5; function values with derived immortality, 4.5; subscriptions with the cancelled-marker factory), runs codecs (K2's
+  checks become `ValueRejected`; `CodecMissing`; `EnumConstantMissing`) and converters (an exception becomes
+  `ValueRejected`, R2-m9), and binds functions by the interim rules, B4's capture check included.
 - `DetachedState` *(proposal)*: the result: per module variable and host variable its value, the registry lists, the
-  generator state, host array columns, and the report.
+  generator state, host array columns, the slots used, and the report.
 
 **Tests.**
 
-- `StateMatcherTest` *(proposal)*: each row and column of 9.2 that does not involve function binding, saved with one
-  module version and decoded against another into detached state: default outcome (exact `StateMismatchException`
-  message), each accepted resolution, a resolution the mismatch does not accept (fail, noted), an exception from the
-  hook (propagates); renames of a module, variable, type (in every type mentioning it), field, variant; X3 and X7.
+- `StateMatcherTest` *(proposal)*: each non-function row and column of 9.2, saved with one module version and decoded
+  against another into detached state: default outcome (exact `StateMismatchException` message), each accepted
+  resolution, a resolution the mismatch does not accept (fail, noted), an exception from the hook (propagates); renames
+  of a module, variable, type (in every type mentioning it), field, variant; X3, X7; the four `HostVariableMissing`
+  reasons.
 - `ConversionPlanTest` *(proposal)*: a plan per pair, not per leaf; 31 nested two-variant sums with a million elements
   convert in linear time and memory (B1); field reorder, removal, addition with default and zero value.
 - `CodecReadTest` *(proposal)*: leftover bytes, short read (`EOFException`), `null`, wrong class, a throwing codec: each
-  `ValueRejected` at its path; a codec that is not idempotent breaks byte stability (documented, K2).
+  `ValueRejected` at its path; a codec that is not idempotent breaks byte stability (documented, K2, R2-m5).
+- `CaptureCheckTest` *(proposal)*: a saved lambda value whose captures omit one, add one, or change a type, with a
+  fingerprint copied from the real lambda: `FunctionMissing` `captures differ`, or `FieldTypeChanged` on the lambda.
 
 **Deliberate break.** Build plans per leaf by expanding a type's variants; report which test caught it (expected:
 `ConversionPlanTest`'s nested case by time or memory).
 
-**Done when** every non-function case of 9.2 decodes as the design says into detached state.
+**Done when** every non-function case of 9.2 decodes as the design says into detached state, and B4 holds.
 
-### Step 5 — Restore (about 3,600 lines)
+### Step 5 — Restore (about 3,800 lines)
 
 **Goal.** `vm.restore(save, modules[, migration])` installs the modules without their initialisers, attaches the
-decoded state, runs only new initialisers, and leaves a VM that continues exactly; a failed restore leaves the VM
-unusable.
+decoded state, runs only new initialisers, and leaves a VM that continues exactly; every non-function evolution
+outcome is shown through `restore`; a failed restore leaves the VM unusable.
 
-**Design:** 10 (10.1–10.3), 2.2, 3.1, 12 (D2–D6), 13.1–13.3 (restore rows), 14, SP1–SP3 (restore), 16.1, 16.5
-(oracle), R2-m1, R2-m2, R2-m6. **Read:** `docs/design/05-01-engine-and-vm.md`, `05-08-modules-and-global-scope.md`,
-`05-11-threading-and-snapshots.md`, `05-17-host-arrays.md`; classes `Vm`, `internal/runtime/ModuleInstaller`,
-`VmRuntime`, `InstalledModule`, `HostEntry`, `HostEntryState`, `VmEvents`, `VmCounts`, `HostArrays`, `GlobalVariable`,
-`HostArray`, `VmRandom`, `support/EventRegistry`, `Subscription`, `PinStack`, the test `internal/runtime/VmInvariants`,
-and step 4's `DetachedState`.
+**Design:** 10 (10.1–10.3), 2.2, 3.1, 9.2–9.4 (through restore), 12 (D2–D6), 13.1–13.3 (restore rows), 14,
+SP1–SP3 (restore), 16.1, 16.3 (non-function cases), 16.5 (oracle), R2-m1, R2-m2, R2-m6; refinements 4, 6, 7, 11.
+**Read:** `docs/design/05-01-engine-and-vm.md`, `05-08-modules-and-global-scope.md`, `05-11-threading-and-snapshots.md`,
+`05-17-host-arrays.md`; classes `Vm`, `internal/runtime/ModuleInstaller`, `VmRuntime`, `InstalledModule`, `HostEntry`,
+`HostEntryState`, `VmEvents`, `VmCounts`, `HostArrays`, `GlobalVariable`, `HostArray`, `VmRandom`,
+`support/EventRegistry`, `Subscription`, `PinStack`, the test `internal/runtime/VmInvariants`, and step 4's
+`DetachedState`, `SlotProvider`.
 
 **Classes.**
 
 - `Vm.restore` (both forms). `internal.runtime.StateRestorer` *(proposal)*: phase 1 (install checks collecting every
-  difference, R2-m9; match and build into detached state; slots unlinked), phase 2 (install without initialisers, write
-  cells, saved host variables, host arrays, generator), phase 3 (per module in list order: new initialisers through a
-  host entry, then declared handlers and restored subscriptions at saved positions, registries built from the lists
-  alone), phase 4 (recount, commit). Positions renumbered; the `installations` counter set to the highest (R2-m2);
-  subscription counters continue after the saved ones.
+  difference, R2-m9; the engine-dependent file checks of refinement 4; match and build into detached state; slots
+  unlinked), phase 2 (install without initialisers, write cells, saved host variables, host arrays, generator), phase 3
+  (per module in list order: new initialisers through a host entry, then declared handlers and restored subscriptions
+  at saved positions, registries built from the lists alone), phase 4 (recount, commit). Positions renumbered; the
+  `installations` counter set to the highest (R2-m2); subscription counters continue after the saved ones.
 - `ModuleInstaller`: an install mode without initialisers, and per-variable initialisers by name.
 - One VM-wide immortal empty storage per shape descriptor, flagged `isEmptyConstant` (R2-m6).
 - SP3 for restore: VM methods refused in phase 1; module and definition changes refused in phases 2–4.
-- The unusable flag (refinement 6) with every handle kind checked.
+- The unusable flag (refinement 7) with every handle kind checked.
 - `VmInvariants` (test code) gains the checks restore makes possible: every active subscription is in its event's
   registry exactly once and every registry entry is active; every storage flagged `isEmptyConstant` is immortal and
-  empty; positions and installation numbers agree with the registries' order. They run after every restore and
-  reload of every test, and on the whole script suite.
+  empty; positions and installation numbers agree with the registries' order.
 
 **Tests.**
 
@@ -500,29 +599,43 @@ and step 4's `DetachedState`.
 - `RestoreTest` *(proposal)*: phases (a new variable's initialiser runs, an old one's does not; a new module's whole
   initialiser runs; a handler of a later module reads its own new variable during an earlier module's initialiser,
   S9), positions and dispatch order across modules, a later `load` gets the next installation number (R2-m2), restore
-  into a used VM refused, SP1 and SP3 refusals, an initialiser trap makes the VM unusable and every kind of handle
-  (`Vm`, `GlobalVariable`, `HostArray`, `VmRandom`, `vm.function` handle, `vm.event` raise proxy, snippet handle, a Java
-  proxy obtained before restore) throws (R2-m1).
-- `FunctionBindingTest` *(proposal)*: the interim exact binding (interim rules).
-- The hostile classes of step 3 extended to the full oracle of 16.5 (restore with a fail-everything migration; on
-  success `VmInvariants` and save–restore–save byte equality); measure them again.
+  into a used VM refused, SP1 and SP3 refusals, one `SavedVm` restored into two VMs on their own threads (13.2), an
+  initialiser trap makes the VM unusable and every kind of handle (`Vm`, `GlobalVariable`, `HostArray`, `VmRandom`,
+  `vm.function` handle, `vm.event` raise proxy, snippet handle, a Java proxy obtained before restore) throws (R2-m1).
+- `SchemaEvolutionTest` *(proposal)*: every non-function row and column of 9.2 through `vm.restore`: the default
+  outcome with its exact message and each accepted resolution, observed in the running VM: `reset` of a changed
+  variable runs its initialiser; a renamed variable's own initialiser does not run (9.4); a dropped module's
+  subscriptions are cancelled and handles to them load as cancelled (X8); and design 16.3's named non-function cases:
+  a saved host variable now read-only, a constant or Java-typed (R2-S9), a new enum-typed field without default
+  (R2-m7), map key collisions after conversion (X7), codec failures, host arrays.
+- `FunctionBindingTest` *(proposal)*: the interim exact binding (interim rules), B4 included.
+- The hostile classes of step 3 extended (refinement 11): a seeded sample of the inputs that parse goes through
+  `restore` with a migration that fails on everything; on success `VmInvariants` and save–restore–save byte
+  equality. **Rejected by `restore`**: a fieldless struct whose name is no componentless engine struct
+  (`InvalidSaveException`, R2-S1's 2^32−1 elements); an unknown codec, enum or event; `java.lang.Runtime` as an opaque
+  class name (never loaded); a saved host variable over a read-only one; lambda captures omitting, adding or retyping
+  one with a copied fingerprint (R2-S3); 2^17 colliding keys fed through `restore`, within 2 s (refinement 5). Measure
+  the shares again.
 
 **Deliberate break.** Add registry entries from the subscription objects instead of the lists (or skip the recount);
 report which test caught it (expected: `HostileSaveTest`'s unlisted-subscription case, `VmInvariants`).
 
-**Done when** design 16.1's table passes, a restored VM continues exactly in `RestoreTest`, the hostile oracle covers
-restore, and the step's budget share holds.
+**Cut point.** If the step runs long, commit after `SaveRoundTripTest`, `RestoreTest` and `FunctionBindingTest` pass
+(green), and finish `SchemaEvolutionTest` and the hostile extension in the second commit.
+
+**Done when** design 16.1's table passes, a restored VM continues exactly in `RestoreTest`, every non-function row of
+9.2 passes through `restore`, the hostile oracle covers restore, and the step's budget shares hold.
 
 ### Step 6 — Function binding (about 3,000 lines)
 
 **Goal.** Saved function values, subscriptions and handlers bind to the current code by design 7.2 in full: sibling
-assignment by fingerprint, unique and ambiguous substitutions, capture checks, function renames, and every resolution
-of `FunctionMissing`, with the success report.
+assignment by fingerprint, unique and ambiguous substitutions, function renames, and every resolution of
+`FunctionMissing`, with the success report.
 
 **Design:** 7.2 (B1–B7), 9.2 (function rows), 9.4, 9.5 (`rename`, `rebind`, `unavailable`, `cancel`, `accept`,
-`DEFAULT`), 9.6 (success report), R2-S3, R2-S4, R2-S5, R2-m11. **Read:** M6 design 1.6, 2.1, 2.5; classes
+`DEFAULT`), 9.6 (success report), R2-S4, R2-S5, R2-m11. **Read:** M6 design 1.6, 2.1, 2.5; classes
 `internal/runtime/FunctionIdentity`, `ModuleLinks`, `support/FunctionSlot`, `FunctionValue`, `CaptureLayout`, steps
-4–5's `BuildingSink`, `StateMatcher`, `StateRestorer`, `FunctionBindingTest`.
+4–5's `BuildingSink`, `StateMatcher`, `SlotProvider`, `StateRestorer`, `FunctionBindingTest`, `SchemaEvolutionTest`.
 
 **Classes.**
 
@@ -530,222 +643,276 @@ of `FunctionMissing`, with the success report.
   over the saved lambdas (referenced ones and every enclosing identity the schema lists) and all current lambda
   literals: exact by fingerprint and whole function type with ranks; substitution among unmatched lambdas of the same
   type and logical captures (unique when one candidate claimed by no other saved lambda; otherwise ambiguous, paired by
-  source order); handlers by body fingerprint then order; a value binds only to a lambda with a slot. B4's capture
-  check (equal name sets, else `FunctionMissing` `captures differ`; a type difference converts, asked as
-  `FieldTypeChanged` on the lambda). B1 asks `FunctionMissing` for enclosing named functions saved lambdas need; type
-  renames rename methods and operators.
+  source order); handlers by body fingerprint then order; a value binds only to a lambda with a slot; B4 as in step 4.
+  B1 asks `FunctionMissing` for enclosing named functions saved lambdas need; type renames rename methods and
+  operators.
 - Resolutions: `rename` (named functions, methods, operators; the lambdas inside follow), `rebind`, `unavailable`
   (unavailable slots, B5), `cancel` (subscriptions cancelled; other holders unavailable), `accept`.
 - The success report of `restore` lists every resolution other than `fail`, accepted substitutions included.
 
 **Tests.**
 
-- `FunctionBindingTest` rewritten *(the interim test replaced)*: insertion of a lambda before two of one type (each
+- `FunctionBindingTest` rewritten *(the interim cases replaced)*: insertion of a lambda before two of one type (each
   saved value binds to its own by fingerprint), equal fingerprints by rank, a body edited (unique substitution,
   reported, accepted by `DEFAULT`), two edited (ambiguous, refused by `DEFAULT`, accepted by a migration), two saved
   claiming one candidate (ambiguous, R2-m11), an `on` handler inserted before another, a curried factory and a value
-  lambda inside an inlined lambda with identical code (R2-S4), captures differing in names and in a type (R2-S3), a
-  function renamed with closures inside (R2-S5), a type renamed with a method taken as a value, rebind, unavailable,
-  cancel of a handler with subscriptions, path values, `B7` (never a function of another type).
-- `SchemaEvolutionTest` *(proposal)*: the function rows of 9.2 through restore, with `DEFAULT` and each resolution.
+  lambda inside an inlined lambda with identical code (R2-S4), a function renamed with closures inside (R2-S5), a type
+  renamed with a method taken as a value, rebind, unavailable, cancel of a handler with subscriptions, path values, B7
+  (never a function of another type).
+- `SchemaEvolutionTest`: the function rows of 9.2 added, with `DEFAULT` and each resolution.
 
 **Deliberate break.** Bind lambdas by ordinal first; then, separately, skip B4's name-set check; report which tests
-caught each (expected: the insertion case; the capture case and `HostileSaveTest`'s capture files).
+caught each (expected: the insertion case; `CaptureCheckTest` and `HostileSaveTest`'s capture files).
 
-**Done when** every binding case of 7.2 and the function rows of 9.2 behave as the design says, and the interim rule
-is gone.
+**Done when** every binding case of 7.2 and every row of 9.2 pass through `restore`, and the interim rule is gone.
 
-### Step 7 — Golden files, continuation and save directives (about 2,600 lines)
+### Step 7 — Golden files, continuation, save directives and the suite round-trip check (about 3,000 lines)
 
 **Goal.** The format is pinned by committed golden files, a restored VM is shown to continue exactly as an
-uninterrupted one, and script tests can save, restore and migrate.
+uninterrupted one, script tests can save, restore and migrate with fixture objects in their state, and every file of
+the suite has its end state round-tripped.
 
-**Design:** 16.1–16.3, 16.6 (`// setup: save and restore`, `// setup: migration`), 12, 4.11 (FMT9, m27), "Golden
-files" above. **Read:** `docs/design/06-testing.md`; `script/src/test/scripts/README.md`; classes
-`testsuite/TestScriptParser`, `SetupDirectiveParser`, `SetupStep`, `StandardTestHost`, `ScriptSuiteTest`,
-`ScriptSuiteCoverageTest`, `TestFixtures`, `internal/runtime/MathGoldenTest` (the generator pattern).
+**Design:** 16.1–16.3, 16.6 (`// setup: save and restore`, `// setup: migration`, `// setup: no round trip`, the
+opt-out categories, S14), 12, 4.11 (FMT9, m27); "Golden files" above; refinements 10, 12, 13. **Read:**
+`docs/design/06-testing.md`; `script/src/test/scripts/README.md`; classes `testsuite/TestScriptParser`,
+`SetupDirectiveParser`, `SetupStep`, `StandardTestHost`, `ScriptSuiteTest`, `ScriptSuiteCoverageTest`, `TestFixtures`,
+`FixtureClasses`, `testsuite/fixtures/` (the fixture classes), `internal/runtime/MathGoldenTest` (the generator
+pattern).
 
 **Classes (test code and directives).**
 
-- `GoldenSaveTest` *(proposal)* with its opt-in generator; the cases under `saves/v1/`: every section, every object
-  kind, every scalar kind, every type kind, a VM with no module; each save ≤ 4 KB.
+- `GoldenSaveTest` *(proposal)* with its fixed engine and opt-in generator (refinement 13, "Golden files"); the cases
+  under `saves/v1/`: every section, every object kind, every scalar kind, every type kind, a VM with no module.
 - `ContinuationTest` *(proposal)*: scripts (an entity update loop, a quest with self-cancelling subscriptions, a
   dialogue state, collections changed in place, random draws) run `n` steps uninterrupted and with a save and restore
   after step `k` for every `k`; a seeded generator of operation sequences over a fixed module with saves chained at
   seeded points; outputs, counts and final bytes equal.
-- Directives `// setup: save and restore` and `// setup: migration ANSWER` (the answers of design 16.6, plus `rename
-  function m.f to g`), with the fixture re-binding rule of 16.6 (same fixture instances); `TestScriptParserTest`,
-  `StandardTestHostTest`; README rows. Directory `saves/` with scripts for round trips, sharing, subscriptions, the
-  generator, host arrays and every `Mismatch` description reachable from a script.
+- **Fixture codecs** for the fixture classes scripts hold in VM state, resolving objects by id against the same
+  fixture instances, registered on every test engine; README rows.
+- Directives `// setup: save and restore` (the runner saves, creates a new VM, re-declares host bindings with the
+  same fixture instances, restores with the modules loaded so far, checks byte equality and `VmInvariants`, and
+  continues there), `// setup: migration ANSWER` (design 16.6's answers plus `rename function m.f to g`) and `// setup:
+  no round trip` with its required reason; `TestScriptParserTest`, `StandardTestHostTest`; README rows. Directory
+  `saves/` with scripts for round trips, sharing, subscriptions, the generator, host arrays, fixture objects, and every
+  `Mismatch` description reachable from a script (about 40).
+- **The suite round-trip check** (refinement 10) in `ScriptSuiteTest`, with the opt-outs of design 16.6 (fixtures
+  holding Java proxies or VM handles; failed installations whose retired values Java holds), each opted-out file with
+  its reason.
 
-**Tests.** The classes above; `saves/` scripts (about 40).
+**Tests.** The classes above, the directives' parser and runner tests, the `saves/` scripts, the check over the suite.
+
+**Budget.** Measure the round-trip check (target 6 s, refinement 10) and the golden and continuation tests; report and
+set the check's share from the measurement.
 
 **Deliberate break.** Change one byte of the writer's output (a section order); report which test caught it
-(expected: `GoldenSaveTest`). Then revert; never regenerate.
+(expected: `GoldenSaveTest`), then revert; never regenerate. Separately, make the round-trip check give the new VM fresh
+fixture instances; report how many files fail and how.
 
-**Done when** the goldens are committed and pass all three checks, `ContinuationTest` passes, and the directives are
-documented and tested.
+**Done when** the goldens are committed and pass all three checks, `ContinuationTest` passes, the directives are
+documented and tested, and every suite file passes the round-trip check or is opted out with a design 16.6 reason.
 
-### Step 8 — Reload (about 3,800 lines)
+### Step 8 — Reload core (about 3,200 lines)
 
 **Goal.** `vm.reload(sources)` and `installReload` replace and add modules in a live VM: the state goes through the
-in-memory round trip, kept objects follow design 11.2 by deep fingerprints, subscriptions pass by identity, and a
-failure before the switch leaves the VM unchanged.
+in-memory round trip in identity mode, cells, slots, handlers and subscriptions follow design 11.2 by deep
+fingerprints, every evolution outcome matches restore's, and a failure before the switch leaves the VM unchanged.
 
-**Design:** 11.1–11.4, 11.5 phases 1–4 (without the journal), 11.6, 2.2, 15 (E0304), R2-S2 (except rollback), R2-S6,
-R2-m9, R2-m10; interim rules. **Read:** `docs/design/05-03-class-loading.md`, `05-05-calls.md`,
-`05-08-modules-and-global-scope.md`, `05-09-redefinition.md`, `05-10-snippets.md`, `05-11-threading-and-snapshots.md`;
-classes `Engine`, `Vm`, `internal/compiler/BatchCompiler`, `Compiler`, `internal/vm/GlobalState`, `GlobalEntry`,
-`Dependency`, `PublicationUses`, `internal/runtime/ModuleInstaller`, `ModuleLinks`, `VmRuntime`, `VmSnippetCache`,
-`support/FunctionSlot`, `EventRegistry`, `Subscription`; steps 2–6's writer (identity table), decoder, matcher,
-binder, `StateRestorer`.
+**Design:** 11.1–11.4, 11.2 (rows for variables, exported functions' script call sites, slots, handlers,
+subscriptions), 11.5 phases 1–4 (without the journal), 2.2, 13.2 (`compileReload` off-thread), 15 (E0304), R2-S2
+(except rollback), R2-S6, R2-m9, R2-m10; refinements 2, 9; interim rules. **Read:**
+`docs/design/05-03-class-loading.md`, `05-05-calls.md`, `05-08-modules-and-global-scope.md`,
+`05-11-threading-and-snapshots.md`; classes `Engine`, `Vm`, `internal/compiler/BatchCompiler`, `Compiler`,
+`internal/vm/Dependency`, `internal/runtime/ModuleInstaller`, `ModuleLinks`, `VmRuntime`, `InstalledModule`,
+`support/FunctionSlot`, `EventRegistry`, `Subscription`; steps 2–6's writer, decoder, matcher, binder,
+`StateRestorer`, `SchemaEvolutionTest`.
 
 **Classes.**
 
 - `Engine.compileReload` (HR1: replacements compiled without the replaced modules' interfaces and publications;
   additions; E0304's installed-importer cycle; modules marked as reload-compiled; `install` and `installReload` refuse
   the other kind), `Vm.installReload`, `Vm.reload`.
+- Identity mode (refinement 9) on both sides, writer and decoder, with the rejection tests of a decoder given no
+  table.
 - `internal.runtime.ReloadInstaller` *(proposal)*: phase 1 (HR3 and HR4 collecting every difference into one
-  `DefinitionsChangedException`; HR5 through the round trip with the identity table, refinement 8; new units defined,
-  linkage resolved), phase 2 (switch: kept cells, call sites, slots retargeted by 11.2's table, each kept slot taking
-  its bound identity; changed slots and call sites retired; subscriptions' handlers set to their rebuilt values;
-  publications), phase 3 (per module in batch dependency order: new initialisers, then declared handlers), phase 4
-  (retire, release, recount). A throwable in phases 2–3 marks the VM unusable (interim rule).
+  `DefinitionsChangedException`; HR5 through the round trip; new units defined, linkage resolved); phase 2 through
+  **one switch object**, `ReloadSwitch` *(proposal)*, whose methods are the only way phase 2 changes the VM (retarget
+  a call site or slot, set a slot's identity, write a root cell, replace a registry array, set a subscription's
+  handler, replace a module record, …), so step 10 adds journal entries in one place; phase 3 (per module in batch
+  dependency order: new initialisers, then declared handlers); phase 4 (retire, release, recount). A throwable in
+  phases 2–3 marks the VM unusable (interim rule). Batches touching global definitions are refused (interim rule).
 - `FunctionSlot`: a settable identity for kept slots (runtime only).
+- The success report lists slots retired by a layout change (refinement 2).
 - `VmInvariants` after every reload also checks that no live slot or call site targets a method of a replaced unit
   (retired ones excepted) and that every kept slot's identity is in the current function tables.
 
 **Tests.**
 
-- `HotReloadTest` *(proposal)*: design 16.4's success cases (with and without layout changes; importers outside the
-  batch unchanged and changed, refused with the VM unchanged and every difference listed; a batch with importers;
-  additions only; publications kept, changed, removed with snippet relinking; a replaced host function kept and
-  dropped; `vm.function` handles; handlers replaced at their position); type safety (a Java-held callback capturing
-  `List<Damage>` across a `Damage` layout change traps `function unavailable`; a struct-parameter function value; a
-  substituted lambda whose two reference captures swapped, R2-S6); subscriptions (a handler of a module outside the
-  batch cancelled through a VM-held handle and a Java-held frozen copy after a reload, R2-S2); identity (reload with a
-  substitution, save, restore with the same code under a fail-everything migration: no mismatch, S8); order (S9);
-  E0304's reload case; old units unload (weak reference cleared); and the interim
-  `aFailedReloadLeavesTheVmUnusableUntilRollbackExists`.
-- `SchemaEvolutionTest`: every case it has, run through `installReload` too, with the same outcomes (one mechanism).
+- `HotReloadTest` *(proposal)*: reloads with and without layout changes; importers outside the batch unchanged and
+  changed (refused, the VM unchanged, every difference listed); a batch with importers; additions only; `vm.function`
+  handles of kept and removed functions; handlers replaced at their position; type safety (a Java-held callback
+  capturing `List<Damage>` across a `Damage` layout change traps `function unavailable` and appears in the report; a
+  struct-parameter function value; a substituted lambda whose two reference captures swapped, R2-S6); subscriptions (a
+  handler of a module outside the batch cancelled through a VM-held handle and a Java-held frozen copy after a reload,
+  R2-S2); identity (reload with a substitution, save, restore with the same code under a fail-everything migration: no
+  mismatch, S8); order (S9); E0304's reload case; `compileReload` on another thread; the interim
+  `aFailedReloadLeavesTheVmUnusableUntilRollbackExists` and `reloadOfGlobalDefinitionsIsRefusedForNow`.
+- `SchemaEvolutionTest`: every row except the restore-only ones (host variables, codecs, host arrays) also through
+  `installReload`, asserting the same outcomes as through `restore` (one mechanism).
+- `IdentityModeTest` *(proposal)*: Java objects and subscriptions come back as the same objects; `parse` and `restore`
+  reject identity-mode bytes.
 
 **Deliberate break.** Keep slots whose type *names* match instead of deep fingerprints; report which test caught it
 (expected: the `List<Damage>` callback case).
 
-**Done when** every success case of 16.4 passes, every evolution case gives the same outcome through restore and
-reload, and old units unload.
+**Done when** the core success cases pass, every evolution case gives the same outcome through restore and reload, and
+identity mode never leaves the VM.
 
-### Step 9 — Reload atomicity (about 2,800 lines)
+### Step 9 — Reload of global definitions and unloading (about 2,600 lines)
+
+**Goal.** Reload handles everything global: publications, the redefinition switch point and snippets, exported
+functions' host call sites, replaced host functions, published struct variables; old units unload.
+
+**Design:** 11.2 (rows for host call sites, publications, replaced host functions, published struct variables), 11.3
+HR3 (publications), HR4, 11.6, 5.3 of the design chapters (unloading), R2-S7 (phase-2 invalidation); interim rules.
+**Read:** `docs/design/05-09-redefinition.md`, `05-10-snippets.md`, `05-16-struct-records.md`; classes
+`internal/vm/GlobalState` (`redefinitionSwitchPoint`, `retire`), `GlobalEntry`, `PublicationUses`,
+`internal/runtime/VmSnippetCache`, `VmRuntime` (`pathValues`), `GlobalVariable`; step 8's `ReloadInstaller`,
+`ReloadSwitch`.
+
+**Classes.**
+
+- `ReloadInstaller` and `ReloadSwitch` extended: publications kept when signature and deep fingerprint are unchanged
+  (definition record, cell or call site), otherwise retired with `GlobalVariable` handles refusing use; the switch
+  point invalidated **in phase 2** when any publication changes (R2-S7); exported functions' host call sites (`f$host`)
+  retargeted or trapping; replaced host functions kept, and a reload that stops replacing one or changes its signature
+  refused (`DefinitionsChangedException`); struct-global bridge units and `GlobalEntry` cells kept or rebuilt by deep
+  fingerprint. The interim refusal of step 8 is removed.
+- Unloading: old units become unreachable after commit.
+
+**Tests.**
+
+- `HotReloadTest`: publications kept, changed and removed (snippet handles relink; `GlobalVariable` handles of retired
+  publications refuse use); a snippet handle made before the reload; a replaced host function kept and dropped
+  (refused); a published struct variable with and without a layout change; host handles of exported functions; old
+  units unload (a weak reference to the old loader is cleared after collection); the interim refusal test removed.
+
+**Deliberate break.** Invalidate the switch point only at commit; report which test caught it (expected: a snippet
+handle made during phase 3 by a host function, in `HotReloadTest`).
+
+**Done when** every success case of 16.4 passes and old units unload.
+
+### Step 10 — Reload atomicity (about 3,000 lines)
 
 **Goal.** A reload that fails after phase 1 leaves the VM as it was, except the documented effects of new
 initialisers; host code cannot change modules or definitions during phases 2–4.
 
-**Design:** 11.5 (journal table, rollback, documented exceptions), SP3, R2-S2 (rollback), R2-S7, 23 (first risk).
-**Read:** `docs/design/05-02-generated-code-and-vm-state.md`, `05-10-snippets.md`; classes `internal/vm/GlobalState`
-(`redefinitionSwitchPoint`, `retire`), `VmSnippetCache`, `internal/runtime/VmRuntime` (`modulesByName`,
-`installations`, `pathValues`), `support/EventRegistry` (`subscriptions` counter, `cancelInstallation`), `Subscription`
-(`withdraw`); step 8's `ReloadInstaller`.
+**Design:** 11.5 (journal table, rollback, documented exceptions), SP3, R2-S2 (rollback), R2-S7 (rollback), 23
+(first risk). **Read:** `docs/design/05-02-generated-code-and-vm-state.md`; classes `internal/vm/GlobalState`,
+`internal/runtime/VmRuntime` (`modulesByName`, `installations`, `pathValues`, `DependantRegistrar`),
+`support/EventRegistry` (`subscriptions` counter, `cancelInstallation`), `Subscription` (`withdraw`); steps 8–9's
+`ReloadInstaller`, `ReloadSwitch`.
 
 **Classes.**
 
-- `internal.runtime.ReloadJournal` *(proposal)*: one entry kind per row of design 11.5's table (call-site, host
-  call-site and slot targets; slot identities; root cells; registry arrays and counters; subscription handler values;
-  `modulesByName` and `InstalledModule` records; the `installations` counter; definitions, publications, retirements
-  and dependant registrations; `pathValues` and converters' caches; struct-global bridges and `GlobalEntry` cells; the
-  generator; writable host variables; the switch point). Each entry restores itself; replay runs backwards.
+- `internal.runtime.ReloadJournal` *(proposal)*: every `ReloadSwitch` method records an entry before it changes
+  anything, one entry kind per row of design 11.5's table (call-site, host call-site and slot targets; slot
+  identities; root cells; registry arrays and counters; subscription handler values; `modulesByName` and
+  `InstalledModule` records; the `installations` counter; definitions, publications, retirements and dependant
+  registrations; `pathValues` and converters' caches; struct-global bridges and `GlobalEntry` cells; the generator;
+  writable host variables; the switch point). Replay runs backwards.
 - Rollback: replay; withdraw only subscriptions created after the journaled counters; retire the new slots; release
-  the new cells; invalidate the switch point again; rethrow. The switch point is invalidated in phase 2 when a
-  publication changes (R2-S7).
+  the new cells; invalidate the switch point again; rethrow.
 - SP3 for reload phases 2–4. The interim unusable rule for reload is removed.
+- Test code: `LinkageSnapshot` *(proposal)*: captures every holder of 11.5's table (definitions and interface
+  fingerprints, `modulesByName`, the `installations` counter, registry arrays by identity and their counters, slot
+  identities and targets, call-site and host call-site targets, `pathValues`, bridges and `GlobalEntry` cells, the
+  switch point's validity, the generator, host variables), compared by identity and value.
 
 **Tests.**
 
-- `ReloadRollbackTest` *(proposal)*: for each phase-2 and phase-3 failure point (a test hook through `RuntimeHooks`
-  that throws at each journal entry in turn, and an initialiser trap), with initialisers without effects: a save before
-  and after gives the same bytes, `VmInvariants` hold, the old code runs; a pre-existing subscription survives, also
-  one whose handler was rebound to a new slot (S6, R2-S2); a snippet evaluated in phase 3, the reload fails, the
-  handle works on the old definitions (R2-S7); one test per documented exception; each SP3 method called from a host
-  function during phase 3 throws.
+- `ReloadRollbackTest` *(proposal)*: for each phase-2 failure point (a `RuntimeHooks` test hook that throws at each
+  `ReloadSwitch` call in turn) and for phase-3 failures (an initialiser trap): the `LinkageSnapshot` before the reload
+  equals the one after the rollback; a save before and after gives the same bytes (initialisers without effects);
+  `VmInvariants` hold; **the old code runs through every handle kind**: an exported call from another module, a
+  `vm.function` handle, a Java proxy, a `GlobalVariable` of a publication, a snippet; a pre-existing subscription
+  survives, also one whose handler was rebound to a new slot (S6, R2-S2); a snippet evaluated in phase 3, the reload
+  fails, the handle works on the old definitions (R2-S7); one test per documented exception; each SP3 method called
+  from a host function during phase 3 throws.
 - `HotReloadTest`: the interim test replaced by `aFailedReloadLeavesTheVmAsItWas`.
 
-**Deliberate break.** Drop the registry counter's journal row; then, separately, skip the second switch-point
-invalidation; report which tests caught each (expected: the pre-existing subscription case; the snippet case).
+**Deliberate break.** One per row group, each reverted after: (1) drop the registry counter's entry (expected: the
+pre-existing subscription case); (2) skip the second switch-point invalidation (expected: the snippet case); (3) drop
+the `pathValues` entry (expected: `LinkageSnapshot`); (4) drop the slot-identity entry (expected: `LinkageSnapshot`
+or the identity case). Report which test caught each.
 
-**Done when** a failure at every journal entry leaves the VM as it was and every documented exception has its test.
+**Done when** a failure at every journal entry leaves the linkage snapshot and the state as they were, the old code
+runs through every handle kind, and every documented exception has its test.
 
-### Step 10 — Reload directives and the round-trip pass (about 2,400 lines)
+### Step 11 — Reload directives (about 1,600 lines)
 
-**Goal.** Script tests can reload, expect reload errors, and every file of the suite is also run with save and
-restore at its section boundaries.
+**Goal.** Script tests can reload and expect reload errors, and the suite covers reload at script level.
 
-**Design:** 16.6 (`// reload:`, `// expect reload error:`, `// setup: no round trip`, the round-trip pass, opt-out
-categories, `reload/`), S14. **Read:** `script/src/test/scripts/README.md`; classes `testsuite/TestScriptParser`,
-`SetupDirectiveParser`, `StandardTestHost`, `ScriptSuiteTest`, `ScriptSuiteCoverageTest`, `TestFixtures`,
-`fixtures/` (the fixture classes and their codecs), step 7's directives.
+**Design:** 16.6 (`// reload:`, `// expect reload error:`, `reload/`), 15 (E0304's script). **Read:**
+`script/src/test/scripts/README.md`; classes `testsuite/TestScriptParser`, `SetupDirectiveParser`, `StandardTestHost`,
+`ScriptSuiteTest`, `ScriptSuiteCoverageTest`; step 7's directives and round-trip check.
 
-**Classes.**
+**Classes.** Directives `// reload: name` (consecutive reload sections form one batch, reloaded with `vm.reload`) and
+`// expect reload error: message` (the runner checks a save before and after gives the same bytes); parser, runner,
+README rows, `TestScriptParserTest`, `StandardTestHostTest`. The round-trip check runs after reload sections too (the
+interim exclusion ends). Directory `reload/`: reloads, evolution through `// reload:` with `// setup: migration`,
+rollback, E0304's reload case, every `Mismatch` description reachable from a script (about 40 scripts).
 
-- Directives `// reload: name` (consecutive reload sections form one batch, reloaded with `vm.reload`) and `// expect
-  reload error: message` (the runner checks a save before and after gives the same bytes), and `// setup: no round
-  trip` with its required reason comment. Parser, runner, README rows, `TestScriptParserTest`, `StandardTestHostTest`.
-- Fixture codecs (by id against the same fixture instances) for the fixture classes held in VM state.
-- The **round-trip pass** in `ScriptSuiteTest`: a second run of every file with save and restore after each module
-  and snippet section and at the end, re-declaring host bindings with the same fixture instances; same outputs and
-  traps, equal final bytes. Opt-outs only for design 16.6's categories, each file with its reason.
-- Directory `reload/`: reloads, evolution through `// reload:`, rollback, E0304's reload case, every `Mismatch`
-  description reachable from a script.
+**Tests.** The directives' tests; the `reload/` scripts; the round-trip check over them.
 
-**Tests.** The directives' parser and runner tests; `reload/` scripts (about 40); the pass itself.
+**Done when** the directives are documented and tested and `reload/` covers each reload behaviour a script can show.
 
-**Budget.** Measure the pass (target share 6 s). If over, first save and restore only at the end for files without
-module state, then at the end only for all files (design 16.6's fallback), recording the measurement and the change as
-an amendment.
-
-**Deliberate break.** Make the pass give the new VM fresh fixture instances; report how many files fail and how
-(expected: fixture state lost, or codec lookups by id failing).
-
-**Done when** every file passes both runs or is opted out with a design 16.6 reason, and the budget holds.
-
-### Step 11 — Benchmarks and the example (about 1,800 lines)
+### Step 12 — Benchmarks and the example (about 1,800 lines)
 
 **Goal.** Save, restore and reload are measured against hand-written Java baselines, and the save-and-resume example
 runs.
 
-**Design:** 17, 16.7, refinement 7. **Read:** `docs/milestones/06-modules-functions-events/benchmarks.md` (the noise
-rule and the report's form); `script-benchmarks/src/main/java/be/imgn/script/benchmarks/` (`EventBenchmark`,
+**Design:** 17, 16.7, R2-m10; refinement 8. **Read:** `docs/milestones/06-modules-functions-events/benchmarks.md`
+(the noise rule and the report's form); `script-benchmarks/src/main/java/be/imgn/script/benchmarks/` (`EventBenchmark`,
 `ModuleBenchmark`, `Scripts`); `script-examples/src/main/java/be/imgn/script/examples/` (one existing example, e.g.
-`events`).
+`events`) and `script-examples/README.md`.
 
-**Classes.** `SaveBenchmark` (`save`, `restoreState` as refinement 7 computes it, `restoreInstall`,
+**Classes.** `SaveBenchmark` (`save`, `restoreState` as refinement 8 computes it, `restoreInstall`,
 `bytesPerElement`, allocation) with its Java baselines; `ReloadBenchmark` (`reload` time and allocation, `endToEnd`);
 reruns of the earlier benchmarks; `docs/milestones/07-serialization-hot-reload/benchmarks.md` with the numbers, the
 thresholds of design 17 and any miss recorded for the implementation review (never tuned to pass). The example
-`be.imgn.script.examples.saves` of design 16.7 with its test.
+`be.imgn.script.examples.saves` of design 16.7 with its test, and its row in `script-examples/README.md`.
 
 **Tests.** The example's test (uninterrupted run equals the saved, restored and continued run; the patched module;
 the reload); the benchmarks' smoke tests if the module has them.
 
 **Done when** the benchmarks run and their report is written, and the example and its test pass.
 
-### Step 12 — Documents and final check (about 3,000 lines of documentation; may make two commits)
+### Step 13 — Documents and final check (about 3,000 lines of documentation; may make two commits)
 
 **Goal.** The language reference and the design chapters describe the code as built; the milestone is checked end to
 end.
 
-**Design:** 22, 20, 21; every amendment of this plan. **Read:** `docs/design/README.md`, `docs/language/README.md`,
-the chapters named below, the Traceability table, "Amendments during implementation".
+**Design:** 22, 20, 21; every amendment of this plan; refinements 1–14. **Read:** `docs/design/README.md`,
+`docs/language/README.md`, the chapters named below, the Traceability table, "Amendments during implementation".
 
 **Documents.**
 
 - Language reference: 02 (what restore and reload run; `let` versus `const`), 06 (6.11: binding of saved function
   values, substitution, `function unavailable` after a reload), 09 (9.9; capacity not part of a value), 10 (10.10:
   opt-in, codecs, Java-typed host variables), 11 (reload of modules, positions), 12 (handlers on reload and restore),
-  15 (`function unavailable` causes); the index.
+  15 (`function unavailable` causes); the index. Every example in the changed chapters is checked by running it as a
+  scratch script test (deleted after).
 - Design: **`05-13-serialization-and-hot-reload.md` rewritten** to describe the code as built (format, decoder,
   matcher, binding, restore, reload, journal); `02-public-api.md` (the API table above); 05-01, 05-02, 05-03, 05-08,
   05-09, 05-12, 05-14, 05-15, 05-17, 06-testing as design 22 lists; the index.
-- `docs/DIAGNOSTICS.md` (E0304's case, if step 8 did not finish it), the suite README (checked complete), the root
-  `README.md` status line (milestone 7 done).
+- `docs/DIAGNOSTICS.md` checked whole (E0304's case); the suite README checked against the tree (every directive,
+  directory and fixture); `script-examples/README.md`; the root `README.md` status line (milestone 7 done).
+- **Code sweep:** no comment or Javadoc still speaks of M7 in the future tense (today `LayoutDescription`,
+  `FunctionIdentity`, `ColumnShape`, `VmCounts` and `ModuleLinks` do); no interim rule or name is left
+  (`FunctionBindingTest`'s interim cases, `aFailedReloadLeavesTheVmUnusableUntilRollbackExists`,
+  `reloadOfGlobalDefinitionsIsRefusedForNow`, the interim `this VM's reload failed` message, a restore-specific message
+  reused for reload).
+- `docs/MILESTONES.md` and CI are left to the main session.
 
 **Final check.** `./mvnw -B clean verify` and javadoc green; every row of the Traceability table has its test; every
 amendment carried into the documents; the build time against the budget, reported with the per-class times.
@@ -755,29 +922,33 @@ amendment carried into the documents; the build time against the budget, reporte
 ## Risks
 
 - **Rollback of reload misses a holder** (a slot left retargeted, a registry entry withdrawn, a snippet handle on
-  released cells). Mitigation: reload's success path (step 8) is built and tested before atomicity; the journal is
-  one class with one entry kind per row of design 11.5's table; `ReloadRollbackTest` fails at every journal entry in
-  turn; the deliberate breaks of step 9. Steps 8, 9.
+  released cells). Mitigation: reload's success path (steps 8, 9) is built and tested before atomicity; every phase-2
+  change goes through `ReloadSwitch`, so the journal has one place to hook; `ReloadRollbackTest` fails at every switch
+  call in turn and compares a `LinkageSnapshot` of every holder, and the old code is called through every handle kind;
+  four deliberate breaks in step 10. Steps 8–10.
 - **Hostile input finds an unchecked count, an untyped reference or a stray exception.** One decoder (6.3), built
-  before any building code; truncation and mutation at every offset, fuzzing with an allocation bound, the hand-written
-  files of 16.5 and both review rounds; the oracle extended to restore in step 5; deliberate breaks in step 3. Steps 3,
-  5.
+  before any building code; every offset through `parse`, a seeded sample through `restore`, fuzzing with an allocation
+  bound, the hand-written files of 16.5 split between `parse` and `restore`; B4 from step 4; deliberate breaks in steps
+  3 and 6. Steps 3, 4, 5.
 - **Binding surprises** (an edit rebinding a value to a neighbour). The sibling assignment in one class with the
   insertion, rank and ambiguity cases; `DEFAULT` refuses ambiguity; the success report. Step 6.
-- **The state schema or deep fingerprints out of step with the runtime** (a stale layout running new code).
-  `ModuleStateSchemaAgreementTest` over the whole suite; the deep-fingerprint cases; the deliberate break of step 1;
+- **The state schema or deep fingerprints out of step with the runtime** (a stale layout running new code). The
+  agreement check over the whole suite; the deep-fingerprint cases; the deliberate break of step 1;
   `HotReloadTest`'s type-safety cases. Steps 1, 8.
-- **Exponential or quadratic work** (nested sums, collisions). Plans per pair with work lists, the probe budget
-  charged per compared unit, the 31-nested-sums and collision tests with time bounds. Steps 2–5.
-- **Build time** beyond the budget. Shares per test, measured by the adding step, sampling before any reduction of
-  kinds. Steps 3, 5, 7, 10.
-- **Large steps** (4, 8 and 3 are the largest). Each has a green cut point: step 4 can stop after types and variables
-  (host variables, codecs and host arrays second); step 8 after replacements without publications; step 3 after the
-  parse-only rules with the hostile harness. A second commit by the same agent, recorded as an amendment.
-- **Golden files regenerated by mistake.** The rule above, in `GoldenSaveTest`'s Javadoc; the generator is opt-in.
-  Steps 7–12.
-- **Codecs not deterministic or idempotent** break D1 and D3 silently. Documented (K2); the fixtures' codecs are tested
-  for byte equality by the round-trip pass. Steps 2, 10.
+- **Restore and reload diverging** (two mechanisms where the brief asks for one). `SchemaEvolutionTest` runs every
+  shared row through both and asserts equal outcomes. Steps 5, 6, 8.
+- **Exponential or quadratic work** (nested sums, collisions). Plans per pair with work lists, `MapStorage`'s own
+  budgeted index builder at parse and at restore, the 31-nested-sums and collision tests with time bounds. Steps 2–5.
+- **Build time** beyond the budget. Shares per test, decided sampling (refinement 11), the round-trip check instead of a
+  second run (refinement 10), measured by the adding step. Steps 1, 3, 5, 7.
+- **Large steps** (4, 3, 5 and 8 are the largest). Each has a green cut point: step 4 after types and variables (host
+  variables, codecs and host arrays second); step 3 after the file rules with the truncation test (fuzz and mutation
+  second); step 5 after `SaveRoundTripTest`, `RestoreTest` and `FunctionBindingTest`; step 8 after replacements
+  without additions. A second commit by the same agent, recorded as an amendment.
+- **Golden files regenerated by mistake.** The generator refuses to overwrite; the rule in `GoldenSaveTest`'s Javadoc.
+  Steps 7–13.
+- **Codecs not deterministic or idempotent** break D1 and D3 silently. Documented (K2); the fixture codecs are tested
+  for byte equality by the round-trip check. Steps 2, 7.
 - **Misnamed classes in this plan.** Names marked *(proposal)* may be replaced by a better or existing class, recorded
   as an amendment. Every step.
 
@@ -789,11 +960,11 @@ amendment carried into the documents; the build time against the budget, reporte
 |----------------|------|------------|
 | 1 Decisions | all | — |
 | 2.1 C1, C2 | 5 | `RestoreTest` (modules from the host; bindings re-declared) |
-| 2.2 Consequences | 5 (restore), 8 (reload), 6 (unavailable values) | `RestoreTest`, `HotReloadTest`, `SaveRoundTripTest` |
+| 2.2 Consequences | 5 (restore), 6 (unavailable values), 8 (reload) | `RestoreTest`, `SaveRoundTripTest`, `HotReloadTest` |
 | 3.1 Inventory | 2 (written), 5 (restored) | `SaveWriterTest`, `SaveRoundTripTest` |
 | 3.2 SP1 | 2 (save), 5 (restore), 8 (reload) | `SaveRefusalTest`, `RestoreTest`, `HotReloadTest` |
-| 3.2 SP2 | 2 | `SaveRefusalTest` |
-| 3.2 SP3 | 2 (save), 5 (restore), 9 (reload) | `SaveRefusalTest`, `RestoreTest`, `ReloadRollbackTest` |
+| 3.2 SP2 | 2 | `SaveRefusalTest` (dirty counts, broken invariant) |
+| 3.2 SP3 | 2 (save), 5 (restore), 10 (reload) | `SaveRefusalTest`, `RestoreTest`, `ReloadRollbackTest` |
 | 4.1 FMT1–FMT3 | 2, 3 | `SaveWriterTest`, `SaveParseTest`, `HostileSaveTest` |
 | 4.2 primitive encodings, empty constants, unavailable values | 2, 3, 5 | `SaveWriterTest`, `SaveRoundTripTest` |
 | 4.3 FMT4, FMT5 | 2 (write), 3 (read), 4 (plans) | `SaveWriterTest`, `SaveDeterminismTest`, `ConversionPlanTest`, `HostileSaveTest` |
@@ -807,49 +978,52 @@ amendment carried into the documents; the build time against the budget, reporte
 | 4.11 FMT9, fingerprints frozen, coroutine room | 2, 3, 7 | `HostileSaveTest` (version, kind 4), `GoldenSaveTest` |
 | 5.1 walk | 2 | `SaveWriterTest`, `SaveDeterminismTest` |
 | 5.2 W1, W2 | 2 | `SaveRefusalTest` |
-| 6.1 V1–V12 | 3 (parse), 4–5 (build) | `HostileSaveTest`, `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest` |
+| 6.1 V1–V12 | 3 (file rules), 5 (engine rules, restore oracle) | `HostileSaveTest`, `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest` |
 | 6.2 V13, V14 | 3, 4 | `InvalidSaveExceptionTest`, `StateMatcherTest` |
-| 6.3 one decoder | 3, 4, 8 | `SaveParseTest`, `HotReloadTest` |
-| 7.1, 7.3 schema, function table, deep fingerprints | 1 | `ModuleStateSchemaTest`, `ModuleStateSchemaAgreementTest`, `DeepLayoutFingerprintTest` |
-| 7.2 B1–B7 | 4–5 (interim), 6 | `FunctionBindingTest`, `SchemaEvolutionTest` |
+| 6.3 one decoder | 3, 4, 8 | `SaveDecoderTest`, `IdentityModeTest` |
+| 7.1, 7.3 schema, function table, deep fingerprints | 1 | `ModuleStateSchemaTest`, the agreement check, `DeepLayoutFingerprintTest` |
+| 7.2 B1–B3, B5–B7 | 4–5 (interim), 6 | `FunctionBindingTest`, `SchemaEvolutionTest` |
+| 7.2 B4 | 4 | `CaptureCheckTest`, `HostileSaveTest` (restore side) |
 | 8.1 K1–K3, host responsibilities | 2, 4 | `CodecRegistrationTest`, `CodecReadTest` |
 | 8.2 K4, K5 | 2, 4 | `CodecRegistrationTest`, `SaveRoundTripTest` |
 | 8.3 K6, K7 | 2 | `SaveWriterTest`, `SaveRoundTripTest` |
-| 8.4 K8 | 2, 5 | `CodecRegistrationTest`, `SaveRoundTripTest` |
+| 8.4 K8 | 2, 5 | `CodecRegistrationTest`, `SaveRoundTripTest`, `SchemaEvolutionTest` |
 | 9.1 X1–X5 | 4 | `StateMatcherTest`, `ConversionPlanTest` |
-| 9.2 outcomes, X6–X8 | 4, 6 (functions), 8 (through reload) | `StateMatcherTest`, `SchemaEvolutionTest` |
-| 9.3, 9.4 modules, variables, renames | 4, 6 | `StateMatcherTest`, `FunctionBindingTest` |
+| 9.2 outcomes, X6–X8 | 4 (detached), 5 (non-function rows through restore), 6 (function rows), 8 (through reload) | `StateMatcherTest`, `SchemaEvolutionTest` |
+| 9.3 modules and variables | 4, 5, 8 | `StateMatcherTest`, `SchemaEvolutionTest` |
+| 9.4 renames | 4, 5 (non-function), 6 (functions), 8 | `StateMatcherTest`, `SchemaEvolutionTest`, `FunctionBindingTest` |
 | 9.5 hook, X9–X11 | 4, 6 | `StateMatcherTest`, `FunctionBindingTest` |
-| 9.6 reports | 4, 6 | `StateMatcherTest`, `FunctionBindingTest` |
+| 9.6 reports | 4, 6, 8 (retired slots) | `StateMatcherTest`, `FunctionBindingTest`, `HotReloadTest` |
 | 10.1–10.3 restore | 5 | `RestoreTest` |
 | 11.1 HR1, HR2 | 8 | `HotReloadTest` |
-| 11.2 model | 8 | `HotReloadTest` |
-| 11.3 HR3–HR5 | 8 | `HotReloadTest`, `SchemaEvolutionTest` |
-| 11.4 round trip | 8 | `HotReloadTest` |
-| 11.5 phases, journal, rollback | 8 (phases), 9 | `ReloadRollbackTest` |
-| 11.6 relation to 5.9 | 8 | `HotReloadTest` (replaced host function refused) |
+| 11.2 model | 8 (cells, slots, handlers, subscriptions), 9 (global definitions) | `HotReloadTest` |
+| 11.3 HR3–HR5 | 8, 9 (publications) | `HotReloadTest`, `SchemaEvolutionTest` |
+| 11.4 round trip | 8 | `HotReloadTest`, `IdentityModeTest` |
+| 11.5 phases, journal, rollback | 8 (phases), 10 | `ReloadRollbackTest` |
+| 11.6 relation to 5.9 | 9 | `HotReloadTest` (replaced host function refused) |
 | 12 D2–D6 | 5, 7 | `SaveRoundTripTest`, `ContinuationTest` |
-| 13 public API, threads, exceptions | 2–6, 8 | every API test; messages word for word |
-| 14 sandbox | 3, 5, 6 | `HostileSaveTest` (no class loaded, typed references, read-only host variables) |
-| 15 diagnostics, traps | 8, 10 | `HotReloadTest`, `reload/` |
+| 13.1 API, 13.3 exceptions | 2–6, 8 | every API test; messages word for word |
+| 13.2 threads | 3, 5, 8 | `SaveParseTest`, `RestoreTest`, `HotReloadTest` |
+| 14 sandbox | 3, 4, 5, 6 | `SaveSandboxTest`, `HostileSaveTest`, `CaptureCheckTest` |
+| 15 diagnostics, traps | 8, 11 | `HotReloadTest`, `reload/` |
 | 16.1 | 5 | `SaveRoundTripTest` |
 | 16.2 | 7 | `ContinuationTest` |
-| 16.3 | 6, 7 | `GoldenSaveTest`, `SchemaEvolutionTest` |
-| 16.4 | 8, 9 | `HotReloadTest`, `ReloadRollbackTest` |
-| 16.5 | 3, 5 | the four hostile classes |
-| 16.6 | 7, 10 | `TestScriptParserTest`, `StandardTestHostTest`, `saves/`, `reload/`, the pass |
-| 16.7 | 11 | the example's test |
-| 17 | 11 | `benchmarks.md` |
-| 19, 20, 21, 22 | 12 | documents |
+| 16.3 | 5 (non-function), 6 (functions), 7 (goldens), 8 (through reload) | `SchemaEvolutionTest`, `GoldenSaveTest` |
+| 16.4 | 8, 9, 10 | `HotReloadTest`, `ReloadRollbackTest` |
+| 16.5 | 3 (parse), 5 (restore) | the four hostile classes |
+| 16.6 | 7 (save directives, round-trip check), 11 (reload directives) | `TestScriptParserTest`, `StandardTestHostTest`, `saves/`, `reload/` |
+| 16.7 | 12 | the example's test |
+| 17 | 12 | `benchmarks.md` |
+| 19, 20, 21, 22 | 13 | documents |
 | 23 risks | Risks above | — |
-| 24 questions | decided; carried into the chapters by step 12 | — |
+| 24 questions | decided; carried into the chapters by step 13 | — |
 
 ### Rule ids
 
 | Rules | Step | Test |
 |-------|------|------|
 | C1, C2 | 5 | `RestoreTest` |
-| SP1, SP2, SP3 | 2, 5, 8, 9 | `SaveRefusalTest`, `RestoreTest`, `ReloadRollbackTest` |
+| SP1, SP2, SP3 | 2, 5, 8, 10 | `SaveRefusalTest`, `RestoreTest`, `ReloadRollbackTest` |
 | FMT1, FMT2, FMT3 | 2, 3 | `SaveWriterTest`, `HostileSaveTest` |
 | FMT4, FMT5 | 2, 3, 4 | `SaveWriterTest`, `ConversionPlanTest`, `HostileSaveTest` (31 nested sums) |
 | FMT6 | 2, 3 | `SaveWriterTest`, `HostileSaveTest` (a type twice) |
@@ -858,25 +1032,30 @@ amendment carried into the documents; the build time against the budget, reporte
 | D1 | 2 | `SaveDeterminismTest` |
 | D2–D6 | 5, 7 | `SaveRoundTripTest`, `ContinuationTest` |
 | W1, W2 | 2 | `SaveRefusalTest` |
-| V1–V8, V10–V12 | 3 (parse), 5 (restore oracle) | `HostileSaveTest`, `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest` |
-| V9 | 3, 4 | `HostileSaveTest` (duplicates, collisions with prefix), `StateMatcherTest` (X7) |
+| V1–V3, V5, V7, V8, V10–V12 | 3 (parse), 5 (restore oracle) | `HostileSaveTest`, `SaveTruncationTest`, `SaveMutationTest`, `SaveFuzzTest` |
+| V4 | 3 (file part), 5 (engine-struct rule) | `HostileSaveTest` |
+| V6 | 3 (no loading), 5 (lookups) | `SaveSandboxTest`, `HostileSaveTest` (unknown codec, `java.lang.Runtime`) |
+| V9 | 3, 4, 5 | `HostileSaveTest` (duplicates, collisions at parse and restore), `StateMatcherTest` (X7) |
 | V13, V14 | 3, 4 | `InvalidSaveExceptionTest`, `StateMatcherTest` |
-| B1–B7 | 6 (4–5 interim) | `FunctionBindingTest`, `SchemaEvolutionTest` |
+| B1–B3, B5–B7 | 6 (4–5 interim) | `FunctionBindingTest`, `SchemaEvolutionTest` |
+| B4 | 4 | `CaptureCheckTest`, `HostileSaveTest` |
 | K1–K8 | 2, 4, 5 | `CodecRegistrationTest`, `CodecReadTest`, `SaveRoundTripTest` |
-| X1–X11 | 4, 6 | `StateMatcherTest`, `ConversionPlanTest`, `FunctionBindingTest` |
-| HR1–HR5 | 8 | `HotReloadTest` |
-| R2-S1, R2-S3, R2-S8, R2-m3 | 2, 3 | `SaveWriterTest`, `HostileSaveTest` |
-| R2-S2 | 8, 9 | `HotReloadTest`, `ReloadRollbackTest` |
+| X1–X11 | 4, 5, 6 | `StateMatcherTest`, `ConversionPlanTest`, `SchemaEvolutionTest`, `FunctionBindingTest` |
+| HR1–HR5 | 8, 9 | `HotReloadTest` |
+| R2-S1, R2-S8, R2-m3 | 2, 3, 5 | `SaveWriterTest`, `HostileSaveTest` |
+| R2-S2 | 8, 10 | `HotReloadTest`, `ReloadRollbackTest` |
+| R2-S3 | 4, 6 | `CaptureCheckTest`, `FunctionBindingTest`, `HostileSaveTest` |
 | R2-S4, R2-S5, R2-m11 | 1, 6 | `ModuleStateSchemaTest`, `FunctionBindingTest` |
 | R2-S6 | 1, 8 | `DeepLayoutFingerprintTest`, `HotReloadTest` |
-| R2-S7 | 9 | `ReloadRollbackTest` |
-| R2-S9 | 4 | `StateMatcherTest`, `HostileSaveTest` |
+| R2-S7 | 9, 10 | `HotReloadTest`, `ReloadRollbackTest` |
+| R2-S9 | 4, 5 | `StateMatcherTest`, `SchemaEvolutionTest`, `HostileSaveTest` |
 | R2-m1, R2-m2, R2-m6 | 5 | `RestoreTest`, `SaveRoundTripTest` |
-| R2-m4 | 2 | `SaveWriterTest` |
+| R2-m4 | 2 | `SaveWriterTest` (events met only in registry lists) |
 | R2-m5 | 4 | `CodecReadTest` |
-| R2-m7, R2-m9 | 4, 5, 8 | `StateMatcherTest`, `RestoreTest`, `HotReloadTest` |
+| R2-m7 | 4, 5 | `StateMatcherTest`, `SchemaEvolutionTest` |
+| R2-m9 | 4, 5, 8 | `CodecReadTest`, `RestoreTest`, `HotReloadTest` |
 | R2-m8 | 7 | `GoldenSaveTest` |
-| R2-m10 | 11 | `ReloadBenchmark` |
+| R2-m10 | 12 | `ReloadBenchmark` |
 | R2-m12 | 2, 3 | `HostileSaveTest` (kind 4 rejected) |
 
 ### The brief's "Serialization" section
@@ -884,22 +1063,22 @@ amendment carried into the documents; the build time against the budget, reporte
 | Sentence of the brief | Step |
 |-----------------------|------|
 | A VM can be saved to and restored from a compact binary format of your own design. | 2, 3, 5 |
-| Do not use JSON or any other text format, and do not use `java.io.Serializable`. | 2 (the writer), 12 (documented) |
+| Do not use JSON or any other text format, and do not use `java.io.Serializable`. | 2 (the writer), 13 (documented) |
 | What is saved: all VM state, module state, handlers, function values, the generator, suspended coroutines. | 2, 5; coroutines reserved (FMT9, M10) |
-| Decide and document how code is handled. | 5 (C1), 12 (05-13) |
+| Decide and document how code is handled. | 5 (C1), 13 (05-13) |
 | Java functions and bindings cannot be saved; the host re-declares them and the loader reconnects by name and type. | 4 (matching), 5 (restore) |
-| Values of declared Java classes need a host-supplied codec registered with the engine. | 2, 4 |
+| Values of declared Java classes need a host-supplied codec registered with the engine. | 2, 4, 7 (fixture codecs) |
 | Saving a value with no codec fails with an error naming the path, never silently drops it. | 2 (W1, W2) |
 | Host-owned data columns stay the host's responsibility unless the host opts in. | 2, 5 (K8) |
-| Schema evolution: added, removed, changed type; defaults, explicit errors or hooks. | 4, 6 |
-| Hot reload is the same problem; one mechanism for both. | 8 (`SchemaEvolutionTest` through both) |
+| Schema evolution: added, removed, changed type; defaults, explicit errors or hooks. | 4, 5, 6 |
+| Hot reload is the same problem; one mechanism for both. | 8 (`SchemaEvolutionTest`: every shared row through restore and reload, same outcomes) |
 | A magic number and a format version in the header, fixed endianness. | 2, 3 |
 | No identity hash codes or hash iteration order; same state, identical bytes. | 2 (D1) |
 | Untrusted input: validate everything, bound every allocation by the remaining input, never instantiate a class named by the file, fail with a clear error. | 3, 5 |
 | Determinism across the boundary. | 5, 7 |
-| Round-trip tests for every kind of value. | 5 |
+| Round-trip tests for every kind of value. | 5, 7 (round-trip check over the suite) |
 | A test that continues after a round trip and compares with an uninterrupted run. | 7 |
 | Committed golden files that pin the format for each version. | 7 |
-| Schema-evolution cases. | 4, 6, 8 |
+| Schema-evolution cases. | 4, 5, 6, 8 |
 | Corrupted or truncated inputs that must fail cleanly. | 3, 5 |
-| (Architecture) hot reload: old script classes unloadable; script state across a reload. | 8, 9 |
+| (Architecture) hot reload: old script classes unloadable; script state across a reload. | 8, 9, 10 |

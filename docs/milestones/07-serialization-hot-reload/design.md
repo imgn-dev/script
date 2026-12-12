@@ -1201,6 +1201,8 @@ length checks. Measured under M6's noise rule (three forks, 5 + 5 iterations, `-
   restore, not in place (11.6); a failed restore leaves the VM unusable (10.3).
 - **Binding** (B2) assigns sibling lambdas together, by fingerprint first, with the whole function type, and accepts
   only unique substitutions by default, refining design 5.12's per-value rule.
+- **Trap text** (plan review round 1, m1): `function unavailable` keeps its fixed description, without the function
+  and reason section 15 puts in it; restore's and reload's report lists every slot a layout change retired instead.
 
 ## 21. Traceability to the brief
 
