@@ -43,7 +43,8 @@ import org.jspecify.annotations.Nullable;
 ///    redefinition switch point if it retires any (R2-S7), refresh and retarget the kept ones, put the new
 ///    records in the table, link the round trip's slots, retarget the kept script and host call sites and slots
 ///    and retire the others, take the old declared handlers out of the registries, write every module's cells
-///    and the writable host variables from the round trip, set each kept subscription's handler, then recount.
+///    from the round trip, set each kept subscription's handler, then recount. The writable host variables keep
+///    their values: they hold no counted object, so the round trip's values are equal to them (design 11.4).
 /// 3. **Initialise**, module by module in batch order: register it as a dependant, run its new variables'
 ///    initialisers, or an addition's whole initialiser, register its declared handlers at its position, then
 ///    define its new paths and make its first replacements, and its new interface joins the definitions, as an
@@ -579,11 +580,6 @@ final class ReloadInstaller {
                         .forEach(cellName -> cells.add(module.links().cell(cellName)));
                 reloadSwitch.write(cells, value.scalars());
             }
-        }
-        for (var value : state.hostVariables()) {
-            var entry = runtime.globals().variable(value.path());
-            reloadSwitch.write(
-                    entry.scalarCells().isEmpty() ? List.of(entry.cell()) : entry.scalarCells(), value.scalars());
         }
         for (var subscription : state.keptSubscriptions()) {
             reloadSwitch.setHandler(subscription.subscription(), subscription.handler());

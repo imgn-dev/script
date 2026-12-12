@@ -114,7 +114,7 @@ final class ModuleLinks {
 
     /// Returns the target of the slot of `request`, the module's own function or lambda constant: a function's
     /// method with the `FunctionValue` parameter dropped, through its script call site if it is exported, so
-    /// that M7 retargets one place; or a lambda's method as it is.
+    /// that a reload retargets one place; or a lambda's method as it is.
     SlotTarget targetOf(LinkageRequest request) {
         return switch (request) {
             case LinkageRequest.FunctionConstant function ->

@@ -124,10 +124,10 @@ class ScriptSuiteCoverageTest {
         }
     }
 
-    /// Every kind of [Mismatch] has a script that shows its description (`// expect: migration: ...`) in a batch of
-    /// every route it can occur on (milestone 7 plan, step 11): a restore of changed code meets them all, a reload
-    /// all but those of [#RESTORE_ONLY]. A kind added later fails here until a script shows it. Each description
-    /// a script expects is of exactly one kind, so that no kind is counted for another's text.
+    /// Every kind of [Mismatch] has a script that shows its description (`// expect: migration: ...`) in a
+    /// batch of every route it can occur on (milestone 7 design 16.6): a restore of changed code meets them
+    /// all, a reload all but those of [#RESTORE_ONLY]. A kind added later fails here until a script shows it.
+    /// Each description a script expects is of exactly one kind, so that no kind is counted for another's text.
     @Test
     void everyKindOfMismatchHasAScriptOnEveryRouteItOccursOn() {
         var patterns = mismatchPatterns();

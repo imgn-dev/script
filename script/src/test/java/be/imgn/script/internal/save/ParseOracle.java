@@ -8,7 +8,7 @@ import be.imgn.script.SavedVm;
 import be.imgn.script.internal.runtime.support.ProbeBudget;
 import org.jspecify.annotations.Nullable;
 
-/// The oracle of the hostile-input tests for `parse` (milestone 7 design 16.5, plan interim rules): parsing any
+/// The oracle of the hostile-input tests for `parse` (milestone 7 design 16.5, plan refinement 4): parsing any
 /// bytes either succeeds or throws [InvalidSaveException], nothing else, and allocates at most 64 bytes per byte of
 /// input plus a constant, measured on the parsing thread. Any other throwable escapes to the test, which fails.
 final class ParseOracle {

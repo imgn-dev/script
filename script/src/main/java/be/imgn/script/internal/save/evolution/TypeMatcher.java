@@ -507,6 +507,16 @@ final class TypeMatcher {
         return CompilingModule.nameOutsideEveryModule(type);
     }
 
+    /// Returns `name`, a type name or a binary class name, after its indefinite article, chosen by how the name
+    /// is read aloud: `an` before a vowel and before `f` and a digit (`an i32`, `an f32`, `an Item`), `a`
+    /// otherwise, a leading `u` included (`a u8`, `a string`, `a java.lang.String`).
+    static String withArticle(String name) {
+        var first = Character.toLowerCase(name.charAt(0));
+        var readAsVowel =
+                "aeio".indexOf(first) >= 0 || (first == 'f' && name.length() > 1 && Character.isDigit(name.charAt(1)));
+        return (readAsVowel ? "an " : "a ").concat(name);
+    }
+
     SavedSchema schema() {
         return schema;
     }

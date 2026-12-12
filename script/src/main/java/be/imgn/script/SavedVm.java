@@ -14,6 +14,10 @@ import java.util.List;
 /// parsing loads no class named by the file and runs no code. What depends on the restoring engine and on the
 /// current code is checked when the save is restored.
 ///
+/// Parsing checks what safety needs, not that the file is exactly what [Vm#save()] writes: it accepts a file
+/// whose order or encodings differ from the writer's, such as a longer varint or a string written twice. That
+/// the same state saves to the same bytes is a property of the writer alone.
+///
 /// A `SavedVm` is immutable and thread-safe: it keeps its own copy of the bytes. [#parse(byte[])] may run on any
 /// thread, concurrently with the VM that wrote the save.
 ///

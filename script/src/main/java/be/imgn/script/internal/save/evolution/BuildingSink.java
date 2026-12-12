@@ -677,7 +677,8 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
         if (value == null || javaClass == null || javaClass.isInstance(value)) {
             return value;
         }
-        var reason = "a " + value.getClass().getName() + " is not a " + javaClass.getName();
+        var reason = TypeMatcher.withArticle(value.getClass().getName()) + " is not "
+                + TypeMatcher.withArticle(javaClass.getName());
         return rejected(frame, index, leaf.current(), reason, value);
     }
 
@@ -696,7 +697,8 @@ final class BuildingSink extends SequenceFrames<BuildingSink.Build> implements S
                     frame,
                     index,
                     converted.current(),
-                    "the converter returned a value that is not a " + TypeMatcher.currentName(converted.current()),
+                    "the converter returned a value that is not "
+                            + TypeMatcher.withArticle(TypeMatcher.currentName(converted.current())),
                     result[0]);
         } else {
             converted0 = result[0];

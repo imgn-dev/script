@@ -195,7 +195,7 @@ public final class VmInvariants {
         checkAfterReload(vm, new Slots(List.of()));
     }
 
-    /// Checks `vm` after a reload (milestone 7 plan step 8): what [#check(Vm)] checks; each module's state
+    /// Checks `vm` after a reload (milestone 7 design 11.2): what [#check(Vm)] checks; each module's state
     /// schema against its installation ([StateSchemaAgreement]); that every live script and host call site of a
     /// module targets a method of its current module class, or traps; and that every live slot of a module,
     /// among `before`, those of its current installation and those of the values the VM's roots reach, has an

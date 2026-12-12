@@ -1431,7 +1431,7 @@ class SchemaEvolutionTest {
                 variables,
                 _ -> Resolution.convert(_ -> "five"),
                 "m: var hp = 0.5;",
-                "the value at 'm.hp' was rejected: the converter returned a value that is not a f32"
+                "the value at 'm.hp' was rejected: the converter returned a value that is not an f32"
                         + " (not accepted: convert(…) is no answer to it)");
         assertUnresolved(
                 variables,

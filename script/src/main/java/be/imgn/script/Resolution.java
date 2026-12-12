@@ -142,6 +142,10 @@ public final class Resolution {
         return answer;
     }
 
+    /// Returns a description of this resolution, such as `Resolution.rename("health")`.
+    ///
+    /// @return a description of this resolution
+    /// @since 0.1.0
     @Override
     public String toString() {
         return "Resolution." + answer.text();

@@ -5,10 +5,10 @@ import java.util.Collections;
 import org.jspecify.annotations.Nullable;
 
 /// The identity of a function a value can denote (milestone 6 design 1.6): what the VM keys its function slots
-/// by, and what M7 binds saved values with. A named function is its module and name, a declared handler its
-/// module and `on` with the event's path and its ordinal, a lambda its module, its enclosing function's
-/// identity, its ordinal among the lambdas written directly in that body and its fingerprint, and a value taken
-/// through a global path the path.
+/// by, and what a restore or a reload binds saved values with (milestone 7 design 7.2). A named function is its
+/// module and name, a declared handler its module and `on` with the event's path and its ordinal, a lambda its
+/// module, its enclosing function's identity, its ordinal among the lambdas written directly in that body and
+/// its fingerprint, and a value taken through a global path the path.
 ///
 /// @param module the module that defines the function; for a global path, `global`
 /// @param kind what kind of function it is

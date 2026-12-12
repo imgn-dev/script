@@ -17,7 +17,7 @@ export global fn report() -> string {
 // expect restore error: the save does not match the current code (3 unresolved):
 // expect: migration: the value at 'book.cells' was rejected: two of its keys are equal once converted
 // expect: migration: the value at 'book.price' was rejected: the converter threw java.lang.IllegalStateException: the test's converter refuses every value
-// expect: migration: the value at 'book.ratio' was rejected: the converter returned a value that is not a f32
+// expect: migration: the value at 'book.ratio' was rejected: the converter returned a value that is not an f32
 export struct Key { row: i32 }
 export var price = "free";
 export var ratio = 0.5;
@@ -36,7 +36,7 @@ report() // expect: 4 3
 // expect: migration: 'book.Key' has no field 'col' in the current code
 // expect: migration: the value at 'book.cells' was rejected: two of its keys are equal once converted
 // expect: migration: the value at 'book.price' was rejected: the converter threw java.lang.IllegalStateException: the test's converter refuses every value
-// expect: migration: the value at 'book.ratio' was rejected: the converter returned a value that is not a f32
+// expect: migration: the value at 'book.ratio' was rejected: the converter returned a value that is not an f32
 export struct Key { row: i32 }
 export var price = "free";
 export var ratio = 0.5;

@@ -22,12 +22,13 @@ import org.jspecify.annotations.Nullable;
 /// the walk does not descend into it.
 ///
 /// [#count(List)] only counts, writing nothing: the test oracle (`VmInvariants`) compares it with the counters.
-/// [#recount(List)] applies it, as the host entries do when an `Error` left the counts too high, and as M7's
-/// loader will: each reachable mortal storage's `holders` becomes the references found, its `pins` the
-/// permanent pins of its roots (1 for a host array's storage, 0 for any other), its `lends` 0, and its entries
-/// beyond its published ones neutral; each reachable mortal function value's `holders` becomes the references
-/// found; immortal objects are left as they are (R7, F3). Only the published, live entries of a storage are
-/// references: an element or a map entry written but not yet published is not one, nor is a removed map entry.
+/// [#recount(List)] applies it, as the host entries do when an `Error` left the counts too high, and as a
+/// restore and a reload do once they attached the state: each reachable mortal storage's `holders` becomes the
+/// references found, its `pins` the permanent pins of its roots (1 for a host array's storage, 0 for any
+/// other), its `lends` 0, and its entries beyond its published ones neutral; each reachable mortal function
+/// value's `holders` becomes the references found; immortal objects are left as they are (R7, F3). Only the
+/// published, live entries of a storage are references: an element or a map entry written but not yet published
+/// is not one, nor is a removed map entry.
 ///
 /// Runtime code, not on the allowlist: generated code never calls it.
 public final class VmCounts {

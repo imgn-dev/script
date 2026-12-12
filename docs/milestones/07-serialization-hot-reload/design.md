@@ -869,8 +869,8 @@ Before anything changes (phase 1 of 11.5):
 Every reload carries the VM's script state through the format (S16b): the writer of section 5 encodes every root,
 with Java objects passed **by identity** instead of through codecs, and the decoder of 6.3 builds the new graph against
 the new code through the matcher. Subscriptions pass by identity too (11.2). Every counted object is rebuilt, sharing
-preserved (storage identity is not observable); counts come from the recount; the writable host variables take the
-round trip's values, equal to their current ones (a script-value type holds no counted object: plan amendment 80), and
+preserved (storage identity is not observable); counts come from the recount; the writable host variables keep their
+values, which the round trip's would equal (a script-value type holds no counted object: plan amendments 80, 115), and
 the generator and host arrays are not touched. The cost, a save and a restore of the state on every reload, holding
 the old graph, the bytes and the new graph at once (about twice the state's memory), is reported in time and
 allocation (17, R2-m10); a **code-only** path is left to M9's performance pass (19).

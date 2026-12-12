@@ -40,10 +40,15 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public ModuleMissing {
             requireNonNull(module, "module");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "module '" + module + "' is not in the current code";
@@ -62,12 +67,17 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public VariableMissing {
             requireNonNull(module, "module");
             requireNonNull(variable, "variable");
             requireNonNull(type, "type");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "module '" + module + "': variable '" + variable + "' of type '" + type
@@ -89,6 +99,7 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public VariableTypeChanged {
             requireNonNull(module, "module");
             requireNonNull(variable, "variable");
@@ -96,6 +107,10 @@ public sealed interface Mismatch {
             requireNonNull(currentType, "currentType");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "module '" + module + "': variable '" + variable + "' was of type '" + savedType
@@ -116,12 +131,17 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public HostVariableMissing {
             requireNonNull(path, "path");
             requireNonNull(type, "type");
             requireNonNull(reason, "reason");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "host variable '" + path + "' of type '" + type + "' " + reason;
@@ -140,12 +160,17 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public HostVariableTypeChanged {
             requireNonNull(path, "path");
             requireNonNull(savedType, "savedType");
             requireNonNull(currentType, "currentType");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "host variable '" + path + "' was of type '" + savedType + "' and is now of type '" + currentType
@@ -167,10 +192,15 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public TypeMissing {
             requireNonNull(type, "type");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "type '" + type + "' is not in the current code";
@@ -187,11 +217,16 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public FieldMissing {
             requireNonNull(type, "type");
             requireNonNull(field, "field");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "'" + type + "' has no field '" + field + "' in the current code";
@@ -210,12 +245,17 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public FieldAdded {
             requireNonNull(type, "type");
             requireNonNull(field, "field");
             requireNonNull(fieldType, "fieldType");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "'" + type + "' has a new field '" + field + "' of type '" + fieldType + "' without a default";
@@ -236,6 +276,7 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public FieldTypeChanged {
             requireNonNull(type, "type");
             requireNonNull(field, "field");
@@ -243,6 +284,10 @@ public sealed interface Mismatch {
             requireNonNull(currentType, "currentType");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "field '" + type + "." + field + "' was of type '" + savedType + "' and is now of type '"
@@ -260,11 +305,16 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public VariantMissing {
             requireNonNull(type, "type");
             requireNonNull(variant, "variant");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "'" + type + "' has no variant '" + variant + "' in the current code";
@@ -290,6 +340,7 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public FunctionMissing {
             requireNonNull(function, "function");
             requireNonNull(functionType, "functionType");
@@ -297,6 +348,10 @@ public sealed interface Mismatch {
             requireNonNull(path, "path");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "function '" + function + "' of type '" + functionType + "' " + reason + ", held at '" + path + "'";
@@ -316,11 +371,16 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public LambdaSubstituted {
             requireNonNull(saved, "saved");
             requireNonNull(current, "current");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             var text = "lambda '" + saved + "' is bound to the edited lambda '" + current + "'";
@@ -339,11 +399,16 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public EventMissing {
             requireNonNull(path, "path");
             requireNonNull(reason, "reason");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "event '" + path + "' " + reason;
@@ -361,11 +426,16 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public CodecMissing {
             requireNonNull(codec, "codec");
             requireNonNull(path, "path");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "no codec named '" + codec + "' for the value at '" + path + "'";
@@ -384,12 +454,17 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public EnumConstantMissing {
             requireNonNull(enumClass, "enumClass");
             requireNonNull(constant, "constant");
             requireNonNull(path, "path");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "enum '" + enumClass + "' has no constant '" + constant + "' (value at '" + path + "')";
@@ -411,11 +486,16 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if `path` or `reason` is `null`
+        /// @since 0.1.0
         public ValueRejected {
             requireNonNull(path, "path");
             requireNonNull(reason, "reason");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "the value at '" + path + "' was rejected: " + reason;
@@ -433,11 +513,16 @@ public sealed interface Mismatch {
         /// Creates the mismatch.
         ///
         /// @throws NullPointerException if an argument is `null`
+        /// @since 0.1.0
         public HostArrayMismatch {
             requireNonNull(hostArray, "hostArray");
             requireNonNull(reason, "reason");
         }
 
+        /// Returns the description of this mismatch, as a failure reports it.
+        ///
+        /// @return the description
+        /// @since 0.1.0
         @Override
         public String description() {
             return "host array '" + hostArray + "': " + reason;

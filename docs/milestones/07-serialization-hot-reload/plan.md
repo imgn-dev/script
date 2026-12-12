@@ -987,8 +987,8 @@ end.
 - **Code sweep:** no comment or Javadoc still speaks of M7 in the future tense (today `LayoutDescription`,
   `FunctionIdentity`, `ColumnShape`, `VmCounts` and `ModuleLinks` do); no interim rule or name is left
   (`FunctionBindingTest`'s interim cases, `aFailedReloadLeavesTheVmUnusableUntilRollbackExists`,
-  `reloadOfGlobalDefinitionsIsRefusedForNow`, the interim `this VM's reload failed` message, a restore-specific message
-  reused for reload).
+  `reloadOfGlobalDefinitionsIsRefusedForNow`, a restore-specific message reused for reload); the message `this VM's
+  reload failed; create a new VM` stays, for a reload whose rollback failed (amendments 96, 114).
 - `docs/MILESTONES.md` and CI are left to the main session.
 
 **Final check.** `./mvnw -B clean verify` and javadoc green; every row of the Traceability table has its test; every
@@ -2212,3 +2212,51 @@ amendment carried into the documents; the build time against the budget, reporte
      100 s ceiling. Design 17 expected the earlier benchmarks unchanged because "M7 changes no generated code or hot
      runtime path"; the host entry is such a path, and the checks of refinement 7 and R2-m1 on it are measurable
      (amendment 111). The design's line now says so.
+
+### Step 13
+
+114. **The failed-rollback message stays.** Step 13's list of interim names included `this VM's reload failed;
+     create a new VM`; since step 10 it is the message of a reload whose rollback failed (amendment 96), so it stays,
+     and the step's text says so. No interim test name, refusal or rule is left in main or test code; four test
+     comments that cited plan steps (`HotReloadTest`, `VmInvariants`, `ScriptSuiteCoverageTest`, `ParseOracle`) cite
+     the design instead.
+115. **Articles in rejection reasons** (a wording bug of step 4). `ValueRejected` reasons put `a` before every name:
+     `the converter returned a value that is not a f32`. `TypeMatcher.withArticle` now chooses `an` before a vowel
+     and before `f` and a digit (`an i32`, `an f32`, `an Item`), `a` otherwise (`a u8`, `a string`, `a bool`), and
+     the three reasons that name a type or class use it: a converter's wrong result (`BuildingSink.convert`), a Java
+     value of another class (`checkedJava`) and a codec's result of another class (`JavaValues`). Test first:
+     `StateMatcherTest.theRejectionOfAConverterNamesTheCurrentTypeWithItsArticle` (`an i32`, `a string`, `a bool`)
+     failed with `not a i32`; `TypeNameArticleTest` pins the rule. The four places that pinned `not a f32` (two
+     `valueRejected.script` files, `StateMatcherTest`, `SchemaEvolutionTest`) changed on purpose to `not an f32`.
+     The reasons of class names keep their text where it was right (`a be.imgn…Counter is not a be.imgn…Lever`).
+116. **The write of the writable host variables in a reload's phase 2 is removed** (design 11.4 updated). A
+     deliberate break (the write skipped) failed only `ReloadRollbackTest.aFailureAfterAnyChangeOfTheSwitch…`, by
+     its count of the switch's changes (49, then 48), which pins the scenario's coverage, not a behaviour: every
+     other test of the reload classes and the suite passed. Nothing can observe it: a host variable of a
+     script-value type holds scalars and strings, no counted object, so the round trip's values equal its current
+     ones (amendment 80); a Java-typed one is a binding, which the round trip leaves alone. The journal still records
+     the writable host variables at the start of phase 2, for phase 3's writes, which the exhaustive test and the
+     failed registration test check (amendment 99). The switch makes 48 changes in that scenario now. One
+     difference a host could see: a host variable holding a NaN of a non-canonical payload kept it across a reload
+     only now; scripts cannot tell NaNs apart (design 5.14).
+117. **The rollback's recount stays, and no test can observe it.** Removing it (`ReloadJournal.rollBack`) fails
+     nothing, as amendment 99 found. A test was written to observe it: a lambda Java took before the reload, of a
+     slot the reload keeps, called in phase 3 from a host function, storing the list it captured into a module
+     variable, then a fault injected at the switch's last change, which leaves no count dirty. It passed without
+     the recount too, and the reason is general: the round trip rebuilds every mortal object the roots reach, the
+     switch's recount reaches only the new graph and immortal objects, and phase 3's code reaches no mortal object
+     of the old state, since what Java holds is a frozen copy whose counted captures are frozen too (immortal), and
+     `vm.function` handles, snippets and `GlobalVariable` handles reach the new cells. So the old state's counts
+     are exact when the journal is undone. The test was not kept; the recount is the design's "release the new
+     cells" (11.5), which a comment in `rollBack` explains, and it keeps the counts exact whatever a later change
+     lets phase 3's code reach.
+118. **Javadoc of known limits** (the public API). `Vm.save`: capacities and removed map entries are not state, and
+     equal bytes are a property of the writer; `SavedVm`: `parse` accepts what the writer would not write;
+     `Vm.installReload`: a function value Java holds follows its function by exact identity only (amendment 66),
+     the rollback withdraws (does not cancel) the subscriptions the new code made and does not take back what it
+     gave Java, and one batch cannot hold a function's publisher and its replacer (amendment 104); the class
+     comment of `Vm` names reload and its rollback; `Migration`: it serves reloads too, and an event rename is not
+     followed by declared handlers (amendments 47, 88). The compact constructors and `description()` methods of the
+     seventeen `Mismatch` records and `Resolution.toString()` gained Javadoc with `@since`, as the earlier public
+     records have. The comments that spoke of M7 in the future tense (`LayoutDescription`, `FunctionIdentity`,
+     `ColumnShape`, `VmCounts`, `ModuleLinks`) describe the code as it is.

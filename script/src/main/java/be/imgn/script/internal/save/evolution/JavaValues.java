@@ -117,8 +117,9 @@ final class JavaValues {
             return "the codec returned null";
         }
         if (!codec.type().isInstance(value)) {
-            return "the codec returned a " + value.getClass().getName() + ", not a "
-                    + codec.type().getName();
+            return "the codec returned "
+                    + TypeMatcher.withArticle(value.getClass().getName()) + ", not "
+                    + TypeMatcher.withArticle(codec.type().getName());
         }
         return null;
     }

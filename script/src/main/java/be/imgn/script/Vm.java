@@ -60,15 +60,16 @@ import org.jspecify.annotations.Nullable;
 /// VM's thread through the host's own means.
 ///
 /// **Saves and restores.** [#save()] writes the VM's state; [#restore(SavedVm, List, Migration)] puts it into a
-/// new VM with the modules the host compiled for it. `let` and `var` module variables are state: a restore keeps
-/// their saved values and does not run their initialisers again, while `const` declarations are code, and show
-/// the restoring code's values. Effects that must happen on every load belong in an exported function the host
-/// calls after the restore. Host variables of Java types are never restored: the host binds them. While a save
-/// runs, and while a restore matches the save to the code, every method of the VM and of its handles throws an
-/// [IllegalStateException]; while a restore runs the new initialisers, the methods that change the VM's modules or
-/// definitions do. A restore that fails once it began changing the VM leaves it unusable: every later call of a
-/// method of the VM or of its handles, those obtained before the restore included, throws an
-/// [IllegalStateException].
+/// new VM with the modules the host compiled for it. `let` and `var` module variables are state: a restore
+/// keeps their saved values and does not run their initialisers again, while `const` declarations are code, and
+/// show the restoring code's values. Effects that must happen on every load belong in an exported function the
+/// host calls after the restore. Host variables of Java types are never restored: the host binds them. While a
+/// save runs, and while a restore matches the save to the code, every method of the VM and of its handles
+/// throws an [IllegalStateException]; while a restore runs the new initialisers, the methods that change the
+/// VM's modules or definitions do. A restore that fails once it began changing the VM leaves it unusable: every
+/// later call of a method of the VM or of its handles, those obtained before the restore included, throws an
+/// [IllegalStateException]. [#reload(List, Migration)] replaces modules of a live VM and keeps its state,
+/// through the same matching; a reload that fails is rolled back, and the VM stays usable.
 ///
 /// @since 0.1.0
 public final class Vm {
@@ -728,13 +729,16 @@ public final class Vm {
     /// codecs ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names
     /// and the types and identities of their functions are, so that the state can be matched to the code it is
     /// restored with. `let` and `var` module variables are state; their initialisers do not run again on a
-    /// restore. Host variables of Java types are the host's: a save records their paths and types only.
+    /// restore. Host variables of Java types are the host's: a save records their paths and types only. A
+    /// collection's capacity and a map's removed entries are not state, since no script can observe them: a
+    /// restored collection's capacity is its length.
     ///
-    /// The same state always saves to the same bytes, provided the codecs are deterministic. A VM is saved only
-    /// between calls into it: never from a host function, a callback, an event handler's trap listener or a
-    /// codec. While it saves, every method of the VM and of its handles ([GlobalVariable], [HostArray],
-    /// [VmRandom], entry points, snippet handles) throws an [IllegalStateException], so a codec cannot call it.
-    /// Saving changes nothing in the VM.
+    /// The same state always saves to the same bytes, provided the codecs are deterministic. That is a property
+    /// of the writer: [SavedVm#parse(byte[])] also accepts a file whose encodings differ from the writer's. A
+    /// VM is saved only between calls into it: never from a host function, a callback, an event handler's trap
+    /// listener or a codec. While it saves, every method of the VM and of its handles ([GlobalVariable],
+    /// [HostArray], [VmRandom], entry points, snippet handles) throws an [IllegalStateException], so a codec
+    /// cannot call it. Saving changes nothing in the VM.
     ///
     /// @return the save, a new array
     /// @throws IllegalStateException if a call into the VM is running or the VM is being saved; if VM state
@@ -875,15 +879,17 @@ public final class Vm {
     /// names installed in this VM, or additions.
     ///
     /// The state of every module goes through a save and a restore in memory, against the modules as they will
-    /// be: a value whose type changed is converted as a [restore][#restore(SavedVm, List, Migration)] converts it,
-    /// asking `migration` about each mismatch, with the same outcome; Java objects and event subscriptions stay
-    /// the same objects. A replaced module keeps its position, so its event handlers keep their place among the
-    /// other modules'; additions come after the installed modules. What a replaced module's old version handed
-    /// out stays valid as long as its meaning did not change, decided by the layouts of the types it reaches,
-    /// never by their names: a variable keeps its cells, an exported function its call sites, those of handles
-    /// from [#function(String, String, Class)] included, and a function value Java holds runs the new version of
-    /// its function. Otherwise calls through them trap with `function unavailable`; such a function value is
-    /// listed in the result.
+    /// be: a value whose type changed is converted as a [restore][#restore(SavedVm, List, Migration)] converts
+    /// it, asking `migration` about each mismatch, with the same outcome; Java objects and event subscriptions
+    /// stay the same objects. A replaced module keeps its position, so its event handlers keep their place
+    /// among the other modules'; additions come after the installed modules. What a replaced module's old
+    /// version handed out stays valid as long as its meaning did not change, decided by the layouts of the
+    /// types it reaches, never by their names: a variable keeps its cells, an exported function its call sites,
+    /// those of handles from [#function(String, String, Class)] included, and a function value Java holds runs
+    /// the new version of its function. Otherwise calls through them trap with `function unavailable`; such a
+    /// function value is listed in the result. A function value Java holds follows its function by its exact
+    /// identity only: one of a lambda whose body changed, or of a function the migration renamed or rebound,
+    /// traps, even where the state's values of it are bound to the edited lambda or to the other function.
     ///
     /// Then, module by module in the list's order, a replaced module's new variables, and those a resolution
     /// reset, run their initialisers in declaration order, and an addition runs its top-level statements; then
@@ -891,18 +897,19 @@ public final class Vm {
     ///
     /// Every check runs, and every mismatch is collected, before anything changes: if one fails, this VM can be
     /// used as before. While the state is matched, the migration runs, and every method of this VM throws an
-    /// [IllegalStateException]. Once the reload began changing the VM, until it returns, a method that changes this
-    /// VM's modules or definitions throws an [IllegalStateException], whatever calls it: an initialiser's host
-    /// function included. If an initialiser traps, or anything else fails, an [Error] included, the reload is
-    /// rolled back: this VM is as it was before, its modules, definitions, state, subscriptions, random generator
-    /// and host variables, and every handle taken before runs the old code. What the new code handed out
-    /// meanwhile, a handle to a new function or a new function value Java holds, traps with `function
-    /// unavailable`; a [GlobalVariable] of a new definition refuses every use; and the subscriptions it made are
-    /// cancelled. The rollback does not undo what the new code did outside this VM's state: what it printed, what
-    /// the host functions it called did, the Java objects it changed, the elements it wrote into host arrays, the
-    /// subscriptions that existed before and that it cancelled through their handles, and what the handlers its
-    /// events ran did outside this VM. Only if the rollback itself fails is this VM unusable, every later call of
-    /// a method of it or of its handles then throwing an [IllegalStateException].
+    /// [IllegalStateException]. Once the reload began changing the VM, until it returns, a method that changes
+    /// this VM's modules or definitions throws an [IllegalStateException], whatever calls it: an initialiser's
+    /// host function included. If an initialiser traps, or anything else fails, an [Error] included, the reload
+    /// is rolled back: this VM is as it was before, its modules, definitions, state, subscriptions, random
+    /// generator and host variables, and every handle taken before runs the old code. What the new code handed
+    /// out meanwhile, a handle to a new function or a new function value Java holds, traps with `function
+    /// unavailable`; a [GlobalVariable] of a new definition refuses every use; and the subscriptions it made
+    /// are withdrawn from their events. The rollback does not undo what the new code did outside this VM's
+    /// state: what it printed, what the host functions it called did, the objects it gave Java and the Java
+    /// objects it changed, the elements it wrote into host arrays, the subscriptions that existed before and
+    /// that it cancelled through their handles, and what the handlers its events ran did outside this VM. Only
+    /// if the rollback itself fails is this VM unusable, every later call of a method of it or of its handles
+    /// then throwing an [IllegalStateException].
     ///
     /// A global definition a replaced module published and its new version publishes again, with a signature that
     /// reaches the same layouts, is kept: handles from [#variable(String)], snippet handles and the values of
@@ -912,6 +919,10 @@ public final class Vm {
     /// version, since the function it replaced is gone; a function another module replaced cannot change. The
     /// batch's new definitions, and the functions it replaces for the first time with this VM's permission, are
     /// defined once their module's initialiser ran, as [#install(CompiledModule)] does.
+    ///
+    /// One batch cannot hold both a module that publishes a function and a module that replaces it: each fails
+    /// to compile (E0306), as in one [#loadAll(List)]; so no reload changes the signature of a function a
+    /// module replaced.
     ///
     /// @param modules the modules, as [Engine#compileReload(List, VmDefinitions)] returns them
     /// @param migration how to resolve each mismatch

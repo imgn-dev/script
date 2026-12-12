@@ -194,10 +194,10 @@ class StateMatcherTest {
                 "m: var hp = 5;",
                 wrongValue,
                 "m: var hp = 0.5;",
-                "the value at 'm.hp' was rejected: the converter returned a value that is not a f32");
+                "the value at 'm.hp' was rejected: the converter returned a value that is not an f32");
         assertThat(wrongValue.asked.getLast())
-                .isEqualTo(
-                        new Mismatch.ValueRejected("m.hp", "the converter returned a value that is not a f32", "text"));
+                .isEqualTo(new Mismatch.ValueRejected(
+                        "m.hp", "the converter returned a value that is not an f32", "text"));
 
         assertFails(
                 "m: var hp = 5;",
@@ -208,6 +208,29 @@ class StateMatcherTest {
                         : Resolution.fail(),
                 "m: var hp = 0.5;",
                 "the value at 'm.hp' was rejected: the converter threw java.lang.IllegalStateException: boom");
+    }
+
+    @Test
+    void theRejectionOfAConverterNamesTheCurrentTypeWithItsArticle() {
+        Migration returnsAList = mismatch -> mismatch instanceof Mismatch.VariableTypeChanged
+                ? Resolution.convert(_ -> List.of())
+                : Resolution.fail();
+
+        assertFails(
+                "m: var hp = 0.5;",
+                returnsAList,
+                "m: var hp = 5;",
+                "the value at 'm.hp' was rejected: the converter returned a value that is not an i32");
+        assertFails(
+                "m: var hp = 5;",
+                returnsAList,
+                "m: var hp = \"five\";",
+                "the value at 'm.hp' was rejected: the converter returned a value that is not a string");
+        assertFails(
+                "m: var hp = 5;",
+                returnsAList,
+                "m: var hp = true;",
+                "the value at 'm.hp' was rejected: the converter returned a value that is not a bool");
     }
 
     @Test

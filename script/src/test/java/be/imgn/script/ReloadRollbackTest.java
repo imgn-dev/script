@@ -144,7 +144,7 @@ class ReloadRollbackTest {
     @Test
     void aFailureAfterAnyChangeOfTheSwitchRollsTheReloadBack() {
         var changes = changesOfTheReload();
-        assertThat(changes).as("the changes of the switch, the fault points").isEqualTo(49);
+        assertThat(changes).as("the changes of the switch, the fault points").isEqualTo(48);
 
         for (var at = 1; at <= changes; at++) {
             var scenario = new Scenario();

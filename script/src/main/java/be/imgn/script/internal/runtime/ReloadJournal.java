@@ -120,6 +120,10 @@ final class ReloadJournal {
         hostVariables.forEach(variable -> variable.undo(runtime));
         retire(created);
         runtime.globals().invalidateRedefinitionSwitchPoint();
+        // Releases the new state. The old state's counts are exact already: the round trip rebuilt every mortal
+        // object the roots reach, and the new code reaches no other mortal object (what Java holds is frozen,
+        // immortal), so neither the switch's recount nor phase 3 changed them. The recount keeps that true
+        // whatever a later change lets the new code reach.
         runtime.entryState().recount();
     }
 

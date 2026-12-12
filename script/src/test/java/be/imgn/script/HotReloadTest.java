@@ -13,10 +13,10 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
-/// Milestone 7 design 11, plan step 8: `vm.reload` and `installReload` replace and add modules in a live VM.
-/// After every successful reload the VM's invariants hold
-/// ([VmInvariants#checkAfterReload(Vm, VmInvariants.Slots)], the slots of before the reload included), and its
-/// save restores into a new VM with the current code and saves again to the same bytes.
+/// Milestone 7 design 11: `vm.reload` and `installReload` replace and add modules in a live VM. After every
+/// successful reload the VM's invariants hold ([VmInvariants#checkAfterReload(Vm, VmInvariants.Slots)], the
+/// slots of before the reload included), and its save restores into a new VM with the current code and saves
+/// again to the same bytes.
 class HotReloadTest {
 
     private static final Engine ENGINE = Engine.builder()
