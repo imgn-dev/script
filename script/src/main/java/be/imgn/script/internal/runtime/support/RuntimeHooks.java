@@ -45,6 +45,14 @@ public final class RuntimeHooks {
     /// allocated: the objects a function value passed to Java reaches.
     public static final String FREEZE = "freeze";
 
+    /// Reached after each change the switch of a reload makes to the VM (milestone 7 design 11.5, phases 2 to
+    /// 4), so that a test fails the reload after any of them and checks its rollback.
+    public static final String RELOAD_SWITCH = "reload switch";
+
+    /// Reached when the rollback of a failed reload begins, before it changes anything, so that a test fails the
+    /// rollback itself.
+    public static final String RELOAD_ROLLBACK = "reload rollback";
+
     /// The hook of each thread that installed one; `null` while none is installed, which is always the case in
     /// production. Written only under the class's lock; [#reach(String)] reads it without the lock, which is safe:
     /// a thread that installed a hook sees its own write, and a stale value seen by another thread only sends it to

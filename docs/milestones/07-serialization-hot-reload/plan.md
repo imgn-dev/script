@@ -131,7 +131,7 @@ The 17 records of `Mismatch`, with the description each returns (the `%s` are th
 | a change of modules or definitions in phases 2–4 (SP3) | `IllegalStateException`: `the VM's modules and definitions cannot change during a restore or reload` |
 | `restore` into a VM where a module was installed | `IllegalStateException`: `restore needs a VM in which no module was ever installed` |
 | any use after a failed restore (10.3) | `IllegalStateException`: `this VM's restore failed; create a new VM` |
-| any use after a reload that failed in phase 2 or 3, steps 8–9 only (interim rules) | `IllegalStateException`: `this VM's reload failed; create a new VM` |
+| any use after a reload whose rollback failed (from step 10; before it, any reload that failed in phase 2 or 3, interim rules) | `IllegalStateException`: `this VM's reload failed; create a new VM` |
 | broken between-calls invariant (SP2, a runtime bug) | `IllegalStateException`: `cannot save: <invariant>` |
 | no codec (W1) | `IllegalStateException`: `cannot save: no codec for <binary class name> at '<path>'` |
 | a codec throws during save (W1) | `IllegalStateException`: `cannot save: codec '<name>' failed at '<path>'`, cause the codec's exception |
@@ -1977,3 +1977,110 @@ amendment carried into the documents; the build time against the budget, reporte
 92. **Times.** Full build 93.5 s (8,311 tests, 3 skipped as before, and 13 example tests), within the 100 s budget.
     In the build `GlobalReloadTest` (14 cases) 0.3 s, `ReloadUnloadingTest` 0.4 s, `SchemaEvolutionTest` (73) 2.0 s,
     `RestoreTest` (16) 1.2 s; the classes run concurrently.
+
+### Step 10
+
+93. **The interfaces join in phase 3** (bug found). A host function an initialiser calls in phase 3 that compiled a
+    snippet naming a publication the reload adds threw a `NullPointerException` from `PublishedNames` (the snippet's
+    use needs the owner's interface fingerprint, and the new interface joined only at commit); a changed publication
+    gave the old fingerprint. Each module's new interface now joins the definitions in phase 3, with its new paths, as
+    an installation's does (`ReloadSwitch.replaceInterface`, `addInterface`); phase 4 only recounts. With the
+    rollback, nothing needs the interfaces last. Amendment 84's last sentence and design 11.5's phase 4 no longer
+    hold; design 11.5 updated.
+94. **The journal as built** (`internal.runtime.ReloadJournal`). At the start of phase 2 it records the VM-wide holders:
+    the definitions whole (`GlobalState.mark`: the copy-on-write table, as `DefinitionTable.save` shares it, the
+    entries map and each entry's record, bridge, retirement and dependants; this covers publications, retirements,
+    dependant registrations, interfaces, permissions and bridges), the VM's path values, every registry's array and
+    counter, the generator and the writable host variables. Each other `ReloadSwitch` change records an entry first:
+    call-site targets (script and host call sites, kept publications' call sites), slot states (identity, target,
+    callee, retirement), retired descriptions, cells, subscription handlers, module records and the installation
+    counter. The installation counter and the module table are per-call entries rather than VM-wide, as SP3 keeps
+    phase 3's code from installing. `markRestoredInstalled`, the recount of phase 2 and the interface changes now go
+    through `ReloadSwitch` (`markInstalled`, `recount`, `replaceInterface`, `addInterface`), so every change of phases
+    2 and 3 reaches the test hook `RuntimeHooks.RELOAD_SWITCH` after it is made. Converters' caches hold nothing the
+    reload changes: the round trip's converters are phase 1's, built for it.
+95. **What the rollback does as built.** Entries undone backwards, then the definitions, path values, registries
+    (their arrays as recorded, which withdraws the subscriptions made since: only the new code's holders, dropped with
+    it, reach those; the subscriptions of before that were cancelled meanwhile left out), generator and host
+    variables put back; then what the reload created traps: the new units' slots are retired, and their script and
+    host call sites that are not the kept ones trap `function unavailable`. The call sites of the entries the batch
+    made are left alone: only snippet links reach them, and the switch point guards those. An entry the reload
+    defined is retired by `a reload`, so its `GlobalVariable` handles refuse use and a snippet naming its path fails
+    to compile; the redefinition switch point is always invalidated (a new one, a `SwitchPoint` cannot be
+    revalidated); "release the new cells" is the recount from the old roots. A subscription's handler is put back
+    unless it was cancelled meanwhile through a handle (documented exception).
+96. **Errors and a failed rollback.** Checkstyle forbids catching `Throwable`, so phases 2 and 3 run in a `try` whose
+    `finally` rolls back unless they completed: any throwable, an `Error` included, rolls back and propagates. A
+    host function's exception reaches the reload as the trap `java exception`, a `StackOverflowError` as the trap
+    `call depth exceeded` (M5), an `OutOfMemoryError` unchanged. If the rollback itself throws, the VM is marked
+    unusable with the message `this VM's reload failed; create a new VM` and the rollback's throwable propagates
+    instead of the first. That message therefore stays after step 10 (step 13's list of interim names should not
+    remove it). The interim rule's test is replaced by `HotReloadTest.aFailedReloadLeavesTheVmAsItWas`, and
+    `SchemaEvolutionTest`'s reset-variable trap test by `aResetVariableWhoseInitialiserTrapsRollsTheReloadBack`.
+97. **Documented exceptions as built**, one test each in `ReloadRollbackTest`: what the new initialisers printed, the
+    host functions they called and what they gave Java stay (`whatTheNewInitialisersDidOutsideTheVmStays`; host
+    variables they wrote are VM state and are put back); a subscription of before cancelled through its handle in
+    phase 3 stays cancelled; and, added to design 11.5's list, the elements they wrote into a host array stay, since a
+    host array is the host's storage (`elementsWrittenIntoAHostArrayStay`).
+98. **Tests as built.** `LinkageSnapshot` (test code, `internal.runtime`) captures by name every holder of design
+    11.5's table, compared by identity or value: definitions (record identity, permission, each entry's record,
+    retirement, bridge, dependants, cells, call site and target), interfaces, the installation counter, each module's
+    record, script and host call sites and targets and cells and values, every slot the roots reach (identity,
+    retirement, target, callee, and the description kept of a retired one), path values, registries (array identity,
+    counter, each handler), the switch point's validity, the generator and host variables. One kind of holder may be
+    new after a failed reload: a script call site, or a function value's slot, that phase 1 memoised in an installed
+    module outside the batch when a batch unit linked it (a module of the batch importing `user` links
+    `user.listen`); it calls that module's own code, and `VmInvariants.checkAfterReload` checks it.
+    `ReloadRollbackTest` runs one scenario (a replaced module with a kept and a retired publication, a new published
+    variable, a struct whose layout changes, a subscription and a declared handler, a removed function, lambdas held
+    by Java; a module outside the batch linking it; an addition that replaces a host function, publishes, subscribes
+    directly and through the outside module, raises, draws, writes host variables, a Java-typed one the round trip
+    leaves alone included) and fails it at each of the 49 changes of its switch, by an initialiser trap in the
+    replaced module and in the addition, by a host function's exception, `OutOfMemoryError` and `StackOverflowError`,
+    by an `OutOfMemoryError` in the second handler registration, by an `Error` in the switch, and by a converter that
+    throws (phase 1); after each: the linkage snapshot, the save bytes, the counts and `checkAfterReload` with the
+    slots of before are as before, every handle (exported call from the outside module, `vm.function` handles of a
+    kept and a removed function, snippet handles, one taking a path value, cached `vm.evaluate` text,
+    `GlobalVariable` handles, Java-held functions, frozen copies among them) gives what it gave on a VM never
+    reloaded, and the same reload then gives the save of a VM on which it never failed. Leak attacks: what a host
+    function took in phase 3 (a snippet handle of a changed publication, which then runs the old code; a snippet of
+    the new path, which then fails to compile; a `GlobalVariable` of the new path, refused; a `vm.function` handle of
+    a kept function, the old code; one of a function only the new version has, trapping) and what the new code gave
+    Java (a lambda, and a frozen copy capturing a list of new-layout structs, trapping) or subscribed through a module
+    outside the batch (withdrawn). A rollback that fails leaves the VM unusable for every kind of handle. Each SP3
+    method called from a host function in phase 3 throws, in both initialisers, and the reload succeeds.
+
+99. **Deliberate breaks**, each run once on `ReloadRollbackTest`, `HotReloadTest`, `SchemaEvolutionTest`,
+    `GlobalReloadTest`, `ReloadUnloadingTest` and `IdentityModeTest`, then undone. Entries not recorded: call-site
+    targets (the exhaustive test, every phase-3 failure, `aFailedReloadLeavesTheVmAsItWas`,
+    `aResetVariableWhoseInitialiserTrapsRollsTheReloadBack`); slot states, the plan's break 4 (the exhaustive test,
+    the phase-3 failures, the leak test, the cancelled-subscription test); retired descriptions (nothing failed;
+    `LinkageSnapshot` now compares the description kept of each retired slot, and the exhaustive test and the
+    phase-3 failures then fail); cells (the exhaustive test, the phase-3 failures, the leak test); subscription
+    handlers (the same, and the cancelled-subscription test); module records (the exhaustive test, the phase-3
+    failures, `elementsWrittenIntoAHostArrayStay`, both replaced interim tests); the installation counter (the
+    exhaustive test, the phase-3 failures). A handler put back although a handle cancelled it meanwhile: the
+    cancelled-subscription test. VM-wide holders not put back: the definitions (the exhaustive test, the phase-3
+    failures, the leak test); path values, the plan's break 3 (the exhaustive test, the phase-3 failures); the
+    registries (the same, the cancelled-subscription test and the leak test); the registry counter, the plan's break
+    1 (the exhaustive test and the failed registration, through the snapshot's counter, not the pre-existing
+    subscription case the plan expected); the generator (the exhaustive test, the failed registration); the host
+    variables (nothing failed: phase 2 writes every saved host variable, which records it; a Java-typed writable host
+    variable, which the round trip leaves alone and the addition assigns, was added to the scenario, and the
+    exhaustive test and the failed registration then fail). Not making the new slots and call sites trap, together or
+    each: the leak test. The second switch-point invalidation, the plan's break 2: the leak test (the snippet case).
+    Two breaks found code no test can observe, which was removed: cancelling the withdrawn subscriptions (only the
+    new code's holders, dropped with it, reach them) and making the call sites of the entries the batch made trap
+    (only snippet links reach them, behind the switch point). One is a gap: skipping the final recount fails
+    nothing, since the round trip makes every counted object of the new state new, so phase 3 cannot change the
+    counts of what the old roots reach; the recount stays as the design's "release the new cells".
+100. **Times.** Full build 108.5 s and 121 s (8,323 tests, 3 skipped as before, and 13 example tests), on a machine
+    then shared with other builds (load average 3 to 12): the same build of step 9's commit, run in between from an
+    exported copy, took 137 s and failed `HostileSaveTest`'s linear-time check under that load, so the budget could
+    not be confirmed in this step; the classes of this step add about 2 s of one thread to a parallel run.
+    `ReloadRollbackTest` (12 cases, 49 fault points of the switch and 8 other failures) takes 1.5 to 1.6 s alone,
+    of which 0.45 s is the exhaustive test and about 0.8 s the class's setup (compiling the scenario and the control
+    reload); 2.1 to 2.7 s in the loaded full builds. `SchemaEvolutionTest` (73 cases, 2.2 to 3.5 s) is the M7 class
+    that could be made cheaper without losing a case: after each restore or reload, `checkRestoresAgain` compiles the
+    same sources again (`compileAll`) for a second VM; compiling them once per case and reusing the modules where
+    the host definitions are the same would save one compilation per case (not measured).

@@ -891,9 +891,18 @@ public final class Vm {
     ///
     /// Every check runs, and every mismatch is collected, before anything changes: if one fails, this VM can be
     /// used as before. While the state is matched, the migration runs, and every method of this VM throws an
-    /// [IllegalStateException]. Once the reload began changing the VM, if an initialiser traps, or anything else
-    /// fails, this VM is unusable, and every later call of a method of it or of its handles throws an
-    /// [IllegalStateException].
+    /// [IllegalStateException]. Once the reload began changing the VM, until it returns, a method that changes this
+    /// VM's modules or definitions throws an [IllegalStateException], whatever calls it: an initialiser's host
+    /// function included. If an initialiser traps, or anything else fails, an [Error] included, the reload is
+    /// rolled back: this VM is as it was before, its modules, definitions, state, subscriptions, random generator
+    /// and host variables, and every handle taken before runs the old code. What the new code handed out
+    /// meanwhile, a handle to a new function or a new function value Java holds, traps with `function
+    /// unavailable`; a [GlobalVariable] of a new definition refuses every use; and the subscriptions it made are
+    /// cancelled. The rollback does not undo what the new code did outside this VM's state: what it printed, what
+    /// the host functions it called did, the Java objects it changed, the elements it wrote into host arrays, the
+    /// subscriptions that existed before and that it cancelled through their handles, and what the handlers its
+    /// events ran did outside this VM. Only if the rollback itself fails is this VM unusable, every later call of
+    /// a method of it or of its handles then throwing an [IllegalStateException].
     ///
     /// A global definition a replaced module published and its new version publishes again, with a signature that
     /// reaches the same layouts, is kept: handles from [#variable(String)], snippet handles and the values of
@@ -918,9 +927,8 @@ public final class Vm {
     ///     module's new version no longer replaces a function it replaced, or if the batch changes or removes a
     ///     function another module replaced, every difference listed, the VM unchanged
     /// @throws IllegalStateException if a call into this VM is running, it is being saved, restored or reloaded,
-    ///     or a restore or a reload failed in it; if the reload fails once it began changing the VM, which is
-    ///     then unusable
-    /// @throws ScriptTrap if an initialiser traps, the VM then unusable
+    ///     or a restore or a reload failed in it; if the reload's rollback fails, the VM then unusable
+    /// @throws ScriptTrap if an initialiser traps, the reload rolled back
     /// @since 0.1.0
     public List<Mismatch> installReload(List<CompiledModule> modules, Migration migration) {
         requireNonNull(modules, "modules");

@@ -173,7 +173,7 @@ final class DefinitionTable implements GlobalScope {
     }
 
     /// Replaces the interface of the installed module of its name with `moduleInterface`, its new version a reload
-    /// installed (milestone 7 design 11.5 phase 4), keeping its place.
+    /// installed (milestone 7 design 11.5 phase 3, amendment 93), keeping its place.
     void replaceModuleInterface(ModuleInterface moduleInterface) {
         var moduleName = moduleInterface.moduleName();
         if (!moduleInterfaces.containsKey(moduleName)) {
@@ -220,6 +220,23 @@ final class DefinitionTable implements GlobalScope {
         }
     }
 
+    /// Returns the table's maps as they are, which the table copies before its next change, so that
+    /// [#reinstate(Saved)] can put them back: what a reload's journal records (milestone 7 design 11.5). Takes
+    /// constant time, as a snapshot does.
+    Saved save() {
+        shared = true;
+        return new Saved(definitions, namespaceSizes, moduleInterfaces, permissions);
+    }
+
+    /// Puts back the maps `saved` holds, which no change touched since [#save()] returned them.
+    void reinstate(Saved saved) {
+        definitions = saved.definitions();
+        namespaceSizes = saved.namespaceSizes();
+        moduleInterfaces = saved.moduleInterfaces();
+        permissions = saved.permissions();
+        shared = true;
+    }
+
     private void prepareChange() {
         if (shared) {
             definitions = new LinkedHashMap<>(definitions);
@@ -229,6 +246,18 @@ final class DefinitionTable implements GlobalScope {
             shared = false;
         }
     }
+
+    /// The maps of a table at the time [#save()] took them, never changed again.
+    ///
+    /// @param definitions the definitions, by path, in definition order
+    /// @param namespaceSizes the number of definitions under each namespace
+    /// @param moduleInterfaces the interfaces of the installed modules, by name, in installation order
+    /// @param permissions the module permitted to replace each function, by path
+    record Saved(
+            Map<String, DefinitionRecord> definitions,
+            Map<String, Integer> namespaceSizes,
+            Map<String, ModuleInterface> moduleInterfaces,
+            Map<String, String> permissions) {}
 
     /// An immutable view of the table at the time it was taken: its definitions, namespaces and module
     /// interfaces, with the Java classes and the events of its engine.

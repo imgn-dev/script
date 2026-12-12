@@ -17,8 +17,10 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MutableCallSite;
 import java.lang.invoke.SwitchPoint;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -77,7 +79,7 @@ public final class GlobalState {
     }
 
     /// Replaces the interface of the installed module of its name with `moduleInterface`, its new version a reload
-    /// installed (milestone 7 design 11.5 phase 4).
+    /// installed (milestone 7 design 11.5 phase 3, amendment 93).
     public void replaceModuleInterface(ModuleInterface moduleInterface) {
         table.replaceModuleInterface(moduleInterface);
     }
@@ -452,6 +454,41 @@ public final class GlobalState {
         redefinitionSwitchPoint = new SwitchPoint();
     }
 
+    /// Returns the definitions as they are, for the journal of a reload that is about to change them (milestone
+    /// 7 design 11.5): the table's maps, copy-on-write, which this state copies before its next change; the
+    /// entries; and what of each entry may change, its record, bridge, retirement and dependants.
+    public Mark mark() {
+        var states = new LinkedHashMap<GlobalEntry, GlobalEntry.State>();
+        for (var entry : sortedByPath(entries.values())) {
+            states.put(entry, entry.state());
+        }
+        return new Mark(table.save(), new HashMap<>(entries), states);
+    }
+
+    /// Puts back the definitions `mark` recorded, undoing every change a reload made since (milestone 7 design
+    /// 11.5), and retires each entry defined since, so that its handles refuse use.
+    public void reinstate(Mark mark) {
+        var added = new ArrayList<GlobalEntry>();
+        for (var entry : sortedByPath(entries.values())) {
+            if (!mark.states.containsKey(entry)) {
+                added.add(entry);
+            }
+        }
+        table.reinstate(mark.table);
+        entries.clear();
+        entries.putAll(mark.entries);
+        mark.states.forEach(GlobalEntry::reinstate);
+        for (var entry : added) {
+            entry.retire("a reload");
+        }
+    }
+
+    private static List<GlobalEntry> sortedByPath(Collection<GlobalEntry> unordered) {
+        var sorted = new ArrayList<>(unordered);
+        sorted.sort(Comparator.comparing(entry -> entry.record().path()));
+        return sorted;
+    }
+
     /// Returns the VM's entry of the definition at `path`, or `null` if the VM has none: the path is not
     /// defined, or the engine defines it.
     public @Nullable GlobalEntry entry(String path) {
@@ -667,5 +704,26 @@ public final class GlobalState {
             throw new IllegalStateException("global '" + path + "' is not defined by the VM");
         }
         return entry;
+    }
+
+    /// The definitions of a VM as [#mark()] recorded them, which [#reinstate(Mark)] puts back.
+    public static final class Mark {
+
+        private final DefinitionTable.Saved table;
+
+        /// The entries, by path; looked up only.
+        private final Map<String, GlobalEntry> entries;
+
+        /// What of each entry may change, in path order; entries have identity equality.
+        private final Map<GlobalEntry, GlobalEntry.State> states;
+
+        private Mark(
+                DefinitionTable.Saved table,
+                Map<String, GlobalEntry> entries,
+                Map<GlobalEntry, GlobalEntry.State> states) {
+            this.table = table;
+            this.entries = entries;
+            this.states = states;
+        }
     }
 }

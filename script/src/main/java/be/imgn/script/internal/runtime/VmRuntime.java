@@ -212,9 +212,9 @@ public final class VmRuntime {
     ///
     /// @throws IllegalStateException if the VM's modules and definitions cannot change now, or a host entry runs;
     ///     if a mismatch is left unresolved ([be.imgn.script.StateMismatchException]) or a definition differs
-    ///     ([be.imgn.script.DefinitionsChangedException]), the VM unchanged; if phases 2 to 3 fail, the VM then
-    ///     unusable
-    /// @throws be.imgn.script.ScriptTrap if a new initialiser traps, the VM then unusable
+    ///     ([be.imgn.script.DefinitionsChangedException]), the VM unchanged; if the rollback of a failure in phases
+    ///     2 and 3 fails, the VM then unusable
+    /// @throws be.imgn.script.ScriptTrap if a new initialiser traps, the reload rolled back (design 11.5)
     public List<Mismatch> reload(List<CompilationResult> batch, Migration migration) {
         entryState.requireDefinitionsUnlocked();
         entryState.requireBetweenCalls("a VM can be restored or reloaded only between calls into it");
@@ -288,6 +288,24 @@ public final class VmRuntime {
     /// Forgets the VM's value of the path `path`, which a reload retired.
     void removePathValue(String path) {
         pathValues.remove(path);
+    }
+
+    /// Returns a copy of the VM's values of global paths, by path, which a reload's journal records (milestone 7
+    /// design 11.5); looked up only.
+    Map<String, FunctionValue> pathValuesCopy() {
+        return new HashMap<>(pathValues);
+    }
+
+    /// Makes `former`, what [#pathValuesCopy()] returned, the VM's values of global paths again: the rollback of
+    /// a reload.
+    void reinstatePathValues(Map<String, FunctionValue> former) {
+        pathValues.clear();
+        pathValues.putAll(former);
+    }
+
+    /// Takes the module `moduleName`, a reload's addition, out of the VM's table: the rollback of the reload.
+    void removeModule(String moduleName) {
+        modulesByName.remove(moduleName);
     }
 
     /// Returns the VM's events (milestone 6 design 9): its registries, its raises and its trap policy.
@@ -635,6 +653,16 @@ public final class VmRuntime {
     /// functions, innermost first, for later saves (milestone 7 design B5).
     void keepRetired(FunctionSlot slot, List<SavedFunction> chain) {
         retiredFunctions.put(slot, List.copyOf(chain));
+    }
+
+    /// Makes `former`, the description kept of the function of `slot` before a reload retired it, `null` if
+    /// none was, the one kept again: the rollback of the reload.
+    void reinstateRetired(FunctionSlot slot, @Nullable List<SavedFunction> former) {
+        if (former == null) {
+            retiredFunctions.remove(slot);
+        } else {
+            retiredFunctions.put(slot, former);
+        }
     }
 
     /// Returns the description kept of the function of `slot`, a retired slot, or `null`.

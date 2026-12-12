@@ -108,12 +108,12 @@ saved sources would resurrect old code and let a shared save inject code into th
   broken invariant, which only a runtime bug causes. If the counts are dirty (M5 R8), save recounts first, as the next
   host entry would.
 - **SP3.** Restore and reload run under the same condition. While save runs, and in phase 1 of restore and reload
-  (10.1, 11.5), every method of the VM throws `IllegalStateException`: codecs and the migration hook run then. In phases
-  2 to 4, the new initialisers run as ordinary host entries, so host functions they call may call, raise and read, but
-  every method that changes modules, definitions or permissions (`load`, `loadAll`, `install`, `installReload`,
-  `reload`, `restore`, `define*`, `permitReplacement`, `HostArray.bind`, `setLength`) throws `IllegalStateException`
-  (`the VM's modules and definitions cannot change during a restore or reload`), so the journal of 11.5 covers every
-  change (S10).
+  (10.1, 11.5), every method of the VM throws `IllegalStateException`: codecs and the migration hook run then. In the
+  later phases (2 to 4 of restore, 2 and 3 of reload), the new initialisers run as ordinary host entries, so host
+  functions they call may call, raise and read, but every method that changes modules, definitions or permissions
+  (`load`, `loadAll`, `install`, `installReload`, `reload`, `restore`, `define*`, `permitReplacement`, `HostArray.bind`,
+  `setLength`) throws `IllegalStateException` (`the VM's modules and definitions cannot change during a restore or
+  reload`), so the journal of 11.5 covers every change (S10).
 
 Why between calls only: a running script's locals and pins live in JVM frames that cannot be captured; coroutines
 (M10) are the language's way to suspend in the middle of logic, and their frames are VM data.
@@ -891,10 +891,10 @@ allocation (17, R2-m10); a **code-only** path is left to M9's performance pass (
    a dependant of what it uses; its new variables' initialisers run in declaration order, or an addition's whole
    initialiser, through a host entry; then its declared handlers join the registries at its position (subscriptions
    never left them, R2-S2); then its new paths are defined and its first replacements made, as an installation makes
-   them once its initialiser returned (M6 7.2). The units of the batch link those paths in phase 1, to entries made
-   then and defined here.
-4. **Commit**: drop the journal; the new interfaces join the definitions; release removed cells, recount; the old
-   units become unreachable.
+   them once its initialiser returned (M6 7.2), and its new interface joins the definitions with them, so that a snippet
+   compiled from then on finds the fingerprint of every publication it uses (plan amendment 93). The units of the
+   batch link those paths in phase 1, to entries made then and defined here.
+4. **Commit**: drop the journal; recount if needed; the old units become unreachable.
 
 **The journal** (S7) records, before phase 2 changes it, every mutable holder the switch touches:
 
@@ -913,15 +913,25 @@ allocation (17, R2-m10); a **code-only** path is left to M9's performance pass (
 | struct-global bridge units and `GlobalEntry` cells of published struct variables | the old ones                          |
 | the generator's state, and the writable host variables' values (S7) | the old values                                     |
 
-**Rollback.** A throwable in phase 2 or 3 replays the journal backwards, restoring each subscription's handler; then it
-withdraws only the subscriptions created after the journaled counters (never one that existed before, whatever its
-handler's slot, S6, R2-S2), retires the slots the new code created, releases the new cells, invalidates the switch point
-again so that snippet handles made in phase 3 relink to the old definitions (R2-S7), and rethrows. The VM then runs the
-old code on the old state, with these **documented exceptions**: effects of the new initialisers through host functions,
-raised events and Java; their in-place changes to storages reachable from kept cells are journaled with the cells (the
-round trip built new storages, which the rollback drops), but their `cancel()` of subscriptions that existed before
-through handles is not undone, nor anything a handler run by their raises did. M8's transactional calls could later make
-phase 3 fully undoable.
+**Rollback.** A throwable in phase 2 or 3, an `Error` included, replays the journal backwards, restoring each
+subscription's handler; then it withdraws only the subscriptions created after the journaled counters (never one that
+existed before, whatever its handler's slot, S6, R2-S2), retires the slots the new code created, releases the new cells,
+invalidates the switch point again so that snippet handles made in phase 3 relink to the old definitions (R2-S7), and
+rethrows. The journal records at the start of phase 2 the holders phase 3's code may change as well as the switch:
+the definitions (copy-on-write makes the table, the entries and each entry's record, bridge, retirement and dependants
+cheap to keep whole), the VM's path values, every registry's array and counter, the generator and the writable host
+variables; the switch records an entry before each of its other changes (plan amendment 94). What the reload created
+and the host may hold traps: the new units' slots, call sites and host call sites trap `function unavailable`, and an
+entry it defined is retired, so its `GlobalVariable` handles refuse use and a snippet naming its path no longer
+compiles. Releasing the new cells is the recount from the old roots. The VM then runs the old code on the old state,
+with these **documented exceptions**: effects of the new initialisers through host functions, raised events and Java;
+their in-place changes to storages reachable from kept cells are journaled with the cells (the round trip built new
+storages, which the rollback drops), but their `cancel()` of subscriptions that existed before through handles is not
+undone, nor anything a handler run by their raises did outside the VM's state, nor the elements they wrote into host
+arrays, which are the host's storage. Only if the rollback itself throws is the VM left unusable, as after a failed
+restore (10.3), with its own message (`this VM's reload failed; create a new VM`); its throwable propagates instead of
+the first. M8's transactional calls could later make phase 3 fully undoable.
+
 
 ### 11.6 Relation to redefinition (design 5.9)
 
@@ -998,6 +1008,7 @@ belong in an exported function the host calls (language 2), and Java-typed host 
 | save meets a Java object without a codec, or a codec throws      | `IllegalStateException` with the path (W1)             |
 | malformed bytes                                                  | `InvalidSaveException` with the offset (V13)           |
 | restore into a VM where a module was installed; any use of a VM whose restore failed after phase 1 | `IllegalStateException` (10.1, 10.3) |
+| any use of a VM whose reload's rollback failed                  | `IllegalStateException` (11.5)                         |
 | unresolved mismatches                                            | `StateMismatchException` listing them (9.6)            |
 | an importer outside a reload batch, a host dependency, a publication or a replaced host function | `DefinitionsChangedException` (HR3, HR4) |
 | a reload-compiled module given to `install`, or the reverse      | `IllegalArgumentException` (HR1)                       |

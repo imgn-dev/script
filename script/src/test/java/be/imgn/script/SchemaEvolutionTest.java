@@ -1378,35 +1378,34 @@ class SchemaEvolutionTest {
 
     // A failure after the switch.
 
-    /// The initialisers of the variables a resolution reset run in a reload's phase 3, after the switch: until
-    /// rollback exists, one that traps leaves the VM unusable (plan interim rule), every kind of handle
-    /// included, whereas a mismatch left unresolved fails before anything changes.
+    /// The initialisers of the variables a resolution reset run in a reload's phase 3, after the switch: one that
+    /// traps rolls the reload back (design 11.5), every kind of handle then working as before, whereas a mismatch
+    /// left unresolved fails before anything changes.
     @Test
-    void aResetVariableWhoseInitialiserTrapsLeavesTheVmUnusableUntilRollbackExists() {
+    void aResetVariableWhoseInitialiserTrapsRollsTheReloadBack() {
         var vm = ENGINE.newVm(_ -> {});
         var gold = vm.defineVariable("gold", ScriptType.I32, 3);
-        vm.loadAll(sources("m: var x = 1;\nvar hp = 5;\nexport fn get() -> i32 { return x; }"));
+        vm.loadAll(sources("m: var x = 1;\nvar hp = 5;\nexport fn get() -> i32 { return x + hp; }"));
         var get = vm.function("m", "get", IntSupplier.class);
         var random = vm.random();
+        var save = vm.save();
+        var slots = VmInvariants.slotsOf(vm);
 
         assertThatThrownBy(() -> vm.reload(
                         sources("m: var x = 1;\nvar hp = f32(1 / (x - 1));\nexport fn get() -> i32 { return x; }"),
                         _ -> Resolution.reset()))
                 .isInstanceOf(ScriptTrap.class);
 
-        List<Runnable> uses = List.of(
-                () -> vm.call("m", "get"),
-                () -> vm.evaluate("1"),
-                vm::save,
-                () -> vm.reload(sources("m: var x = 1;")),
-                () -> assertThat(get.getAsInt()).isEqualTo(1),
-                gold::getInt,
-                () -> random.seed(3));
-        for (var use : uses) {
-            assertThatThrownBy(use::run)
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("this VM's reload failed; create a new VM");
-        }
+        assertThat(vm.save()).isEqualTo(save);
+        VmInvariants.checkAfterReload(vm, slots);
+        assertThat(get.getAsInt()).isEqualTo(6);
+        assertThat(vm.call("m", "get")).isEqualTo(6);
+        assertThat(vm.evaluate("1")).isEqualTo(1);
+        assertThat(gold.getInt()).isEqualTo(3);
+        random.seed(3);
+        vm.reload(sources("m: var x = 1;\nvar hp = 5;\nexport fn get() -> i32 { return x + hp * 2; }"));
+        assertThat(get.getAsInt()).isEqualTo(11);
+        VmInvariants.check(vm);
     }
 
     // Answers that would break type safety.

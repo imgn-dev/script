@@ -366,14 +366,21 @@ class HotReloadTest {
     }
 
     @Test
-    void aFailedReloadLeavesTheVmUnusableUntilRollbackExists() {
-        load("m: var x = 1;");
+    void aFailedReloadLeavesTheVmAsItWas() {
+        load("m: var x = 1;\nexport fn get() -> i32 { return x; }");
+        var get = vm.function("m", "get", IntSupplier.class);
+        var save = vm.save();
+        var slots = VmInvariants.slotsOf(vm);
 
-        assertThatThrownBy(() -> vm.reload(sourcesOf("m: var x = 1;\nvar y = 1 / (x - 1);")))
+        assertThatThrownBy(() -> vm.reload(
+                        sourcesOf("m: var x = 1;\nvar y = 1 / (x - 1);\nexport fn get() -> i32 { return y; }")))
                 .isInstanceOf(ScriptTrap.class);
-        assertThatThrownBy(vm::save)
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("this VM's reload failed; create a new VM");
+
+        assertThat(vm.save()).isEqualTo(save);
+        VmInvariants.checkAfterReload(vm, slots);
+        assertThat(get.getAsInt()).isEqualTo(1);
+        reload("m: var x = 1;\nvar y = x + 1;\nexport fn get() -> i32 { return y; }");
+        assertThat(get.getAsInt()).isEqualTo(2);
     }
 
     @Test

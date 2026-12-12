@@ -193,6 +193,27 @@ public final class EventRegistry {
         }
     }
 
+    /// Returns the number of subscriptions made so far, which a reload's journal records (milestone 7 design
+    /// 11.5). For the runtime.
+    public long subscriptionCount() {
+        return subscriptions;
+    }
+
+    /// Puts back `formerEntries`, the array of entries a reload's journal recorded, without those cancelled
+    /// since, and `formerCount`, the number of subscriptions made then: the rollback of the reload (milestone 7
+    /// design 11.5). The entries made since are dropped; the caller cancels the subscriptions among them. For
+    /// the runtime.
+    public void reinstate(Subscription[] formerEntries, long formerCount) {
+        var active = new ArrayList<Subscription>();
+        for (var entry : formerEntries) {
+            if (!entry.isCancelled()) {
+                active.add(entry);
+            }
+        }
+        entries = active.size() == formerEntries.length ? formerEntries : active.toArray(new Subscription[0]);
+        subscriptions = formerCount;
+    }
+
     /// Returns a copy of the array with `entry` at its place in dispatch order: after every entry that precedes
     /// it.
     private Subscription[] withEntry(Subscription entry) {

@@ -119,6 +119,21 @@ public final class GlobalEntry {
         return List.copyOf(dependants);
     }
 
+    /// Returns what of this entry may change: its record, bridge, retirement and dependants, which a reload's
+    /// journal records (milestone 7 design 11.5).
+    State state() {
+        return new State(record, structBridge, retiredBy, List.copyOf(dependants));
+    }
+
+    /// Puts back `former`, what [#state()] returned before a reload changed this entry.
+    void reinstate(State former) {
+        record = former.record();
+        structBridge = former.structBridge();
+        retiredBy = former.retiredBy();
+        dependants.clear();
+        dependants.addAll(former.dependants());
+    }
+
     void addDependant(String moduleName) {
         dependants.add(moduleName);
     }
@@ -126,4 +141,17 @@ public final class GlobalEntry {
     void removeDependant(String moduleName) {
         dependants.remove(moduleName);
     }
+
+    /// What of an entry may change, as [#state()] records it.
+    ///
+    /// @param record its record
+    /// @param structBridge the bridge of a variable of a struct type, `null` for any other definition and once
+    ///     retired
+    /// @param retiredBy what retired it, `null` while it is live
+    /// @param dependants the modules that depend on it, in the order they registered
+    record State(
+            DefinitionRecord record,
+            @Nullable StructBridge structBridge,
+            @Nullable String retiredBy,
+            List<String> dependants) {}
 }

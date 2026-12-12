@@ -157,8 +157,13 @@ public final class VmInvariants {
     /// [#checkAfterReload(Vm, Slots)]: the values the modules made of their functions and handlers, and the
     /// slots of their lambdas. A reload keeps or retires each of them.
     public static Slots slotsOf(Vm vm) {
+        return slotsOf(ApiAccess.factory().runtimeOf(vm));
+    }
+
+    /// Returns the slots of the installations of `runtime`, as [#slotsOf(Vm)] does.
+    static Slots slotsOf(VmRuntime runtime) {
         var slots = new ArrayList<FunctionSlot>();
-        for (var module : ApiAccess.factory().runtimeOf(vm).modules()) {
+        for (var module : runtime.modules()) {
             collectSlots(module, slots);
         }
         return new Slots(slots);

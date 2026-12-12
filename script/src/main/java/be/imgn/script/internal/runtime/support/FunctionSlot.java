@@ -238,6 +238,20 @@ public final class FunctionSlot {
         callee = newCallee;
     }
 
+    /// Gives this slot back the identity `formerIdentity`, the target `formerTarget`, which calls
+    /// `formerCallee`, and the retirement `formerlyRetired` it had before a reload changed it, which the reload's
+    /// rollback undoes (milestone 7 design 11.5). For the runtime.
+    public void reinstate(
+            FunctionIdentity formerIdentity,
+            MethodHandle formerTarget,
+            @Nullable Object formerCallee,
+            boolean formerlyRetired) {
+        identity = formerIdentity;
+        target = formerTarget;
+        callee = formerCallee;
+        retired = formerlyRetired;
+    }
+
     /// Links an [unlinked][#unlinked] slot as a retired one (milestone 7 design B5): a restored unavailable value's,
     /// whose target, of type `type`, `(FunctionValue, P...)R`, throws the `function unavailable` trap naming the
     /// module `moduleName`. For the runtime.

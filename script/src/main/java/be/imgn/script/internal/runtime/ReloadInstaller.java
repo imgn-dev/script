@@ -26,9 +26,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
-/// Reloads a batch of modules into a live VM (milestone 7 design 11), in four phases:
+/// Reloads a batch of modules into a live VM (milestone 7 design 11), in three phases:
 ///
 /// 1. **Prepare**, while every use of the VM is refused (SP3): check the installed importers outside the batch
 ///    (HR3), the batch (HR4) and what the reload does to the global definitions ([ReloadPublications]), every
@@ -45,12 +46,15 @@ import org.jspecify.annotations.Nullable;
 ///    and the writable host variables from the round trip, set each kept subscription's handler, then recount.
 /// 3. **Initialise**, module by module in batch order: register it as a dependant, run its new variables'
 ///    initialisers, or an addition's whole initialiser, register its declared handlers at its position, then
-///    define its new paths and make its first replacements.
-/// 4. **Commit**: the new interfaces join the definitions.
+///    define its new paths and make its first replacements, and its new interface joins the definitions, as an
+///    installation's does (amendment 93).
 ///
-/// Until rollback exists (step 10), a throwable in phases 2 and 3 leaves the VM unusable.
+/// Every change of phases 2 and 3 goes through [ReloadSwitch], which records it in a [ReloadJournal] first: a
+/// throwable in them rolls the VM back to what it was before phase 2, then propagates (design 11.5); the VM is then
+/// usable. Only if the rollback itself fails is it left unusable.
 final class ReloadInstaller {
 
+    /// Why the VM is unusable after a rollback that failed.
     private static final String FAILED = "this VM's reload failed; create a new VM";
 
     private static final String RETIRED_BY_LAYOUT = "was retired by a reload: its layout changed";
@@ -89,21 +93,68 @@ final class ReloadInstaller {
     }
 
     private void switchAndInitialise(Prepared prepared) {
-        var completed = false;
         entryState.setDefinitionsLocked(true);
         try {
-            var reloadSwitch = new ReloadSwitch(runtime);
-            switchOver(prepared, reloadSwitch);
-            initialise(prepared, reloadSwitch);
-            commit(prepared);
-            entryState.recountIfDirty();
-            completed = true;
+            var journal = new ReloadJournal(runtime);
+            var completed = false;
+            try {
+                var reloadSwitch = new ReloadSwitch(runtime, journal);
+                switchOver(prepared, reloadSwitch);
+                initialise(prepared, reloadSwitch);
+                entryState.recountIfDirty();
+                completed = true;
+            } finally {
+                if (!completed) {
+                    rollBack(prepared, journal);
+                }
+            }
         } finally {
             entryState.setDefinitionsLocked(false);
-            if (!completed) {
+        }
+    }
+
+    /// Rolls the VM back with `journal`, after a throwable that then propagates; marks the VM unusable if the
+    /// rollback itself throws, whose throwable then propagates instead.
+    private void rollBack(Prepared prepared, ReloadJournal journal) {
+        var undone = false;
+        try {
+            journal.rollBack(created(prepared));
+            undone = true;
+        } finally {
+            if (!undone) {
                 entryState.markFailed(FAILED);
             }
         }
+    }
+
+    /// Returns what the reload `prepared` created that the host or a snippet may have taken since phase 2: the
+    /// slots of the new units' own functions and of the values the round trip made, and the call sites of the
+    /// new units that are not the replaced versions' (11.2).
+    private static ReloadJournal.Created created(Prepared prepared) {
+        var slots = new ArrayList<FunctionSlot>();
+        // Call sites have identity equality.
+        var callSites = new LinkedHashMap<MutableCallSite, String>();
+        var keeping = prepared.keeping();
+        for (var unit : prepared.defined()) {
+            var module = unit.module();
+            slots.addAll(module.links().ownSlots());
+            for (var site : module.links().sortedCallSites()) {
+                if (!keeping.scriptSites().containsKey(site)) {
+                    callSites.put(site, module.name());
+                }
+            }
+            var calls = module.exportedFunctions();
+            for (var name : new TreeSet<>(calls.keySet())) {
+                if (calls.get(name) instanceof ExportedCall.Callable call
+                        && !keeping.hostSites().containsKey(call.callSite())) {
+                    callSites.put(call.callSite(), module.name());
+                }
+            }
+        }
+        var roundTrip = prepared.slots();
+        roundTrip.pathValues().values().forEach(value -> slots.add(value.slot()));
+        roundTrip.unavailableSlots().forEach(unavailable -> slots.add(unavailable.slot()));
+        return new ReloadJournal.Created(slots, callSites);
     }
 
     // Phase 1.
@@ -537,7 +588,7 @@ final class ReloadInstaller {
         for (var subscription : state.keptSubscriptions()) {
             reloadSwitch.setHandler(subscription.subscription(), subscription.handler());
         }
-        entryState.recount();
+        reloadSwitch.recount();
     }
 
     // Phase 3.
@@ -557,20 +608,15 @@ final class ReloadInstaller {
             }
             reloadSwitch.registerHandlers(unit);
             prepared.publications().publish(name, reloadSwitch);
-            runtime.markRestoredInstalled(name);
-        }
-    }
-
-    // Phase 4.
-
-    private void commit(Prepared prepared) {
-        for (var unit : prepared.defined()) {
+            // The interface joins with the paths, as an installation's does, so that a snippet compiled from here
+            // on finds the fingerprint of each publication it uses.
             var moduleInterface = interfaceOf(unit.compiled());
-            if (prepared.replaced().containsKey(unit.module().name())) {
-                runtime.globals().replaceModuleInterface(moduleInterface);
+            if (prepared.replaced().containsKey(name)) {
+                reloadSwitch.replaceInterface(moduleInterface);
             } else {
-                runtime.globals().addModuleInterface(moduleInterface);
+                reloadSwitch.addInterface(moduleInterface);
             }
+            reloadSwitch.markInstalled(name);
         }
     }
 

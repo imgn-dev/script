@@ -9,9 +9,12 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MutableCallSite;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /// What the units of one installation of a module, and the modules that import it, link of it (milestone 6 design
@@ -156,6 +159,25 @@ final class ModuleLinks {
     /// Returns the script call sites made, by method name; looked up and walked only by a reload.
     Map<String, MutableCallSite> callSites() {
         return callSites;
+    }
+
+    /// Returns the script call sites made, in method-name order.
+    List<MutableCallSite> sortedCallSites() {
+        var sites = new ArrayList<MutableCallSite>();
+        for (var methodName : new TreeSet<>(callSites.keySet())) {
+            sites.add(callSites.get(methodName));
+        }
+        return sites;
+    }
+
+    /// Returns the slots of the module's own functions and lambdas made so far: those of the values made, then
+    /// the lambda slots, each group in no particular order, which retiring them, the one use, does not depend
+    /// on.
+    List<FunctionSlot> ownSlots() {
+        var slots = new ArrayList<FunctionSlot>();
+        values.values().forEach(value -> slots.add(value.slot()));
+        slots.addAll(lambdaSlots.values());
+        return slots;
     }
 
     /// Returns the immortal value of the function `identity` of this installation if one was made, else `null`.

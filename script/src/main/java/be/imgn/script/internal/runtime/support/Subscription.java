@@ -115,6 +115,13 @@ public final class Subscription {
         }
     }
 
+    /// Gives this subscription back `formerHandler`, the handler it had before a reload replaced it or cancelled
+    /// it, which the reload's rollback undoes (milestone 7 design 11.5): its registry lists it again once the
+    /// rollback puts the registry's array back. For the runtime.
+    public void reinstateHandler(FunctionValue formerHandler) {
+        value = formerHandler;
+    }
+
     /// Returns the handler's function value, `null` if the entry is cancelled.
     public @Nullable FunctionValue value() {
         return value;
