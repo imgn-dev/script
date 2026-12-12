@@ -24,6 +24,9 @@ import org.jspecify.annotations.Nullable;
 ///     any, the file runs on an engine of its own
 /// @param loadTogether whether the file has the directive `// setup: load together`: its module sections load
 ///     as one batch, in dependency order (milestone 6 design 6.4, 13)
+/// @param noRoundTrip why the file's end state cannot be saved, from `// setup: no round trip: REASON`, or
+///     `null`: the host then saves the VM at the end of the run, restores it into a new VM and checks that it
+///     saves the same bytes (milestone 7 plan, refinement 10)
 /// @param sections the modules to load and the snippets to evaluate, in order
 /// @param expectations every expectation, in file order
 record TestScript(
@@ -31,6 +34,7 @@ record TestScript(
         List<ClassDirective> classDirectives,
         List<StructDirective> structDirectives,
         boolean loadTogether,
+        @Nullable String noRoundTrip,
         List<Section> sections,
         List<Expectation> expectations) {
 

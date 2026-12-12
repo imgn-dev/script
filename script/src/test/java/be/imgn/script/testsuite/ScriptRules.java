@@ -60,13 +60,21 @@ final class ScriptRules {
         }
     }
 
-    /// A batch has at least two modules (milestone 6 design 13).
+    /// A batch has at least two modules (milestone 6 design 13), and no save and restore comes between them.
     private static void validateLoadTogether(TestScript script) {
         var modules = script.sections().stream()
                 .filter(TestScript.ModuleSection.class::isInstance)
                 .count();
         if (script.loadTogether() && modules < 2) {
             throw new TestScriptException("a file that loads its modules together needs at least two module sections");
+        }
+        var restore = script.sections().stream()
+                .flatMap(section -> section.setup().stream())
+                .filter(SetupStep.SaveAndRestore.class::isInstance)
+                .findFirst();
+        if (script.loadTogether() && restore.isPresent()) {
+            throw new TestScriptException("line " + restore.get().line()
+                    + ": a file that loads its modules together cannot save and restore between them");
         }
     }
 

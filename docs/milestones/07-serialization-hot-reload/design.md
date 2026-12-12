@@ -220,16 +220,17 @@ index.
 - **Events** each subscription refers to (path and parameter types); **codec names** and **enum classes** (script
   names) the Java table uses.
 - **Entries** (step 2, plan amendment 5). A type is its kind byte (4.4's order: 0 `i32`, 1 `f32`, 2 `bool`, 3 `string`,
-  4 `string?`, 5 a declared class, 6 an opaque class, 7 a struct, 8 a sum type, 9 `Option`, 10 `Result`, 11 `Array`,
-  12 `List`, 13 `Map`, 14 a function type, 15 `Subscription`), then: a class's name and a nullable byte; a struct's
-  qualified name, field count, and each field's name and type; a sum type's qualified name, variant count, and per
-  variant its name, its form byte (0 unit, 1 positional, 2 named) and, unless unit, its field count and each field's
-  name (named form only) and type; a function type's parameter count, parameter types, a result byte and the result
-  type if any; the components of the generic types. A function is its kind byte (0 named, 1 handler, 2 lambda, 3
-  published path), module, name, enclosing index + 1 (0 for none), ordinal, fingerprint (8 bytes), type, then a
-  lambda's captures (count, then name and type) or a handler's body fingerprint (8 bytes). **An enclosing function is
-  numbered before the functions it encloses**, outermost first, so an enclosing index is always smaller; the types a
-  function's entry needs are numbered with it. An event is its path, parameter count and parameter types.
+  4 `string?`, 5 a declared class, 6 an opaque class, 7 a struct, 8 a sum type, 9 `Option`, 10 `Result`, 11 `Array`, 12
+  `List`, 13 `Map`, 14 a function type, 15 `Subscription`, 16 the unit type `()`, plan amendment 53), then: a class's
+  name and a nullable byte; a struct's qualified name, field count, and each field's name and type; a sum type's
+  qualified name, variant count, and per variant its name, its form byte (0 unit, 1 positional, 2 named) and, unless
+  unit, its field count and each field's name (named form only) and type; a function type's parameter count, parameter
+  types, a result byte and the result type if any; the components of the generic types. A function is its kind byte (0
+  named, 1 handler, 2 lambda, 3 published path), module, name, enclosing index + 1 (0 for none), ordinal, fingerprint (8
+  bytes), type, then a lambda's captures (count, then name and type) or a handler's body fingerprint (8 bytes). **An
+  enclosing function is numbered before the functions it encloses**, outermost first, so an enclosing index is always
+  smaller; the types a function's entry needs are numbered with it. An event is its path, parameter count and parameter
+  types.
 
 The `MODULES` section lists the installed modules in position order, each with its variables in declaration order
 (name, a byte 1 for `var` and 0 for `let`, type index). The `HOST` section lists the writable host variables sorted by
@@ -414,7 +415,7 @@ Nothing in the VM changes, except the recount of SP2 when the counts were dirty.
   is every function without captures; `f = 3` is malformed (R2-S3). Captures are checked against the binding by B4.
 - **V12.** A tag is below its saved type's variant count; a `bool` byte is 0 or 1; a non-null position holds no
   `null` (0); a host variable carries a value exactly when its type is a script-value type (a binding one carries
-  none); the byte of a struct without fields is 0.
+  none); the byte of a struct without fields, and of a value of `()`, is 0.
 
 ### 6.2 Errors
 
@@ -637,7 +638,7 @@ The default outcome of each case, and what the migration hook may choose instead
 | host variable (binding) | the host's value stays            | `HostVariableMissing`: fail; drop, rename | `HostVariableTypeChanged`: fail; reset | as removed, rename |
 | struct or variant field | default or zero value (X4); else `FieldAdded`: fail; replace | `FieldMissing`: fail; drop, rename | `FieldTypeChanged`: fail; reset (default or zero), convert | as removed, rename |
 | variant                | nothing (no saved value uses it)   | `VariantMissing` if a saved value uses it: fail; rename | its fields, by the field rows | as removed, rename |
-| struct or sum type     | nothing                            | `TypeMissing` if saved data uses it: fail; rename | a kind change (struct to sum) is its holders' type change | as removed, rename |
+| struct or sum type     | nothing                            | `TypeMissing` if saved data uses it: fail; rename, drop (the type is gone: each holder whose saved type mentions it asks its own type change, reset only; plan amendment 55) | a kind change (struct to sum) is its holders' type change | as removed, rename |
 | named function, method | nothing                            | `FunctionMissing` per saved identity, enclosing ones included: fail; rename, rebind, unavailable, cancel | the same (B1) | rename (R2-S5) |
 | lambda                 | nothing                            | B2: exact, substitution (`LambdaSubstituted`: accept if unique, else fail; unavailable), else `FunctionMissing` | the same | the same |
 | declared handler       | registered from the code           | gone with the code                   | the code's                            | the code's                             |
@@ -1114,7 +1115,7 @@ New directives (the suite's README documents them):
 | `// reload: name`                           | starts a section holding a new version of the installed module `name`, or a new module; consecutive reload sections form one batch, reloaded with `vm.reload` |
 | `// expect reload error: message`           | the reload of the comment's section fails with this message (its first line); the runner checks that a save before and after gives the same bytes |
 | `// setup: migration ANSWER`                | the runner's migration answers a mismatch: `drop variable m.x`, `rename variable m.x to y`, `reset variable m.x`, `rename type m.T to U`, `rename field m.T.f to g`, `rename variant m.T.V to W`, `rebind m.f to g`, `rename function m.f to g`, `unavailable m.f`, `cancel event e`; every mismatch it sees, and every entry of the success report, is printed as `migration: DESCRIPTION` |
-| `// setup: no round trip`                   | excludes the file from the round-trip pass, with a comment saying why          |
+| `// setup: no round trip: REFUSAL`          | excludes the file from the round-trip check: `REFUSAL` is the start of the message the save or the restore fails with, which the runner checks, and a comment says why (plan amendment 56) |
 
 **Round-trip pass.** The runner runs every file a second time with a save and restore after each module and snippet
 section and at the end, and requires the same outputs and traps and equal bytes for the final saves of both runs. The

@@ -16,6 +16,7 @@ final class OutcomeComparison {
 
     static List<String> mismatches(TestScript script, Outcome outcome) {
         var mismatches = new ArrayList<String>(outcome.classProblems());
+        mismatches.addAll(outcome.roundTripProblems());
         compareOutput(script, outcome, mismatches);
         compareDiagnostics(script.expectedDiagnostics(), outcome.diagnostics(), mismatches);
         compareInstallTraps(script, outcome, mismatches);

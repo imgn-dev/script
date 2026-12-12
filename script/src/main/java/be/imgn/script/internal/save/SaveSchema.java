@@ -259,6 +259,7 @@ final class SaveSchema {
             case StructType struct -> writeStruct(output, struct);
             case SumType sum -> writeSum(output, sum);
             case SubscriptionType _ -> output.writeByte(SaveFormat.TYPE_SUBSCRIPTION);
+            case BuiltinType.UNIT -> output.writeByte(SaveFormat.TYPE_UNIT);
             case FunctionType function -> writeFunctionType(output, function);
             default -> writeGenericType(output, type);
         }

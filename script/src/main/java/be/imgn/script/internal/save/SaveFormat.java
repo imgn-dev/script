@@ -83,6 +83,10 @@ public final class SaveFormat {
     /// `Subscription`.
     public static final int TYPE_SUBSCRIPTION = 15;
 
+    /// The unit type `()`, the payload of `Option<()>` and `Result<(), E>`: a value of it is written as one `0`
+    /// byte, as a struct without fields is (V12, R2-S1).
+    public static final int TYPE_UNIT = 16;
+
     /// A variant without fields.
     public static final int VARIANT_UNIT = 0;
 

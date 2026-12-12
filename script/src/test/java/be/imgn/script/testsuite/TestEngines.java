@@ -94,6 +94,7 @@ final class TestEngines {
         }
         declareStructs(builder, structDirectives);
         declareHostArrays(builder, hostArrays);
+        declareCodecs(builder);
         try {
             declareEvents(builder);
             return builder.build();
@@ -139,11 +140,21 @@ final class TestEngines {
                 .declareEvent("moved", ScriptType.of(Position.class));
     }
 
-    /// Declares the host array of each of `hostArrays`, in file order.
+    /// Declares the codec of each fixture class whose objects scripts may hold in VM state, under the class's
+    /// simple name, so that every file's state can be saved (milestone 7 design 16.6).
+    private static void declareCodecs(Engine.Builder builder) {
+        var codec = new FixtureCodec();
+        for (var fixture : FixtureClasses.codecClasses()) {
+            builder.declareCodec(fixture.getSimpleName(), fixture, codec);
+        }
+    }
+
+    /// Declares the host array of each of `hostArrays`, in file order, each opted into saves, so that the
+    /// round trips save and restore its columns (milestone 7 design K8).
     private static void declareHostArrays(Engine.Builder builder, List<SetupStep.DefineHostArray> hostArrays) {
         for (var hostArray : hostArrays) {
             try {
-                builder.declareHostArray(hostArray.path(), hostArray.type());
+                builder.declareHostArray(hostArray.path(), hostArray.type()).saveHostArray(hostArray.path());
             } catch (IllegalArgumentException | IllegalStateException rejected) {
                 var failure = new TestScriptException("line " + hostArray.line()
                         + ": the engine rejected the setup hostarray directive: " + rejected.getMessage());

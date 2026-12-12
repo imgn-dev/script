@@ -8,6 +8,7 @@ import be.imgn.script.internal.runtime.support.MapStorage;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
 import be.imgn.script.internal.semantics.FunctionType;
+import be.imgn.script.internal.semantics.SubscriptionType;
 import be.imgn.script.internal.semantics.Type;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -174,7 +175,7 @@ public final class SaveWriter {
     private void writeObjects(SaveOutput output) {
         var objects = graph.objects();
         output.writeCount(objects.size());
-        var encoder = new ValueEncoder(output, schema, javaTable, graph.walked());
+        var encoder = new ValueEncoder(output, schema, javaTable, graph);
         for (var object : objects) {
             switch (object.object()) {
                 case ColumnStorage list -> writeStorage(output, object, list, SaveFormat.OBJECT_LIST, list.length());
@@ -219,7 +220,7 @@ public final class SaveWriter {
     }
 
     private void writeRoots(SaveOutput output) {
-        var encoder = new ValueEncoder(output, schema, javaTable, graph.walked());
+        var encoder = new ValueEncoder(output, schema, javaTable, graph);
         for (var root : roots) {
             contents.walker().walk(root.fields(), root.source(), root.entries(), root.holder(), encoder);
         }
@@ -228,7 +229,7 @@ public final class SaveWriter {
             output.writeCount(schema.eventIndex(list.path()));
             output.writeCount(list.subscriptions().size());
             for (var subscription : list.subscriptions()) {
-                var walked = graph.walked().get(subscription);
+                var walked = graph.find(subscription, SubscriptionType.SUBSCRIPTION);
                 if (walked == null) {
                     throw new IllegalStateException("cannot save: a subscription was not met by the walk");
                 }

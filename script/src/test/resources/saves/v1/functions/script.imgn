@@ -1,0 +1,43 @@
+// Function values: named functions, capture-free and capturing lambdas, lambdas made by a method and an
+// operator, a published path's value, a frozen copy a Java callback stored, and the unavailable value of a
+// failed installation.
+// module: paths
+export global fn shout(s: string) -> string {
+    return s + "!";
+}
+// module: functions
+export struct Money {
+    cents: i32
+    fn scaler(self) -> fn(i32) -> i32 { let c = self.cents; return fn(k: i32) => k * c; }
+    operator -(self, other: Money) -> fn() -> i32 { let d = self.cents - other.cents; return fn() => d; }
+}
+fn triple(n: i32) -> i32 { return n * 3; }
+fn adder(k: i32) -> fn(i32) -> i32 { return fn(x: i32) => x + k; }
+var named: fn(i32) -> i32 = triple;
+var free: fn(i32) -> i32 = fn(x: i32) => x - 1;
+var mortal = adder(10);
+var both = [mortal, mortal, named];
+var byName: Map<string, fn(i32) -> i32> = ["scale": Money { cents: 4 }.scaler(), "add": mortal];
+var difference = Money { cents: 9 } - Money { cents: 2 };
+var viaPath: fn(string) -> string = shout;
+var kept: List<fn() -> i32> = [];
+var held: List<fn() -> i32> = [];
+export fn hold(f: fn() -> i32) {
+    held.add(f);
+}
+fn freeze() {
+    let base = [1, 2];
+    let inner = fn() -> i32 => base.length;
+    Monster.runNow(fn() { kept.add(inner); });
+}
+freeze();
+export fn resume() {
+    print("${named(2)} ${free(2)} ${mortal(2)} ${both[1](1)} ${byName["scale"](3)} ${byName["add"](3)}");
+    print("${difference()} ${viaPath("hey")} ${kept[0]()} ${held.length}");
+}
+// module: failing
+import functions;
+fn nine() -> i32 { return 9; }
+functions.hold(nine);
+let zero = 0;
+print(1 / zero);

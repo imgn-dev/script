@@ -100,7 +100,12 @@ final class SequenceReader {
         switch (saved) {
             case SavedType.Struct struct
             when struct.fields().isEmpty() -> {
-                readFieldlessStructs(count);
+                readZeroBytes(count, "a struct without fields");
+                listener.endSequence();
+            }
+            case SavedType.Simple(var kind)
+            when kind == SaveFormat.TYPE_UNIT -> {
+                readZeroBytes(count, "a value of ()");
                 listener.endSequence();
             }
             case SavedType.Struct _ -> push(type, count, false);
@@ -130,14 +135,14 @@ final class SequenceReader {
         return frame;
     }
 
-    /// Reads `count` values of a struct without fields: one byte each, 0 (V12, R2-S1).
-    private void readFieldlessStructs(int count) {
+    /// Reads `count` values of a struct without fields or of the unit type, `what`: one byte each, 0 (V12, R2-S1).
+    private void readZeroBytes(int count, String what) {
         input.requireBytes(count, 1, "values", input.position());
         for (var index = 0; index < count; index++) {
             var offset = input.position();
             var value = input.readByte();
             if (value != 0) {
-                throw input.failure(offset, "the byte of a struct without fields is " + value + ": it must be 0");
+                throw input.failure(offset, "the byte of " + what + " is " + value + ": it must be 0");
             }
         }
     }

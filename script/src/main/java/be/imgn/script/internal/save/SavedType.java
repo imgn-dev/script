@@ -25,9 +25,15 @@ public sealed interface SavedType {
 
         private static final Simple SUBSCRIPTION = new Simple(SaveFormat.TYPE_SUBSCRIPTION);
 
+        private static final Simple UNIT = new Simple(SaveFormat.TYPE_UNIT);
+
         /// Returns the one instance of the simple type of kind `kind`.
         static Simple of(int kind) {
-            return kind == SaveFormat.TYPE_SUBSCRIPTION ? SUBSCRIPTION : BY_KIND[kind];
+            return switch (kind) {
+                case SaveFormat.TYPE_SUBSCRIPTION -> SUBSCRIPTION;
+                case SaveFormat.TYPE_UNIT -> UNIT;
+                default -> BY_KIND[kind];
+            };
         }
     }
 

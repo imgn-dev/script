@@ -6,6 +6,7 @@ import be.imgn.script.internal.semantics.FunctionSymbol;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.Type;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,10 +58,13 @@ final class MethodDescriptors {
         return parameters;
     }
 
-    /// Returns the JVM type a method returning `type` returns: its first scalar for a compound type.
+    /// Returns the JVM type a method returning `type` returns: its first scalar for a compound type, and `void`
+    /// for a compound type without scalars, such as an engine struct without fields.
     private ClassDesc resultOf(Type type) {
-        return Layouts.isCompound(type)
-                ? layouts.layoutOf(type).scalars().getFirst().jvmClass()
-                : JvmTypes.descriptorOf(type);
+        if (!Layouts.isCompound(type)) {
+            return JvmTypes.descriptorOf(type);
+        }
+        var scalars = layouts.layoutOf(type).scalars();
+        return scalars.isEmpty() ? ConstantDescs.CD_void : scalars.getFirst().jvmClass();
     }
 }

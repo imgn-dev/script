@@ -1,6 +1,7 @@
 package be.imgn.script.internal.save;
 
 import be.imgn.script.internal.layout.Layouts;
+import be.imgn.script.internal.semantics.BuiltinType;
 import be.imgn.script.internal.semantics.BuiltinVariants;
 import be.imgn.script.internal.semantics.FieldSymbol;
 import be.imgn.script.internal.semantics.OptionType;
@@ -44,6 +45,7 @@ final class SequenceWalker {
             switch (frame.type()) {
                 case StructType struct -> pushStructFields(struct, frame, pending, sink);
                 case SumType _, OptionType _, ResultType _ -> pushVariants(frame, source, pending, sink);
+                case BuiltinType.UNIT -> sink.fieldlessStruct(frame.entries().length);
                 default -> sink.leaf(frame.type(), source, frame.slots()[0], frame.entries(), pathOf(holder, frame));
             }
         }

@@ -1,0 +1,26 @@
+// Subscriptions: active ones in the registry, a cancelled one only a handle refers to, handles in a struct, a
+// list and an option, and a handler that cancels itself; a declared handler beside them.
+// module: events
+struct Holder { handle: Subscription, }
+on tick(n: i32) {
+    print("declared ${n}");
+}
+let counting = events.tick.subscribe(fn(n) => print("counting ${n}"));
+let gone = events.tick.subscribe(fn(n) => print("gone"));
+gone.cancel();
+var holder = Holder { handle: counting };
+var handles = [counting, gone];
+var once: Option<Subscription> = None;
+once = Some(events.tick.subscribe(fn(n) {
+    print("once ${n}");
+    if let Some(handle) = once {
+        handle.cancel();
+    }
+}));
+export fn resume() {
+    events.tick.raise(1);
+    events.tick.raise(2);
+    holder.handle.cancel();
+    handles[1].cancel();
+    events.tick.raise(3);
+}

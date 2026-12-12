@@ -619,6 +619,127 @@ class SchemaEvolutionTest {
         assertThat(renamed.call("m", "show")).isEqualTo("2 4 5 7");
     }
 
+    /// Amendment 55: a missing type may be gone (`drop`); each holder whose saved type mentions it is then asked
+    /// about its own type change, a variable, a field, a collection's element and a map's key alike, and none of
+    /// its values is kept.
+    @Test
+    void aGoneTypeAsksEachHolderThatMentionsIt() {
+        var bytes = save("""
+                m:
+                struct P { x: i32 }
+                struct H { p: P, n: i32 }
+                var p = P { x: 2 };
+                var h = H { p: P { x: 3 }, n: 4 };
+                var ps = [P { x: 3 }];
+                var byP = [P { x: 6 }: 7];
+                var keep = 5;
+                """);
+        var current = """
+                m:
+                struct H { p: i32, n: i32 }
+                var p = 1;
+                var h = H { p: 0, n: 0 };
+                var ps: List<i32> = [9];
+                var byP: Map<i32, i32> = [:];
+                var keep = 0;
+                export fn show() -> string {
+                    return "${p} ${h.p} ${h.n} ${ps.length} ${byP.length} ${keep}";
+                }
+                """;
+        var recorder = new Recorder(
+                mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.reset());
+
+        var reset = restore(bytes, recorder, current);
+
+        assertThat(reset.call("m", "show")).isEqualTo("1 0 4 1 0 5");
+        assertThat(recorder.asked)
+                .containsExactly(
+                        new Mismatch.TypeMissing("m.P"),
+                        new Mismatch.VariableTypeChanged("m", "p", "m.P", "i32"),
+                        new Mismatch.VariableTypeChanged("m", "ps", "List<m.P>", "List<i32>"),
+                        new Mismatch.VariableTypeChanged("m", "byP", "Map<m.P, i32>", "Map<i32, i32>"),
+                        new Mismatch.FieldTypeChanged("m.H", "p", "m.P", "i32"));
+        assertThat(reset.report()).isEqualTo(recorder.asked);
+        assertUnresolved(bytes, Migration.DEFAULT, current, "type 'm.P' is not in the current code");
+        assertUnresolved(
+                bytes,
+                mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.fail(),
+                current,
+                "module 'm': variable 'p' was of type 'm.P' and is now of type 'i32'",
+                "module 'm': variable 'ps' was of type 'List<m.P>' and is now of type 'List<i32>'",
+                "module 'm': variable 'byP' was of type 'Map<m.P, i32>' and is now of type 'Map<i32, i32>'",
+                "field 'm.H.p' was of type 'm.P' and is now of type 'i32'");
+    }
+
+    /// A gone type's value is never converted, even where the holder's own type is a scalar a converter takes.
+    @Test
+    void aValueOfAGoneTypeIsNeverConverted() {
+        var engine = Engine.builder().build();
+        var bytes = save("m: var boss: Item? = null;");
+        var current = "m: var boss = 3;\nexport fn show() -> i32 { return boss; }";
+        Migration converting =
+                mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.convert(_ -> 8);
+
+        assertUnresolved(
+                engine,
+                SchemaEvolutionTest::noHost,
+                bytes,
+                converting,
+                new String[] {current},
+                "module 'm': variable 'boss' was of type 'Item?' and is now of type 'i32' (not accepted: convert(…) is"
+                        + " no answer to it)");
+    }
+
+    /// A gone type in a variant's payload asks about the variant's field, which takes its type's zero value.
+    @Test
+    void aGoneTypeInAVariantsPayloadAsksAboutTheField() {
+        var bytes = save("m: struct P { x: i32 }\nenum S { A, B(P) }\nvar s = S.B(P { x: 1 });");
+        var current = """
+                m: enum S { A, B(i32) }
+                var s = S.A;
+                export fn show() -> i32 { return match s { S.B(n) => n + 10, S.A => -1 }; }
+                """;
+        var recorder = new Recorder(
+                mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.reset());
+
+        var reset = restore(bytes, recorder, current);
+
+        assertThat(reset.call("m", "show")).isEqualTo(10);
+        assertThat(recorder.asked)
+                .containsExactly(
+                        new Mismatch.TypeMissing("m.P"), new Mismatch.FieldTypeChanged("m.S.B", "0", "m.P", "i32"));
+    }
+
+    /// A saved lambda capturing a value of a gone type binds to no current lambda: its value may be made
+    /// unavailable, and the captured value is not kept.
+    @Test
+    void aLambdaCapturingAGoneTypeIsMissing() {
+        var bytes = save("""
+                m:
+                struct P { x: i32 }
+                fn make(p: P) -> fn() -> i32 { return fn() => p.x; }
+                var f = make(P { x: 4 });
+                """);
+        var current = """
+                m:
+                fn make(n: i32) -> fn() -> i32 { return fn() => n; }
+                var f = make(1);
+                export fn call() -> i32 { return f(); }
+                """;
+        var recorder = new Recorder(
+                mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.unavailable());
+
+        var restored = restore(bytes, recorder, current);
+
+        assertUnavailable(restored, "m", "call");
+        assertThat(recorder.asked)
+                .containsExactly(
+                        new Mismatch.TypeMissing("m.P"),
+                        new Mismatch.FunctionMissing("m.make", "fn(m.P) -> fn() -> i32", "has another type", "m.f"),
+                        new Mismatch.FunctionMissing(
+                                "m.make.<lambda>", "fn() -> i32", "is not in the current code", "m.f"));
+    }
+
     @Test
     void aStructThatBecameASumTypeChangesItsHoldersTypes() {
         var bytes = save("m: struct P { x: i32 }\nvar p = P { x: 2 };");

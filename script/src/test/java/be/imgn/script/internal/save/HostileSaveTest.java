@@ -268,7 +268,7 @@ class HostileSaveTest {
 
     @Test
     void unknownKindsAndFormsAreRejected() {
-        assertRejected(withRoots(types(new SaveBytes().u8(16)), new int[0], new SaveBytes()), "unknown type kind 16");
+        assertRejected(withRoots(types(new SaveBytes().u8(17)), new int[0], new SaveBytes()), "unknown type kind 17");
         var form = new SaveBytes()
                 .u8(SaveFormat.TYPE_SUM)
                 .string("m.E")
@@ -767,6 +767,14 @@ class HostileSaveTest {
         assertRejected(
                 withRoots(types(struct("Marker")), new int[] {0}, new SaveBytes().u8(1)),
                 "the byte of a struct without fields is 1: it must be 0");
+    }
+
+    @Test
+    void aUnitByteOf1IsRejected() {
+        assertRejected(
+                withRoots(types(option(1), SaveParts.unit()), new int[] {0}, new SaveBytes().u8(0, 1)),
+                "the byte of a value of () is 1: it must be 0");
+        assertAccepted(withRoots(types(option(1), SaveParts.unit()), new int[] {0}, new SaveBytes().u8(0, 0)));
     }
 
     @Test

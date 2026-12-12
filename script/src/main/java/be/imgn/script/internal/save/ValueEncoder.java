@@ -10,7 +10,6 @@ import be.imgn.script.internal.semantics.NullableType;
 import be.imgn.script.internal.semantics.OpaqueType;
 import be.imgn.script.internal.semantics.SubscriptionType;
 import be.imgn.script.internal.semantics.Type;
-import java.util.IdentityHashMap;
 import org.jspecify.annotations.Nullable;
 
 /// The sink of the writer's second pass (milestone 7 design 4.2, 4.3): writes each tag column, each struct
@@ -21,11 +20,10 @@ final class ValueEncoder implements SequenceSink {
     private final SaveOutput output;
     private final SaveSchema schema;
     private final JavaTable javaTable;
-    private final IdentityHashMap<Object, WalkedObject> objects;
+    private final ObjectGraph objects;
 
-    /// Creates the encoder writing into `output`, the objects being those of `objects`, by identity.
-    ValueEncoder(
-            SaveOutput output, SaveSchema schema, JavaTable javaTable, IdentityHashMap<Object, WalkedObject> objects) {
+    /// Creates the encoder writing into `output`, the objects being those the walk `objects` met.
+    ValueEncoder(SaveOutput output, SaveSchema schema, JavaTable javaTable, ObjectGraph objects) {
         this.output = output;
         this.schema = schema;
         this.javaTable = javaTable;
@@ -59,7 +57,7 @@ final class ValueEncoder implements SequenceSink {
             case NullableType(var base)
             when base == BuiltinType.STRING -> writeStrings(source, slot, entries, path, true);
             case JavaClassType _, OpaqueType _, NullableType _ -> writeJavaObjects(source, slot, entries);
-            case CollectionType _ -> writeStorages(source, slot, entries);
+            case CollectionType _ -> writeStorages(type, source, slot, entries);
             case FunctionType function -> writeFunctions(function, source, slot, entries);
             case SubscriptionType _ -> writeSubscriptions(source, slot, entries);
             default -> throw new IllegalStateException("cannot save: a value of type " + type.displayName());
@@ -95,10 +93,10 @@ final class ValueEncoder implements SequenceSink {
         }
     }
 
-    private void writeStorages(ScalarSource source, int slot, int[] entries) {
+    private void writeStorages(Type type, ScalarSource source, int slot, int[] entries) {
         for (var entry : entries) {
             var storage = (Storage) source.referenceAt(slot, entry);
-            output.writeCount(storage == null || storage.isEmptyConstant() ? 0 : indexOf(storage) + 1);
+            output.writeCount(storage == null || storage.isEmptyConstant() ? 0 : indexOf(storage, type) + 1);
         }
     }
 
@@ -125,7 +123,7 @@ final class ValueEncoder implements SequenceSink {
             number = schema.functionIndex(slot.identity(), type, false);
             flag = SaveFormat.REFERENCE_CONSTANT;
         } else {
-            number = indexOf(value);
+            number = indexOf(value, type);
             flag = SaveFormat.REFERENCE_OBJECT;
         }
         return (number << SaveFormat.REFERENCE_FLAG_BITS) | flag;
@@ -133,12 +131,12 @@ final class ValueEncoder implements SequenceSink {
 
     private void writeSubscriptions(ScalarSource source, int slot, int[] entries) {
         for (var entry : entries) {
-            output.writeCount(indexOf(source.referenceAt(slot, entry)));
+            output.writeCount(indexOf(source.referenceAt(slot, entry), SubscriptionType.SUBSCRIPTION));
         }
     }
 
-    private int indexOf(@Nullable Object object) {
-        var walked = object == null ? null : objects.get(object);
+    private int indexOf(@Nullable Object object, Type type) {
+        var walked = object == null ? null : objects.find(object, type);
         if (walked == null || walked.index() == WalkedObject.IN_PROGRESS) {
             throw new IllegalStateException("cannot save: an object was not met by the walk");
         }

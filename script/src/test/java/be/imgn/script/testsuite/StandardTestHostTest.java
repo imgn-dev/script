@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.imgn.script.Engine;
+import be.imgn.script.Mismatch;
+import be.imgn.script.Resolution;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.semantics.BuiltinStructs;
 import be.imgn.script.testsuite.fixtures.AltPosition;
@@ -218,6 +220,94 @@ class StandardTestHostTest {
         assertRejected(
                 "// setup: seed 1\n// setup: object 1hero = Hero(\"Aria\")\nprint(1); // expect: 1",
                 "line 2: the VM rejected the setup directive");
+    }
+
+    /// `// setup: save and restore` continues the file in a restored VM, with the module variables, the generator
+    /// and the same fixture instances (milestone 7 design 16.6, S14): the object directive's counter is the one
+    /// the first VM changed, and the module holding it is installed only once.
+    @Test
+    void aSaveAndRestoreContinuesInTheRestoredVm() {
+        var script = parse("""
+                // setup: seed 7
+                // setup: object counter = Counter(1)
+                // module: a
+                export var held = [counter];
+                export var draws = 0;
+                counter.increment();
+                draws = random.range(0, 1000);
+                print("installed");
+                // setup: save and restore
+                // module: b
+                import a;
+                a.held[0].increment();
+                print("${a.held[0] == counter} ${counter.get()} ${a.held.length}");
+                print(random.range(0, 1000) == a.draws); // expect: false""");
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output()).containsExactly("installed", "true 3 1", "false");
+        assertThat(outcome.roundTripProblems()).isEmpty();
+    }
+
+    @Test
+    void aSaveAndRestoreTheVmRefusesFailsTheTestAtItsLine() {
+        assertRejected(
+                "// module: a\nvar lair = new Villain(\"Morg\").lair();\nprint(1); // expect: 1\n"
+                        + "// setup: save and restore\n// module: b\nprint(2); // expect: 2",
+                "line 4: save and restore failed: cannot save: no codec for be.imgn.script.testsuite.fixtures.Lair");
+    }
+
+    /// The end state of every file is saved and restored (milestone 7 plan, refinement 10); a refusal is a
+    /// problem unless `// setup: no round trip` names it.
+    @Test
+    void anEndStateThatCannotRoundTripIsAProblem() {
+        var holding = "var lair = new Villain(\"Morg\").lair();\nprint(1); // expect: 1";
+        var refusal = "cannot save: no codec for be.imgn.script.testsuite.fixtures.Lair";
+
+        var failing = StandardTestHost.run(parse(holding));
+        var optedOut = StandardTestHost.run(parse("// setup: no round trip: " + refusal + "\n" + holding));
+        var otherRefusal = StandardTestHost.run(parse("// setup: no round trip: cannot restore\n" + holding));
+
+        assertThat(failing.roundTripProblems())
+                .containsExactly("the round trip of the end state failed: " + refusal + " at 'sample.lair'");
+        assertThat(optedOut.roundTripProblems()).isEmpty();
+        assertThat(otherRefusal.roundTripProblems()).isEqualTo(failing.roundTripProblems());
+    }
+
+    /// An opt-out that no longer holds is a problem, so that no file stays out of the round trip silently.
+    @Test
+    void aStaleNoRoundTripDirectiveIsAProblem() {
+        var outcome = StandardTestHost.run(parse("// setup: no round trip: cannot save\nprint(1); // expect: 1"));
+
+        assertThat(outcome.roundTripProblems())
+                .containsExactly("the file opts out of the round trip (cannot save), but its end state round-trips: "
+                        + "remove the directive");
+        assertThat(OutcomeComparison.mismatches(parse("print(1); // expect: 1"), outcome))
+                .containsExactly(outcome.roundTripProblems().getFirst());
+    }
+
+    /// The migration of the restores gives each mismatch the first answer that names it, else the default's.
+    @Test
+    void migrationAnswersResolveTheMismatchesTheyName() {
+        var migration = new SuiteMigration();
+        migration.add(new MigrationAnswer(1, MigrationAnswer.Action.DROP_VARIABLE, "m.x", null));
+        migration.add(new MigrationAnswer(2, MigrationAnswer.Action.RENAME_TYPE, "m.T", "U"));
+        migration.add(new MigrationAnswer(3, MigrationAnswer.Action.REBIND, "m.f", "n.g"));
+        migration.add(new MigrationAnswer(4, MigrationAnswer.Action.REBIND, "m.h", "g"));
+        migration.add(new MigrationAnswer(5, MigrationAnswer.Action.UNAVAILABLE, "m.make.<lambda>#1", null));
+
+        assertThat(migration.resolve(new Mismatch.VariableMissing("m", "x", "i32")))
+                .hasToString(Resolution.drop().toString());
+        assertThat(migration.resolve(new Mismatch.VariableMissing("m", "y", "i32")))
+                .hasToString(Resolution.fail().toString());
+        assertThat(migration.resolve(new Mismatch.TypeMissing("m.T")))
+                .hasToString(Resolution.rename("m.U").toString());
+        assertThat(migration.resolve(new Mismatch.FunctionMissing("m.f", "fn()", "it is gone", "m.v")))
+                .hasToString(Resolution.rebind("n", "g").toString());
+        assertThat(migration.resolve(new Mismatch.FunctionMissing("m.h", "fn()", "it is gone", "m.v")))
+                .hasToString(Resolution.rebind("m", "g").toString());
+        assertThat(migration.resolve(new Mismatch.LambdaSubstituted("m.make.<lambda>#1", "m.make.<lambda>#2", true)))
+                .hasToString(Resolution.unavailable().toString());
     }
 
     private static Class<?> primaryRecordOfVec3(Engine engine) {

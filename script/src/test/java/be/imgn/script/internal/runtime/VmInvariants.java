@@ -142,6 +142,14 @@ public final class VmInvariants {
         checkStateMidCall(stateOf(ApiAccess.factory().runtimeOf(vm)));
     }
 
+    /// Returns the counted objects `vm`'s roots reach, each as its path from its root and its holders, in the
+    /// order of the walk: two VMs in the same state give the same list.
+    public static List<String> counts(Vm vm) {
+        return VmCounts.count(stateOf(ApiAccess.factory().runtimeOf(vm)).roots()).stream()
+                .map(found -> found.path() + " " + found.references())
+                .toList();
+    }
+
     /// Returns whether the counts of `vm` may be too high, until its next outermost host entry recounts them.
     public static boolean countsDirty(Vm vm) {
         return ApiAccess.factory().runtimeOf(vm).entryState().countsDirty();

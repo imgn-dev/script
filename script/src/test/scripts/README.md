@@ -34,7 +34,9 @@ global`), its use by other modules, snippets and the host, and the conflicts of 
 handlers run in, nested and recursive raises included, `traps/` for handler traps under each policy of the host's
 listener and what a trap leaves pinned or borrowed, and `subscriptions/` for subscriptions: the `Subscription` type and
 its rules, `subscribe` and `cancel`, their order among declared handlers, the changes a handler makes during a
-dispatch, and the subscriptions of a failed installation), one behaviour per file.
+dispatch, and the subscriptions of a failed installation), `saves/` for saves and restores in the middle of a
+file (`// setup: save and restore`): values of every kind, sharing, subscriptions, the generator, host arrays and
+fixture objects, one behaviour per file.
 A file is named for its behaviour in lower camel case, such as `integerDivisionByZero.script`: the name must be a valid module name (an identifier that is not a keyword), because
 the file is loaded as a module of that name.
 Only `.script` files and this README may live under this directory.
@@ -69,6 +71,9 @@ test, so a typo cannot silently drop an expectation. Ordinary comments must ther
 | `// setup: class CLASS OPTIONS`           | the file's engine declares the fixture class with these options (see below) |
 | `// setup: struct RECORD [as NAME]`       | the file's engine declares the fixture record as a struct, under its simple name or `NAME` (see below) |
 | `// setup: record RECORD as STRUCT`       | the file's engine maps the fixture record to the struct `STRUCT` (see below) |
+| `// setup: save and restore`             | the host saves the VM, restores the save into a new VM with the same bindings and fixture objects, checks it, and goes on there (see below) |
+| `// setup: migration ANSWER`             | the restores of the file answer a mismatch with `ANSWER` (see below)        |
+| `// setup: no round trip: REFUSAL`       | the round trip of the file's end state fails with `REFUSAL`, which the host checks (see below) |
 
 **Output.** Each call of `print` may print several lines: the printed text is split at every `\n`, empty lines
 included. `print("a\n")` prints `a` and an empty line. The expected lines are compared, in file order, with all the
@@ -145,6 +150,41 @@ elements written as a variable's value (`// setup: hostarray particles: Particle
 structs; the directive itself is performed as the other setup directives are, binding the host array to new arrays,
 one per column, holding the elements (`vm.hostArray(PATH).bind`), its length their number. The fixture functions
 `hostArrays.*` change those arrays while scripts run.
+
+**Save and restore.** `// setup: save and restore`, a setup directive performed as the others are (above), has the
+host save the VM (`vm.save()`), create a new VM of the file's engine, perform again on it every setup directive
+performed so far that declares a host binding (variables, objects, functions, host arrays, replacement permissions,
+event trap listeners; not `seed`, whose generator the save holds), restore the save into it with the modules
+installed so far, compiled once (`vm.restore`), then check the new VM: `VmInvariants`, and that saving it gives the
+bytes it was restored from. The file goes on in the new VM. The new VM gets the **same** fixture objects as the first
+(milestone 7 design S14): an object directive binds the object it made for the first VM, and host arrays are bound to
+the same Java arrays, so host state continues across the restore. A file that loads its modules together cannot save
+and restore between them. A restore or a check that fails fails the test with the directive's line.
+
+**Migration answers.** `// setup: migration ANSWER` adds an answer to the migration of the file's restores (milestone
+7 design 16.6), as a setup directive performed as the others are: each mismatch takes the answer of the first such
+directive performed so far that names it, else `Migration.DEFAULT`'s. `ANSWER` is one of `drop variable m.x`, `rename
+variable m.x to y`, `reset variable m.x`, `rename type m.T to U` (`U` in the module of `m.T`, or `n.U`), `rename field
+m.T.f to g`, `rename variant m.T.V to W`, `rebind m.f to g` (`g` in the module of `m.f`, or `n.g`), `rename function
+m.f to g`, `unavailable m.f` (a missing function, or a lambda substituted for the saved one, named as the mismatch
+names it, such as `m.make.<lambda>#1`) and `cancel event e`. Each mismatch left unresolved and each entry of a
+restore's report is printed as `migration: DESCRIPTION`, so `expect:` lines check them.
+
+**Round trip of every file.** After the last section, the host saves the file's end state, restores it into a new VM
+as `// setup: save and restore` does, and checks the new VM, without running anything in it (milestone 7 plan,
+refinement 10). A failure fails the test, unless the file starts with `// setup: no round trip: REFUSAL`, before every
+section, every other setup directive and all code: `REFUSAL` is the start of the message of the save's or the
+restore's exception, and a round trip that fails otherwise, or does not fail, fails the test, so no file stays out
+silently. A comment above the directive says why the file cannot round-trip. Opted out today: the files whose state
+holds an object of the inaccessible fixture class `Lair`, which has no codec (`cannot save: no codec for ...`), and a
+file whose module replaces a function another module publishes, a permission the host cannot give again before the
+restore installs the publishing module.
+
+**Fixture codecs.** Every test engine declares a codec for each fixture class that is not an enum, named after the
+class's simple name (`FixtureCodec`), so that scripts may keep their objects in VM state: it writes an object as its
+id among the Java objects the file's VMs saved so far, and reads the id back as the same object (milestone 7 design
+S14). Enum constants save by name, without a codec. The host arrays of `// setup: hostarray` are opted into saves
+(`saveHostArray`), so their columns are saved and restored too.
 
 **Fixture functions.** `// setup: function FIXTURE` defines one of the test host's fixture functions, under
 its own name or, with `as PATH`, under `PATH` (`// setup: function add as dice.add`). An unknown fixture fails the
@@ -274,6 +314,7 @@ a class, so scripts cannot name a record, call `new` on it or test for it in a p
 | `Faulty`                     | `Faulty(int value)`, declared as the struct `Faulty`; its accessor `value()` throws an `IllegalStateException` |
 | `Spot`                       | `CallbackFixtures.Spot(float x, float y, float z)`, mapped to `vec3` after `AltPosition`: the record of the interfaces `PositionVisitor` and `PositionShift`, which live in the package `be.imgn.script` (a host functional interface must be in a package exported to every module), so cannot name `Position` |
 | `Particle`                   | `Particle(Position position, Position velocity, boolean alive)`, declared as the struct `Particle` with fields `position: vec3`, `velocity: vec3` and `alive: bool`: the element type of host arrays (columns `position.x`, `position.y`, `position.z`, `velocity.x`, `velocity.y`, `velocity.z`, `alive`) |
+| `Blank`                      | `Blank()`, a record without components, declared as the struct `Blank`: a struct without fields, which only the engine can declare (a script struct needs at least one field) |
 
 **Fixtures of the Java tests.** `CallbackFixtures` also holds fixtures that no test engine declares, so scripts of
 the suite never see them: `JavaCallbacksTest` declares them on engines of its own, to check from Java what a

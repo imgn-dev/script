@@ -61,6 +61,7 @@ public final class SavedTypeNames {
             case SaveFormat.TYPE_BOOL -> "bool";
             case SaveFormat.TYPE_STRING -> "string";
             case SaveFormat.TYPE_NULLABLE_STRING -> "string?";
+            case SaveFormat.TYPE_UNIT -> "()";
             default -> "Subscription";
         };
     }

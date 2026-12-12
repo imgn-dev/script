@@ -22,9 +22,10 @@ import org.jspecify.annotations.Nullable;
 /// object PATH = FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class; and `hostarray
 /// PATH: TYPE = [v1, v2, ...]`, a host array of `i32`, `f32`, `bool` or a fixture record, bound to new arrays
 /// holding the elements (milestone 5 design 6), each a literal or a record's value as for a variable; `permit
-/// replacement PATH by MODULE`, which permits a module to replace a function (milestone 6 design 7.3); and
+/// replacement PATH by MODULE`, which permits a module to replace a function (milestone 6 design 7.3);
 /// `event traps continue` or `event traps stop`, which sets a listener of event handler traps (milestone 6
-/// design 9.5).
+/// design 9.5); `save and restore`, which continues the file in a VM restored from a save of its VM; and
+/// `migration ANSWER`, an answer of the migration of the file's restores (milestone 7 design 16.6).
 ///
 /// `TYPE` is `i32`, `f32`, `bool`, `string` or the name of a fixture class as the file's engine names it, followed by
 /// `?` for a nullable type (`string` and classes only). A variable may also be of a fixture record's type, its value
@@ -46,6 +47,18 @@ final class SetupDirectiveParser {
 
     private static final Pattern EVENT_TRAPS = Pattern.compile("^setup: event traps (continue|stop)$");
 
+    private static final Pattern SAVE_AND_RESTORE = Pattern.compile("^setup: save and restore$");
+
+    private static final Pattern MIGRATION = Pattern.compile("^setup: migration (.+)$");
+
+    /// The answers of `// setup: migration` that name one target.
+    private static final Pattern TARGET_ANSWER =
+            Pattern.compile("^(drop variable|reset variable|unavailable|cancel event) (\\S+)$");
+
+    /// The answers of `// setup: migration` that give a target a new name, or a function to bind to.
+    private static final Pattern RENAME_ANSWER = Pattern.compile(
+            "^(rename variable|rename type|rename field|rename variant|rename function|rebind) " + "(\\S+) to (\\S+)$");
+
     private static final Pattern SEED = Pattern.compile("^setup: seed (-?[0-9]+)$");
 
     private static final Pattern HOST_ARRAY = Pattern.compile("^setup: hostarray ([^\\s:]+): (\\S+) = \\[(.*)\\]$");
@@ -56,6 +69,19 @@ final class SetupDirectiveParser {
     /// The scalar element types of a host array.
     private static final Map<String, ScriptType> HOST_ARRAY_SCALARS =
             Map.of("i32", ScriptType.I32, "f32", ScriptType.F32, "bool", ScriptType.BOOL);
+
+    /// The action of each answer of `// setup: migration`, by its words.
+    private static final Map<String, MigrationAnswer.Action> ANSWER_ACTIONS = Map.of(
+            "drop variable", MigrationAnswer.Action.DROP_VARIABLE,
+            "rename variable", MigrationAnswer.Action.RENAME_VARIABLE,
+            "reset variable", MigrationAnswer.Action.RESET_VARIABLE,
+            "rename type", MigrationAnswer.Action.RENAME_TYPE,
+            "rename field", MigrationAnswer.Action.RENAME_FIELD,
+            "rename variant", MigrationAnswer.Action.RENAME_VARIANT,
+            "rebind", MigrationAnswer.Action.REBIND,
+            "rename function", MigrationAnswer.Action.RENAME_FUNCTION,
+            "unavailable", MigrationAnswer.Action.UNAVAILABLE,
+            "cancel event", MigrationAnswer.Action.CANCEL_EVENT);
 
     private static final String NULL = "null";
 
@@ -79,7 +105,39 @@ final class SetupDirectiveParser {
         if (hostArray.matches()) {
             return parseHostArray(hostArray, line, classNames);
         }
+        return parseRestoreOrGlobal(text, comment, line, classNames);
+    }
+
+    /// Parses `text`, the directive `comment` stripped, as a `save and restore` or `migration` directive
+    /// (milestone 7 design 16.6), or else as [#parseGlobal] does.
+    private static SetupStep parseRestoreOrGlobal(
+            String text, String comment, int line, Map<String, Class<?>> classNames) {
+        if (SAVE_AND_RESTORE.matcher(text).matches()) {
+            return new SetupStep.SaveAndRestore(line);
+        }
+        var migration = MIGRATION.matcher(text);
+        if (migration.matches()) {
+            return new SetupStep.Migrate(line, parseAnswer(migration.group(1), line));
+        }
         return parseGlobal(text, comment, line, classNames);
+    }
+
+    /// Returns the answer `text` of a `// setup: migration` directive (milestone 7 design 16.6).
+    private static MigrationAnswer parseAnswer(String text, int line) {
+        var target = TARGET_ANSWER.matcher(text);
+        if (target.matches()) {
+            var action = ANSWER_ACTIONS.get(target.group(1));
+            return new MigrationAnswer(line, requireNonNull(action), target.group(2), null);
+        }
+        var rename = RENAME_ANSWER.matcher(text);
+        if (rename.matches()) {
+            var action = ANSWER_ACTIONS.get(rename.group(1));
+            return new MigrationAnswer(line, requireNonNull(action), rename.group(2), rename.group(3));
+        }
+        throw new TestScriptException("line " + line + ": a migration answer is one of drop variable m.x, rename "
+                + "variable m.x to y, reset variable m.x, rename type m.T to U, rename field m.T.f to g, rename "
+                + "variant m.T.V to W, rebind m.f to g, rename function m.f to g, unavailable m.f and cancel event e: "
+                + text);
     }
 
     /// Parses `text`, the directive `comment` stripped, as an `event traps`, `object`, `variable`, `readonly`,

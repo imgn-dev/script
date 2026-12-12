@@ -27,6 +27,7 @@ import be.imgn.script.testsuite.fixtures.Stats;
 import be.imgn.script.testsuite.fixtures.Strict;
 import be.imgn.script.testsuite.fixtures.Triangle;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class TestScriptParserTest {
@@ -639,6 +640,107 @@ class TestScriptParserTest {
                 "// setup: load together\n// module: a\nprint(1); // expect: 1",
                 "a file that loads its modules together needs at least two module sections");
         assertFails("// setup: load togther\nprint(1); // expect: 1", "line 1:");
+    }
+
+    /// `// setup: save and restore` is a setup step of the section after it (milestone 7 design 16.6).
+    @Test
+    void readsSaveAndRestoreDirectives() {
+        var script = parse("""
+                // setup: save and restore
+                // module: a
+                print(1); // expect: 1
+                // setup: save and restore
+                // module: b
+                print(2); // expect: 2""");
+
+        assertThat(script.sections().getFirst().setup()).containsExactly(new SetupStep.SaveAndRestore(1));
+        assertThat(script.sections().get(1).setup()).containsExactly(new SetupStep.SaveAndRestore(4));
+    }
+
+    @Test
+    void saveAndRestoreRulesAreEnforced() {
+        assertFails("// setup: save and restore now\nprint(1); // expect: 1", "line 1: malformed setup directive");
+        assertFails(
+                "// setup: load together\n// module: a\nprint(1); // expect: 1\n// setup: save and restore\n"
+                        + "// module: b\nprint(2);",
+                "line 4: a file that loads its modules together cannot save and restore between them");
+    }
+
+    /// Each answer of `// setup: migration` (milestone 7 design 16.6), with its target and its new name.
+    @Test
+    void readsMigrationAnswers() {
+        var script = parse("""
+                // setup: migration drop variable m.x
+                // setup: migration rename variable m.x to y
+                // setup: migration reset variable m.x
+                // setup: migration rename type m.T to U
+                // setup: migration rename field m.T.f to g
+                // setup: migration rename variant m.T.V to W
+                // setup: migration rebind m.f to g
+                // setup: migration rename function m.f to g
+                // setup: migration unavailable m.f
+                // setup: migration cancel event game.tick
+                print(1); // expect: 1""");
+
+        assertThat(script.sections().getFirst().setup())
+                .containsExactly(
+                        migrate(1, MigrationAnswer.Action.DROP_VARIABLE, "m.x", null),
+                        migrate(2, MigrationAnswer.Action.RENAME_VARIABLE, "m.x", "y"),
+                        migrate(3, MigrationAnswer.Action.RESET_VARIABLE, "m.x", null),
+                        migrate(4, MigrationAnswer.Action.RENAME_TYPE, "m.T", "U"),
+                        migrate(5, MigrationAnswer.Action.RENAME_FIELD, "m.T.f", "g"),
+                        migrate(6, MigrationAnswer.Action.RENAME_VARIANT, "m.T.V", "W"),
+                        migrate(7, MigrationAnswer.Action.REBIND, "m.f", "g"),
+                        migrate(8, MigrationAnswer.Action.RENAME_FUNCTION, "m.f", "g"),
+                        migrate(9, MigrationAnswer.Action.UNAVAILABLE, "m.f", null),
+                        migrate(10, MigrationAnswer.Action.CANCEL_EVENT, "game.tick", null));
+    }
+
+    @Test
+    void malformedMigrationAnswersFail() {
+        var answers = "a migration answer is one of drop variable m.x, rename variable m.x to y, reset variable "
+                + "m.x, rename type m.T to U, rename field m.T.f to g, rename variant m.T.V to W, rebind m.f to g, "
+                + "rename function m.f to g, unavailable m.f and cancel event e: ";
+        assertFails("// setup: migration\nprint(1); // expect: 1", "line 1: malformed setup directive");
+        assertFails("// setup: migration drop m.x\nprint(1); // expect: 1", "line 1: " + answers + "drop m.x");
+        assertFails(
+                "// setup: migration rename variable m.x\nprint(1); // expect: 1",
+                "line 1: " + answers + "rename variable m.x");
+        assertFails(
+                "// setup: migration drop variable m.x to y\nprint(1); // expect: 1",
+                "line 1: " + answers + "drop variable m.x to y");
+        assertFails(
+                "// setup: migration rebind m.f as g\nprint(1); // expect: 1",
+                "line 1: " + answers + "rebind m.f as g");
+    }
+
+    /// `// setup: no round trip: REFUSAL` names how the file's end-state round trip fails (milestone 7 plan,
+    /// refinement 10).
+    @Test
+    void readsTheNoRoundTripDirective() {
+        var out = parse("// setup: no round trip: cannot save: no codec for a.B  \nprint(1); // expect: 1");
+        var in = parse("print(1); // expect: 1");
+
+        assertThat(out.noRoundTrip()).isEqualTo("cannot save: no codec for a.B");
+        assertThat(in.noRoundTrip()).isNull();
+    }
+
+    @Test
+    void noRoundTripRulesAreEnforced() {
+        var how = "a setup no round trip directive says how the round trip fails: // setup: no round trip: REFUSAL";
+        assertFails("// setup: no round trip\nprint(1); // expect: 1", "line 1: " + how);
+        assertFails("// setup: no round trip:   \nprint(1); // expect: 1", "line 1: malformed setup directive");
+        assertFails(
+                "// setup: no round trip: a\n// setup: no round trip: b\nprint(1); // expect: 1",
+                "line 2: a second setup no round trip directive");
+        assertFails(
+                "print(1); // expect: 1\n// setup: no round trip: a",
+                "line 2: a setup no round trip directive must come before every section");
+    }
+
+    private static SetupStep.Migrate migrate(
+            int line, MigrationAnswer.Action action, String target, @Nullable String newName) {
+        return new SetupStep.Migrate(line, new MigrationAnswer(line, action, target, newName));
     }
 
     @Test

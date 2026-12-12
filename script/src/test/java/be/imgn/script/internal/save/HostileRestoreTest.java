@@ -125,6 +125,21 @@ class HostileRestoreTest {
         var vm = assertRestored(
                 target("var other = 1;\nexport fn get() -> i32 { return other; }"), save, _ -> Resolution.drop());
         assertThat(vm.call("m", "get")).isEqualTo(1);
+        var gone = assertRestored(
+                target("var v0: List<i32> = [1];\nexport fn get() -> i32 { return v0.length; }"),
+                save,
+                mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.reset());
+        assertThat(gone.call("m", "get")).isEqualTo(1);
+        var unanswered = restored(
+                        target("var v0: List<i32> = [1];"),
+                        save,
+                        mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.fail())
+                .failure();
+        assertThat(unanswered)
+                .isInstanceOf(StateMismatchException.class)
+                .hasMessageContaining(
+                        "module 'm': variable 'v0' was of type 'List<java.lang.Runtime>' and is now of type "
+                                + "'List<i32>'");
     }
 
     /// R2-S9: a saved host variable restored over a read-only one.

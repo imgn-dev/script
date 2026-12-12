@@ -349,6 +349,59 @@ class SaveRoundTripTest {
         trip.saveAndRestore().callBoth("m", "draws", 1000);
     }
 
+    /// A holder's type is the same type in the same code even where it names a struct, a sum type or a Java class
+    /// that no saved value selects, such as the payload of a `None` or of an `Ok` holder's error.
+    @Test
+    void typesNoSavedValueSelects() {
+        var trip = RoundTrip.of(ENGINE, """
+                m: struct Point { x: i32 }
+                enum Shape { Dot, Box(i32) }
+                var point: Option<Point> = None;
+                var shape: Option<Shape> = None;
+                var found: Result<i32, Monster> = Ok(1);
+                var both: Result<Option<Point>, Shape> = Ok(None);
+                export fn show() -> string {
+                    point = Some(Point { x: 2 });
+                    return "${point == Some(Point { x: 2 })} ${shape == None} ${found == Ok(1)} ${both == Ok(None)}";
+                }
+                """);
+        trip.saveAndRestore().callBoth("m", "show");
+    }
+
+    /// `toList` and `toArray` share their receiver's storage, which a list and an array can then both hold.
+    @Test
+    void storageHeldAsListAndArray() {
+        var trip = RoundTrip.of(ENGINE, """
+                m: var items = [1, 2, 3];
+                let frozen = items.toArray();
+                var back = frozen.toList();
+                export fn show() -> string {
+                    items.add(4);
+                    back[0] = 9;
+                    return "${items.length} ${frozen[0]} ${frozen.length} ${back[0]}";
+                }
+                """);
+        trip.saveAndRestore().callBoth("m", "show").callBoth("m", "show");
+    }
+
+    /// The unit value `()` is the payload of `Option<()>` and `Result<(), E>` in every holder.
+    @Test
+    void unitPayloads() {
+        var trip = RoundTrip.of(ENGINE, """
+                m: var flag: Option<()> = Some();
+                var done: Result<(), string> = Ok();
+                var flags: List<Option<()>> = [Some(), None, Some()];
+                var results: Map<i32, Result<(), i32>> = [1: Ok(), 2: Err(3)];
+                var deep: Option<Result<(), Option<string>>> = Some(Err(None));
+                export fn show() -> string {
+                    flags.add(None);
+                    return "${flag == Some()} ${done == Ok()} ${flags.length} ${results[2] == Err(3)} "
+                            + "${deep == Some(Err(None))}";
+                }
+                """);
+        trip.saveAndRestore().callBoth("m", "show").callBoth("m", "show");
+    }
+
     @Test
     void hostArraysOptedInAndNot() {
         var engine = Engine.builder()

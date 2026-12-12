@@ -154,7 +154,11 @@ public sealed interface Mismatch {
     }
 
     /// A struct, sum type or Java class the saved data uses is not in the current code. Accepts `rename`, which
-    /// gives the current type's name as the language writes it outside every module (`combat.Hit`).
+    /// gives the current type's name as the language writes it outside every module (`combat.Hit`), and `drop`:
+    /// the type is gone, and each holder whose saved type mentions it, a variable, a host variable or a field,
+    /// is then asked about its own type change, which accepts `reset` but not `convert`, since no value of a gone
+    /// type is kept. A `TypeMissing` that fails is enough to fail the restore: the holders of its type are not
+    /// asked about.
     ///
     /// @param type the saved type's name
     /// @since 0.1.0

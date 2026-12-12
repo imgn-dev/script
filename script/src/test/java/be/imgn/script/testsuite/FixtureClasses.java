@@ -4,6 +4,7 @@ import be.imgn.script.CallbackFixtures;
 import be.imgn.script.testsuite.fixtures.AltPosition;
 import be.imgn.script.testsuite.fixtures.BadInputException;
 import be.imgn.script.testsuite.fixtures.Beacon;
+import be.imgn.script.testsuite.fixtures.Blank;
 import be.imgn.script.testsuite.fixtures.Callbacks;
 import be.imgn.script.testsuite.fixtures.Circle;
 import be.imgn.script.testsuite.fixtures.Coin;
@@ -118,7 +119,8 @@ final class FixtureClasses {
             StructDirective.struct(Strict.class),
             StructDirective.struct(Pin.class),
             StructDirective.struct(Faulty.class),
-            StructDirective.struct(Particle.class));
+            StructDirective.struct(Particle.class),
+            StructDirective.struct(Blank.class));
 
     /// The fixture classes, declared by default or on request, by their simple names.
     private static final SequencedMap<String, Class<?>> CLASSES = allOf(DECLARED, ON_REQUEST);
@@ -165,6 +167,17 @@ final class FixtureClasses {
             }
         }
         return null;
+    }
+
+    /// Returns the fixture classes whose objects scripts may hold in VM state, which every engine saves with
+    /// [FixtureCodec] (milestone 7 design 16.6): those of the fixture package but its enums, whose constants
+    /// save by name, in the order the engines declare them. The interfaces of host functions are left out, so
+    /// that a proxy of a script function in VM state has no codec, as in a game (design K7).
+    static List<Class<?>> codecClasses() {
+        return CLASSES.values().stream()
+                .filter(fixture -> fixture.getPackage().equals(Named.class.getPackage()))
+                .filter(fixture -> !fixture.isEnum())
+                .toList();
     }
 
     /// Returns whether an engine declares `fixture` only when a `// setup: class` directive names it.

@@ -37,6 +37,18 @@ final class BoundHostArrays {
         arraysByPath.put(step.path(), arrays);
     }
 
+    /// Binds the host arrays of `target`, a VM of the same engine, to the arrays this VM's host arrays are
+    /// bound to, with their lengths, and returns them: a restored VM gets the host's own arrays (milestone 7
+    /// design 16.6).
+    BoundHostArrays sameArraysOn(Vm target) {
+        var same = new BoundHostArrays(target);
+        for (var entry : arraysByPath.entrySet()) {
+            target.hostArray(entry.getKey()).bind(vm.hostArray(entry.getKey()).length(), entry.getValue());
+            same.arraysByPath.put(entry.getKey(), entry.getValue());
+        }
+        return same;
+    }
+
     /// `hostArrays.setLength(i32)`: sets the length of each host array the file binds.
     void setLength(int length) {
         for (var path : arraysByPath.keySet()) {

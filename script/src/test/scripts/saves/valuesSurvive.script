@@ -1,0 +1,41 @@
+// Module variables of every kind of value survive a save and restore into a new VM: the next module sees them
+// as they were, and changes them in the restored VM.
+// setup: function spawnPoint
+// module: store
+export struct Point { x: i32, y: f32, }
+export enum Shape { Dot, Box(i32, i32), Named { label: string, at: Point } }
+export var count = 7;
+export var ratio = -0.5;
+export var flag = true;
+export var text = "tab\there é";
+export var missing: string? = null;
+export var point = Point { x: 1, y: 2.5 };
+export var shapes = [Shape.Dot, Shape.Box(2, 3), Shape.Named { label: "home", at: Point { x: 4, y: 0.25 } }];
+export var maybe: Option<Point> = Some(Point { x: 5, y: 6.0 });
+export var outcome: Result<i32, string> = Err("lost");
+export var unit: Result<(), string> = Ok();
+export var grid = [[1, 2], [3]];
+export var names: Map<string, Option<i32>> = ["a": Some(1), "b": None];
+export var frozen = [9, 8, 7].toArray();
+export var spawn = spawnPoint();
+export var empty: List<string> = [];
+// setup: save and restore
+// module: reader
+import store;
+print("${store.count} ${store.ratio} ${store.flag} ${store.missing == null}"); // expect: 7 -0.5 true true
+print(store.text); // expect escaped: tab\there é
+print("${store.point.x} ${store.point.y}"); // expect: 1 2.5
+for shape in store.shapes {
+    print(match shape { store.Shape.Dot => "dot", store.Shape.Box(w, h) => "box ${w * h}", store.Shape.Named { label, at } => "${label} ${at.y}" });
+}
+// expect: dot
+// expect: box 6
+// expect: home 0.25
+print(store.maybe == Some(store.Point { x: 5, y: 6.0 })); // expect: true
+print(store.outcome == Err("lost")); // expect: true
+print(store.unit == Ok()); // expect: true
+print("${store.grid[0][1]} ${store.grid[1][0]} ${store.grid.length}"); // expect: 2 3 2
+print("${store.names["a"] == Some(1)} ${store.names["b"] == None} ${store.names.length}"); // expect: true true 2
+print("${store.frozen[0]} ${store.frozen.length}"); // expect: 9 3
+print("${store.spawn.x} ${store.spawn.z}"); // expect: 1.0 3.0
+print(store.empty.length); // expect: 0

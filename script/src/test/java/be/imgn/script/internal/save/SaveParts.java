@@ -37,6 +37,10 @@ final class SaveParts {
         return new SaveBytes().u8(SaveFormat.TYPE_NULLABLE_STRING);
     }
 
+    static SaveBytes unit() {
+        return new SaveBytes().u8(SaveFormat.TYPE_UNIT);
+    }
+
     static SaveBytes subscription() {
         return new SaveBytes().u8(SaveFormat.TYPE_SUBSCRIPTION);
     }

@@ -32,6 +32,9 @@ final class ConversionPlans {
     /// The plan of values nothing keeps: a dropped variable or field, or one whose mismatch failed.
     static final ConversionPlan DISCARD = new ConversionPlan.Discard();
 
+    /// The plan of values of the unit type `()`, which have no scalars.
+    private static final ConversionPlan UNIT = new ConversionPlan.Fill(new Object[0]);
+
     private static final Set<Answer.Kind> RESET_OR_CONVERT = Set.of(Answer.Kind.RESET, Answer.Kind.CONVERT);
     private static final Set<Answer.Kind> RESET = Set.of(Answer.Kind.RESET);
     private static final Set<Answer.Kind> DROP_OR_RENAME = Set.of(Answer.Kind.DROP, Answer.Kind.RENAME);
@@ -76,7 +79,9 @@ final class ConversionPlans {
             return DISCARD;
         }
         var mismatch = change.mismatch();
-        var answer = log.ask(mismatch, change.convertible() ? RESET_OR_CONVERT : RESET);
+        // The host answered that a gone type has no current form, so no value of it is kept, converted or not.
+        var convertible = change.convertible() && !types.mentionsGone(saved);
+        var answer = log.ask(mismatch, convertible ? RESET_OR_CONVERT : RESET);
         return switch (answer.kind()) {
             case RESET -> reset(change, answer);
             case CONVERT -> convert(saved, current, mismatch, answer);
@@ -100,7 +105,9 @@ final class ConversionPlans {
     private ConversionPlan convert(int saved, Type current, Mismatch mismatch, Answer answer) {
         var savedType = types.schema().type(saved);
         var savedScalar = savedType instanceof SavedType.JavaClass
-                || (savedType instanceof SavedType.Simple(var kind) && kind != SaveFormat.TYPE_SUBSCRIPTION);
+                || (savedType instanceof SavedType.Simple(var kind)
+                        && kind != SaveFormat.TYPE_SUBSCRIPTION
+                        && kind != SaveFormat.TYPE_UNIT);
         if (!savedScalar || !Fillers.isScalar(current)) {
             log.refuse(mismatch, answer, "is not possible: only values of scalar types convert");
             return ConversionPlans.DISCARD;
@@ -111,6 +118,7 @@ final class ConversionPlans {
     /// Returns the plan of the values of the saved type `saved` as values of `current`, which they fit.
     ConversionPlan value(int saved, Type current) {
         return switch (types.schema().type(saved)) {
+            case SavedType.Simple(var kind) when kind == SaveFormat.TYPE_UNIT -> UNIT;
             case SavedType.Simple(var kind) -> new ConversionPlan.Leaf(simpleKind(kind), current, null);
             case SavedType.JavaClass _ ->
                 new ConversionPlan.Leaf(

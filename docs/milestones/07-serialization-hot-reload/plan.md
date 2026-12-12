@@ -1626,3 +1626,98 @@ amendment carried into the documents; the build time against the budget, reporte
     1.9 s (21 cases, each restored twice and saved again), `SchemaEvolutionTest` 0.9 s (five function rows added),
     `CaptureCheckTest` 0.2 s, `StateMatcherTest` 0.6 s. The hostile classes: `HostileRestoreTest` 0.3 s,
     `HostileSaveTest` 2.2 s (unchanged), `SaveFuzzTest` 1.9 s, `SaveMutationTest` 2.8 s.
+52. **Fieldless engine structs in code** (step 7, extra item 1; a bug since milestone 4). `var m = Marker {};` with
+    a struct without fields that only the engine can declare threw `NoSuchElementException` in
+    `RegisterTransfers.returnOf`: a compound value of no scalars has no first scalar to return. Such a value is now
+    returned as `void` (`MethodDescriptors.resultOf`), a call of a function returning one is a statement, and its
+    discarded result emits nothing (`StatementEmitter.discardValue`). Script structs need a field, so only an engine
+    struct can be fieldless: the fixture record `Blank` (declared as the struct `Blank`) and
+    `structs/fieldlessEngineStruct.script` cover it as a local, a field, a collection element, a map value, a
+    returned value, a function value's result and a lambda's.
+53. **The unit type in saves** (format 1, before the goldens; a bug of step 2 found by the suite round trip): a value
+    of `()`, the payload of `Option<()>` and `Result<(), E>`, made the writer fail (`SequenceWalker` read a scalar it
+    does not have; `SaveSchema` had no type kind for it). Type kind **16** is the unit type: each value is one `0`
+    byte, as a struct without fields is, which the reader checks (V12: `the byte of a value of () is 1: it must be
+    0`); the matcher and the plans treat it as a leaf without scalars. `HostileSaveTest`'s unknown type kind is now
+    17. Tests: `SaveRoundTripTest.unitPayloads`, `HostileSaveTest.aUnitByteOf1IsRejected`, the suite's files of
+    unit payloads. Design 4.4 and V12 updated.
+54. **A storage held as a list and as an array** (a bug of step 2 found by the suite round trip): `toList` and
+    `toArray` share their receiver's storage (design 2.4), so one storage may be held as a `List<T>` and an
+    `Array<T>`, and the reader refused the save, a reference's type being its object's (FMT8). The writer's walk now
+    keys objects by identity and by whether a reference holds them as an array (`ObjectGraph.find`): such a storage
+    is written as two objects, one of each type. It is copied on its first change either way, so the restored VM
+    behaves the same; only its holder counts differ from the saved VM's. Tests:
+    `SaveRoundTripTest.storageHeldAsListAndArray`, `collections/lists/tagOnlyElements.script`.
+55. **A missing type may be gone** (amendment 38, decided): `TypeMissing` accepts `drop` besides `rename`. The type
+    is then gone, and each kept holder whose saved type mentions it outside a named type (a variable, a host
+    variable, a struct field, a variant's field, through `Option`, `Result`, elements and map keys) is asked about
+    its own type change instead of being skipped (amendment 16 still skips them when the `TypeMissing` fails). Such a
+    question accepts `reset` only: no value of a gone type is converted (`TypeMatcher.mentionsGone`), kept or bound;
+    a holder left unresolved fails the restore. A saved lambda capturing a gone type binds to no current lambda and
+    is asked `FunctionMissing`. `Mismatch.TypeMissing`, `Resolution.drop` and design 9.2's table updated. Tests:
+    `SchemaEvolutionTest.aGoneTypeAsksEachHolderThatMentionsIt` (a variable, a field, a list's element, a map's key),
+    `aValueOfAGoneTypeIsNeverConverted`, `aGoneTypeInAVariantsPayloadAsksAboutTheField`,
+    `aLambdaCapturingAGoneTypeIsMissing`, and the opaque type of
+    `HostileRestoreTest.anOpaqueTypeNamingARuntimeClassIsAMismatch`.
+56. **The suite's save directives and round trip as built** (design 16.6 updated). `// setup: save and restore`
+    performs again on the new VM every binding directive performed so far, with the objects the object directives
+    made; host arrays are bound to the same Java arrays; `seed` is not performed again, the save holding the
+    generator. The test engines declare a codec for each fixture class that is not an enum (`FixtureCodec`, by id
+    against `FixtureObjects`, a `ScopedValue` bound during saves and restores, since test classes run concurrently
+    on shared engines) and opt every `// setup: hostarray` into saves. The round trip runs at the end of each file
+    only (refinement 10), with the modules compiled once. `// setup: no round trip: REFUSAL` names the refusal, the
+    start of the message the save or the restore fails with, which the runner checks, so a stale or wrong opt-out
+    fails the file. A file that loads its modules together cannot save and restore between them (`ScriptRules`).
+    Three files opt out, none of design 16.6's categories (no file of the suite holds a Java proxy or a VM handle in
+    script state, and the failed installations' retired values restore as unavailable): `opaqueInaccessibleClass` and
+    `opaqueModuleVariable` hold an object of the inaccessible `Lair`, which no codec can name (W1); and
+    `replacedModuleFunction`, whose module replaces a function another module publishes: the permission names a
+    defined function, which the restoring VM has not before the restore installs the publisher, so the restore
+    refuses the replacing module as a batch publishing a path twice (`DefinitionsChangedException`). That is a
+    **gap** of restore (documented on `Vm.restore`): the host cannot express the permission before the restore. The
+    host performs such a permission again only where it can. `// setup: migration` answers mismatches by the names
+    of design 16.6, a lambda by the text of its `LambdaSubstituted` (`m.make.<lambda>#1`); since no restore of this
+    step meets changed code, its runner support is tested through `SuiteMigration` in `StandardTestHostTest`.
+57. **Types no saved value selects** (a bug of step 4 found by the suite round trip): a named type mentioned only
+    by a variant no saved value selects (the error of an `Ok` holder, the payload of a `None`) has no resolved
+    target, and the matcher took the holder's type for another (`variable 'latest' was of type 'Result<string,
+    GameException>' and is now of type 'Result<string, GameException>'`). Such a type is now compared by its name and
+    kind (`TypeMatcher.comparedTarget`). Test: `SaveRoundTripTest.typesNoSavedValueSelects`.
+58. **Golden files as built.** Six cases: `noModule`, `values`, `collections`, `functions`, `events`, `java`, every
+    save at most 672 bytes. The fixed engine adds to the plan's an event `tick: i32` (a subscription needs one), the
+    host functional interface `Callback` and a `rune` codec for `Rune`, a class the engine does not declare, which
+    scripts hold as an opaque value (`Monster.mark`); `Monster.runNow(Callback)` freezes a script function as Java
+    receives it. The `resume` function is the last installed module's; `noModule` has none. A restore uses the
+    modules the run compiled, as a game does: `compileAll` refuses a module using a path another module of its batch
+    publishes without importing it (E0310). Methods and operators are not values in the language; the save names
+    them as the enclosing functions of lambdas they make. Exact bytes the earlier steps did not pin (extra item 3):
+    an opaque Java value (`java`: `Rune` by its codec, type kind 6), methods and operators (`functions`: the lambdas
+    of `Money.scaler` and `Money.-`), a frozen copy (`functions`: `kept[0]`, stored by the function `runNow` froze),
+    a published path's value and an unavailable value of a failed installation (`functions`).
+59. **`ContinuationTest` as built.** One module (entity updates, quests whose subscriptions cancel themselves, a
+    dialogue state, collections changed in place, random draws), compiled once. The uninterrupted run saves after
+    each of its 50 steps; each save is restored into a new VM that runs the steps left. The seeded generator runs
+    200 operations × 20 seeds, a chained save and restore before an operation with probability 1/20. Both compare
+    output, the counted objects with their holders (`VmInvariants.counts`, new) and the final bytes.
+60. **Gaps left.** An event rename is still not followed for declared handlers (amendment 47): events are matched
+    after functions are bound, and only those active subscriptions use, so closing it means asking `EventMissing`
+    for the events of handlers that enclose saved lambdas before the binding, a change of the matcher's order
+    (amendment 16), left to the orchestrator. The replacement permission of amendment 56.
+61. **Deliberate breaks as run.** The generator and host-array sections written in swapped order: caught by
+    `GoldenSaveTest` (the first and third checks), and also by every round trip, the reader refusing the order. The
+    restore skipping the generator's state: 14 suite files by the end round trip's byte check (`seededSequence`,
+    `generatorContinues`, the `random/` files, ...), both `ContinuationTest` cases, two `GoldenSaveTest` checks and
+    `SaveRoundTripTest.theGeneratorContinues`. The restored copy performing no binding directive again: 201 suite
+    files and `StandardTestHostTest.aSaveAndRestoreContinuesInTheRestoredVm`. A stale opt-out not reported:
+    `aStaleNoRoundTripDirectiveIsAProblem`. Migration answers ignored: `migrationAnswersResolveTheMismatchesTheyName`.
+    The round trip's byte check removed alone: caught by nothing while the implementation is right; it is what
+    caught the generator break. `drop` not marking a type gone: three `SchemaEvolutionTest` rows and
+    `HostileRestoreTest`; a gone type's holder converted: `aValueOfAGoneTypeIsNeverConverted`. A storage held as a
+    list and an array written once: `storageHeldAsListAndArray`, `tagOnlyElements.script`, `sharingSurvives.script`
+    and `GoldenSaveTest`. The other fixes were tests that failed first.
+62. **Times.** Full build 88 to 93 s in two runs (8,228 tests and 13 example tests), 89 s before the step: the
+    end-of-file round trip adds about 1.5 s to `ScriptSuiteTest` run alone (7.0 s without, 8.4 to 8.8 s with, 1,790
+    files), within its 6 s target. Run alone: `ContinuationTest` 0.6 s, `GoldenSaveTest` about 0.6 s. In the full
+    build, where classes run concurrently, class times are inflated and noisy: `ScriptSuiteTest` 20 to 26 s,
+    `ContinuationTest` 6 s, `GoldenSaveTest` 1.4 to 1.8 s; measured that way, `ContinuationTest` alone exceeds what
+    is left of the 4.5 s share of steps 4 to 11, though the build's wall time did not grow measurably.

@@ -9,7 +9,7 @@ interface SequenceSink {
     /// Receives the tag column of `tags.length` values of a sum type, an `Option` or a `Result`.
     void tags(int[] tags);
 
-    /// Receives `count` values of a struct without fields.
+    /// Receives `count` values of a struct without fields, or of the unit type `()`: one `0` byte each.
     void fieldlessStruct(int count);
 
     /// Receives the values of a leaf type `type`: scalar `slot` of `source` in each of `entries`, in order,

@@ -771,12 +771,15 @@ public final class Vm {
     ///
     /// The host first declares on this VM everything that is not script state, as it did on the saved VM: host
     /// functions, constants, read-only variables, host variables of Java types, replacement permissions and the
-    /// arrays of host arrays. The modules are installed in list order without running their top-level statements:
-    /// each module variable takes its saved value; a variable new to the code, or one a resolution resets, runs its
-    /// initialiser, in declaration order, module by module; a module new to the save runs its top-level
-    /// statements. Saved modules keep their order among each other, which orders event handlers; new modules come
-    /// after them. The saved writable host variables of script-value types, the host arrays the engine saves and
-    /// the random generator take their saved values; event subscriptions are listed again in their saved order.
+    /// arrays of host arrays. A replacement permission names a defined function, so a module that replaces a
+    /// function another module of the list publishes cannot be restored: the restore refuses it, as
+    /// [#loadAll(List)] refuses a batch that publishes a path twice. The modules are installed in list order
+    /// without running their top-level statements: each module variable takes its saved value; a variable new
+    /// to the code, or one a resolution resets, runs its initialiser, in declaration order, module by module; a
+    /// module new to the save runs its top-level statements. Saved modules keep their order among each other,
+    /// which orders event handlers; new modules come after them. The saved writable host variables of
+    /// script-value types, the host arrays the engine saves and the random generator take their saved values;
+    /// event subscriptions are listed again in their saved order.
     ///
     /// Every mismatch is collected first, and the migration asked about each (see [Mismatch]); while the save is
     /// matched, codecs and the migration run, and every method of this VM throws an [IllegalStateException]. If a

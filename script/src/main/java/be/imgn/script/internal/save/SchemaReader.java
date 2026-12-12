@@ -105,7 +105,8 @@ final class SchemaReader {
                     SaveFormat.TYPE_BOOL,
                     SaveFormat.TYPE_STRING,
                     SaveFormat.TYPE_NULLABLE_STRING,
-                    SaveFormat.TYPE_SUBSCRIPTION -> SavedType.Simple.of(kind);
+                    SaveFormat.TYPE_SUBSCRIPTION,
+                    SaveFormat.TYPE_UNIT -> SavedType.Simple.of(kind);
             case SaveFormat.TYPE_DECLARED_CLASS, SaveFormat.TYPE_OPAQUE_CLASS ->
                 new SavedType.JavaClass(kind, input.readString("a class name"), input.readFlag("a nullable"));
             case SaveFormat.TYPE_STRUCT -> readStruct(offset);

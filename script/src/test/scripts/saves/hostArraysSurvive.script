@@ -1,0 +1,15 @@
+// A host array opted into saves keeps its length and its elements through a save and restore: the restore
+// writes them into the arrays the host binds again, which scripts then read and change.
+// setup: hostarray scores: i32 = [1, 2, 3]
+// setup: hostarray particles: Particle = [((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), true), ((5.0, 0.0, 0.0), (0.0, 0.0, 0.0), false)]
+// module: writer
+scores[0] = 10;
+particles[1].alive = true;
+particles[0].position.x = 2.5;
+// setup: save and restore
+// module: reader
+print("${scores[0]} ${scores.length} ${particles[1].alive} ${particles[0].position.x}"); // expect: 10 3 true 2.5
+scores[2] = scores[0] + scores[1];
+// setup: save and restore
+// snippet: i32
+scores[2] // expect: 12

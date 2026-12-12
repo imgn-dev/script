@@ -1,0 +1,19 @@
+// Java values: declared class objects by the codec, shared by several holders, in fields, elements and map
+// values; a nullable one; opaque objects by their codec; enum constants by name.
+// module: java
+struct Lair { boss: Monster, guard: Monster?, }
+let orc = monster(1);
+var boss = orc;
+var lair = Lair { boss: orc, guard: null };
+var crowd = [monster(0), orc, monster(0)];
+var byName: Map<string, Monster> = ["boss": orc];
+var maybe: Monster? = null;
+var rune = orc.mark("fire");
+var runes = [rune, boss.mark("ice"), rune];
+var moods = [Mood.CALM, Mood.ANGRY];
+var moodByName: Map<string, Mood> = ["now": Mood.CALM];
+export fn resume() {
+    print("${boss.name()} ${lair.boss == boss} ${lair.guard == null} ${crowd.length} ${crowd[0] == crowd[2]}");
+    print("${byName["boss"].id()} ${maybe == null} ${runes.length} ${Monster.inscription(runes[1])} ${Monster.inscription(rune)}");
+    print("${moods[1] == Mood.ANGRY} ${moodByName["now"] == Mood.CALM}");
+}

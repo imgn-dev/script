@@ -50,7 +50,8 @@ public final class Resolution {
     }
 
     /// Drops what is missing: a module's state, a variable's, a host variable's, a field's or a host array's
-    /// contents are not restored; for the keys of a map that a conversion made equal, the later entry is dropped.
+    /// contents are not restored; for the keys of a map that a conversion made equal, the later entry is dropped;
+    /// a missing type is gone, so each holder whose saved type mentions it is asked about its own type change.
     ///
     /// @return the resolution
     /// @since 0.1.0

@@ -1,5 +1,6 @@
 package be.imgn.script.internal.codegen;
 
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.ScalarPlace;
 import be.imgn.script.internal.semantics.Type;
@@ -56,8 +57,12 @@ final class StatementEmitter {
     }
 
     /// Pops the unused value of an expression statement of type `type`: two slots for a Java `long` or `double`
-    /// (milestone 3 design 4.5), none for unit.
+    /// (milestone 3 design 4.5), none for unit. The only compound value left in an expression statement after
+    /// lowering is the call of a function returning a value without scalars, whose method returns nothing.
     private void discardValue(Type type) {
+        if (Layouts.isCompound(type)) {
+            return;
+        }
         var typeKind = JvmTypes.typeKindOf(type);
         if (typeKind.slotSize() == 2) {
             context.code().pop2();

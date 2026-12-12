@@ -37,6 +37,7 @@ final class TestScriptParser {
     private static final Pattern MODULE = Pattern.compile("^module: (\\S+)$");
     private static final Pattern SNIPPET = Pattern.compile("^snippet: (\\w+)$");
     private static final Pattern LOAD_TOGETHER = Pattern.compile("^setup: load together\\s*$");
+    private static final Pattern NO_ROUND_TRIP = Pattern.compile("^setup: no round trip(?:: (.*\\S))?\\s*$");
     private static final String SCRIPT_EXTENSION = ".script";
 
     private static final Map<String, ExpectedResult> SNIPPET_RESULTS = Map.of(
@@ -56,6 +57,7 @@ final class TestScriptParser {
     private final Map<String, Class<?>> classNames = new HashMap<>(FixtureClasses.classes());
     private boolean codeSeen;
     private boolean loadTogether;
+    private @Nullable String noRoundTrip;
 
     private TestScriptParser(String sourceName) {
         this.sourceName = sourceName;
@@ -74,6 +76,7 @@ final class TestScriptParser {
                 parser.classDirectives,
                 parser.structDirectives,
                 parser.loadTogether,
+                parser.noRoundTrip,
                 sections,
                 parser.expectations);
         ScriptRules.validate(script);
@@ -184,6 +187,8 @@ final class TestScriptParser {
         }
         if (LOAD_TOGETHER.matcher(comment).matches()) {
             parseLoadTogether(lineNumber);
+        } else if (NO_ROUND_TRIP.matcher(comment).matches()) {
+            parseNoRoundTrip(comment, lineNumber);
         } else if (ClassDirectiveParser.isClassDirective(comment)) {
             parseClassDirective(comment, lineNumber);
         } else if (StructDirectiveParser.isStructDirective(comment)) {
@@ -201,6 +206,22 @@ final class TestScriptParser {
             throw new TestScriptException("line " + lineNumber + ": a second setup load together directive");
         }
         loadTogether = true;
+    }
+
+    /// Reads `// setup: no round trip: REFUSAL`, which says how the round trip of the file's end state fails, the
+    /// start of the message of the save's or the restore's exception, which the host checks (milestone 7 plan,
+    /// refinement 10): it comes before every section, every other setup directive and all code, once.
+    private void parseNoRoundTrip(String comment, int lineNumber) {
+        requireBeforeEverythingElse("no round trip", lineNumber);
+        var matcher = NO_ROUND_TRIP.matcher(comment);
+        if (!matcher.matches() || matcher.group(1) == null) {
+            throw new TestScriptException("line " + lineNumber + ": a setup no round trip directive says how the round "
+                    + "trip fails: // setup: no round trip: REFUSAL");
+        }
+        if (noRoundTrip != null) {
+            throw new TestScriptException("line " + lineNumber + ": a second setup no round trip directive");
+        }
+        noRoundTrip = matcher.group(1);
     }
 
     /// Reads a `// setup: class` directive, which configures the engine the file runs on: it must come before every

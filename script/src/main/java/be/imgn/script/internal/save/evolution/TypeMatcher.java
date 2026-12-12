@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 /// collections without bound.
 final class TypeMatcher {
 
-    private static final Set<Answer.Kind> RENAME = Set.of(Answer.Kind.RENAME);
+    private static final Set<Answer.Kind> RENAME_OR_DROP = Set.of(Answer.Kind.RENAME, Answer.Kind.DROP);
 
     private final SavedSchema schema;
     private final CurrentCode code;
@@ -47,6 +47,10 @@ final class TypeMatcher {
 
     /// Whether each saved named type was asked about as a [Mismatch.TypeMissing] and has no current type.
     private final boolean[] missing;
+
+    /// Whether each missing saved named type is gone: its [Mismatch.TypeMissing] was answered `drop`, so the
+    /// holders of its values are asked about their own type changes (milestone 7 plan, amendment 55).
+    private final boolean[] gone;
 
     /// How well a saved type's values fit a current type.
     enum Fit {
@@ -68,6 +72,7 @@ final class TypeMatcher {
         this.log = log;
         this.targets = new Type[schema.types().size()];
         this.missing = new boolean[schema.types().size()];
+        this.gone = new boolean[schema.types().size()];
     }
 
     /// Marks in `needed` the saved type `type` and every type its values may hold: of a sum type, an `Option` or a
@@ -142,7 +147,10 @@ final class TypeMatcher {
         var type = schema.type(index);
         missing[index] = true;
         var mismatch = new Mismatch.TypeMissing(SavedTypes.nameOf(type));
-        var answer = log.ask(mismatch, RENAME);
+        var answer = log.ask(mismatch, RENAME_OR_DROP);
+        if (answer.kind() == Answer.Kind.DROP) {
+            gone[index] = true;
+        }
         if (answer.kind() != Answer.Kind.RENAME) {
             return;
         }
@@ -160,14 +168,25 @@ final class TypeMatcher {
     }
 
     /// Returns whether the values of the saved type `saved` are, or hold outside any named type, a named type
-    /// that is missing: their holders' type changes are not asked, its [Mismatch.TypeMissing] failing already.
+    /// that is missing and not gone: their holders' type changes are not asked, its [Mismatch.TypeMissing]
+    /// failing already.
     boolean mentionsMissing(int saved) {
+        return mentions(saved, false);
+    }
+
+    /// Returns whether the values of the saved type `saved` are, or hold outside any named type, a named type
+    /// that is gone: their holders' type changes are asked, and no value of it is converted.
+    boolean mentionsGone(int saved) {
+        return mentions(saved, true);
+    }
+
+    private boolean mentions(int saved, boolean goneOnes) {
         var pending = new ArrayDeque<Integer>();
         pending.push(saved);
         var seen = new boolean[missing.length];
         while (!pending.isEmpty()) {
             var next = pending.pop();
-            if (missing[next]) {
+            if (missing[next] && gone[next] == goneOnes) {
                 return true;
             }
             if (!seen[next] && !SavedTypes.isNamed(schema.type(next))) {
@@ -285,6 +304,7 @@ final class TypeMatcher {
             case SaveFormat.TYPE_BOOL -> BuiltinType.BOOL;
             case SaveFormat.TYPE_STRING -> BuiltinType.STRING;
             case SaveFormat.TYPE_NULLABLE_STRING -> new NullableType(BuiltinType.STRING);
+            case SaveFormat.TYPE_UNIT -> BuiltinType.UNIT;
             default -> SubscriptionType.SUBSCRIPTION;
         };
     }
@@ -308,6 +328,7 @@ final class TypeMatcher {
             case SaveFormat.TYPE_BOOL -> current == BuiltinType.BOOL;
             case SaveFormat.TYPE_STRING -> current == BuiltinType.STRING;
             case SaveFormat.TYPE_NULLABLE_STRING -> isNullableString(current);
+            case SaveFormat.TYPE_UNIT -> current == BuiltinType.UNIT;
             default -> current == SubscriptionType.SUBSCRIPTION;
         };
         if (same) {
@@ -321,7 +342,7 @@ final class TypeMatcher {
     }
 
     private Fit javaFit(int saved, boolean savedNullable, Type current) {
-        var savedClass = javaClassOf(targets[saved]);
+        var savedClass = javaClassOf(comparedTarget(saved));
         var currentClass = javaClassOf(NullableType.nonNullBase(current));
         var currentNullable = current instanceof NullableType;
         if (savedClass == null || currentClass == null || (savedNullable && !currentNullable)) {
@@ -377,8 +398,20 @@ final class TypeMatcher {
     }
 
     private boolean sameName(int saved, Type current) {
-        var target = targets[saved];
+        var target = comparedTarget(saved);
         return target != null && currentName(target).equals(currentName(current));
+    }
+
+    /// Returns the current type a holder's type compares the saved named type `saved` with: its target, or for a
+    /// type that no kept value selects, which nothing asked about (a payload of a `None`, or the error of an `Ok`
+    /// holder), the current type of its name and kind; `null` for a type asked about and still missing.
+    private @Nullable Type comparedTarget(int saved) {
+        var target = targets[saved];
+        if (target != null || missing[saved]) {
+            return target;
+        }
+        var type = schema.type(saved);
+        return lookUp(type, currentNameOf(type));
     }
 
     /// Returns whether the saved type `saved` is the current type `current`, by name, component by component:
