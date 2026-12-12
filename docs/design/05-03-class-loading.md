@@ -1,4 +1,4 @@
-### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6)*
+### 5.3 Class definition, loading and unloading *(M0, M2, M3, M4, M6, M7)*
 
 Each compiled unit installed into a VM gets its own **unit class loader** (`ScriptClassLoader`), which defines the
 unit's classes as ordinary classes in the package `script` (a module `combat` compiles to `script.combat`) and holds the
@@ -18,12 +18,15 @@ a script frame in a trap's stack (5.6).
   (verified on JDK 25: a hidden class's frame only appears with `-XX:+ShowHiddenFrames`). Stack traces that point at
   script lines are a requirement, and a debugger should see script frames, so script code is defined in ordinary
   classes.
-- **Unloading.** A unit's classes are reachable only through its loader and the VM's references to them (the call
-  sites of a module's exported functions, the VM's snippet cache and the slots of snippet handles). When a module is
-  reloaded (M7) or a snippet is evicted from the VM's cache and no handle targets it any more, the VM drops those
-  references and the loader, its classes and its linkage table are collected; so are those of every unit of a VM the
-  host drops. A loader per unit costs about as much metaspace bookkeeping as a non-strong hidden class, which also
-  gets its own class loader data in HotSpot.
+- **Unloading.** A unit's classes are reachable only through its loader and the VM's references to them (the call sites
+  of a module's exported functions, the VM's snippet cache and the slots of snippet handles). When a module is reloaded
+  or a snippet is evicted from the VM's cache and no handle targets it any more, the VM drops those references and the
+  loader, its classes and its linkage table are collected. *(M7)* A reload retargets every kept call site and slot to
+  the new version and retires the others to a `function unavailable` target, and its commit drops the journal that held
+  the old targets, so the old version's classes are collected while the VM and the host's handles live: what Java holds
+  leads only to the new version or to the trap, which names no class. So are the classes of every unit of a VM the host
+  drops. A loader per unit costs about as much metaspace bookkeeping as a non-strong hidden class, which also gets its
+  own class loader data in HotSpot.
 - **Visibility and the sandbox.** A unit loader has no parent delegation. Its `loadClass` resolves only: the unit's own
   classes, the fixed compiler-runtime list (5.4), the classes declared on the engine, and the **boundary types** of the
   engine (5.4), each returned as the existing `Class` object, by exact name. Any other name throws

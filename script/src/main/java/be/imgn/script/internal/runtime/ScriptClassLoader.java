@@ -23,9 +23,15 @@ public final class ScriptClassLoader extends ClassLoader implements LinkageProvi
         this.visibleClasses = visibleClasses;
     }
 
+    /// {@inheritDoc}
+    ///
+    /// During phase 3 of a restore or a reload, the cell of a variable whose initialiser has not run is refused
+    /// ([PendingVariables]).
     @Override
     public Object linkageEntry(int index) {
-        return linkageTable.get(index);
+        var entry = linkageTable.get(index);
+        PendingVariables.checkResolution(this, entry);
+        return entry;
     }
 
     /// Returns the unit's linkage table, an immutable list; for the checks of tests.

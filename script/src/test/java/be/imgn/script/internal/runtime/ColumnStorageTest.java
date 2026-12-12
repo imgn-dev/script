@@ -441,7 +441,22 @@ class ColumnStorageTest {
         assertThat(empty.length()).isZero();
     }
 
-    /// A retain that would bring `holders` to `Integer.MAX_VALUE` makes the storage immortal (R7), and more releases
+    /// A retain that would bring `holders` to `Integer.MAX_VALUE` makes the storage immortal (R7), and more
+    /// releases Only an installation's empty storage is an empty constant (milestone 7 design 4.2), which a
+    /// save writes as such: a storage saturated by retains is immortal, but a value of the VM's state.
+    @Test
+    void onlyTheEmptyStorageIsAnEmptyConstant() {
+        var empty = ColumnStorage.createEmpty(INTEGERS);
+        var saturated = ColumnStorage.create(INTEGERS, 0);
+        saturated.resetCounts(Integer.MAX_VALUE - 1);
+        ColumnStorage.retain(saturated);
+
+        assertThat(empty.isEmptyConstant()).isTrue();
+        assertThat(saturated.isImmortal()).isTrue();
+        assertThat(saturated.isEmptyConstant()).isFalse();
+        assertThat(ColumnStorage.create(INTEGERS, 0).isEmptyConstant()).isFalse();
+    }
+
     /// than retains then leave it so.
     @Test
     void aStorageSaturatedByRetainsBecomesImmortal() {

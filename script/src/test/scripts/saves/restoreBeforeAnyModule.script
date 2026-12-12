@@ -1,0 +1,8 @@
+// A VM with no module saves and restores, its globals and generator with it; modules then load into the
+// restored VM as into a new one.
+// setup: seed 5
+// setup: variable gold: i32 = 100
+// setup: save and restore
+// module: first
+gold += 1;
+print(gold); // expect: 101

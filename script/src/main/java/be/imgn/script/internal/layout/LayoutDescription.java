@@ -10,10 +10,11 @@ import be.imgn.script.internal.semantics.Type;
 import java.util.ArrayList;
 import java.util.List;
 
-/// The layout of a type a module declares, as the compilation result records it (milestone 4 design 7.1), or of the
-/// elements of a collection (milestone 5 design 4.2): which scalars hold each field, and for a sum type, an `Option`
-/// or a `Result`, each variant's tag. Later milestones rebuild values from it by field and variant names, never by
-/// slot alone: saving a VM (M7) and inspecting it (M9).
+/// The layout of a type a module declares, as the compilation result records it (milestone 4 design 7.1), or of
+/// the elements of a collection (milestone 5 design 4.2): which scalars hold each field, and for a sum type, an
+/// `Option` or a `Result`, each variant's tag. Values are rebuilt from it by field and variant names, never by
+/// slot alone: a module's state schema keeps the layout of each type it declares, for restores and reloads
+/// (milestone 7 design 7.3), and inspecting a VM (M9) reads it.
 ///
 /// @param typeName the type's name
 /// @param fields for a struct, its fields in declaration order; empty for the others

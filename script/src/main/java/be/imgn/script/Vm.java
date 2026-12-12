@@ -2,6 +2,7 @@ package be.imgn.script;
 
 import static java.util.Objects.requireNonNull;
 
+import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.ModuleNames;
 import be.imgn.script.internal.runtime.HostCalls;
 import be.imgn.script.internal.runtime.HostTypes;
@@ -10,6 +11,7 @@ import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.vm.GlobalPaths;
 import be.imgn.script.internal.vm.Signature.HostArraySignature;
 import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +59,18 @@ import org.jspecify.annotations.Nullable;
 /// another thread, such as an executor or a UI toolkit, must be given a function that hands the work back to the
 /// VM's thread through the host's own means.
 ///
+/// **Saves and restores.** [#save()] writes the VM's state; [#restore(SavedVm, List, Migration)] puts it into a
+/// new VM with the modules the host compiled for it. `let` and `var` module variables are state: a restore
+/// keeps their saved values and does not run their initialisers again, while `const` declarations are code, and
+/// show the restoring code's values. Effects that must happen on every load belong in an exported function the
+/// host calls after the restore. Host variables of Java types are never restored: the host binds them. While a
+/// save runs, and while a restore matches the save to the code, every method of the VM and of its handles
+/// throws an [IllegalStateException]; while a restore runs the new initialisers, the methods that change the
+/// VM's modules or definitions do. A restore that fails once it began changing the VM leaves it unusable: every
+/// later call of a method of the VM or of its handles, those obtained before the restore included, throws an
+/// [IllegalStateException]. [#reload(List, Migration)] replaces modules of a live VM and keeps its state,
+/// through the same matching; a reload that fails is rolled back, and the VM stays usable.
+///
 /// @since 0.1.0
 public final class Vm {
 
@@ -68,9 +82,9 @@ public final class Vm {
     Vm(Engine engine, PrintSink printSink) {
         this.engine = engine;
         this.runtime = new VmRuntime(engine.state(), printSink);
-        this.random = new VmRandom(runtime.random());
+        this.random = new VmRandom(runtime.random(), runtime);
         for (var binding : runtime.hostArrays().all()) {
-            hostArrays.put(binding.name(), new HostArray(binding, elementTypeOf(binding.signature())));
+            hostArrays.put(binding.name(), new HostArray(binding, elementTypeOf(binding.signature()), runtime));
         }
     }
 
@@ -91,6 +105,7 @@ public final class Vm {
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
     public CompiledModule load(Source source) {
+        runtime.requireDefinitionsUnlocked();
         requireNonNull(source, "source");
         var moduleName = Engine.moduleNameOf(source);
         runtime.requireNameIsFree(moduleName);
@@ -121,6 +136,7 @@ public final class Vm {
     /// @throws ScriptTrap if the top-level statements of a module trap; the modules before it stay installed
     /// @since 0.1.0
     public List<CompiledModule> loadAll(List<Source> sources) {
+        runtime.requireDefinitionsUnlocked();
         var modules = engine.compileAll(sources, definitions());
         for (var module : modules) {
             runtime.install(module.compilationResult());
@@ -134,6 +150,7 @@ public final class Vm {
     /// @return a snapshot of the current definitions
     /// @since 0.1.0
     public VmDefinitions definitions() {
+        runtime.requireUsable();
         return new VmDefinitions(engine, runtime.globals().snapshot());
     }
 
@@ -150,7 +167,7 @@ public final class Vm {
     ///
     /// @param module the compiled module
     /// @throws NullPointerException if `module` is `null`
-    /// @throws IllegalArgumentException if `module` was compiled by another engine
+    /// @throws IllegalArgumentException if `module` was compiled by another engine, or for a reload
     /// @throws IllegalStateException if a module of that name is installed or being installed in this VM
     /// @throws DefinitionsChangedException if a global definition the module uses changed, or is not defined in
     ///     this VM, if a module it imports is not installed, or if a definition of another module it uses
@@ -159,10 +176,15 @@ public final class Vm {
     /// @throws ScriptTrap if the module's top-level statements trap
     /// @since 0.1.0
     public void install(CompiledModule module) {
+        runtime.requireDefinitionsUnlocked();
         requireNonNull(module, "module");
         if (module.engine() != engine) {
             throw new IllegalArgumentException(
                     "module '" + module.moduleName() + "' was compiled by another engine than this VM's");
+        }
+        if (module.compiledForReload()) {
+            throw new IllegalArgumentException(
+                    "module '" + module.moduleName() + "' was compiled for a reload; install it with installReload");
         }
         runtime.install(module.compilationResult());
     }
@@ -190,6 +212,7 @@ public final class Vm {
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineVariable(String name, ScriptType type, @Nullable Object initialValue) {
+        runtime.requireDefinitionsUnlocked();
         return define(name, type, initialValue, false);
     }
 
@@ -217,6 +240,7 @@ public final class Vm {
     /// @throws RuntimeException any exception an accessor of the record throws, unchanged; no definition changes
     /// @since 0.1.0
     public GlobalVariable defineReadOnlyVariable(String name, ScriptType type, @Nullable Object initialValue) {
+        runtime.requireDefinitionsUnlocked();
         return define(name, type, initialValue, true);
     }
 
@@ -239,6 +263,7 @@ public final class Vm {
     ///     module uses it
     /// @since 0.1.0
     public void defineConstant(String name, ScriptType type, Object value) {
+        runtime.requireDefinitionsUnlocked();
         DefinitionChecks.checkConstant(name, type, value);
         runtime.globals().defineConstant(name, HostTypes.toType(type), value);
     }
@@ -279,6 +304,7 @@ public final class Vm {
     ///     while an installed module uses it
     /// @since 0.1.0
     public void defineFunction(String name, MethodHandle implementation) {
+        runtime.requireDefinitionsUnlocked();
         var signature = DefinitionChecks.functionSignature(
                 name, implementation, engine.state().javaClasses());
         runtime.defineFunction(name, signature, implementation);
@@ -311,6 +337,7 @@ public final class Vm {
     ///     while an installed module uses it
     /// @since 0.1.0
     public <F> void defineFunction(String name, Class<F> functionalInterface, F implementation) {
+        runtime.requireDefinitionsUnlocked();
         defineFunction(name, DefinitionChecks.boundImplementation(name, functionalInterface, implementation));
     }
 
@@ -339,6 +366,7 @@ public final class Vm {
     ///     function; or if `moduleName` is not a valid module name
     /// @since 0.1.0
     public void permitReplacement(String path, String moduleName) {
+        runtime.requireDefinitionsUnlocked();
         requireNonNull(path, "path");
         requireNonNull(moduleName, "moduleName");
         GlobalPaths.validate(path);
@@ -358,6 +386,7 @@ public final class Vm {
     /// @throws IllegalArgumentException if `path` is not a valid path, or is neither defined nor a namespace
     /// @since 0.1.0
     public Optional<String> definingModule(String path) {
+        runtime.requireUsable();
         requireNonNull(path, "path");
         GlobalPaths.validate(path);
         return Optional.ofNullable(runtime.globals().definingModule(path));
@@ -374,11 +403,17 @@ public final class Vm {
     ///     constant, a function, a class, a struct or a host array ([#hostArray(String)]); or if it names a
     ///     variable a module published whose type a host variable cannot have: a type other than `i32`, `f32`,
     ///     `bool`, `string` and the declared classes, nullable or not
+    /// @throws IllegalStateException if a restore runs the initialisers of the variables new to its state, from a
+    ///     host function they call, and `name` is a variable a module published whose initialiser has not run yet
     /// @since 0.1.0
     public GlobalVariable variable(String name) {
+        runtime.requireUsable();
         requireNonNull(name, "name");
         GlobalPaths.validate(name);
-        return new GlobalVariable(runtime.globals().variable(name));
+        var entry = runtime.globals().variable(name);
+        var variable = new GlobalVariable(entry, runtime);
+        runtime.requireInitialised(entry);
+        return variable;
     }
 
     /// Returns the host array `name` that this VM's engine declares
@@ -391,6 +426,7 @@ public final class Vm {
     /// @throws IllegalArgumentException if the engine declares no host array `name`
     /// @since 0.1.0
     public HostArray hostArray(String name) {
+        runtime.requireUsable();
         requireNonNull(name, "name");
         var hostArray = hostArrays.get(name);
         if (hostArray == null) {
@@ -448,6 +484,7 @@ public final class Vm {
     ///     message then shows both
     /// @since 0.1.0
     public <F> F function(String moduleName, String functionName, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(moduleName, "moduleName");
         requireNonNull(functionName, "functionName");
         requireNonNull(functionalInterface, "functionalInterface");
@@ -487,6 +524,7 @@ public final class Vm {
     /// @throws ScriptTrap if the call traps
     /// @since 0.1.0
     public @Nullable Object call(String moduleName, String functionName, @Nullable Object... arguments) {
+        runtime.requireUsable();
         requireNonNull(moduleName, "moduleName");
         requireNonNull(functionName, "functionName");
         requireNonNull(arguments, "arguments");
@@ -529,6 +567,7 @@ public final class Vm {
     ///     `void`; the message then shows both
     /// @since 0.1.0
     public <F> F event(String path, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(path, "path");
         requireNonNull(functionalInterface, "functionalInterface");
         return runtime.events().event(path, functionalInterface);
@@ -547,6 +586,7 @@ public final class Vm {
     /// @throws ScriptTrap if a handler traps and there is no listener, or the listener throws it
     /// @since 0.1.0
     public void raise(String path, @Nullable Object... arguments) {
+        runtime.requireUsable();
         requireNonNull(path, "path");
         requireNonNull(arguments, "arguments");
         runtime.events().raise(path, arguments);
@@ -561,6 +601,7 @@ public final class Vm {
     /// @param listener the listener, or `null` for none
     /// @since 0.1.0
     public void setEventTrapListener(@Nullable EventTrapListener listener) {
+        runtime.requireUsable();
         runtime.events().setListener(listener);
     }
 
@@ -602,6 +643,7 @@ public final class Vm {
     ///     interface's return type; it carries every diagnostic
     /// @since 0.1.0
     public <F> F snippet(String text, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(text, "text");
         requireNonNull(functionalInterface, "functionalInterface");
         var javaClasses = engine.state().javaClasses();
@@ -635,6 +677,7 @@ public final class Vm {
     ///     this VM; it names the first such definition, in the order the snippet first uses them
     /// @since 0.1.0
     public <F> F snippet(CompiledSnippet snippet, Class<F> functionalInterface) {
+        runtime.requireUsable();
         requireNonNull(snippet, "snippet");
         requireNonNull(functionalInterface, "functionalInterface");
         if (snippet.engine() != engine) {
@@ -678,8 +721,274 @@ public final class Vm {
     /// @throws ScriptTrap if the snippet traps
     /// @since 0.1.0
     public @Nullable Object evaluate(String text) {
+        runtime.requireUsable();
         requireNonNull(text, "text");
         return runtime.snippets().evaluate(text);
+    }
+
+    /// Saves this VM's state: the values of the variables of its installed modules, of its writable host
+    /// variables of script-value types (`i32`, `f32`, `bool`, `string`, their nullable forms, and structs whose
+    /// fields are of such types), the collections, function values and subscriptions they reach, the
+    /// subscriptions of its events, its random generator, the host arrays the engine opts into saves
+    /// ([Engine.Builder#saveHostArray(String)]), and the Java objects all of these hold, through the engine's
+    /// codecs ([Engine.Builder#declareCodec(String, Class, ValueCodec)]). Code is not saved: the modules' names
+    /// and the types and identities of their functions are, so that the state can be matched to the code it is
+    /// restored with. `let` and `var` module variables are state; their initialisers do not run again on a
+    /// restore. Host variables of Java types are the host's: a save records their paths and types only. A
+    /// collection's capacity and a map's removed entries are not state, since no script can observe them: a
+    /// restored collection's capacity is its length.
+    ///
+    /// The same state always saves to the same bytes, provided the codecs are deterministic. That is a property
+    /// of the writer: [SavedVm#parse(byte[])] also accepts a file whose encodings differ from the writer's. A
+    /// VM is saved only between calls into it: never from a host function, a callback, an event handler's trap
+    /// listener or a codec. While it saves, every method of the VM and of its handles ([GlobalVariable],
+    /// [HostArray], [VmRandom], entry points, snippet handles) throws an [IllegalStateException], so a codec
+    /// cannot call it. Saving changes nothing in the VM.
+    ///
+    /// @return the save, a new array
+    /// @throws IllegalStateException if a call into the VM is running or the VM is being saved; if VM state
+    ///     holds a Java object whose class has no codec and which is no constant of a declared enum class, or a
+    ///     codec throws, naming the value's path (`combat.target`, `global player.gold`,
+    ///     `game.items[3].owner`), with the codec's exception as the cause
+    /// @since 0.1.0
+    public byte[] save() {
+        return runtime.save();
+    }
+
+    /// Restores `save` into this VM with `modules`, resolving every mismatch between the save and the modules with
+    /// [Migration#DEFAULT]: the same as `restore(save, modules, Migration.DEFAULT)`.
+    ///
+    /// @param save the save, parsed
+    /// @param modules the modules to install, in a dependency order, as [Engine#compileAll(List, VmDefinitions)]
+    ///     returns them for this VM's definitions
+    /// @return every mismatch resolved otherwise than by `fail`, in the order the matcher met them
+    /// @throws NullPointerException if an argument or a module is `null`
+    /// @throws IllegalArgumentException if a module was compiled by another engine, or two have one name
+    /// @throws InvalidSaveException if the save holds what this VM's engine refuses: a struct without fields
+    ///     whose name is no engine struct without fields
+    /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
+    /// @throws DefinitionsChangedException if a module does not match this VM's definitions, the VM unchanged
+    /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
+    ///     being saved or restored, or a restore failed in it; if the restore fails once it began changing the
+    ///     VM, which is then unusable; among such failures, if code an initialiser ran used a variable before its
+    ///     initialiser ran: the message names the variable used and the initialiser running
+    /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
+    /// @see #restore(SavedVm, List, Migration)
+    /// @since 0.1.0
+    public List<Mismatch> restore(SavedVm save, List<CompiledModule> modules) {
+        return restore(save, modules, Migration.DEFAULT);
+    }
+
+    /// Restores `save` into this VM, a VM in which no module was ever installed, with `modules`, which the host
+    /// compiled for it: binds the saved state to the modules, asking `migration` how to resolve each mismatch
+    /// between them, and continues exactly where the saved VM stopped.
+    ///
+    /// The host first declares on this VM everything that is not script state, as it did on the saved VM: host
+    /// functions, constants, read-only variables, host variables of Java types, replacement permissions and the
+    /// arrays of host arrays. A module the save lists replaces the functions its code replaces without this VM's
+    /// permission, which the saved VM gave: so a module that replaces a function another module of the list
+    /// publishes, which this VM cannot permit before the restore installs the publisher, is restored too; where
+    /// two modules replace one function, the one later in the saved order is in force, as it was in the saved
+    /// VM. A module new to the save needs this VM's permission. The modules are installed in list order
+    /// without running their top-level statements: each module variable takes its saved value; a variable new
+    /// to the code, or one a resolution resets, runs its initialiser, in declaration order, module by module; a
+    /// module new to the save runs its top-level statements. Saved modules keep their order among each other,
+    /// which orders event handlers; new modules come after them. The saved writable host variables of
+    /// script-value types, the host arrays the engine saves and the random generator take their saved values;
+    /// event subscriptions are listed again in their saved order.
+    ///
+    /// Every mismatch is collected first, and the migration asked about each (see [Mismatch]); while the save is
+    /// matched, codecs and the migration run, and every method of this VM throws an [IllegalStateException]. If a
+    /// mismatch is left unresolved, or a module does not match this VM's definitions, the restore throws before it
+    /// changes anything, and this VM can be used as before. Once it began changing the VM, there is no going back:
+    /// if an initialiser traps, or anything else fails, this VM is unusable, and every later call of a method of
+    /// it or of its handles throws an [IllegalStateException]; the host discards it. While the initialisers run,
+    /// the methods that change the VM's modules or definitions throw an [IllegalStateException].
+    ///
+    /// The initialisers run with the restored state live, so a function value or a subscription it holds may run
+    /// code that uses a variable new to the state, or one a resolution reset, before its initialiser ran, which the
+    /// compiler forbids in a module's own code: the use itself, a read or an assignment, whatever the variable's
+    /// type, fails the restore with an [IllegalStateException] naming the variable used and the initialiser
+    /// running, and so does a handle a host function takes with [#variable(String)] on a published variable whose
+    /// initialiser has not run. An event an initialiser raises reaches the handlers and restored subscriptions of
+    /// the modules before its own, and the subscriptions its module's initialisers made; its module's restored
+    /// subscriptions and those of later modules are listed once its initialisers ran.
+    ///
+    /// @param save the save, parsed; it may be restored into several VMs
+    /// @param modules the modules to install, in a dependency order, as [Engine#compileAll(List, VmDefinitions)]
+    ///     returns them for this VM's definitions
+    /// @param migration how to resolve each mismatch
+    /// @return every mismatch resolved otherwise than by `fail`, in the order the matcher met them
+    /// @throws NullPointerException if an argument or a module is `null`
+    /// @throws IllegalArgumentException if a module was compiled by another engine, or two have one name
+    /// @throws InvalidSaveException if the save holds what this VM's engine refuses: a struct without fields
+    ///     whose name is no engine struct without fields
+    /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
+    /// @throws DefinitionsChangedException if a module does not match this VM's definitions, every difference
+    ///     listed, the VM unchanged
+    /// @throws IllegalStateException if a module was ever installed in this VM, a call into it is running, it is
+    ///     being saved or restored, or a restore failed in it; if the restore fails once it began changing the
+    ///     VM, which is then unusable; among such failures, if code an initialiser ran used a variable before its
+    ///     initialiser ran: the message names the variable used and the initialiser running
+    /// @throws ScriptTrap if an initialiser of a variable new to the state traps, the VM then unusable
+    /// @throws RuntimeException what [Migration#resolve(Mismatch)] throws, as it is, before anything changed: this
+    ///     VM can be used as before; an [Error] it or a converter throws propagates the same way (an exception a
+    ///     converter throws rejects its value instead: [Mismatch.ValueRejected])
+    /// @since 0.1.0
+    public List<Mismatch> restore(SavedVm save, List<CompiledModule> modules, Migration migration) {
+        requireNonNull(save, "save");
+        requireNonNull(modules, "modules");
+        requireNonNull(migration, "migration");
+        var results = new ArrayList<CompilationResult>();
+        for (var module : modules) {
+            requireNonNull(module, "a module");
+            if (module.engine() != engine) {
+                throw new IllegalArgumentException(
+                        "module '" + module.moduleName() + "' was compiled by another engine than this VM's");
+            }
+            results.add(module.compilationResult());
+        }
+        return runtime.restore(save.bytes(), save.moduleNames(), results, migration);
+    }
+
+    /// Reloads `sources` into this VM with [Migration#DEFAULT]: compiles them for a reload against its definitions
+    /// ([Engine#compileReload(List, VmDefinitions)]), then installs them ([#installReload(List, Migration)]).
+    ///
+    /// @param sources the sources of the modules to replace and add
+    /// @return every mismatch resolved otherwise than by `fail`, then every function slot retired because its
+    ///     function's layout changed or it is not in the new code ([Mismatch.FunctionMissing])
+    /// @throws NullPointerException if `sources` or one of its elements is `null`
+    /// @throws IllegalArgumentException as [Engine#compileReload(List, VmDefinitions)] does
+    /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
+    ///     through an installed module
+    /// @throws StateMismatchException as [#installReload(List, Migration)] does
+    /// @throws DefinitionsChangedException as [#installReload(List, Migration)] does
+    /// @throws IllegalStateException as [#installReload(List, Migration)] does
+    /// @throws ScriptTrap as [#installReload(List, Migration)] does
+    /// @since 0.1.0
+    public List<Mismatch> reload(List<Source> sources) {
+        return reload(sources, Migration.DEFAULT);
+    }
+
+    /// Reloads `sources` into this VM, asking `migration` how to resolve each mismatch: compiles them for a reload
+    /// against its definitions ([Engine#compileReload(List, VmDefinitions)]), then installs them
+    /// ([#installReload(List, Migration)]).
+    ///
+    /// @param sources the sources of the modules to replace and add
+    /// @param migration how to resolve each mismatch
+    /// @return every mismatch resolved otherwise than by `fail`, then every function slot retired because its
+    ///     function's layout changed or it is not in the new code ([Mismatch.FunctionMissing])
+    /// @throws NullPointerException if `sources`, one of its elements or `migration` is `null`
+    /// @throws IllegalArgumentException as [Engine#compileReload(List, VmDefinitions)] does
+    /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
+    ///     through an installed module
+    /// @throws StateMismatchException as [#installReload(List, Migration)] does
+    /// @throws DefinitionsChangedException as [#installReload(List, Migration)] does
+    /// @throws IllegalStateException as [#installReload(List, Migration)] does
+    /// @throws ScriptTrap as [#installReload(List, Migration)] does
+    /// @throws RuntimeException as [#installReload(List, Migration)] does: what `migration`'s `resolve` throws
+    /// @since 0.1.0
+    public List<Mismatch> reload(List<Source> sources, Migration migration) {
+        runtime.requireDefinitionsUnlocked();
+        requireNonNull(migration, "migration");
+        return installReload(engine.compileReload(sources, definitions()), migration);
+    }
+
+    /// Replaces modules of this VM with new versions, and adds new modules, in one step, keeping its state: the
+    /// modules, compiled by [Engine#compileReload(List, VmDefinitions)], are replacements of the modules of their
+    /// names installed in this VM, or additions.
+    ///
+    /// The state of every module goes through a save and a restore in memory, against the modules as they will
+    /// be: a value whose type changed is converted as a [restore][#restore(SavedVm, List, Migration)] converts
+    /// it, asking `migration` about each mismatch, with the same outcome; Java objects and event subscriptions
+    /// stay the same objects. A replaced module keeps its position, so its event handlers keep their place
+    /// among the other modules'; additions come after the installed modules. What a replaced module's old
+    /// version handed out stays valid as long as its meaning did not change, decided by the layouts of the
+    /// types it reaches, never by their names: a variable keeps its cells, an exported function its call sites,
+    /// those of handles from [#function(String, String, Class)] included, and a function value Java holds runs
+    /// the new version of its function. Otherwise calls through them trap with `function unavailable`; such a
+    /// function value is listed in the result. A function value Java holds follows its function by its exact
+    /// identity only: one of a lambda whose body changed, or of a function the migration renamed or rebound,
+    /// traps, even where the state's values of it are bound to the edited lambda or to the other function.
+    ///
+    /// Then, module by module in the list's order, a replaced module's new variables, and those a resolution reset,
+    /// run their initialisers in declaration order, and an addition runs its top-level statements; then the
+    /// module's declared event handlers are registered. An event an initialiser raises reaches every subscription
+    /// the reload kept, with its new handler, and the declared handlers of the modules outside the batch and of
+    /// those before its own, but neither its own module's declared handlers nor a later one's. As on a
+    /// [restore][#restore(SavedVm, List, Migration)], code the state holds may use a variable new to the state, or
+    /// one a resolution reset, before its initialiser ran: the use fails the reload with an [IllegalStateException]
+    /// naming the variable used and the initialiser running, and the reload is rolled back. A module's published
+    /// variables are defined once its initialisers ran, as at an installation.
+    ///
+    /// Every check runs, and every mismatch is collected, before anything changes: if one fails, this VM can be
+    /// used as before. While the state is matched, the migration runs, and every method of this VM throws an
+    /// [IllegalStateException]. Once the reload began changing the VM, until it returns, a method that changes
+    /// this VM's modules or definitions throws an [IllegalStateException], whatever calls it: an initialiser's
+    /// host function included. If an initialiser traps, or anything else fails, an [Error] included, the reload
+    /// is rolled back: this VM is as it was before, its modules, definitions, state, subscriptions, random
+    /// generator and host variables, and every handle taken before runs the old code. What the new code handed
+    /// out meanwhile, a handle to a new function or a new function value Java holds, traps with `function
+    /// unavailable`; a [GlobalVariable] of a new definition refuses every use; and the subscriptions it made
+    /// are withdrawn from their events. The rollback does not undo what the new code did outside this VM's
+    /// state: what it printed, what the host functions it called did, the objects it gave Java and the Java
+    /// objects it changed, the elements it wrote into host arrays, the subscriptions that existed before and
+    /// that it cancelled through their handles, and what the handlers its events ran did outside this VM. Only
+    /// if the rollback itself fails is this VM unusable, every later call of a method of it or of its handles
+    /// then throwing an [IllegalStateException].
+    ///
+    /// A global definition a replaced module published and its new version publishes again, with a signature that
+    /// reaches the same layouts, is kept: handles from [#variable(String)], snippet handles and the values of
+    /// its path stay valid. Any other the old version published is retired: its [GlobalVariable] handles refuse
+    /// every use, snippet handles compile their text again at their next call, and a module outside the batch
+    /// that uses it refuses the reload. A function a replaced module replaced must be replaced again by its new
+    /// version, since the function it replaced is gone; a function another module replaced cannot change. The
+    /// batch's new definitions, and the functions it replaces for the first time with this VM's permission, are
+    /// defined once their module's initialiser ran, as [#install(CompiledModule)] does.
+    ///
+    /// One batch cannot hold both a module that publishes a function and a module that replaces it: each fails
+    /// to compile (E0306), as in one [#loadAll(List)]; so no reload changes the signature of a function a
+    /// module replaced.
+    ///
+    /// @param modules the modules, as [Engine#compileReload(List, VmDefinitions)] returns them
+    /// @param migration how to resolve each mismatch
+    /// @return every mismatch resolved otherwise than by `fail`, in the order the matcher met them, then every
+    ///     function slot retired because its function's layout changed or it is not in the new code
+    ///     ([Mismatch.FunctionMissing])
+    /// @throws NullPointerException if an argument or a module is `null`
+    /// @throws IllegalArgumentException if a module was compiled by another engine, or not for a reload, or two
+    ///     have one name
+    /// @throws StateMismatchException if a mismatch is not resolved, the VM unchanged
+    /// @throws DefinitionsChangedException if a module of the batch does not match this VM's definitions, if an
+    ///     installed module outside the batch uses a definition the batch changes or removes, if a replaced
+    ///     module's new version no longer replaces a function it replaced, or if the batch changes or removes a
+    ///     function another module replaced, every difference listed, the VM unchanged
+    /// @throws IllegalStateException if a call into this VM is running, it is being saved, restored or reloaded,
+    ///     or a restore or a reload failed in it; if the reload's rollback fails, the VM then unusable; if code an
+    ///     initialiser ran used a variable before its initialiser ran, the reload rolled back: the message names
+    ///     the variable used and the initialiser running
+    /// @throws ScriptTrap if an initialiser traps, the reload rolled back
+    /// @throws RuntimeException what [Migration#resolve(Mismatch)] throws, as it is, before anything changed: the
+    ///     VM unchanged; an [Error] it or a converter throws propagates the same way (an exception a converter
+    ///     throws rejects its value instead: [Mismatch.ValueRejected])
+    /// @since 0.1.0
+    public List<Mismatch> installReload(List<CompiledModule> modules, Migration migration) {
+        requireNonNull(modules, "modules");
+        requireNonNull(migration, "migration");
+        var results = new ArrayList<CompilationResult>();
+        for (var module : modules) {
+            requireNonNull(module, "a module");
+            if (module.engine() != engine) {
+                throw new IllegalArgumentException(
+                        "module '" + module.moduleName() + "' was compiled by another engine than this VM's");
+            }
+            if (!module.compiledForReload()) {
+                throw new IllegalArgumentException("module '" + module.moduleName()
+                        + "' was not compiled for a reload; compile it with compileReload");
+            }
+            results.add(module.compilationResult());
+        }
+        return runtime.reload(results, migration);
     }
 
     /// Returns this VM's random generator: the one scripts draw from with `random`, so that host functions, such as
@@ -689,6 +998,7 @@ public final class Vm {
     /// @return the generator of this VM, always the same object
     /// @since 0.1.0
     public VmRandom random() {
+        runtime.requireUsable();
         return random;
     }
 
@@ -718,6 +1028,6 @@ public final class Vm {
     private GlobalVariable define(String name, ScriptType type, @Nullable Object initialValue, boolean readOnly) {
         var signature = DefinitionChecks.checkVariable(
                 name, type, readOnly, initialValue, engine.state().javaClasses());
-        return new GlobalVariable(runtime.defineVariable(name, signature, initialValue));
+        return new GlobalVariable(runtime.defineVariable(name, signature, initialValue), runtime);
     }
 }

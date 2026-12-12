@@ -1,0 +1,32 @@
+// A struct without fields, which only the engine declares, is a value in every holder: a module variable, a local,
+// a field, a collection element, a return value and the result of a call through a function value.
+struct Holder {
+    blank: Blank,
+    n: i32,
+}
+
+fn make() -> Blank {
+    return Blank {};
+}
+
+fn wrap(n: i32) -> Holder {
+    return Holder { blank: make(), n: n };
+}
+
+var kept = Blank {};
+let held = Holder { blank: Blank {}, n: 1 };
+var blanks = [Blank {}, make()];
+var byName: Map<string, Blank> = ["a": Blank {}];
+
+let local = make();
+blanks.add(local);
+kept = local;
+let wrapped = wrap(2);
+let maker: fn() -> Blank = make;
+let lambda = fn() -> Blank { print("made"); return Blank {}; };
+blanks.add(maker());
+blanks.add(lambda());
+byName["b"] = wrapped.blank;
+print("${blanks.length} ${byName.length} ${held.n} ${wrapped.n} ${kept == local}");
+// expect: made
+// expect: 5 2 1 2 true

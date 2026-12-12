@@ -1,4 +1,4 @@
-## 11. Scopes, snippets and modules *(M2; modules and publishing M6)*
+## 11. Scopes, snippets and modules *(M2; modules and publishing M6; reload M7)*
 
 ### 11.1 The global scope *(M2)*
 
@@ -209,7 +209,7 @@ snippet always means what its text means against the current definitions, and fa
 gone or changed type. Diagnostics of a snippet give lines and columns within its text. In a trap's stack trace, the
 frame of a snippet names `<snippet>` as its module and function.
 
-### 11.3 Modules and imports *(M6)*
+### 11.3 Modules and imports *(M6, M7)*
 
 ```
 import-declaration = "import" , identifier , [ "as" , identifier ] , ";"
@@ -269,7 +269,21 @@ imports were replaced by others: installing it checks that every export it uses,
 them at any depth, is the same as when it was compiled, and otherwise installs nothing and throws
 `DefinitionsChangedException` naming the first difference (`type 'a.Damage' changed since the module was compiled:
 'field amount: i32' became 'field amount: f32'`). A type's methods that the importer does not call may change freely.
-A module stays installed for the life of the VM: it is never replaced or removed (M7 reloads modules).
+A module stays installed for the life of the VM: it is never removed.
+
+*(M7)* **Reloading modules.** A host replaces installed modules by new versions of their sources, with new modules if it
+wants, in one atomic step (`vm.reload(sources)`; [design 5.13.10](../design/05-13-serialization-and-hot-reload.md)).
+Each reloaded module keeps its name and its position among the VM's modules, which orders event handlers (12.5); its
+variables keep their values (2); and the next calls run the new code, whether they come through other modules' imports,
+snippets, the host's handles or function values (6.11). A module outside the reload that uses a definition the reload
+changes (a function's signature, a variable's type or `let` or `var`, the layout of a type it reaches) refuses the
+reload, unless it is reloaded with it (`module 'ui' uses 'combat.Damage', whose layout changed in the reload; reload
+'ui' with it`), so no compiled code ever sees a definition change under it. A new version that imports, directly or not,
+an installed module outside the reload that imports the module being replaced is a compile error, since the two would
+import each other (E0304). If a reload fails (a compile error, a refusal, a mismatch between the state and the new code
+that the host does not resolve, or a trap in an initialiser it runs), the VM goes on running the old code on its old
+state; only what the new initialisers did outside it, through host functions, events and Java, stays. A restore installs
+the modules of a save in their saved order, and modules new to the save after them.
 
 **Loading together.** A host that ships sources together loads them with `vm.loadAll` (or compiles them with
 `engine.compileAll` and installs the result in order), which orders the sources so that each comes after those it

@@ -419,11 +419,18 @@ elements.
 
 ### 9.8 Cost and limits
 
-- **Allocation.** Element reads and writes, `length`, `get`, `contains`, map lookups and updates of present keys,
-  every loop over a collection held in one place, counting and loans allocate nothing. A non-empty literal and
-  `filled` allocate a storage of exactly their length; `add`, `insert` and a map insertion that find their storage
-  full double it; a copy allocates a storage of the same capacity (of the length, for a host array); a text form
-  allocates its strings. Removals and `clear` never shrink a storage.
+- **Allocation.** Element reads and writes, `length`, `get`, `contains`, map lookups and updates of present keys, every
+  loop over a collection held in one place, counting and loans allocate nothing. A non-empty literal and `filled`
+  allocate a storage of exactly their length; `add`, `insert` and a map insertion that find their storage full double
+  it; a copy allocates a storage of the same capacity (of the length, for a host array); a text form allocates its
+  strings. Removals and `clear` never shrink a storage. Capacity is not part of a value: no member shows it, and it
+  decides only when an allocation happens, never a result.
+- *(M7)* **Saves.** A collection is saved with the VM as its length and its elements, a map as its entries in insertion
+  order, each storage once however many variables, elements and captures share it, so a restored VM shares and copies
+  exactly as the saved one did ([design 5.13](../design/05-13-serialization-and-hot-reload.md)). Capacities and removed
+  map entries are not saved: a restored collection has a capacity equal to its length, so its next growth may allocate
+  where the saved one's would not have, with the same result. A host array's contents are saved only if the host opts in
+  (10.10).
 - **Loops.** A `for var` loop pays a fixed cost to pin its collection and unpin it at its end, a few nanoseconds,
   which only a loop over a handful of elements shows: in a hot inner loop, a struct (a `vec4`, say) is cheaper than a
   list of four elements. Loops over a collection held in one place run as fast as the same loop over Java arrays.
@@ -454,7 +461,6 @@ elements.
   variable of a collection type, read a published one (11.1), or call an exported function whose parameters or result
   hold a collection (it gets an `IllegalArgumentException`; scripts call it freely); modules share collections through
   exported and published variables and functions (11.3).
-- Saving collections with the VM, and the host's opt-in to save a host array's contents (M7).
 - A configurable cap on a collection's length, and budgets charging allocations and loop iterations (M8).
 - Not planned: list patterns, iterating a `string`, slices, sets, Java arrays as script collections, and sum types or
   references in host arrays.

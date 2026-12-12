@@ -340,7 +340,7 @@ or a struct without a primary record (a vector type no record is mapped to) cann
 `IllegalArgumentException` naming the type; scripts still call it. Host functions take and return records (11.1),
 snippets return them (11.2), and global variables may hold them (11.1).
 
-### 10.10 Host arrays *(M5)*
+### 10.10 Host arrays *(M5, M7)*
 
 A host can give scripts an `Array` whose elements live in its own primitive arrays, one array per value of the element
 type, so that scripts and the host work on the same data in place, with no copy and no object per element on either
@@ -390,8 +390,11 @@ for var p in particles {
   change under them; the script then traps with `java exception`. A host that binds the same arrays in two VMs on two
   threads makes its own data race.
 - **In scripts**, a host array is an `Array<T>` whose elements are places and whose name cannot be assigned (9.7).
-  Every module and snippet of the VM sees it. `vm.variable` refuses its name. Its contents are not saved with the VM
-  unless the host opts in (M7).
+  Every module and snippet of the VM sees it. `vm.variable` refuses its name.
+- *(M7)* **Saves.** A host array's contents are the host's and are not saved with the VM, unless the engine opts it in
+  with `Engine.Builder.saveHostArray(name)`: a save then holds its length and each column by name, and a restore
+  copies them into the arrays the host bound before `restore`, which must be at least that long, and sets the length
+  ([design 5.17](../design/05-17-host-arrays.md)). A hot reload never touches host arrays.
 
 ### 10.11 Functions as Java callbacks *(M6)*
 
@@ -428,12 +431,15 @@ parameter is an interface of the function's type; a lambda without parameter typ
 every candidate of the call's arity has at its position, and is a compile error when they differ (`the parameter types
 of this lambda cannot be inferred; ...`).
 
-**What Java holds.** Java never holds the script's function value itself, but a **frozen copy**: the values the
-function captured are copied once, when it crosses, so nothing the VM does afterwards changes what Java calls, and
-nothing Java keeps changes the VM. Module and global variables are read as they are at each call. Passing a named
-function, a lambda that captures nothing or a published function to the same interface again gives the same object,
-so a Java API that removes a listener by identity works with them; a capturing lambda gives a new object at each
-crossing, which allocates.
+**What Java holds.** Java never holds the script's function value itself, but a **frozen copy**: the values the function
+captured are copied once, when it crosses, so nothing the VM does afterwards changes what Java calls, and nothing Java
+keeps changes the VM. Module and global variables are read as they are at each call. Passing a named function, a lambda
+that captures nothing or a published function to the same interface again gives the same object, so a Java API that
+removes a listener by identity works with them; a capturing lambda gives a new object at each crossing, which allocates.
+*(M7)* After a hot reload, what Java holds of a named function or of a lambda whose body did not change runs the new
+code, through the same object; if the function is gone, its layout changed, or the lambda's body changed, it is retired,
+and calling it traps with `function unavailable`. A restored VM is a new VM: Java holds nothing of it until the host
+takes callbacks from it again.
 
 **Calls.** Java's call of the interface method enters the VM as the host's calls do: on the VM's thread only, never
 while another call into the VM runs on another thread. A call that Java makes while a script runs, such as a Java
@@ -447,3 +453,30 @@ given a function that hands the work back to the game thread through the host's 
 
 A Java object that implements a functional interface and comes back from Java is a Java object: scripts call its method,
 and it is never a function value.
+
+### 10.12 Java values in saves *(M7)*
+
+A save holds the script state of a VM ([design 5.13](../design/05-13-serialization-and-hot-reload.md)): Java objects
+in that state, wherever they are (module variables, collection elements, struct fields, captures), and host variables
+are saved as follows.
+
+- **Codecs.** An object of a Java class is saved only through a **codec** the host registers on the engine for its
+  class: `Engine.Builder.declareCodec(name, type, codec)`, a `ValueCodec` that writes the object to a `DataOutput` and
+  reads it back from a `DataInput`. The save holds the codec's name, not the class's, so a class can be renamed and old
+  saves keep loading. An object takes the codec of its class, else of its nearest superclass with one, else of the
+  first interface with one. A codec writes only primitives, strings and bytes, never other VM values: a host whose
+  objects refer to each other writes identifiers and resolves them when it reads. A codec should begin its bytes with
+  a version number of its own, so that it can change its encoding and still read old saves.
+- **Enums.** A constant of a declared enum class without a codec is saved by its name, and restored as the constant of
+  that name in the declared class.
+- **Identity.** Each object is written once: two variables holding the same object hold one object after a restore,
+  and two equal objects stay two. `null` needs no codec.
+- **Without a codec**, saving fails with an `IllegalStateException` naming the object's class and where it is held
+  (`cannot save: no codec for com.example.Monster at 'combat.target'`); the save is not made, and the scripts are not
+  told.
+- **Host variables** (11.1). A writable host variable of a type a script value has (`i32`, `f32`, `bool`, `string`,
+  their nullable forms, a struct whose record has no Java-typed field) is saved with its value, and a restore writes
+  the value into the restoring VM's variable of the same path and type. One of a Java class type is a **binding**: the
+  save holds its path and type only, and a restore keeps the value the restoring host gave it, after checking that the
+  variable still exists with that type. Read-only host variables, constants and host functions are not saved: the host
+  defines them again before it restores.

@@ -1,0 +1,39 @@
+// A known limit: the rename of an event is not followed for declared handlers. A lambda made by a handler of the
+// renamed event finds no partner in the handler of the new event, so it is a FunctionMissing, made unavailable
+// here; and no saved subscription uses the event, so no EventMissing is asked.
+// setup: restore engine without event named
+// setup: restore engine event called: string
+// module: greeter
+export var greets: List<fn() -> string> = [];
+on named(name: string) {
+    greets.add(fn() => "hi ${name}");
+}
+export global fn count() -> i32 {
+    return greets.length;
+}
+// snippet: void
+events.named.raise("Aria");
+// restore: greeter
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: function 'greeter.on named.<lambda>' of type 'fn() -> string' is not in the current code, held at 'greeter.greets[0]'
+export var greets: List<fn() -> string> = [];
+on called(name: string) {
+    greets.add(fn() => "hi ${name}");
+}
+export global fn count() -> i32 {
+    return greets.length;
+}
+// snippet: i32
+count() // expect: 1
+// setup: migration unavailable greeter.on named.<lambda>
+// restore: greeter
+// expect: migration: function 'greeter.on named.<lambda>' of type 'fn() -> string' is not in the current code, held at 'greeter.greets[0]'
+export var greets: List<fn() -> string> = [];
+on called(name: string) {
+    greets.add(fn() => "hi ${name}");
+}
+export global fn count() -> i32 {
+    return greets.length;
+}
+// snippet: i32
+count() // expect: 1

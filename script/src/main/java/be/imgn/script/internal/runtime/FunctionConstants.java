@@ -52,13 +52,13 @@ final class FunctionConstants {
         return switch (request) {
             case LinkageRequest.FunctionConstant _, LinkageRequest.LambdaConstant _, LinkageRequest.DeclaredHandler _ ->
                 links.ownValue(ModuleLinks.identityOf(request));
-            case LinkageRequest.FunctionSlotEntry slot ->
-                FunctionSlot.unlinked(slot.identity(), layoutOf(slot.captures()));
+            case LinkageRequest.FunctionSlotEntry slot -> links.lambdaSlot(slot.identity(), layoutOf(slot.captures()));
             default -> throw new IllegalArgumentException("not the request of a function slot: " + request);
         };
     }
 
-    private static CaptureLayout layoutOf(CaptureShape shape) {
+    /// Returns the runtime capture layout of a lambda whose captures lowering laid out as `shape`.
+    static CaptureLayout layoutOf(CaptureShape shape) {
         var counted = new int[shape.countedReferences().size()];
         for (var index = 0; index < counted.length; index++) {
             counted[index] = shape.countedReferences().get(index);
@@ -81,7 +81,7 @@ final class FunctionConstants {
             if (slot == null) {
                 continue;
             }
-            slot.link(links.targetOf(request));
+            links.targetOf(request).link(slot);
         }
     }
 

@@ -1,0 +1,15 @@
+// A lambda Java holds whose function the reload removes is retired: the reload reports it, held by Java, and the
+// proxy Java kept traps with `function unavailable` when it is called.
+// setup: object callbacks = Callbacks()
+// module: keeper
+fn keep() {
+    callbacks.store(fn() => print("kept"));
+}
+keep();
+// snippet: void
+callbacks.runStored(); // expect: kept
+// reload: keeper
+// expect: migration: function 'keeper.keep.<lambda>' of type 'fn()' was retired by a reload: it is not in the current code, held at '<held by Java>'
+export var nothing = 0;
+// snippet: void
+callbacks.runStored(); // expect trap: function unavailable

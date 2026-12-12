@@ -1,0 +1,29 @@
+// A reload that changes a function an installed module outside the batch imports is refused: the importer would
+// call code that no longer has its signature. Nothing changes; reloading the importer with it succeeds.
+// module: lib
+export fn twice(x: i32) -> i32 {
+    return x * 2;
+}
+// module: user
+import lib;
+export global fn use() -> i32 {
+    return lib.twice(4);
+}
+// reload: lib
+// expect reload error: module 'user' uses 'lib.twice', whose layout changed in the reload; reload 'user' with it
+export fn twice(x: f32) -> f32 {
+    return x * 2.0;
+}
+// snippet: i32
+use() // expect: 8
+// reload: lib
+export fn twice(x: f32) -> f32 {
+    return x * 2.0;
+}
+// reload: user
+import lib;
+export global fn use() -> f32 {
+    return lib.twice(4.5);
+}
+// snippet: f32
+use() // expect: 9.0

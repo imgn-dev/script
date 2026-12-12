@@ -264,7 +264,8 @@ class VmRuntimeTest {
                 compiled.linkedModules(),
                 compiled.interfaceUses(),
                 compiled.publications(),
-                compiled.publicationUses());
+                compiled.publicationUses(),
+                compiled.stateSchema());
     }
 
     private static CompilationResult compile(String moduleName, String text) {

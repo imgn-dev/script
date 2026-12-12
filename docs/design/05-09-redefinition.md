@@ -1,4 +1,4 @@
-### 5.9 Incremental definition and redefinition *(M2, M4, M6)*
+### 5.9 Incremental definition and redefinition *(M2, M4, M6, M7)*
 
 The host defines global variables, read-only variables, constants and host functions on a VM, and constants and host
 functions on an engine builder, at any time, even from a host function while scripts run. Every global definition is
@@ -41,10 +41,12 @@ had (none for a first definition), not retired, and the checks are run again; ot
 `IllegalStateException` and installs nothing, so the definition the record's code made stays whole. Engine struct types
 are engine definitions (`StructSignature`), never redefined.
 
-The VM keeps its global definitions in **definition order**: a new path is added at the end, a compatible
-redefinition keeps the definition's place, and a retiring redefinition removes the old definition and adds the new one
-at the end. That is the order snapshots, inspection (M9) and the save format (M7, 5.13) see; no hash order is visible.
+The VM keeps its global definitions in **definition order**: a new path is added at the end, a compatible redefinition
+keeps the definition's place, and a retiring redefinition removes the old definition and adds the new one at the end.
+That is the order snapshots and inspection (M9) see; no hash order is visible. The save format writes host variables
+sorted by path instead (5.13.3), so that a save does not depend on the order the host defined them in.
 
-Replacing a definition together with its dependants, recompiled and installed in the same step, is hot reload with
-state to carry over; M7 adds it on the same mechanism. Until then, a host that must change a signature that modules
-use creates a new VM.
+*(M7)* Replacing a definition together with its dependants, recompiled and installed in the same step, is hot reload
+with state carried over (5.13.10), for module-owned definitions: `installReload` replaces modules with the importers
+that use what changed, atomically. For **host** definitions this rule stays: a host that must change the signature of
+one that modules use saves the VM, creates a new VM with the new definition, and restores the save into it.

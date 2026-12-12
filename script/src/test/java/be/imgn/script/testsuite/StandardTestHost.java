@@ -2,9 +2,11 @@ package be.imgn.script.testsuite;
 
 import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
+import be.imgn.script.Mismatch;
 import be.imgn.script.ScriptTrap;
 import be.imgn.script.ScriptType;
 import be.imgn.script.Source;
+import be.imgn.script.StateMismatchException;
 import be.imgn.script.TrapKind;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
@@ -13,13 +15,17 @@ import be.imgn.script.internal.compiler.BatchCompiler;
 import be.imgn.script.internal.compiler.CompilationResult;
 import be.imgn.script.internal.compiler.Compiler;
 import be.imgn.script.internal.runtime.SandboxAudit;
+import be.imgn.script.internal.runtime.StateSchemaAgreement;
 import be.imgn.script.internal.runtime.VmInvariants;
 import be.imgn.script.internal.runtime.VmRuntime;
 import be.imgn.script.internal.runtime.support.TextForms;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// The test host: runs a test file's modules and snippets in one VM of the file's engine ([TestEngines]), the way a
@@ -30,23 +36,39 @@ import org.jspecify.annotations.Nullable;
 /// file's name and its line numbers, against the VM's live definitions, and installed into the VM's runtime (plan
 /// amendment 5); snippets bypass the snippet caches.
 ///
-/// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the engine's
-/// Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before it is
-/// installed. After every call into the VM, a module's installation or a snippet's run, traps included, the VM's counts
-/// are checked by [VmInvariants] (milestone 5 design 13). Host functions come from [TestFixtures] and declared classes
-/// from [FixtureClasses], selected by `// setup:` directives.
+/// Every generated class is verified with `ClassFile.verify`, audited against the sandbox allowlist and the
+/// engine's Java classes, and checked for the discipline of the return registers ([RegisterDiscipline]) before
+/// it is installed. After every call into the VM, a module's installation or a snippet's run, traps included,
+/// the VM's counts are checked by [VmInvariants] (milestone 5 design 13), and each installed module's state
+/// schema against its installation by [StateSchemaAgreement] (milestone 7 design 7.3). Host functions come from
+/// [TestFixtures] and declared classes from [FixtureClasses], selected by `// setup:` directives.
 final class StandardTestHost {
 
     private final List<String> output = new ArrayList<>();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<String> classProblems = new ArrayList<>();
     private final List<Outcome.InstallTrap> installTraps = new ArrayList<>();
-    private final Vm vm;
-    private final VmRuntime runtime;
-    private final BoundHostArrays hostArrays;
+    private final List<String> roundTripProblems = new ArrayList<>();
+    private final List<Outcome.BatchResult> batches = new ArrayList<>();
+    private final SuiteRoundTrip roundTrip = new SuiteRoundTrip();
+    private final TestScript script;
+    private final boolean borrowChecks;
+
+    /// The text of each installed module, by name, in installation order: a restore of changed code compiles
+    /// them again for its new VM.
+    private Map<String, Source> moduleSources = new LinkedHashMap<>();
+
+    private Engine engine;
+    private @Nullable Engine restoreEngine;
+    private Vm vm;
+    private VmRuntime runtime;
+    private BoundHostArrays hostArrays;
     private @Nullable ScriptTrap trap;
 
-    private StandardTestHost(Engine engine) {
+    private StandardTestHost(TestScript script, Engine engine, boolean borrowChecks) {
+        this.script = script;
+        this.engine = engine;
+        this.borrowChecks = borrowChecks;
         vm = engine.newVm(this::capturePrintedText);
         runtime = ApiAccess.factory().runtimeOf(vm);
         hostArrays = new BoundHostArrays(vm);
@@ -60,7 +82,9 @@ final class StandardTestHost {
     static Outcome run(TestScript script) {
         return runOn(
                 script,
-                TestEngines.forDirectives(script.classDirectives(), script.structDirectives(), script.hostArrays()));
+                TestEngines.forDirectives(script.classDirectives(), script.structDirectives(), script.hostArrays()),
+                true,
+                true);
     }
 
     /// Runs `script` as [#run(TestScript)] does, with the borrow checker off: on the unchecked engine of its
@@ -71,13 +95,18 @@ final class StandardTestHost {
         return runOn(
                 script,
                 TestEngines.uncheckedForDirectives(
-                        script.classDirectives(), script.structDirectives(), script.hostArrays()));
+                        script.classDirectives(), script.structDirectives(), script.hostArrays()),
+                false,
+                false);
     }
 
     /// Runs `script`'s sections in order. Under `// setup: load together`, the first module section loads every
-    /// module section as one batch (milestone 6 design 6.4, 13), and the later ones are skipped.
-    private static Outcome runOn(TestScript script, Engine engine) {
-        var host = new StandardTestHost(engine);
+    /// module section as one batch (milestone 6 design 6.4, 13), and the later ones are skipped. With
+    /// `roundTrip`, the VM's end state is then saved and restored ([#checkEndRoundTrip]). A batch of reload or
+    /// restore sections runs at its first section ([#runBatchStartingWith]); `borrowChecks` says whether the
+    /// engine of its restores checks borrows.
+    private static Outcome runOn(TestScript script, Engine engine, boolean roundTrip, boolean borrowChecks) {
+        var host = new StandardTestHost(script, engine, borrowChecks);
         var batchLoaded = false;
         for (var section : script.sections()) {
             boolean proceed;
@@ -85,36 +114,73 @@ final class StandardTestHost {
                 proceed = batchLoaded || host.loadBatch(script.sourceName(), moduleSectionsOf(script));
                 batchLoaded = true;
             } else {
-                section.setup().forEach(host::perform);
-                proceed = switch (section) {
-                    case TestScript.ModuleSection module -> host.loadSection(script.sourceName(), module);
-                    case TestScript.SnippetSection snippet -> host.evaluateSection(script.sourceName(), snippet);
-                };
+                proceed = host.runSection(section);
             }
             if (!proceed) {
                 break;
             }
         }
-        return new Outcome(host.output, host.diagnostics, host.installTraps, host.trap, host.classProblems);
+        if (roundTrip) {
+            host.checkEndRoundTrip(script.noRoundTrip());
+        }
+        return new Outcome(
+                host.output,
+                host.diagnostics,
+                host.installTraps,
+                host.trap,
+                host.classProblems,
+                host.roundTripProblems,
+                host.batches);
     }
 
-    /// Performs a setup step through the public API. A step the VM rejects fails the test, naming the directive's line.
+    /// Runs one section: performs its setup steps, then loads its module or evaluates its snippet, or runs the
+    /// batch it starts; returns whether the next section should run.
+    private boolean runSection(TestScript.Section section) {
+        if (section instanceof TestScript.BatchSection batchSection) {
+            return runBatchStartingWith(batchSection);
+        }
+        section.setup().forEach(this::perform);
+        return switch (section) {
+            case TestScript.ModuleSection module -> loadSection(script.sourceName(), module);
+            case TestScript.SnippetSection snippet -> evaluateSection(script.sourceName(), snippet);
+            case TestScript.BatchSection _ -> throw new IllegalStateException("a batch runs at its first section");
+        };
+    }
+
+    /// Performs a setup step: a save and restore, an answer of the restores' migration, or a step performed
+    /// through the public API, which the host notes so that it can declare the same bindings on a restored VM.
     private void perform(SetupStep step) {
+        switch (step) {
+            case SetupStep.SaveAndRestore saveAndRestore -> continueInRestoredVm(saveAndRestore.line());
+            case SetupStep.Migrate migrate -> roundTrip.addAnswer(migrate.answer());
+            default -> roundTrip.recordBinding(step, performOn(vm, hostArrays, step, null));
+        }
+    }
+
+    /// Performs a setup step through the public API on `target`, whose host arrays are bound to `arrays`, and
+    /// returns the object a `// setup: object` step defines a variable holding: `instance`, or a new one when
+    /// it is `null`. A step the VM rejects fails the test, naming the directive's line.
+    private @Nullable Object performOn(Vm target, BoundHostArrays arrays, SetupStep step, @Nullable Object instance) {
         try {
             switch (step) {
                 case SetupStep.DefineVariable variable
                 when variable.readOnly() ->
-                    vm.defineReadOnlyVariable(variable.path(), variable.type(), variable.value());
+                    target.defineReadOnlyVariable(variable.path(), variable.type(), variable.value());
                 case SetupStep.DefineVariable variable ->
-                    vm.defineVariable(variable.path(), variable.type(), variable.value());
-                case SetupStep.DefineObject object -> defineObject(object);
+                    target.defineVariable(variable.path(), variable.type(), variable.value());
+                case SetupStep.DefineObject object -> {
+                    return defineObject(target, object, instance);
+                }
                 case SetupStep.DefineConstant constant ->
-                    vm.defineConstant(constant.path(), constant.type(), constant.value());
+                    target.defineConstant(constant.path(), constant.type(), constant.value());
                 case SetupStep.DefineFunction function ->
-                    TestFixtures.define(vm, function.fixture(), function.path(), this::capturePrintedText, hostArrays);
-                case SetupStep.DefineHostArray hostArray -> hostArrays.bind(hostArray);
-                case SetupStep.Seed _, SetupStep.PermitReplacement _, SetupStep.EventTraps _ -> configure(step);
+                    TestFixtures.define(target, function.fixture(), function.path(), this::capturePrintedText, arrays);
+                case SetupStep.DefineHostArray hostArray -> arrays.bind(hostArray);
+                case SetupStep.Seed _, SetupStep.PermitReplacement _, SetupStep.EventTraps _ -> configure(target, step);
+                case SetupStep.SaveAndRestore _, SetupStep.Migrate _ ->
+                    throw new IllegalArgumentException("not a step performed through the VM: " + step);
             }
+            return null;
         } catch (IllegalArgumentException | IllegalStateException rejected) {
             var failure = new TestScriptException(
                     "line " + step.line() + ": the VM rejected the setup directive: " + rejected.getMessage());
@@ -124,12 +190,12 @@ final class StandardTestHost {
     }
 
     /// Performs a setup step that defines nothing, but configures the VM.
-    private void configure(SetupStep step) {
+    private void configure(Vm target, SetupStep step) {
         switch (step) {
-            case SetupStep.Seed seed -> vm.random().seed(seed.seed());
-            case SetupStep.PermitReplacement permit -> vm.permitReplacement(permit.path(), permit.moduleName());
+            case SetupStep.Seed seed -> target.random().seed(seed.seed());
+            case SetupStep.PermitReplacement permit -> target.permitReplacement(permit.path(), permit.moduleName());
             case SetupStep.EventTraps traps ->
-                vm.setEventTrapListener(traps.stop() ? this::stopAtHandlerTrap : this::printHandlerTrap);
+                target.setEventTrapListener(traps.stop() ? this::stopAtHandlerTrap : this::printHandlerTrap);
             default -> throw new IllegalArgumentException("not a step that configures the VM: " + step);
         }
     }
@@ -186,10 +252,14 @@ final class StandardTestHost {
     }
 
     /// Installs the module of `section`, checking the counts after, and records an install trap the section
-    /// expects (milestone 6 plan, refinement 3) or the trap that ends the file.
+    /// expects (milestone 6 plan, refinement 3) or the trap that ends the file. An installed module's state
+    /// schema is checked against its installation ([StateSchemaAgreement]).
     private Installation install(TestScript.ModuleSection section, CompilationResult compiled) {
         try {
             runtime.install(compiled);
+            roundTrip.recordInstalled(compiled);
+            moduleSources.put(section.moduleName(), Source.of(script.sourceName(), section.text()));
+            StateSchemaAgreement.check(runtime, compiled);
             return Installation.INSTALLED;
         } catch (ScriptTrap raised) {
             if (section.installTrap() == null) {
@@ -255,15 +325,299 @@ final class StandardTestHost {
         }
     }
 
-    /// Defines the global variable of a `setup: object` step, holding a new instance of its fixture class.
-    private void defineObject(SetupStep.DefineObject object) {
-        var constructor = object.constructor();
-        var type = ScriptType.of(constructor.getDeclaringClass());
-        var instance = newInstance(object);
+    /// Runs the batch whose first section is `first`, reloaded or restored (milestone 7 design 16.6); returns
+    /// whether the next section should run. The later sections of a batch run with its first.
+    private boolean runBatchStartingWith(TestScript.BatchSection first) {
+        var batch = script.batches().stream()
+                .filter(sections -> sections.getFirst().equals(first))
+                .findFirst()
+                .orElse(null);
+        if (batch == null) {
+            return true;
+        }
+        return first.route() == TestScript.Route.RELOAD ? reloadBatch(batch) : restoreBatch(batch);
+    }
+
+    /// `// reload:` sections: performs the batch's setup steps, compiles its modules for a reload against the
+    /// VM's definitions and reloads them with the file's migration (`vm.reload`), printing each entry of the
+    /// report, or each unresolved mismatch, as `migration: DESCRIPTION`; returns whether the next section should
+    /// run. After it, the VM keeps [VmInvariants#checkAfterReload(Vm, VmInvariants.Slots)]; a reload that fails
+    /// must leave it as it was, saving the same bytes, and the file goes on in it.
+    private boolean reloadBatch(List<TestScript.BatchSection> batch) {
+        batch.getFirst().setup().forEach(this::perform);
+        var results = BatchCompiler.compileReload(
+                batchSources(batch, new LinkedHashMap<>()),
+                runtime.globals().scope(),
+                runtime.engineState().compilerSettings());
+        if (!acceptCompiled(results, runtime)) {
+            return false;
+        }
+        var slots = VmInvariants.slotsOf(vm);
+        var before = roundTrip.save(vm);
+        @Nullable String failure = null;
+        try {
+            printMigration(runtime.reload(results, roundTrip.migration()));
+            roundTrip.recordReloaded(results);
+            batch.forEach(section -> moduleSources.put(section.moduleName(), sourceOf(section)));
+        } catch (StateMismatchException unresolved) {
+            printMigration(unresolved.unresolved());
+            failure = firstLine(unresolved);
+        } catch (IllegalArgumentException | IllegalStateException | ScriptTrap refused) {
+            failure = firstLine(refused);
+        }
+        VmInvariants.checkAfterReload(vm, slots);
+        if (failure != null) {
+            requireSameSave(before, batch.getFirst());
+        }
+        batches.add(new Outcome.BatchResult(batch.getFirst().line(), failure));
+        return true;
+    }
+
+    /// `// restore:` sections: saves the VM, creates a new VM of the file's restore engine, performs on it again
+    /// the host bindings of the steps performed so far but those the batch's setup steps define again, then the
+    /// batch's setup steps, compiles for it every installed module, the batch's versions instead of their
+    /// own and its new modules besides, and restores the save into it with the file's migration (`vm.restore`),
+    /// printing each entry of the report, or each unresolved mismatch, as `migration: DESCRIPTION`; returns
+    /// whether the next section should run. The file goes on in the new VM, which keeps [VmInvariants], or, if
+    /// the restore fails, in the VM it saved, unchanged.
+    private boolean restoreBatch(List<TestScript.BatchSection> batch) {
+        var setup = batch.getFirst().setup();
+        setup.stream()
+                .filter(SetupStep.Migrate.class::isInstance)
+                .forEach(step -> roundTrip.addAnswer(((SetupStep.Migrate) step).answer()));
+        var bytes = roundTrip.save(vm);
+        var targetEngine = restoreEngine();
+        var target = targetEngine.newVm(this::capturePrintedText);
+        var targetArrays =
+                hostArrays.sameArraysOn(target, script.restoreEngine().hostArraysNotBoundAgain());
+        script.restoreEngine().hostArrays().forEach(targetArrays::bind);
+        var bindings = bindingsOfRestore(target, targetArrays, setup);
+        var targetRuntime = ApiAccess.factory().runtimeOf(target);
+        var sources = new LinkedHashMap<>(moduleSources);
+        var results = BatchCompiler.compileAll(
+                batchSources(batch, sources),
+                targetRuntime.globals().scope(),
+                targetRuntime.engineState().compilerSettings());
+        if (!acceptCompiled(results, targetRuntime)) {
+            return false;
+        }
+        @Nullable String failure = null;
+        try {
+            printMigration(roundTrip.restoreChanged(targetRuntime, bytes, results));
+            VmInvariants.check(target);
+            results.forEach(module -> StateSchemaAgreement.check(targetRuntime, module));
+            vm = target;
+            runtime = targetRuntime;
+            hostArrays = targetArrays;
+            engine = targetEngine;
+            moduleSources = sources;
+            roundTrip.recordRestored(results, bindings);
+        } catch (StateMismatchException unresolved) {
+            printMigration(unresolved.unresolved());
+            failure = firstLine(unresolved);
+        } catch (IllegalArgumentException | IllegalStateException | ScriptTrap refused) {
+            failure = firstLine(refused);
+        }
+        if (failure != null) {
+            VmInvariants.check(vm);
+            requireSameSave(bytes, batch.getFirst());
+        }
+        batches.add(new Outcome.BatchResult(batch.getFirst().line(), failure));
+        return true;
+    }
+
+    /// Performs on `target`, a new VM whose host arrays are bound to `arrays`, the host bindings performed so
+    /// far, but those whose path a step of `setup` defines, then the steps of `setup` but its migration answers;
+    /// returns them, each with the object it created.
+    private List<SuiteRoundTrip.Binding> bindingsOfRestore(Vm target, BoundHostArrays arrays, List<SetupStep> setup) {
+        var redefined = setup.stream()
+                .map(StandardTestHost::pathOf)
+                .filter(Objects::nonNull)
+                .toList();
+        var bindings = new ArrayList<SuiteRoundTrip.Binding>();
+        for (var binding : roundTrip.bindings()) {
+            if (!redefined.contains(pathOf(binding.step()))) {
+                bindings.add(binding);
+            }
+        }
+        bindAgain(target, arrays, bindings);
+        for (var step : setup) {
+            if (!(step instanceof SetupStep.Migrate)) {
+                bindings.add(new SuiteRoundTrip.Binding(step, performOn(target, arrays, step, null)));
+            }
+        }
+        return bindings;
+    }
+
+    /// Returns the global path `step` defines, or `null` if it defines none.
+    private static @Nullable String pathOf(SetupStep step) {
+        return switch (step) {
+            case SetupStep.DefineVariable variable -> variable.path();
+            case SetupStep.DefineObject object -> object.path();
+            case SetupStep.DefineConstant constant -> constant.path();
+            case SetupStep.DefineFunction function -> function.path();
+            default -> null;
+        };
+    }
+
+    /// Returns the engine of the file's restores of changed code, built once ([TestEngines#forRestore]).
+    private Engine restoreEngine() {
+        var built = restoreEngine;
+        if (built == null) {
+            built = script.restoreEngine().isSame() ? engine : TestEngines.forRestore(script, borrowChecks);
+            restoreEngine = built;
+        }
+        return built;
+    }
+
+    /// Returns the sources of a batch's compilation: the modules of `sources`, the texts of installed modules by
+    /// name, with each section of `batch` replacing the text of its module or added after them, and each
+    /// `// restore: name removed` section removing its module; `sources` is updated so.
+    private List<BatchCompiler.BatchSource> batchSources(
+            List<TestScript.BatchSection> batch, Map<String, Source> sources) {
+        for (var section : batch) {
+            if (section.removed()) {
+                sources.remove(section.moduleName());
+            } else {
+                sources.put(section.moduleName(), sourceOf(section));
+            }
+        }
+        var batchSources = new ArrayList<BatchCompiler.BatchSource>();
+        sources.forEach((name, source) -> batchSources.add(new BatchCompiler.BatchSource(source, name)));
+        return batchSources;
+    }
+
+    private Source sourceOf(TestScript.BatchSection section) {
+        return Source.of(script.sourceName(), section.text());
+    }
+
+    /// Records the diagnostics of `results`, compiled for `target`, and checks their classes against its engine;
+    /// returns whether they may be installed.
+    private boolean acceptCompiled(List<CompilationResult> results, VmRuntime target) {
+        var compiles = true;
+        for (var compiled : results) {
+            diagnostics.addAll(compiled.diagnostics());
+            compiles &= !compiled.hasErrors() && checkClasses(compiled, target);
+        }
+        return compiles;
+    }
+
+    /// Prints each mismatch of a reload's or a restore's report, or of those it left unresolved, as
+    /// `migration: DESCRIPTION` (milestone 7 design 16.6).
+    private void printMigration(List<Mismatch> mismatches) {
+        mismatches.forEach(mismatch -> output.add("migration: " + mismatch.description()));
+    }
+
+    /// Checks that the VM, after the failed batch starting with `first`, saves `before`, the bytes it saved
+    /// before the batch.
+    private void requireSameSave(byte[] before, TestScript.BatchSection first) {
+        var after = roundTrip.save(vm);
+        if (!Arrays.equals(before, after)) {
+            classProblems.add("the failed " + first.route().word() + " of line " + first.line() + " changed the VM: "
+                    + "it saves other bytes than before, first at byte " + Arrays.mismatch(before, after));
+        }
+    }
+
+    private static String firstLine(RuntimeException failure) {
+        var message = String.valueOf(failure.getMessage());
+        var end = message.indexOf('\n');
+        return end < 0 ? message : message.substring(0, end);
+    }
+
+    /// Defines on `target` the global variable of a `setup: object` step, holding `instance`, or a new instance
+    /// of its fixture class when it is `null`; returns the object.
+    private static Object defineObject(Vm target, SetupStep.DefineObject object, @Nullable Object instance) {
+        var type = ScriptType.of(object.constructor().getDeclaringClass());
+        var value = instance != null ? instance : newInstance(object);
         if (object.readOnly()) {
-            vm.defineReadOnlyVariable(object.path(), type, instance);
+            target.defineReadOnlyVariable(object.path(), type, value);
         } else {
-            vm.defineVariable(object.path(), type, instance);
+            target.defineVariable(object.path(), type, value);
+        }
+        return value;
+    }
+
+    /// `// setup: save and restore`: goes on in a VM restored from a save of the VM ([#restoredCopy]).
+    ///
+    /// @throws TestScriptException if the save, the restore or a check of the restored VM fails, naming the
+    ///     line
+    private void continueInRestoredVm(int line) {
+        try {
+            restoredCopy(roundTrip.save(vm), true);
+        } catch (IllegalArgumentException | IllegalStateException failure) {
+            var wrapped =
+                    new TestScriptException("line " + line + ": save and restore failed: " + failure.getMessage());
+            wrapped.initCause(failure);
+            throw wrapped;
+        }
+    }
+
+    /// Creates a new VM of the engine, declares on it the bindings of the setup steps performed so far, with
+    /// the same fixture objects and host arrays (milestone 7 design 16.6, S14), restores `bytes`, a save of the
+    /// VM, into it with the modules installed so far, and checks it ([SuiteRoundTrip#restore]). With `goOn`,
+    /// the host then goes on in the new VM.
+    ///
+    /// @throws TestScriptException if the restore leaves a mismatch unresolved or the restored VM saves other
+    ///     bytes
+    private void restoredCopy(byte[] bytes, boolean goOn) {
+        var restoredVm = engine.newVm(this::capturePrintedText);
+        var restoredArrays = hostArrays.sameArraysOn(restoredVm);
+        bindAgain(restoredVm, restoredArrays, roundTrip.bindings());
+        var restoredRuntime = ApiAccess.factory().runtimeOf(restoredVm);
+        roundTrip.restore(restoredVm, restoredRuntime, bytes, this::capturePrintedText);
+        if (goOn) {
+            vm = restoredVm;
+            runtime = restoredRuntime;
+            hostArrays = restoredArrays;
+        }
+    }
+
+    /// Performs again on `target`, a new VM whose host arrays are bound to `arrays`, the steps of `bindings`,
+    /// each with the object it created (milestone 7 design 16.6, S14): host arrays are bound already, and the
+    /// generator is restored.
+    private void bindAgain(Vm target, BoundHostArrays arrays, List<SuiteRoundTrip.Binding> bindings) {
+        for (var binding : bindings) {
+            var step = binding.step();
+            switch (step) {
+                case SetupStep.DefineHostArray _, SetupStep.Seed _ -> {
+                    // Bound to the same arrays; the generator is restored.
+                }
+                case SetupStep.PermitReplacement permit -> permitAgain(target, permit);
+                default -> performOn(target, arrays, step, binding.instance());
+            }
+        }
+    }
+
+    /// Gives `target`, a VM about to be restored, the replacement permission of `permit` again, where it can: a
+    /// path that a module publishes is not defined before the restore installs that module, and the restore then
+    /// lets the replacing module, which the save lists, replace it without the permission the saved VM gave
+    /// (milestone 7 design 10.1).
+    private static void permitAgain(Vm target, SetupStep.PermitReplacement permit) {
+        try {
+            target.permitReplacement(permit.path(), permit.moduleName());
+        } catch (IllegalArgumentException notDefinedYet) {
+            // The save attests the permission.
+        }
+    }
+
+    /// Saves the VM's end state, restores it into a new VM and checks that VM, as [#restoredCopy] does, without
+    /// going on in it (milestone 7 plan, refinement 10). A file whose end state cannot be round-tripped states
+    /// the refusal with `noRoundTrip`, the start of the message of the save's or the restore's exception, and
+    /// the round trip must then fail with it, so that a file that no longer needs to opt out does not stay out
+    /// silently.
+    private void checkEndRoundTrip(@Nullable String noRoundTrip) {
+        @Nullable String refusal;
+        try {
+            restoredCopy(roundTrip.save(vm), false);
+            refusal = null;
+        } catch (IllegalArgumentException | IllegalStateException failure) {
+            refusal = String.valueOf(failure.getMessage());
+        }
+        if (refusal == null && noRoundTrip != null) {
+            roundTripProblems.add("the file opts out of the round trip (" + noRoundTrip + "), but its end state "
+                    + "round-trips: remove the directive");
+        } else if (refusal != null && (noRoundTrip == null || !refusal.startsWith(noRoundTrip))) {
+            roundTripProblems.add("the round trip of the end state failed: " + refusal);
         }
     }
 
@@ -323,7 +677,13 @@ final class StandardTestHost {
     }
 
     private boolean checkClasses(CompilationResult compiled) {
-        var javaClasses = runtime.engineState().javaClasses();
+        return checkClasses(compiled, runtime);
+    }
+
+    /// Verifies the classes of `compiled`, audits them against the sandbox and the Java classes of `target`'s
+    /// engine, and checks their register discipline; returns whether no class has a problem.
+    private boolean checkClasses(CompilationResult compiled, VmRuntime target) {
+        var javaClasses = target.engineState().javaClasses();
         for (var generatedClass : compiled.classes()) {
             var bytes = generatedClass.classBytes();
             ModuleClassEmitter.classFileApi(javaClasses)

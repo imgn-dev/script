@@ -42,8 +42,8 @@ scalarised descriptor); an exported function's host bridge is `f$host` (5.16). S
 collision is possible, and script stack traces show them as `T.m`, `T.operator *` and `f` (5.6).
 
 *(M2)* Each module variable's initialiser compiles to a private static method `$init$name` returning its value, which
-the initialiser calls and stores into the variable's cell at the declaration's place in source order, so that M7's
-restore can run the initialisers of new variables alone (5.13); an initialiser that cannot complete normally is
+the initialiser calls and stores into the variable's cell at the declaration's place in source order, so that a
+restore or a reload runs the initialisers of new variables alone (5.13); an initialiser that cannot complete normally is
 emitted inline instead, since no store could follow it. Script stack traces show the `$initialize` and `$init$`
 methods as `<module initialiser>`. A read of a module or global variable is an `ldc` of the cell's dynamic constant
 and an `invokevirtual` of its `get`, a write the same with `set` (5.2); a call of a host function is an

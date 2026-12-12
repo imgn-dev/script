@@ -378,8 +378,8 @@ outermost host entry first **recounts** (`internal.runtime.VmCounts`): a walk fr
 host arrays' storages) with an explicit work list sets every reachable mortal storage's `holders` to the number of
 references found, `lends` to 0 and `pins` to 0 (1 for a host array), leaves immortal storages as they are, and
 neutralises the entries beyond each storage's length (an element written but not published). It costs nothing until an
-`Error` happens; in between, extra `holders` cost copies, never a wrong result, and `pins` and `lends` stay exact. M7's
-loader uses the same recount.
+`Error` happens; in between, extra `holders` cost copies, never a wrong result, and `pins` and `lends` stay exact.
+*(M7)* A restore and a reload derive every count with the same recount (5.13.5, V8).
 
 **What allocates.** Element reads and writes, `length`, `get`, `contains`, map lookups and updates of present keys,
 iteration of every form over an unshared or pinned storage, counting, protections and loans never allocate.

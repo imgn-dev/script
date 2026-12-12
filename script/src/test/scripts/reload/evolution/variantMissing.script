@@ -1,0 +1,49 @@
+// A variant the new version no longer declares is a VariantMissing when a saved value selects it: unresolved, the
+// reload fails and the old version goes on; renamed, its values take the new variant. A variant no value selects
+// may go without a question.
+// module: weather
+export enum Sky { Clear, Rain(i32), Fog }
+export var skies = [Sky.Clear, Sky.Rain(4)];
+export global fn report() {
+    for sky in skies {
+        match sky {
+            Sky.Clear => print("clear"),
+            Sky.Rain(mm) => print("rain ${mm}"),
+            Sky.Fog => print("fog"),
+        }
+    }
+}
+// reload: weather
+// expect reload error: the save does not match the current code (1 unresolved):
+// expect: migration: 'weather.Sky' has no variant 'Rain' in the current code
+export enum Sky { Clear, Shower(i32) }
+export var skies: List<Sky> = [];
+export global fn report() {
+    for sky in skies {
+        match sky {
+            Sky.Clear => print("clear"),
+            Sky.Shower(mm) => print("shower ${mm}"),
+        }
+    }
+}
+// snippet: void
+report();
+// expect: clear
+// expect: rain 4
+// setup: migration rename variant weather.Sky.Rain to Shower
+// reload: weather
+// expect: migration: 'weather.Sky' has no variant 'Rain' in the current code
+export enum Sky { Clear, Shower(i32) }
+export var skies: List<Sky> = [];
+export global fn report() {
+    for sky in skies {
+        match sky {
+            Sky.Clear => print("clear"),
+            Sky.Shower(mm) => print("shower ${mm}"),
+        }
+    }
+}
+// snippet: void
+report();
+// expect: clear
+// expect: shower 4

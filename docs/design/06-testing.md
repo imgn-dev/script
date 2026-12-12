@@ -51,7 +51,7 @@
   `ThreadMXBean.getThreadAllocatedBytes`: 100,000 calls of a function using every kind of value allocate less than 1
   KiB, and 100,000 records passed to Java allocate what Java building them does, within 1 KiB. `WarmUpCoverageTest`
   checks each warm-up path against its `// warm-up:` markers and runs the warm-up in a child JVM without JSpecify (5.6).
-  Later milestones add the runtime properties scripts cannot express (serialization golden files and hostile inputs).
+  M7 adds the runtime properties scripts cannot express: serialization golden files and hostile inputs (below).
 - *(M5)* **Collections.** The runner checks the VM after every host call of every file, traps included, with
   `VmInvariants` (test code): it recounts from the roots with `VmCounts` (4.3) and checks that each reachable mortal
   storage's `holders` equals the counted references found, that each immortal one has `Integer.MAX_VALUE` and each
@@ -141,5 +141,35 @@
   Java interfaces it only checks for coverage, since their estimate is 1.6 to 2.7 times the real code: the generic
   weight of a Java call (`JAVA_CALL_ALLOWANCE`), which covers the largest call and its handler, is about twice a small
   call's real code.
+- *(M7)* **Saves, restores and reloads** (5.13). **Round trips**: `SaveRoundTripTest` saves every kind of value and
+  holder, restores it into a new VM with the same modules, checks it with `VmInvariants` and a second save equal to the
+  first, and continues both VMs side by side; `ContinuationTest` runs a game loop uninterrupted and with a save and
+  restore after each step, then seeded operation sequences with chained saves, and requires the same output, the same
+  counted objects with the same holders and the same final bytes; `SaveDeterminismTest` checks that one state saves to
+  the same bytes whatever the creation order, identity hashes or map history. **Golden files**: `GoldenSaveTest` pins
+  format 1 with committed cases under `src/test/resources/saves/v1/` (a script, its save, and what the VM prints when it
+  goes on): running the script saves exactly the golden bytes, restoring them and resuming prints the expected lines,
+  and saving again gives the same bytes. The golden files of a format are never regenerated: a change of the bytes
+  written for some state is a new format version, whose reader keeps reading the old files. **Hostile input**: every
+  prefix of every seed save (`SaveTruncationTest`), every byte changed four ways (`SaveMutationTest`) and seeded random
+  edits (`SaveFuzzTest`, longer runs through the properties `save.fuzz.count` and `save.fuzz.restored`), each with its
+  checksum as written and recomputed, must parse or be rejected with `InvalidSaveException` alone, within 64 bytes
+  allocated per byte of input plus a constant (`ParseOracle`); a seeded sample of those that parse is restored under
+  `RestoreOracle`. `HostileSaveTest` and `HostileRestoreTest` hold hand-written files, one per rule `parse` or only
+  `restore` can check, each within work linear in its bytes (`WorkMeter`); `SaveSandboxTest` checks that the save
+  packages call no method that loads or finds a class or member by name. **Evolution**: `SchemaEvolutionTest` runs each
+  row of 5.13.8's table with its default outcome and every resolution it accepts, through `restore` and, for the rows a
+  reload can meet, through `reload` too, requiring the same outcome from both; `StateMatcherTest`, `FunctionBindingTest`
+  and `ConversionPlanTest` test the matcher, binding and plans directly. **Reload**: `HotReloadTest` and
+  `GlobalReloadTest` the model of 5.13.10; `ReloadRollbackTest` fails the reload after each change of its switch in
+  turn, and in phase 3 by a trapping initialiser, a throwing host function and a handler registration that fails
+  partway, and compares a save, the counts, the slots and a `LinkageSnapshot` of every holder before and after, then
+  tests each documented exception of the rollback; `ReloadUnloadingTest` that the replaced versions' classes unload;
+  `IdentityModeTest` the round trip's identity entries, which `parse` rejects. **Agreement**: `StateSchemaAgreement`
+  checks, after each installation of the script suite, each schema variable against its cells and each lambda's capture
+  layout against its slot's linkage. The `ValueRejected` reasons that need a faulty codec are reached only by the
+  fixture codecs of these tests, since scripts cannot register codecs. **The script suite** saves its VM at the end of
+  every file, restores the save into a new VM with the same modules and host bindings, checks it and saves it again,
+  requiring the same bytes; a file opts out with `// setup: no round trip: <reason>` (the suite's README lists them).
 - **Examples and benchmarks** as described in 1.4; `TurretsExampleTest` (M4), `ParticlesExampleTest` (M5) and
   `EventsExampleTest` (M6) compare the turrets, particles and events examples' output with their transcripts.

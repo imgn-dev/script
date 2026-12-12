@@ -1,0 +1,39 @@
+// A struct field the restoring code adds is filled with its default, else its type's zero value; a field of a type
+// without either, a Java enum here, is a FieldAdded: unresolved, the restore fails and the file goes on in the
+// saved VM; replaced, every value takes the replacement.
+// module: map
+export struct Tile { x: i32 }
+export var tiles = [Tile { x: 1 }, Tile { x: 2 }];
+export global fn report() {
+    for tile in tiles {
+        print("${tile.x}");
+    }
+}
+// restore: map
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: 'map.Tile' has a new field 'facing' of type 'Direction' without a default
+export struct Tile { x: i32, height: i32 = 5, wet: bool, facing: Direction }
+export var tiles: List<Tile> = [];
+export global fn report() {
+    for tile in tiles {
+        print("${tile.x} ${tile.height} ${tile.wet} ${tile.facing.degrees()}");
+    }
+}
+// snippet: void
+report();
+// expect: 1
+// expect: 2
+// setup: migration replace field map.Tile.facing with Direction.EAST
+// restore: map
+// expect: migration: 'map.Tile' has a new field 'facing' of type 'Direction' without a default
+export struct Tile { x: i32, height: i32 = 5, wet: bool, facing: Direction }
+export var tiles: List<Tile> = [];
+export global fn report() {
+    for tile in tiles {
+        print("${tile.x} ${tile.height} ${tile.wet} ${tile.facing.degrees()}");
+    }
+}
+// snippet: void
+report();
+// expect: 1 5 false 90
+// expect: 2 5 false 90

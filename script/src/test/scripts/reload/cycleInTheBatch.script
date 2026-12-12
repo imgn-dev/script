@@ -1,0 +1,23 @@
+// A batch is compiled against the VM without the modules it replaces: a replaced module whose new version imports
+// another module of the batch that imports it is a cycle, E0304, and nothing of the batch is compiled.
+// module: a
+export fn one() -> i32 {
+    return 1;
+}
+// module: b
+import a;
+export fn two() -> i32 {
+    return a.one() + 1;
+}
+// snippet: i32
+2 // expect: 2
+// reload: a
+import b; // expect error E0304: modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module
+export fn one() -> i32 {
+    return 1;
+}
+// reload: b
+import a; // expect error E0304: modules 'a' and 'b' import each other: a imports b, b imports a; move what both need into another module
+export fn two() -> i32 {
+    return 2;
+}

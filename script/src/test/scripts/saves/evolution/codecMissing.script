@@ -1,0 +1,39 @@
+// A Java object saved through a codec the restoring engine no longer declares is a CodecMissing, asked once per
+// codec: unresolved, the restore fails and the file goes on in the saved VM; replaced, every such value takes the
+// replacement, here `null` for a nullable holder.
+// setup: restore engine without codec Counter
+// module: tally
+export var counters: List<Counter?> = [new Counter(1), new Counter(2)];
+export global fn report() -> string {
+    var text = "";
+    for counter in counters {
+        text = text + "${counter == null};";
+    }
+    return text;
+}
+// restore: tally
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: no codec named 'Counter' for the value at 'tally.counters[0]'
+export var counters: List<Counter?> = [new Counter(1), new Counter(2)];
+export global fn report() -> string {
+    var text = "";
+    for counter in counters {
+        text = text + "${counter == null};";
+    }
+    return text;
+}
+// snippet: string
+report() // expect: false;false;
+// setup: migration replace codec Counter with null
+// restore: tally
+// expect: migration: no codec named 'Counter' for the value at 'tally.counters[0]'
+export var counters: List<Counter?> = [new Counter(1), new Counter(2)];
+export global fn report() -> string {
+    var text = "";
+    for counter in counters {
+        text = text + "${counter == null};";
+    }
+    return text;
+}
+// snippet: string
+report() // expect: true;true;

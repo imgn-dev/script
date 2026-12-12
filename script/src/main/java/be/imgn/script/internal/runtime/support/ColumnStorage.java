@@ -72,12 +72,12 @@ public final class ColumnStorage extends Storage {
         return new ColumnStorage(shape, columns, length, length, 1);
     }
 
-    /// Returns a new immortal empty storage of shape `shape` (design 2.4): the storage of an empty literal, one per
-    /// element layout per installed unit.
+    /// Returns a new immortal empty storage of shape `shape` (design 2.4): the storage of an empty literal, one
+    /// per element layout per installed unit. It is an empty constant ([#isEmptyConstant()]).
     public static ColumnStorage createEmpty(ColumnShape shape) {
         var columns = Columns.allocate(shape, 0);
         var storage = new ColumnStorage(shape, columns, 0, 0, 1);
-        storage.makeImmortal();
+        storage.makeEmptyConstant();
         return storage;
     }
 
@@ -106,8 +106,8 @@ public final class ColumnStorage extends Storage {
     }
 
     /// Returns the maximum length and capacity: [#MAXIMUM_LENGTH], or the smaller one a test set through
-    /// [RuntimeHooks].
-    private static int maximumLength() {
+    /// [RuntimeHooks]. For the runtime: a save holding a longer list is malformed (milestone 7 design V2).
+    public static int maximumLength() {
         return RuntimeHooks.maximumLength(MAXIMUM_LENGTH);
     }
 

@@ -1,14 +1,14 @@
-## 2. Public API *(M0 subset, M2, M3, M4, M5, M6; shape for all milestones)*
+## 2. Public API *(M0 subset, M2, M3, M4, M5, M6, M7; shape for all milestones)*
 
 The embedding API is small and lives in the exported package `be.imgn.script`. Everything else is in
 `be.imgn.script.internal.*`, which `module-info.java` does not export. Planned shape:
 
 | Type                 | Role                                                                                  | Milestone |
 |----------------------|---------------------------------------------------------------------------------------|-----------|
-| `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events. Compiles modules, batches of modules (M6) and snippets off the VM's thread. Thread-safe. | M0 (minimal), M2, M3, M6 |
-| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); codecs, limits (M7+) | M2, M3, M4, M5, M6, M7+ |
+| `Engine`             | Immutable configuration: settings, global constants and host functions, the compiled-snippet cache, the declared Java classes, the events, the codecs. Compiles modules, batches of modules (M6), reloads (M7) and snippets off the VM's thread. Thread-safe. | M0 (minimal), M2, M3, M6, M7 |
+| `Engine.Builder`     | Defines constants and host functions, sets the snippet cache capacity (M2); declares Java classes (M3); declares records as structs and maps records to structs (M4); declares host arrays (M5); declares events (M6); declares codecs and opts host arrays into saves (M7); limits (M8) | M2, M3, M4, M5, M6, M7, M8 |
 | `ClassDeclaration`   | The configuration of one declared Java class: script name, exposed and hidden members, nullness, exceptions mapped to results | M3 |
-| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6) | M0 (minimal), M2, M5, M6 |
+| `Vm`                 | Mutable state container, confined to one thread at a time: modules, global definitions, snippets, random generator; host arrays (M5); batches of modules, replacement permissions, owners of paths, events and their trap listener (M6); save, restore and reload (M7) | M0 (minimal), M2, M5, M6, M7 |
 | `Source`             | A named piece of script text                                                           | M0        |
 | `CompiledModule`, `CompiledSnippet` | The result of compiling a module or a snippet, on any thread; installed into a VM on its thread | M2 |
 | `VmDefinitions`      | An immutable snapshot of a VM's definitions, compiled against off the VM's thread      | M2        |
@@ -22,7 +22,10 @@ The embedding API is small and lives in the exported package `be.imgn.script`. E
 | `ScriptTrap`, `TrapKind`, `ScriptStackFrame` | The single exception type for runtime faults (trap kind, script stack, module, cause) | M0 (minimal), M2, M3, M5, M6 |
 | `EventTrapListener`  | The host's receiver of event handler traps                                             | M6        |
 | `PrintSink`          | Host-provided destination of `print`                                                   | M0        |
-| `VmSnapshot` / save and load API | The binary format                                                          | M7        |
+| `SavedVm`            | A validated save, parsed on any thread, restored on a VM's (5.13)                    | M7        |
+| `ValueCodec`         | The host's writer and reader of the objects of one Java class in saves (5.13.7)       | M7        |
+| `Migration`, `Mismatch`, `Resolution` | The host's answers to the differences between saved state and current code (5.13.8) | M7 |
+| `InvalidSaveException`, `StateMismatchException` | Malformed saves; unresolved mismatches (5.13.5, 5.13.8)    | M7        |
 | inspection, timing, watch, tooling API | Debug views, change notifications, editor support                    | M9        |
 
 Milestone 0 provides: `Engine.create()`, `Vm` created by `engine.newVm(PrintSink)`, `vm.load(Source)` (compile,
@@ -136,6 +139,30 @@ Milestone 6 adds (milestone 6 design 10.1):
   class Javadoc and `declareClass` warn about. No `ScriptType` names a function type, a `Subscription` or a module's
   type: the host never holds a function value (it holds proxies) and reads module state only through published variables
   of host types, until M9.
+
+Milestone 7 adds (5.13.12):
+
+- **Saves**: `Vm.save()`, a new `byte[]` in the format of 5.13.3, between calls only; `SavedVm.parse(byte[])`, which
+  validates a save on any thread and gives its `formatVersion()` and `moduleNames()`; `Vm.restore(SavedVm,
+  List<CompiledModule>)` and `restore(SavedVm, List<CompiledModule>, Migration)`, into a VM in which no module was ever
+  installed, returning the list of mismatches the migration resolved; `InvalidSaveException`, an
+  `IllegalArgumentException` whose `offset()` is the byte where decoding failed.
+- **Java values in saves**: `Engine.Builder.declareCodec(String name, Class<T>, ValueCodec<? super T>)` and the
+  interface `ValueCodec` (`write(T, DataOutput)`, `read(DataInput)`); `Engine.Builder.saveHostArray(String)`, which
+  opts a declared host array's contents into saves.
+- **Schema evolution**: the functional interface `Migration` (`Resolution resolve(Mismatch)`, and `Migration.DEFAULT`,
+  which accepts only unique lambda substitutions); the sealed interface `Mismatch` and its 17 records, each with a
+  `description()`; the class `Resolution` and its factories (`fail`, `accept`, `drop`, `reset`, `rename`, `replace`,
+  `convert`, `rebind`, `unavailable`, `cancel`); `StateMismatchException`, an `IllegalStateException` whose
+  `unresolved()` lists every mismatch resolved by `fail`.
+- **Hot reload**: `Engine.compileReload(List<Source>, VmDefinitions)`, on any thread; `Vm.installReload(
+  List<CompiledModule>, Migration)` and `Vm.reload(List<Source>)`, `reload(List<Source>, Migration)`, on the VM's
+  thread, between calls, atomic (5.13.10).
+- **Changed behaviour.** Every method of `Vm`, `VmRandom`, `GlobalVariable` and `HostArray`, and every host entry,
+  throws `IllegalStateException` while a save, restore or reload matches state to code, and once a restore, or a
+  reload's rollback, failed; the methods that change modules or definitions also while a restore or reload runs new
+  initialisers (5.13.2, SP3). `TrapKind.FUNCTION_UNAVAILABLE` also covers values bound or loaded unavailable and
+  slots and call sites a reload retired.
 
 Every method checks its arguments before it changes anything: `NullPointerException` for `null`,
 `IllegalArgumentException` for an invalid name, type or value, `IllegalStateException` for a conflict with the VM's

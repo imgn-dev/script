@@ -118,10 +118,11 @@ function. The fourth, `be.imgn.script.examples.particles` (M5), shows collection
 sparks (`float[]` positions and velocities, a `boolean[]` alive flag) and exposes them as the host array `particles` of
 the record `Spark`; the script integrates them each frame with `for var`, queues bursts in a `List` of structs that it
 merges into the host's columns through a host function, keeps a `Map<string, i32>` of counters, and removes cold embers
-from a second list with a backward index loop and `swapRemove`. The fifth, `be.imgn.script.examples.events` (M6),
-shows modules, function values and events: three modules loaded together with `loadAll` (`combat` exporting the damage
-rules and a struct, `achievements` and `loot` importing it), declared handlers and subscriptions of the host's events
+from a second list with a backward index loop and `swapRemove`. The fifth, `be.imgn.script.examples.events` (M6), shows
+modules, function values and events: three modules loaded together with `loadAll` (`combat` exporting the damage rules
+and a struct, `achievements` and `loot` importing it), declared handlers and subscriptions of the host's events
 `entityHit` and `entityDied`, which the host raises through `vm.event`, a subscription that cancels itself, `loot`
 sorting drops with `sortBy` and removing expired ones with `removeWhere`, and script functions passed to the host as
-callbacks (a damage rule as an `IntBinaryOperator`, alarms of a host timer). The last example of the brief, save and
-resume, comes with its feature (M7).
+callbacks (a damage rule as an `IntBinaryOperator`, alarms of a host timer). *(M7)* The saves example, the brief's last,
+saves a party's game between turns and restores it into a new VM, restores a save into a patched module through a
+`Migration`, and reloads a module while the game runs.

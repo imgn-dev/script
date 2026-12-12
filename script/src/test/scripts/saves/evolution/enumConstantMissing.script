@@ -1,0 +1,36 @@
+// A Java enum constant the restoring engine's enum of the saved name no longer has is an EnumConstantMissing,
+// asked once per constant: unresolved, the restore fails and the file goes on in the saved VM; replaced, every
+// value of the constant takes the replacement. The restoring engine declares `Lever` under the name `Direction`.
+// setup: restore engine class Direction as Compass
+// setup: restore engine class Lever as Direction
+// module: dial
+export var settings = [Direction.NORTH, Direction.NORTH];
+export global fn report() -> string {
+    return "${settings.length}";
+}
+// restore: dial
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: enum 'Direction' has no constant 'NORTH' (value at 'dial.settings[0]')
+export var settings: List<Direction> = [];
+export global fn report() -> string {
+    var text = "";
+    for setting in settings {
+        text = text + "${setting == Direction.UP};";
+    }
+    return text;
+}
+// snippet: string
+report() // expect: 2
+// setup: migration replace enum Direction.NORTH with Lever.UP
+// restore: dial
+// expect: migration: enum 'Direction' has no constant 'NORTH' (value at 'dial.settings[0]')
+export var settings: List<Direction> = [];
+export global fn report() -> string {
+    var text = "";
+    for setting in settings {
+        text = text + "${setting == Direction.UP};";
+    }
+    return text;
+}
+// snippet: string
+report() // expect: true;true;

@@ -28,10 +28,14 @@ final class RegisterTransfers {
 
     private RegisterTransfers() {}
 
-    /// Returns the statements that return the value whose scalars, in the order of `layout`, are `scalars`, each a
-    /// literal or a read of a local: the register writes of the scalars after the first (rule 6), then the return
-    /// of the first.
+    /// Returns the statements that return the value whose scalars, in the order of `layout`, are `scalars`,
+    /// each a literal or a read of a local: the register writes of the scalars after the first (rule 6), then
+    /// the return of the first. A value without scalars, such as an engine struct without fields, returns
+    /// nothing.
     static List<BoundStatement> returnOf(List<BoundExpression> scalars, Layout layout, SourceSpan span) {
+        if (scalars.isEmpty()) {
+            return List.of(new BoundStatement.Return(null, span));
+        }
         var statements = new ArrayList<BoundStatement>();
         var registers = registerIndices(layout);
         for (var index = 1; index < scalars.size(); index++) {
@@ -50,6 +54,11 @@ final class RegisterTransfers {
         var span = call.span();
         var statements = new ArrayList<>(prelude);
         var scalars = new ArrayList<BoundExpression>();
+        if (layout.scalarCount() == 0) {
+            // The method returns nothing: the call runs for its effects alone.
+            statements.add(new BoundStatement.ExpressionStatement(call, span));
+            return new Expansion(statements, scalars, true);
+        }
         var registers = registerIndices(layout);
         for (var index = 0; index < layout.scalarCount(); index++) {
             var scalar = layout.scalars().get(index);

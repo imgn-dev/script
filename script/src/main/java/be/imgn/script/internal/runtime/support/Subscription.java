@@ -1,5 +1,7 @@
 package be.imgn.script.internal.runtime.support;
 
+import static java.util.Objects.requireNonNull;
+
 import org.jspecify.annotations.Nullable;
 
 /// An entry of an event's registry (milestone 6 design 9.6), and the scripts' `Subscription` handle of it
@@ -15,7 +17,8 @@ import org.jspecify.annotations.Nullable;
 /// Used on the VM's thread only.
 public final class Subscription {
 
-    private final EventRegistry registry;
+    /// The registry of the entry's event; `null` for a cancelled marker a load made, which has no event.
+    private final @Nullable EventRegistry registry;
     private final String owner;
     private final long installation;
     private final boolean subscribed;
@@ -43,6 +46,24 @@ public final class Subscription {
         this.sequence = sequence;
     }
 
+    /// Creates a cancelled entry without event or owner: what a load gives the handles to a subscription that was
+    /// cancelled when it was saved (milestone 7 design 4.6, m22).
+    private Subscription() {
+        this.registry = null;
+        this.value = null;
+        this.owner = "";
+        this.installation = 0;
+        this.subscribed = true;
+        this.sequence = 0;
+    }
+
+    /// Returns a new cancelled marker: a cancelled subscription without event or owner, which the handles of a
+    /// loaded save share where the saved subscription was cancelled (milestone 7 design 4.6), so that `cancel`
+    /// through any of them stays a no-op. For the runtime.
+    public static Subscription cancelledMarker() {
+        return new Subscription();
+    }
+
     /// Sets the handler of a new subscription, retained, before the registry publishes it.
     void hold(FunctionValue retained) {
         value = retained;
@@ -58,7 +79,7 @@ public final class Subscription {
         if (current == null) {
             return;
         }
-        registry.remove(this);
+        requireNonNull(registry, "the registry of an active entry").remove(this);
         value = null;
         FunctionValue.release(current);
     }
@@ -74,9 +95,43 @@ public final class Subscription {
         }
     }
 
+    /// Sets the handler of this active subscription to `handler`, its value rebuilt by a reload (milestone 7 design
+    /// 11.2, R2-S2), held as it is: the reload's recount sets its holders. For the runtime.
+    ///
+    /// @throws IllegalStateException if the subscription is cancelled
+    public void replaceHandler(FunctionValue handler) {
+        if (value == null) {
+            throw new IllegalStateException("a cancelled subscription has no handler to replace");
+        }
+        value = handler;
+    }
+
+    /// Cancels this subscription without releasing its handler, whose holders the reload's recount sets
+    /// (milestone 7 design 11.2): a reload whose migration cancels its handler's function. For the runtime.
+    public void cancelUncounted() {
+        if (value != null) {
+            requireNonNull(registry, "the registry of an active entry").remove(this);
+            value = null;
+        }
+    }
+
+    /// Gives this subscription back `formerHandler`, the handler it had before a reload replaced it or cancelled
+    /// it, which the reload's rollback undoes (milestone 7 design 11.5): its registry lists it again once the
+    /// rollback puts the registry's array back. For the runtime.
+    public void reinstateHandler(FunctionValue formerHandler) {
+        value = formerHandler;
+    }
+
     /// Returns the handler's function value, `null` if the entry is cancelled.
     public @Nullable FunctionValue value() {
         return value;
+    }
+
+    /// Returns the path of the event whose registry holds the entry. For the runtime.
+    ///
+    /// @throws NullPointerException for a cancelled marker, which has no event
+    public String eventPath() {
+        return requireNonNull(registry, "the registry of a cancelled marker").path();
     }
 
     /// Returns the name of the module that owns the entry.
@@ -87,6 +142,12 @@ public final class Subscription {
     /// Returns the sequence number of the owner's installation, in the order installations began.
     public long installation() {
         return installation;
+    }
+
+    /// Returns the entry's position among its installation's declared handlers, or among the subscriptions made
+    /// to its event if it is a subscription.
+    long sequence() {
+        return sequence;
     }
 
     /// Returns whether the entry is a subscription, rather than a declared handler.

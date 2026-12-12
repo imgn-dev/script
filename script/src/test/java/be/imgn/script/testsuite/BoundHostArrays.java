@@ -5,6 +5,7 @@ import be.imgn.script.Vm;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /// The arrays the test host binds to the host arrays of a file's VM (milestone 5 design 6), one per column, which
@@ -35,6 +36,27 @@ final class BoundHostArrays {
         }
         hostArray.bind(elements.size(), arrays);
         arraysByPath.put(step.path(), arrays);
+    }
+
+    /// Binds the host arrays of `target`, a VM of the same engine, to the arrays this VM's host arrays are
+    /// bound to, with their lengths, and returns them: a restored VM gets the host's own arrays (milestone 7
+    /// design 16.6).
+    BoundHostArrays sameArraysOn(Vm target) {
+        return sameArraysOn(target, List.of());
+    }
+
+    /// Binds the host arrays of `target`, a VM of an engine that declares those of this VM but `undeclared`, to
+    /// the arrays this VM's are bound to, as [#sameArraysOn(Vm)] does, and returns them.
+    BoundHostArrays sameArraysOn(Vm target, List<String> undeclared) {
+        var same = new BoundHostArrays(target);
+        for (var entry : arraysByPath.entrySet()) {
+            if (undeclared.contains(entry.getKey())) {
+                continue;
+            }
+            target.hostArray(entry.getKey()).bind(vm.hostArray(entry.getKey()).length(), entry.getValue());
+            same.arraysByPath.put(entry.getKey(), entry.getValue());
+        }
+        return same;
     }
 
     /// `hostArrays.setLength(i32)`: sets the length of each host array the file binds.

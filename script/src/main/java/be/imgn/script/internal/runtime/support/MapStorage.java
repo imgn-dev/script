@@ -26,6 +26,12 @@ import org.jspecify.annotations.Nullable;
 /// The methods generated code calls are on the allowlist; the other public methods are for the runtime.
 public final class MapStorage extends Storage {
 
+    /// What [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] returns when every entry has its slot.
+    public static final int KEYS_INDEXED = -1;
+
+    /// What [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] returns when the budget runs out.
+    public static final int BUDGET_EXHAUSTED = -2;
+
     /// The most entries a map holds: half the largest index, 2^30 slots (design 4.4).
     static final int MAXIMUM_ENTRIES = 1 << 29;
 
@@ -73,18 +79,18 @@ public final class MapStorage extends Storage {
         return new MapStorage(shape, columns, capacity, 1);
     }
 
-    /// Returns a new immortal empty map of shape `shape` (design 2.4): the storage of `[:]`, one per entry layout
-    /// per installed unit.
+    /// Returns a new immortal empty map of shape `shape` (design 2.4): the storage of `[:]`, one per entry
+    /// layout per installed unit. It is an empty constant ([#isEmptyConstant()]).
     public static MapStorage createEmpty(ColumnShape shape) {
         var columns = Columns.allocate(shape, 0);
         var storage = new MapStorage(shape, columns, 0, 1);
-        storage.makeImmortal();
+        storage.makeEmptyConstant();
         return storage;
     }
 
     /// Returns the maximum number of entries: [#MAXIMUM_ENTRIES], or the smaller one a test set through
-    /// [RuntimeHooks].
-    private static int maximumEntries() {
+    /// [RuntimeHooks]. For the runtime: a save holding a larger map is malformed (milestone 7 design V2).
+    public static int maximumEntries() {
         return RuntimeHooks.maximumMapEntries(MAXIMUM_ENTRIES);
     }
 
@@ -153,12 +159,71 @@ public final class MapStorage extends Storage {
     /// Returns the slot a key of hash `hash` is looked for first: the hash, its high bits mixed into its low
     /// ones, modulo the index's size.
     public int firstSlot(int hash) {
-        return (hash ^ (hash >>> HASH_SPREAD_SHIFT)) & (index.length - 1);
+        return firstSlotIn(index, hash);
     }
 
     /// Returns the slot probed after `slot`: the next one, the last followed by the first.
     public int nextSlot(int slot) {
+        return nextSlotIn(index, slot);
+    }
+
+    private static int firstSlotIn(int[] index, int hash) {
+        return (hash ^ (hash >>> HASH_SPREAD_SHIFT)) & (index.length - 1);
+    }
+
+    private static int nextSlotIn(int[] index, int slot) {
         return (slot + 1) & (index.length - 1);
+    }
+
+    /// Returns a new index for `count` entries of a map being loaded, every slot empty: the size a map of that
+    /// capacity has. For the runtime, with [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)].
+    public static int[] loadingIndex(int count) {
+        return emptyIndex(count);
+    }
+
+    /// Writes into `index`, from [#loadingIndex(int)], the slot of each of the `count` entries whose key hashes
+    /// are `hashes`, in entry order, with this class's probe sequence (milestone 7 design V9): the index of a map
+    /// rebuilt from saved keys. Each probe costs `budget` one unit, and `keys` charges it the key units it
+    /// compares, so that keys chosen to collide exhaust it instead of costing quadratic time. For the runtime.
+    ///
+    /// @return [#KEYS_INDEXED] once every entry has its slot; the number of the first entry whose key equals an
+    ///     earlier entry's; or [#BUDGET_EXHAUSTED], the index then incomplete
+    public static int indexLoadedKeys(int[] index, int[] hashes, int count, KeyEquality keys, ProbeBudget budget) {
+        return indexLoadedKeys(index, hashes, 0, count, keys, budget);
+    }
+
+    /// Writes into `index` the slot of each entry from `from` to `count`, as
+    /// [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] does for every entry: so that a load that
+    /// leaves out an entry whose key repeats one goes on with the next. For the runtime.
+    ///
+    /// @return [#KEYS_INDEXED] once every entry from `from` has its slot; the number of the first entry whose key
+    ///     equals an earlier entry's; or [#BUDGET_EXHAUSTED], the index then incomplete
+    public static int indexLoadedKeys(
+            int[] index, int[] hashes, int from, int count, KeyEquality keys, ProbeBudget budget) {
+        for (var entry = from; entry < count; entry++) {
+            var outcome = indexLoadedKey(index, hashes, entry, keys, budget);
+            if (outcome != KEYS_INDEXED) {
+                return outcome;
+            }
+        }
+        return KEYS_INDEXED;
+    }
+
+    private static int indexLoadedKey(int[] index, int[] hashes, int entry, KeyEquality keys, ProbeBudget budget) {
+        var hash = hashes[entry];
+        var slot = firstSlotIn(index, hash);
+        while (budget.charge(1)) {
+            var existing = index[slot];
+            if (existing == EMPTY_SLOT) {
+                index[slot] = entry;
+                return KEYS_INDEXED;
+            }
+            if (hashes[existing] == hash && keys.equalKeys(existing, entry, budget)) {
+                return entry;
+            }
+            slot = nextSlotIn(index, slot);
+        }
+        return BUDGET_EXHAUSTED;
     }
 
     /// Returns `entry` if it is an entry, the result of a lookup that found its key; traps with `key not found`
@@ -315,6 +380,21 @@ public final class MapStorage extends Storage {
             slot = nextSlot(slot);
         }
         return slot;
+    }
+
+    /// Publishes the first `count` entries of a map a load built (milestone 7 design V9, plan refinement 5): their
+    /// columns and hashes written, and `loadedIndex`, from [#loadingIndex(int)] for this map's capacity, holding
+    /// the slot of each, as [#indexLoadedKeys(int[], int[], int, KeyEquality, ProbeBudget)] wrote it. For the
+    /// runtime.
+    ///
+    /// @throws IllegalArgumentException if `count` is above the capacity or the index is not of this map's size
+    public void publishLoadedEntries(int[] loadedIndex, int count) {
+        if (count > capacity || loadedIndex.length != index.length) {
+            throw new IllegalArgumentException("a loaded index that does not fit the map's capacity");
+        }
+        index = loadedIndex;
+        entryCount = count;
+        length = count;
     }
 
     /// Publishes the entry generated code wrote at entry [#entryCount()], after [#reserveEntry(int)]: its index

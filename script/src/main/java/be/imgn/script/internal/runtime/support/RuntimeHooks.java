@@ -45,6 +45,22 @@ public final class RuntimeHooks {
     /// allocated: the objects a function value passed to Java reaches.
     public static final String FREEZE = "freeze";
 
+    /// Reached after each change the switch of a reload makes to the VM (milestone 7 design 11.5, phases 2 to
+    /// 4), so that a test fails the reload after any of them and checks its rollback.
+    public static final String RELOAD_SWITCH = "reload switch";
+
+    /// Reached when the rollback of a failed reload begins, before it changes anything, so that a test fails the
+    /// rollback itself.
+    public static final String RELOAD_ROLLBACK = "reload rollback";
+
+    /// Reached for the work of a save, a restore and the round trip of a reload (milestone 7 design 4.3, FMT5,
+    /// 5.13 "Bounded cost"), so that a test bounds that work by the size of the save rather than by the time it
+    /// takes: once for each sequence the reader begins, each sequence the writer walks and each converted map key
+    /// a restore hashes, and with a number of units, [#reach(String, long)], for the passes whose loops the input
+    /// or the saved state controls otherwise: a character of a string read, written, hashed, compared or copied,
+    /// an element read or written, an entry checked, a step of a walk.
+    public static final String SAVE_WORK = "save work";
+
     /// The hook of each thread that installed one; `null` while none is installed, which is always the case in
     /// production. Written only under the class's lock; [#reach(String)] reads it without the lock, which is safe:
     /// a thread that installed a hook sees its own write, and a stale value seen by another thread only sends it to
@@ -86,6 +102,14 @@ public final class RuntimeHooks {
         }
     }
 
+    /// Tells the current thread's hook, if it has one, that the runtime reached `point` worth `units` units of
+    /// work at once; the hook may throw.
+    public static void reach(String point, long units) {
+        if (hooksByThread != null) {
+            reachInstalled(point, units);
+        }
+    }
+
     /// Returns the maximum length of an array or a list (milestone 5 design 4.3): `standard`, unless the current
     /// thread's hook sets a smaller one, so that a test reaches the limit without allocating gigabytes.
     public static int maximumLength(int standard) {
@@ -113,6 +137,13 @@ public final class RuntimeHooks {
         }
     }
 
+    private static void reachInstalled(String point, long units) {
+        var hook = hookOfCurrentThread();
+        if (hook != null) {
+            hook.reached(point, units);
+        }
+    }
+
     private static synchronized @Nullable Hook hookOfCurrentThread() {
         var hooks = hooksByThread;
         return hooks == null ? null : hooks.get(Thread.currentThread());
@@ -124,6 +155,12 @@ public final class RuntimeHooks {
 
         /// Called at each hook point the thread reaches, one of the constants of [RuntimeHooks].
         void reached(String point);
+
+        /// Called at a hook point the thread reaches worth `units` units of work at once: by default as
+        /// [#reached(String)] once.
+        default void reached(String point, long units) {
+            reached(point);
+        }
 
         /// Returns the maximum length of an array or a list for the thread: `standard` unless the test sets another.
         default int maximumLength(int standard) {

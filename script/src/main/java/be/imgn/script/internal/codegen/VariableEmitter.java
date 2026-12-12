@@ -124,14 +124,24 @@ final class VariableEmitter {
     void emitStore(BoundStatement.ModuleVariableStore store) {
         var variable = store.variable();
         var cell = cellClassOf(variable.type());
-        // Stack: cell.
-        RuntimeReferences.loadCell(context, moduleVariableRequest(variable), variable.name(), cell.type());
-        // Stack: cell, value.
         switch (store) {
-            case BoundStatement.ModuleVariableDeclaration _ ->
+            case BoundStatement.ModuleVariableDeclaration _ -> {
+                // The value comes first: the class resolves the cell's constant only once the initialiser ran,
+                // which tells a restore or a reload that runs the whole module initialiser that the cell is
+                // declared (milestone 7 plan amendment 144).
+                // Stack: value.
                 context.code()
                         .invokestatic(context.moduleClass(), initializerName(variable), initializerType(variable));
-            case BoundStatement.ModuleVariableAssignment assignment -> expressions.emit(assignment.value());
+                // Stack: value, cell -> cell, value. A scalar takes one slot.
+                RuntimeReferences.loadCell(context, moduleVariableRequest(variable), variable.name(), cell.type());
+                context.code().swap();
+            }
+            case BoundStatement.ModuleVariableAssignment assignment -> {
+                // Stack: cell.
+                RuntimeReferences.loadCell(context, moduleVariableRequest(variable), variable.name(), cell.type());
+                // Stack: cell, value.
+                expressions.emit(assignment.value());
+            }
             case BoundStatement.ModuleVariableCompoundAssignment compound -> throw notLowered(compound);
         }
         // Stack: empty.

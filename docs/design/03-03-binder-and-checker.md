@@ -146,7 +146,10 @@ measured counts no level, so recursion through a collection (`struct Node { chil
 every depth is finite and independent of declaration order. Once a recursive component is measured, the parameter
 slots of the function types its types hold are measured again with the component's sizes complete, so that a
 parameter of a type of the component counts all its scalars (E0258). Cycles of values held by value (E0257) are still
-found by the walk that does not pass through collections.
+found by the walk that does not pass through collections. The types of other modules (and those published into the
+global scope) that the module's types contain are walked and measured with them, also those held only through a
+collection or a function type (`List<a.P>`, `fn(a.P) -> i32`); one that only code names (`Option<a.P>` in a function,
+any module's type in a snippet) is measured, with what it contains, when first met.
 
 
 **Collection expressions** (`CollectionBinder`, members in `CollectionMember`). A list or map literal, `filled` and `[]`

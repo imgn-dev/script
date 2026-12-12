@@ -628,6 +628,11 @@ declaration has run. A variable's own initialiser runs before its declaration. T
 path that never runs still counts. Declare the variable before the call. Each call is reported once per variable, in
 declaration order. Taking a function as a value counts as calling it, since the value may be called at any time:
 `let f = total;` in top-level code before `var score = 3;` is reported `(through the call of 'total')` too.
+The check sees code only: on a restore or a reload, a function value or a subscription the saved state holds may still
+reach a new variable before its initialiser runs, and the use fails the restore or the reload at run time with an
+`IllegalStateException` naming the variable and the initialiser running (`the initialiser of 'm.n2' used 'm.fresh'
+before its initialiser ran`) ([language 2](language/02-source-files-and-modules.md), [design
+5.13.9](design/05-13-serialization-and-hot-reload.md)).
 
 ### E0240
 
@@ -1418,6 +1423,10 @@ import b;
 import a;
 ```
 
+A reload (`Engine.compileReload`, `Vm.reload`) reports it too when a new version of an installed module imports,
+directly or through others, an installed module outside the batch that imports it: once installed, the two would
+import each other. The import of the new version is reported, the cycle named from the new version.
+
 ### E0305
 
 `exported function 'apply' uses 'Hit', which is private to this module; export 'Hit' or keep 'apply' private`: an
@@ -1440,13 +1449,16 @@ export fn all() -> Option<List<Hit>> { return None; }
 unless the host permits it`: `export global` publishes a declaration at the one-segment path of its name, and every
 global path has one owner. The path is already defined by another module (`by module 'waves'`), by the host (`by the
 host`, `vm.defineVariable` and its kinds) or by the engine (`by the engine`, an engine definition or a declared class or
-struct); or another source of the same batch publishes it too, and each names the other. `'character' is a namespace
-in the global scope`: the path is a prefix of defined paths, such as `character` when `character.level` is defined.
-The host may permit one module to replace a function it defined or another module published
-(`vm.permitReplacement("roll", "dice")`, before the module is compiled); the module's function must then have the same
-signature, and replacing a host function, it must take and return only host types, each struct with the record the
-host function takes as its primary record, since the host's callers pass that record: `'roll' can be replaced only by a
-function of type 'fn(i32) -> i32'`. Only a function replaces a function. Reported at the declaration's name.
+struct); or another source of the same batch publishes it too, and each names the other. `'character' is a namespace in
+the global scope`: the path is a prefix of defined paths, such as `character` when `character.level` is defined. The
+host may permit one module to replace a function it defined or another module published (`vm.permitReplacement("roll",
+"dice")`, before the module is compiled); the module's function must then have the same signature, and replacing a host
+function, it must take and return only host types, each struct with the record the host function takes as its primary
+record, since the host's callers pass that record: `'roll' can be replaced only by a function of type 'fn(i32) -> i32'`.
+Only a function replaces a function. Reported at the declaration's name. A reload (`Engine.compileReload`) reports it
+too for a new version that changes the signature of a function one module published and another replaced, whichever of
+the two it is, naming the other: one batch cannot hold both, since both publish the path, so a reload keeps the
+signature of a replaced function.
 
 ```
 export global fn spawnWave(size: i32) -> i32 { return size; }   // already published by module 'waves'

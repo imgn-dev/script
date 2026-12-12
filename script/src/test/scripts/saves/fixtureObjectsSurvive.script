@@ -1,0 +1,17 @@
+// Java objects in VM state are saved by their fixture codecs, by id, and restored as the same objects the host
+// binds again: a change the first VM made to an object shows in the restored VM, through every holder.
+// setup: object counter = Counter(1)
+// setup: object hero = Hero("Aria")
+// module: holder
+export struct Slot { counter: Counter, owner: Hero?, }
+export var counters = [counter, counter];
+export var slot = Slot { counter: counter, owner: hero };
+export var byName: Map<string, Counter> = ["main": counter];
+export var nobody: Hero? = null;
+counter.increment();
+// setup: save and restore
+// module: user
+import holder;
+holder.counters[1].add(10);
+print("${counter.get()} ${holder.slot.counter.get()} ${holder.byName["main"].get()}"); // expect: 12 12 12
+print("${holder.slot.owner == hero} ${holder.nobody == null}"); // expect: true true

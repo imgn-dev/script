@@ -1,0 +1,33 @@
+// The quests follow the fight through the event monsterSlain: each hunt is a subscription whose handler captures
+// the kind of monster it waits for and its reward, and the guild's declared handler notes every kill.
+
+var gold = 0;
+var remaining: Map<string, i32> = [:];
+var hunts: List<Subscription> = [];
+
+fn hunt(kind: string, count: i32, reward: i32) {
+    remaining[kind] = count;
+    hunts.add(events.monsterSlain.subscribe(fn(monster) {
+        if monster.kind() == kind && remaining[kind] > 0 {
+            remaining[kind] -= 1;
+            if remaining[kind] == 0 {
+                gold += reward;
+                print("  Quest done: the ${kind} hunt pays ${reward} gold.");
+            }
+        }
+    }));
+}
+
+hunt("goblin", 3, 30);
+hunt("wolf", 1, 50);
+hunt("troll", 2, 100);
+
+// The guild now pays a bounty for every kill: a hot reload replaces this handler and keeps the hunts.
+on monsterSlain(monster: Monster) {
+    gold += 5;
+    print("  The guild pays 5 gold for the ${monster.name()}.");
+}
+
+export fn report() {
+    print("  Quests: ${gold} gold earned, still to hunt ${remaining}");
+}

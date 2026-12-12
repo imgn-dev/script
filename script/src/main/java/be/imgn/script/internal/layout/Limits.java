@@ -1,7 +1,7 @@
 package be.imgn.script.internal.layout;
 
-/// The limits on the size and shape of struct and sum types (milestone 4 design 1.7), and the number of return
-/// registers they imply (design 7.4).
+/// The limits on the size and shape of struct and sum types (milestone 4 design 1.7), the number of return
+/// registers they imply (design 7.4), and the deepest nesting of a source's syntax.
 public final class Limits {
 
     /// The most scalars a type may have, its tag included: a binary operator on two values of the type then takes at
@@ -28,6 +28,11 @@ public final class Limits {
 
     /// The deepest nesting of types inside types, which bounds the recursion of the layout code.
     public static final int MAX_NESTING = 32;
+
+    /// The deepest nesting of a source's syntax the parser accepts (`E0105`): expressions, blocks,
+    /// statements and patterns inside one another. Each lambda is one level of it, so no function encloses a chain
+    /// of more lambdas, which bounds the enclosing chains of a save's function table (milestone 7 design V3).
+    public static final int MAX_SOURCE_NESTING = 256;
 
     /// The number of return registers of each kind: every scalar of a result but the first, which is the method's JVM
     /// result.

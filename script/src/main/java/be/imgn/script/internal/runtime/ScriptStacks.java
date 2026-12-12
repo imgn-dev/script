@@ -20,6 +20,10 @@ public final class ScriptStacks {
     /// The name of the generated method holding a module's top-level statements.
     public static final String INITIALIZER_METHOD_NAME = "$initialize";
 
+    /// What follows [#INITIALIZER_METHOD_NAME] in the name of a part of a large module initialiser, before the
+    /// part's number from 1: `$initialize$part1`.
+    public static final String INITIALIZER_PART_INFIX = "$part";
+
     /// The prefix of the name of the generated method that computes the initial value of a module variable; the
     /// variable's name follows it.
     public static final String VARIABLE_INITIALIZER_PREFIX = "$init$";
@@ -219,5 +223,12 @@ public final class ScriptStacks {
     /// (`$init$score`). Script names never contain `$`, so no function's method can match.
     static boolean isInitializerMethod(String methodName) {
         return methodName.startsWith(INITIALIZER_METHOD_NAME) || methodName.startsWith(VARIABLE_INITIALIZER_PREFIX);
+    }
+
+    /// Returns whether `methodName` names a method holding top-level statements of a module: `$initialize` or one
+    /// of its parts, not a variable's initialiser or a lambda.
+    static boolean isInitializerBody(String methodName) {
+        return methodName.equals(INITIALIZER_METHOD_NAME)
+                || methodName.startsWith(INITIALIZER_METHOD_NAME + INITIALIZER_PART_INFIX);
     }
 }

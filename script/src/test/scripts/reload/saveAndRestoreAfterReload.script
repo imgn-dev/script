@@ -1,0 +1,23 @@
+// A VM saved after a reload restores with the new versions: their state, their code and the handlers they
+// registered.
+// module: score
+export var points = 1;
+on tick(dt: f32) {
+    points += 1;
+}
+export global fn show() -> i32 {
+    return points;
+}
+// reload: score
+export var points = 0;
+on tick(dt: f32) {
+    points += 10;
+}
+export global fn show() -> i32 {
+    return points * 100;
+}
+// setup: save and restore
+// snippet: void
+events.tick.raise(1.0);
+// snippet: i32
+show() // expect: 1100

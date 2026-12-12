@@ -2,6 +2,7 @@ package be.imgn.script.internal.syntax;
 
 import be.imgn.script.internal.diagnostics.DiagnosticBag;
 import be.imgn.script.internal.diagnostics.DiagnosticCode;
+import be.imgn.script.internal.layout.Limits;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -21,7 +22,7 @@ final class TokenStream {
     /// a limit a hostile script (thousands of nested parentheses or blocks, or a chain of a hundred thousand `+`)
     /// would overflow the compiling thread's stack instead of getting a diagnostic. 256 levels is far beyond
     /// hand-written code.
-    static final int MAXIMUM_NESTING_DEPTH = 256;
+    static final int MAXIMUM_NESTING_DEPTH = Limits.MAX_SOURCE_NESTING;
 
     /// The keywords that start a top-level declaration, where recovery from a broken function header stops.
     private static final Set<TokenKind> DECLARATION_KEYWORDS = EnumSet.of(

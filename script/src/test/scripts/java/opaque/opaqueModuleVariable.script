@@ -1,4 +1,6 @@
 // An opaque value is held by a module variable and read back by functions.
+// The inaccessible class has no codec, so the state cannot be saved (design W1).
+// setup: no round trip: cannot save: no codec for be.imgn.script.testsuite.fixtures.Lair
 var lair = new Villain("Morg").lair();
 var base = new Hero("Aria").asBase();
 fn show() -> string {

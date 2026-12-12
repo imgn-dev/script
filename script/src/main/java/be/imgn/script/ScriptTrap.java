@@ -9,10 +9,10 @@ import org.jspecify.annotations.Nullable;
 /// into the VM; scripts cannot catch it. The VM stays usable afterwards.
 ///
 /// Every trap names its kind, the module at fault (the module of the innermost script frame, or for a
-/// [TrapKind#FUNCTION_UNAVAILABLE] trap the module whose installation failed), and the script stack trace. Its Java
-/// stack trace also contains the script frames, with script source names and lines. The frames of a snippet name
-/// `<snippet>` as their module and function, and those of a module's top-level statements name the function
-/// `<module initialiser>`.
+/// [TrapKind#FUNCTION_UNAVAILABLE] trap the module of the function that is not available), and the script stack
+/// trace. Its Java stack trace also contains the script frames, with script source names and lines. The frames
+/// of a snippet name `<snippet>` as their module and function, and those of a module's top-level statements
+/// name the function `<module initialiser>`.
 ///
 /// @since 0.1.0
 public final class ScriptTrap extends RuntimeException {
@@ -85,8 +85,8 @@ public final class ScriptTrap extends RuntimeException {
     }
 
     /// Returns the module at fault: the module of the innermost script frame, except for a
-    /// [TrapKind#FUNCTION_UNAVAILABLE] trap, which names the module whose installation failed, whose function
-    /// was called.
+    /// [TrapKind#FUNCTION_UNAVAILABLE] trap, which names the module of the function that is not available, such
+    /// as a module whose installation failed.
     ///
     /// @return the name of the module whose code trapped, or the empty string if the trap has no script frame
     /// @since 0.1.0

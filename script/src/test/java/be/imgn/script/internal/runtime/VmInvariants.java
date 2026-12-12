@@ -2,18 +2,33 @@ package be.imgn.script.internal.runtime;
 
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.layout.Layouts;
 import be.imgn.script.internal.runtime.support.Counted;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.PinStack;
+import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.Storage;
+import be.imgn.script.internal.runtime.support.Subscription;
+import be.imgn.script.internal.vm.GlobalEntry;
+import be.imgn.script.internal.vm.ModuleExport;
+import be.imgn.script.internal.vm.ModuleStateSchema;
+import be.imgn.script.internal.vm.Signature;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandleInfo;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MutableCallSite;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -24,10 +39,13 @@ import java.util.function.Supplier;
 /// - [#check(Vm)], after a call from the host: each reachable mortal storage's or function value's `holders`
 ///   equals its counted references, each immortal storage's is [Integer#MAX_VALUE], `pins` is 0 (1 for a host
 ///   array's storage, its permanent pin) and `lends` 0, no reachable function value is scoped or popped, the
-///   pin stack and the arena are empty, each installation's empty storage is immortal and empty, the value
-///   behind each proxy an installation constant caches reaches immortal objects only, and no counted object
-///   reaches itself. When the counts are dirty (an `Error` or a trap left them too high, until the next
-///   host entry recounts), `holders` need only be at least the references found.
+///   pin stack and the arena are empty, each installation's empty storage is immortal, empty and an empty
+///   constant, the value behind each proxy an installation constant caches reaches immortal objects only, and
+///   no counted object reaches itself; each registry entry is active, in its event's registry once, owned by a
+///   module whose installation number it carries, in installation order, and each active subscription a module
+///   variable, a storage or a capture holds is in its event's registry (milestone 7 design 10.2). When the
+///   counts are dirty (an `Error` or a trap left them too high,
+///   until the next host entry recounts), `holders` need only be at least the references found.
 /// - [#checkMidCall(Vm)], between statements of a running script: each counted object's `holders` is at least
 ///   its references from the roots plus the pin stack's counting protections of it (counted locals are
 ///   invisible from here), `pins` and `lends` are the numbers of the pin stack's pins (plus a host array's
@@ -44,7 +62,88 @@ public final class VmInvariants {
     ///
     /// @throws AssertionError if an invariant does not hold
     public static void check(Vm vm) {
-        checkState(stateOf(ApiAccess.factory().runtimeOf(vm)));
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        checkState(stateOf(runtime));
+        checkRegistries(runtime);
+    }
+
+    /// Checks the event registries of `runtime` against its modules and the subscriptions its state holds.
+    private static void checkRegistries(VmRuntime runtime) {
+        var violations = new ArrayList<String>();
+        var installations = new HashMap<String, Long>();
+        for (var module : runtime.modules()) {
+            installations.put(module.name(), module.installation());
+        }
+        var listed = Collections.newSetFromMap(new IdentityHashMap<Subscription, Boolean>());
+        for (var registry : runtime.events().registries()) {
+            var previous = 0L;
+            for (var entry : registry.snapshot()) {
+                var where = "events." + registry.path() + " (module " + entry.owner() + ")";
+                if (entry.isCancelled()) {
+                    violations.add(where + " lists a cancelled entry");
+                }
+                if (!listed.add(entry)) {
+                    violations.add(where + " lists an entry twice");
+                }
+                if (!entry.eventPath().equals(registry.path())) {
+                    violations.add(where + " lists an entry of events." + entry.eventPath());
+                }
+                var installation = installations.getOrDefault(entry.owner(), -1L);
+                if (installation != entry.installation()) {
+                    violations.add(
+                            where + " carries installation " + entry.installation() + ", its module " + installation);
+                }
+                if (entry.installation() < previous) {
+                    violations.add(where + " comes after an entry of a later installation");
+                }
+                previous = entry.installation();
+            }
+        }
+        for (var held : heldSubscriptions(runtime)) {
+            if (!held.isCancelled() && !listed.contains(held)) {
+                violations.add("an active subscription to events." + held.eventPath() + " of module " + held.owner()
+                        + " is in no registry");
+            }
+        }
+        failOn(violations);
+    }
+
+    /// Returns the subscriptions the module variables of `runtime` hold, directly, in a storage or in a capture.
+    private static List<Subscription> heldSubscriptions(VmRuntime runtime) {
+        var held = new ArrayList<Subscription>();
+        for (var module : runtime.modules()) {
+            for (var variable : module.schema().variables()) {
+                for (var cellName : variable.cellNames()) {
+                    if (module.links().cell(cellName) instanceof ReferenceCell cell
+                            && cell.get() instanceof Subscription subscription) {
+                        held.add(subscription);
+                    }
+                }
+            }
+        }
+        for (var found : VmCounts.count(runtime.countRoots())) {
+            collectSubscriptions(found.object(), held);
+        }
+        return held;
+    }
+
+    private static void collectSubscriptions(Counted object, List<Subscription> held) {
+        if (object instanceof Storage storage) {
+            for (var index = 0; index < storage.shape().referenceColumns(); index++) {
+                var column = storage.referenceColumn(index);
+                for (var entry = 0; entry < storage.entryCount(); entry++) {
+                    if (storage.isLive(entry) && column[entry] instanceof Subscription subscription) {
+                        held.add(subscription);
+                    }
+                }
+            }
+        } else if (object instanceof FunctionValue value && !value.isScoped() && !value.isPopped()) {
+            for (var index = 0; index < value.slot().layout().referenceCount(); index++) {
+                if (value.referenceCapture(index) instanceof Subscription subscription) {
+                    held.add(subscription);
+                }
+            }
+        }
     }
 
     /// Checks `vm` from inside a call, as the class comment says.
@@ -52,6 +151,190 @@ public final class VmInvariants {
     /// @throws AssertionError if an invariant does not hold
     public static void checkMidCall(Vm vm) {
         checkStateMidCall(stateOf(ApiAccess.factory().runtimeOf(vm)));
+    }
+
+    /// Returns the slots of `vm`'s installations, those that Java may hold after a reload, for
+    /// [#checkAfterReload(Vm, Slots)]: the values the modules made of their functions and handlers, and the
+    /// slots of their lambdas. A reload keeps or retires each of them.
+    public static Slots slotsOf(Vm vm) {
+        return slotsOf(ApiAccess.factory().runtimeOf(vm));
+    }
+
+    /// Returns the slots of the installations of `runtime`, as [#slotsOf(Vm)] does.
+    static Slots slotsOf(VmRuntime runtime) {
+        var slots = new ArrayList<FunctionSlot>();
+        for (var module : runtime.modules()) {
+            collectSlots(module, slots);
+        }
+        return new Slots(slots);
+    }
+
+    private static void collectSlots(InstalledModule module, List<FunctionSlot> slots) {
+        var links = module.links();
+        var schema = module.schema();
+        var identities = new ArrayList<FunctionIdentity>();
+        schema.functions().forEach(function -> identities.add(function.identity()));
+        schema.lambdas().forEach(lambda -> identities.add(lambda.identity()));
+        schema.handlers().forEach(handler -> identities.add(handler.identity()));
+        for (var identity : identities) {
+            var value = links.existingValue(identity);
+            if (value != null) {
+                slots.add(value.slot());
+            }
+            var slot = links.lambdaSlots().get(identity);
+            if (slot != null) {
+                slots.add(slot);
+            }
+        }
+    }
+
+    /// Checks `vm` after a reload, as [#checkAfterReload(Vm, Slots)] does, with no slot from before it.
+    ///
+    /// @throws AssertionError if an invariant does not hold
+    public static void checkAfterReload(Vm vm) {
+        checkAfterReload(vm, new Slots(List.of()));
+    }
+
+    /// Checks `vm` after a reload (milestone 7 design 11.2): what [#check(Vm)] checks; each module's state
+    /// schema against its installation ([StateSchemaAgreement]); that every live script and host call site of a
+    /// module targets a method of its current module class, or traps; and that every live slot of a module,
+    /// among `before`, those of its current installation and those of the values the VM's roots reach, has an
+    /// identity its current state schema names and calls ([FunctionSlot#callee()]) a method of its current
+    /// module class or a script call site of its current installation: no slot a reload keeps runs a replaced
+    /// version's code; and that every definition a module owns is one its installed owner's interface publishes
+    /// or replaces, live, a variable's cell the owner's cell, and the VM's value of its path linked and live
+    /// (milestone 7 design 11.2).
+    ///
+    /// @param before the slots of the VM's installations before the reload ([#slotsOf(Vm)])
+    /// @throws AssertionError if an invariant does not hold
+    public static void checkAfterReload(Vm vm, Slots before) {
+        check(vm);
+        var runtime = ApiAccess.factory().runtimeOf(vm);
+        var violations = new ArrayList<String>();
+        var slots = new ArrayList<>(before.slots());
+        for (var module : runtime.modules()) {
+            StateSchemaAgreement.check(runtime, module.compiled());
+            var lookup = FunctionConstants.moduleLookup(module.loader(), module.name());
+            var sites =
+                    new ArrayList<MutableCallSite>(module.links().callSites().values());
+            for (var call : module.exportedFunctions().values()) {
+                if (call instanceof HostCalls.ExportedCall.Callable callable) {
+                    sites.add(callable.callSite());
+                }
+            }
+            for (var site : sites) {
+                checkTarget(lookup, site.getTarget(), module.name(), violations);
+            }
+            collectSlots(module, slots);
+        }
+        for (var found : VmCounts.count(runtime.countRoots())) {
+            if (found.object() instanceof FunctionValue value) {
+                slots.add(value.slot());
+            }
+        }
+        for (var slot : slots) {
+            checkSlot(runtime, slot, violations);
+        }
+        checkPublications(runtime, violations);
+        failOn(violations);
+    }
+
+    /// Checks the definitions the modules of `runtime` own, as [#checkAfterReload(Vm, Slots)] says.
+    private static void checkPublications(VmRuntime runtime, List<String> violations) {
+        for (var entry : runtime.globals().moduleEntries()) {
+            var path = entry.record().path();
+            var owner = runtime.module(Objects.requireNonNull(entry.record().module(), path));
+            var moduleInterface = owner == null ? null : owner.compiled().moduleInterface();
+            if (owner == null || moduleInterface == null || moduleInterface.publication(path) == null) {
+                violations.add("'" + path + "' is owned by module '"
+                        + entry.record().module() + "', which is not installed or does not publish it");
+                continue;
+            }
+            checkPublication(runtime, entry, owner, violations);
+        }
+    }
+
+    /// Checks `entry`, the definition `owner` owns: live, a variable's cell the owner's, its path's value live.
+    private static void checkPublication(
+            VmRuntime runtime, GlobalEntry entry, InstalledModule owner, List<String> violations) {
+        var path = entry.record().path();
+        if (entry.retired()) {
+            violations.add("'" + path + "' is defined, but retired");
+        }
+        // Cells have no value equality: equals is identity.
+        if (entry.record().signature() instanceof Signature.PublishedSignature(ModuleExport.VariableExport variable)
+                && !Layouts.isCompound(variable.type())
+                && !Objects.equals(entry.cell(), owner.links().existingCell(path))) {
+            violations.add("the cell of '" + path + "' is not the cell of module '" + owner.name() + "'");
+        }
+        var value = runtime.existingPathValue(path);
+        if (value != null && (!value.slot().isLinked() || value.slot().isRetired())) {
+            violations.add("the value of '" + path + "' is not linked, or retired");
+        }
+    }
+
+    private static void checkTarget(
+            MethodHandles.Lookup lookup, MethodHandle target, String moduleName, List<String> violations) {
+        MethodHandleInfo info;
+        try {
+            info = lookup.revealDirect(target);
+        } catch (IllegalArgumentException notDirect) {
+            // A trap, which no direct handle is.
+            return;
+        }
+        if (info.getDeclaringClass() != lookup.lookupClass()) {
+            violations.add("a call site of module '" + moduleName + "' targets " + info + " of "
+                    + info.getDeclaringClass().getClassLoader() + ", not the current module class");
+        }
+    }
+
+    /// Checks `slot`, if it is a live slot of an installed module: its identity is in the module's current
+    /// state schema, and it calls the module's current class or a script call site of its current installation.
+    private static void checkSlot(VmRuntime runtime, FunctionSlot slot, List<String> violations) {
+        var module = runtime.module(slot.identity().module());
+        if (module == null || !slot.isLinked() || slot.isRetired() || slot.isPoisoned()) {
+            return;
+        }
+        if (!identitiesOf(module.schema()).contains(slot.identity())) {
+            violations.add("the slot of " + slot.displayText() + " has no function in its module");
+        }
+        var callee = slot.callee();
+        if (callee instanceof MutableCallSite site) {
+            if (!module.links().callSites().containsValue(site)) {
+                violations.add("the slot of " + slot.displayText()
+                        + " calls a script call site that is not its module's current one");
+            }
+            return;
+        }
+        var lookup = FunctionConstants.moduleLookup(module.loader(), module.name());
+        try {
+            var info = lookup.revealDirect((MethodHandle) Objects.requireNonNull(callee, "the callee"));
+            if (info.getDeclaringClass() != lookup.lookupClass()) {
+                violations.add("the slot of " + slot.displayText() + " calls " + info + " of "
+                        + info.getDeclaringClass().getClassLoader() + ", not the current module class");
+            }
+        } catch (IllegalArgumentException notOfTheModuleClass) {
+            // The lookup of the current module class cracks every direct handle of its methods: this one is of
+            // another class, such as a replaced version's, or no direct handle.
+            violations.add("the slot of " + slot.displayText() + " calls " + callee + ", no method of its module's"
+                    + " current class");
+        }
+    }
+
+    private static Set<FunctionIdentity> identitiesOf(ModuleStateSchema schema) {
+        var identities = new HashSet<FunctionIdentity>();
+        schema.functions().forEach(function -> identities.add(function.identity()));
+        schema.lambdas().forEach(lambda -> identities.add(lambda.identity()));
+        schema.handlers().forEach(handler -> identities.add(handler.identity()));
+        return identities;
+    }
+
+    /// Returns the counted objects `vm`'s roots reach, each as its path from its root and its holders, in the
+    /// order of the walk: two VMs in the same state give the same list.
+    public static List<String> counts(Vm vm) {
+        return VmCounts.count(stateOf(ApiAccess.factory().runtimeOf(vm)).roots()).stream()
+                .map(found -> found.path() + " " + found.references())
+                .toList();
     }
 
     /// Returns whether the counts of `vm` may be too high, until its next outermost host entry recounts them.
@@ -77,9 +360,11 @@ public final class VmInvariants {
             }
         }
         for (var empty : state.emptyStorages()) {
-            if (!empty.isImmortal() || empty.entryCount() != 0 || empty.holders() != Integer.MAX_VALUE) {
+            var intact = empty.isImmortal() && empty.entryCount() == 0 && empty.holders() == Integer.MAX_VALUE;
+            if (!intact || !empty.isEmptyConstant()) {
                 violations.add("an empty storage of shape " + empty.shape().descriptor() + " is no longer the empty "
-                        + "storage: length " + empty.entryCount() + ", holders " + empty.holders());
+                        + "storage: length " + empty.entryCount() + ", holders " + empty.holders()
+                        + ", empty constant " + empty.isEmptyConstant());
             }
         }
         for (var proxied : state.proxiedValues()) {
@@ -327,6 +612,7 @@ public final class VmInvariants {
                 }
             }
         }
+        emptyStorages.addAll(runtime.loadedEmptyStorages());
         var entryState = runtime.entryState();
         return new State(
                 runtime.countRoots(), entryState.pinStack(), entryState.countsDirty(), emptyStorages, proxiedValues);
@@ -363,4 +649,14 @@ public final class VmInvariants {
 
     /// A counted object the walk of [#checkAcyclic] is in, and its children not yet walked.
     private record Visit(Counted object, Iterator<Counted> children) {}
+
+    /// The slots of a VM's installations before a reload ([#slotsOf(Vm)]).
+    ///
+    /// @param slots the slots, in the order of the modules and of their state schemas
+    public record Slots(List<FunctionSlot> slots) {
+
+        public Slots {
+            slots = List.copyOf(slots);
+        }
+    }
 }

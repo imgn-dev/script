@@ -22,9 +22,10 @@ import org.jspecify.annotations.Nullable;
 /// object PATH = FIXTURE(ARGS)`, a global variable holding a new instance of a fixture class; and `hostarray
 /// PATH: TYPE = [v1, v2, ...]`, a host array of `i32`, `f32`, `bool` or a fixture record, bound to new arrays
 /// holding the elements (milestone 5 design 6), each a literal or a record's value as for a variable; `permit
-/// replacement PATH by MODULE`, which permits a module to replace a function (milestone 6 design 7.3); and
+/// replacement PATH by MODULE`, which permits a module to replace a function (milestone 6 design 7.3);
 /// `event traps continue` or `event traps stop`, which sets a listener of event handler traps (milestone 6
-/// design 9.5).
+/// design 9.5); `save and restore`, which continues the file in a VM restored from a save of its VM; and
+/// `migration ANSWER`, an answer of the migration of the file's restores (milestone 7 design 16.6).
 ///
 /// `TYPE` is `i32`, `f32`, `bool`, `string` or the name of a fixture class as the file's engine names it, followed by
 /// `?` for a nullable type (`string` and classes only). A variable may also be of a fixture record's type, its value
@@ -45,6 +46,10 @@ final class SetupDirectiveParser {
     private static final Pattern PERMIT_REPLACEMENT = Pattern.compile("^setup: permit replacement (\\S+) by (\\S+)$");
 
     private static final Pattern EVENT_TRAPS = Pattern.compile("^setup: event traps (continue|stop)$");
+
+    private static final Pattern SAVE_AND_RESTORE = Pattern.compile("^setup: save and restore$");
+
+    private static final Pattern MIGRATION = Pattern.compile("^setup: migration (.+)$");
 
     private static final Pattern SEED = Pattern.compile("^setup: seed (-?[0-9]+)$");
 
@@ -78,6 +83,20 @@ final class SetupDirectiveParser {
         var hostArray = HOST_ARRAY.matcher(text);
         if (hostArray.matches()) {
             return parseHostArray(hostArray, line, classNames);
+        }
+        return parseRestoreOrGlobal(text, comment, line, classNames);
+    }
+
+    /// Parses `text`, the directive `comment` stripped, as a `save and restore` or `migration` directive
+    /// (milestone 7 design 16.6), or else as [#parseGlobal] does.
+    private static SetupStep parseRestoreOrGlobal(
+            String text, String comment, int line, Map<String, Class<?>> classNames) {
+        if (SAVE_AND_RESTORE.matcher(text).matches()) {
+            return new SetupStep.SaveAndRestore(line);
+        }
+        var migration = MIGRATION.matcher(text);
+        if (migration.matches()) {
+            return new SetupStep.Migrate(line, MigrationAnswerParser.parse(migration.group(1), line));
         }
         return parseGlobal(text, comment, line, classNames);
     }

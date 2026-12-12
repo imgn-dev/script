@@ -1,0 +1,30 @@
+// Subscriptions and the handles that refer to them survive a save and restore: an active subscription keeps
+// running in its order among declared handlers, a cancelled one stays cancelled, a handle cancels its
+// subscription in the restored VM, and a handler that cancels itself does so once.
+// module: listeners
+var ticks = 0;
+on tick(dt: f32) {
+    print("declared ${dt}");
+}
+export let counting = events.tick.subscribe(fn(dt) => print("counting ${dt}"));
+let gone = events.tick.subscribe(fn(dt) => print("gone"));
+gone.cancel();
+export var handles = [counting, gone];
+var once: Option<Subscription> = None;
+once = Some(events.tick.subscribe(fn(dt) {
+    print("once");
+    if let Some(handle) = once {
+        handle.cancel();
+    }
+}));
+// setup: save and restore
+// module: raiser
+import listeners;
+events.tick.raise(1.0);
+// expect: declared 1.0
+// expect: counting 1.0
+// expect: once
+listeners.handles[0].cancel();
+events.tick.raise(2.0); // expect: declared 2.0
+listeners.handles[1].cancel();
+print("end"); // expect: end

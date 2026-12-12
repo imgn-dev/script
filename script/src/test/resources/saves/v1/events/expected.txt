@@ -1,0 +1,6 @@
+declared 1
+counting 1
+once 1
+declared 2
+counting 2
+declared 3

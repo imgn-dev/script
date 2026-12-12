@@ -23,8 +23,8 @@ and run against a persistent, serializable VM.
    - **While it works,** the agent uses the narrowest build that answers its question: `./mvnw -o -q -Pfast compile`
      to check that main code compiles, `./mvnw -o -q -pl script test -Dtest=<classes>` for the tests it touches.
      The full build runs once, before the commit.
-   - **The agent's own definition of done:** `./mvnw -B clean verify` and `./mvnw -B -Pfast javadoc:javadoc` pass,
-     every new behaviour has a Java test or a script test, and one commit on the worktree branch, with a message
+   - **The agent's own definition of done:** `./mvnw -B clean verify` and `./mvnw -B -Pfast compile javadoc:javadoc`
+     pass, every new behaviour has a Java test or a script test, and one commit on the worktree branch, with a message
      following the git rules.
    - **Before the next step,** read the agent's diff and check the step against the plan. Send fixes back to the
      same agent with `SendMessage`, rather than fixing them in the main session.

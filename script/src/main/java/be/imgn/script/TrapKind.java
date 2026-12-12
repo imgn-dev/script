@@ -96,10 +96,13 @@ public enum TrapKind {
     /// @since 0.1.0
     KEY_NOT_FOUND("key not found"),
 
-    /// A function value of a module whose installation failed was called, from a script or from Java through
-    /// the object a script passed to Java for it: the module's functions never existed (milestone 6 design 2.5).
-    /// The trap names that module ([ScriptTrap#moduleName()]), and its innermost script frame is the line of the
-    /// call through the value, if a script made it.
+    /// A function that is not available was called, from a script or from Java: a function value of a module whose
+    /// installation failed, whose functions never existed (milestone 6 design 2.5); a value that the migration of
+    /// a restore or reload made unavailable, or that a save held unavailable; or, after a reload, a function value
+    /// only Java holds, a call site of a `Vm.function` handle or a published path whose function the reload
+    /// removed, or whose layout or lambda body it changed (milestone 7 design 11.2). The trap names the module of
+    /// that function ([ScriptTrap#moduleName()]), and its innermost script frame is the line of the call through
+    /// the value, if a script made it.
     ///
     /// @since 0.1.0
     FUNCTION_UNAVAILABLE("function unavailable");

@@ -11,6 +11,7 @@ import be.imgn.script.internal.runtime.ScriptStacks;
 import be.imgn.script.internal.semantics.BoundModule;
 import be.imgn.script.internal.semantics.BoundStatement;
 import be.imgn.script.internal.semantics.FunctionSymbol;
+import be.imgn.script.internal.semantics.FunctionType;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.attribute.SourceFileAttribute;
@@ -47,6 +48,24 @@ public final class ModuleClassEmitter {
     /// its parameters as their scalars, a compound result as its first scalar.
     public static MethodTypeDesc methodTypeOf(FunctionSymbol function) {
         return new MethodDescriptors(new Layouts()).of(function);
+    }
+
+    /// Returns the type of a static method of the function type `type`, `(P...)R`, its parameters as their
+    /// scalars, a compound result as its first scalar: a published function's, or, for a type without
+    /// parameters, the initialiser method `$init$name` of a module variable of the result type.
+    public static MethodTypeDesc methodTypeOf(FunctionType type) {
+        return new MethodDescriptors(new Layouts()).of(type);
+    }
+
+    /// Returns the type of the method of a lambda of type `type` that has a value form (milestone 6 design
+    /// 2.1): `(FunctionValue, P...)R`, its parameters as their scalars, a compound result as its first scalar.
+    public static MethodTypeDesc valueCallTypeOf(FunctionType type) {
+        return new MethodDescriptors(new Layouts()).ofValueCall(type);
+    }
+
+    /// Returns the type of the module initialiser `$initialize`: no parameter, no result.
+    public static MethodTypeDesc initializerType() {
+        return INITIALIZER_TYPE;
     }
 
     /// Returns the class of `module`, compiled for an engine declaring `javaClasses`, and its linkage list.
@@ -198,7 +217,7 @@ public final class ModuleClassEmitter {
     /// Returns the name of initialiser part `partIndex`; script stack traces show every part as the module
     /// initialiser.
     private static String partName(int partIndex) {
-        return ScriptStacks.INITIALIZER_METHOD_NAME + "$part" + (partIndex + 1);
+        return ScriptStacks.INITIALIZER_METHOD_NAME + ScriptStacks.INITIALIZER_PART_INFIX + (partIndex + 1);
     }
 
     /// The generated class of a module and its linkage list.

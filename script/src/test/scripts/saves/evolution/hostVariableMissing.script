@@ -1,0 +1,36 @@
+// A saved host variable the restoring host no longer defines as a writable variable of a script value is a
+// HostVariableMissing, here because the host made it read-only: unresolved, the restore fails and the file goes
+// on in the saved VM; renamed, the host variable of the new path takes the saved value; dropped, the host's value
+// stays.
+// setup: variable gold: i32 = 5
+// setup: variable title: string = "squire"
+// module: earn
+gold = gold + 10;
+title = "knight";
+export global fn report() -> string {
+    return "${gold} ${title}";
+}
+// setup: readonly gold: i32 = 0
+// setup: constant title: string = "nobody"
+// restore: earn
+// expect restore error: the save does not match the current code (2 unresolved):
+// expect: migration: host variable 'gold' of type 'i32' is now read-only
+// expect: migration: host variable 'title' of type 'string' is now a constant
+export global fn report() -> string {
+    return "${gold} ${title}";
+}
+// snippet: string
+report() // expect: 15 knight
+// setup: readonly gold: i32 = 0
+// setup: variable coins: i32 = 0
+// setup: constant title: string = "nobody"
+// setup: migration rename host variable gold to coins
+// setup: migration drop host variable title
+// restore: earn
+// expect: migration: host variable 'gold' of type 'i32' is now read-only
+// expect: migration: host variable 'title' of type 'string' is now a constant
+export global fn report() -> string {
+    return "${gold} ${coins} ${title}";
+}
+// snippet: string
+report() // expect: 0 15 nobody

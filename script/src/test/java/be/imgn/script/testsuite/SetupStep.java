@@ -80,4 +80,16 @@ sealed interface SetupStep {
     ///
     /// @param seed the seed, any `long`
     record Seed(int line, long seed) implements SetupStep {}
+
+    /// `// setup: save and restore` (milestone 7 design 16.6): the host saves the VM, creates a new one,
+    /// declares again on it the host bindings of the steps performed so far, with the same fixture objects,
+    /// restores the save into it with the modules installed so far, checks that it keeps the VM's invariants
+    /// and saves the same bytes, and goes on in it.
+    record SaveAndRestore(int line) implements SetupStep {}
+
+    /// `// setup: migration ANSWER` (milestone 7 design 16.6): the migration of the host's restores answers the
+    /// mismatches `answer` names.
+    ///
+    /// @param answer the answer
+    record Migrate(int line, MigrationAnswer answer) implements SetupStep {}
 }

@@ -5,6 +5,7 @@ import be.imgn.script.internal.layout.LayoutDescription;
 import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.Dependency;
 import be.imgn.script.internal.vm.ModuleInterface;
+import be.imgn.script.internal.vm.ModuleStateSchema;
 import be.imgn.script.internal.vm.Publication;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
@@ -49,6 +50,10 @@ import org.jspecify.annotations.Nullable;
 ///     path, in the order of first use (milestone 6 design 6.5); installation refuses the module unless each is
 ///     still published with an equal fingerprint, by the same module for anything but a function; empty for a
 ///     snippet and when there is an error
+/// @param stateSchema the state schema of a module (milestone 7 design 7.3): its variables, the layouts of its
+///     types with their defaults, its function table and their deep layout fingerprints, which saving,
+///     restoring and reloading read and each installation holds; `null` for a snippet and when there is an
+///     error
 public record CompilationResult(
         String moduleName,
         String sourceName,
@@ -63,7 +68,8 @@ public record CompilationResult(
         List<String> linkedModules,
         List<DefinitionFingerprint> interfaceUses,
         List<Publication> publications,
-        List<DefinitionFingerprint> publicationUses) {
+        List<DefinitionFingerprint> publicationUses,
+        @Nullable ModuleStateSchema stateSchema) {
 
     public CompilationResult {
         publications = List.copyOf(publications);
@@ -95,7 +101,8 @@ public record CompilationResult(
                 List.of(),
                 List.of(),
                 List.of(),
-                List.of());
+                List.of(),
+                null);
     }
 
     public boolean hasErrors() {

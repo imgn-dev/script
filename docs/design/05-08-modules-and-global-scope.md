@@ -1,4 +1,4 @@
-### 5.8 Modules, global scope, attribution *(M2, M6)*
+### 5.8 Modules, global scope, attribution *(M2, M6, M7)*
 
 Each module has its own namespace and its own cells. The VM's global scope ([language
 11.1](../language/11-scopes-snippets-and-modules.md)) holds the definitions the host makes, on the VM or on its engine,
@@ -8,19 +8,23 @@ Name lookup goes through local scopes, the module's top-level names, *(M6)* its 
 module's own name hides a global silently.
 
 **Interfaces** *(M6)*. A compiled module carries its **interface**: its exports (functions, methods and operators of
-exported types, variables, constants, structs and sum types), each with an **interface fingerprint** over the
-transitive closure of the types it mentions: a function's, method's or operator's parameter and result types; a
-variable's type and whether it is `let` or `var`; a constant's type and value (a function part of it by its identity);
-and, for every struct and sum type reached through fields, variants, `Option`, `Result`, collections and function
-types, of any module, its **layout** only (a struct's fields in order with their types and defaults, a sum type's
-variants in order with their form, fields and types). Adding a method to a type, or changing one an importer does not
-call, changes nothing an importer depends on. The fingerprints are computed when the exporting module is compiled,
-each type's layout once. An installed module's interface is part of the VM's definitions snapshot (5.11), so imports
-resolve at compile time against the modules installed when the snapshot was taken, and an import cycle is E0304.
-`Engine.compileAll` orders a batch by its imports and compiles each source against the snapshot plus the interfaces of
-the sources before it, so a batch's modules import each other as if installed; `Vm.loadAll` installs them in that
-order. A module name stays taken until the VM is dropped: replacing a module is M7's hot reload, which rechecks the
-fingerprints.
+exported types, variables, constants, structs and sum types), each with an **interface fingerprint** over the transitive
+closure of the types it mentions: a function's, method's or operator's parameter and result types; a variable's type and
+whether it is `let` or `var`; a constant's type and value (a function part of it by its identity); and, for every struct
+and sum type reached through fields, variants, `Option`, `Result`, collections and function types, of any module, its
+**layout** only (a struct's fields in order with their types and defaults, a sum type's variants in order with their
+form, fields and types). Adding a method to a type, or changing one an importer does not call, changes nothing an
+importer depends on. The fingerprints are computed when the exporting module is compiled, each type's layout once. An
+installed module's interface is part of the VM's definitions snapshot (5.11), so imports resolve at compile time against
+the modules installed when the snapshot was taken, and an import cycle is E0304. `Engine.compileAll` orders a batch by
+its imports and compiles each source against the snapshot plus the interfaces of the sources before it, so a batch's
+modules import each other as if installed; `Vm.loadAll` installs them in that order. A module name stays taken until the
+VM is dropped. *(M7)* A reload (5.13.10) replaces modules by new versions of their installations: `Engine.compileReload`
+compiles a batch against the snapshot without the replaced modules' interfaces and publications, E0304 also reporting a
+cycle through an installed importer of a replaced module, and `Vm.installReload` compares the recorded fingerprints of
+every installed importer outside the batch with the new versions' interfaces, refusing the whole reload with one
+`DefinitionsChangedException` that names each importer and definition that changed (`module 'ui' uses 'combat.Damage',
+whose layout changed in the reload; reload 'ui' with it`).
 
 **Installation checks** *(M6)*. A compiled module records, for each definition of another module it uses (each method
 and operator it calls counted on its own), the fingerprint it was compiled against, as it records the host
@@ -73,7 +77,7 @@ and whose wrapper maps exceptions, to the module function's host bridge (`f$host
 compiled against the old definition keeps working, values taken through the path follow, and the previous owner's
 code calls its own function directly by name. Once a module owns a path, the host can never define it again in this
 VM. Only functions can be replaced: replacing a variable or a type would change state or layouts that other modules
-compiled against, which only M7's reload can rebind.
+compiled against, which only a reload can rebind, together with the modules that use them (5.13.10).
 
 **Attribution.** The brief asks that the host can attribute "everything to a module: which module defined a name,
 which module a runtime error came from, and how much time each module used". *(M6)* The first two are implemented:

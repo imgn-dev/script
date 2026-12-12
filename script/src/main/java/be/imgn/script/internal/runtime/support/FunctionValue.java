@@ -150,6 +150,13 @@ public final class FunctionValue extends Counted {
         return holders() == IMMORTAL_HOLDERS;
     }
 
+    /// Returns whether the value is its slot's installation constant (design 2.2, F3): the one immortal value
+    /// of a named function, a capture-free lambda or a published path, which a save writes as a reference to
+    /// its function (milestone 7 design 4.2). For the runtime.
+    public boolean isInstallationConstant() {
+        return slot.isInstallationConstant(this);
+    }
+
     /// Returns whether the value is an object of the arena, borrowed for a script call (design F11).
     public boolean isScoped() {
         return holders() == SCOPED_HOLDERS;

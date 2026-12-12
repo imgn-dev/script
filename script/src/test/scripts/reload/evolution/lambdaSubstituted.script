@@ -1,0 +1,36 @@
+// A lambda a saved value holds, whose body the new version edited, binds to the edited lambda in its place: a
+// LambdaSubstituted, which the default accepts when the pairing is unique and the reload reports, the old lambda
+// retiring; an answer may make the value unavailable instead, a call of it then trapping.
+// module: greeter
+fn make(name: string) -> fn() -> string {
+    return fn() => "hello ${name}";
+}
+export var greet = make("Aria");
+export global fn report() -> string {
+    return greet();
+}
+// reload: greeter
+// expect: migration: lambda 'greeter.make.<lambda>#1' is bound to the edited lambda 'greeter.make.<lambda>#1'
+// expect: migration: function 'greeter.make.<lambda>' of type 'fn() -> string' was retired by a reload: it is not in the current code, held at '<held by Java>'
+fn make(name: string) -> fn() -> string {
+    return fn() => "hi ${name}";
+}
+export var greet = make("nobody");
+export global fn report() -> string {
+    return greet();
+}
+// snippet: string
+report() // expect: hi Aria
+// setup: migration unavailable greeter.make.<lambda>#1
+// reload: greeter
+// expect: migration: lambda 'greeter.make.<lambda>#1' is bound to the edited lambda 'greeter.make.<lambda>#1'
+// expect: migration: function 'greeter.make.<lambda>' of type 'fn() -> string' was retired by a reload: it is not in the current code, held at '<held by Java>'
+fn make(name: string) -> fn() -> string {
+    return fn() => "hey ${name}";
+}
+export var greet = make("nobody");
+export global fn report() -> string {
+    return greet(); // expect trap: function unavailable
+}
+// snippet: string
+report()

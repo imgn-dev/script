@@ -1,12 +1,19 @@
 package be.imgn.script.testsuite;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.imgn.script.Diagnostic;
 import be.imgn.script.Engine;
+import be.imgn.script.Mismatch;
+import be.imgn.script.Resolution;
 import be.imgn.script.internal.ApiAccess;
+import be.imgn.script.internal.save.evolution.Answer;
 import be.imgn.script.internal.semantics.BuiltinStructs;
 import be.imgn.script.testsuite.fixtures.AltPosition;
+import be.imgn.script.testsuite.fixtures.Direction;
+import be.imgn.script.testsuite.fixtures.Lever;
 import be.imgn.script.testsuite.fixtures.Position;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -218,6 +225,276 @@ class StandardTestHostTest {
         assertRejected(
                 "// setup: seed 1\n// setup: object 1hero = Hero(\"Aria\")\nprint(1); // expect: 1",
                 "line 2: the VM rejected the setup directive");
+    }
+
+    /// `// setup: save and restore` continues the file in a restored VM, with the module variables, the generator
+    /// and the same fixture instances (milestone 7 design 16.6, S14): the object directive's counter is the one
+    /// the first VM changed, and the module holding it is installed only once.
+    @Test
+    void aSaveAndRestoreContinuesInTheRestoredVm() {
+        var script = parse("""
+                // setup: seed 7
+                // setup: object counter = Counter(1)
+                // module: a
+                export var held = [counter];
+                export var draws = 0;
+                counter.increment();
+                draws = random.range(0, 1000);
+                print("installed");
+                // setup: save and restore
+                // module: b
+                import a;
+                a.held[0].increment();
+                print("${a.held[0] == counter} ${counter.get()} ${a.held.length}");
+                print(random.range(0, 1000) == a.draws); // expect: false""");
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output()).containsExactly("installed", "true 3 1", "false");
+        assertThat(outcome.roundTripProblems()).isEmpty();
+    }
+
+    @Test
+    void aSaveAndRestoreTheVmRefusesFailsTheTestAtItsLine() {
+        assertRejected(
+                "// module: a\nvar lair = new Villain(\"Morg\").lair();\nprint(1); // expect: 1\n"
+                        + "// setup: save and restore\n// module: b\nprint(2); // expect: 2",
+                "line 4: save and restore failed: cannot save: no codec for be.imgn.script.testsuite.fixtures.Lair");
+    }
+
+    /// The end state of every file is saved and restored (milestone 7 plan, refinement 10); a refusal is a
+    /// problem unless `// setup: no round trip` names it.
+    @Test
+    void anEndStateThatCannotRoundTripIsAProblem() {
+        var holding = "var lair = new Villain(\"Morg\").lair();\nprint(1); // expect: 1";
+        var refusal = "cannot save: no codec for be.imgn.script.testsuite.fixtures.Lair";
+
+        var failing = StandardTestHost.run(parse(holding));
+        var optedOut = StandardTestHost.run(parse("// setup: no round trip: " + refusal + "\n" + holding));
+        var otherRefusal = StandardTestHost.run(parse("// setup: no round trip: cannot restore\n" + holding));
+
+        assertThat(failing.roundTripProblems())
+                .containsExactly("the round trip of the end state failed: " + refusal + " at 'sample.lair'");
+        assertThat(optedOut.roundTripProblems()).isEmpty();
+        assertThat(otherRefusal.roundTripProblems()).isEqualTo(failing.roundTripProblems());
+    }
+
+    /// An opt-out that no longer holds is a problem, so that no file stays out of the round trip silently.
+    @Test
+    void aStaleNoRoundTripDirectiveIsAProblem() {
+        var outcome = StandardTestHost.run(parse("// setup: no round trip: cannot save\nprint(1); // expect: 1"));
+
+        assertThat(outcome.roundTripProblems())
+                .containsExactly("the file opts out of the round trip (cannot save), but its end state round-trips: "
+                        + "remove the directive");
+        assertThat(OutcomeComparison.mismatches(parse("print(1); // expect: 1"), outcome))
+                .containsExactly(outcome.roundTripProblems().getFirst());
+    }
+
+    /// The migration of the restores gives each mismatch the first answer that names it, else the default's.
+    @Test
+    void migrationAnswersResolveTheMismatchesTheyName() {
+        var migration = new SuiteMigration();
+        migration.add(new MigrationAnswer(1, MigrationAnswer.Action.DROP_VARIABLE, "m.x", null));
+        migration.add(new MigrationAnswer(2, MigrationAnswer.Action.RENAME_TYPE, "m.T", "U"));
+        migration.add(new MigrationAnswer(3, MigrationAnswer.Action.REBIND, "m.f", "n.g"));
+        migration.add(new MigrationAnswer(4, MigrationAnswer.Action.REBIND, "m.h", "g"));
+        migration.add(new MigrationAnswer(5, MigrationAnswer.Action.UNAVAILABLE, "m.make.<lambda>#1", null));
+
+        assertThat(migration.resolve(new Mismatch.VariableMissing("m", "x", "i32")))
+                .hasToString(Resolution.drop().toString());
+        assertThat(migration.resolve(new Mismatch.VariableMissing("m", "y", "i32")))
+                .hasToString(Resolution.fail().toString());
+        assertThat(migration.resolve(new Mismatch.TypeMissing("m.T")))
+                .hasToString(Resolution.rename("m.U").toString());
+        assertThat(migration.resolve(new Mismatch.FunctionMissing("m.f", "fn()", "it is gone", "m.v")))
+                .hasToString(Resolution.rebind("n", "g").toString());
+        assertThat(migration.resolve(new Mismatch.FunctionMissing("m.h", "fn()", "it is gone", "m.v")))
+                .hasToString(Resolution.rebind("m", "g").toString());
+        assertThat(migration.resolve(new Mismatch.LambdaSubstituted("m.make.<lambda>#1", "m.make.<lambda>#2", true)))
+                .hasToString(Resolution.unavailable().toString());
+    }
+
+    /// The migration also answers the mismatches only a restore of changed code meets, and resolves converters and
+    /// values when the answer is read: each answer gives the resolution its action names.
+    @Test
+    void migrationAnswersOfEveryKindResolveTheirMismatches() {
+        var migration = new SuiteMigration();
+        migration.add(new MigrationAnswer(1, MigrationAnswer.Action.RENAME_MODULE, "inventory", "bag"));
+        migration.add(new MigrationAnswer(2, MigrationAnswer.Action.CONVERT_HOST_VARIABLE, "gold", "float"));
+        migration.add(new MigrationAnswer(3, MigrationAnswer.Action.REPLACE_FIELD, "m.T.f", "Direction.EAST"));
+        migration.add(new MigrationAnswer(4, MigrationAnswer.Action.ACCEPT, "m.make.<lambda>#1", null));
+        migration.add(new MigrationAnswer(5, MigrationAnswer.Action.CANCEL_EVENT, "tick", null));
+        migration.add(new MigrationAnswer(6, MigrationAnswer.Action.REPLACE_CODEC, "Counter", "null"));
+        migration.add(new MigrationAnswer(7, MigrationAnswer.Action.REPLACE_ENUM, "Direction.NORTH", "Lever.UP"));
+        migration.add(new MigrationAnswer(8, MigrationAnswer.Action.REPLACE_VALUE, "m.price", "4"));
+        migration.add(new MigrationAnswer(9, MigrationAnswer.Action.DROP_HOST_ARRAY, "scores", null));
+
+        assertThat(answerOf(migration, new Mismatch.ModuleMissing("inventory")))
+                .isEqualTo(new Answer(Answer.Kind.RENAME, "bag", null, null, null));
+        var converted = answerOf(migration, new Mismatch.HostVariableTypeChanged("gold", "i32", "f32"));
+        assertThat(converted.kind()).isEqualTo(Answer.Kind.CONVERT);
+        assertThat(requireNonNull(converted.converter()).apply(3)).isEqualTo(3.0f);
+        assertThat(answerOf(migration, new Mismatch.FieldAdded("m.T", "f", "Direction")))
+                .isEqualTo(new Answer(Answer.Kind.REPLACE, null, null, Direction.EAST, null));
+        assertThat(answerOf(migration, new Mismatch.LambdaSubstituted("m.make.<lambda>#1", "m.make.<lambda>#1", false))
+                        .kind())
+                .isEqualTo(Answer.Kind.ACCEPT);
+        assertThat(answerOf(migration, new Mismatch.EventMissing("tick", "it is not declared"))
+                        .kind())
+                .isEqualTo(Answer.Kind.CANCEL);
+        assertThat(answerOf(migration, new Mismatch.CodecMissing("Counter", "m.c")))
+                .isEqualTo(new Answer(Answer.Kind.REPLACE, null, null, null, null));
+        assertThat(answerOf(migration, new Mismatch.EnumConstantMissing("Direction", "NORTH", "m.d")))
+                .isEqualTo(new Answer(Answer.Kind.REPLACE, null, null, Lever.UP, null));
+        assertThat(answerOf(migration, new Mismatch.ValueRejected("m.price", "no", null)))
+                .isEqualTo(new Answer(Answer.Kind.REPLACE, null, null, 4, null));
+        assertThat(answerOf(migration, new Mismatch.HostArrayMismatch("scores", "gone"))
+                        .kind())
+                .isEqualTo(Answer.Kind.DROP);
+        assertThat(answerOf(migration, new Mismatch.HostArrayMismatch("flags", "gone"))
+                        .kind())
+                .isEqualTo(Answer.Kind.FAIL);
+    }
+
+    /// A `// reload:` batch reloads its modules in the running VM, prints its report as `migration:` lines and
+    /// records its success; the file goes on with the new versions.
+    @Test
+    void aReloadBatchRunsTheNewVersionsAndPrintsItsReport() {
+        var script = parse("""
+                // module: a
+                export var x = 1;
+                export var gone = 2;
+                export global fn show() -> i32 {
+                    return x;
+                }
+                // setup: migration drop variable a.gone
+                // reload: a
+                export var x = 5;
+                export global fn show() -> i32 {
+                    return x * 10;
+                }
+                // snippet: i32
+                show() // expect: 10""");
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output())
+                .containsExactly(
+                        "migration: module 'a': variable 'gone' of type 'i32' is not in the current code", "10");
+        assertThat(outcome.batches()).containsExactly(new Outcome.BatchResult(8, null));
+        assertThat(outcome.classProblems()).isEmpty();
+        assertThat(outcome.roundTripProblems()).isEmpty();
+    }
+
+    /// A reload that fails records its failure and prints its unresolved mismatches; the file goes on in the VM as
+    /// it was, which saves the same bytes as before.
+    @Test
+    void aFailedReloadLeavesTheVmAsItWas() {
+        var script = parse("""
+                // module: a
+                export var x = 1;
+                export global fn show() -> i32 {
+                    return x;
+                }
+                // reload: a
+                // expect reload error: the save does not match the current code (1 unresolved):
+                // expect: migration: module 'a': variable 'x' was of type 'i32' and is now of type 'string'
+                export var x = "one";
+                export global fn show() -> i32 {
+                    return 2;
+                }
+                // snippet: i32
+                show() // expect: 1""");
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output())
+                .containsExactly(
+                        "migration: module 'a': variable 'x' was of type 'i32' and is now of type 'string'", "1");
+        assertThat(outcome.batches()).hasSize(1);
+        assertThat(outcome.batches().getFirst().failure())
+                .startsWith("the save does not match the current code (1 unresolved):");
+        assertThat(outcome.classProblems()).isEmpty();
+        assertThat(OutcomeComparison.mismatches(script, outcome)).isEmpty();
+    }
+
+    /// A `// restore:` batch saves the VM and restores the save into a new VM of the restore engine, with the
+    /// modules' texts as the batch changes them; a removed module is left out, and the file goes on in the new VM.
+    @Test
+    void aRestoreBatchGoesOnInANewVmOfTheRestoreEngine() {
+        var script = parse("""
+                // setup: restore engine without codec Counter
+                // module: keep
+                export var count = 3;
+                export global fn show() -> i32 {
+                    return count;
+                }
+                // module: gone
+                export var held: Counter? = new Counter(1);
+                // setup: migration drop module gone
+                // restore: gone removed
+                // restore: keep
+                export var count = 0;
+                export global fn show() -> i32 {
+                    return count + 100;
+                }
+                // snippet: i32
+                show() // expect: 103""");
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output()).containsExactly("migration: module 'gone' is not in the current code", "103");
+        assertThat(outcome.batches()).containsExactly(new Outcome.BatchResult(10, null));
+        assertThat(outcome.classProblems()).isEmpty();
+        assertThat(outcome.roundTripProblems()).isEmpty();
+    }
+
+    /// A restore that fails records its failure; the file goes on in the VM it saved.
+    @Test
+    void aFailedRestoreStaysInTheSavedVm() {
+        var script = parse("""
+                // setup: restore engine without codec Counter
+                // module: keep
+                export var held: Counter? = new Counter(4);
+                export global fn show() -> i32 {
+                    return 4;
+                }
+                // restore: keep
+                export var held: Counter? = new Counter(4);
+                export global fn show() -> i32 {
+                    return -1;
+                }
+                // snippet: i32
+                show() // expect: 4""");
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.output())
+                .containsExactly("migration: no codec named 'Counter' for the value at 'keep.held'", "4");
+        assertThat(outcome.batches().getFirst().failure())
+                .isEqualTo("the save does not match the current code (1 unresolved):");
+        assertThat(outcome.classProblems()).isEmpty();
+    }
+
+    /// A batch section that does not compile reports its diagnostics, as a module section does, and runs nothing.
+    @Test
+    void aBatchThatDoesNotCompileReportsItsDiagnostics() {
+        var script = parse("""
+                // module: a
+                export var x = 1;
+                // reload: a
+                export var x = y; // expect error E0201: unknown name 'y'""");
+
+        var outcome = StandardTestHost.run(script);
+
+        assertThat(outcome.diagnostics()).extracting(Diagnostic::message).containsExactly("unknown name 'y'");
+        assertThat(outcome.diagnostics().getFirst().location().line()).isEqualTo(4);
+        assertThat(outcome.batches()).isEmpty();
+    }
+
+    private static Answer answerOf(SuiteMigration migration, Mismatch mismatch) {
+        return ApiAccess.factory().answerOf(migration.resolve(mismatch));
     }
 
     private static Class<?> primaryRecordOfVec3(Engine engine) {

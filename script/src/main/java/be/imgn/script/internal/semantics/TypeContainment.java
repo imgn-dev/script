@@ -41,6 +41,12 @@ import org.jspecify.annotations.Nullable;
 /// types it holds by value. Then the function types that a recursive component holds are measured again for
 /// their parameter slots, which count every scalar of the component's types only once those have sizes.
 ///
+/// The types of other modules that the module's types contain are walked and measured with them, also those held
+/// only through a collection or a function type (`List<a.P>`, `fn(a.P) -> i32`): their sizes are measured here, not
+/// taken from their own modules, and a type of the module that holds one is as large as it is. The types of other
+/// modules that only code names (`Option<a.P>` in a function, or any type in a snippet) are measured when first
+/// met.
+///
 /// Once the module's types are checked, it also measures the `Option` and `Result` types that code forms,
 /// written or inferred ([#fitsLimits(Type, SourceSpan)]), which may exceed the limits too: `Option<Big>` for a
 /// `Big` of 127 scalars.
@@ -97,7 +103,8 @@ final class TypeContainment {
                 walkFrom(type);
             }
         }
-        measureByComponents();
+        walkHeldTypes(0);
+        measureByComponents(0);
         for (var type : types) {
             var size = oversized.get(type);
             if (size != null) {
@@ -243,15 +250,49 @@ final class TypeContainment {
         return requireNonNull(declarationIndexes.get(type));
     }
 
-    /// Measures every type the walk finished, one component at a time, each after the components its types
-    /// contain; within a component, in the order the walk finished them, so each after the types it holds by value.
-    private void measureByComponents() {
+    /// Walks, as [#walkFrom(TypeSymbol)] does, every type that no walk reached and that a type the walks finished
+    /// from the position `from` of [#finishOrder] on holds through a collection or a function type, and so on for
+    /// the types those walks finish: the types of other modules that this module's types hold only there
+    /// (`List<a.P>`, `fn(a.P) -> i32`), which are measured with them. Every type of the module is walked already,
+    /// and those of other modules were checked when their modules were compiled, so these walks meet no cycle.
+    private void walkHeldTypes(int from) {
+        for (var index = from; index < finishOrder.size(); index++) {
+            for (var member : membersOf(finishOrder.get(index), true)) {
+                if (!states.containsKey(member.target())) {
+                    walkFrom(member.target());
+                }
+            }
+        }
+    }
+
+    /// Measures `type`, a type of another module that no walk reached, and the types it contains that none reached
+    /// either: a type met in a type that code forms once [#check()] has run (`Option<a.P>` in a function of the
+    /// module, or any type in a snippet), which no type of the module contains. It is measured as the module's
+    /// types are, outside any collection or function type; then the measure of the type being formed goes on.
+    private void measureUnreached(TypeSymbol type) {
+        var from = finishOrder.size();
+        walkFrom(type);
+        walkHeldTypes(from);
+        var enclosingNesting = referenceNesting;
+        var enclosingComponent = currentComponent;
+        referenceNesting = 0;
+        measureByComponents(from);
+        referenceNesting = enclosingNesting;
+        currentComponent = enclosingComponent;
+    }
+
+    /// Measures every type the walk finished from the position `from` of [#finishOrder] on, one component at a
+    /// time, each after the components its types contain; within a component, in the order the walk finished them,
+    /// so each after the types it holds by value. The types finished before `from` were measured before, and
+    /// contain none of these.
+    private void measureByComponents(int from) {
+        var finished = List.copyOf(finishOrder.subList(from, finishOrder.size()));
         var finishIndexes = new HashMap<TypeSymbol, Integer>();
-        for (var index = 0; index < finishOrder.size(); index++) {
-            finishIndexes.put(finishOrder.get(index), index);
+        for (var index = 0; index < finished.size(); index++) {
+            finishIndexes.put(finished.get(index), index);
         }
         var contained = new HashMap<TypeSymbol, List<TypeSymbol>>();
-        for (var type : finishOrder) {
+        for (var type : finished) {
             var targets = new ArrayList<TypeSymbol>();
             for (var member : membersOf(type, true)) {
                 if (finishIndexes.containsKey(member.target())) {
@@ -260,7 +301,7 @@ final class TypeContainment {
             }
             contained.put(type, targets);
         }
-        for (var component : TypeComponents.of(finishOrder, contained)) {
+        for (var component : TypeComponents.of(finished, contained)) {
             var ordered = new ArrayList<>(component);
             ordered.sort(Comparator.comparing(type -> requireNonNull(finishIndexes.get(type))));
             currentComponent = new HashSet<>(component);
@@ -352,15 +393,19 @@ final class TypeContainment {
 
     /// Returns the size of a value of `type`, or `null` if it contains an erroneous type: a built-in or engine
     /// struct's size, of its fields, which the engine checked (milestone 4 design 8.1); a module's struct's or sum
-    /// type's size, measured before, or no size at all inside a collection if it is of the component being
-    /// measured; an `Option` or a `Result` measured as a sum type of its variants, `Some(T) | None` or `Ok(T) |
-    /// Err(E)`; a collection's; or the scalars of any other type, at depth 0, since it contains no type.
+    /// type's size, measured before (first, for a type of another module that no walk reached), or no size at all
+    /// inside a collection if it is of the component being measured; an `Option` or a `Result` measured as a sum
+    /// type of its variants, `Some(T) | None` or `Ok(T) | Err(E)`; a collection's; or the scalars of any other
+    /// type, at depth 0, since it contains no type.
     private @Nullable Size measureType(Type type) {
         if (type instanceof StructType(var struct) && !(struct.origin() instanceof TypeOrigin.ModuleOrigin)) {
             return measureTypes(fieldTypesOf(struct.fields()));
         }
         var declared = TypeSymbol.of(type);
         if (declared != null) {
+            if (!states.containsKey(declared)) {
+                measureUnreached(declared);
+            }
             return referenceNesting > 0 && currentComponent.contains(declared) ? Size.metAgain() : sizes.get(declared);
         }
         return switch (type) {

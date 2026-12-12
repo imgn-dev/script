@@ -137,7 +137,8 @@ The form of `range` is chosen by the argument types, as for `math`; mixing `i32`
 is not a value, and its functions are not function values: wrap one in a lambda (6.11).
 
 The generator is **PCG32** (PCG-XSH-RR with a 64-bit state, on PCG's default stream), with Lemire's method for the
-bounded draws ([design 5.14](../design/05-14-determinism.md)): its results are a function of its seed and of the draws made, in order, the same on
-every machine and every Java release. Each VM has one generator, which scripts and the host share: a host function
-such as a dice roller draws from the same sequence. A new VM's generator is seeded with `0`; only the host seeds it
-(`vm.random().seed(...)`), so a script cannot. Its state is part of the saved VM state (M7).
+bounded draws ([design 5.14](../design/05-14-determinism.md)): its results are a function of its seed and of the draws
+made, in order, the same on every machine and every Java release. Each VM has one generator, which scripts and the host
+share: a host function such as a dice roller draws from the same sequence. A new VM's generator is seeded with `0`; only
+the host seeds it (`vm.random().seed(...)`), so a script cannot. *(M7)* A save holds its state, so a restored VM draws
+what the saved VM would have; a reload does not change it.

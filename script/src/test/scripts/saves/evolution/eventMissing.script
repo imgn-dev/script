@@ -1,0 +1,32 @@
+// An event that active saved subscriptions use, which the restoring engine no longer declares or declares with
+// other parameter types, is an EventMissing: unresolved, the restore fails and the file goes on in the saved VM;
+// renamed, its subscriptions listen to the event of the new path; cancelled, they load cancelled. A handler of
+// the old parameter types has no partner in the new code: a missing function, which is made unavailable here.
+// setup: restore engine without event named
+// setup: restore engine event called: string
+// setup: restore engine event tick: i32
+// module: ears
+export let hearing = events.named.subscribe(fn(name) => print("heard ${name}"));
+export let counting = events.tick.subscribe(fn(dt) => print("tick ${dt}"));
+// restore: ears
+// expect restore error: the save does not match the current code (3 unresolved):
+// expect: migration: function 'ears.<module initialiser>.<lambda>' of type 'fn(f32)' is not in the current code, held at 'ears.counting.handler'
+// expect: migration: event 'tick' has other parameter types
+// expect: migration: event 'named' is not declared
+export let hearing = events.called.subscribe(fn(name) => print("heard ${name}"));
+export let counting = events.tick.subscribe(fn(n) => print("tick ${n}"));
+// snippet: void
+events.named.raise("Aria"); // expect: heard Aria
+// setup: migration unavailable ears.<module initialiser>.<lambda>
+// setup: migration rename event named to called
+// setup: migration cancel event tick
+// restore: ears
+// expect: migration: function 'ears.<module initialiser>.<lambda>' of type 'fn(f32)' is not in the current code, held at 'ears.counting.handler'
+// expect: migration: event 'tick' has other parameter types
+// expect: migration: event 'named' is not declared
+export let hearing = events.called.subscribe(fn(name) => print("heard ${name}"));
+export let counting = events.tick.subscribe(fn(n) => print("tick ${n}"));
+// snippet: void
+events.called.raise("Bo"); // expect: heard Bo
+events.tick.raise(3);
+print("ticked"); // expect: ticked

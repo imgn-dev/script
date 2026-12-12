@@ -1,0 +1,21 @@
+// A batch may add modules besides the ones it replaces: the added module installs with the batch, importing a
+// replaced module's new version, and runs its initialiser once.
+// module: shop
+export fn price() -> i32 {
+    return 3;
+}
+// reload: shop
+export fn price() -> i32 {
+    return 5;
+}
+export fn discount() -> i32 {
+    return 1;
+}
+// reload: till
+import shop;
+print("till ${shop.price() - shop.discount()}"); // expect: till 4
+export global fn total() -> i32 {
+    return shop.price() * 2;
+}
+// snippet: i32
+total() // expect: 10

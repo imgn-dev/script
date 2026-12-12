@@ -13,7 +13,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 4  | Data types                                 | complete    |                |              |
 | 5  | Collections and data layout                | complete    |                |              |
 | 6  | Modules, functions as values, events       | complete    |                |              |
-| 7  | Serialization and hot reload               | not started |                |              |
+| 7  | Serialization and hot reload               | complete    |                |              |
 | 8  | Limits and fault handling                  | not started |                |              |
 | 9  | Tooling and performance                    | not started |                |              |
 | 10 | Coroutines                                 | not started |                |              |
@@ -88,3 +88,13 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 6: implementation review round 1 done (0 blockers, 1 should fix, 2 minor; all addressed, amendments 116 to 118); round 2 next.
 - Milestone 6: implementation review round 2 done (0 blockers, 1 should fix, 1 minor; all addressed, amendments 119 and 120). The fixes were not reviewed again.
 - Milestone 6 complete (7871 tests green, 2 skipped; 1781 script files). Per-module time accounting is delivered in milestone 9. Open for the owner: three benchmark thresholds are missed and `vm.evaluate` of a cached text is slower than in milestone 5 (`docs/milestones/06-modules-functions-events/benchmarks.md`).
+- Milestone 7: design phase started.
+- Milestone 7: design review round 1 done (5 blockers, 11 should fix, 13 minor; all addressed); round 2 next.
+- Milestone 7: design review round 2 done (0 blockers, 9 should fix, 12 minor; all addressed). Design approved; plan phase started.
+- Milestone 7: plan review round 1 done (1 blocker, 12 should fix, 10 minor; all addressed); round 2 next.
+- Milestone 7: plan review round 2 done (0 blockers, 5 should fix, 7 minor; all addressed). Plan approved (13 steps); implementation phase started.
+- Milestone 7: implementation complete (13 steps; 8,381 tests, 1,831 script files); implementation review started.
+- Milestone 7: implementation review round 1 done (6 blockers, 2 should fix; all fixed in one commit); round 2 next.
+- Milestone 7: implementation review round 2 done (5 blockers, 1 should fix, 1 minor; all fixed, amendments 132 to 142, not reviewed again by the owner's decision). Milestone complete: 8,420 tests, 1,831 script files.
+- Milestone 7, open for the owner: three benchmark thresholds are missed and three older benchmarks are slower than in milestone 6 (`docs/milestones/07-serialization-hot-reload/benchmarks.md`, design 5.13.15).
+- Milestone 7, after the merge: a compiler bug on imported types held in collection and function types, and uses of a variable before its initialiser during a restore or reload, fixed (amendments 143 to 145); 9,265 tests, 1,837 script files.

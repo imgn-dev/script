@@ -1,0 +1,8 @@
+// A function type counts the parameter slots of another module's structs, as those of the module's own structs.
+// module: a
+export struct Quad { a: vec4, b: vec4, c: vec4, d: vec4 }
+export struct Block { a: Quad, b: Quad, c: Quad, d: Quad }
+
+// module: b
+import a;
+fn call(f: fn(a.Block, a.Block, a.Block, a.Quad, a.Quad, a.Quad, vec4, vec4, vec4, i32, i32)) { } // expect error E0258: 'fn(a.Block, a.Block, a.Block, a.Quad, a.Quad, a.Quad, vec4, vec4, vec4, i32, i32)' has too many parameter slots: 254, the limit is 253

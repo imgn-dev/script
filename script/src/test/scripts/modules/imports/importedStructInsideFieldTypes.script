@@ -1,0 +1,13 @@
+// A struct field whose type holds an imported struct inside a generic or a function type.
+// module: a
+export struct P { x: i32 }
+
+// module: b
+import a;
+struct H { l: List<a.P>, f: fn(a.P) -> i32, g: fn() -> a.P }
+fn get(p: a.P) -> i32 { return p.x; }
+fn make() -> a.P { return a.P { x: 4 }; }
+let h = H { l: [a.P { x: 2 }], f: get, g: make };
+print(h.l[0].x); // expect: 2
+print(h.f(a.P { x: 3 })); // expect: 3
+print(h.g().x); // expect: 4

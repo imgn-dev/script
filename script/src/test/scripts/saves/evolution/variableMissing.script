@@ -1,0 +1,41 @@
+// A module variable the restoring code no longer declares is a VariableMissing: unresolved, the restore fails and
+// the file goes on in the saved VM; dropped, its value is gone; renamed, the new variable takes its value and its
+// initialiser does not run.
+// module: bank
+export var gold = 11;
+export var silver = 6;
+export fn total() -> string {
+    return "${gold} ${silver}";
+}
+// module: probe
+import bank;
+export global fn report() -> string {
+    return bank.total();
+}
+// restore: bank
+// expect restore error: the save does not match the current code (1 unresolved):
+// expect: migration: module 'bank': variable 'silver' of type 'i32' is not in the current code
+export var gold = 0;
+export fn total() -> string {
+    return "${gold}";
+}
+// snippet: string
+report() // expect: 11 6
+// setup: migration drop variable bank.silver
+// restore: bank
+// expect: migration: module 'bank': variable 'silver' of type 'i32' is not in the current code
+export var gold = 0;
+export fn total() -> string {
+    return "${gold}";
+}
+// snippet: string
+report() // expect: 11
+// setup: migration rename variable bank.gold to coins
+// restore: bank
+// expect: migration: module 'bank': variable 'gold' of type 'i32' is not in the current code
+export var coins = 0;
+export fn total() -> string {
+    return "${coins}";
+}
+// snippet: string
+report() // expect: 11

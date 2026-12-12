@@ -5,7 +5,8 @@ import be.imgn.script.internal.compiler.DiagnosticOrder;
 import java.util.List;
 
 /// A module compiled by an [Engine] and not yet installed: the result of [Engine#compile(Source, VmDefinitions)] and
-/// [Vm#load(Source)], and of [Engine#compileAll(List, VmDefinitions)] and [Vm#loadAll(List)].
+/// [Vm#load(Source)], and of [Engine#compileAll(List, VmDefinitions)] and [Vm#loadAll(List)]; or, compiled for a
+/// reload, of [Engine#compileReload(List, VmDefinitions)], which only [Vm#installReload(List, Migration)] installs.
 ///
 /// A compiled module holds no VM state. It can be installed with [Vm#install(CompiledModule)] into every VM of
 /// the engine that compiled it where the definitions it uses, those of the modules it imports included, are
@@ -17,10 +18,16 @@ public final class CompiledModule {
     private final Engine engine;
     private final CompilationResult result;
     private final List<Diagnostic> warnings;
+    private final boolean compiledForReload;
 
     CompiledModule(Engine engine, CompilationResult result) {
+        this(engine, result, false);
+    }
+
+    CompiledModule(Engine engine, CompilationResult result, boolean compiledForReload) {
         this.engine = engine;
         this.result = result;
+        this.compiledForReload = compiledForReload;
         this.warnings = DiagnosticOrder.sorted(result.diagnostics()).stream()
                 .filter(diagnostic -> diagnostic.severity() == Diagnostic.Severity.WARNING)
                 .toList();
@@ -48,6 +55,12 @@ public final class CompiledModule {
     /// @since 0.1.0
     public List<Diagnostic> warnings() {
         return warnings;
+    }
+
+    /// Returns whether the module was compiled for a reload ([Engine#compileReload(List, VmDefinitions)]), so that
+    /// only [Vm#installReload(List, Migration)] installs it.
+    boolean compiledForReload() {
+        return compiledForReload;
     }
 
     Engine engine() {
