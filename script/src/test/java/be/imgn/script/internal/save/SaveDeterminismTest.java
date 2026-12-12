@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 /// were removed and inserted again. Sharing is saved once, and nested sum types cost the bytes of their values.
 class SaveDeterminismTest {
 
-    private static final String STATE = """
+    static final String STATE = """
             struct Hit { damage: i32, label: string?, target: Item? }
             enum Weapon { Sword { reach: f32 }, Bow(i32), Fists }
             var a: List<i32> = [];
@@ -75,16 +75,20 @@ class SaveDeterminismTest {
             }
             """;
 
-    static Vm vmOf(String script) {
-        var vm = Engine.builder()
+    /// Returns a new engine of the classes, codec, function and events the scripts of these tests use.
+    static Engine engine() {
+        return Engine.builder()
                 .declareClass(SaveFixtures.Item.class)
                 .declareClass(SaveFixtures.Direction.class)
                 .declareCodec("item", SaveFixtures.Item.class, new SaveFixtures.ItemCodec())
                 .defineFunction("item", SaveFixtures.ItemSource.class, SaveFixtures.Item::new)
                 .declareEvent("b", ScriptType.I32)
                 .declareEvent("a")
-                .build()
-                .newVm(_ -> {});
+                .build();
+    }
+
+    static Vm vmOf(String script) {
+        var vm = engine().newVm(_ -> {});
         vm.load(Source.of("m.script", script));
         return vm;
     }

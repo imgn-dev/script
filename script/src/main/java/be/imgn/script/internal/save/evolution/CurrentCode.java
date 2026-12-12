@@ -22,8 +22,8 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// The current code a save is matched to (milestone 7 design 9): the restoring modules in list order, by name,
-/// with their variables and functions, and every struct and sum type they reach, by qualified name. Every map is
-/// looked up only, never iterated, but [#modules], which keeps the list order.
+/// with their variables and functions, and every struct and sum type they or the engine's structs reach, by
+/// qualified name. Every map is looked up only, never iterated, but [#modules], which keeps the list order.
 final class CurrentCode {
 
     private final Map<String, ModuleStateSchema> modules = new LinkedHashMap<>();
@@ -59,6 +59,7 @@ final class CurrentCode {
             schema.handlers().forEach(handler -> pending.push(handler.type()));
         }
         hostTypes.forEach(pending::push);
+        provider.engineStructTypes().forEach(pending::push);
         collectNamedTypes(pending);
     }
 

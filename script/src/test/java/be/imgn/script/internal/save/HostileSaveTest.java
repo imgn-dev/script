@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Test;
 /// (V1 to V12 as plan refinement 4 gives them to `parse`): every one is rejected with [be.imgn.script
 /// .InvalidSaveException] and its message, within the allocation bound of [ParseOracle] and within 2 seconds, the
 /// threshold of quadratic work. A few well-formed files the reader must accept stand beside the rules they
-/// border.
+/// border; each is also restored under [RestoreOracle], into a VM without modules (plan refinement 11).
 class HostileSaveTest {
 
     /// The time a case may take: the threshold of quadratic work, not its expected time.
@@ -53,6 +53,7 @@ class HostileSaveTest {
     private static void assertAccepted(byte[] save) {
         var start = System.nanoTime();
         assertThat(ParseOracle.parse(save)).isNull();
+        RestoreOracle.restore(RestoreOracle.emptyTarget(), save);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(TIME_BOUND);
     }
 
@@ -453,7 +454,7 @@ class HostileSaveTest {
 
     /// Returns `count` distinct strings of one hash code: `prefix` then blocks of two units, each of 9 pairs whose
     /// `31 * a + b` is equal.
-    private static List<String> collidingKeys(int count, String prefix) {
+    static List<String> collidingKeys(int count, String prefix) {
         var pairs = new ArrayList<String>();
         for (var first = 60; first <= 68; first++) {
             pairs.add("" + (char) first + (char) (2112 - 31 * first));
@@ -478,7 +479,7 @@ class HostileSaveTest {
     }
 
     /// The save of one variable of type `Map<string, bool>` holding `keys`, each with `false`.
-    private static byte[] stringKeyedMap(List<String> keys) {
+    static byte[] stringKeyedMap(List<String> keys) {
         var objects = new SaveBytes().u8(1, SaveFormat.OBJECT_MAP, 0, 0).varint(keys.size());
         for (var key : keys) {
             objects.string(key);
@@ -1099,11 +1100,26 @@ class HostileSaveTest {
 
     /// 31 nested two-variant sums, each variant holding the next: a layout of slots per variant would give each
     /// value 2^31 leaves. A list of a million of them parses in time and memory linear in its bytes (B1, FMT5),
-    /// and the same list one byte short is rejected as cheaply.
+    /// and the same list one byte short is rejected as cheaply. The restore of such a list is shown on a thousand
+    /// elements, to keep within the build's time.
     @Test
     void thirtyOneNestedSumsWithAMillionElementsParseInLinearTimeAndMemory() {
-        var depth = 31;
         var count = 1_000_000;
+        var save = nestedSums(count);
+        var start = System.nanoTime();
+        assertThat(ParseOracle.parse(save)).isNull();
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(TIME_BOUND);
+        assertAccepted(nestedSums(1_000));
+        // The list without its last byte, behind a valid checksum.
+        var cut = SaveFileBuilder.of(save);
+        var objects = cut.section(SaveFormat.SECTION_OBJECTS);
+        cut.section(SaveFormat.SECTION_OBJECTS, Arrays.copyOf(objects, objects.length - 1));
+        assertRejected(cut.build(), "1000000 i32 values need 4000000 bytes, 3999999 are left");
+    }
+
+    /// The save of a list of `count` values of 31 nested two-variant sums, each variant holding the next.
+    private static byte[] nestedSums(int count) {
+        var depth = 31;
         var entries = new ArrayList<SaveBytes>();
         entries.add(list(1));
         for (var level = 0; level < depth; level++) {
@@ -1115,14 +1131,6 @@ class HostileSaveTest {
             objects.raw(new byte[count]);
         }
         objects.raw(new byte[count * Integer.BYTES]);
-        var save = save(schema(types(entries.toArray(SaveBytes[]::new))), module(0), objects, new SaveBytes().u8(1, 0));
-
-        assertAccepted(save);
-        var shortened = save(
-                schema(types(entries.toArray(SaveBytes[]::new))),
-                module(0),
-                new SaveBytes().raw(Arrays.copyOf(objects.toByteArray(), objects.size() - 1)),
-                new SaveBytes().u8(1, 0));
-        assertRejected(shortened, "1000000 i32 values need 4000000 bytes, 3999999 are left");
+        return save(schema(types(entries.toArray(SaveBytes[]::new))), module(0), objects, new SaveBytes().u8(1, 0));
     }
 }

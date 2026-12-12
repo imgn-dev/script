@@ -108,17 +108,17 @@ public final class StateMatcher {
         var holders = new HolderMatching(skeleton, code, decisions, log, rootSavedTypes);
         holders.matchModuleVariables();
         holders.matchHostVariables();
-        var walk = ValueWalk.of(skeleton, this::keepsRoot, _ -> true);
-        resolveTypes(walk, holders);
+        resolveTypes(ValueWalk.of(skeleton, this::keepsRoot, this::opens), holders);
         planHolders();
         checkBindings(holders);
         plans.buildPending();
         var binding = new FunctionBinding(skeleton.schema(), code, moduleRenames, types, plans, fillers, log);
-        binding.bind(walk.functionOrder(), walk);
+        var restored = ValueWalk.of(skeleton, this::keepsRootValue, this::opens);
+        binding.bind(restored.functionOrder(), restored);
         plans.buildPending();
         matchEvents();
         var hostArrays = new HostArrayMatching(skeleton, code.provider(), log).match();
-        var kept = ValueWalk.of(skeleton, this::keepsRootWithEvent, _ -> true);
+        var kept = ValueWalk.of(skeleton, this::keepsRootWithEvent, this::opens);
         var sink = new BuildingSink(new BuildingSink.Context(
                 skeleton, kept, plans, binding, fillers, code, decisions, log, layouts, bytes.length));
         SaveDecoder.decode(bytes, sink);
@@ -187,14 +187,29 @@ public final class StateMatcher {
         return decisions.keepsModule(subscription.owner());
     }
 
+    /// Returns whether the root `root` is kept and its saved value restored: a kept registry entry, or a kept
+    /// holder whose plan keeps its value (a reset holder's value is not restored).
+    private boolean keepsRootValue(int root) {
+        return keepsRoot(root)
+                && (skeleton.roots().get(root).kind() == SaveSkeleton.Root.REGISTRY_ENTRY
+                        || decisions.rootPlans()[root] != null);
+    }
+
     private boolean keepsRootWithEvent(int root) {
         var savedRoot = skeleton.roots().get(root);
         if (savedRoot.kind() == SaveSkeleton.Root.REGISTRY_ENTRY && decisions.eventPaths()[savedRoot.owner()] == null) {
             return false;
         }
-        return keepsRoot(root)
-                && (savedRoot.kind() == SaveSkeleton.Root.REGISTRY_ENTRY
-                        || decisions.rootPlans()[root] != null);
+        return keepsRootValue(root);
+    }
+
+    /// Returns whether a walk enters the object `object`: every object but an active subscription of a dropped
+    /// module, which loads as cancelled (X8), so that its handler is neither matched nor built.
+    private boolean opens(int object) {
+        var saved = skeleton.objects().get(object);
+        return saved.kind() != SaveFormat.OBJECT_SUBSCRIPTION
+                || !saved.active()
+                || decisions.keepsModule(saved.owner());
     }
 
     /// Resolves the named types the kept state uses: those the kept holders' types reach through the variants

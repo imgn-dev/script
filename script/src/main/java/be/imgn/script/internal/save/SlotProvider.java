@@ -48,6 +48,10 @@ public interface SlotProvider {
     /// only struct a save may hold without fields (V4, R2-S1).
     boolean isFieldlessEngineStruct(String name);
 
+    /// Returns the types of the structs the engine declares, in declaration order: types of the current code
+    /// whether or not a restoring module mentions them.
+    List<Type> engineStructTypes();
+
     /// Returns the VM-wide shape of the storages whose shape descriptor is `descriptor`.
     ColumnShape shape(String descriptor);
 

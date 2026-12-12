@@ -13,8 +13,10 @@ import be.imgn.script.internal.semantics.CaptureShape;
 import be.imgn.script.internal.semantics.FunctionType;
 import be.imgn.script.internal.semantics.JavaClassType;
 import be.imgn.script.internal.semantics.OpaqueType;
+import be.imgn.script.internal.semantics.StructType;
 import be.imgn.script.internal.semantics.Type;
 import be.imgn.script.internal.vm.Signature;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -125,6 +127,15 @@ public final class RestoreSlots implements SlotProvider {
             }
         }
         return false;
+    }
+
+    @Override
+    public List<Type> engineStructTypes() {
+        var types = new ArrayList<Type>();
+        for (var struct : runtime.engineState().javaClasses().structRecords().engineStructs()) {
+            types.add(new StructType(struct));
+        }
+        return types;
     }
 
     @Override

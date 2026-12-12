@@ -2,16 +2,22 @@ package be.imgn.script.internal.save;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /// Random changes to the seeds (milestone 7 design 16.5): [#COUNT] inputs from a fixed random seed, each a seed
-/// with a few bytes changed, inserted, removed or copied from elsewhere, and its checksum recomputed so that the
-/// reader meets every change. Each parses or is rejected with [be.imgn.script.InvalidSaveException] alone, within
-/// the allocation bound of [ParseOracle]. The property `save.fuzz.count` sets the count, for longer runs.
+/// with a few bytes changed, inserted, removed or copied from elsewhere, and its checksum recomputed so that
+/// the reader meets every change. Each parses or is rejected with [be.imgn.script.InvalidSaveException] alone,
+/// within the allocation bound of [ParseOracle]; a seeded sample of those that parse is restored under
+/// [RestoreOracle]. The properties `save.fuzz.count` and `save.fuzz.restored` set the counts, for longer runs.
 class SaveFuzzTest {
 
     private static final int COUNT = Integer.getInteger("save.fuzz.count", 20_000);
+
+    /// The number of inputs that parse and are restored (plan refinement 11).
+    private static final int RESTORED = Integer.getInteger("save.fuzz.restored", 300);
 
     /// The seed of the random numbers: a failure reproduces.
     private static final long RANDOM_SEED = 0x5ca1ab1eL;
@@ -25,19 +31,31 @@ class SaveFuzzTest {
     private static final int[] INTERESTING = {0x00, 0x01, 0x7F, 0x80, 0xFF, 0xFE, 0x40, 0x3F};
 
     @Test
-    void randomChangesParseOrAreRejected() {
+    void randomChangesParseOrAreRejectedAndASampleRestores() {
         var random = new Random(RANDOM_SEED);
-        var seeds = SaveSeeds.all();
+        var seeds = SaveSeeds.seeds();
         var rejected = 0;
+        var parsed = new ArrayList<Parsed>();
         for (var index = 0; index < COUNT; index++) {
             var seed = seeds.get(index % seeds.size());
-            var input = SaveFileBuilder.withCrc(changed(seed, random));
-            if (ParseOracle.parse(input) != null) {
+            var input = SaveFileBuilder.withCrc(changed(seed.bytes(), random));
+            if (ParseOracle.parse(input) == null) {
+                parsed.add(new Parsed(seed, input));
+            } else {
                 rejected++;
+            }
+        }
+        Collections.shuffle(parsed, random);
+        var restored = parsed.subList(0, Math.min(RESTORED, parsed.size()));
+        var restoredRejected = 0;
+        for (var input : restored) {
+            if (RestoreOracle.restore(RestoreOracle.targetOf(input.seed), input.bytes) != null) {
+                restoredRejected++;
             }
         }
 
         assertThat(rejected).isGreaterThan(COUNT / 2);
+        assertThat(restoredRejected).isPositive().isLessThan(restored.size());
     }
 
     private static byte[] changed(byte[] seed, Random random) {
@@ -92,5 +110,17 @@ class SaveFuzzTest {
         var count = Math.min(length, Math.min(bytes.length - CHECKSUM_BYTES - offset, bytes.length - source));
         System.arraycopy(bytes, source, result, offset, count);
         return result;
+    }
+
+    /// An input that parsed, and the seed it was made from.
+    private static final class Parsed {
+
+        private final SaveSeeds.Seed seed;
+        private final byte[] bytes;
+
+        Parsed(SaveSeeds.Seed seed, byte[] bytes) {
+            this.seed = seed;
+            this.bytes = bytes;
+        }
     }
 }

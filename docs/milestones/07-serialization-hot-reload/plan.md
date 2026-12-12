@@ -303,7 +303,7 @@ it from the full build's wall time and `script/target/surefire-reports/TEST-*.xm
 | Test | Step | Share | How it keeps within it |
 |------|------|-------|------------------------|
 | truncation and mutation (`SaveTruncationTest`, `SaveMutationTest`) | 3 (parse), 5 (restore sample) | 4 s | every offset through `parse` for saves ≤ 2 KB (three small saves and every golden); four byte changes per offset; 64 parsing inputs per save through `restore` (refinement 11) |
-| fuzzing (`SaveFuzzTest`) | 3, 5 | 3 s | 20,000 inputs through `parse` from a fixed seed over 8 seed saves ≤ 2 KB; 500 through `restore`; `-Dsave.fuzz.count=N` for a manual run |
+| fuzzing (`SaveFuzzTest`) | 3, 5 | 3 s | 20,000 inputs through `parse` from a fixed seed over 8 seed saves ≤ 2 KB; 300 through `restore` (amendment 40); `-Dsave.fuzz.count=N` for a manual run |
 | hostile files (`HostileSaveTest`) | 3, 5 | 2 s | each case built once; the collision cases: 2^17 short keys (about 1 MB) and 2,048 keys with a common 1,000-unit prefix (about 2 MB), through `parse` and `restore`; each case's 2 s bound is the failure threshold for quadratic work, not its expected time (tens of milliseconds when linear); step 3 reports the class's time against the share |
 | state schema agreement | 1 | 0.5 s | checked inside the existing suite run, beside `VmInvariants`, not a second walk |
 | round trips, continuation, evolution, reload tests | 4–11 | 4.5 s | small modules; `ContinuationTest` saves at every `k` of 50 steps, the seeded generator 200 operations × 20 seeds |
@@ -649,14 +649,17 @@ SP1–SP3 (restore), 16.1, 16.3 (non-function cases), 16.5 (oracle), R2-m1, R2-m
   a saved host variable now read-only, a constant or Java-typed (R2-S9), a new enum-typed field without default
   (R2-m7), map key collisions after conversion (X7), codec failures, host arrays.
 - `FunctionBindingTest` *(proposal)*: the interim exact binding (interim rules), B4 included.
-- The hostile classes of step 3 extended (refinement 11): a seeded sample of the inputs that parse goes through
-  `restore` with a migration that fails on everything; on success `VmInvariants` and save–restore–save byte
-  equality; allocation is bounded as in step 3 (64 × input + a constant) over the whole restore, the module
-  installation counted in the constant (measured once per test module with an empty save). **Rejected by `restore`**: a
-  fieldless struct whose name is no componentless engine struct (`InvalidSaveException`, R2-S1's 2^32−1 elements); an
-  unknown codec, enum or event; `java.lang.Runtime` as an opaque class name (never loaded); a saved host variable over a
-  read-only one; lambda captures omitting, adding or retyping one with a copied fingerprint (R2-S3); step 3's two
-  collision cases fed through `restore`, each within 2 s (refinement 5). Measure the shares again.
+- The hostile classes of step 3 extended (refinement 11; as built: amendment 35): a seeded sample of the inputs that
+  parse goes through `restore` with a migration that fails on everything (`RestoreOracle`); on success `VmInvariants`
+  and save–restore–save byte equality; allocation is bounded as in step 3 (64 × input + a constant) over the whole
+  restore, the module installation counted in the constant (measured once per target by restoring a save of its
+  modules). **Rejected by `restore`** (`HostileRestoreTest`, unless named): a fieldless struct whose name is no
+  componentless engine struct (`InvalidSaveException`; R2-S1's 2^32−1 elements never parse); an unknown codec, enum or
+  event (`SchemaEvolutionTest`); `java.lang.Runtime` as an opaque class name (never loaded); a saved host variable over
+  a read-only one; lambda captures omitting, adding or retyping one with a copied fingerprint (R2-S3,
+  `CaptureCheckTest`); step 3's two collision cases, which never parse, and colliding and many keys that do, through
+  `restore`, each within 2 s (refinement 5); a function type of more slots than the limit; a host array without columns
+  at the maximum length. Measure the shares again.
 
 **Deliberate break.** Add registry entries from the subscription objects instead of the lists (or skip the recount);
 report which test caught it (expected: `HostileSaveTest`'s unlisted-subscription case, `VmInvariants`).
@@ -1462,3 +1465,67 @@ amendment carried into the documents; the build time against the budget, reporte
     whose type changed is a `FieldTypeChanged` only behind a copied fingerprint, which `CaptureCheckTest` covers; the
     restore tests check binding to the current code, a removed function (only `fail` resolves it), B4's captures,
     and a lambda whose body changed.
+34. **Second commit of step 5** (amendment 24's remainder): `SchemaEvolutionTest`, the hostile extension of refinement
+    11 (`RestoreOracle`, `HostileRestoreTest`, and restore samples in `SaveMutationTest`, `SaveFuzzTest` and
+    `HostileSaveTest`), `CaptureCheckTest`'s cases through `vm.restore`, the two carried-over checks, and the three bugs
+    of amendment 37.
+35. **The hostile extension as built.** `RestoreOracle` restores a save that parses into a new VM of a *target* (an
+    engine, the host's declarations, and modules compiled once and reused for every VM, as refinement 10 does) with a
+    migration that fails on everything: only `InvalidSaveException` and `StateMismatchException` may escape, a VM whose
+    restore failed keeps its invariants, and a restored one passes `VmInvariants` and saves bytes that restore again,
+    under the same migration, into a VM that saves them again. The allocation bound is 64 × input plus the target's
+    constant: what restoring the target's own seed (or a save of its modules as their initialisers leave them)
+    allocates, measured on the second run, plus `ParseOracle`'s constant; a restore above the bound is measured once
+    more, as in `ParseOracle`. `SaveSeeds` keeps what made each seed (engine, host, module), so that its inputs restore
+    with its own code. Of the inputs that parse, `SaveMutationTest` restores a seeded sample of 64 per seed and
+    `SaveFuzzTest` 300 (`save.fuzz.restored`; amendment 40), each requiring both outcomes to occur. **Truncation** gives
+    no input that parses (every prefix is rejected, which the test asserts), so it has no restore sample. Every file
+    `HostileSaveTest` accepts is restored too, into a VM without modules or declarations. The cases only `restore`
+    rejects are in a new class, `HostileRestoreTest`, and in the classes whose machinery they need: an unknown codec,
+    enum constant or event in `SchemaEvolutionTest`, the captures of R2-S3 in `CaptureCheckTest`. A save holding
+    `java.lang.Runtime` as an opaque type is a `TypeMissing` (the type is matched by name among the classes the engine's
+    declarations reach). A run of 200,000 fuzzed inputs with 30,000 restores found nothing.
+36. **The two carried-over checks** (amendment 12; tests in `HostileRestoreTest`, no code change needed). A function
+    type of 253 parameters of a two-field struct (506 slots) can be the type of no holder of the restoring code, so
+    every holder of its values has another type: its values are never bound, whether installation constants or
+    unavailable values, and `reset` or `drop` restores. A saved host array without columns at
+    `ColumnStorage.maximumLength()` is a `HostArrayMismatch` (bound to fewer elements than saved) before anything is
+    built, within the allocation bound; within the bound length it sets the length and keeps the host's contents. An
+    engine cannot declare a host array without columns (`declareHostArray` refuses a record without components).
+37. **Bugs of step 4's matcher fixed**, each with a test of `SchemaEvolutionTest` that failed first:
+    - The current code knew only the named types its modules and the host variables at the saved paths mention, so an
+      engine struct no module names, held by a host variable whose type changed, was a `TypeMissing`
+      (`aSavedHostVariableWhoseTypeChanged…`, `aBindingHostVariable…`). `SlotProvider.engineStructTypes()` adds the
+      engine's structs to `CurrentCode` (design X1: engine structs match by script name).
+    - A reset holder's saved value is not restored, yet the functions it held were matched, so a variable holding a
+      function the code no longer has could not be reset (`aResetVariableDoesNotAskAboutWhatItsSavedValueHeld`): binding
+      now walks from the roots whose values are restored (kept registry entries, and kept holders whose plans keep their
+      values), after the holders' type changes are answered.
+    - X8: an active subscription of a dropped module, held by a kept module's variable, was walked into, so its handler
+      was matched (`FunctionMissing`) though it loads cancelled
+      (`aMissingModuleFailsByDefaultAndMayBeDroppedWithItsSubscriptionsOrRenamed`): no walk enters it now.
+38. **Open question for the orchestrator** (not changed): named types are asked before holders (9.6), so a holder whose
+    saved type mentions a removed type cannot be reset: the `TypeMissing` accepts only `rename`, and when it fails the
+    holder's type change is not asked (amendment 16). A host whose code dropped a struct must rename it to some current
+    type of the same kind, or drop the variable. `HostileRestoreTest.anOpaqueTypeNamingARuntimeClassIsAMismatch` shows
+    the case with an opaque type.
+39. **Deliberate breaks as run** (`SchemaEvolutionTest`, `HostileRestoreTest`, `RestoreTest`, `SaveRoundTripTest`,
+    `StateMatcherTest`, `CaptureCheckTest`), one per row of 9.2, each caught by the restore tests of its row (and by
+    `StateMatcherTest` where it decodes the row): a variable rename ignored, a missing variable not asked, the
+    initialisers of reset and new variables skipped (ten cases), a converter replaced by the identity, a missing host
+    variable not asked, a read-only host variable taken as writable, the binding host variables' types not checked, a
+    host variable rename ignored, field defaults ignored, a `FieldAdded` replacement ignored, a field rename ignored, a
+    variant rename ignored, a type rename ignored, the dropped module's subscriptions walked into (only
+    `aMissingModuleFails…`), a module rename ignored (first caught by `StateMatcherTest` alone: the restore case now
+    checks the renamed module's variable), the functions of reset holders matched, the engine's structs left out of the
+    current code, an event's `cancel` ignored, codec and enum replacements ignored, the host array length check off
+    (also `HostileRestoreTest`'s maximum length), X7 collisions not detected, X3 off, a host array column's kind not
+    checked, and saved host variables not written.
+40. **Times** (class time in the full build, which takes about 85 s when the machine is quiet; the last run, at a load
+    of 4 from other work, took 106 s with `ScriptSuiteTest` at 28 s instead of 7). With 500 restored fuzz inputs
+    `SaveFuzzTest` took 3.0 s and 3.1 s (share 3 s), so it restores 300 (2.7 s under load); `SaveTruncationTest` and
+    `SaveMutationTest` take 0.5 s and 2.9 s (share 4 s). The hostile classes took 2.5 s and 1.5 s (share 2 s):
+    `HostileSaveTest` now restores the nested-sums case on 1,000 elements (its million still parse) and
+    `HostileRestoreTest` restores 2^14 natural keys instead of 2^17, which brings them to 2.2 s and 0.4 s in the loaded
+    run: above the share, for the orchestrator to decide. `SchemaEvolutionTest` takes 0.6 to 0.8 s and
+    `CaptureCheckTest` 0.2 s of the 4.5 s that steps 4 to 11 share.

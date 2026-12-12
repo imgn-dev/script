@@ -41,6 +41,13 @@ public final class SaveFixtures {
     /// @param speed speed
     public record Stats(int hp, float speed) {}
 
+    /// A record declared as a struct with a field of a Java type, for a host variable whose value the host
+    /// binds and a save does not hold.
+    ///
+    /// @param item the item
+    /// @param count how many
+    public record Equipment(Item item, int count) {}
+
     /// A struct without fields: each of its values saves as one `0` byte.
     public record Marker() {}
 
