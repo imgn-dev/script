@@ -13,7 +13,7 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 | 4  | Data types                                 | complete    |                |              |
 | 5  | Collections and data layout                | complete    |                |              |
 | 6  | Modules, functions as values, events       | complete    |                |              |
-| 7  | Serialization and hot reload               | in progress | implementation |              |
+| 7  | Serialization and hot reload               | in progress | implementation review |              |
 | 8  | Limits and fault handling                  | not started |                |              |
 | 9  | Tooling and performance                    | not started |                |              |
 | 10 | Coroutines                                 | not started |                |              |
@@ -93,3 +93,4 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 7: design review round 2 done (0 blockers, 9 should fix, 12 minor; all addressed). Design approved; plan phase started.
 - Milestone 7: plan review round 1 done (1 blocker, 12 should fix, 10 minor; all addressed); round 2 next.
 - Milestone 7: plan review round 2 done (0 blockers, 5 should fix, 7 minor; all addressed). Plan approved (13 steps); implementation phase started.
+- Milestone 7: implementation complete (13 steps; 8,381 tests, 1,831 script files); implementation review started.
