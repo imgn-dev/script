@@ -841,7 +841,8 @@ whose layout changed changes the scalarised method type or the columns the code 
 
 A slot that only Java holds after the round trip, the state's values being rebuilt, binds by its exact identity
 (plan amendment 66): a lambda whose body changed, or a function renamed or rebound by the migration, is retired; the
-report lists every slot retired because its function's layout changed (plan refinement 2).
+report lists every retired slot of a named function or lambda, because its function's layout changed or because the
+new code has no function of its identity (plan refinement 2, amendment 76).
 
 ### 11.3 Checks
 
@@ -861,10 +862,10 @@ Every reload carries the VM's script state through the format (S16b): the writer
 with Java objects passed **by identity** instead of through codecs, and the decoder of 6.3 builds the new graph against
 the new code through the matcher. Subscriptions pass by identity too (11.2). Every counted object is rebuilt, sharing
 preserved (storage identity is not observable); counts come from the recount; the writable host variables take the
-round trip's values, so that the storages they share with module variables stay shared, and the generator and host
-arrays are not touched. The cost, a save and a restore of the state on every reload, holding the old graph, the bytes and the new
-graph at once (about twice the state's memory), is reported in time and allocation (17, R2-m10); a **code-only** path is
-left to M9's performance pass (19).
+round trip's values, equal to their current ones (a script-value type holds no counted object: plan amendment 80), and
+the generator and host arrays are not touched. The cost, a save and a restore of the state on every reload, holding
+the old graph, the bytes and the new graph at once (about twice the state's memory), is reported in time and
+allocation (17, R2-m10); a **code-only** path is left to M9's performance pass (19).
 
 ### 11.5 Atomicity
 
@@ -1253,7 +1254,8 @@ length checks. Measured under M6's noise rule (three forks, 5 + 5 iterations, `-
 - **Binding** (B2) assigns sibling lambdas together, by fingerprint first, with the whole function type, and accepts
   only unique substitutions by default, refining design 5.12's per-value rule.
 - **Trap text** (plan review round 1, m1): `function unavailable` keeps its fixed description, without the function
-  and reason section 15 puts in it; restore's and reload's report lists every slot a layout change retired instead.
+  and reason section 15 puts in it; a reload's report lists instead every slot of a named function or lambda it
+  retired, because its layout changed or because the new code lacks its identity (plan amendment 76).
 - **Tests** (plan review round 1, S4; the plan's refinements 10 and 11): the suite round-trip check saves, restores and
   saves again at the end of each file instead of running the file a second time (16.6), measured in the step that
   builds it; hostile inputs run every offset through `parse` and a seeded sample through `restore` (16.5).

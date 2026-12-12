@@ -3,11 +3,13 @@ package be.imgn.script.internal.runtime;
 import be.imgn.script.Vm;
 import be.imgn.script.internal.ApiAccess;
 import be.imgn.script.internal.runtime.support.Counted;
+import be.imgn.script.internal.runtime.support.FunctionSlot;
 import be.imgn.script.internal.runtime.support.FunctionValue;
 import be.imgn.script.internal.runtime.support.PinStack;
 import be.imgn.script.internal.runtime.support.ReferenceCell;
 import be.imgn.script.internal.runtime.support.Storage;
 import be.imgn.script.internal.runtime.support.Subscription;
+import be.imgn.script.internal.vm.ModuleStateSchema;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.MethodHandles;
@@ -22,9 +24,9 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.jspecify.annotations.Nullable;
 
 /// The test oracle of value semantics (milestone 5 design 13, plan refinements 4 and 7; milestone 6 design 3,
 /// F11 rule 8): it recounts a VM's counted objects, storages and function values, from its roots with
@@ -147,17 +149,58 @@ public final class VmInvariants {
         checkStateMidCall(stateOf(ApiAccess.factory().runtimeOf(vm)));
     }
 
-    /// Checks `vm` after a reload (milestone 7 plan step 8): what [#check(Vm)] checks; each module's state schema
-    /// against its installation ([StateSchemaAgreement]); that every live script and host call site of a module
-    /// targets a method of its current module class, or traps; and that every live slot of a module's function
-    /// tables has an identity its current state schema names. A slot's target is wrapped, so only its identity is
-    /// checked.
+    /// Returns the slots of `vm`'s installations, those that Java may hold after a reload, for
+    /// [#checkAfterReload(Vm, Slots)]: the values the modules made of their functions and handlers, and the
+    /// slots of their lambdas. A reload keeps or retires each of them.
+    public static Slots slotsOf(Vm vm) {
+        var slots = new ArrayList<FunctionSlot>();
+        for (var module : ApiAccess.factory().runtimeOf(vm).modules()) {
+            collectSlots(module, slots);
+        }
+        return new Slots(slots);
+    }
+
+    private static void collectSlots(InstalledModule module, List<FunctionSlot> slots) {
+        var links = module.links();
+        var schema = module.schema();
+        var identities = new ArrayList<FunctionIdentity>();
+        schema.functions().forEach(function -> identities.add(function.identity()));
+        schema.lambdas().forEach(lambda -> identities.add(lambda.identity()));
+        schema.handlers().forEach(handler -> identities.add(handler.identity()));
+        for (var identity : identities) {
+            var value = links.existingValue(identity);
+            if (value != null) {
+                slots.add(value.slot());
+            }
+            var slot = links.lambdaSlots().get(identity);
+            if (slot != null) {
+                slots.add(slot);
+            }
+        }
+    }
+
+    /// Checks `vm` after a reload, as [#checkAfterReload(Vm, Slots)] does, with no slot from before it.
     ///
     /// @throws AssertionError if an invariant does not hold
     public static void checkAfterReload(Vm vm) {
+        checkAfterReload(vm, new Slots(List.of()));
+    }
+
+    /// Checks `vm` after a reload (milestone 7 plan step 8): what [#check(Vm)] checks; each module's state
+    /// schema against its installation ([StateSchemaAgreement]); that every live script and host call site of a
+    /// module targets a method of its current module class, or traps; and that every live slot of a module,
+    /// among `before`, those of its current installation and those of the values the VM's roots reach, has an
+    /// identity its current state schema names and calls ([FunctionSlot#callee()]) a method of its current
+    /// module class or a script call site of its current installation: no slot a reload keeps runs a replaced
+    /// version's code.
+    ///
+    /// @param before the slots of the VM's installations before the reload ([#slotsOf(Vm)])
+    /// @throws AssertionError if an invariant does not hold
+    public static void checkAfterReload(Vm vm, Slots before) {
         check(vm);
         var runtime = ApiAccess.factory().runtimeOf(vm);
         var violations = new ArrayList<String>();
+        var slots = new ArrayList<>(before.slots());
         for (var module : runtime.modules()) {
             StateSchemaAgreement.check(runtime, module.compiled());
             var lookup = FunctionConstants.moduleLookup(module.loader(), module.name());
@@ -171,24 +214,17 @@ public final class VmInvariants {
             for (var site : sites) {
                 checkTarget(lookup, site.getTarget(), module.name(), violations);
             }
-            var identities = new HashSet<FunctionIdentity>();
-            module.schema().functions().forEach(function -> identities.add(function.identity()));
-            module.schema().lambdas().forEach(lambda -> identities.add(lambda.identity()));
-            module.schema().handlers().forEach(handler -> identities.add(handler.identity()));
-            for (var function : module.schema().functions()) {
-                checkIdentity(module.links().existingValue(function.identity()), identities, violations);
-            }
-            for (var lambda : module.schema().lambdas()) {
-                checkIdentity(module.links().existingValue(lambda.identity()), identities, violations);
-                var slot = module.links().lambdaSlots().get(lambda.identity());
-                if (slot != null && !slot.isRetired() && !identities.contains(slot.identity())) {
-                    violations.add("the slot of " + slot.displayText() + " has no function in its module");
-                }
+            collectSlots(module, slots);
+        }
+        for (var found : VmCounts.count(runtime.countRoots())) {
+            if (found.object() instanceof FunctionValue value) {
+                slots.add(value.slot());
             }
         }
-        if (!violations.isEmpty()) {
-            throw new AssertionError(String.join("\n", violations));
+        for (var slot : slots) {
+            checkSlot(runtime, slot, violations);
         }
+        failOn(violations);
     }
 
     private static void checkTarget(
@@ -206,13 +242,45 @@ public final class VmInvariants {
         }
     }
 
-    private static void checkIdentity(
-            @Nullable FunctionValue value, Set<FunctionIdentity> identities, List<String> violations) {
-        if (value != null
-                && !value.slot().isRetired()
-                && !identities.contains(value.slot().identity())) {
-            violations.add("the slot of " + value.slot().displayText() + " has no function in its module");
+    /// Checks `slot`, if it is a live slot of an installed module: its identity is in the module's current
+    /// state schema, and it calls the module's current class or a script call site of its current installation.
+    private static void checkSlot(VmRuntime runtime, FunctionSlot slot, List<String> violations) {
+        var module = runtime.module(slot.identity().module());
+        if (module == null || !slot.isLinked() || slot.isRetired() || slot.isPoisoned()) {
+            return;
         }
+        if (!identitiesOf(module.schema()).contains(slot.identity())) {
+            violations.add("the slot of " + slot.displayText() + " has no function in its module");
+        }
+        var callee = slot.callee();
+        if (callee instanceof MutableCallSite site) {
+            if (!module.links().callSites().containsValue(site)) {
+                violations.add("the slot of " + slot.displayText()
+                        + " calls a script call site that is not its module's current one");
+            }
+            return;
+        }
+        var lookup = FunctionConstants.moduleLookup(module.loader(), module.name());
+        try {
+            var info = lookup.revealDirect((MethodHandle) Objects.requireNonNull(callee, "the callee"));
+            if (info.getDeclaringClass() != lookup.lookupClass()) {
+                violations.add("the slot of " + slot.displayText() + " calls " + info + " of "
+                        + info.getDeclaringClass().getClassLoader() + ", not the current module class");
+            }
+        } catch (IllegalArgumentException notOfTheModuleClass) {
+            // The lookup of the current module class cracks every direct handle of its methods: this one is of
+            // another class, such as a replaced version's, or no direct handle.
+            violations.add("the slot of " + slot.displayText() + " calls " + callee + ", no method of its module's"
+                    + " current class");
+        }
+    }
+
+    private static Set<FunctionIdentity> identitiesOf(ModuleStateSchema schema) {
+        var identities = new HashSet<FunctionIdentity>();
+        schema.functions().forEach(function -> identities.add(function.identity()));
+        schema.lambdas().forEach(lambda -> identities.add(lambda.identity()));
+        schema.handlers().forEach(handler -> identities.add(handler.identity()));
+        return identities;
     }
 
     /// Returns the counted objects `vm`'s roots reach, each as its path from its root and its holders, in the
@@ -535,4 +603,14 @@ public final class VmInvariants {
 
     /// A counted object the walk of [#checkAcyclic] is in, and its children not yet walked.
     private record Visit(Counted object, Iterator<Counted> children) {}
+
+    /// The slots of a VM's installations before a reload ([#slotsOf(Vm)]).
+    ///
+    /// @param slots the slots, in the order of the modules and of their state schemas
+    public record Slots(List<FunctionSlot> slots) {
+
+        public Slots {
+            slots = List.copyOf(slots);
+        }
+    }
 }

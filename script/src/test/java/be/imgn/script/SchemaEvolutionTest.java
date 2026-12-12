@@ -10,19 +10,34 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
-/// Schema evolution through `vm.restore` (milestone 7 design 9.2, 16.3): each row of the table,
-/// saved with one version of the code and restored with another, with its default outcome (the exact
-/// [StateMismatchException], several reported together, the VM left usable) and each resolution it accepts,
-/// observed in the restored VM: its values read through the modules' exported functions or the host's handles,
-/// its invariants, and a save of it that restores again into the same bytes.
+/// Schema evolution through `vm.restore` and `vm.reload` (milestone 7 design 9.2, 11, 16.3): each row of the
+/// table, the state of one version of the code brought to another, with its default outcome (the exact
+/// [StateMismatchException], several reported together, the VM left unchanged and usable) and each resolution
+/// it accepts, observed in the VM: its values read through the modules' exported functions or the host's
+/// handles, its invariants, and a save of it that restores again into the same bytes. Each row a reload can
+/// meet runs on both routes ([Route]), with the same outcome: one matcher decides both. A reload cannot meet
+/// the rows of host variables, codecs, Java classes, enum constants, host arrays, events and missing or renamed
+/// modules: it keeps the VM's engine and host definitions, passes Java objects by identity, and only replaces
+/// and adds modules (design 20.2); the publication row comes with the reload of global definitions.
 class SchemaEvolutionTest {
 
     private static final Engine ENGINE = builder().build();
+
+    /// Where a reload's report says the values of a slot it retired may be held.
+    private static final String HELD_BY_JAVA = "<held by Java>";
+
+    private static final String LAYOUT_CHANGED = "was retired by a reload: its layout changed";
+
+    private static final String NOT_IN_THE_CODE = "was retired by a reload: it is not in the current code";
 
     private final List<String> printed = new ArrayList<>();
 
@@ -61,6 +76,11 @@ class SchemaEvolutionTest {
         return save(ENGINE, SchemaEvolutionTest::noHost, modules);
     }
 
+    /// Returns the old version of a row's code, `modules`, whose state meets the current code by `route`.
+    private static Old save(Route route, String... modules) {
+        return new Old(route, List.of(modules));
+    }
+
     /// Restores `bytes` into a new VM of `engine` that `host` prepared, with `modules`, under `migration`;
     /// checks the VM's invariants, and that its save restores again into a VM that saves the same bytes.
     private Restored restore(Engine engine, Consumer<Vm> host, byte[] bytes, Migration migration, String... modules) {
@@ -68,6 +88,63 @@ class SchemaEvolutionTest {
         host.accept(vm);
         var report = vm.restore(SavedVm.parse(bytes), engine.compileAll(sources(modules), vm.definitions()), migration);
         VmInvariants.check(vm);
+        checkRestoresAgain(engine, host, vm, modules);
+        return new Restored(vm, report, List.of());
+    }
+
+    private Restored restore(byte[] bytes, Migration migration, String... modules) {
+        return restore(ENGINE, SchemaEvolutionTest::noHost, bytes, migration, modules);
+    }
+
+    /// Brings the state of `old` to the current code, `modules`, under `migration`, by `old`'s route, and
+    /// checks the VM as [#restore(Engine, Consumer, byte[], Migration, String...)] or [#reload(Old, Migration,
+    /// String...)] does.
+    private Restored restore(Old old, Migration migration, String... modules) {
+        return switch (old.route()) {
+            case RESTORE -> restore(save(old.sources()), migration, modules);
+            case RELOAD -> reload(old, migration, modules);
+        };
+    }
+
+    /// Loads the modules of `old` into a new VM of [#ENGINE], whose prints are recorded from then on, and
+    /// reloads `modules` into it under `migration`; checks the VM's invariants after a reload, and that its
+    /// save restores again into a VM that saves the same bytes. The report's entries of the slots the reload
+    /// retired, which it appends to the matcher's (plan refinement 2), are returned apart.
+    private Restored reload(Old old, Migration migration, String... modules) {
+        var loaded = new AtomicBoolean();
+        var vm = ENGINE.newVm(text -> {
+            if (loaded.get()) {
+                printed.add(text);
+            }
+        });
+        vm.loadAll(sources(old.sources()));
+        loaded.set(true);
+        var slots = VmInvariants.slotsOf(vm);
+
+        var report = vm.reload(sources(modules), migration);
+
+        VmInvariants.checkAfterReload(vm, slots);
+        checkRestoresAgain(ENGINE, SchemaEvolutionTest::noHost, vm, modules);
+        var matched = new ArrayList<Mismatch>();
+        var retired = new ArrayList<Mismatch>();
+        for (var mismatch : report) {
+            if (mismatch instanceof Mismatch.FunctionMissing missing
+                    && missing.path().equals(HELD_BY_JAVA)) {
+                assertThat(missing.reason()).startsWith("was retired by a reload: ");
+                retired.add(missing);
+            } else {
+                assertThat(retired)
+                        .as("the retired slots, after the matcher's mismatches")
+                        .isEmpty();
+                matched.add(mismatch);
+            }
+        }
+        return new Restored(vm, matched, retired);
+    }
+
+    /// Checks that the save of `vm`, a VM of `engine` that `host` prepared, running `modules`, restores with
+    /// the same code under a migration that fails every mismatch into a VM that saves the same bytes.
+    private static void checkRestoresAgain(Engine engine, Consumer<Vm> host, Vm vm, String... modules) {
         var saved = vm.save();
         var again = engine.newVm(_ -> {});
         host.accept(again);
@@ -78,11 +155,6 @@ class SchemaEvolutionTest {
                 .isEmpty();
         VmInvariants.check(again);
         assertThat(again.save()).as("the save of the VM restored again").isEqualTo(saved);
-        return new Restored(vm, report);
-    }
-
-    private Restored restore(byte[] bytes, Migration migration, String... modules) {
-        return restore(ENGINE, SchemaEvolutionTest::noHost, bytes, migration, modules);
     }
 
     /// Restores as [#restore(Engine, Consumer, byte[], Migration, String...)] does, and checks that it fails
@@ -92,21 +164,47 @@ class SchemaEvolutionTest {
         var vm = engine.newVm(printed::add);
         host.accept(vm);
         var compiled = engine.compileAll(sources(modules), vm.definitions());
+        assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), compiled, migration))
+                .isInstanceOf(StateMismatchException.class)
+                .hasMessage(unresolvedMessage(lines));
+        VmInvariants.check(vm);
+        assertThat(vm.evaluate("1 + 1")).isEqualTo(2);
+    }
+
+    /// Brings the state of `old` to `modules` under `migration` as [#restore(Old, Migration, String...)] does,
+    /// and checks that it fails with the unresolved mismatches `lines`, in order, the VM unchanged and usable:
+    /// a reload matches the state before it changes anything (design 11.5 phase 1).
+    private void assertUnresolved(Old old, Migration migration, String[] modules, String... lines) {
+        if (old.route() == Route.RESTORE) {
+            assertUnresolved(ENGINE, SchemaEvolutionTest::noHost, save(old.sources()), migration, modules, lines);
+            return;
+        }
+        var vm = ENGINE.newVm(_ -> {});
+        vm.loadAll(sources(old.sources()));
+        var before = vm.save();
+        var slots = VmInvariants.slotsOf(vm);
+
+        assertThatThrownBy(() -> vm.reload(sources(modules), migration))
+                .isInstanceOf(StateMismatchException.class)
+                .hasMessage(unresolvedMessage(lines));
+
+        VmInvariants.checkAfterReload(vm, slots);
+        assertThat(vm.save()).as("the save of the VM after the failed reload").isEqualTo(before);
+        assertThat(vm.evaluate("1 + 1")).isEqualTo(2);
+    }
+
+    private void assertUnresolved(Old old, Migration migration, String module, String... lines) {
+        assertUnresolved(old, migration, new String[] {module}, lines);
+    }
+
+    private static String unresolvedMessage(String... lines) {
         var expected = new StringBuilder("the save does not match the current code (")
                 .append(lines.length)
                 .append(" unresolved):");
         for (var line : lines) {
             expected.append("\n  - ").append(line);
         }
-        assertThatThrownBy(() -> vm.restore(SavedVm.parse(bytes), compiled, migration))
-                .isInstanceOf(StateMismatchException.class)
-                .hasMessage(expected.toString());
-        VmInvariants.check(vm);
-        assertThat(vm.evaluate("1 + 1")).isEqualTo(2);
-    }
-
-    private void assertUnresolved(byte[] bytes, Migration migration, String module, String... lines) {
-        assertUnresolved(ENGINE, SchemaEvolutionTest::noHost, bytes, migration, new String[] {module}, lines);
+        return expected.toString();
     }
 
     private static String[] modules(String... modules) {
@@ -115,9 +213,10 @@ class SchemaEvolutionTest {
 
     // Module variables.
 
-    @Test
-    void aMissingVariableFailsByDefaultAndMayBeDroppedOrRenamedWithoutItsInitialiser() {
-        var bytes = save("m: var hp = 5;\nvar keep = 1;");
+    @ParameterizedTest
+    @EnumSource
+    void aMissingVariableFailsByDefaultAndMayBeDroppedOrRenamedWithoutItsInitialiser(Route route) {
+        var old = save(route, "m: var hp = 5;\nvar keep = 1;");
         var current = """
                 m:
                 fn noted(value: i32) -> i32 { print("initialised"); return value; }
@@ -126,15 +225,12 @@ class SchemaEvolutionTest {
                 export fn show() -> string { return "${health} ${keep}"; }
                 """;
         assertUnresolved(
-                bytes,
-                Migration.DEFAULT,
-                current,
-                "module 'm': variable 'hp' of type 'i32' is not in the current code");
+                old, Migration.DEFAULT, current, "module 'm': variable 'hp' of type 'i32' is not in the current code");
 
-        var dropped = restore(bytes, _ -> Resolution.drop(), current);
+        var dropped = restore(old, _ -> Resolution.drop(), current);
         assertThat(printed).containsExactly("initialised");
         printed.clear();
-        var renamed = restore(bytes, _ -> Resolution.rename("health"), current);
+        var renamed = restore(old, _ -> Resolution.rename("health"), current);
 
         assertThat(dropped.call("m", "show")).isEqualTo("0 1");
         assertThat(dropped.report()).containsExactly(new Mismatch.VariableMissing("m", "hp", "i32"));
@@ -142,9 +238,10 @@ class SchemaEvolutionTest {
         assertThat(printed).isEmpty();
     }
 
-    @Test
-    void aVariableWhoseTypeChangedFailsByDefaultAndMayBeResetOrConverted() {
-        var bytes = save("m: var hp = 5;\nlet kept = 3;");
+    @ParameterizedTest
+    @EnumSource
+    void aVariableWhoseTypeChangedFailsByDefaultAndMayBeResetOrConverted(Route route) {
+        var old = save(route, "m: var hp = 5;\nlet kept = 3;");
         var current = """
                 m:
                 fn noted() -> f32 { print("initialised"); return 0.5; }
@@ -153,15 +250,15 @@ class SchemaEvolutionTest {
                 export fn show() -> string { return "${hp} ${kept}"; }
                 """;
         assertUnresolved(
-                bytes,
+                old,
                 Migration.DEFAULT,
                 current,
                 "module 'm': variable 'hp' was of type 'i32' and is now of type 'f32'");
 
-        var reset = restore(bytes, _ -> Resolution.reset(), current);
+        var reset = restore(old, _ -> Resolution.reset(), current);
         assertThat(printed).containsExactly("initialised");
         printed.clear();
-        var converted = restore(bytes, _ -> Resolution.convert(value -> (Integer) value * 1.5f), current);
+        var converted = restore(old, _ -> Resolution.convert(value -> (Integer) value * 1.5f), current);
 
         assertThat(reset.call("m", "show")).isEqualTo("0.5 3");
         assertThat(converted.call("m", "show")).isEqualTo("7.5 3");
@@ -169,15 +266,16 @@ class SchemaEvolutionTest {
     }
 
     /// R2-m9: a converter's exception is a value rejected at its path, which `replace` may answer.
-    @Test
-    void aConverterThatThrowsIsAValueRejectedThatMayBeReplaced() {
-        var bytes = save("m: var hp = 5;");
+    @ParameterizedTest
+    @EnumSource
+    void aConverterThatThrowsIsAValueRejectedThatMayBeReplaced(Route route) {
+        var old = save(route, "m: var hp = 5;");
         var current = "m: var hp = 0.5;\nexport fn get() -> f32 { return hp; }";
         Function<Mismatch, Resolution> converting = mismatch -> Resolution.convert(_ -> {
             throw new IllegalStateException("boom");
         });
         assertUnresolved(
-                bytes,
+                old,
                 mismatch -> mismatch instanceof Mismatch.VariableTypeChanged
                         ? converting.apply(mismatch)
                         : Resolution.fail(),
@@ -185,7 +283,7 @@ class SchemaEvolutionTest {
                 "the value at 'm.hp' was rejected: the converter threw java.lang.IllegalStateException: boom");
 
         var replaced = restore(
-                bytes,
+                old,
                 mismatch -> mismatch instanceof Mismatch.VariableTypeChanged
                         ? converting.apply(mismatch)
                         : Resolution.replace(2.5f),
@@ -196,17 +294,19 @@ class SchemaEvolutionTest {
 
     /// A reset variable's saved value is not restored, so what it alone held is never matched: here a function
     /// the code no longer has.
-    @Test
-    void aResetVariableDoesNotAskAboutWhatItsSavedValueHeld() {
-        var bytes = save("m: fn twice(x: i32) -> i32 { return x * 2; }\nvar f = [twice];");
+    @ParameterizedTest
+    @EnumSource
+    void aResetVariableDoesNotAskAboutWhatItsSavedValueHeld(Route route) {
+        var old = save(route, "m: fn twice(x: i32) -> i32 { return x * 2; }\nvar f = [twice];");
         var current = "m: var f = 1;\nexport fn get() -> i32 { return f; }";
         var asked = new Recorder(_ -> Resolution.reset());
 
-        var reset = restore(bytes, asked, current);
+        var reset = restore(old, asked, current);
 
         assertThat(reset.call("m", "get")).isEqualTo(1);
         assertThat(asked.asked)
                 .containsExactly(new Mismatch.VariableTypeChanged("m", "f", "List<fn(i32) -> i32>", "i32"));
+        assertThat(reset.retired()).isEqualTo(retired(route, "m.twice", "fn(i32) -> i32", NOT_IN_THE_CODE));
     }
 
     // Host variables whose values are saved.
@@ -394,11 +494,12 @@ class SchemaEvolutionTest {
 
     // Fields of structs and variants.
 
-    @Test
-    void anAddedFieldTakesItsDefaultOrItsZeroValue() {
-        var bytes = save("m: struct P { x: i32 }\nvar p = P { x: 2 };");
+    @ParameterizedTest
+    @EnumSource
+    void anAddedFieldTakesItsDefaultOrItsZeroValue(Route route) {
+        var old = save(route, "m: struct P { x: i32 }\nvar p = P { x: 2 };");
 
-        var restored = restore(bytes, Migration.DEFAULT, """
+        var restored = restore(old, Migration.DEFAULT, """
                 m:
                 struct Q { a: i32, s: string? }
                 struct P { x: i32, d: i32 = 7, n: i32, s: string, t: string?, l: List<i32>, q: Q, f: f32, b: bool }
@@ -415,26 +516,26 @@ class SchemaEvolutionTest {
 
     /// X4, R2-m7: an added field of a type without a zero value asks the host, who may replace it with a scalar
     /// host value only; one of a sum type needs a default in code.
-    @Test
-    void anAddedFieldWithoutDefaultOrZeroValueFailsByDefaultAndMayBeReplacedByAScalar() {
-        var bytes = save("m: struct P { x: i32 }\nvar p = P { x: 2 };");
+    @ParameterizedTest
+    @EnumSource
+    void anAddedFieldWithoutDefaultOrZeroValueFailsByDefaultAndMayBeReplacedByAScalar(Route route) {
+        var old = save(route, "m: struct P { x: i32 }\nvar p = P { x: 2 };");
         var withEnum = "m: enum S { A, B }\nstruct P { x: i32, s: S }\nvar p = P { x: 0, s: S.A };";
+        assertUnresolved(old, Migration.DEFAULT, withEnum, "'m.P' has a new field 's' of type 'm.S' without a default");
         assertUnresolved(
-                bytes, Migration.DEFAULT, withEnum, "'m.P' has a new field 's' of type 'm.S' without a default");
-        assertUnresolved(
-                bytes,
+                old,
                 _ -> Resolution.replace(1),
                 withEnum,
                 "'m.P' has a new field 's' of type 'm.S' without a default (not accepted: replace(1) is not possible:"
                         + " the field takes a scalar host value of its type)");
 
         var replaced = restore(
-                bytes,
+                old,
                 _ -> Resolution.replace(new SaveFixtures.Item(4)),
                 "m: struct P { x: i32, it: Item }\nvar p = P { x: 0, it: item(1) };\n"
                         + "export fn show() -> i32 { return p.x * 10 + p.it.id(); }");
         var defaulted = restore(
-                bytes,
+                old,
                 Migration.DEFAULT,
                 "m: enum S { A, B }\nstruct P { x: i32, s: S = S.B }\nvar p = P { x: 0 };\n"
                         + "export fn show() -> i32 { return match p.s { S.A => 1, S.B => 2 }; }");
@@ -443,9 +544,11 @@ class SchemaEvolutionTest {
         assertThat(defaulted.call("m", "show")).isEqualTo(2);
     }
 
-    @Test
-    void aMissingFieldFailsByDefaultAndMayBeDroppedOrRenamed() {
-        var bytes = save("m: struct P { x: i32, y: i32 }\nvar p = P { x: 2, y: 3 };\nvar ps = [P { x: 4, y: 5 }];");
+    @ParameterizedTest
+    @EnumSource
+    void aMissingFieldFailsByDefaultAndMayBeDroppedOrRenamed(Route route) {
+        var old =
+                save(route, "m: struct P { x: i32, y: i32 }\nvar p = P { x: 2, y: 3 };\nvar ps = [P { x: 4, y: 5 }];");
         var current = """
                 m:
                 struct P { x: i32, z: i32 }
@@ -453,19 +556,20 @@ class SchemaEvolutionTest {
                 var ps: List<P> = [];
                 export fn show() -> string { return "${p.x} ${p.z} ${ps[0].x} ${ps[0].z}"; }
                 """;
-        assertUnresolved(bytes, Migration.DEFAULT, current, "'m.P' has no field 'y' in the current code");
+        assertUnresolved(old, Migration.DEFAULT, current, "'m.P' has no field 'y' in the current code");
 
-        var dropped = restore(bytes, _ -> Resolution.drop(), current);
-        var renamed = restore(bytes, _ -> Resolution.rename("z"), current);
+        var dropped = restore(old, _ -> Resolution.drop(), current);
+        var renamed = restore(old, _ -> Resolution.rename("z"), current);
 
         assertThat(dropped.call("m", "show")).isEqualTo("2 0 4 0");
         assertThat(renamed.call("m", "show")).isEqualTo("2 3 4 5");
         assertThat(renamed.report()).containsExactly(new Mismatch.FieldMissing("m.P", "y"));
     }
 
-    @Test
-    void aFieldWhoseTypeChangedFailsByDefaultAndMayBeResetOrConverted() {
-        var bytes = save("m: struct P { x: i32, y: i32 = 1 }\nvar p = P { x: 2, y: 3 };");
+    @ParameterizedTest
+    @EnumSource
+    void aFieldWhoseTypeChangedFailsByDefaultAndMayBeResetOrConverted(Route route) {
+        var old = save(route, "m: struct P { x: i32, y: i32 = 1 }\nvar p = P { x: 2, y: 3 };");
         var current = """
                 m:
                 struct P { x: f32, y: string = "one" }
@@ -473,20 +577,20 @@ class SchemaEvolutionTest {
                 export fn show() -> string { return "${p.x} ${p.y}"; }
                 """;
         assertUnresolved(
-                bytes,
+                old,
                 Migration.DEFAULT,
                 current,
                 "field 'm.P.x' was of type 'i32' and is now of type 'f32'",
                 "field 'm.P.y' was of type 'i32' and is now of type 'string'");
 
         var restored = restore(
-                bytes,
+                old,
                 mismatch -> ((Mismatch.FieldTypeChanged) mismatch).field().equals("x")
                         ? Resolution.convert(value -> (Integer) value + 0.5f)
                         : Resolution.reset(),
                 current);
         var zero = restore(
-                bytes,
+                old,
                 _ -> Resolution.reset(),
                 "m: struct P { x: f32, y: string }\nvar p = P { x: 1.0, y: \"a\" };\n"
                         + "export fn show() -> string { return \"${p.x} [${p.y}]\"; }");
@@ -496,38 +600,41 @@ class SchemaEvolutionTest {
     }
 
     /// R2-m7: a changed field of a sum type has no zero value to reset to.
-    @Test
-    void aChangedFieldOfASumTypeCannotBeReset() {
-        var bytes = save("m: struct P { k: i32 }\nvar p = P { k: 2 };");
+    @ParameterizedTest
+    @EnumSource
+    void aChangedFieldOfASumTypeCannotBeReset(Route route) {
+        var old = save(route, "m: struct P { k: i32 }\nvar p = P { k: 2 };");
 
         assertUnresolved(
-                bytes,
+                old,
                 _ -> Resolution.reset(),
                 "m: enum S { A }\nstruct P { k: S }\nvar p = P { k: S.A };",
                 "field 'm.P.k' was of type 'i32' and is now of type 'm.S' (not accepted: reset() is not possible: the"
                         + " field has no default and its type no zero value)");
     }
 
-    @Test
-    void aVariantsFieldsMatchByNameAndAMissingOneIsAFieldOfTheVariant() {
-        var bytes = save("m: enum S { A, B { w: i32, h: i32 } }\nvar s = S.B { w: 2, h: 3 };");
+    @ParameterizedTest
+    @EnumSource
+    void aVariantsFieldsMatchByNameAndAMissingOneIsAFieldOfTheVariant(Route route) {
+        var old = save(route, "m: enum S { A, B { w: i32, h: i32 } }\nvar s = S.B { w: 2, h: 3 };");
         var current = """
                 m:
                 enum S { B { h: i32, d: i32 }, A }
                 var s = S.A;
                 export fn show() -> string { return match s { S.B { h, d } => "${h} ${d}", S.A => "a" }; }
                 """;
-        assertUnresolved(bytes, Migration.DEFAULT, current, "'m.S.B' has no field 'w' in the current code");
+        assertUnresolved(old, Migration.DEFAULT, current, "'m.S.B' has no field 'w' in the current code");
 
-        var restored = restore(bytes, _ -> Resolution.drop(), current);
+        var restored = restore(old, _ -> Resolution.drop(), current);
 
         assertThat(restored.call("m", "show")).isEqualTo("3 0");
     }
 
     /// X7: a conversion that makes two keys of a map equal fails, or drops the later entry.
-    @Test
-    void keysThatCollideOnceConvertedFailOrDropTheLaterEntry() {
-        var bytes = save("""
+    @ParameterizedTest
+    @EnumSource
+    void keysThatCollideOnceConvertedFailOrDropTheLaterEntry(Route route) {
+        var old = save(route, """
                 m:
                 struct K { a: i32, b: i32 }
                 var counts = [K { a: 1, b: 1 }: 10, K { a: 2, b: 1 }: 20, K { a: 1, b: 2 }: 30];
@@ -539,20 +646,21 @@ class SchemaEvolutionTest {
                 export fn show() -> string { return "${counts.length} ${counts[K { a: 1 }]} ${counts[K { a: 2 }]}"; }
                 """;
         assertUnresolved(
-                bytes,
+                old,
                 mismatch -> mismatch instanceof Mismatch.FieldMissing ? Resolution.drop() : Resolution.fail(),
                 current,
                 "the value at 'm.counts' was rejected: two of its keys are equal once converted");
 
-        var restored = restore(bytes, _ -> Resolution.drop(), current);
+        var restored = restore(old, _ -> Resolution.drop(), current);
 
         assertThat(restored.call("m", "show")).isEqualTo("2 10 20");
     }
 
     /// X7: the keys of a map whose key type was renamed are indexed again, and found by the current type.
-    @Test
-    void keysOfARenamedTypeKeepTheirEntries() {
-        var bytes = save("m: struct K { a: i32 }\nvar byK = [K { a: 1 }: 1, K { a: 2 }: 2];");
+    @ParameterizedTest
+    @EnumSource
+    void keysOfARenamedTypeKeepTheirEntries(Route route) {
+        var old = save(route, "m: struct K { a: i32 }\nvar byK = [K { a: 1 }: 1, K { a: 2 }: 2];");
         var current = """
                 m:
                 struct L { a: i32 }
@@ -560,16 +668,17 @@ class SchemaEvolutionTest {
                 export fn show() -> string { return "${byK.length} ${byK[L { a: 2 }]}"; }
                 """;
 
-        var restored = restore(bytes, _ -> Resolution.rename("m.L"), current);
+        var restored = restore(old, _ -> Resolution.rename("m.L"), current);
 
         assertThat(restored.call("m", "show")).isEqualTo("2 2");
     }
 
     // Variants and types.
 
-    @Test
-    void aMissingVariantFailsByDefaultIfASavedValueUsesItAndMayBeRenamed() {
-        var bytes = save("m: enum S { A, B { w: i32, h: i32 }, U }\nvar s = [S.A, S.B { w: 2, h: 3 }];");
+    @ParameterizedTest
+    @EnumSource
+    void aMissingVariantFailsByDefaultIfASavedValueUsesItAndMayBeRenamed(Route route) {
+        var old = save(route, "m: enum S { A, B { w: i32, h: i32 }, U }\nvar s = [S.A, S.B { w: 2, h: 3 }];");
         var current = """
                 m:
                 enum S { A, C { h: i32, w: i32 }, V }
@@ -581,18 +690,19 @@ class SchemaEvolutionTest {
                 }
                 """;
         var recorder = new Recorder(_ -> Resolution.fail());
-        assertUnresolved(bytes, recorder, current, "'m.S' has no variant 'B' in the current code");
+        assertUnresolved(old, recorder, current, "'m.S' has no variant 'B' in the current code");
         assertThat(recorder.asked).containsExactly(new Mismatch.VariantMissing("m.S", "B"));
 
-        var renamed = restore(bytes, _ -> Resolution.rename("C"), current);
+        var renamed = restore(old, _ -> Resolution.rename("C"), current);
 
         assertThat(renamed.call("m", "show")).isEqualTo("a c 2 3 ");
         assertThat(renamed.report()).containsExactly(new Mismatch.VariantMissing("m.S", "B"));
     }
 
-    @Test
-    void aMissingTypeFailsByDefaultAndMayBeRenamedEverywhereItIsMentioned() {
-        var bytes = save("""
+    @ParameterizedTest
+    @EnumSource
+    void aMissingTypeFailsByDefaultAndMayBeRenamedEverywhereItIsMentioned(Route route) {
+        var old = save(route, """
                 m:
                 struct P { x: i32 }
                 var p = P { x: 2 };
@@ -612,9 +722,9 @@ class SchemaEvolutionTest {
                     return "${p.x} ${ps[1].x} ${m} ${byP[Q { x: 6 }]}";
                 }
                 """;
-        assertUnresolved(bytes, Migration.DEFAULT, current, "type 'm.P' is not in the current code");
+        assertUnresolved(old, Migration.DEFAULT, current, "type 'm.P' is not in the current code");
 
-        var renamed = restore(bytes, _ -> Resolution.rename("m.Q"), current);
+        var renamed = restore(old, _ -> Resolution.rename("m.Q"), current);
 
         assertThat(renamed.call("m", "show")).isEqualTo("2 4 5 7");
     }
@@ -622,9 +732,10 @@ class SchemaEvolutionTest {
     /// Amendment 55: a missing type may be gone (`drop`); each holder whose saved type mentions it is then asked
     /// about its own type change, a variable, a field, a collection's element and a map's key alike, and none of
     /// its values is kept.
-    @Test
-    void aGoneTypeAsksEachHolderThatMentionsIt() {
-        var bytes = save("""
+    @ParameterizedTest
+    @EnumSource
+    void aGoneTypeAsksEachHolderThatMentionsIt(Route route) {
+        var old = save(route, """
                 m:
                 struct P { x: i32 }
                 struct H { p: P, n: i32 }
@@ -649,7 +760,7 @@ class SchemaEvolutionTest {
         var recorder = new Recorder(
                 mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.reset());
 
-        var reset = restore(bytes, recorder, current);
+        var reset = restore(old, recorder, current);
 
         assertThat(reset.call("m", "show")).isEqualTo("1 0 4 1 0 5");
         assertThat(recorder.asked)
@@ -660,9 +771,9 @@ class SchemaEvolutionTest {
                         new Mismatch.VariableTypeChanged("m", "byP", "Map<m.P, i32>", "Map<i32, i32>"),
                         new Mismatch.FieldTypeChanged("m.H", "p", "m.P", "i32"));
         assertThat(reset.report()).isEqualTo(recorder.asked);
-        assertUnresolved(bytes, Migration.DEFAULT, current, "type 'm.P' is not in the current code");
+        assertUnresolved(old, Migration.DEFAULT, current, "type 'm.P' is not in the current code");
         assertUnresolved(
-                bytes,
+                old,
                 mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.fail(),
                 current,
                 "module 'm': variable 'p' was of type 'm.P' and is now of type 'i32'",
@@ -691,9 +802,10 @@ class SchemaEvolutionTest {
     }
 
     /// A gone type in a variant's payload asks about the variant's field, which takes its type's zero value.
-    @Test
-    void aGoneTypeInAVariantsPayloadAsksAboutTheField() {
-        var bytes = save("m: struct P { x: i32 }\nenum S { A, B(P) }\nvar s = S.B(P { x: 1 });");
+    @ParameterizedTest
+    @EnumSource
+    void aGoneTypeInAVariantsPayloadAsksAboutTheField(Route route) {
+        var old = save(route, "m: struct P { x: i32 }\nenum S { A, B(P) }\nvar s = S.B(P { x: 1 });");
         var current = """
                 m: enum S { A, B(i32) }
                 var s = S.A;
@@ -702,7 +814,7 @@ class SchemaEvolutionTest {
         var recorder = new Recorder(
                 mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.reset());
 
-        var reset = restore(bytes, recorder, current);
+        var reset = restore(old, recorder, current);
 
         assertThat(reset.call("m", "show")).isEqualTo(10);
         assertThat(recorder.asked)
@@ -712,9 +824,10 @@ class SchemaEvolutionTest {
 
     /// A saved lambda capturing a value of a gone type binds to no current lambda: its value may be made
     /// unavailable, and the captured value is not kept.
-    @Test
-    void aLambdaCapturingAGoneTypeIsMissing() {
-        var bytes = save("""
+    @ParameterizedTest
+    @EnumSource
+    void aLambdaCapturingAGoneTypeIsMissing(Route route) {
+        var old = save(route, """
                 m:
                 struct P { x: i32 }
                 fn make(p: P) -> fn() -> i32 { return fn() => p.x; }
@@ -729,7 +842,7 @@ class SchemaEvolutionTest {
         var recorder = new Recorder(
                 mismatch -> mismatch instanceof Mismatch.TypeMissing ? Resolution.drop() : Resolution.unavailable());
 
-        var restored = restore(bytes, recorder, current);
+        var restored = restore(old, recorder, current);
 
         assertUnavailable(restored, "m", "call");
         assertThat(recorder.asked)
@@ -738,30 +851,30 @@ class SchemaEvolutionTest {
                         new Mismatch.FunctionMissing("m.make", "fn(m.P) -> fn() -> i32", "has another type", "m.f"),
                         new Mismatch.FunctionMissing(
                                 "m.make.<lambda>", "fn() -> i32", "is not in the current code", "m.f"));
+        assertThat(restored.retired()).isEqualTo(retired(route, "m.make.<lambda>", "fn() -> i32", NOT_IN_THE_CODE));
     }
 
-    @Test
-    void aStructThatBecameASumTypeChangesItsHoldersTypes() {
-        var bytes = save("m: struct P { x: i32 }\nvar p = P { x: 2 };");
+    @ParameterizedTest
+    @EnumSource
+    void aStructThatBecameASumTypeChangesItsHoldersTypes(Route route) {
+        var old = save(route, "m: struct P { x: i32 }\nvar p = P { x: 2 };");
         var current =
                 "m: enum P { A, B }\nvar p = P.B;\nexport fn show() -> i32 { return match p { P.A => 1, P.B => 2 }; }";
         assertUnresolved(
-                bytes,
-                Migration.DEFAULT,
-                current,
-                "module 'm': variable 'p' was of type 'm.P' and is now of type 'm.P'");
+                old, Migration.DEFAULT, current, "module 'm': variable 'p' was of type 'm.P' and is now of type 'm.P'");
 
-        var reset = restore(bytes, _ -> Resolution.reset(), current);
+        var reset = restore(old, _ -> Resolution.reset(), current);
 
         assertThat(reset.call("m", "show")).isEqualTo(2);
     }
 
     /// X3: `string` widens to `string?` without asking.
-    @Test
-    void aStringWidensToANullableString() {
-        var bytes = save("m: struct P { name: string }\nvar p = P { name: \"a\" };\nvar s = \"b\";");
+    @ParameterizedTest
+    @EnumSource
+    void aStringWidensToANullableString(Route route) {
+        var old = save(route, "m: struct P { name: string }\nvar p = P { name: \"a\" };\nvar s = \"b\";");
 
-        var restored = restore(bytes, Migration.DEFAULT, """
+        var restored = restore(old, Migration.DEFAULT, """
                 m:
                 struct P { name: string? }
                 var p = P { name: null };
@@ -776,6 +889,23 @@ class SchemaEvolutionTest {
     }
 
     // Modules.
+
+    /// An added module is installed after the others, and its whole initialiser runs.
+    @ParameterizedTest
+    @EnumSource
+    void anAddedModuleIsInstalledAndItsInitialiserRuns(Route route) {
+        var old = save(route, "m: export var x = 4;\nexport fn bump() { x += 1; }");
+
+        var restored = restore(
+                old,
+                Migration.DEFAULT,
+                "m: export var x = 0;\nexport fn bump() { x += 1; }",
+                "added: import m;\nvar y = m.x * 10;\nprint(\"added ${y}\");\nexport fn get() -> i32 { return y; }");
+
+        assertThat(printed).containsExactly("added 40");
+        assertThat(restored.call("added", "get")).isEqualTo(40);
+        assertThat(restored.report()).isEmpty();
+    }
 
     /// X8: a dropped module's subscriptions are cancelled, also those another module holds handles to.
     @Test
@@ -817,6 +947,15 @@ class SchemaEvolutionTest {
     }
 
     // Functions: the rows of named functions, lambdas and declared handlers (FunctionBindingTest has B2's rules).
+    // A reload also reports each old slot it retires, whose values Java may hold (plan refinement 2).
+
+    /// Returns what the report of a reload on `route` lists of the old slot of `function`, of type `type`,
+    /// retired for `reason`; a restore has no old slots.
+    private static List<Mismatch> retired(Route route, String function, String type, String reason) {
+        return route == Route.RELOAD
+                ? List.of(new Mismatch.FunctionMissing(function, type, reason, HELD_BY_JAVA))
+                : List.of();
+    }
 
     private static void assertUnavailable(Restored restored, String module, String function) {
         assertThatThrownBy(() -> restored.call(module, function))
@@ -827,9 +966,10 @@ class SchemaEvolutionTest {
     /// B6: a missing named function fails by default; `rename` binds it to another function of its type, as
     /// `rebind` does its values; `unavailable` makes its values trap; `cancel` cancels the subscriptions it
     /// handles and makes its other values trap.
-    @Test
-    void aMissingNamedFunctionFailsByDefaultAndMayBeRenamedReboundMadeUnavailableOrCancelled() {
-        var bytes = save("""
+    @ParameterizedTest
+    @EnumSource
+    void aMissingNamedFunctionFailsByDefaultAndMayBeRenamedReboundMadeUnavailableOrCancelled(Route route) {
+        var old = save(route, """
                 m: fn onHit(n: i32) { print("hit ${n}"); }
                 var f: fn(i32) = onHit;
                 var s = events.hit.subscribe(onHit);
@@ -842,16 +982,16 @@ class SchemaEvolutionTest {
                 export fn call() { f(1); }
                 """;
         var missing = new Mismatch.FunctionMissing("m.onHit", "fn(i32)", "is not in the current code", "m.f");
-        assertUnresolved(bytes, Migration.DEFAULT, current, missing.description());
+        assertUnresolved(old, Migration.DEFAULT, current, missing.description());
 
-        var renamed = restore(bytes, _ -> Resolution.rename("handle"), current);
+        var renamed = restore(old, _ -> Resolution.rename("handle"), current);
         renamed.call("m", "call");
         renamed.vm().raise("hit", 2);
-        var rebound = restore(bytes, _ -> Resolution.rebind("m", "other"), current);
+        var rebound = restore(old, _ -> Resolution.rebind("m", "other"), current);
         rebound.call("m", "call");
         rebound.vm().raise("hit", 2);
-        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
-        var cancelled = restore(bytes, _ -> Resolution.cancel(), current);
+        var unavailable = restore(old, _ -> Resolution.unavailable(), current);
+        var cancelled = restore(old, _ -> Resolution.cancel(), current);
         cancelled.vm().raise("hit", 3);
 
         assertThat(printed).containsExactly("handled 1", "handled 2", "other 1", "other 2");
@@ -859,14 +999,16 @@ class SchemaEvolutionTest {
         assertUnavailable(cancelled, "m", "call");
         for (var restored : List.of(renamed, rebound, unavailable, cancelled)) {
             assertThat(restored.report()).containsExactly(missing);
+            assertThat(restored.retired()).isEqualTo(retired(route, "m.onHit", "fn(i32)", NOT_IN_THE_CODE));
         }
     }
 
     /// B1: a named function whose type changed is missing as of another type; its values may be rebound to a
     /// function of the saved type, or made unavailable, though a function of their identity exists.
-    @Test
-    void aNamedFunctionWhoseTypeChangedIsMissingAndMayBeReboundOrMadeUnavailable() {
-        var bytes = save("m: fn scale(n: i32) -> i32 { return n * 2; }\nvar f: fn(i32) -> i32 = scale;");
+    @ParameterizedTest
+    @EnumSource
+    void aNamedFunctionWhoseTypeChangedIsMissingAndMayBeReboundOrMadeUnavailable(Route route) {
+        var old = save(route, "m: fn scale(n: i32) -> i32 { return n * 2; }\nvar f: fn(i32) -> i32 = scale;");
         var current = """
                 m: fn scale(n: f32) -> f32 { return n * 2.0; }
                 fn keep(n: i32) -> i32 { return n * 3; }
@@ -874,23 +1016,27 @@ class SchemaEvolutionTest {
                 export fn call() -> i32 { return f(2); }
                 """;
         assertUnresolved(
-                bytes,
+                old,
                 Migration.DEFAULT,
                 current,
                 "function 'm.scale' of type 'fn(i32) -> i32' has another type, held at 'm.f'");
 
-        var rebound = restore(bytes, _ -> Resolution.rebind("m", "keep"), current);
-        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
+        var rebound = restore(old, _ -> Resolution.rebind("m", "keep"), current);
+        var unavailable = restore(old, _ -> Resolution.unavailable(), current);
 
         assertThat(rebound.call("m", "call")).isEqualTo(6);
         assertUnavailable(unavailable, "m", "call");
+        for (var restored : List.of(rebound, unavailable)) {
+            assertThat(restored.retired()).isEqualTo(retired(route, "m.scale", "fn(i32) -> i32", LAYOUT_CHANGED));
+        }
     }
 
     /// B2, B6: a lambda without a match fails by default and accepts the answers of a missing function but
     /// `rename`, which only named functions accept.
-    @Test
-    void aMissingLambdaFailsByDefaultAndMayBeReboundMadeUnavailableOrCancelled() {
-        var bytes = save("""
+    @ParameterizedTest
+    @EnumSource
+    void aMissingLambdaFailsByDefaultAndMayBeReboundMadeUnavailableOrCancelled(Route route) {
+        var old = save(route, """
                 m: fn make(k: i32) -> fn(i32) { return fn(n: i32) => print("made ${n + k}"); }
                 var f = make(1);
                 var s = events.hit.subscribe(f);
@@ -903,57 +1049,67 @@ class SchemaEvolutionTest {
                 export fn call() { f(1); }
                 """;
         var missing = new Mismatch.FunctionMissing("m.make.<lambda>", "fn(i32)", "is not in the current code", "m.f");
-        assertUnresolved(bytes, Migration.DEFAULT, current, missing.description());
+        assertUnresolved(old, Migration.DEFAULT, current, missing.description());
         assertUnresolved(
-                bytes,
+                old,
                 _ -> Resolution.rename("fallback"),
                 current,
                 missing.description() + " (not accepted: rename(\"fallback\") is no answer to it)");
 
-        var rebound = restore(bytes, _ -> Resolution.rebind("m", "fallback"), current);
+        var rebound = restore(old, _ -> Resolution.rebind("m", "fallback"), current);
         rebound.call("m", "call");
         rebound.vm().raise("hit", 2);
-        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
-        var cancelled = restore(bytes, _ -> Resolution.cancel(), current);
+        var unavailable = restore(old, _ -> Resolution.unavailable(), current);
+        var cancelled = restore(old, _ -> Resolution.cancel(), current);
         cancelled.vm().raise("hit", 3);
 
         assertThat(printed).containsExactly("fallback 1", "fallback 2");
         assertUnavailable(unavailable, "m", "call");
         assertUnavailable(cancelled, "m", "call");
         assertThat(rebound.report()).containsExactly(missing);
+        for (var restored : List.of(rebound, unavailable, cancelled)) {
+            assertThat(restored.retired()).isEqualTo(retired(route, "m.make.<lambda>", "fn(i32)", NOT_IN_THE_CODE));
+        }
     }
 
     /// B2: an edited lambda is a substitution; `DEFAULT` accepts a unique one and reports it; `unavailable`
     /// answers it too, and `fail` leaves it unresolved.
-    @Test
-    void anEditedLambdaIsAUniqueSubstitutionThatMayBeMadeUnavailable() {
-        var bytes = save("m: var s = events.hit.subscribe(fn(n: i32) => print(\"old ${n}\"));");
+    @ParameterizedTest
+    @EnumSource
+    void anEditedLambdaIsAUniqueSubstitutionThatMayBeMadeUnavailable(Route route) {
+        var old = save(route, "m: var s = events.hit.subscribe(fn(n: i32) => print(\"old ${n}\"));");
         var current = """
                 m: var s = events.hit.subscribe(fn(n: i32) => print("new ${n}"));
                 var f: fn(f32) = fn(n: f32) => print("f ${n}");
                 """;
         var substitution = new Mismatch.LambdaSubstituted(
                 "m.<module initialiser>.<lambda>#1", "m.<module initialiser>.<lambda>#1", true);
-        assertUnresolved(bytes, _ -> Resolution.fail(), current, substitution.description());
+        assertUnresolved(old, _ -> Resolution.fail(), current, substitution.description());
 
-        var accepted = restore(bytes, Migration.DEFAULT, current);
+        var accepted = restore(old, Migration.DEFAULT, current);
         accepted.vm().raise("hit", 1);
-        var unavailable = restore(bytes, _ -> Resolution.unavailable(), current);
+        var unavailable = restore(old, _ -> Resolution.unavailable(), current);
 
         assertThat(printed).containsExactly("new 1");
         assertThat(accepted.report()).containsExactly(substitution);
         assertThat(unavailable.report()).containsExactly(substitution);
+        // A value of the old lambda that Java holds traps: its slot binds by exact identity (amendment 66).
+        for (var restored : List.of(accepted, unavailable)) {
+            assertThat(restored.retired())
+                    .isEqualTo(retired(route, "m.<module initialiser>.<lambda>", "fn(i32)", NOT_IN_THE_CODE));
+        }
     }
 
     /// Declared handlers are registered from the code: an added one runs, a removed one is gone, an edited one
     /// runs its new body; nothing is asked.
-    @Test
-    void declaredHandlersAreRegisteredFromTheCode() {
-        var bytes = save("""
+    @ParameterizedTest
+    @EnumSource
+    void declaredHandlersAreRegisteredFromTheCode(Route route) {
+        var old = save(route, """
                 m: on hit(n: i32) { print("removed ${n}"); }
                 on hit(n: i32) { print("old ${n}"); }
                 """);
-        var restored = restore(bytes, Migration.DEFAULT, """
+        var restored = restore(old, Migration.DEFAULT, """
                 m: on hit(n: i32) { print("edited ${n}"); }
                 on hit(n: i32) { print("added ${n}"); }
                 """);
@@ -1183,6 +1339,118 @@ class SchemaEvolutionTest {
                 "host array 'stats': the current element type has no column 'value'");
     }
 
+    // A failure after the switch.
+
+    /// The initialisers of the variables a resolution reset run in a reload's phase 3, after the switch: until
+    /// rollback exists, one that traps leaves the VM unusable (plan interim rule), every kind of handle
+    /// included, whereas a mismatch left unresolved fails before anything changes.
+    @Test
+    void aResetVariableWhoseInitialiserTrapsLeavesTheVmUnusableUntilRollbackExists() {
+        var vm = ENGINE.newVm(_ -> {});
+        var gold = vm.defineVariable("gold", ScriptType.I32, 3);
+        vm.loadAll(sources("m: var x = 1;\nvar hp = 5;\nexport fn get() -> i32 { return x; }"));
+        var get = vm.function("m", "get", IntSupplier.class);
+        var random = vm.random();
+
+        assertThatThrownBy(() -> vm.reload(
+                        sources("m: var x = 1;\nvar hp = f32(1 / (x - 1));\nexport fn get() -> i32 { return x; }"),
+                        _ -> Resolution.reset()))
+                .isInstanceOf(ScriptTrap.class);
+
+        List<Runnable> uses = List.of(
+                () -> vm.call("m", "get"),
+                () -> vm.evaluate("1"),
+                vm::save,
+                () -> vm.reload(sources("m: var x = 1;")),
+                () -> assertThat(get.getAsInt()).isEqualTo(1),
+                gold::getInt,
+                () -> random.seed(3));
+        for (var use : uses) {
+            assertThatThrownBy(use::run)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("this VM's reload failed; create a new VM");
+        }
+    }
+
+    // Answers that would break type safety.
+
+    /// No answer of the migration makes a value of one type enter a holder of another: a converter's result of
+    /// the wrong type, a rename or rebind to a variable, field or function of another type, and an answer the
+    /// mismatch does not accept all leave the mismatch unresolved, on both routes.
+    @ParameterizedTest
+    @EnumSource
+    void answersThatWouldChangeAValuesTypeAreRefused(Route route) {
+        var variables = save(route, "m: var hp = 5;");
+        assertUnresolved(
+                variables,
+                _ -> Resolution.convert(_ -> "five"),
+                "m: var hp = 0.5;",
+                "the value at 'm.hp' was rejected: the converter returned a value that is not a f32"
+                        + " (not accepted: convert(…) is no answer to it)");
+        assertUnresolved(
+                variables,
+                _ -> Resolution.rename("name"),
+                "m: var name = \"\";",
+                "module 'm': variable 'hp' was of type 'i32' and is now of type 'string'"
+                        + " (not accepted: rename(\"name\") is no answer to it)");
+        var fields = save(route, "m: struct P { x: i32 }\nvar p = P { x: 2 };");
+        assertUnresolved(
+                fields,
+                _ -> Resolution.rename("y"),
+                "m: struct P { y: string }\nvar p = P { y: \"\" };",
+                "field 'm.P.x' was of type 'i32' and is now of type 'string'"
+                        + " (not accepted: rename(\"y\") is no answer to it)");
+        assertUnresolved(
+                fields,
+                _ -> Resolution.rename("m.Q"),
+                "m: struct Q { x: f32 }\nvar p = Q { x: 0.0 };",
+                "field 'm.P.x' was of type 'i32' and is now of type 'f32'"
+                        + " (not accepted: rename(\"m.Q\") is no answer to it)");
+        var functions = save(route, "m: fn f(n: i32) -> i32 { return n; }\nvar g: fn(i32) -> i32 = f;");
+        var current = "m: fn h(n: f32) -> f32 { return n; }\nvar g: fn(i32) -> i32 = fn(n: i32) => n;";
+        assertUnresolved(
+                functions,
+                _ -> Resolution.rename("h"),
+                current,
+                "function 'm.f' of type 'fn(i32) -> i32' is not in the current code, held at 'm.g'"
+                        + " (not accepted: rename(\"h\") names a function of another type)");
+        assertUnresolved(
+                functions,
+                _ -> Resolution.rebind("m", "h"),
+                current,
+                "function 'm.f' of type 'fn(i32) -> i32' is not in the current code, held at 'm.g'"
+                        + " (not accepted: rebind(\"m\", \"h\") names a function of another type)");
+        assertUnresolved(
+                functions,
+                _ -> Resolution.accept(),
+                current,
+                "function 'm.f' of type 'fn(i32) -> i32' is not in the current code, held at 'm.g'"
+                        + " (not accepted: accept() is no answer to it)");
+    }
+
+    /// A lambda whose captured struct changed its layout binds to the current lambda of the same fingerprint,
+    /// its captured value converted to the new layout, which the new code reads.
+    @ParameterizedTest
+    @EnumSource
+    void aLambdaCapturingAStructWhoseLayoutChangedReadsTheConvertedCapture(Route route) {
+        var old = save(route, """
+                m: struct Damage { amount: i32 }
+                fn make(d: Damage) -> fn() -> i32 { return fn() => d.amount; }
+                var f = make(Damage { amount: 4 });
+                """);
+
+        var restored = restore(old, Migration.DEFAULT, """
+                m: struct Damage { kind: string = "fire", amount: i32 }
+                fn make(d: Damage) -> fn() -> i32 { return fn() => d.amount; }
+                var f = make(Damage { amount: 0 });
+                export fn call() -> i32 { return f(); }
+                """);
+
+        assertThat(restored.call("m", "call")).isEqualTo(4);
+        assertThat(restored.report()).isEmpty();
+        assertThat(restored.retired()).isEqualTo(retired(route, "m.make.<lambda>", "fn() -> i32", LAYOUT_CHANGED));
+    }
+
     // Every unresolved mismatch at once.
 
     @Test
@@ -1225,12 +1493,72 @@ class SchemaEvolutionTest {
                 "'m.S' has no variant 'B' in the current code",
                 "no codec named 'item' for the value at 'm.it'");
     }
+    /// The mismatches a reload can meet, each left unresolved, are reported together in the matcher's order, by
+    /// a reload as by a restore.
+    @ParameterizedTest
+    @EnumSource
+    void everyUnresolvedMismatchAReloadCanMeetIsReportedTogether(Route route) {
+        var old = save(route, "a: var x = 1;", """
+                m:
+                struct P { x: i32, y: i32 }
+                enum S { A, B }
+                fn f(n: i32) -> i32 { return n; }
+                var hp = 5;
+                var p = P { x: 1, y: 2 };
+                var s = S.B;
+                var t = 1;
+                var g: fn(i32) -> i32 = f;
+                var h = fn() => print("old");
+                """);
+        var current = """
+                m:
+                struct P { x: i32 }
+                enum S { A }
+                var p = P { x: 0 };
+                var s = S.A;
+                var t = "";
+                var g: fn(i32) -> i32 = fn(n: i32) => n;
+                var h = fn() => print("new");
+                """;
 
-    /// A VM restored, and the report of the restore.
+        assertUnresolved(
+                old,
+                _ -> Resolution.fail(),
+                modules("a: var x = 1;", current),
+                "module 'm': variable 'hp' of type 'i32' is not in the current code",
+                "module 'm': variable 't' was of type 'i32' and is now of type 'string'",
+                "'m.P' has no field 'y' in the current code",
+                "'m.S' has no variant 'B' in the current code",
+                "function 'm.f' of type 'fn(i32) -> i32' is not in the current code, held at 'm.g'",
+                "lambda 'm.<module initialiser>.<lambda>#1' is bound to the edited lambda"
+                        + " 'm.<module initialiser>.<lambda>#2'");
+    }
+
+    /// How the state of an old version of the code meets the current code.
+    enum Route {
+        /// The old code's VM is saved, and its save restored into a new VM with the current code.
+        RESTORE,
+        /// The current code is reloaded into the old code's live VM.
+        RELOAD
+    }
+
+    /// The old version of a row's code, and how its state meets the current code.
+    ///
+    /// @param route how the state meets the current code
+    /// @param modules the old modules, `name: text` each
+    private record Old(Route route, List<String> modules) {
+
+        String[] sources() {
+            return modules.toArray(String[]::new);
+        }
+    }
+
+    /// A VM restored or reloaded, and the report of the restore or reload.
     ///
     /// @param vm the VM
     /// @param report the mismatches resolved otherwise than by `fail`
-    private record Restored(Vm vm, List<Mismatch> report) {
+    /// @param retired the report's entries of the slots a reload retired, which may be held by Java
+    private record Restored(Vm vm, List<Mismatch> report, List<Mismatch> retired) {
 
         @Nullable
         Object call(String module, String function) {

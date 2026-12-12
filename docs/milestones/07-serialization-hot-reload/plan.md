@@ -111,7 +111,7 @@ The 17 records of `Mismatch`, with the description each returns (the `%s` are th
 | `FieldAdded(String type, String field, String fieldType)` | `'%s' has a new field '%s' of type '%s' without a default` |
 | `FieldTypeChanged(String type, String field, String savedType, String currentType)` | `field '%s.%s' was of type '%s' and is now of type '%s'` |
 | `VariantMissing(String type, String variant)` | `'%s' has no variant '%s' in the current code` |
-| `FunctionMissing(String function, String functionType, String reason, String path)` | `function '%s' of type '%s' %s, held at '%s'` (`is not in the current code`, `has another type`, `captures differ`, `was retired by a reload: its layout changed`) |
+| `FunctionMissing(String function, String functionType, String reason, String path)` | `function '%s' of type '%s' %s, held at '%s'` (`is not in the current code`, `has another type`, `captures differ`; in a reload's report, path `<held by Java>`: `was retired by a reload: its layout changed`, `was retired by a reload: it is not in the current code`) |
 | `LambdaSubstituted(String saved, String current, boolean unique)` | `lambda '%s' is bound to the edited lambda '%s'` (+ ` (ambiguous)` when not unique) |
 | `EventMissing(String path, String reason)` | `event '%s' %s` (`is not declared`, `has other parameter types`) |
 | `CodecMissing(String codec, String path)` | `no codec named '%s' for the value at '%s'` |
@@ -235,9 +235,11 @@ Each refinement is decided in the step named; step 13 carries them into the chap
 2. **`function unavailable` keeps its description** (design 15 wanted the function and the reason in it; recorded in
    design 20.2). A trap's description is its kind's fixed text (`ScriptTrap`, `TrapKind`) and scripts pin it; adding
    detail is a public change to `ScriptTrap` no host asked for. The trap still names its module. So that a host can
-   learn why a later call traps, the reload's success report lists every slot retired by a layout change as a
-   `FunctionMissing` with reason `was retired by a reload: its layout changed` and path `<held by Java>`; it is
-   reported, not asked, since no other outcome exists (step 8).
+   learn why a later call traps, the reload's success report lists every slot of a named function or lambda it
+   retired as a `FunctionMissing` with path `<held by Java>` and reason `was retired by a reload: its layout
+   changed`, or `was retired by a reload: it is not in the current code` when the new code has no function of its
+   identity (a lambda whose body changed included; amendment 76); it is reported, not asked, since no other
+   outcome exists (step 8).
 3. **Packages and the boundary** (S6 of the plan review). Format, writer, decoder, sinks:
    `be.imgn.script.internal.save`; matcher, plans, binding: `be.imgn.script.internal.save.evolution`; restore and reload
    installation: `be.imgn.script.internal.runtime` (`StateRestorer`, `ReloadInstaller`, `ReloadSwitch`, `ReloadJournal`,
@@ -825,9 +827,10 @@ additions in the second commit.
 **Done when** the core success cases pass, every row a reload can meet gives the same outcome through restore and
 reload, and identity mode never leaves the VM.
 
-**As built** (amendments 63 to 75): the first commit stops at the cut point; `SchemaEvolutionTest` through
-`installReload` and the cases amendment 74 lists remain. Java-only-held slots bind by exact identity (66), retire in
-phase 2 (67), and `checkAfterReload` checks call-site targets but only slot identities (70).
+**As built** (amendments 63 to 81): the first commit stops at the cut point; the second adds `SchemaEvolutionTest`
+through `installReload` (78) and the cases amendment 74 lists (79). Java-only-held slots bind by exact identity (66),
+retire in phase 2 (67) and are all reported (76); `checkAfterReload` checks call-site targets, and slot identities and
+what each slot calls (77).
 
 ### Step 9 — Reload of global definitions and unloading (about 2,400 lines)
 
@@ -1803,3 +1806,76 @@ amendment carried into the documents; the build time against the budget, reporte
     `replacedModuleFunction` cannot be restored; the reload core makes neither trivial.
 75. **Times.** Full build 94 s (8,253 tests, 3 skipped as before, and 13 example tests), within the 100 s budget; in
     it `HotReloadTest` (21 cases) 0.46 s and `IdentityModeTest` 0.03 s; alone, `HotReloadTest` about 1.0 s.
+76. **The report lists every retired slot of a named function or lambda** (refinement 2 and design 11.2 updated;
+    second commit of the step). Besides those retired because their function changed its layout, the report lists,
+    with reason `was retired by a reload: it is not in the current code` and path `<held by Java>`, each old slot
+    whose identity the new code lacks: a lambda whose body changed (amendment 66), and a named function removed,
+    renamed or rebound by the migration, whose Java-held values trap just the same. Declared handlers' slots, which
+    no value denotes, are not listed. Two bugs of the first commit's entries were reproduced first and fixed: they
+    named the function without its module (`scale`, against the matcher's `m.scale`) and its type with unqualified
+    names (`fn(Damage) -> i32`, against `fn(m.Damage) -> i32`);
+    `HotReloadTest.functionValuesTakingAStructWhoseLayoutChangedRunTheNewCode` and the reload route of
+    `SchemaEvolutionTest.aNamedFunctionWhoseTypeChangedIsMissingAndMayBeReboundOrMadeUnavailable` failed. The rule
+    `HotReloadTest.aSubstitutedLambdaWhoseCapturesSwappedBindsThemByName` pinned (the substitution alone) changed on
+    purpose: it now pins the substitution and the retired old slot.
+77. **Slots name what they call** (supersedes amendment 70's limit). `FunctionSlot` keeps its **callee** beside its
+    target (runtime only, for the checks of tests): the module method or script call site the target calls with the
+    function value dropped, or the target itself. `internal.runtime.SlotTarget` builds both from the callee, so they
+    always agree; `ModuleLinks.targetOf` and `tableTarget` return one, and `FunctionSlot.link(target, callee)` and
+    `rebind(identity, target, callee)` take both. `VmInvariants.slotsOf(vm)` records the slots of every
+    installation before a reload, those Java may still hold, and `checkAfterReload(vm, slots)` checks each live slot
+    among them, the current installations' and those of the values the roots reach: its identity is in its
+    module's current schema, and it calls a method of the current module class (revealed with that class's
+    lookup, which cracks no other class's handle) or a script call site of the current installation. Old call sites
+    are adopted or trapped, so a slot through one is sound. The one-argument `checkAfterReload(vm)` checks no slot
+    from before (phase-1 failures, whose VM is unchanged).
+78. **`SchemaEvolutionTest` runs each row a reload can meet on two routes** (`Route.RESTORE`, `Route.RELOAD`;
+    parameterised rows): the old modules are loaded into a live VM and the current ones reloaded under the same
+    migration, with the same default outcome and resolutions as a restore. After each successful reload:
+    `checkAfterReload(vm, slots)`, then save, restore with the same code under a fail-everything migration (no
+    mismatch), save again with equal bytes. An unresolved mismatch fails in phase 1, so the reload route asserts the
+    VM **unchanged and usable** (save bytes equal, `checkAfterReload`, `evaluate`), as design 11.5 says of phase 1;
+    a VM is unusable only after a failure in phase 2 or 3, which
+    `aResetVariableWhoseInitialiserTrapsLeavesTheVmUnusableUntilRollbackExists` pins (a reset variable's
+    initialiser traps in phase 3; every kind of handle then refuses) and step 10 replaces with a rollback test, as
+    it does `aFailedReloadLeavesTheVmUnusableUntilRollbackExists`. New rows on both routes: an added module,
+    every unresolved mismatch a reload can meet at once, answers that would change a value's type (a converter's
+    wrong result, renames to a variable or field of another type, a type renamed to one whose field changed type,
+    `rename`, `rebind` and `accept` of a missing function to one of another type: all unresolved), and a lambda
+    whose captured struct changed layout (its capture converted). Restore only, since a reload keeps the engine,
+    passes Java objects by identity and only replaces and adds modules: host variables (saved and binding), a gone
+    Java class (`aValueOfAGoneTypeIsNeverConverted`), modules missing or renamed, events, codecs, enum constants and
+    host arrays. The publication row comes in step 9.
+79. **The cases amendment 74 left**, in `HotReloadTest`: the bridged `f$host` host call site (the test engine maps
+    `CallbackFixtures.Spot` to `vec3`, so `fn(vec3, i32) -> vec3` is bridged: kept and retargeted when its signature
+    is unchanged, trapping when it changed); a Java-held frozen copy of a lambda capturing a subscription handle, of
+    a kept module and of a replaced module whose lambda is unchanged, cancelling after the reload a subscription
+    whose handler is a function of a module outside the batch; function values taking a struct whose layout
+    changed, of a named function and a lambda, held by the state (rebuilt, run the new layout, old slots retired
+    and reported; Java cannot hold such a value, its host interface being unable to name a module struct); an
+    importer outside the batch holding a replaced function as a value in its linkage (the slot kept, running the
+    new code); and a Java-held lambda whose body changed (amendment 76).
+80. **Deliberate breaks and attacks** (second commit of step 8), each break run once on `HotReloadTest`,
+    `SchemaEvolutionTest` and `IdentityModeTest`, then undone. Cells kept despite a changed layout fingerprint: the
+    reload route of five `SchemaEvolutionTest` rows (a variable or field whose type changed, a reset variable, a
+    widened string, a throwing converter). Host call sites not retargeted: 16 `HotReloadTest` cases, the `f$host`
+    one among them, and the reload route of the added-module row. Slots of a gone or changed function kept, not
+    retired: 9 `HotReloadTest` cases and the reload route of 8 rows, most through `checkAfterReload`'s slot check
+    (`calls MethodHandle(...), no method of its module's current class`, `has no function in its module`). Kept
+    slots not rebound: `checkAfterReload` itself, in three `HotReloadTest` cases. Slots retired for a gone function
+    left out of the report: 2 `HotReloadTest` cases and the reload route of 5 rows. Slots kept by name and type
+    alone, the layout ignored: `javaHeldFunctionsRunTheNewCodeOrTrapWhenTheirLayoutChanged` only; a slot taking a
+    struct whose layout changed is still retired by the target's type check, and a lambda's captures by their own
+    layout check. Writable host variables not written in phase 2: nothing fails, and nothing can, so design 11.4 is
+    corrected: a host variable of a script-value type holds scalars and strings, no counted object, so the round
+    trip's values equal its current ones; `writableHostVariablesKeepWhatTheScriptWroteAcrossAReload` pins the
+    values (a computed string, a record-mapped struct) across a reload. Attacks on type safety, all refused as
+    unresolved mismatches with the restore's messages: a converter returning another type, a rename to a variable or
+    field of another type, a type renamed to one whose field changed type, and `rename`, `rebind` or `accept` of a
+    missing function to one of another type. Function values whose parameter struct changed layout are rebuilt to
+    the new code or retired; a lambda capturing such a struct reads the converted capture; swapped captures bind by
+    name; no slot kept by a reload calls a replaced class (`checkAfterReload`).
+81. **Times** (second commit of step 8). Full build 93 s (8,292 tests, 3 skipped as before, and 13 example tests;
+    one run under load took 101 s), within the 100 s budget. Test classes run concurrently, so their times overlap:
+    in the build `SchemaEvolutionTest` (71 cases, each reload-capable row on two routes) 2.5 s against 1.3 s, and
+    `HotReloadTest` (27 cases) 1.0 s against 0.5 s; `IdentityModeTest` 0.04 s.

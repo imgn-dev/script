@@ -81,7 +81,7 @@ final class FunctionConstants {
             if (slot == null) {
                 continue;
             }
-            slot.link(links.targetOf(request));
+            links.targetOf(request).link(slot);
         }
     }
 

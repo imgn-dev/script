@@ -272,8 +272,13 @@ public sealed interface Mismatch {
     }
 
     /// A saved function value cannot be bound to the current code: its function `is not in the current code`,
-    /// `has another type`, its lambda's `captures differ`, or it `was retired by a reload: its layout changed`.
-    /// Accepts `rename`, `rebind`, `unavailable` and `cancel`.
+    /// `has another type`, or its lambda's `captures differ`. Accepts `rename`, `rebind`, `unavailable` and
+    /// `cancel`.
+    ///
+    /// The report of a reload also lists, with the path `<held by Java>`, each slot of a named function or
+    /// lambda the reload retired, whose values Java may hold and which then trap with `function unavailable`:
+    /// its function `was retired by a reload: its layout changed`, or `was retired by a reload: it is not in
+    /// the current code` (a lambda whose body changed included). No migration is asked about these.
     ///
     /// @param function the function, as a stack frame names it
     /// @param functionType its type

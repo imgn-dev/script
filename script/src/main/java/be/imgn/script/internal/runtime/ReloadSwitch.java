@@ -29,8 +29,8 @@ final class ReloadSwitch {
     }
 
     /// Makes `slot`, a slot the reload keeps, the slot of `identity`, whose calls invoke `target` (S8).
-    void rebind(FunctionSlot slot, FunctionIdentity identity, MethodHandle target) {
-        slot.rebind(identity, target);
+    void rebind(FunctionSlot slot, FunctionIdentity identity, SlotTarget target) {
+        target.rebind(slot, identity);
     }
 
     /// Retires `slot`, of the module `moduleName`, keeping `chain`, the description of its function, for later

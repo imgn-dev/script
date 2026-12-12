@@ -112,18 +112,18 @@ final class ModuleLinks {
     /// Returns the target of the slot of `request`, the module's own function or lambda constant: a function's
     /// method with the `FunctionValue` parameter dropped, through its script call site if it is exported, so
     /// that M7 retargets one place; or a lambda's method as it is.
-    MethodHandle targetOf(LinkageRequest request) {
+    SlotTarget targetOf(LinkageRequest request) {
         return switch (request) {
-            case LinkageRequest.FunctionConstant function -> {
-                var target = function.exported()
-                        ? callSite(function.methodName(), function.descriptor()).dynamicInvoker()
-                        : method(function.methodName(), function.descriptor());
-                yield MethodHandles.dropArguments(target, 0, FunctionValue.class);
-            }
-            case LinkageRequest.LambdaConstant lambda -> method(lambda.methodName(), lambda.descriptor());
+            case LinkageRequest.FunctionConstant function ->
+                function.exported()
+                        ? SlotTarget.through(callSite(function.methodName(), function.descriptor()))
+                        : SlotTarget.ignoringValue(method(function.methodName(), function.descriptor()));
+            case LinkageRequest.LambdaConstant lambda ->
+                SlotTarget.direct(method(lambda.methodName(), lambda.descriptor()));
             case LinkageRequest.DeclaredHandler handler ->
-                MethodHandles.dropArguments(method(handler.methodName(), handler.descriptor()), 0, FunctionValue.class);
-            case LinkageRequest.FunctionSlotEntry slot -> method(slot.methodName(), slot.descriptor());
+                SlotTarget.ignoringValue(method(handler.methodName(), handler.descriptor()));
+            case LinkageRequest.FunctionSlotEntry slot ->
+                SlotTarget.direct(method(slot.methodName(), slot.descriptor()));
             default -> throw new IllegalArgumentException("not the request of a function slot: " + request);
         };
     }
@@ -139,7 +139,7 @@ final class ModuleLinks {
         var identity = slot.identity();
         var target = tableTarget(identity, schema);
         if (target != null) {
-            slot.link(target);
+            target.link(slot);
             return;
         }
         throw new IllegalStateException(
@@ -177,25 +177,24 @@ final class ModuleLinks {
         callSites.put(methodName, callSite);
     }
 
-    /// Returns the method handle the function `identity` of the module, which `schema`, its state schema,
-    /// describes, is called through by a slot of it: a named function's method with the `FunctionValue`
-    /// parameter dropped, through its script call site if it is exported; or a lambda's value method as it is;
-    /// `null` if the schema has no such function with a value form.
+    /// Returns the target a slot of the function `identity` of the module, which `schema`, its state schema,
+    /// describes, calls it through: a named function's method with the `FunctionValue` parameter dropped,
+    /// through its script call site if it is exported; or a lambda's value method as it is; `null` if the
+    /// schema has no such function with a value form.
     @Nullable
-    MethodHandle tableTarget(FunctionIdentity identity, ModuleStateSchema schema) {
+    SlotTarget tableTarget(FunctionIdentity identity, ModuleStateSchema schema) {
         for (var function : schema.functions()) {
             if (function.identity().equals(identity)) {
                 var method = function.method();
-                var target = function.exported()
-                        ? callSite(method.name(), method.descriptor()).dynamicInvoker()
-                        : method(method.name(), method.descriptor());
-                return MethodHandles.dropArguments(target, 0, FunctionValue.class);
+                return function.exported()
+                        ? SlotTarget.through(callSite(method.name(), method.descriptor()))
+                        : SlotTarget.ignoringValue(method(method.name(), method.descriptor()));
             }
         }
         for (var lambda : schema.lambdas()) {
             var method = lambda.valueMethod();
             if (lambda.identity().equals(identity) && method != null) {
-                return method(method.name(), method.descriptor());
+                return SlotTarget.direct(method(method.name(), method.descriptor()));
             }
         }
         return null;
@@ -213,7 +212,7 @@ final class ModuleLinks {
         var value = values.get(identity);
         if (value == null) {
             value = ownValue(identity);
-            value.slot().link(targetOf(request));
+            targetOf(request).link(value.slot());
         }
         return value;
     }

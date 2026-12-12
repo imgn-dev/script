@@ -33,6 +33,12 @@ public final class FunctionSlot {
     /// defined.
     private @Nullable MethodHandle target;
 
+    /// What the target calls, for the checks of tests, which see through the target's wrapper which module
+    /// class a slot runs after a reload: the target itself, or the module's method or script call site whose
+    /// invoker it calls with the function value dropped; `null` until the slot is linked, and once it is
+    /// retired.
+    private @Nullable Object callee;
+
     /// Where the value given this poison slot was popped; `null` for a slot that is not a poison slot.
     private final @Nullable Throwable poppedAt;
 
@@ -70,6 +76,7 @@ public final class FunctionSlot {
         this.identity = identity;
         this.layout = layout;
         this.target = target;
+        this.callee = target;
         this.poppedAt = poppedAt;
     }
 
@@ -86,11 +93,21 @@ public final class FunctionSlot {
     /// @throws IllegalStateException if the slot is linked already
     /// @throws IllegalArgumentException if `target`'s first parameter is not a [FunctionValue]
     public void link(MethodHandle target) {
+        link(target, target);
+    }
+
+    /// Links an [unlinked][#unlinked] slot to its target, which calls `callee`: a method handle or a script
+    /// call site of the slot's module (see [#callee()]). For the runtime.
+    ///
+    /// @throws IllegalStateException if the slot is linked already
+    /// @throws IllegalArgumentException if `target`'s first parameter is not a [FunctionValue]
+    public void link(MethodHandle target, Object callee) {
         if (this.target != null) {
             throw new IllegalStateException("the slot is linked already: ".concat(displayText()));
         }
         requireTakesValueFirst(target);
         this.target = target;
+        this.callee = callee;
     }
 
     private static void requireTakesValueFirst(MethodHandle target) {
@@ -198,16 +215,17 @@ public final class FunctionSlot {
     /// @throws IllegalStateException if the slot is not linked
     public void retire(String moduleName) {
         target = createUnavailableTarget(target().type(), moduleName);
+        callee = null;
         retired = true;
     }
 
     /// Makes this slot, which a reload keeps, the slot of the function `newIdentity`, whose calls invoke
-    /// `newTarget` (milestone 7 design 11.2, S8): its values, those Java holds included, run the new code. For the
-    /// runtime.
+    /// `newTarget`, which calls `newCallee` (milestone 7 design 11.2, S8): its values, those Java holds
+    /// included, run the new code. For the runtime.
     ///
     /// @throws IllegalStateException if the slot is not linked or is retired
     /// @throws IllegalArgumentException if `newTarget` is not of the type of the slot's target
-    public void rebind(FunctionIdentity newIdentity, MethodHandle newTarget) {
+    public void rebind(FunctionIdentity newIdentity, MethodHandle newTarget, Object newCallee) {
         if (retired) {
             throw new IllegalStateException("a retired slot cannot be rebound: ".concat(displayText()));
         }
@@ -217,6 +235,7 @@ public final class FunctionSlot {
         }
         identity = newIdentity;
         target = newTarget;
+        callee = newCallee;
     }
 
     /// Links an [unlinked][#unlinked] slot as a retired one (milestone 7 design B5): a restored unavailable value's,
@@ -230,6 +249,13 @@ public final class FunctionSlot {
         }
         target = createUnavailableTarget(type, moduleName);
         retired = true;
+    }
+
+    /// Returns what the slot's target calls, for the checks of tests: the target itself, or the method handle
+    /// or script call site of the slot's module that the target calls with the function value dropped; `null`
+    /// if the slot is not linked or is retired.
+    public @Nullable Object callee() {
+        return callee;
     }
 
     /// Returns whether the slot is linked to a target. For the runtime.

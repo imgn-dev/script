@@ -11,6 +11,7 @@ import be.imgn.script.internal.save.IdentityTable;
 import be.imgn.script.internal.save.SavedFunction;
 import be.imgn.script.internal.save.evolution.DetachedState;
 import be.imgn.script.internal.save.evolution.StateMatcher;
+import be.imgn.script.internal.semantics.CompilingModule;
 import be.imgn.script.internal.vm.BatchModule;
 import be.imgn.script.internal.vm.DefinitionFingerprint;
 import be.imgn.script.internal.vm.ModuleInterface;
@@ -54,6 +55,8 @@ final class ReloadInstaller {
 
     private static final String RETIRED_BY_LAYOUT = "was retired by a reload: its layout changed";
 
+    private static final String RETIRED_AS_GONE = "was retired by a reload: it is not in the current code";
+
     /// Where the report says a retired slot's values may be: the reload cannot tell whether Java holds one.
     private static final String HELD_BY_JAVA = "<held by Java>";
 
@@ -69,8 +72,9 @@ final class ReloadInstaller {
         this.migration = migration;
     }
 
-    /// Reloads the batch and returns the mismatches resolved otherwise than by `fail`, then the slots retired
-    /// because their function's layout changed (plan refinement 2).
+    /// Reloads the batch and returns the mismatches resolved otherwise than by `fail`, then the slots of named
+    /// functions and lambdas retired because their function changed its layout or is no longer in the code (plan
+    /// refinement 2, amendment 66).
     List<Mismatch> reload() {
         var prepared = prepare();
         var completed = false;
@@ -89,7 +93,7 @@ final class ReloadInstaller {
             }
         }
         var report = new ArrayList<>(prepared.state().report());
-        report.addAll(prepared.retiredByLayout());
+        report.addAll(prepared.retired());
         return report;
     }
 
@@ -402,7 +406,9 @@ final class ReloadInstaller {
 
     /// Decides the fate of each slot of `old` (11.2): one whose identity names, in `unit`, a function with the
     /// same deep fingerprint, type and capture layout is kept, retargeted to it; any other, and every declared
-    /// handler's, is retired, and one whose function changed its layout is reported (plan refinement 2).
+    /// handler's, is retired. A retired slot of a named function or lambda is reported, since Java may hold its
+    /// values (plan refinement 2): its function changed its layout, or is not in the new code, as a lambda whose
+    /// body changed is not (amendment 66).
     private static void decideSlots(InstalledModule old, RestoredModule unit, Keeping keeping) {
         var oldSchema = old.schema();
         var schema = unit.module().schema();
@@ -416,13 +422,13 @@ final class ReloadInstaller {
             var target = current == null || !sameLayout(function, current)
                     ? null
                     : links.tableTarget(current.identity(), schema);
-            decide(value.slot(), target, current != null && target == null, oldSchema, keeping);
+            decide(value.slot(), target, retirement(current != null), oldSchema, keeping);
         }
         decideLambdaSlots(old, unit, keeping);
         for (var handler : oldSchema.handlers()) {
             var value = old.links().existingValue(handler.identity());
             if (value != null) {
-                decide(value.slot(), null, false, oldSchema, keeping);
+                decide(value.slot(), null, null, oldSchema, keeping);
             }
         }
     }
@@ -441,14 +447,22 @@ final class ReloadInstaller {
             var target = current == null || !sameLayout(lambda, current)
                     ? null
                     : links.tableTarget(current.identity(), schema);
-            decide(slot, target, current != null && target == null, oldSchema, keeping);
+            decide(slot, target, retirement(current != null), oldSchema, keeping);
         }
     }
 
+    /// Returns the reason the report gives for a retired slot of a named function or lambda whose identity the new
+    /// code has, `inTheCode`, or not.
+    private static String retirement(boolean inTheCode) {
+        return inTheCode ? RETIRED_BY_LAYOUT : RETIRED_AS_GONE;
+    }
+
+    /// Keeps `slot`, retargeted to `target`, if `target` is of its type; retires it otherwise, and reports it with
+    /// `retirement` as the reason, unless that is `null`.
     private static void decide(
             FunctionSlot slot,
-            @Nullable MethodHandle target,
-            boolean layoutChanged,
+            @Nullable SlotTarget target,
+            @Nullable String retirement,
             ModuleStateSchema oldSchema,
             Keeping keeping) {
         if (!slot.isLinked() || slot.isRetired()) {
@@ -460,11 +474,14 @@ final class ReloadInstaller {
         }
         var chain = SavedFunction.chainIn(oldSchema, slot.identity());
         keeping.retiredSlots().put(slot, chain);
-        if (layoutChanged && chain != null) {
+        if (retirement != null && chain != null) {
             var function = chain.getFirst();
-            keeping.retiredByLayout()
+            keeping.retired()
                     .add(new Mismatch.FunctionMissing(
-                            slot.displayText(), function.type().displayName(), RETIRED_BY_LAYOUT, HELD_BY_JAVA));
+                            slot.identity().module() + "." + slot.displayText(),
+                            CompilingModule.nameOutsideEveryModule(function.type()),
+                            retirement,
+                            HELD_BY_JAVA));
         }
     }
 
@@ -632,15 +649,15 @@ final class ReloadInstaller {
     /// @param retiredSites each call site retired, with the module its trap names
     /// @param keptSlots the new target of each slot kept
     /// @param retiredSlots each slot retired, with the description of its function, if the old schema has one
-    /// @param retiredByLayout the report's entries of the slots retired because their function's layout changed
+    /// @param retired the report's entries of the slots of named functions and lambdas retired
     private record Keeping(
             Map<MutableCallSite, ModuleStateSchema.MethodRef> scriptSites,
             Map<MutableCallSite, MethodHandle> siteTargets,
             Map<MutableCallSite, MethodHandle> hostSites,
             Map<MutableCallSite, String> retiredSites,
-            Map<FunctionSlot, MethodHandle> keptSlots,
+            Map<FunctionSlot, SlotTarget> keptSlots,
             Map<FunctionSlot, @Nullable List<SavedFunction>> retiredSlots,
-            List<Mismatch> retiredByLayout) {
+            List<Mismatch> retired) {
 
         Keeping() {
             this(
@@ -672,8 +689,8 @@ final class ReloadInstaller {
             Keeping keeping,
             long lastInstallation) {
 
-        List<Mismatch> retiredByLayout() {
-            return keeping.retiredByLayout();
+        List<Mismatch> retired() {
+            return keeping.retired();
         }
     }
 }

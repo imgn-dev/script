@@ -830,8 +830,8 @@ public final class Vm {
     /// ([Engine#compileReload(List, VmDefinitions)]), then installs them ([#installReload(List, Migration)]).
     ///
     /// @param sources the sources of the modules to replace and add
-    /// @return every mismatch resolved otherwise than by `fail`, then every function value retired because its
-    ///     function's layout changed
+    /// @return every mismatch resolved otherwise than by `fail`, then every function slot retired because its
+    ///     function's layout changed or it is not in the new code ([Mismatch.FunctionMissing])
     /// @throws NullPointerException if `sources` or one of its elements is `null`
     /// @throws IllegalArgumentException as [Engine#compileReload(List, VmDefinitions)] does
     /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
@@ -851,8 +851,8 @@ public final class Vm {
     ///
     /// @param sources the sources of the modules to replace and add
     /// @param migration how to resolve each mismatch
-    /// @return every mismatch resolved otherwise than by `fail`, then every function value retired because its
-    ///     function's layout changed
+    /// @return every mismatch resolved otherwise than by `fail`, then every function slot retired because its
+    ///     function's layout changed or it is not in the new code ([Mismatch.FunctionMissing])
     /// @throws NullPointerException if `sources`, one of its elements or `migration` is `null`
     /// @throws IllegalArgumentException as [Engine#compileReload(List, VmDefinitions)] does
     /// @throws CompilationException if a source has compile errors, or sources import each other, directly or
@@ -897,7 +897,8 @@ public final class Vm {
     /// @param modules the modules, as [Engine#compileReload(List, VmDefinitions)] returns them
     /// @param migration how to resolve each mismatch
     /// @return every mismatch resolved otherwise than by `fail`, in the order the matcher met them, then every
-    ///     function value retired because its function's layout changed
+    ///     function slot retired because its function's layout changed or it is not in the new code
+    ///     ([Mismatch.FunctionMissing])
     /// @throws NullPointerException if an argument or a module is `null`
     /// @throws IllegalArgumentException if a module was compiled by another engine, or not for a reload, or two
     ///     have one name
