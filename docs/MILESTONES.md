@@ -94,3 +94,4 @@ rounds. Records live in `docs/milestones/<number>-<short-name>/`.
 - Milestone 7: plan review round 1 done (1 blocker, 12 should fix, 10 minor; all addressed); round 2 next.
 - Milestone 7: plan review round 2 done (0 blockers, 5 should fix, 7 minor; all addressed). Plan approved (13 steps); implementation phase started.
 - Milestone 7: implementation complete (13 steps; 8,381 tests, 1,831 script files); implementation review started.
+- Milestone 7: implementation review round 1 done (6 blockers, 2 should fix; all fixed in one commit); round 2 next.

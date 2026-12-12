@@ -149,3 +149,27 @@ through `installReload` is S1 below.
 | m5  | The interim refusal did not say what happens to additions that publish. | Refused in step 8 as well; step 9 lifts both refusals. |
 | m6  | Step 5 named `ModuleInstaller` for the installation sequence; `ScriptSuiteCoverageTest` does not check directives. | Step 5 names `VmRuntime.install` (step 8 reads it too); the conventions say "directory", not "directive". |
 | m7  | `HostileSaveTest`'s 2 s share was below its own bounds, and the prefix case was a file over 130 MB. | The prefix case is 2,048 keys with a 1,000-unit common prefix (about 2 MB; the short case 2^17 keys, about 1 MB); each case's 2 s bound is a failure threshold for quadratic work, not its expected time; step 3 reports the class's time against the share. |
+
+## Implementation review, round 1
+
+Reviewer: one fresh-context agent, attack-style, at `f3381d7`, forbidden to modify the worktree; probes compiled and run
+outside it against the built classes. Verdict: **6 blockers**, 2 should fix, 0 minor. All are fixed in `48eea83`, each
+with a test that fails on the code before the fix, except B1, whose test passes on the old code and whose evidence is the
+probe's timing. The save format and the golden files are unchanged.
+
+| #   | Finding | Resolution |
+|-----|---------|------------|
+| B1  | `SavedVm.parse` took quadratic time on duplicate-name checks: names sorted with `compareTo`, and names can be one-byte back-references to long strings (1.28 MB parsed in 13.9 s). | Equal strings are one object when read and duplicate checks compare by identity; the probe takes 11 ms. |
+| B2  | `restore` built a whole type name per mismatch before cutting it to 80 characters (2.5 MB restored in 15 s). | Names are appended only up to the cut and memoised per type. |
+| B3  | `restore` concatenated variant and field names into a path step for every object (3.4 MB in 14.6 s). | A path step keeps the names apart; they are joined only when a path is built. |
+| B4  | A deep chain of enclosing lambdas made `restore` throw `OutOfMemoryError` (780 KB, 4 GB heap). | `parse` refuses a chain deeper than 256 (`Limits.MAX_SOURCE_NESTING`, the parser's own nesting limit, so no save a script made can meet it); binding walks each chain once; displays are cut at 200 characters. |
+| B5  | Restore and reload were quadratic in object depth for legitimate state (80,000 nested lists: 11 s for each restore and each hot reload). | Paths are computed only when a mismatch is built; restore 127 ms, reload 328 ms. |
+| B6  | `Resolution.replace(null)` put `null` into a non-null Java-typed position (`CodecMissing`, `ValueRejected`, `EnumConstantMissing`). | A `null` replacement is a `ValueRejected` where the type is not nullable. |
+| S7  | The linear-work tests counted only sequence reads and map probes, on saves of at most 2 KB. | `RuntimeHooks.SAVE_WORK` carries units; every loop the save controls charges its steps and text its characters; `LinearWorkTest` asserts that work and allocation grow at most 4.5× when the save grows 4×, over the review's shapes and others. The meter's budget went from 2 to 8 units per byte because characters are now counted and a restore reads each three times. |
+| S8  | The documents claimed linear time and memory. | Design 5.13, the milestone design and the Javadoc state what is linear in what and which caps bound the texts and the report (`StateMismatchException.unresolved()` keeps the first 1,000 mismatches). |
+
+Found while fixing: a renamed module's types were reported as `TypeMissing` (the rename map was copied before modules were
+matched); restore attached subscriptions one at a time, copying the registry each time. Both fixed, test first. The
+reviewer's unverified candidate (`reloadSlots` adding slots to modules outside the batch in a failed phase 1) is harmless
+and now pinned by a test. Left open: a duplicate-name `InvalidSaveException` quotes the whole name; subscribing in a
+script loop is quadratic at runtime (the copy-on-write registry, older code).
